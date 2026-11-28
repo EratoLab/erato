@@ -51,6 +51,19 @@ for (const file of schemas) {
   );
   const typed = await compile(shapeOf(schema), file, {
     bannerComment: `/* Generated from ${file} by \`pnpm shell:types\`. Do not edit. */`,
+    // A `$ref` into another capability's schema names its file here, and
+    // takes only its shape too.
+    cwd: contract,
+    $refOptions: {
+      resolve: {
+        file: {
+          read: async ({ url }) => {
+            const text = await readFile(decodeURIComponent(url), "utf8");
+            return JSON.stringify(shapeOf(JSON.parse(text)));
+          },
+        },
+      },
+    },
     declareExternallyReferenced: true,
     enableConstEnums: false,
     format: false,

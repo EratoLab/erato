@@ -9,6 +9,9 @@ export type JsonSchema = {
   [keyword: string]: unknown;
 };
 
+// A ref into another file is a leaf: that capability's catalogue covers it.
+const isLocal = (ref: string) => ref.startsWith("#");
+
 const resolve = (root: JsonSchema, ref: string): [JsonSchema, string] => {
   const path = ref.replace(/^#\//, "").split("/");
   let node: unknown = root;
@@ -28,6 +31,7 @@ export function schemaFeatures(root: JsonSchema): Set<string> {
     if (seen.has(pointer)) return;
     seen.add(pointer);
     if (node.$ref) {
+      if (!isLocal(node.$ref)) return;
       const [target, at] = resolve(root, node.$ref);
       visit(target, at);
       return;
@@ -59,6 +63,7 @@ export function usedFeatures(
   const used = new Set<string>();
   const visit = (node: JsonSchema, pointer: string, value: unknown) => {
     if (node.$ref) {
+      if (!isLocal(node.$ref)) return;
       const [target, at] = resolve(root, node.$ref);
       visit(target, at, value);
       return;

@@ -5,11 +5,22 @@ import { schemaFeatures, usedFeatures } from "./schemaCoverage";
 import type { JsonSchema } from "./schemaCoverage";
 import type { ErrorObject } from "ajv";
 
+type ContractSchema = JsonSchema & { $id: string };
+
+// Every contract schema, for a `$ref` from one capability's into another's.
+const contractSchemas = Object.values(
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a source path
+  import.meta.glob<ContractSchema>("/src/lib/shell/contract/*.schema.json", {
+    eager: true,
+    import: "default",
+  }),
+);
+
 /**
  * A shell contract schema, read the strict way its catalogue and the page's
  * requests are held to it in tests.
  */
-export function schemaChecks(schema: JsonSchema & { $id: string }) {
+export function schemaChecks(schema: ContractSchema) {
   // `if` blocks name properties their parent declares.
   const ajv = new Ajv2020({
     allErrors: true,
@@ -17,6 +28,9 @@ export function schemaChecks(schema: JsonSchema & { $id: string }) {
     strictRequired: false,
   });
   ajv.addSchema(schema);
+  for (const other of contractSchemas) {
+    if (other.$id !== schema.$id) ajv.addSchema(other);
+  }
   const validate = ajv.getSchema(schema.$id);
   if (!validate) throw new Error(`${schema.$id} did not compile`);
 
