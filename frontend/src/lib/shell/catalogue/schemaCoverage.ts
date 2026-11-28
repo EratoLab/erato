@@ -3,6 +3,8 @@
 export type JsonSchema = {
   $ref?: string;
   properties?: Record<string, JsonSchema>;
+  /** A map's values, when it is a schema. */
+  additionalProperties?: JsonSchema | boolean;
   items?: JsonSchema;
   oneOf?: JsonSchema[];
   enum?: unknown[];
@@ -11,6 +13,11 @@ export type JsonSchema = {
 
 // A ref into another file is a leaf: that capability's catalogue covers it.
 const isLocal = (ref: string) => ref.startsWith("#");
+
+const mapValues = (node: JsonSchema): JsonSchema | undefined =>
+  typeof node.additionalProperties === "object"
+    ? node.additionalProperties
+    : undefined;
 
 const resolve = (root: JsonSchema, ref: string): [JsonSchema, string] => {
   const path = ref.replace(/^#\//, "").split("/");
@@ -45,6 +52,8 @@ export function schemaFeatures(root: JsonSchema): Set<string> {
       features.add(`${pointer}.${key}`);
       visit(property, `${pointer}/properties/${key}`);
     }
+    const values = mapValues(node);
+    if (values) visit(values, `${pointer}/additionalProperties`);
     if (node.items) visit(node.items, `${pointer}/items`);
   };
   visit(root, "#");
@@ -76,12 +85,16 @@ export function usedFeatures(
         visit(branch, at, value);
       }
     });
-    if (node.properties && typeof value === "object" && value !== null) {
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      const values = mapValues(node);
       for (const [key, child] of Object.entries(value)) {
-        const property = node.properties[key] as JsonSchema | undefined;
-        if (!property) continue;
-        used.add(`${pointer}.${key}`);
-        visit(property, `${pointer}/properties/${key}`, child);
+        const property = node.properties?.[key];
+        if (property) {
+          used.add(`${pointer}.${key}`);
+          visit(property, `${pointer}/properties/${key}`, child);
+        } else if (values) {
+          visit(values, `${pointer}/additionalProperties`, child);
+        }
       }
     }
     if (node.items && Array.isArray(value)) {

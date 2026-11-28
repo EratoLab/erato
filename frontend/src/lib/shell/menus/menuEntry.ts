@@ -20,12 +20,20 @@ export type MenuIconName =
   | "uploadComputer"
   | "uploadCloud"
   /** What a tool without an icon of its own is drawn with. */
-  | "tool";
+  | "tool"
+  /** The chat list's own rows, where the theme names no icon. */
+  | "newChat"
+  | "search"
+  | "assistants"
+  | "scheduled";
 
 export type MenuIcon =
   | { name: MenuIconName }
-  /** An id `ResolvedIcon` understands: a facet's or a model's icon. */
-  | { iconId: string };
+  /**
+   * An id `ResolvedIcon` understands: a facet's, a model's or a theme's
+   * icon; `fallback` is drawn where the id names none.
+   */
+  | { iconId: string; fallback?: MenuIconName };
 
 /** Asked before the entry takes effect, in the web menu and the app's alike. */
 export interface MenuConfirm {
@@ -62,9 +70,12 @@ export interface MenuEntry extends Omit<ShellMenuItem, "icon" | "children"> {
  */
 export type MenuDescription = MenuEntry[] | null;
 
+/* eslint-disable lingui/no-unlocalized-strings -- map keys */
 export const iconKey = (icon: MenuIcon): string =>
-  // eslint-disable-next-line lingui/no-unlocalized-strings -- a map key
-  "name" in icon ? `name:${icon.name}` : `iconId:${icon.iconId}`;
+  "name" in icon
+    ? `name:${icon.name}`
+    : `iconId:${icon.iconId}:${icon.fallback ?? ""}`;
+/* eslint-enable lingui/no-unlocalized-strings */
 
 /** Every distinct icon the entries name, for drawing them once each. */
 export function menuIcons(entries: readonly MenuEntry[]): MenuIcon[] {

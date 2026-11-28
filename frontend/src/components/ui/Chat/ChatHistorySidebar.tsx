@@ -3,7 +3,15 @@
 import { plural, t } from "@lingui/core/macro";
 import { skipToken } from "@tanstack/react-query";
 import clsx from "clsx";
-import { memo, useRef, useState, useEffect, useCallback, useMemo } from "react";
+import {
+  Fragment,
+  memo,
+  useRef,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { useNavigate, useLocation } from "react-router-dom";
 
@@ -39,6 +47,9 @@ import {
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { claimLeftEdge, LEFT_EDGE_SWIPE_CAPABILITY } from "@/lib/hostLeftEdge";
 import { hostShellWithCapability } from "@/lib/hostShell";
+import { CHAT_LIST_ICONS } from "@/lib/shell/menus/web/MenuIconView";
+import { chatListSections } from "@/lib/shell/panel/chatListSections";
+import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import {
   useAssistantsFeature,
   useScheduledFeature,
@@ -72,14 +83,7 @@ import { useSidebarDrawerSwipe } from "./useSidebarDrawerSwipe";
 import { Button } from "../Controls/Button";
 import { UserProfileThemeDropdown } from "../Controls/UserProfileThemeDropdown";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
-import {
-  SidebarToggleIcon,
-  SearchIcon,
-  EditIcon,
-  PlusIcon,
-  CalendarIcon,
-  ResolvedIcon,
-} from "../icons";
+import { SidebarToggleIcon, ResolvedIcon } from "../icons";
 import { ERATO_GEOMETRY_CLASS } from "../styles/geometryClassNames";
 
 import type { SidebarToggleSurface } from "./SidebarToggle";
@@ -315,14 +319,14 @@ export const NewChatItem = memo<{
 
   return (
     <SidebarNavigationItem
-      label={t`New Chat`}
+      label={panelTexts.newChat()}
       // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal route path
       href="/chat/new"
       data-ui="sidebar-new-chat-item"
       icon={
         <ResolvedIcon
           iconId={newChatIconId}
-          fallbackIcon={PlusIcon}
+          fallbackIcon={CHAT_LIST_ICONS.newChat}
           className={sidebarNavigationIconClassName}
         />
       }
@@ -347,11 +351,11 @@ const SearchNavigationItem = memo<{
 
   return (
     <SidebarNavigationItem
-      label={t`Search`}
+      label={panelTexts.search()}
       icon={
         <ResolvedIcon
           iconId={searchIconId}
-          fallbackIcon={SearchIcon}
+          fallbackIcon={CHAT_LIST_ICONS.search}
           className={sidebarNavigationIconClassName}
         />
       }
@@ -381,11 +385,11 @@ const AssistantsNavigationItem = memo<{
 
   return (
     <SidebarNavigationItem
-      label={t`Assistants`}
+      label={panelTexts.assistants()}
       icon={
         <ResolvedIcon
           iconId={assistantsIconId}
-          fallbackIcon={EditIcon}
+          fallbackIcon={CHAT_LIST_ICONS.assistants}
           className={sidebarNavigationIconClassName}
         />
       }
@@ -414,19 +418,12 @@ const ScheduledNavigationItem = memo<{
 
   return (
     <SidebarNavigationItem
-      label={t({ id: "scheduled.navigation.label", message: "Scheduled" })}
-      warning={
-        failureAlertShown
-          ? t({
-              id: "scheduled.navigation.failed",
-              message: "something could not be carried out",
-            })
-          : undefined
-      }
+      label={panelTexts.scheduled()}
+      warning={failureAlertShown ? panelTexts.scheduledFailed() : undefined}
       icon={
         <ResolvedIcon
           iconId={scheduledIconId}
-          fallbackIcon={CalendarIcon}
+          fallbackIcon={CHAT_LIST_ICONS.scheduled}
           className={sidebarNavigationIconClassName}
         />
       }
@@ -456,7 +453,7 @@ const NewChatButton = ({ onNewChat }: { onNewChat: () => void }) => {
       icon={
         <ResolvedIcon
           iconId={newChatIconId}
-          fallbackIcon={PlusIcon}
+          fallbackIcon={CHAT_LIST_ICONS.newChat}
           className="size-4"
         />
       }
@@ -466,7 +463,7 @@ const NewChatButton = ({ onNewChat }: { onNewChat: () => void }) => {
       }}
       data-ui="sidebar-new-chat-button"
     >
-      {t`New Chat`}
+      {panelTexts.newChat()}
     </Button>
   );
 };
@@ -498,16 +495,13 @@ export const NoFilterMatchesRow = () => (
     className="sidebar-content-col-geometry py-2 pr-3 text-xs text-theme-fg-muted"
     data-testid="chat-history-no-filter-matches"
   >
-    {t({
-      id: "chat.history.filterMenu.noMatches",
-      message: "No chats match the current filters",
-    })}
+    {panelTexts.noFilterMatches()}
   </p>
 );
 
 const ErrorDisplay = ({ error }: { error: Error }) => (
   <div className="flex flex-col items-center justify-center p-4 text-theme-error-fg">
-    <p className="font-medium">{t`Something went wrong`}</p>
+    <p className="font-medium">{panelTexts.failed()}</p>
     <p className="text-sm">{error.message}</p>
     <CopyErrorButton error={error} className="mt-3" />
   </div>
@@ -761,21 +755,28 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       chatHistoryFilters.groupBy,
     );
 
-    // The infinite-scroll sentinel must sit inside a visible list, so it
-    // follows the last still-expanded group rather than simply the last one.
-    // With every group collapsed there is no sentinel at all.
-    const lastExpandedGroupKey = useMemo(
-      () =>
-        recentChatGroups.findLast((group) => !collapsedGroupKeys.has(group.key))
-          ?.key ?? null,
-      [recentChatGroups, collapsedGroupKeys],
-    );
-
     const isLoadMorePaused = useGroupedLoadMorePaused(
       recentChatGroups,
       collapsedGroupKeys,
       isLoadingMoreSessions,
     );
+    const listSections = chatListSections({
+      pinned: onSessionPin ? pinnedSessions : null,
+      recent:
+        chatHistoryFilters.groupBy === "none"
+          ? { chats: sessions, folded: !isRecentChatsExpanded }
+          : {
+              groups: recentChatGroups.map((group) => ({
+                key: group.key,
+                label: group.label,
+                chats: group.sessions,
+                folded: collapsedGroupKeys.has(group.key),
+              })),
+            },
+      filters: filterMenu !== undefined,
+      filtered: hasActiveFilters(chatHistoryFilters),
+      loadMorePaused: isLoadMorePaused,
+    });
 
     // Tab title is owned here rather than by ChatHistoryList: several list
     // instances render at once (pinned + one per group), and an instance not
@@ -815,54 +816,10 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       document.title = `${currentSessionTitle} - ${pageTitle}`;
     }, [currentSessionTitle]);
 
-    // Screen-reader summary of generation activity, excluding the chat the
-    // user is viewing.
-    const generationLiveSummary = useMemo(() => {
-      let running = 0;
-      let finished = 0;
-      let errored = 0;
-      for (const [chatId, status] of Object.entries(generationStatusByChatId)) {
-        if (!status || chatId === currentSessionId) continue;
-        if (status.kind === "running") running += 1;
-        else if (status.kind === "finished") finished += 1;
-        else if (status.kind === "error") errored += 1;
-      }
-      const parts: string[] = [];
-      if (running > 0) {
-        parts.push(
-          t({
-            id: "chat.history.generation.liveRunning",
-            message: plural(running, {
-              one: "# chat generating",
-              other: "# chats generating",
-            }),
-          }),
-        );
-      }
-      if (finished > 0) {
-        parts.push(
-          t({
-            id: "chat.history.generation.liveFinished",
-            message: plural(finished, {
-              one: "# chat finished",
-              other: "# chats finished",
-            }),
-          }),
-        );
-      }
-      if (errored > 0) {
-        parts.push(
-          t({
-            id: "chat.history.generation.liveError",
-            message: plural(errored, {
-              one: "# chat failed",
-              other: "# chats failed",
-            }),
-          }),
-        );
-      }
-      return parts.join(", ");
-    }, [generationStatusByChatId, currentSessionId]);
+    const generationLiveSummary = useMemo(
+      () => generationSummary(generationStatusByChatId, currentSessionId),
+      [generationStatusByChatId, currentSessionId],
+    );
 
     // Debounced so a burst of transitions produces one announcement.
     const [generationAnnouncement, setGenerationAnnouncement] = useState("");
@@ -1104,7 +1061,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                 !collapsed &&
                 (assistantsShowRecentCollapsible ? (
                   <CollapsibleSection
-                    title={t`Assistants`}
+                    title={panelTexts.assistants()}
                     defaultExpanded={true}
                     expanded={isAssistantsExpanded}
                     onExpandedChange={setIsAssistantsExpanded}
@@ -1153,131 +1110,96 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     <ChatHistoryListSkeleton />
                   </div>
                 ) : (
-                  <>
-                    {pinnedSessions.length > 0 && onSessionPin && (
-                      <CollapsibleSection
-                        title={t({
-                          id: "chat.history.pinned",
-                          message: "Pinned",
-                        })}
-                        defaultExpanded={true}
-                        expanded={isPinnedChatsExpanded}
-                        onExpandedChange={setIsPinnedChatsExpanded}
-                      >
-                        <ResolvedChatHistoryList
-                          sessions={pinnedSessions}
-                          currentSessionId={currentSessionId}
-                          onSessionSelect={handleSessionPick}
-                          onSessionArchive={onSessionArchive}
-                          onSessionUnarchive={onSessionUnarchive}
-                          onSessionEditTitle={onSessionEditTitle}
-                          onSessionShare={onSessionShare}
-                          onSessionPin={onSessionPin}
-                          pinnedChatsCount={pinnedSessions.length}
-                          pinnedChatsLimit={pinnedChatsLimit}
-                          showTimestamps={showTimestamps}
-                        />
-                      </CollapsibleSection>
-                    )}
-                    {chatHistoryFilters.groupBy === "none" ? (
-                      <CollapsibleSection
-                        title={t({
-                          id: "chat.history.recent",
-                          message: "Recent",
-                        })}
-                        defaultExpanded={true}
-                        expanded={isRecentChatsExpanded}
-                        onExpandedChange={setIsRecentChatsExpanded}
-                        actions={filterMenu}
-                      >
-                        {sessions.length === 0 &&
-                        hasActiveFilters(chatHistoryFilters) ? (
-                          <NoFilterMatchesRow />
-                        ) : (
-                          <ResolvedChatHistoryList
-                            sessions={sessions}
-                            currentSessionId={currentSessionId}
-                            onSessionSelect={handleSessionPick}
-                            onSessionArchive={onSessionArchive}
-                            onSessionUnarchive={onSessionUnarchive}
-                            onSessionEditTitle={onSessionEditTitle}
-                            onSessionShare={onSessionShare}
-                            onSessionPin={onSessionPin}
-                            pinnedChatsCount={pinnedSessions.length}
-                            pinnedChatsLimit={pinnedChatsLimit}
-                            showTimestamps={showTimestamps}
-                            hasMore={hasMoreSessions}
-                            isLoadingMore={isLoadingMoreSessions}
-                            onLoadMore={onLoadMoreSessions}
-                          />
-                        )}
-                      </CollapsibleSection>
-                    ) : recentChatGroups.length === 0 ? (
-                      // No group headers exist to host the filter menu, so a
-                      // bare header row keeps its trigger reachable.
-                      <>
-                        <div
-                          className={clsx(
-                            sidebarInsetClassName,
-                            "sidebar-trailing-col-geometry flex items-center justify-end py-1",
-                          )}
-                          data-ui="chat-history-filter-row"
-                        >
-                          {filterMenu}
-                        </div>
-                        {hasActiveFilters(chatHistoryFilters) && (
-                          <div className={sidebarInsetClassName}>
-                            <NoFilterMatchesRow />
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      recentChatGroups.map((group, index) => {
-                        const carriesLoadMore =
-                          group.key === lastExpandedGroupKey &&
-                          !isLoadMorePaused;
+                  listSections.map((section) => {
+                    const list = (chats: ChatSession[], loadsMore: boolean) => (
+                      <ResolvedChatHistoryList
+                        sessions={chats}
+                        currentSessionId={currentSessionId}
+                        onSessionSelect={handleSessionPick}
+                        onSessionArchive={onSessionArchive}
+                        onSessionUnarchive={onSessionUnarchive}
+                        onSessionEditTitle={onSessionEditTitle}
+                        onSessionShare={onSessionShare}
+                        onSessionPin={onSessionPin}
+                        pinnedChatsCount={pinnedSessions.length}
+                        pinnedChatsLimit={pinnedChatsLimit}
+                        showTimestamps={showTimestamps}
+                        hasMore={loadsMore ? hasMoreSessions : false}
+                        isLoadingMore={
+                          loadsMore ? isLoadingMoreSessions : false
+                        }
+                        onLoadMore={loadsMore ? onLoadMoreSessions : undefined}
+                      />
+                    );
+                    switch (section.kind) {
+                      case "pinned":
                         return (
-                          <div key={group.key} data-ui="chat-history-group">
-                            <CollapsibleSection
-                              title={group.label ?? ""}
-                              expanded={!collapsedGroupKeys.has(group.key)}
-                              onExpandedChange={(expanded) =>
-                                setGroupExpanded(group.key, expanded)
-                              }
-                              actions={index === 0 ? filterMenu : undefined}
+                          <CollapsibleSection
+                            key={section.kind}
+                            title={panelTexts.pinned()}
+                            defaultExpanded={true}
+                            expanded={isPinnedChatsExpanded}
+                            onExpandedChange={setIsPinnedChatsExpanded}
+                          >
+                            {list(section.chats, false)}
+                          </CollapsibleSection>
+                        );
+                      case "recent":
+                        return (
+                          <CollapsibleSection
+                            key={section.kind}
+                            title={panelTexts.recent()}
+                            defaultExpanded={true}
+                            expanded={isRecentChatsExpanded}
+                            onExpandedChange={setIsRecentChatsExpanded}
+                            actions={section.filter ? filterMenu : undefined}
+                          >
+                            {section.noMatches ? (
+                              <NoFilterMatchesRow />
+                            ) : (
+                              list(section.chats, section.loadsMore)
+                            )}
+                          </CollapsibleSection>
+                        );
+                      case "filterRow":
+                        return (
+                          <Fragment key={section.kind}>
+                            <div
+                              className={clsx(
+                                sidebarInsetClassName,
+                                "sidebar-trailing-col-geometry flex items-center justify-end py-1",
+                              )}
+                              data-ui="chat-history-filter-row"
                             >
-                              <ResolvedChatHistoryList
-                                sessions={group.sessions}
-                                currentSessionId={currentSessionId}
-                                onSessionSelect={handleSessionPick}
-                                onSessionArchive={onSessionArchive}
-                                onSessionUnarchive={onSessionUnarchive}
-                                onSessionEditTitle={onSessionEditTitle}
-                                onSessionShare={onSessionShare}
-                                onSessionPin={onSessionPin}
-                                pinnedChatsCount={pinnedSessions.length}
-                                pinnedChatsLimit={pinnedChatsLimit}
-                                showTimestamps={showTimestamps}
-                                hasMore={
-                                  carriesLoadMore ? hasMoreSessions : false
-                                }
-                                isLoadingMore={
-                                  carriesLoadMore
-                                    ? isLoadingMoreSessions
-                                    : false
-                                }
-                                onLoadMore={
-                                  carriesLoadMore
-                                    ? onLoadMoreSessions
-                                    : undefined
-                                }
-                              />
+                              {section.filter ? filterMenu : undefined}
+                            </div>
+                            {section.noMatches && (
+                              <div className={sidebarInsetClassName}>
+                                <NoFilterMatchesRow />
+                              </div>
+                            )}
+                          </Fragment>
+                        );
+                      case "group":
+                        return (
+                          <div
+                            key={section.group.key}
+                            data-ui="chat-history-group"
+                          >
+                            <CollapsibleSection
+                              title={section.group.label ?? ""}
+                              expanded={!section.group.folded}
+                              onExpandedChange={(expanded) =>
+                                setGroupExpanded(section.group.key, expanded)
+                              }
+                              actions={section.filter ? filterMenu : undefined}
+                            >
+                              {list(section.group.chats, section.loadsMore)}
                             </CollapsibleSection>
                           </div>
                         );
-                      })
-                    )}
-                  </>
+                    }
+                  })
                 )}
               </div>
             </div>

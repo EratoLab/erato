@@ -1,4 +1,5 @@
 /* eslint-disable lingui/no-unlocalized-strings -- document names and sample ids of the catalogue */
+import { CATALOGUE_ICON_PNG } from "@/lib/shell/catalogue/catalogueIcon";
 import {
   SYSTEM_MENUS_CAPABILITY,
   SYSTEM_MENUS_EVENT,
@@ -32,10 +33,6 @@ import type {
   SystemMenusAppMessage,
   SystemMenusRequest,
 } from "@/lib/shell/contract/systemMenus";
-
-/** A 48 px circle: every icon in the catalogue is drawn as this picture. */
-const CATALOGUE_ICON_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAcklEQVR42u2ZsQ0AIAzD+P/pcAISAtoEW8peT5R0DACANLSI5dBtZXQotoOXiOhyrIe/KqHHsR7+uIS1gIrzt4CaBAFLATULAggggAAC/74FrBJspPwH+BObC9jXKhHFVkS1GFHuRtTrMQeOmBMTAMAeE+2N+DKyUB6+AAAAAElFTkSuQmCC";
 
 const ANCHOR: ShellAnchor = { x: 12, y: 780, width: 40, height: 40 };
 const MOVED_ANCHOR: ShellAnchor = { x: 12, y: 452, width: 40, height: 40 };

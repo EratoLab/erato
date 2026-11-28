@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import { defaultThemeConfig } from "@/config/themeConfig";
 import { mapApiUserProfileToUiProfile } from "@/utils/adapters/userProfileAdapter";
+import { personInitials } from "@/utils/personInitials";
 
 import type { UserProfile } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -50,11 +51,7 @@ export const Avatar = React.memo<AvatarProps>(
       if (typeof userOrAssistant !== "undefined" && !userOrAssistant) {
         return "A"; // 'A' for Assistant
       }
-      if (uiProfile?.name) {
-        const nameParts = uiProfile.name.split(" ");
-        return `${nameParts[0][0]}${nameParts[1] ? nameParts[1][0] : ""}`.toUpperCase();
-      }
-      return "E"; // Default to 'E' for Erato
+      return personInitials(uiProfile?.name);
     };
 
     const sizeClasses = {
