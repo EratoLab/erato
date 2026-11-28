@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/composerBar.v1.schema.json",
   "title": "composerBar 1",
-  "description": "What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A document is either a request from the page or a message from the app.",
+  "description": "What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
   "oneOf": [{ "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/AppMessage" }],
   "$defs": {
     "Request": {
@@ -28,6 +28,7 @@
         { "$ref": "#/$defs/ChosenEventMessage" },
         { "$ref": "#/$defs/ToggledEventMessage" },
         { "$ref": "#/$defs/ChipRemovedEventMessage" },
+        { "$ref": "#/$defs/ChipActionEventMessage" },
         { "$ref": "#/$defs/NoticeActionEventMessage" },
         { "$ref": "#/$defs/NoticeDismissedEventMessage" },
         { "$ref": "#/$defs/HeightEventMessage" }
@@ -109,7 +110,7 @@
       "additionalProperties": false,
       "properties": {
         "event": { "const": "composerBar.send" },
-        "payload": { "$ref": "#/$defs/TextEvent" }
+        "payload": { "$ref": "#/$defs/SendEvent" }
       }
     },
     "StopEventMessage": {
@@ -163,7 +164,16 @@
       "additionalProperties": false,
       "properties": {
         "event": { "const": "composerBar.chipRemoved" },
-        "payload": { "$ref": "#/$defs/ChipRemovedEvent" }
+        "payload": { "$ref": "#/$defs/ChipEvent" }
+      }
+    },
+    "ChipActionEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.chipAction" },
+        "payload": { "$ref": "#/$defs/ChipEvent" }
       }
     },
     "NoticeActionEventMessage": {
@@ -209,6 +219,20 @@
       "description": "An sRGB colour from the page's theme, for the appearance it shows now.",
       "type": "string",
       "pattern": "^#[0-9a-f]{6}$"
+    },
+    "SpokenLabel": {
+      "description": "What VoiceOver reads in place of the label (\"Edit queued message\").",
+      "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+    },
+    "Selection": {
+      "description": "The caret, or the marked part of the text, in UTF-16 code units as a JavaScript string counts them; `end` is not before `start`.",
+      "type": "object",
+      "required": ["start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 }
+      }
     },
 
     "Bar": {
@@ -304,14 +328,25 @@
         "id": { "$ref": "#/$defs/Id" },
         "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
         "detail": {
-          "description": "A second, smaller text: the size, \"Transcribing…\", what went wrong.",
+          "description": "A second, smaller text: a recording's length, \"Transcribing…\", what went wrong.",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "icon": { "$ref": "systemMenus.v1.schema.json#/$defs/Icon" },
         "tone": { "enum": ["error"] },
         "busy": {
-          "description": "Still being worked on (uploading, transcribing): a spinner.",
+          "description": "Still being worked on (a recording uploading or transcribing): a spinner.",
           "const": true
+        },
+        "action": {
+          "description": "One button on the chip (\"Retry\"); a tap sends `chipAction`.",
+          "type": "object",
+          "required": ["label"],
+          "additionalProperties": false,
+          "properties": {
+            "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+            "spokenLabel": { "$ref": "#/$defs/SpokenLabel" },
+            "disabled": { "const": true }
+          }
         },
         "remove": {
           "description": "The chip's (x); a tap sends `chipRemoved`.",
@@ -336,6 +371,10 @@
         "id": { "$ref": "#/$defs/Id" },
         "tone": { "enum": ["info", "warning", "error"] },
         "text": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+        "progress": {
+          "description": "A counter after the text (\"3 of 12\"), not read out each time it changes.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
         "busy": {
           "description": "A spinner in place of the tone's mark.",
           "const": true
@@ -351,7 +390,8 @@
             "additionalProperties": false,
             "properties": {
               "id": { "$ref": "#/$defs/Id" },
-              "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" }
+              "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+              "spokenLabel": { "$ref": "#/$defs/SpokenLabel" }
             }
           }
         },
@@ -362,7 +402,7 @@
       }
     },
     "Button": {
-      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` or `dictation` with the state asked for.",
+      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts) or `dictation`, with the state asked for.",
       "type": "object",
       "required": ["kind", "label"],
       "additionalProperties": false,
@@ -433,13 +473,14 @@
       ]
     },
     "SetTextParams": {
-      "description": "Puts text in the field, only when the page changes it itself (after a send, a quote, a shared item). `draftId` names the draft it belongs to, such as the chat.",
+      "description": "Puts text in the field, only when the page changes it itself: after it took a sent message (`\"\"`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text.",
       "type": "object",
       "required": ["text", "draftId"],
       "additionalProperties": false,
       "properties": {
         "text": { "$ref": "#/$defs/Typed" },
-        "draftId": { "$ref": "#/$defs/Id" }
+        "draftId": { "$ref": "#/$defs/Id" },
+        "selection": { "$ref": "#/$defs/Selection" }
       }
     },
     "SetTextResult": {
@@ -466,7 +507,18 @@
     },
 
     "TextEvent": {
-      "description": "`text`: the person changed the field. `send`: they asked to send it. `draftId` is the last `setText`'s, absent before the first.",
+      "description": "The person changed the field or moved its caret (Return adds a line; it does not send). `draftId` is the last `setText`'s, absent before the first.",
+      "type": "object",
+      "required": ["text", "selection"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Typed" },
+        "draftId": { "$ref": "#/$defs/Id" },
+        "selection": { "$ref": "#/$defs/Selection" }
+      }
+    },
+    "SendEvent": {
+      "description": "The person asked to send what the field holds. The field keeps it until the page's `setText`.",
       "type": "object",
       "required": ["text"],
       "additionalProperties": false,
@@ -508,7 +560,8 @@
         "on": { "type": "boolean" }
       }
     },
-    "ChipRemovedEvent": {
+    "ChipEvent": {
+      "description": "`chipRemoved`: the chip's (x). `chipAction`: its one action.",
       "type": "object",
       "required": ["chipId"],
       "additionalProperties": false,

@@ -68,6 +68,7 @@ describe("the composerBar catalogue", () => {
     expect(fixtures.hostAddContent).toBeNull();
     expect(fixtures["webOnly-mentionPicker"]).toBeNull();
     expect(fixtures.noticeTooBusy).toBeNull();
+    expect(fixtures.manyFiles).toBeNull();
   });
 
   it("names each document once", () => {
@@ -145,9 +146,21 @@ describe("the composerBar schema", () => {
     expect(checks.errors(set(bar))).not.toEqual([]);
   });
 
-  it("refuses setText without the draft it belongs to", () => {
+  it.each([
+    ["without the draft it belongs to", { text: "" }],
+    [
+      "with a caret that is not a count",
+      { text: "a", draftId: "d", selection: { start: -1, end: 0 } },
+    ],
+  ])("refuses setText %s", (_case, params) => {
     expect(
-      checks.errors({ method: "composerBar.setText", params: { text: "" } }),
+      checks.errors({ method: "composerBar.setText", params }),
+    ).not.toEqual([]);
+  });
+
+  it("refuses a text event without its caret", () => {
+    expect(
+      checks.errors({ event: "composerBar.text", payload: { text: "a" } }),
     ).not.toEqual([]);
   });
 });

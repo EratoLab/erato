@@ -4000,10 +4000,9 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerContext/composerContextStrings.ts
-#: src/components/ui/FileUpload/AttachmentTile.tsx
 #: src/components/ui/FileUpload/FilePreviewButton.tsx
 #: src/components/ui/Teams/TeamsTranscriptDetail.tsx
-#: src/lib/shell/composer/describeComposerBar.ts
+#: src/utils/attachmentLabels.ts
 msgid "common.remove"
 msgstr "Entfernen"
 

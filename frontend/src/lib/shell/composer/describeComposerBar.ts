@@ -4,6 +4,7 @@ import { t } from "@lingui/core/macro";
 import { addMenuTriggerLabel } from "@/lib/shell/menus/addMenuTexts";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { toShellMenuItems } from "@/lib/shell/menus/menuEntry";
+import { removeAttachmentLabel } from "@/utils/attachmentLabels";
 
 import { composerControls } from "./composerControls";
 import {
@@ -11,6 +12,7 @@ import {
   audioModeStatusText,
   cancelQueuedLabel,
   dictationButtonLabel,
+  editQueuedLabel,
   heldHesitationText,
   queueButtonLabel,
   queuedMessagePreview,
@@ -20,13 +22,21 @@ import {
   stopButtonLabel,
 } from "./composerTexts";
 
-import type { ComposerCapturePhase, ComposerControl } from "./composerControls";
+import type {
+  ComposerCapturePhase,
+  ComposerControl,
+  ComposerControlsState,
+} from "./composerControls";
 import type {
   ComposerAudioStatus,
   ComposerQueueWait,
   ComposerSendLimit,
 } from "./composerTexts";
-import type { ComposerMode } from "@/components/ui/Chat/ComposerContext/types";
+import type {
+  ComposerMode,
+  ComposerNotice,
+} from "@/components/ui/Chat/ComposerContext/types";
+import type { AudioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import type {
   ShellComposerAdd,
   ShellComposerBar,
@@ -59,28 +69,14 @@ export type ComposerWebOnly =
 
 export interface ComposerFileChip {
   id: string;
-  name: string;
-  /** The size, a transcription's progress, what went wrong. */
-  detail?: string;
-  /** Uploading or transcribing. */
-  busy?: boolean;
-  failed?: boolean;
-  /** Names its (x) where that does more than remove it (stops a transcription). */
-  removeLabel?: string;
-  /** Its (x) is off (the composer is locked). */
+  filename: string;
+  /** A recording's transcription, as its tile draws it. */
+  transcription?: AudioTranscriptionTileStatus | null;
+  /** The composer is locked: the (x) is off unless it cancels a recording. */
   locked?: boolean;
 }
 
-export interface ComposerBarNotice {
-  id: string;
-  tone: ShellComposerNotice["tone"];
-  text: string;
-  busy?: boolean;
-  actions?: { id: string; label: string }[];
-  dismissible?: boolean;
-}
-
-export interface ComposerBarState {
+export interface ComposerBarState extends ComposerControlsState {
   webOnly?: ComposerWebOnly;
   /** As the empty field shows it, a limit's message included. */
   placeholder: string;
@@ -88,14 +84,7 @@ export interface ComposerBarState {
   sendLimit?: ComposerSendLimit;
   /** The draft cannot be changed now (an upload, a recording, a compaction). */
   locked?: { reason?: string };
-  /** The send button would send. */
   canSend: boolean;
-  replyPending: boolean;
-  /** Text or files to send. */
-  hasContent: boolean;
-  /** The draft can be queued behind the reply that is coming. */
-  canQueue: boolean;
-  /** The server offers an audio mode. */
   audioMode?:
     | { on: false; disabled: boolean }
     | {
@@ -104,28 +93,24 @@ export interface ComposerBarState {
         starting: boolean;
         status: ComposerAudioStatus | { heldHesitation: string };
       };
-  /** The server offers a transcript recording. */
+  /** `disabled` as the web composer's button is in this phase. */
   recording?: { phase: ComposerCapturePhase; disabled: boolean };
-  /** The server offers dictation into the field. */
-  dictation?: { phase: ComposerCapturePhase; disabled: boolean };
+  dictationDisabled: boolean;
   /** The "+" before the field; absent where the composer has none. */
   add?: {
     menu: AddMenuState;
     /** A file is being read in. */
     busy: boolean;
     disabled: boolean;
-    /** Tools switched on, where the "+" shows how many. */
-    selectedToolCount: number;
   };
   files: ComposerFileChip[];
   modes: ComposerMode[];
-  notices: ComposerBarNotice[];
+  notices: ComposerNotice[];
   queued?: {
     message: string;
     attachedFiles: readonly unknown[];
     waitsFor: ComposerQueueWait;
   };
-  colors: ShellComposerColors;
 }
 
 type WithIcon<T> = Omit<T, "icon"> & { icon?: MenuIcon };
@@ -160,11 +145,28 @@ export function chipChoice(
   return null;
 }
 
+// The schema's limits; past them the page keeps its web composer.
+const LIMITS = {
+  text: 1000,
+  chips: 50,
+  notices: 6,
+  noticeActions: 2,
+  count: 99,
+};
+/** A queued message shows as one short line. */
+const PREVIEW_LENGTH = 120;
+
+/** At most `max` code points, as JSON Schema counts them. */
+const clamp = (text: string, max = LIMITS.text): string => {
+  const points = Array.from(text);
+  return points.length <= max ? text : `${points.slice(0, max - 1).join("")}…`;
+};
+
 const button = (
   control: ComposerControl,
   state: ComposerBarState,
 ): WithIcon<ShellComposerButton> => {
-  const { audioMode, recording, dictation } = state;
+  const { audioMode, recording, microphone } = state;
   switch (control) {
     case "audioWhileReply":
     case "audio": {
@@ -200,21 +202,19 @@ const button = (
           : {}),
       };
     }
-    case "dictation": {
-      const phase = dictation?.phase ?? "off";
+    case "dictation":
       return {
         kind: "dictation",
-        label: dictationButtonLabel(phase),
-        icon: { name: phase === "capturing" ? "stop" : "dictation" },
-        on: phase !== "off",
-        ...(phase === "starting" || phase === "finishing"
+        label: dictationButtonLabel(microphone),
+        icon: { name: microphone === "capturing" ? "stop" : "dictation" },
+        on: microphone !== "off",
+        ...(microphone === "starting" || microphone === "finishing"
           ? { busy: true }
           : {}),
-        ...(dictation?.disabled || phase === "finishing"
+        ...(state.dictationDisabled || microphone === "finishing"
           ? { disabled: true }
           : {}),
       };
-    }
     case "queue":
       return {
         kind: "send",
@@ -234,38 +234,65 @@ const button = (
   }
 };
 
-const fileChip = (file: ComposerFileChip): WithIcon<ShellComposerChip> => ({
-  id: `${COMPOSER_CHIP_PREFIX.file}${file.id}`,
-  label: file.name,
-  ...(file.detail ? { detail: file.detail } : {}),
-  icon: { name: "file" },
-  ...(file.failed ? { tone: "error" as const } : {}),
-  ...(file.busy ? { busy: true as const } : {}),
-  remove: {
-    label:
-      file.removeLabel ??
-      `${t({ id: "common.remove", message: "Remove" })} ${file.name}`,
-    ...(file.locked ? { disabled: true as const } : {}),
-  },
-});
+const fileChip = ({
+  id,
+  filename,
+  transcription,
+  locked,
+}: ComposerFileChip): WithIcon<ShellComposerChip> => {
+  const words = transcription?.transcript;
+  const cancel = transcription?.cancel;
+  const action = transcription?.action;
+  return {
+    id: `${COMPOSER_CHIP_PREFIX.file}${id}`,
+    label: clamp(words?.excerpt ?? words?.placeholder ?? filename),
+    ...(transcription?.metaLabel
+      ? { detail: clamp(transcription.metaLabel) }
+      : {}),
+    icon: { name: "file" },
+    ...(transcription?.tone ? { tone: transcription.tone } : {}),
+    ...(transcription?.busy ? { busy: true as const } : {}),
+    ...(action
+      ? {
+          action: {
+            label: action.label,
+            spokenLabel: clamp(action.name),
+            ...(action.disabled ? { disabled: true as const } : {}),
+          },
+        }
+      : {}),
+    remove: {
+      label: clamp(cancel?.name ?? removeAttachmentLabel(filename)),
+      ...(locked && !cancel ? { disabled: true as const } : {}),
+    },
+  };
+};
 
 const modeChip = (mode: ComposerMode): WithIcon<ShellComposerChip> => ({
   id: `${COMPOSER_CHIP_PREFIX.mode}${mode.id}`,
-  label: mode.label,
+  label: clamp(mode.label),
   ...(mode.icon === "lock" ? { icon: { name: "lock" as const } } : {}),
   remove: {
-    label: mode.endLabel,
+    label: clamp(mode.endLabel),
     ...(mode.locked ? { disabled: true as const } : {}),
   },
 });
 
-const notice = (entry: ComposerBarNotice): ShellComposerNotice => ({
+const notice = (entry: ComposerNotice): ShellComposerNotice => ({
   id: entry.id,
   tone: entry.tone,
-  text: entry.text,
+  text: clamp(entry.text),
+  ...(entry.progressLabel ? { progress: clamp(entry.progressLabel) } : {}),
   ...(entry.busy ? { busy: true } : {}),
-  ...(entry.actions?.length ? { actions: entry.actions } : {}),
-  ...(entry.dismissible ? { dismissLabel: t`Dismiss` } : {}),
+  ...(entry.actions?.length
+    ? {
+        actions: entry.actions.map(({ id, label }) => ({
+          id,
+          label: clamp(label),
+        })),
+      }
+    : {}),
+  ...(entry.onDismiss ? { dismissLabel: t`Dismiss` } : {}),
 });
 
 const queuedNotice = (
@@ -277,60 +304,71 @@ const queuedNotice = (
   actions: [
     {
       id: COMPOSER_NOTICE_ACTION.editQueued,
-      label: queuedMessagePreview(queued),
+      label: clamp(
+        queuedMessagePreview(queued).split("\n")[0] ?? "",
+        PREVIEW_LENGTH,
+      ),
+      spokenLabel: editQueuedLabel(),
     },
   ],
   dismissLabel: cancelQueuedLabel(),
 });
 
-/** At most this many actions fit a notice's one line. */
-const NOTICE_ACTIONS = 2;
-
 /**
  * The composer as the app's bar draws it, or `null` while it is in a state
  * the bar does not cover; the page then shows its web composer. Texts are the
- * web composer's own, in the active locale.
+ * web composer's own, in the active locale; `colors` are the theme's, for
+ * the appearance the page shows now.
  */
 export function describeComposerBar(
   state: ComposerBarState,
+  colors: ShellComposerColors,
 ): ComposerBarDescription | null {
   if (state.webOnly) return null;
-  if (state.notices.some((n) => (n.actions?.length ?? 0) > NOTICE_ACTIONS)) {
+  const notices = [
+    ...state.notices.map(notice),
+    ...(state.queued ? [queuedNotice(state.queued)] : []),
+  ];
+  const chips = [...state.files.map(fileChip), ...state.modes.map(modeChip)];
+  if (
+    notices.length > LIMITS.notices ||
+    chips.length > LIMITS.chips ||
+    notices.some((n) => (n.actions?.length ?? 0) > LIMITS.noticeActions)
+  ) {
     return null;
   }
   const entries = state.add ? describeAddMenu(state.add.menu) : undefined;
   if (entries === null) return null;
 
   const { audioMode } = state;
-  const chips = [...state.files.map(fileChip), ...state.modes.map(modeChip)];
-  const notices = [
-    ...state.notices.map(notice),
-    ...(state.queued ? [queuedNotice(state.queued)] : []),
-  ];
   const status =
     audioMode?.on === true
       ? typeof audioMode.status === "string"
         ? audioModeStatusText(audioMode.status)
-        : heldHesitationText(audioMode.status.heldHesitation)
+        : clamp(heldHesitationText(audioMode.status.heldHesitation))
       : undefined;
+  const toolCount = Math.min(
+    state.add?.menu.selectedFacetIds.length ?? 0,
+    LIMITS.count,
+  );
 
   return {
     field: {
-      placeholder: state.placeholder,
+      placeholder: clamp(state.placeholder),
       ...(state.sendLimit ? { error: true } : {}),
       ...(state.locked ? { locked: true } : {}),
-      ...(state.locked?.reason ? { lockedReason: state.locked.reason } : {}),
+      ...(state.locked?.reason
+        ? { lockedReason: clamp(state.locked.reason) }
+        : {}),
     },
     ...(status ? { status } : {}),
-    ...(state.add && entries
+    ...(state.add && entries && entries.length > 0
       ? {
           add: {
-            label: addMenuTriggerLabel(state.add.selectedToolCount),
+            label: addMenuTriggerLabel(toolCount),
             icon: { name: "add" },
             entries,
-            ...(state.add.selectedToolCount > 0
-              ? { count: state.add.selectedToolCount }
-              : {}),
+            ...(toolCount > 0 ? { count: toolCount } : {}),
             ...(state.add.busy ? { busy: true } : {}),
             ...(state.add.disabled ? { disabled: true } : {}),
           },
@@ -339,7 +377,7 @@ export function describeComposerBar(
     ...(chips.length > 0 ? { chips } : {}),
     ...(notices.length > 0 ? { notices } : {}),
     buttons: composerControls(state).map((control) => button(control, state)),
-    colors: state.colors,
+    colors,
   };
 }
 
@@ -360,8 +398,8 @@ export function toShellComposerBar(
     ...rest,
     ...(add
       ? {
-          add: (({ entries, ...button }) => ({
-            ...drawn(button),
+          add: (({ entries, ...trigger }) => ({
+            ...drawn(trigger),
             items: toShellMenuItems(entries, drawIcon),
           }))(add),
         }

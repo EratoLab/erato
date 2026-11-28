@@ -3,6 +3,11 @@ import clsx from "clsx";
 export const DEFAULT_WAVEFORM_BAR_COUNT = 5;
 export const DEFAULT_WAVEFORM_MAX_BAR_HEIGHT_PX = 14;
 
+// Symmetric, gently peaked pattern shown in idle (resting) state. Values
+// flow through the same `max(v, 2) * 2` scale + 14px clamp as live bars,
+// so these map to {6px, 10px, 14px, 10px, 6px}.
+export const AUDIO_MODE_STATIC_BAR_PATTERN: readonly number[] = [3, 5, 7, 5, 3];
+
 interface WaveformProps {
   /**
    * Final per-bar heights in pixels. Indexes beyond `heights.length` fall

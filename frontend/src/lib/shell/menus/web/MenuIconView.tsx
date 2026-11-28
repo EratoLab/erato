@@ -1,7 +1,9 @@
 import { Cloud, Computer } from "iconoir-react";
 
-import { AUDIO_MODE_STATIC_BAR_PATTERN } from "@/components/ui/Chat/ChatInputAudioModeButton";
-import { audioLevelsToBarHeights } from "@/components/ui/Chat/Waveform";
+import {
+  AUDIO_MODE_STATIC_BAR_PATTERN,
+  audioLevelsToBarHeights,
+} from "@/components/ui/Chat/Waveform";
 import {
   ArchiveIcon,
   ArrowUpIcon,

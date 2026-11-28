@@ -1,4 +1,5 @@
 /* eslint-disable lingui/no-unlocalized-strings -- fixture data standing in for what the page holds */
+import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { everyValue } from "@/utils/everyValue";
 
@@ -9,16 +10,21 @@ import type {
   ComposerSendLimit,
 } from "../composerTexts";
 import type { ComposerBarState, ComposerWebOnly } from "../describeComposerBar";
+import type { ShellComposerColors } from "@/lib/shell/contract/composerBar";
 
-const LIGHT = { accent: "#1f6feb", onAccent: "#ffffff" };
-const DARK = { accent: "#58a6ff", onAccent: "#0d1117" };
+/** The theme's colours, for each appearance. */
+export const COMPOSER_BAR_COLORS = {
+  light: { accent: "#1f6feb", onAccent: "#ffffff" },
+  dark: { accent: "#58a6ff", onAccent: "#0d1117" },
+} satisfies Record<string, ShellComposerColors>;
 
 const ADD: NonNullable<ComposerBarState["add"]> = {
   menu: ADD_MENU_FIXTURES.tools,
   busy: false,
   disabled: false,
-  selectedToolCount: 0,
 };
+
+const noop = () => {};
 
 /** A new chat with nothing typed, on a server that offers every audio flow. */
 const plain: ComposerBarState = {
@@ -29,12 +35,13 @@ const plain: ComposerBarState = {
   canQueue: false,
   audioMode: { on: false, disabled: false },
   recording: { phase: "off", disabled: false },
-  dictation: { phase: "off", disabled: false },
+  microphone: "off",
+  dictation: true,
+  dictationDisabled: false,
   add: ADD,
   files: [],
   modes: [],
   notices: [],
-  colors: LIGHT,
 };
 
 const fixture = (state: Partial<ComposerBarState> = {}): ComposerBarState => ({
@@ -50,6 +57,7 @@ const audioOn = (
 ) =>
   fixture({
     audioMode: { on: true, starting: false, status },
+    microphone: status === "listening" ? "capturing" : "off",
     ...more,
   });
 
@@ -63,7 +71,7 @@ const capturePhases = everyValue<ComposerCapturePhase>()(
 const dictationFixtures = Object.fromEntries(
   capturePhases.map((phase) => [
     `dictation-${phase}`,
-    fixture({ dictation: { phase, disabled: false } }),
+    fixture({ microphone: phase }),
   ]),
 );
 
@@ -72,10 +80,7 @@ const recordingFixtures = Object.fromEntries(
     .filter((phase) => phase !== "off")
     .map((phase) => [
       `recording-${phase}`,
-      fixture({
-        recording: { phase, disabled: false },
-        locked: {},
-      }),
+      fixture({ recording: { phase, disabled: false }, locked: {} }),
     ]),
 );
 
@@ -145,14 +150,39 @@ const webOnlyFixtures = Object.fromEntries(
   webOnly.map((reason) => [`webOnly-${reason}`, fixture({ webOnly: reason })]),
 );
 
-export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
+/** A recording as the composer stages it, in the phase its server reports. */
+const recording = (
+  status: "transcribing" | "failed",
+  options: { retryable: boolean; retrying?: boolean },
+) =>
+  audioTranscriptionTileStatus(
+    {
+      filename: "recording-2026-11-28.webm",
+      audio_transcription: {
+        status,
+        recorded_duration_ms: 42_000,
+        ...(status === "failed"
+          ? { error: "The transcription service did not answer." }
+          : {}),
+      },
+    },
+    { retrying: false, ...options, cancelable: true },
+  );
+
+export const COMPOSER_BAR_FIXTURES = {
   empty: fixture(),
   typed: fixture(typed),
   noAudio: fixture({
     ...typed,
     audioMode: undefined,
     recording: undefined,
-    dictation: undefined,
+    dictation: false,
+  }),
+  // Dictation is off, but the recorder conversational audio shares still
+  // finishes what it heard after audio mode ended.
+  audioEndingWithoutDictation: fixture({
+    dictation: false,
+    microphone: "finishing",
   }),
   noAdd: fixture({ add: undefined }),
   toolsOn: fixture({
@@ -162,11 +192,16 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
         ...ADD_MENU_FIXTURES.tools,
         selectedFacetIds: ["web_search", "image_generation"],
       },
-      selectedToolCount: 2,
     },
   }),
   addMenuEverything: fixture({
     add: { ...ADD, menu: ADD_MENU_FIXTURES.everything },
+  }),
+  addMenuEmpty: fixture({
+    add: {
+      ...ADD,
+      menu: { ...ADD_MENU_FIXTURES.noTools, fileSources: [] },
+    },
   }),
   uploading: fixture({
     add: { ...ADD, busy: true },
@@ -176,11 +211,18 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
   audioDisabled: fixture({ audioMode: { on: false, disabled: true } }),
   audioStarting: fixture({
     audioMode: { on: true, starting: true, status: "on" },
+    microphone: "starting",
   }),
   audioHesitation: audioOn({ heldHesitation: "Uhm" }),
   ...audioFixtures,
+  // Audio mode on, a file staged and the reply coming: three buttons.
+  audioWithQueue: audioOn("thinking", {
+    replyPending: true,
+    hasContent: true,
+    canQueue: true,
+  }),
   ...dictationFixtures,
-  dictationDisabled: fixture({ dictation: { phase: "off", disabled: true } }),
+  dictationDisabled: fixture({ dictationDisabled: true }),
   ...recordingFixtures,
   recordingDisabled: fixture({
     recording: { phase: "capturing", disabled: true },
@@ -194,30 +236,43 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
     canQueue: true,
   }),
   ...queuedFixtures,
+  queuedLong: fixture({
+    replyPending: true,
+    queued: {
+      message: `${"A long first line of a queued message. ".repeat(40)}\nAnd a second line.`,
+      attachedFiles: [],
+      waitsFor: "reply",
+    },
+  }),
   files: fixture({
     ...typed,
     files: [
-      { id: "f-1", name: "Quarterly report.pdf", detail: "1.2 MB" },
-      { id: "f-2", name: "Team photo.jpg", busy: true },
+      { id: "f-1", filename: "Quarterly report.pdf" },
       {
-        id: "f-3",
-        name: "Interview.m4a",
-        busy: true,
-        detail: "Transcribing…",
-        removeLabel: "Cancel transcription of Interview.m4a",
+        id: "f-2",
+        filename: "recording-2026-11-28.webm",
+        transcription: recording("transcribing", { retryable: false }),
       },
       {
-        id: "f-4",
-        name: "Notes.docx",
-        failed: true,
-        detail: "The file could not be read.",
+        id: "f-3",
+        filename: "recording-2026-11-27.webm",
+        transcription: recording("failed", { retryable: true }),
+      },
+    ],
+  }),
+  retryingTranscription: fixture({
+    files: [
+      {
+        id: "f-3",
+        filename: "recording-2026-11-27.webm",
+        transcription: recording("failed", { retryable: true, retrying: true }),
       },
     ],
   }),
   filesLocked: fixture({
     ...typed,
     locked: {},
-    files: [{ id: "f-1", name: "Quarterly report.pdf", locked: true }],
+    files: [{ id: "f-1", filename: "Quarterly report.pdf", locked: true }],
   }),
   readOnlyMode: fixture({
     modes: [
@@ -226,7 +281,7 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
         label: "Read only",
         icon: "lock",
         endLabel: "Allow changes again",
-        onEnd: () => {},
+        onEnd: noop,
       },
     ],
   }),
@@ -237,7 +292,7 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
         label: "Scheduling",
         icon: "calendar",
         endLabel: "End scheduling",
-        onEnd: () => {},
+        onEnd: noop,
         locked: true,
       },
     ],
@@ -251,26 +306,27 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
         busy: true,
       },
       {
-        id: "budget",
-        tone: "warning",
-        text: "You have used 90% of this month's budget.",
-        dismissible: true,
+        id: "file-error",
+        tone: "error",
+        text: "The file could not be uploaded.",
+        onDismiss: noop,
       },
       {
-        id: "tokens",
+        id: "thread",
         tone: "warning",
-        text: "This chat is close to the model's limit.",
-        actions: [{ id: "compact", label: "Compact chat history" }],
+        text: "Reading the email thread",
+        progressLabel: "3 of 12",
+        actions: [{ id: "stop", label: "Stop", onSelect: noop }],
       },
       {
         id: "send-error",
         tone: "error",
         text: "The message could not be sent.",
         actions: [
-          { id: "copy", label: "Copy error" },
-          { id: "retry", label: "Retry" },
+          { id: "copy", label: "Copy error", onSelect: noop },
+          { id: "retry", label: "Retry", onSelect: noop },
         ],
-        dismissible: true,
+        onDismiss: noop,
       },
     ],
   }),
@@ -281,22 +337,28 @@ export const COMPOSER_BAR_FIXTURES: Record<string, ComposerBarState> = {
         id: "choice",
         tone: "info",
         text: "Choose one",
-        actions: [
-          { id: "a", label: "A" },
-          { id: "b", label: "B" },
-          { id: "c", label: "C" },
-        ],
+        actions: ["a", "b", "c"].map((id) => ({
+          id,
+          label: id,
+          onSelect: noop,
+        })),
       },
     ],
   }),
+  // More files than one bar shows: the web composer shows them.
+  manyFiles: fixture({
+    files: Array.from({ length: 51 }, (_, index) => ({
+      id: `f-${index}`,
+      filename: `Scan ${index + 1}.pdf`,
+    })),
+  }),
   locked: fixture({ locked: { reason: "Compacting chat history…" } }),
-  dark: fixture({ ...typed, colors: DARK }),
   hostAddContent: fixture({
     add: { ...ADD, menu: ADD_MENU_FIXTURES.hostContent },
   }),
   ...limitFixtures,
   ...webOnlyFixtures,
-};
+} satisfies Record<string, ComposerBarState>;
 
 /** Each part of the state, so the matrix gains a fixture when one is added. */
 export const COMPOSER_BAR_STATE_KEYS = everyValue<keyof ComposerBarState>()(
@@ -310,11 +372,12 @@ export const COMPOSER_BAR_STATE_KEYS = everyValue<keyof ComposerBarState>()(
   "canQueue",
   "audioMode",
   "recording",
+  "microphone",
   "dictation",
+  "dictationDisabled",
   "add",
   "files",
   "modes",
   "notices",
   "queued",
-  "colors",
 );

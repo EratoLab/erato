@@ -2936,7 +2936,7 @@ export const ChatInput = ({
   const shouldShowAudioModeSelector =
     audioConversationalEnabled && audioTranscriptionEnabled;
 
-  const dictationPhase: ComposerCapturePhase =
+  const microphonePhase: ComposerCapturePhase =
     isCapturingAudio && isDictating
       ? "capturing"
       : isDictationStarting || isDictating || isCapturingAudio
@@ -2966,7 +2966,8 @@ export const ChatInput = ({
     recording: audioTranscriptionEnabled
       ? { phase: recordingPhase }
       : undefined,
-    dictation: audioDictationEnabled ? { phase: dictationPhase } : undefined,
+    microphone: microphonePhase,
+    dictation: Boolean(audioDictationEnabled),
   });
   // eslint-disable-next-line lingui/no-unlocalized-strings -- a button's name
   const audioBesideStop = controls.includes("audioWhileReply");
@@ -4372,14 +4373,10 @@ export const ChatInput = ({
                     title={recordingButtonLabel(recordingPhase)}
                   />
                 )}
-              {/* Keep the trailing controls at ≤2 (ERMAIN-470): while a
-                  response streams with composer content, the Send/Queue button
-                  takes this slot, so the idle dictation start goes, but the
-                  live waveform, its own stop control, stays. */}
               {controls.includes("dictation") &&
                 // Spinner until capture is live; the waveform appears only
                 // once real audio is flowing.
-                (dictationPhase === "capturing" ? (
+                (microphonePhase === "capturing" ? (
                   <WaveformButton
                     onClick={toggleDictationByHand}
                     bars={dictationBars}
@@ -4390,7 +4387,7 @@ export const ChatInput = ({
                       isFileButtonProcessing ||
                       isAnyTokenLimitExceeded
                     }
-                    ariaLabel={dictationButtonLabel(dictationPhase)}
+                    ariaLabel={dictationButtonLabel(microphonePhase)}
                     statusLabel={t`Dictating audio`}
                     testIds={{
                       root: "chat-input-record-audio",
@@ -4404,7 +4401,7 @@ export const ChatInput = ({
                     variant="secondary"
                     size="sm"
                     geometry="icon"
-                    busy={dictationPhase !== "off"}
+                    busy={microphonePhase !== "off"}
                     // Colours the slot, so the mic and the busy ring that
                     // replaces it read the same.
                     iconClassName="text-[var(--theme-fg-primary)]"
@@ -4419,8 +4416,8 @@ export const ChatInput = ({
                       isAnyTokenLimitExceeded
                     }
                     data-testid="chat-input-record-audio"
-                    aria-label={dictationButtonLabel(dictationPhase)}
-                    title={dictationButtonLabel(dictationPhase)}
+                    aria-label={dictationButtonLabel(microphonePhase)}
+                    title={dictationButtonLabel(microphonePhase)}
                   />
                 ))}
               {controls.includes("stop") ? (

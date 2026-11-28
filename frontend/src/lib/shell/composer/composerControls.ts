@@ -13,7 +13,7 @@ export type ComposerCapturePhase =
 export interface ComposerControlsState {
   /** A reply is on its way (`isPendingResponse`). */
   replyPending: boolean;
-  /** Text or files to send. */
+  /** There is text or a file to send. */
   hasContent: boolean;
   /** The draft can be queued behind the reply that is coming. */
   canQueue: boolean;
@@ -21,8 +21,13 @@ export interface ComposerControlsState {
   audioMode?: { on: boolean };
   /** The server offers a transcript recording, outside audio mode. */
   recording?: { phase: ComposerCapturePhase };
+  /**
+   * The recorder dictation and conversational audio mode share: it can
+   * still be finishing after audio mode ended, also where dictation is off.
+   */
+  microphone: ComposerCapturePhase;
   /** The server offers dictation into the field. */
-  dictation?: { phase: ComposerCapturePhase };
+  dictation: boolean;
 }
 
 /**
@@ -52,21 +57,23 @@ export type ComposerControl =
 export function composerControls(
   state: ComposerControlsState,
 ): ComposerControl[] {
-  const { replyPending, hasContent, audioMode } = state;
+  const { replyPending, hasContent, audioMode, microphone } = state;
   const audioOn = audioMode?.on === true;
   const recording = state.recording?.phase ?? "off";
-  const dictation = state.dictation?.phase ?? "off";
   const controls: ComposerControl[] = [];
 
   if (audioOn && replyPending) controls.push("audioWhileReply");
   if (state.recording && !audioOn && recording !== "off") {
     controls.push("recording");
   }
+  // At most two buttons besides Stop (ERMAIN-470): while a reply comes and
+  // there is something to send, Send/Queue takes dictation's place, but a
+  // live dictation keeps its own stop.
   if (
     state.dictation &&
     !audioOn &&
     recording === "off" &&
-    (dictation === "capturing" || !(hasContent && replyPending))
+    (microphone === "capturing" || !(hasContent && replyPending))
   ) {
     controls.push("dictation");
   }
@@ -76,9 +83,11 @@ export function composerControls(
     controls.push("stop");
     return controls;
   }
+  // Audio mode starts only from a clean composer with the microphone free;
+  // a running one keeps its button, the way out.
   const offersAudio =
     audioMode !== undefined &&
-    (audioOn || (!hasContent && recording === "off" && dictation === "off"));
+    (audioOn || (!hasContent && recording === "off" && microphone === "off"));
   controls.push(offersAudio ? "audio" : "send");
   return controls;
 }

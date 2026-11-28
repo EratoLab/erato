@@ -9,7 +9,10 @@ import {
 import { CATALOGUE_ICON_PNG } from "@/lib/shell/menus/catalogue";
 import { ADD_MENU_ID } from "@/lib/shell/menus/describeAddMenu";
 
-import { COMPOSER_BAR_FIXTURES } from "./__fixtures__/composerBar.fixtures";
+import {
+  COMPOSER_BAR_COLORS,
+  COMPOSER_BAR_FIXTURES,
+} from "./__fixtures__/composerBar.fixtures";
 import {
   COMPOSER_CHIP_PREFIX,
   COMPOSER_NOTICE_ACTION,
@@ -18,6 +21,7 @@ import {
   toShellComposerBar,
 } from "./describeComposerBar";
 
+import type { ComposerBarDescription } from "./describeComposerBar";
 import type { CapabilityCatalogue } from "@/lib/shell/catalogue/capabilityCatalogue";
 import type {
   ComposerBarAppMessage,
@@ -52,6 +56,18 @@ const calls = (): CatalogueDocument[] => [
     document: {
       method: COMPOSER_BAR_METHOD.setText,
       params: { text: "", draftId: DRAFT_ID },
+    },
+  },
+  // A quote put in before the draft, the caret after it.
+  {
+    name: "setText.caret",
+    document: {
+      method: COMPOSER_BAR_METHOD.setText,
+      params: {
+        text: "> The second quarter\n\nSummarise the attached report.",
+        draftId: DRAFT_ID,
+        selection: { start: 22, end: 22 },
+      },
     },
   },
   { name: "focus", document: { method: COMPOSER_BAR_METHOD.focus } },
@@ -94,11 +110,15 @@ const appMessages = (): CatalogueDocument[] => [
   },
   event("text", {
     event: COMPOSER_BAR_EVENT.text,
-    payload: { text: "Summarise the", draftId: DRAFT_ID },
+    payload: {
+      text: "Summarise the",
+      draftId: DRAFT_ID,
+      selection: { start: 13, end: 13 },
+    },
   }),
   event("text-beforeDraft", {
     event: COMPOSER_BAR_EVENT.text,
-    payload: { text: "" },
+    payload: { text: "Hello", selection: { start: 0, end: 5 } },
   }),
   event("send", {
     event: COMPOSER_BAR_EVENT.send,
@@ -133,6 +153,10 @@ const appMessages = (): CatalogueDocument[] => [
     event: COMPOSER_BAR_EVENT.chipRemoved,
     payload: { chipId: `${COMPOSER_CHIP_PREFIX.file}f-1` },
   }),
+  event("chipAction", {
+    event: COMPOSER_BAR_EVENT.chipAction,
+    payload: { chipId: `${COMPOSER_CHIP_PREFIX.file}f-3` },
+  }),
   event("noticeAction", {
     event: COMPOSER_BAR_EVENT.noticeAction,
     payload: {
@@ -159,14 +183,7 @@ export function buildComposerBarCatalogue(): ComposerBarCatalogue {
   const documents: CatalogueDocument[] = [];
   const fixtures: Record<string, string | null> = {};
 
-  for (const [fixture, state] of Object.entries(COMPOSER_BAR_FIXTURES)) {
-    const bar = describeComposerBar(state);
-    if (!bar) {
-      fixtures[fixture] = null;
-      continue;
-    }
-    const name = `set.${fixture}`;
-    fixtures[fixture] = name;
+  const set = (name: string, bar: ComposerBarDescription) =>
     documents.push({
       name,
       document: {
@@ -174,7 +191,16 @@ export function buildComposerBarCatalogue(): ComposerBarCatalogue {
         params: toShellComposerBar(bar, () => ({ png: CATALOGUE_ICON_PNG })),
       },
     });
+  for (const [fixture, state] of Object.entries(COMPOSER_BAR_FIXTURES)) {
+    const bar = describeComposerBar(state, COMPOSER_BAR_COLORS.light);
+    fixtures[fixture] = bar ? `set.${fixture}` : null;
+    if (bar) set(`set.${fixture}`, bar);
   }
+  const dark = describeComposerBar(
+    COMPOSER_BAR_FIXTURES.typed,
+    COMPOSER_BAR_COLORS.dark,
+  );
+  if (dark) set("set.typed-dark", dark);
   documents.push(...calls(), ...appMessages());
 
   return {

@@ -1,7 +1,7 @@
 /* Generated from composerBar.v1.schema.json by `pnpm shell:types`. Do not edit. */
 
 /**
- * What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A document is either a request from the page or a message from the app.
+ * What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.
  */
 export type ComposerBar1 = Request | AppMessage;
 /**
@@ -36,6 +36,7 @@ export type AppMessage =
   | ChosenEventMessage
   | ToggledEventMessage
   | ChipRemovedEventMessage
+  | ChipActionEventMessage
   | NoticeActionEventMessage
   | NoticeDismissedEventMessage
   | HeightEventMessage;
@@ -180,9 +181,23 @@ export interface Chip {
   icon?: Icon;
   tone?: "error";
   /**
-   * Still being worked on (uploading, transcribing): a spinner.
+   * Still being worked on (a recording uploading or transcribing): a spinner.
    */
   busy?: true;
+  /**
+   * One button on the chip ("Retry"); a tap sends `chipAction`.
+   */
+  action?: {
+    /**
+     * Plain text in the person's language, as the page shows it.
+     */
+    label: string;
+    /**
+     * What VoiceOver reads in place of the label ("Edit queued message").
+     */
+    spokenLabel?: string;
+    disabled?: true;
+  };
   /**
    * The chip's (x); a tap sends `chipRemoved`.
    */
@@ -202,6 +217,10 @@ export interface Notice {
    */
   text: string;
   /**
+   * Plain text in the person's language, as the page shows it.
+   */
+  progress?: string;
+  /**
    * A spinner in place of the tone's mark.
    */
   busy?: true;
@@ -214,6 +233,10 @@ export interface Notice {
      * Plain text in the person's language, as the page shows it.
      */
     label: string;
+    /**
+     * What VoiceOver reads in place of the label ("Edit queued message").
+     */
+    spokenLabel?: string;
   }[];
   /**
    * Plain text in the person's language, as the page shows it.
@@ -221,7 +244,7 @@ export interface Notice {
   dismissLabel?: string;
 }
 /**
- * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` or `dictation` with the state asked for.
+ * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts) or `dictation`, with the state asked for.
  */
 export interface Button {
   kind: "send" | "stop" | "audio" | "dictation";
@@ -256,11 +279,19 @@ export interface SetTextRequest {
   params: SetTextParams;
 }
 /**
- * Puts text in the field, only when the page changes it itself (after a send, a quote, a shared item). `draftId` names the draft it belongs to, such as the chat.
+ * Puts text in the field, only when the page changes it itself: after it took a sent message (`""`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text.
  */
 export interface SetTextParams {
   text: Typed;
   draftId: Id;
+  selection?: Selection;
+}
+/**
+ * The caret, or the marked part of the text, in UTF-16 code units as a JavaScript string counts them; `end` is not before `start`.
+ */
+export interface Selection {
+  start: number;
+  end: number;
 }
 /**
  * Puts the caret in the bar's field, which brings up the keyboard.
@@ -303,15 +334,23 @@ export interface TextEventMessage {
   payload: TextEvent;
 }
 /**
- * `text`: the person changed the field. `send`: they asked to send it. `draftId` is the last `setText`'s, absent before the first.
+ * The person changed the field or moved its caret (Return adds a line; it does not send). `draftId` is the last `setText`'s, absent before the first.
  */
 export interface TextEvent {
   text: Typed;
   draftId?: Id;
+  selection: Selection;
 }
 export interface SendEventMessage {
   event: "composerBar.send";
-  payload: TextEvent;
+  payload: SendEvent;
+}
+/**
+ * The person asked to send what the field holds. The field keeps it until the page's `setText`.
+ */
+export interface SendEvent {
+  text: Typed;
+  draftId?: Id;
 }
 export interface StopEventMessage {
   event: "composerBar.stop";
@@ -363,10 +402,17 @@ export interface ToggledEvent {
 }
 export interface ChipRemovedEventMessage {
   event: "composerBar.chipRemoved";
-  payload: ChipRemovedEvent;
+  payload: ChipEvent;
 }
-export interface ChipRemovedEvent {
+/**
+ * `chipRemoved`: the chip's (x). `chipAction`: its one action.
+ */
+export interface ChipEvent {
   chipId: Id;
+}
+export interface ChipActionEventMessage {
+  event: "composerBar.chipAction";
+  payload: ChipEvent;
 }
 export interface NoticeActionEventMessage {
   event: "composerBar.noticeAction";
