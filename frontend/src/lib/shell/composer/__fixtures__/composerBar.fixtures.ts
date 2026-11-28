@@ -1,5 +1,4 @@
 /* eslint-disable lingui/no-unlocalized-strings -- fixture data standing in for what the page holds */
-import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { everyValue } from "@/utils/everyValue";
 
@@ -9,7 +8,11 @@ import type {
   ComposerQueueWait,
   ComposerSendLimit,
 } from "../composerTexts";
-import type { ComposerBarState, ComposerWebOnly } from "../describeComposerBar";
+import type {
+  ComposerBarState,
+  ComposerFileChip,
+  ComposerWebOnly,
+} from "../describeComposerBar";
 import type { ShellComposerColors } from "@/lib/shell/contract/composerBar";
 
 /** The theme's colours, for each appearance. */
@@ -152,22 +155,21 @@ const webOnlyFixtures = Object.fromEntries(
 
 /** A recording as the composer stages it, in the phase its server reports. */
 const recording = (
+  id: string,
   status: "transcribing" | "failed",
-  options: { retryable: boolean; retrying?: boolean },
-) =>
-  audioTranscriptionTileStatus(
-    {
-      filename: "recording-2026-11-28.webm",
-      audio_transcription: {
-        status,
-        recorded_duration_ms: 42_000,
-        ...(status === "failed"
-          ? { error: "The transcription service did not answer." }
-          : {}),
-      },
-    },
-    { retrying: false, ...options, cancelable: true },
-  );
+  more: Pick<ComposerFileChip, "retryable" | "retrying"> = {},
+): ComposerFileChip => ({
+  id,
+  filename: `recording-${id}.webm`,
+  audio_transcription: {
+    status,
+    recorded_duration_ms: 42_000,
+    ...(status === "failed"
+      ? { error: "The transcription service did not answer." }
+      : {}),
+  },
+  ...more,
+});
 
 export const COMPOSER_BAR_FIXTURES = {
   empty: fixture(),
@@ -248,26 +250,12 @@ export const COMPOSER_BAR_FIXTURES = {
     ...typed,
     files: [
       { id: "f-1", filename: "Quarterly report.pdf" },
-      {
-        id: "f-2",
-        filename: "recording-2026-11-28.webm",
-        transcription: recording("transcribing", { retryable: false }),
-      },
-      {
-        id: "f-3",
-        filename: "recording-2026-11-27.webm",
-        transcription: recording("failed", { retryable: true }),
-      },
+      recording("f-2", "transcribing"),
+      recording("f-3", "failed", { retryable: true }),
     ],
   }),
   retryingTranscription: fixture({
-    files: [
-      {
-        id: "f-3",
-        filename: "recording-2026-11-27.webm",
-        transcription: recording("failed", { retryable: true, retrying: true }),
-      },
-    ],
+    files: [recording("f-3", "failed", { retryable: true, retrying: true })],
   }),
   filesLocked: fixture({
     ...typed,

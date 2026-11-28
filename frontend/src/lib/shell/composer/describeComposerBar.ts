@@ -1,6 +1,7 @@
 /* eslint-disable lingui/no-unlocalized-strings -- icon names, and ids the page reads back */
 import { t } from "@lingui/core/macro";
 
+import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { addMenuTriggerLabel } from "@/lib/shell/menus/addMenuTexts";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { toShellMenuItems } from "@/lib/shell/menus/menuEntry";
@@ -36,7 +37,7 @@ import type {
   ComposerMode,
   ComposerNotice,
 } from "@/components/ui/Chat/ComposerContext/types";
-import type { AudioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
+import type { AudioTranscriptionState } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import type {
   ShellComposerAdd,
   ShellComposerBar,
@@ -67,11 +68,14 @@ export type ComposerWebOnly =
   /** Context from the host application (an add-in's lane). */
   | "hostContext";
 
+/** A staged file, with what its tile needs to draw a recording's status. */
 export interface ComposerFileChip {
   id: string;
   filename: string;
-  /** A recording's transcription, as its tile draws it. */
-  transcription?: AudioTranscriptionTileStatus | null;
+  audio_transcription?: AudioTranscriptionState;
+  /** The recorder still holds the recording, so its transcription can run again. */
+  retryable?: boolean;
+  retrying?: boolean;
   /** The composer is locked: the (x) is off unless it cancels a recording. */
   locked?: boolean;
 }
@@ -234,12 +238,14 @@ const button = (
   }
 };
 
-const fileChip = ({
-  id,
-  filename,
-  transcription,
-  locked,
-}: ComposerFileChip): WithIcon<ShellComposerChip> => {
+const fileChip = (file: ComposerFileChip): WithIcon<ShellComposerChip> => {
+  const { id, filename, locked } = file;
+  const transcription = audioTranscriptionTileStatus(file, {
+    retryable: file.retryable ?? false,
+    retrying: file.retrying ?? false,
+    locked,
+    cancelable: true,
+  });
   const words = transcription?.transcript;
   const cancel = transcription?.cancel;
   const action = transcription?.action;
