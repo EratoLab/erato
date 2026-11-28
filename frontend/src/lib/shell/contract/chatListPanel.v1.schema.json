@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/chatListPanel.v1.schema.json",
   "title": "chatListPanel 1",
-  "description": "What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel, beside the page it pushes aside, and takes the swipe from the left screen edge that opens it, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.",
+  "description": "What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.",
   "oneOf": [
     {
       "$ref": "#/$defs/Request"
@@ -73,7 +73,7 @@
           "$ref": "#/$defs/Panel"
         }
       },
-      "description": "Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and leaves a row alone while its menu is open."
+      "description": "Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and while a row's menu is open the next description waits until it closes."
     },
     "OpenRequest": {
       "type": "object",
@@ -106,7 +106,7 @@
           "const": "chatListPanel.hide"
         }
       },
-      "description": "The app draws no panel any more and gives the left edge back; the page shows its web panel again."
+      "description": "The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before in the same way."
     },
     "SetResultMessage": {
       "type": "object",
@@ -502,7 +502,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": {
-          "description": "`running` pulses unless the person asked for less motion.",
+          "description": "`running` is drawn as still going, unless the person asked for less motion.",
           "enum": ["running", "finished", "error", "actionRequired"]
         },
         "label": {
@@ -677,7 +677,7 @@
       }
     },
     "ToggledEvent": {
-      "description": "A `keepOpen` entry of a section's filter was tapped; `on` is what the person asked for. The menu stays open and shows that until the page's next `set`.",
+      "description": "A `keepOpen` entry of a section's filter was tapped, the only menu here that keeps open; `on` is what the person asked for. The menu stays open and shows that until the page's next `set`.",
       "type": "object",
       "required": ["menu", "section", "itemId", "on"],
       "additionalProperties": false,

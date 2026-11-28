@@ -1,7 +1,7 @@
 /* Generated from chatListPanel.v1.schema.json by `pnpm shell:types`. Do not edit. */
 
 /**
- * What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel, beside the page it pushes aside, and takes the swipe from the left screen edge that opens it, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
+ * What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
  */
 export type ChatListPanel1 = Request | AppMessage;
 /**
@@ -65,7 +65,7 @@ export type SetResult =
     };
 
 /**
- * Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and leaves a row alone while its menu is open.
+ * Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and while a row's menu is open the next description waits until it closes.
  */
 export interface SetRequest {
   method: "chatListPanel.set";
@@ -236,7 +236,7 @@ export interface Row {
  */
 export interface Status {
   /**
-   * `running` pulses unless the person asked for less motion.
+   * `running` is drawn as still going, unless the person asked for less motion.
    */
   kind: "running" | "finished" | "error" | "actionRequired";
   label: Text;
@@ -336,7 +336,7 @@ export interface CloseRequest {
   method: "chatListPanel.close";
 }
 /**
- * The app draws no panel any more and gives the left edge back; the page shows its web panel again.
+ * The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before in the same way.
  */
 export interface HideRequest {
   method: "chatListPanel.hide";
@@ -385,7 +385,7 @@ export interface ToggledEventMessage {
   payload: ToggledEvent;
 }
 /**
- * A `keepOpen` entry of a section's filter was tapped; `on` is what the person asked for. The menu stays open and shows that until the page's next `set`.
+ * A `keepOpen` entry of a section's filter was tapped, the only menu here that keeps open; `on` is what the person asked for. The menu stays open and shows that until the page's next `set`.
  */
 export interface ToggledEvent {
   menu: "filter";
