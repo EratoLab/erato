@@ -218,7 +218,7 @@
     "Color": {
       "description": "An sRGB colour from the page's theme, for the appearance it shows now.",
       "type": "string",
-      "pattern": "^#[0-9a-f]{6}$"
+      "pattern": "^#[0-9a-fA-F]{6}$"
     },
     "SpokenLabel": {
       "description": "What VoiceOver reads in place of the label (\"Edit queued message\").",
@@ -248,14 +248,14 @@
         },
         "add": { "$ref": "#/$defs/Add" },
         "chips": {
-          "description": "What goes with the next message, above the field: files, and the modes it runs in.",
+          "description": "What goes with the next message, above the field: files, and the modes it runs in. Each id once.",
           "type": "array",
           "minItems": 1,
           "maxItems": 50,
           "items": { "$ref": "#/$defs/Chip" }
         },
         "notices": {
-          "description": "One line each, above the chips, in this order.",
+          "description": "One line each, above the chips, in this order. Each id once.",
           "type": "array",
           "minItems": 1,
           "maxItems": 6,
@@ -380,7 +380,7 @@
           "const": true
         },
         "actions": {
-          "description": "Buttons at the end of the line; a tap sends `noticeAction`.",
+          "description": "Buttons at the end of the line; a tap sends `noticeAction`. Each id once in its notice.",
           "type": "array",
           "minItems": 1,
           "maxItems": 2,

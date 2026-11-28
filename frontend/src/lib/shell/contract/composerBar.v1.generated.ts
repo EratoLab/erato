@@ -68,11 +68,11 @@ export interface Bar {
   status?: string;
   add?: Add;
   /**
-   * What goes with the next message, above the field: files, and the modes it runs in.
+   * What goes with the next message, above the field: files, and the modes it runs in. Each id once.
    */
   chips?: Chip[];
   /**
-   * One line each, above the chips, in this order.
+   * One line each, above the chips, in this order. Each id once.
    */
   notices?: Notice[];
   /**
@@ -225,7 +225,7 @@ export interface Notice {
    */
   busy?: true;
   /**
-   * Buttons at the end of the line; a tap sends `noticeAction`.
+   * Buttons at the end of the line; a tap sends `noticeAction`. Each id once in its notice.
    */
   actions?: {
     id: Id;
