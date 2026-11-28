@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { i18n } from "@lingui/core";
 
+import { buildComposerBarCatalogue } from "@/lib/shell/composer/catalogue";
 import { buildSystemMenusCatalogue } from "@/lib/shell/menus/catalogue";
 
 import type { CapabilityCatalogue } from "./capabilityCatalogue";
@@ -11,6 +12,7 @@ import type { Messages } from "@lingui/core";
 /** Every capability's catalogue; a new capability adds its builder here. */
 const SHELL_CATALOGUES: readonly (() => CapabilityCatalogue)[] = [
   buildSystemMenusCatalogue,
+  buildComposerBarCatalogue,
 ];
 
 /**

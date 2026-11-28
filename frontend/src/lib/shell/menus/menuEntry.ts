@@ -7,7 +7,10 @@ import type {
   ShellMenuItem,
 } from "@/lib/shell/contract/systemMenus";
 
-/** The page's own icons a menu entry can name; each drawing resolves them. */
+/**
+ * The page's own icons a menu entry or the composer bar can name; each
+ * drawing resolves them.
+ */
 export type MenuIconName =
   | "pin"
   | "unpin"
@@ -20,7 +23,14 @@ export type MenuIconName =
   | "uploadComputer"
   | "uploadCloud"
   /** What a tool without an icon of its own is drawn with. */
-  | "tool";
+  | "tool"
+  | "add"
+  | "send"
+  | "stop"
+  | "audioMode"
+  | "dictation"
+  | "file"
+  | "lock";
 
 export type MenuIcon =
   | { name: MenuIconName }

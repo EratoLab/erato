@@ -1,4 +1,4 @@
-import { plural, t } from "@lingui/core/macro";
+import { t } from "@lingui/core/macro";
 import clsx from "clsx";
 import {
   Fragment,
@@ -11,7 +11,10 @@ import {
 } from "react";
 
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
-import { toolsHeaderLabel } from "@/lib/shell/menus/addMenuTexts";
+import {
+  addMenuTriggerLabel,
+  toolsHeaderLabel,
+} from "@/lib/shell/menus/addMenuTexts";
 
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
 import { Button } from "../Controls/Button";
@@ -579,20 +582,7 @@ export function ChatInputAddMenu({
           variant="icon-only"
           size="sm"
           disabled={isBusy}
-          aria-label={
-            selectedToolCount > 0
-              ? t({
-                  id: "chatInput.addMenu.triggerWithTools",
-                  message: plural(selectedToolCount, {
-                    one: "Add files and tools, # tool switched on",
-                    other: "Add files and tools, # tools switched on",
-                  }),
-                })
-              : t({
-                  id: "chatInput.addMenu.trigger",
-                  message: "Add files and tools",
-                })
-          }
+          aria-label={addMenuTriggerLabel(selectedToolCount)}
           data-testid="chat-input-add-menu-trigger"
           className={className}
           icon={

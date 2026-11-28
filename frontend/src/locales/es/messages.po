@@ -1951,12 +1951,12 @@ msgid "chat.audio.card_understood.unclear"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.hesitation_held"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.mode.speaking"
 msgstr "Hablando"
 
@@ -2668,7 +2668,7 @@ msgid "chat.input.sendLimit.count"
 msgstr "No se puede enviar: un mensaje puede llevar como máximo {limit} archivos. Quita algunos para enviar."
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.input.sendLimit.countButton"
 msgstr "No se puede enviar: se superó el límite de archivos"
 
@@ -2678,7 +2678,7 @@ msgid "chat.input.sendLimit.size"
 msgstr "{count, plural, one {No se puede enviar: {names} supera el límite de {limit}. Quítalo para enviar.} other {No se puede enviar: {names} superan el límite de {limit}. Quítalos para enviar.}}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.input.sendLimit.sizeButton"
 msgstr "No se puede enviar: se superó el límite de tamaño de archivo"
 
@@ -3354,12 +3354,12 @@ msgid "chatInput.addMenu.toolsHeader"
 msgstr "Herramientas"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatInputAddMenu.tsx
+#: src/lib/shell/menus/addMenuTexts.ts
 msgid "chatInput.addMenu.trigger"
 msgstr "Agregar archivos y herramientas"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatInputAddMenu.tsx
+#: src/lib/shell/menus/addMenuTexts.ts
 msgid "chatInput.addMenu.triggerWithTools"
 msgstr "{selectedToolCount, plural, one {Agregar archivos y herramientas, # herramienta activada} other {Agregar archivos y herramientas, # herramientas activadas}}"
 
@@ -4003,6 +4003,7 @@ msgstr ""
 #: src/components/ui/FileUpload/AttachmentTile.tsx
 #: src/components/ui/FileUpload/FilePreviewButton.tsx
 #: src/components/ui/Teams/TeamsTranscriptDetail.tsx
+#: src/lib/shell/composer/describeComposerBar.ts
 msgid "common.remove"
 msgstr "Eliminar"
 
@@ -12193,8 +12194,8 @@ msgstr ""
 #~ msgid "{0, plural, =0 {No files} one {# file} other {# files}}"
 #~ msgstr "{0, plural, =0 {Sin archivos} one {# archivo} other {# archivos}}"
 
-#. placeholder {0}: queuedMessage.attachedFiles.length
-#: src/components/ui/Chat/ChatInput.tsx
+#. placeholder {0}: queued.attachedFiles.length
+#: src/lib/shell/composer/composerTexts.ts
 msgid "{0, plural, one {# attachment ready to send} other {# attachments ready to send}}"
 msgstr ""
 
@@ -12458,8 +12459,7 @@ msgstr "La selección del dispositivo de entrada de audio no es compatible con e
 #~ msgid "Audio input is not supported in this browser."
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
-#: src/components/ui/Chat/ChatInputAudioModeButton.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Audio mode is on"
 msgstr "El modo de audio está activado"
 
@@ -12565,7 +12565,7 @@ msgstr "Cancelar"
 #~ msgid "Cancel action"
 #~ msgstr "Cancelar acción"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Cancel queued message"
 msgstr ""
 
@@ -12601,7 +12601,7 @@ msgstr "Cancelado"
 #~ msgid "Cannot send: File size limit exceeded"
 #~ msgstr "No se puede enviar: se superó el límite de tamaño de archivo"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Cannot send: Token limit exceeded"
 msgstr "No se puede enviar: Límite de tokens excedido"
 
@@ -12869,6 +12869,7 @@ msgid "Dictation stopped automatically after the configured maximum duration."
 msgstr "El dictado se detuvo automáticamente tras la duración máxima configurada."
 
 #: src/components/ui/Feedback/Alert.tsx
+#: src/lib/shell/composer/describeComposerBar.ts
 msgid "Dismiss"
 msgstr "Descartar"
 
@@ -12913,7 +12914,7 @@ msgstr "Editar"
 #~ msgid "Edit Assistant Settings"
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Edit queued message"
 msgstr ""
 
@@ -13034,11 +13035,11 @@ msgstr "Archivo"
 #~ msgid "Filter assistants"
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Finishing audio transcript"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Finishing dictation"
 msgstr "Finalizando dictado"
 
@@ -13123,8 +13124,7 @@ msgstr "Mayores contribuciones de contexto de archivos:"
 #~ msgid "Link"
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
-#: src/components/ui/Chat/ChatInputAudioModeButton.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Listening"
 msgstr "Escuchando"
 
@@ -13410,19 +13410,19 @@ msgstr "Vista previa:"
 msgid "Queue — sends when the response finishes"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Queue message"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Queued — sends after you respond to the confirmation"
 msgstr "En cola — se envía cuando respondas a la confirmación"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Queued — sends when response finishes"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Queued — sends when the waiting tasks finish"
 msgstr ""
 
@@ -13586,7 +13586,7 @@ msgstr "Buscando..."
 #~ msgid "Selection"
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Send message"
 msgstr "Enviar mensaje"
 
@@ -13671,11 +13671,11 @@ msgstr "Algo salió mal al cargar la interfaz de chat."
 msgid "Source email"
 msgstr "Correo de origen"
 
-#: src/components/ui/Chat/ChatInputAudioModeButton.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Start audio mode"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Start dictation"
 msgstr "Iniciar dictado"
 
@@ -13693,19 +13693,19 @@ msgstr ""
 msgid "starter_prompts.<starter-prompt-id>.title"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Starting audio transcript recording"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Starting dictation"
 msgstr "Iniciando dictado"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Stop"
 msgstr "Detener"
 
-#: src/components/ui/Chat/ChatInputAudioModeButton.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Stop audio mode"
 msgstr ""
 
@@ -13713,11 +13713,11 @@ msgstr ""
 #~ msgid "Stop audio recording"
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Stop audio transcript recording"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Stop dictation"
 msgstr "Detener dictado"
 
@@ -13863,8 +13863,8 @@ msgstr ""
 #~ msgid "The work limit was reached."
 #~ msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/Feedback/LoadingIndicator.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Thinking"
 msgstr "Pensando"
 
