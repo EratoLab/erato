@@ -3061,10 +3061,11 @@ describe("useAudioDictationRecorder in a conversation the app shell's voice audi
       await act(async () => {
         hook.result.current.toggleDictation();
       });
+      // isDictationStarting is already false before the start begins.
       await waitFor(() =>
-        expect(hook.result.current.isDictationStarting).toBe(false),
+        expect(hook.result.current.dictationError).toMatch(/disconnected/),
       );
-      expect(hook.result.current.dictationError).toMatch(/disconnected/);
+      expect(hook.result.current.isDictationStarting).toBe(false);
       expect(
         request.mock.calls.filter(([method]) => method === "voiceAudio.open"),
       ).toHaveLength(1);
