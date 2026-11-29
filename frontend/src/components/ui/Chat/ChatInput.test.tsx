@@ -10793,9 +10793,11 @@ describe("ChatInput", () => {
 
       it.each([
         ["Ja, mach das.", 600],
-        ["Nein.", 1200],
+        // The deployment's 500 ms for a turn, and 700 ms more.
+        ["Nein.", 1232],
+        ["Warum?", 400],
       ])(
-        "words over the voice that are three or more, or said at length (%j in %i ms), are the next message",
+        "words over the voice that are three or more, said at length, or a question (%j in %i ms), are the next message",
         async (transcript, speechMs) => {
           sendingHandlers();
           const toggleDictation = vi.fn();

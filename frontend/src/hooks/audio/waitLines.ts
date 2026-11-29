@@ -10,8 +10,10 @@ import {
   afterReplyAudio,
   holdReplyAudio,
   noteVoiceChunk,
+  onSpeechHushed,
   onSpeechInterrupted,
   releaseReplyAudio,
+  speechHushed,
   useSpeechPlayback,
 } from "./speechPlayback";
 
@@ -460,6 +462,14 @@ export function stopWaitLines() {
 }
 
 onSpeechInterrupted(stopWaitLines);
+// Speech over the voice not confirmed yet: the line falls silent and is not
+// said again, but the turn waits on, and what waits for the line (the
+// answer, a card) waits until the voice goes on.
+onSpeechHushed((hushed) => {
+  if (hushed) queue.stop();
+  else if (lineDone) lineEnded();
+  else plan();
+});
 // Whatever ends a turn, nothing the voice says may play into a recording
 // without the echo-cancelling hold.
 onMicrophoneOpened(stopWaitLines);
@@ -507,6 +517,7 @@ const openerSlot = (loaded: Loaded): "opener" | "opener_short" => {
 function plan() {
   clearTimeout(timer);
   timer = undefined;
+  if (speechHushed()) return;
   const current = turn;
   const loaded = linesOf(current);
   if (!current || !loaded || !current.checked) return;
@@ -629,6 +640,7 @@ export function sayAsideLine(
     current !== of ||
     clips.length === 0 ||
     busy ||
+    speechHushed() ||
     !playbackPlays(context) ||
     !speech.enabled ||
     !speech.conversational

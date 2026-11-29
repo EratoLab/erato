@@ -375,6 +375,53 @@ describe("the voice through the app shell", () => {
     ).toEqual(paused.chunks.map(({ audio }) => audio));
   });
 
+  it("paused again before a new phrase start, goes on from where it was, not from the same onset", async () => {
+    const { request, voice } = await opened();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      const queue = createShellVoiceQueue(vi.fn());
+      const chunks = [spoken(300), pcm(200), spoken(300)].map((audio) => ({
+        audio,
+        sampleRate: RATE,
+      }));
+      for (const chunk of chunks) queue.enqueue(voice, chunk);
+      await settle();
+      const heardTo = (ids: string[], ms: number[], start: number) => {
+        let at = start;
+        emitHostShellEvent("voiceAudio.started", { id: ids[0], at });
+        for (const [index, length] of ms.entries()) {
+          at += length;
+          emitHostShellEvent("voiceAudio.played", {
+            id: ids[index],
+            at,
+            durationMs: length,
+          });
+          emitHostShellEvent("voiceAudio.started", { id: ids[index + 1], at });
+        }
+        return at;
+      };
+      const first = played(request).map(({ id }) => id);
+      clock.mockReturnValue(heardTo(first, [300, 200], 1_000_000) + 100);
+      const paused = queue.pause();
+      for (const chunk of paused.chunks) queue.enqueue(voice, chunk);
+      await settle();
+      // The gap's last 40 ms, then the phrase, which is paused 60 ms in.
+      const again = played(request)
+        .slice(3)
+        .map(({ id }) => id);
+      clock.mockReturnValue(heardTo(again, [40], 2_000_000) + 60);
+
+      expect(queue.pause().chunks).toEqual([
+        {
+          audio: slicePcm16(chunks[2].audio, (RATE * 60) / 1000),
+          sampleRate: RATE,
+        },
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("forgets what was heard before a pause once the queue is stopped", async () => {
     let unplayed: string[] = [];
     const { request, voice } = await opened({

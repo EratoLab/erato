@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import {
   createPcmQueue,
+  fadeVoices,
   playbackContext,
   playbackPlays,
   resumePlaybackContext,
@@ -115,10 +116,13 @@ export function voiceTextAtPause(): string {
 /** Whether the user talked over the reply's own voice. */
 export const replySoundedAtPause = (): boolean => replySounded;
 
+/** The passage of `log` playing at `at`, or `back` passages before it. */
+const passageAt = (log: readonly Said[], at: number, back = 0) =>
+  log.filter((entry) => entry.startsAt <= at).at(-1 - back);
+
 /** {@link voiceTextAtPause} for passages `log` at playback time `at`. */
 export function voiceTextAt(log: readonly Said[], at: number): string {
-  const started = log.filter((entry) => entry.startsAt <= at);
-  const current = started.at(-1);
+  const current = passageAt(log, at);
   if (!current || at > current.endsAt + STILL_SOUNDING_S) return "";
   const length = current.text.length;
   const duration = current.endsAt - current.startsAt;
@@ -127,7 +131,7 @@ export function voiceTextAt(log: readonly Said[], at: number): string {
   const spot = Math.min(length, Math.round((at - current.startsAt) * rate));
   const earlier =
     spot < HEARD_BEFORE_CHARS
-      ? (started.at(-2)?.text.slice(-(HEARD_BEFORE_CHARS - spot)) ?? "")
+      ? (passageAt(log, at, 1)?.text.slice(-(HEARD_BEFORE_CHARS - spot)) ?? "")
       : "";
   return `${earlier} ${current.text.slice(
     Math.max(0, spot - HEARD_BEFORE_CHARS),
@@ -264,6 +268,30 @@ const interrupted = () => {
   for (const listener of interruptListeners) listener();
 };
 
+/** The voice is silent for speech over it that is not confirmed yet. */
+let hushed = false;
+const hushListeners = new Set<(hushed: boolean) => void>();
+
+/**
+ * Hears the voice fall silent for speech over it that is not confirmed yet,
+ * and go on or stop afterwards: whatever else speaks for the turn (a wait
+ * line) falls silent with it, and starts nothing new meanwhile.
+ */
+export function onSpeechHushed(
+  listener: (hushed: boolean) => void,
+): () => void {
+  hushListeners.add(listener);
+  return () => hushListeners.delete(listener);
+}
+
+export const speechHushed = (): boolean => hushed;
+
+const setHushed = (value: boolean) => {
+  if (hushed === value) return;
+  hushed = value;
+  for (const listener of hushListeners) listener(value);
+};
+
 /**
  * Resolves once the reply's voice has played out the audio it has, at once
  * when it has none: a wait line after a spoken part waits for its end.
@@ -351,42 +379,52 @@ export function stopSpeechPlayback(streamKey?: string) {
   useSpeechPlayback.setState({ playing: false, paused: false });
   settleQuiet();
   interrupted();
+  setHushed(false);
 }
 
 /**
- * The user may be talking over the voice: it falls silent at once, and so
- * does whatever else speaks for the turn, but what it has not said yet is
- * kept, and so is what still arrives for the response. It still counts as
- * speaking until the speech is confirmed ({@link pauseSpeechPlayback}) or
- * was only a sound ({@link resumeSpeechPlayback}).
+ * The user may be talking over the voice: every voice fades out at once,
+ * but what the reply has not said yet is kept, and so is what still arrives
+ * for it. It still counts as speaking until the speech is confirmed
+ * ({@link pauseSpeechPlayback}) or was only a sound ({@link hushVoice}).
  */
-export function hushSpeechPlayback() {
+function hushSpeechPlayback() {
   // Already silent: the moment it fell silent is the one that counts.
-  if (held !== null) return;
+  if (hushed) return;
   const context = playbackContext();
   pausedAt = context?.currentTime ?? null;
   replySounded = queue.active;
   // Passages queued but not begun are said again later, if at all.
   const at = pausedAt;
   if (at !== null) said = said.filter((entry) => entry.startsAt <= at);
-  if (!accepting || !context) return;
-  clearUnderrun();
-  const paused = queue.pause(context);
-  held = paused.chunks;
-  replayFrom = paused.playedAt;
-  if (gate) held.push(...gate);
-  gate = null;
-  interrupted();
+  fadeVoices();
+  if (accepting && context) {
+    clearUnderrun();
+    const paused = queue.pause(context);
+    held = paused.chunks;
+    replayFrom = paused.playedAt;
+    if (gate) held.push(...gate);
+    gate = null;
+  }
+  setHushed(true);
+}
+
+/** Speech over the voice may be starting, or it was only a sound. */
+export function hushVoice(paused: boolean) {
+  if (paused) hushSpeechPlayback();
+  else resumeSpeechPlayback();
 }
 
 /**
  * The user talks over the voice: it is silent, and keeps what it has not
- * said yet until it is known whether that was a turn or only a sound.
+ * said yet until it is known whether that was a turn or only a sound; what
+ * else speaks for the turn stops.
  */
 export function pauseSpeechPlayback() {
   hushSpeechPlayback();
-  if (held !== null)
-    useSpeechPlayback.setState({ playing: false, paused: true });
+  if (held === null) return;
+  useSpeechPlayback.setState({ playing: false, paused: true });
+  interrupted();
 }
 
 /**
@@ -394,11 +432,16 @@ export function pauseSpeechPlayback() {
  * the phrase it was cut off in.
  */
 export function resumeSpeechPlayback() {
+  if (!hushed) return;
   const chunks = held;
-  if (chunks === null) return;
   held = null;
   const from = replayFrom ?? pausedAt;
   replayFrom = null;
+  if (chunks !== null) goOn(chunks, from);
+  setHushed(false);
+}
+
+function goOn(chunks: PcmChunk[], from: number | null) {
   useSpeechPlayback.setState({ paused: false });
   const context = playbackContext();
   if (!playbackPlays(context) || chunks.length === 0) {
@@ -407,10 +450,7 @@ export function resumeSpeechPlayback() {
   }
   // The passage it goes on in is logged again as begun that long before
   // now, so a later talk-over finds it.
-  const cut =
-    from === null
-      ? undefined
-      : said.filter((entry) => entry.startsAt <= from).at(-1);
+  const cut = from === null ? undefined : passageAt(said, from);
   if (cut && from !== null && !chunks[0].text) {
     const shift = context.currentTime - from;
     said = [

@@ -1,5 +1,3 @@
-import { SPEECH_FRAME_PROBABILITY } from "./audioTuning";
-
 /**
  * Whether the user is talking over the voice, read off the speech
  * probability the voice detector gives every frame. The voice's own sound
@@ -107,21 +105,24 @@ export interface SpokeOn {
   sinceMs: number;
   /** Speech in the window after the skipped start. */
   speechMs: number;
-  /** All speech since the stretch that paused the voice began. */
-  heardMs: number;
+  /** The recording's speech before the stretch that paused the voice. */
+  speechBeforeMs: number;
 }
 
 /**
  * `outputDelayMs`: how late the device plays what the page sends it.
- * `heardMs`: the stretch's speech before the voice paused.
+ * `speechBeforeMs`: as in {@link SpokeOn}.
  */
-export const spokeOnStart = (outputDelayMs = 0, heardMs = 0): SpokeOn => ({
+export const spokeOnStart = (
+  outputDelayMs = 0,
+  speechBeforeMs = 0,
+): SpokeOn => ({
   skipMs:
     SPOKE_ON_SKIP_MS +
     (Number.isFinite(outputDelayMs) ? Math.max(0, outputDelayMs) : 0),
   sinceMs: 0,
   speechMs: 0,
-  heardMs,
+  speechBeforeMs,
 });
 
 export function spokeOnStep(
@@ -139,10 +140,6 @@ export function spokeOnStep(
       inWindow && probability >= OVER_VOICE_SPEECH_PROBABILITY
         ? state.speechMs + frameMs
         : state.speechMs,
-    heardMs:
-      probability >= SPEECH_FRAME_PROBABILITY
-        ? state.heardMs + frameMs
-        : state.heardMs,
   };
 }
 

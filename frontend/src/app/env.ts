@@ -130,7 +130,7 @@ export type Env = {
   audioConversationalHesitations?: Partial<Record<string, string[]>>;
   /** The user can speak over a reply's voice, and the voice yields. */
   audioConversationalTalkOverVoice?: boolean;
-  /** Speech over the voice that stops it, in milliseconds. */
+  /** Speech over the voice that counts as a turn, in milliseconds. */
   audioConversationalTalkOverVoiceMinSpeechMs?: number;
   /**
    * While a microphone with echo cancellation is open, the voice plays as a

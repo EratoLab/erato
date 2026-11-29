@@ -226,7 +226,7 @@ it("fades every voice out when the user talks over it, and is up again for what 
   const output = createGain.mock.results[0].value as ReturnType<
     MockAudioContext["createGain"]
   >;
-  p.hushSpeechPlayback();
+  p.hushVoice(true);
   expect(output.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
     0,
     expect.closeTo(1.025, 9),
@@ -299,10 +299,15 @@ describe("talking over a reply", () => {
   it("falls silent for speech not confirmed yet but still counts as speaking, and goes on when it was only a sound", async () => {
     const p = await speaking();
     const interrupted = vi.fn();
+    const hushed = vi.fn();
     p.onSpeechInterrupted(interrupted);
-    p.hushSpeechPlayback();
+    p.onSpeechHushed(hushed);
+    p.hushVoice(true);
     expect(stops).toHaveBeenCalledTimes(2);
-    expect(interrupted).toHaveBeenCalledTimes(1);
+    // What else speaks for the turn falls silent but is not ended.
+    expect(interrupted).not.toHaveBeenCalled();
+    expect(hushed.mock.calls).toEqual([[true]]);
+    expect(p.speechHushed()).toBe(true);
     expect(p.useSpeechPlayback.getState()).toMatchObject({
       playing: true,
       paused: false,
@@ -310,7 +315,8 @@ describe("talking over a reply", () => {
     p.playSpeechChunk("m1", 2, "AQIDBA==", 24000, "chat-1");
     expect(starts).toHaveLength(2);
 
-    p.resumeSpeechPlayback();
+    p.hushVoice(false);
+    expect(hushed.mock.calls).toEqual([[true], [false]]);
     expect(starts).toHaveLength(5);
     expect(p.useSpeechPlayback.getState()).toMatchObject({
       playing: true,
@@ -321,10 +327,14 @@ describe("talking over a reply", () => {
   it("confirmed speech keeps the moment the voice fell silent, and whether the reply was sounding then", async () => {
     const p = await speaking();
     const { playbackContext } = await import("./pcmPlayback");
-    p.hushSpeechPlayback();
+    const interrupted = vi.fn();
+    p.onSpeechInterrupted(interrupted);
+    p.hushVoice(true);
     Object.assign(playbackContext() as object, { currentTime: 1.4 });
     p.pauseSpeechPlayback();
     expect(stops).toHaveBeenCalledTimes(2);
+    // Now a turn: what else speaks for it ends.
+    expect(interrupted).toHaveBeenCalledTimes(1);
     expect(p.replySoundedAtPause()).toBe(true);
     expect(p.useSpeechPlayback.getState()).toMatchObject({
       playing: false,
@@ -342,7 +352,7 @@ describe("talking over a reply", () => {
     });
     for (const end of ended.splice(0)) end();
     expect(p.useSpeechPlayback.getState().playing).toBe(true);
-    p.hushSpeechPlayback();
+    p.hushVoice(true);
     p.endSpeechResponse("chat-1");
     expect(p.useSpeechPlayback.getState().playing).toBe(true);
 

@@ -100,7 +100,7 @@ interface AudioConversationalFeatureConfig {
   hesitationsByLanguage?: Partial<Record<string, string[]>>;
   /** The user can speak over the voice, and the voice yields. */
   talkOverVoice?: boolean;
-  /** Speech over the voice that stops it, in milliseconds; 300 when omitted. */
+  /** Speech over the voice that counts as a turn, in milliseconds; 300 when omitted. */
   talkOverVoiceMinSpeechMs?: number;
   /** The voice is conversation audio while the microphone listens; on when omitted. */
   voiceMediaStreamOutput?: boolean;

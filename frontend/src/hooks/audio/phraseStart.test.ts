@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import { pcm16 } from "@/test/pcm16";
+
 import {
   PHRASE_GAP_MS,
   PHRASE_LEAD_MS,
   RESUME_LOOKBACK_S,
+  keepRecent,
   phraseStart,
-  type PlayedPiece,
+  replayFromPhrase,
+  type VoicePiece,
 } from "./phraseStart";
 
 const RATE = 24000;
@@ -18,14 +22,36 @@ const voice = (ms: number) =>
   );
 const quiet = (ms: number) => new Float32Array(samplesIn(ms));
 
-/** Pieces played back to back from `startsAt`, as the voice's queue logs them. */
-const pieces = (parts: Float32Array[], startsAt = 10): PlayedPiece[] => {
+const piece = (samples: Float32Array, startsAt?: number): VoicePiece => ({
+  chunk: {
+    audio: pcm16(Array.from(samples, (value) => Math.round(value * 32767))),
+    sampleRate: RATE,
+  },
+  samples: () => samples,
+  seconds: samples.length / RATE,
+  startsAt,
+});
+
+/**
+ * Pieces played back to back from `startsAt`, as the voice's queue logs them;
+ * a number between them is real silence of that many ms.
+ */
+const pieces = (
+  parts: (Float32Array | number)[],
+  { startsAt = 10, opensVoice = false } = {},
+): VoicePiece[] => {
   let at = startsAt;
-  return parts.map((samples) => {
-    const piece = { samples, sampleRate: RATE, startsAt: at };
-    at += samples.length / RATE;
-    return piece;
-  });
+  const played: VoicePiece[] = [];
+  for (const part of parts) {
+    if (typeof part === "number") {
+      at += part / 1000;
+      continue;
+    }
+    played.push(piece(part, at));
+    at += part.length / RATE;
+  }
+  if (opensVoice && played[0]) played[0].opensVoice = true;
+  return played;
 };
 
 describe("where a paused voice goes on", () => {
@@ -62,12 +88,50 @@ describe("where a paused voice goes on", () => {
     });
   });
 
+  it("paused at the start of a gap after a phrase, does not say that phrase again", () => {
+    const played = pieces([voice(300), quiet(80), quiet(150), voice(300)]);
+    // 20 ms into the gap: the quiet after the pause makes it a gap too.
+    expect(phraseStart(played, 10 + 0.32)).toEqual({ index: 1, sample: 0 });
+    // 60 ms in: the 40 ms before the pause are kept.
+    expect(phraseStart(played, 10 + 0.36)).toEqual({
+      index: 1,
+      sample: samplesIn(20),
+    });
+  });
+
+  it("counts real silence between pieces as a gap, and goes on with the piece after it", () => {
+    const played = pieces([voice(300), 200, voice(300), voice(300)]);
+    expect(phraseStart(played, 10 + 0.5 + 0.4)).toEqual({
+      index: 1,
+      sample: 0,
+    });
+    // A short stall of the stream inside a word is no phrase start.
+    const stalled = pieces([voice(300), 50, voice(300), voice(300)]);
+    expect(phraseStart(stalled, 10 + 0.65 + 0.1)).toEqual({
+      index: 2,
+      sample: 0,
+    });
+  });
+
+  it("takes the start of a reply that began from silence for a phrase start", () => {
+    const played = pieces([voice(300), voice(300)], { opensVoice: true });
+    expect(phraseStart(played, 10 + 0.4)).toEqual({ index: 0, sample: 0 });
+  });
+
   it("takes no short hush inside a word for a phrase's start", () => {
     const played = pieces([voice(300), quiet(PHRASE_GAP_MS - 20), voice(300)]);
     // No gap long enough: the start of the piece playing.
     expect(phraseStart(played, 10 + 0.4 + 0.2)).toEqual({
       index: 2,
       sample: 0,
+    });
+  });
+
+  it("goes on from where it was when it went on after a pause and passed no phrase start since", () => {
+    const played = pieces([quiet(40), voice(300)]);
+    expect(phraseStart(played, 10 + 0.04 + 0.1, { resumed: true })).toEqual({
+      index: 1,
+      sample: samplesIn(100),
     });
   });
 
@@ -90,5 +154,34 @@ describe("where a paused voice goes on", () => {
       sample: 0,
     });
     expect(phraseStart([], 9)).toEqual({ index: 0, sample: 0 });
+  });
+});
+
+describe("what a paused voice says again", () => {
+  it("cuts the first chunk at the phrase start, and drops its text", () => {
+    const played = pieces([voice(400), quiet(200), voice(300)]);
+    played[1].chunk = { ...played[1].chunk, text: "Zweiter Satz." };
+    const paused = replayFromPhrase(played, 10 + 0.7);
+    expect(paused.chunks).toHaveLength(2);
+    expect(paused.chunks[0].text).toBeUndefined();
+    expect(paused.playedAt).toBeCloseTo(10 + 0.4 + 0.16, 6);
+  });
+
+  it("never skips a piece only the player can tell was heard to its end", () => {
+    const played = pieces([voice(300)]);
+    const waiting = { ...piece(voice(300)), startsAt: undefined };
+    // By the clock the first piece is over; the player has not said so.
+    const paused = replayFromPhrase([...played, waiting], 10 + 0.31, {
+      heardFrom: 0,
+    });
+    expect(paused.from).toEqual({ index: 0, sample: 0 });
+    expect(paused.chunks).toHaveLength(2);
+  });
+
+  it("keeps what ended no longer than 2.5 s ago, and what has not begun", () => {
+    const old = { startsAt: 1, seconds: 1 };
+    const recent = { startsAt: 4, seconds: 1 };
+    const coming = { seconds: 1 };
+    expect(keepRecent([old, recent, coming], 6)).toEqual([recent, coming]);
   });
 });

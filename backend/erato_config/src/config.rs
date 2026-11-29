@@ -9935,8 +9935,9 @@ pub struct AudioConversationalConfig {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub talk_over_voice: bool,
-    /// How long, in milliseconds, speech over the voice must last before the
-    /// voice stops. Defaults to `300`; allowed from `200` to `2000`.
+    /// How long, in milliseconds, speech over the voice must last to count as
+    /// a turn. The voice pauses sooner, and goes on if the sound ends before
+    /// this. Defaults to `300`; allowed from `200` to `2000`.
     #[serde(default = "default_talk_over_voice_min_speech_ms")]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub talk_over_voice_min_speech_ms: u32,

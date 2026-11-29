@@ -1,6 +1,7 @@
 import { numbersSaid } from "@/lib/toolCallGist/spokenNumbers";
 
 import { foldSpokenWords } from "./spokenWords";
+import { resolveOverVoiceMinSpeechMs } from "./talkOverVoice";
 
 import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
 
@@ -13,19 +14,33 @@ export type OverVoiceTurn = "empty" | "echo" | "backchannel" | "message";
 
 /**
  * A word or two said briefly over the voice ("ja", "genau", "mhm, okay")
- * tells it to go on, as between people: no turn of its own.
+ * tells it to go on, as between people: no turn of its own. A question is
+ * always one. Briefly is at most this much longer than the speech a turn
+ * over the voice needs (`talk_over_voice_min_speech_ms`).
  */
 export const BACKCHANNEL_MAX_WORDS = 2;
-export const BACKCHANNEL_MAX_SPEECH_MS = 1000;
+export const BACKCHANNEL_EXTRA_SPEECH_MS = 700;
 
-/** Words as the language's own rules divide them, spaces or not. */
-export function wordCount(text: string): number {
+/** Scripts written without spaces between words. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/**
+ * Words as the rules of `language` divide them; unknown where the browser
+ * cannot divide a script written without spaces.
+ */
+export function wordCount(text: string, language?: string): number | undefined {
   if (typeof Intl.Segmenter !== "function")
-    return text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
+    return UNSPACED.test(text) ? undefined : foldSpokenWords(text).length;
+  let segmenter: Intl.Segmenter;
+  try {
+    segmenter = new Intl.Segmenter(language, { granularity: "word" });
+  } catch {
+    // A tag the browser does not take ("de_DE"): its own rules.
+    segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+  }
   let count = 0;
-  for (const segment of new Intl.Segmenter(undefined, {
-    granularity: "word",
-  }).segment(text))
+  for (const segment of segmenter.segment(text))
     if (segment.isWordLike) count += 1;
   return count;
 }
@@ -116,7 +131,8 @@ export function echoCoverage(said: string[], voice: string[]): number {
  * when nothing was sounding. `spokeOn`: the user's speech went on once the
  * voice had paused; an echo ends with the voice, so such a turn is the
  * user's even where it quotes the reply. `speechMs`: all the user said from
- * the speech that paused the voice on.
+ * the speech that paused the voice on; `minSpeechMs`: the deployment's
+ * `talk_over_voice_min_speech_ms`; `language`: the turn's.
  */
 export function classifyOverVoiceTurn(
   text: string,
@@ -124,11 +140,15 @@ export function classifyOverVoiceTurn(
     voiceText,
     spokeOn,
     speechMs,
+    minSpeechMs,
+    language,
     numberWords,
   }: {
     voiceText: string;
     spokeOn: boolean;
     speechMs?: number;
+    minSpeechMs?: number;
+    language?: string;
     numberWords?: NumberWords;
   },
 ): OverVoiceTurn {
@@ -142,10 +162,14 @@ export function classifyOverVoiceTurn(
   )
     return "echo";
   if (
-    speechMs !== undefined &&
-    speechMs <= BACKCHANNEL_MAX_SPEECH_MS &&
-    wordCount(text) <= BACKCHANNEL_MAX_WORDS
+    speechMs === undefined ||
+    speechMs >
+      resolveOverVoiceMinSpeechMs(minSpeechMs) + BACKCHANNEL_EXTRA_SPEECH_MS ||
+    /[?？]/u.test(text)
   )
-    return "backchannel";
-  return "message";
+    return "message";
+  const words = wordCount(text, language);
+  return words !== undefined && words <= BACKCHANNEL_MAX_WORDS
+    ? "backchannel"
+    : "message";
 }

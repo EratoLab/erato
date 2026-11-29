@@ -47,7 +47,7 @@ import { setReadAloudAudioModeActive } from "@/hooks/audio/readAloud";
 import { takeSpeechEnd } from "@/hooks/audio/speechEnd";
 import {
   unlockSpeechPlayback,
-  hushSpeechPlayback,
+  hushVoice,
   pauseSpeechPlayback,
   replySoundedAtPause,
   resumeSpeechPlayback,
@@ -989,13 +989,6 @@ export const ChatInput = ({
     audioModeRestartSawPendingResponseRef.current = true;
   }, []);
 
-  // Speech over the voice may be starting: it falls silent at once, and goes
-  // on from the start of its phrase when that was only a sound.
-  const handleVoicePaused = useCallback((paused: boolean) => {
-    if (paused) hushSpeechPlayback();
-    else resumeSpeechPlayback();
-  }, []);
-
   const handleTurnLanguage = useCallback((language: string) => {
     // Words to a card are no turn of their own.
     if (dictationTargetRef.current?.card) return;
@@ -1091,7 +1084,7 @@ export const ChatInput = ({
     voiceSpeaking: overVoiceSpeaking,
     overVoiceMinSpeechMs: talkOverVoiceMinSpeechMs,
     onSpeechOverVoice: handleSpeechOverVoice,
-    onVoicePaused: handleVoicePaused,
+    onVoicePaused: hushVoice,
     chatId,
     onTurnLanguage: handleTurnLanguage,
     onStoppedByHiddenPage: handleStoppedByHiddenPage,
@@ -3311,6 +3304,8 @@ export const ChatInput = ({
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
       speechMs: speechOverVoiceMs(),
+      minSpeechMs: talkOverVoiceMinSpeechMs,
+      language: hesitationLanguage,
       numberWords: deploymentNumberWords(hesitationLanguage),
     });
     if (turn === "message") {
@@ -3335,6 +3330,7 @@ export const ChatInput = ({
     message,
     speechOverVoiceMs,
     spokeOnAfterVoice,
+    talkOverVoiceMinSpeechMs,
   ]);
 
   // Auto-send latch: VAD marks the spoken turn complete, then dictation

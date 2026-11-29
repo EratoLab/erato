@@ -260,19 +260,59 @@ describe("pausing a voice the user talks over", () => {
     expect(mock.started.at(-1)?.at).toBeCloseTo(0.53, 9);
   });
 
-  it("goes back no further than where it last went on from", () => {
-    const { queue, mock, ctx } = speaking();
+  /** Queues `paused` again at `at`, as a voice that goes on does. */
+  const goOn = (
+    queue: ReturnType<typeof createPcmQueue>,
+    mock: MockContext,
+    paused: { chunks: { audio: string; sampleRate: number; text?: string }[] },
+    at: number,
+  ) => {
+    mock.currentTime = at;
+    for (const chunk of paused.chunks)
+      queue.enqueue(
+        mock as unknown as AudioContext,
+        chunk.audio,
+        chunk.sampleRate,
+        chunk.text,
+      );
+    queue.flush();
+  };
+
+  it("paused again before it passed a new phrase start, goes on from where it was, never from the same onset", () => {
+    const { queue, mock, ctx, chunks } = speaking();
     mock.currentTime = 0.03 + 1.0;
     const first = queue.pause(ctx);
-    mock.currentTime = 5;
-    for (const chunk of first.chunks)
-      queue.enqueue(ctx, chunk.audio, chunk.sampleRate, chunk.text);
-    queue.flush();
-    // Paused again right after: the gap it went on in is not looked for.
-    mock.currentTime = 5.03 + 0.1;
+    // Goes on with the gap's last 40 ms, then the phrase from 5.07 s.
+    goOn(queue, mock, first, 5);
+    // A sound pauses it again 60 ms into the phrase, and again after that.
+    mock.currentTime = 5.03 + 0.04 + 0.06;
     const again = queue.pause(ctx);
-    expect(again.chunks).toEqual(first.chunks.slice(1));
-    expect(again.playedAt).toBeCloseTo(5.03 + 0.04, 6);
+    expect(again.chunks).toEqual([
+      { audio: slicePcm16(chunks[2], (RATE * 60) / 1000), sampleRate: RATE },
+      { audio: chunks[3], sampleRate: RATE },
+    ]);
+    expect(again.playedAt).toBeCloseTo(5.13, 6);
+    goOn(queue, mock, again, 9);
+    mock.currentTime = 9.03 + 0.05;
+    const third = queue.pause(ctx);
+    expect(third.chunks[0]).toEqual({
+      audio: slicePcm16(chunks[2], (RATE * 110) / 1000),
+      sampleRate: RATE,
+    });
+  });
+
+  it("after going on, goes back to a phrase start it has passed since", () => {
+    const { queue, mock, ctx, chunks } = speaking();
+    // In the first phrase: from the start of its chunk.
+    mock.currentTime = 0.03 + 0.3;
+    const first = queue.pause(ctx);
+    goOn(queue, mock, first, 5);
+    // 100 ms into the last chunk, after the gap it said again.
+    mock.currentTime = 5.03 + 1.0;
+    expect(queue.pause(ctx).chunks[0]).toEqual({
+      audio: slicePcm16(chunks[1], (RATE * 160) / 1000),
+      sampleRate: RATE,
+    });
   });
 });
 

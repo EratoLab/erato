@@ -1,7 +1,6 @@
 import { createLogger } from "@/utils/debugLogger";
 
-import { slicePcm16 } from "./audio-pcm-codec";
-import { phraseStart, RESUME_LOOKBACK_S } from "./phraseStart";
+import { keepRecent, replayFromPhrase } from "./phraseStart";
 import {
   closeShellVoiceAudio,
   createShellVoiceQueue,
@@ -12,6 +11,8 @@ import {
   shellVoiceAudio,
 } from "./shellVoiceAudio";
 import { reviveStandingClock } from "./useAudioContextInterruptionRecovery";
+
+import type { VoicePiece } from "./phraseStart";
 
 const logger = createLogger("HOOK", "pcmPlayback");
 
@@ -346,6 +347,8 @@ export function playbackPlays(
 
 /** A voice the user talks over fades out this fast: cut off at once, it clicks. */
 const PAUSE_FADE_S = 0.025;
+/** How far ahead of the context's clock a chunk is scheduled, at least. */
+const SCHEDULE_AHEAD_S = 0.03;
 let output: GainNode | undefined;
 /** The end of the last fade, on the output's clock. */
 let fadeEndsAt = 0;
@@ -360,18 +363,21 @@ function voiceOutput(context: AudioContext): GainNode {
   return output;
 }
 
-/** Fades every voice out; what is stopped meanwhile plays to the fade's end. */
-function fadeOutVoice(context: AudioContext) {
-  const now = context.currentTime;
+/**
+ * Fades every voice on the page's output out (a reply, a wait line, an
+ * acknowledgement); a queue stopped meanwhile plays to the fade's end.
+ */
+export function fadeVoices() {
+  if (!output) return;
+  const now = output.context.currentTime;
   if (fadeEndsAt > now) return;
-  const { gain } = voiceOutput(context);
+  const { gain } = output;
   fadeEndsAt = now + PAUSE_FADE_S;
   gain.cancelScheduledValues(now);
   gain.setValueAtTime(1, now);
   gain.linearRampToValueAtTime(0, fadeEndsAt);
-  // Up again a moment after what faded has stopped, before anything new
-  // can start (30 ms ahead at the earliest).
-  gain.setValueAtTime(1, fadeEndsAt + 0.005);
+  // Up again once what faded has stopped, before anything new can start.
+  gain.setValueAtTime(1, now + SCHEDULE_AHEAD_S);
 }
 
 const fadeUnderWay = (): number | undefined =>
@@ -531,6 +537,20 @@ interface ContextQueue extends Omit<PcmQueue, "enqueue" | "pause"> {
   pause(context: AudioContext): PausedVoice;
 }
 
+const pieceOf = ({
+  audio,
+  sampleRate,
+  text,
+  buffer,
+}: PcmChunk & { buffer: AudioBuffer }): VoicePiece => {
+  const samples = buffer.getChannelData(0);
+  return {
+    chunk: { audio, sampleRate, text },
+    samples: () => samples,
+    seconds: samples.length / sampleRate,
+  };
+};
+
 function createContextQueue(
   onDrained: () => void,
   onScheduled?: OnScheduled,
@@ -538,16 +558,14 @@ function createContextQueue(
   let nextTime = 0;
   const sources = new Set<AudioBufferSourceNode>();
   /**
-   * Every chunk scheduled since the last stop, as far back as a pause looks
-   * for its phrase's start. A pause forgets it: the voice goes back no
-   * further than it went on from, or an echo that pauses it again each time
-   * it goes on would keep it saying the same phrase.
+   * What was scheduled since the last stop or pause, as far back as a pause
+   * looks for its phrase's start.
    */
-  let played: (PcmChunk & {
-    buffer: AudioBuffer;
-    startsAt: number;
-    endsAt: number;
-  })[] = [];
+  let played: VoicePiece[] = [];
+  /** The next chunk scheduled begins the voice from silence. */
+  let opensVoice = true;
+  /** The voice went on after a pause since the last stop. */
+  let resumed = false;
   /** Audio held back until the start buffer is full, and its context. */
   let waiting: {
     context: AudioContext;
@@ -568,12 +586,12 @@ function createContextQueue(
     const source = context.createBufferSource();
     source.buffer = chunk.buffer;
     source.connect(voiceOutput(context));
-    const start = Math.max(context.currentTime + 0.03, nextTime);
+    const start = Math.max(context.currentTime + SCHEDULE_AHEAD_S, nextTime);
     nextTime = start + chunk.buffer.duration;
     sources.add(source);
-    const since = context.currentTime - RESUME_LOOKBACK_S;
-    played = played.filter((entry) => entry.endsAt >= since);
-    played.push({ ...chunk, startsAt: start, endsAt: nextTime });
+    played = keepRecent(played, context.currentTime);
+    played.push({ ...pieceOf(chunk), startsAt: start, opensVoice });
+    opensVoice = false;
     onScheduled?.(chunk.text, start, nextTime);
     source.onended = () => {
       sources.delete(source);
@@ -613,6 +631,8 @@ function createContextQueue(
     }
     sources.clear();
     played = [];
+    opensVoice = true;
+    resumed = false;
     nextTime = 0;
   };
   return {
@@ -656,38 +676,16 @@ function createContextQueue(
     flush: release,
     stop,
     pause(context) {
-      const now = context.currentTime;
-      const from = phraseStart(
-        played.map(({ buffer, sampleRate, startsAt }) => ({
-          samples: buffer.getChannelData(0),
-          sampleRate,
-          startsAt,
-        })),
-        now,
+      const { chunks, playedAt } = replayFromPhrase(
+        [...played, ...(waiting?.chunks ?? []).map(pieceOf)],
+        context.currentTime,
+        { resumed },
       );
-      const first = played.at(from.index);
-      const again = played
-        .slice(from.index)
-        .map(({ audio, sampleRate, text }, at) => ({
-          audio:
-            at === 0 && from.sample > 0
-              ? slicePcm16(audio, from.sample)
-              : audio,
-          sampleRate,
-          text,
-        }));
-      const held = (waiting?.chunks ?? []).map(
-        ({ audio, sampleRate, text }) => ({ audio, sampleRate, text }),
-      );
-      if (sources.size > 0) fadeOutVoice(context);
+      fadeVoices();
       stop();
-      return {
-        chunks: [...again, ...held],
-        playedAt:
-          first && first.startsAt <= now
-            ? first.startsAt + from.sample / first.sampleRate
-            : null,
-      };
+      opensVoice = false;
+      resumed = true;
+      return { chunks, playedAt };
     },
   };
 }

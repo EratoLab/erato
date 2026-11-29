@@ -138,11 +138,4 @@ describe("speech going on once the voice paused", () => {
   it("is not known before the voice paused", () => {
     expect(spokeOn(null)).toBe(false);
   });
-
-  it("adds up all the speech heard from the stretch that paused the voice on", () => {
-    let state = spokeOnStart(0, 64);
-    for (const probability of [0.9, 0.6, 0.2, 0.55, 0.1])
-      state = spokeOnStep(state, probability, FRAME_MS);
-    expect(state.heardMs).toBe(64 + 3 * FRAME_MS);
-  });
 });

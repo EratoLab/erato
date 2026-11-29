@@ -9,11 +9,11 @@ import {
   isPlayablePcm16,
   padPcm16,
   pcm16Bytes,
-  slicePcm16,
 } from "./audio-pcm-codec";
-import { phraseStart, RESUME_LOOKBACK_S } from "./phraseStart";
+import { keepRecent, replayFromPhrase } from "./phraseStart";
 
 import type { OnScheduled, PausedVoice, PcmChunk } from "./pcmPlayback";
+import type { VoicePiece } from "./phraseStart";
 import type { HostShell } from "@/lib/hostShell";
 
 const logger = createLogger("HOOK", "shellVoiceAudio");
@@ -50,6 +50,10 @@ interface Owner {
   heard: { pause: number; audio: string[] } | null;
   /** The passage the next piece goes on with, and its audio so far. */
   passage: { text: string; seconds: number } | null;
+  /** The next piece queued begins the voice from silence. */
+  opens: boolean;
+  /** The voice went on after a pause since the last stop. */
+  resumed: boolean;
 }
 
 interface Piece {
@@ -67,7 +71,19 @@ interface Piece {
   logged: boolean;
   /** When the shell last began to play it. */
   startsAt?: number;
+  opensVoice: boolean;
 }
+
+const voicePiece = (piece: Piece): VoicePiece => {
+  let samples: Float32Array | undefined;
+  return {
+    chunk: piece.chunk,
+    samples: () => (samples ??= decodePcm16(piece.chunk.audio)),
+    seconds: piece.seconds,
+    startsAt: piece.startsAt,
+    opensVoice: piece.opensVoice,
+  };
+};
 
 const record = (payload: unknown): Record<string, unknown> =>
   typeof payload === "object" && payload !== null
@@ -195,7 +211,9 @@ export class ShellVoiceAudio {
       passage,
       sent: false,
       logged: false,
+      opensVoice: owner.opens,
     };
+    owner.opens = false;
     owner.pieces.push(piece);
     this.play(piece);
     return true;
@@ -217,45 +235,24 @@ export class ShellVoiceAudio {
     owner.pauses += 1;
     owner.heard = null;
     const queued = [...heard, ...stopped];
-    const notBegun = queued.findIndex((piece) => piece.startsAt === undefined);
-    const found = pausing
-      ? phraseStart(
-          queued
-            .slice(0, notBegun < 0 ? queued.length : notBegun)
-            .map((piece) => ({
-              samples: decodePcm16(piece.chunk.audio),
-              sampleRate: piece.chunk.sampleRate,
-              startsAt: piece.startsAt ?? 0,
-            })),
-          this.currentTime,
-        )
-      : { index: heard.length, sample: 0 };
     // Only the shell knows whether the piece playing was heard to its end.
-    const from =
-      found.index > heard.length ? { index: heard.length, sample: 0 } : found;
-    const again = queued.slice(from.index);
-    const first = again[0];
-    const offset = from.sample / first.chunk.sampleRate;
+    const { from, ...paused } = pausing
+      ? replayFromPhrase(queued.map(voicePiece), this.currentTime, {
+          resumed: owner.resumed,
+          heardFrom: heard.length,
+        })
+      : {
+          chunks: stopped.map((piece) => piece.chunk),
+          playedAt: null,
+          from: { index: heard.length, sample: 0 },
+        };
+    const first = queued[from.index];
     owner.passage = first.passage && {
       text: first.passage.text,
-      seconds: first.passage.offset + offset,
+      seconds: first.passage.offset + from.sample / first.chunk.sampleRate,
     };
     const pause = owner.pauses;
     for (const piece of stopped) this.pieces.delete(piece.id);
-    const paused: PausedVoice = {
-      chunks: again.map((piece, at) =>
-        at === 0 && from.sample > 0
-          ? {
-              ...piece.chunk,
-              audio: slicePcm16(piece.chunk.audio, from.sample),
-            }
-          : piece.chunk,
-      ),
-      playedAt:
-        first.startsAt !== undefined && first.startsAt <= this.currentTime
-          ? first.startsAt + offset
-          : null,
-    };
     if (!stopped.some((piece) => piece.sent)) return paused;
     const stop = this.ask("stop", undefined, (answer) => {
       const ids = record(answer).unplayed;
@@ -445,13 +442,8 @@ export class ShellVoiceAudio {
     if (!piece.logged)
       this.log(piece, (endedAt - (finite(durationMs) ?? 0)) / 1000);
     const { owner } = piece;
-    if (owner.pieces.includes(piece)) {
-      const since = endedAt / 1000 - RESUME_LOOKBACK_S;
-      owner.played = owner.played.filter(
-        (earlier) => (earlier.startsAt ?? 0) + earlier.seconds >= since,
-      );
-      owner.played.push(piece);
-    }
+    if (owner.pieces.includes(piece))
+      owner.played = [...keepRecent(owner.played, endedAt / 1000), piece];
     this.done(piece);
   }
 
@@ -624,9 +616,11 @@ export function createShellVoiceQueue(
     pauses: 0,
     heard: null,
     passage: null,
+    opens: true,
+    resumed: false,
   };
   let session: ShellVoiceAudio | null = null;
-  const silence = (pausing: boolean) => {
+  const silence = (pausing: boolean): PausedVoice => {
     if (!pausing) owner.heard = null;
     const playing = session;
     session = null;
@@ -634,20 +628,34 @@ export function createShellVoiceQueue(
       ? playing.silence(owner, pausing)
       : { chunks: [], playedAt: null };
   };
+  const restart = () => {
+    owner.opens = true;
+    owner.resumed = false;
+  };
   return {
     get active() {
       return owner.pieces.length > 0;
     },
     enqueue(voice, chunk) {
-      if (session !== voice) silence(false);
+      // After a pause the session is let go too: going on there is no restart.
+      if (session !== voice) {
+        if (session) restart();
+        silence(false);
+      }
       session = voice;
       return voice.queue(owner, chunk);
     },
     flush() {
       if (owner.pieces.length > 0) session?.flush();
     },
-    pause: () => silence(true),
+    pause() {
+      const paused = silence(true);
+      owner.opens = false;
+      owner.resumed = true;
+      return paused;
+    },
     stop() {
+      restart();
       silence(false);
     },
   };

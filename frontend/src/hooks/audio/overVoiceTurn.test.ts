@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import words from "@/lib/toolCallGist/fixtures/spokenNumberWords.json";
 
 import {
-  BACKCHANNEL_MAX_SPEECH_MS,
+  BACKCHANNEL_EXTRA_SPEECH_MS,
   classifyOverVoiceTurn,
   echoCoverage,
   wordCount,
@@ -109,19 +109,37 @@ describe("short real questions over the voice (review 2)", () => {
 });
 
 describe("a word or two said briefly over the voice", () => {
-  const said = (text: string, speechMs: number) =>
-    classifyOverVoiceTurn(text, { voiceText: VOICE, spokeOn: true, speechMs });
+  const said = (text: string, speechMs: number, minSpeechMs?: number) =>
+    classifyOverVoiceTurn(text, {
+      voiceText: VOICE,
+      spokeOn: true,
+      speechMs,
+      minSpeechMs,
+    });
+  // The default `talk_over_voice_min_speech_ms`, 300, and 700 ms more.
+  const BRIEF_MS = 300 + BACKCHANNEL_EXTRA_SPEECH_MS;
 
   it("is a backchannel: the voice goes on", () => {
     for (const text of ["Ja.", "Mhm, okay.", "Genau", "Oui, d'accord"])
       expect(said(text, 700)).toBe("backchannel");
-    expect(said("Ja, genau.", BACKCHANNEL_MAX_SPEECH_MS)).toBe("backchannel");
+    expect(said("Ja, genau.", BRIEF_MS)).toBe("backchannel");
   });
 
   it("is a message with three words or more, or said for longer", () => {
     expect(said("Ja, mach das.", 700)).toBe("message");
     expect(said("Warte mal kurz", 900)).toBe("message");
-    expect(said("Nein.", BACKCHANNEL_MAX_SPEECH_MS + 32)).toBe("message");
+    expect(said("Nein.", BRIEF_MS + 32)).toBe("message");
+  });
+
+  it("is a message when it is a question, however short", () => {
+    expect(said("Warum?", 400)).toBe("message");
+    expect(said("Wie bitte ?", 400)).toBe("message");
+    expect(said("本当？", 400)).toBe("message");
+  });
+
+  it("is said briefly for longer where the deployment wants longer speech for a turn", () => {
+    expect(said("Ja, genau.", 1500, 1000)).toBe("backchannel");
+    expect(said("Ja, genau.", 1800, 1000)).toBe("message");
   });
 
   it("is a message when how long it was said is not known", () => {
@@ -131,12 +149,36 @@ describe("a word or two said briefly over the voice", () => {
 
 describe("counting the words of a turn", () => {
   it("follows the language's own word boundaries, spaces or not", () => {
-    expect(wordCount("Ja, genau.")).toBe(2);
+    expect(wordCount("Ja, genau.", "de")).toBe(2);
     expect(wordCount("Mach das, bitte!")).toBe(3);
     expect(wordCount("42 Euro")).toBe(2);
     expect(wordCount(" … ")).toBe(0);
     // No spaces between words: "Please wait a moment".
-    expect(wordCount("ちょっと待ってください")).toBeGreaterThanOrEqual(3);
+    expect(wordCount("ちょっと待ってください", "ja")).toBeGreaterThanOrEqual(3);
+    // A tag the browser does not take.
+    expect(wordCount("Ja, genau.", "de_DE")).toBe(2);
+  });
+
+  describe("in a browser without word segmentation", () => {
+    beforeEach(() => vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined }));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("counts words between spaces and punctuation", () => {
+      expect(wordCount("Ja, genau.")).toBe(2);
+      expect(wordCount("Mach das, bitte!")).toBe(3);
+    });
+
+    it("does not count a script written without spaces, so it is never a backchannel", () => {
+      expect(wordCount("好的")).toBeUndefined();
+      expect(wordCount("ครับ")).toBeUndefined();
+      expect(
+        classifyOverVoiceTurn("好的", {
+          voiceText: VOICE,
+          spokeOn: true,
+          speechMs: 400,
+        }),
+      ).toBe("message");
+    });
   });
 });
 

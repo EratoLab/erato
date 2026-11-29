@@ -29,7 +29,12 @@ class MockAudioContext {
   createGain() {
     return {
       context: this,
-      gain: { value: 1, setTargetAtTime: vi.fn() },
+      gain: {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn(),
+      },
       connect: vi.fn(),
     };
   }
@@ -278,6 +283,45 @@ describe("wait lines", () => {
     // The answer is on the reply queue, so the card waits for the voice.
     expect(sources.length).toBeGreaterThan(0);
     expect(playback.useSpeechPlayback.getState().playing).toBe(true);
+  });
+
+  it("under speech not confirmed yet falls silent but keeps its turn: nothing new starts and a waiting card waits until the voice goes on", async () => {
+    const { playback, lines } = await setup();
+    playback.beginSpeechResponse("s");
+    lines.beginWaitTurn("s");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sources).toHaveLength(1);
+    let cardMayStart = false;
+    void lines.afterWaitLine().then(() => {
+      cardMayStart = true;
+    });
+
+    playback.hushVoice(true);
+    // A cough lasts a moment; nothing is said over it, however long.
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(sources).toHaveLength(1);
+    expect(cardMayStart).toBe(false);
+    expect(lines.waitLinePlaying()).toBe(true);
+
+    playback.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cardMayStart).toBe(true);
+    // The turn waits on: "still on it" comes in its own time.
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(sources).toHaveLength(2);
+  });
+
+  it("ends its turn once the speech over the voice is a turn", async () => {
+    const { playback, lines } = await setup();
+    playback.beginSpeechResponse("s");
+    lines.beginWaitTurn("s");
+    await vi.advanceTimersByTimeAsync(3000);
+    playback.hushVoice(true);
+    playback.pauseSpeechPlayback();
+    await expect(lines.afterWaitLine()).resolves.toBeUndefined();
+    playback.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(sources).toHaveLength(1);
   });
 
   it("asks for one call's line once, whatever its updates", async () => {
@@ -762,6 +806,25 @@ describe("the word that an approval by voice was taken", () => {
     lines.stopAsideLine();
     await vi.advanceTimersByTimeAsync(200);
     expect(lines.waitLinePlaying()).toBe(false);
+  });
+
+  it("falls silent under speech not confirmed yet, and the next card waits until the voice goes on", async () => {
+    const { playback, lines } = await setup();
+    playback.beginSpeechResponse("s");
+    lines.beginWaitTurn("s", { continuation: true });
+    lines.sayAsideLine(CLIP, lines.waitTurnNow());
+    let cardMayStart = false;
+    void lines.afterWaitLine().then(() => {
+      cardMayStart = true;
+    });
+    playback.hushVoice(true);
+    expect(lines.sayAsideLine(CLIP, lines.waitTurnNow())).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(cardMayStart).toBe(false);
+    playback.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cardMayStart).toBe(true);
+    expect(sources).toHaveLength(1);
   });
 
   it("stopping it leaves a planned line alone", async () => {

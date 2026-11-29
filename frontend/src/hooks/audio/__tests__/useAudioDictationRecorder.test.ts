@@ -1233,6 +1233,41 @@ describe("useAudioDictationRecorder over the voice", () => {
     expect(hook.onVadAutoStop).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a paused voice go on when the detector fails, rather than leave it silent", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+    act(() => {
+      emitFrames(0.95, 96);
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(true);
+    act(() => {
+      vadMock.engines[0].emit({ type: "error" });
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
+    expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
+  });
+
+  it("lets a paused voice go on when no detector frame comes for 1.5 s", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+    act(() => {
+      emitFrames(0.95, 96);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
+    // The detector going on later starts afresh: one sure frame does nothing.
+    act(() => {
+      emitFrames(0.95, 32);
+    });
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(2);
+  });
+
   it("counts all the user said from the speech that paused the voice on", async () => {
     const hook = renderOverVoice(true, 300);
     await startHeld(hook);
