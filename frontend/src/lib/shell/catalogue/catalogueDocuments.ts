@@ -45,7 +45,7 @@ export const setResultDocuments = <Method extends string>(
 ];
 
 /** An event the app sends, named by `kase` where one event has several. */
-export const eventDocument = <Message extends { event: string }>(
+export const eventDocument = <const Message extends { event: string }>(
   document: Message,
   kase?: string,
 ) => ({ name: documentName.event(document.event, kase), document });
