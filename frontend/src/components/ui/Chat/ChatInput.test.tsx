@@ -10189,6 +10189,7 @@ describe("ChatInput", () => {
           waiting?: boolean;
           error?: string | null;
           spokeOn?: boolean;
+          speechMs?: number;
         } = {},
         talkOverVoice = true,
       ) => {
@@ -10212,12 +10213,14 @@ describe("ChatInput", () => {
           dictationBars: [2, 2, 2, 2, 2],
           toggleDictation,
           spokeOnAfterVoice: () => recorder.spokeOn ?? true,
+          speechOverVoiceMs: () => recorder.speechMs ?? 2000,
         });
       };
       const recorderOptions = () =>
         mockUseAudioDictationRecorder.mock.calls.at(-1)?.[0] as {
           voiceSpeaking: boolean;
           onSpeechOverVoice: () => void;
+          onVoicePaused: (paused: boolean) => void;
           onTranscriptChunk: (chunk: {
             chunkIndex: number;
             transcript: string;
@@ -10370,7 +10373,12 @@ describe("ChatInput", () => {
         createGain() {
           return {
             context: this,
-            gain: { value: 1, setTargetAtTime: vi.fn() },
+            gain: {
+              value: 1,
+              setValueAtTime: vi.fn(),
+              linearRampToValueAtTime: vi.fn(),
+              cancelScheduledValues: vi.fn(),
+            },
             connect: vi.fn(),
           };
         }
@@ -10393,6 +10401,7 @@ describe("ChatInput", () => {
       const talkedOverReply = async (
         toggleDictation: () => void,
         onSendMessage = vi.fn(),
+        { confirmed = true } = {},
       ) => {
         vi.stubGlobal("AudioContext", PlayingAudioContext);
         const ui = await composer(onSendMessage);
@@ -10435,6 +10444,8 @@ describe("ChatInput", () => {
         withTalkOver(toggleDictation, { waiting: true });
         view.rerender(ui(true));
         expect(recorderOptions().voiceSpeaking).toBe(true);
+        act(() => recorderOptions().onVoicePaused(true));
+        if (!confirmed) return { ui, ...view };
         act(() => recorderOptions().onSpeechOverVoice());
         expect(useSpeechPlayback.getState()).toMatchObject({
           playing: false,
@@ -10562,7 +10573,7 @@ describe("ChatInput", () => {
         toggleDictation: () => void,
         rerender: (ui: ReactElement) => void,
         ui: (isAudioMode: boolean) => ReactElement,
-        recorder: { spokeOn?: boolean } = {},
+        recorder: { spokeOn?: boolean; speechMs?: number } = {},
       ) => {
         await act(async () => {
           recorderOptions().onTranscriptChunk({ chunkIndex: 0, transcript });
@@ -10714,6 +10725,97 @@ describe("ChatInput", () => {
           vi.unstubAllGlobals();
         }
       });
+
+      it("the voice falls silent at once for speech not confirmed yet, still speaking, and goes on when it was only a sound", async () => {
+        const toggleDictation = vi.fn();
+        const { ui, rerender } = await talkedOverReply(
+          toggleDictation,
+          vi.fn(),
+          { confirmed: false },
+        );
+        try {
+          expect(useSpeechPlayback.getState()).toMatchObject({
+            playing: true,
+            paused: false,
+          });
+          rerender(ui(true));
+          expect(recorderOptions().voiceSpeaking).toBe(true);
+
+          act(() => recorderOptions().onVoicePaused(false));
+          expect(useSpeechPlayback.getState()).toMatchObject({
+            playing: true,
+            paused: false,
+          });
+          expect(toggleDictation).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it.each([
+        ["Ja, genau.", 600],
+        ["Mhm.", 300],
+        ["好的", 500],
+      ])(
+        "a word or two said briefly over the voice (%j in %i ms) is no message: the voice goes on",
+        async (transcript, speechMs) => {
+          sendingHandlers();
+          const onSendMessage = vi.fn();
+          const toggleDictation = vi.fn();
+          const cancel = vi.fn();
+          const { ui, rerender } = await talkedOverReply(
+            toggleDictation,
+            onSendMessage,
+          );
+          try {
+            pendingWithStop(true, cancel);
+            await endTurn(transcript, toggleDictation, rerender, ui, {
+              speechMs,
+            });
+            expect(useSpeechPlayback.getState()).toMatchObject({
+              playing: true,
+              paused: false,
+            });
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            });
+            expect(cancel).not.toHaveBeenCalled();
+            expect(onSendMessage).not.toHaveBeenCalled();
+            rerender(ui(false));
+            expect(
+              screen.getByPlaceholderText("Type a message..."),
+            ).toHaveValue("");
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
+      );
+
+      it.each([
+        ["Ja, mach das.", 600],
+        ["Nein.", 1200],
+      ])(
+        "words over the voice that are three or more, or said at length (%j in %i ms), are the next message",
+        async (transcript, speechMs) => {
+          sendingHandlers();
+          const toggleDictation = vi.fn();
+          const cancel = vi.fn();
+          const { ui, rerender } = await talkedOverReply(toggleDictation);
+          try {
+            pendingWithStop(true, cancel);
+            await endTurn(transcript, toggleDictation, rerender, ui, {
+              speechMs,
+            });
+            expect(useSpeechPlayback.getState()).toMatchObject({
+              playing: false,
+              paused: false,
+            });
+            await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
+      );
 
       it("shows the open microphone while it waits over the voice, not a spinner", async () => {
         const ui = await composer();

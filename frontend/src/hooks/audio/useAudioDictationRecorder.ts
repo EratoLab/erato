@@ -113,7 +113,8 @@ const SPEECH_LEAD_IN_MS = 500;
 type OverVoiceHold = {
   released: "speech" | "voice_ended" | null;
   gate: OverVoiceGate;
-  lowered: boolean;
+  /** The voice is silent for a stretch of speech not confirmed yet. */
+  paused: boolean;
   waiter?: (reason: "speech" | "voice_ended") => void;
 };
 
@@ -228,10 +229,14 @@ type UseAudioDictationRecorderOptions = {
   voiceSpeaking?: boolean;
   /** How long speech over the voice must last, in milliseconds. */
   overVoiceMinSpeechMs?: number;
-  /** The user talks over the voice; the caller makes it yield. */
+  /** The user talks over the voice: a turn, not only a sound. */
   onSpeechOverVoice?: () => void;
-  /** Speech over the voice may be starting: lower it, or restore it. */
-  onVoiceLowered?: (lowered: boolean) => void;
+  /**
+   * Speech over the voice may be starting: the voice falls silent, or goes
+   * on when the sound ended before it was confirmed. Once it is confirmed the
+   * voice stays silent for the caller to stop or resume.
+   */
+  onVoicePaused?: (paused: boolean) => void;
   /**
    * Whether a conversational turn's words are only hesitation sounds. Such a
    * turn does not end: nothing is sent, and the recording listens on.
@@ -308,7 +313,7 @@ export function useAudioDictationRecorder({
   voiceSpeaking = false,
   overVoiceMinSpeechMs,
   onSpeechOverVoice,
-  onVoiceLowered,
+  onVoicePaused,
   isHesitationOnly,
   chatId,
   onTurnLanguage,
@@ -476,7 +481,7 @@ export function useAudioDictationRecorder({
     resolveOverVoiceMinSpeechMs(overVoiceMinSpeechMs),
   );
   const onSpeechOverVoiceRef = useRef(onSpeechOverVoice);
-  const onVoiceLoweredRef = useRef(onVoiceLowered);
+  const onVoicePausedRef = useRef(onVoicePaused);
   /** The current recording's wait over the voice, from its start. */
   const holdRef = useRef<OverVoiceHold | null>(null);
   /** Speech after the voice paused for the current recording, once it has. */
@@ -541,16 +546,18 @@ export function useAudioDictationRecorder({
     overVoiceMinSpeechMsRef.current =
       resolveOverVoiceMinSpeechMs(overVoiceMinSpeechMs);
     onSpeechOverVoiceRef.current = onSpeechOverVoice;
-    onVoiceLoweredRef.current = onVoiceLowered;
-  }, [onSpeechOverVoice, onVoiceLowered, overVoiceMinSpeechMs]);
+    onVoicePausedRef.current = onVoicePaused;
+  }, [onSpeechOverVoice, onVoicePaused, overVoiceMinSpeechMs]);
 
   const releaseHold = useCallback((reason: "speech" | "voice_ended") => {
     const hold = holdRef.current;
     if (!hold || hold.released) return;
     hold.released = reason;
-    if (hold.lowered) {
-      hold.lowered = false;
-      onVoiceLoweredRef.current?.(false);
+    const paused = hold.paused;
+    hold.paused = false;
+    if (paused && reason === "voice_ended") {
+      spokeOnRef.current = null;
+      onVoicePausedRef.current?.(false);
     }
     hold.waiter?.(reason);
   }, []);
@@ -1242,6 +1249,12 @@ export function useAudioDictationRecorder({
     [],
   );
 
+  /** All the user said from the speech that paused the voice on, in ms. */
+  const speechOverVoiceMs = useCallback(
+    (): number | undefined => spokeOnRef.current?.heardMs,
+    [],
+  );
+
   /**
    * Ends the recording and drops what it heard: nothing more is sent for
    * transcription and no words arrive. For a recording whose words are no
@@ -1295,7 +1308,7 @@ export function useAudioDictationRecorder({
       sessionAbortRef.current = sessionAbort;
       const hold: OverVoiceHold | null =
         vadAutoStopEnabled && voiceSpeakingRef.current
-          ? { released: null, gate: overVoiceGate(), lowered: false }
+          ? { released: null, gate: overVoiceGate(), paused: false }
           : null;
       holdRef.current = hold;
       spokeOnRef.current = null;
@@ -1798,15 +1811,24 @@ export function useAudioDictationRecorder({
                   overVoiceMinSpeechMsRef.current,
                 );
                 current.gate = step.gate;
+                if ((step.paused || step.confirmed) && !spokeOnRef.current)
+                  spokeOnRef.current = spokeOnStart(
+                    playbackOutputDelayMs(),
+                    step.gate.speechMs,
+                  );
+                if (step.paused && !current.paused) {
+                  current.paused = true;
+                  onVoicePausedRef.current?.(true);
+                }
                 if (step.confirmed) {
-                  spokeOnRef.current = spokeOnStart(playbackOutputDelayMs());
                   onSpeechOverVoiceRef.current?.();
                   releaseHold("speech");
                   return;
                 }
-                if (step.lowered !== current.lowered) {
-                  current.lowered = step.lowered;
-                  onVoiceLoweredRef.current?.(step.lowered);
+                if (!step.paused && current.paused) {
+                  current.paused = false;
+                  spokeOnRef.current = null;
+                  onVoicePausedRef.current?.(false);
                 }
                 return;
               }
@@ -2123,9 +2145,10 @@ export function useAudioDictationRecorder({
           sessionAbortRef.current = null;
         }
         if (hold) {
-          if (hold.lowered) {
-            hold.lowered = false;
-            onVoiceLoweredRef.current?.(false);
+          if (hold.paused) {
+            hold.paused = false;
+            spokeOnRef.current = null;
+            onVoicePausedRef.current?.(false);
           }
           if (holdRef.current === hold) holdRef.current = null;
           if (isMounted()) setIsListeningOverVoice(false);
@@ -2234,6 +2257,7 @@ export function useAudioDictationRecorder({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    speechOverVoiceMs,
   };
 }
 

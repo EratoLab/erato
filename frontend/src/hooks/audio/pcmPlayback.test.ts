@@ -7,7 +7,9 @@ import {
   shellAnswers,
 } from "@/test/hostShellStub";
 import { setPageVisibility } from "@/test/pageVisibility";
+import { pcm16 } from "@/test/pcm16";
 
+import { slicePcm16 } from "./audio-pcm-codec";
 import {
   DEFAULT_START_BUFFER_MS as START_BUFFER_MS,
   DEFAULT_START_WAIT_MS as START_WAIT_MS,
@@ -17,23 +19,31 @@ import {
 
 const RATE = 24000;
 
+const gainParam = () => ({
+  value: 1,
+  setTargetAtTime: vi.fn(),
+  setValueAtTime: vi.fn(),
+  linearRampToValueAtTime: vi.fn(),
+  cancelScheduledValues: vi.fn(),
+});
+
 class MockContext {
   currentTime = 0;
   destination = {};
   started: { at: number; duration: number }[] = [];
-  sources: { onended: (() => void) | null }[] = [];
+  sources: {
+    onended: (() => void) | null;
+    stop: ReturnType<typeof vi.fn>;
+  }[] = [];
+  gains: { gain: ReturnType<typeof gainParam> }[] = [];
   createBuffer(_channels: number, length: number, rate: number) {
-    return {
-      duration: length / rate,
-      getChannelData: () => new Float32Array(length),
-    };
+    const samples = new Float32Array(length);
+    return { duration: length / rate, getChannelData: () => samples };
   }
   createGain() {
-    return {
-      context: this,
-      gain: { value: 1, setTargetAtTime: vi.fn() },
-      connect: vi.fn(),
-    };
+    const gain = { context: this, gain: gainParam(), connect: vi.fn() };
+    this.gains.push(gain);
+    return gain;
   }
   createBufferSource() {
     const source = {
@@ -54,6 +64,13 @@ class MockContext {
 const pcm = (ms: number) =>
   globalThis.btoa(
     String.fromCharCode(...new Uint8Array(((RATE * ms) / 1000) * 2)),
+  );
+/** Base64 PCM of `ms` milliseconds of a voice at speaking level. */
+const spoken = (ms: number) =>
+  pcm16(
+    Array.from({ length: (RATE * ms) / 1000 }, (_, at) =>
+      at % 2 === 0 ? 8000 : -8000,
+    ),
   );
 
 const context = () => new MockContext() as unknown as AudioContext;
@@ -173,8 +190,89 @@ describe("starting a voice from silence", () => {
     const ctx = context();
     const first = pcm(100);
     queue.enqueue(ctx, first, RATE);
-    expect(queue.pause(ctx)).toEqual([{ audio: first, sampleRate: RATE }]);
+    expect(queue.pause(ctx)).toEqual({
+      chunks: [{ audio: first, sampleRate: RATE }],
+      playedAt: null,
+    });
     expect(queue.active).toBe(false);
+  });
+});
+
+describe("pausing a voice the user talks over", () => {
+  /** A phrase, a 200 ms gap, and the next phrase, playing from 0.03 s. */
+  const speaking = () => {
+    const queue = createPcmQueue(vi.fn());
+    const mock = new MockContext();
+    const ctx = mock as unknown as AudioContext;
+    const chunks = [spoken(400), pcm(200), spoken(300), spoken(300)];
+    for (const [at, audio] of chunks.entries())
+      queue.enqueue(
+        ctx,
+        audio,
+        RATE,
+        at === 0 ? "Erster Satz. Zweiter." : undefined,
+      );
+    expect(mock.started).toHaveLength(4);
+    return { queue, mock, ctx, chunks };
+  };
+
+  it("goes back to the start of the phrase it was in, keeping a moment of the gap", () => {
+    const { queue, mock, ctx, chunks } = speaking();
+    // 100 ms into the last chunk.
+    mock.currentTime = 0.03 + 1.0;
+
+    const paused = queue.pause(ctx);
+
+    expect(paused.chunks).toEqual([
+      { audio: slicePcm16(chunks[1], (RATE * 160) / 1000), sampleRate: RATE },
+      { audio: chunks[2], sampleRate: RATE },
+      { audio: chunks[3], sampleRate: RATE },
+    ]);
+    expect(paused.playedAt).toBeCloseTo(0.03 + 0.4 + 0.16, 6);
+    expect(queue.active).toBe(false);
+  });
+
+  it("goes on from the start of the chunk playing when there is no gap in reach", () => {
+    const { queue, mock, ctx, chunks } = speaking();
+    // In the phrase before the gap: nothing quiet before it.
+    mock.currentTime = 0.03 + 0.3;
+    const paused = queue.pause(ctx);
+    expect(paused.chunks.map(({ audio }) => audio)).toEqual(chunks);
+    expect(paused.playedAt).toBeCloseTo(0.03, 6);
+  });
+
+  it("fades out over 25 ms instead of cutting the voice off, and is up again for what plays next", () => {
+    const { queue, mock, ctx } = speaking();
+    mock.currentTime = 0.5;
+    queue.pause(ctx);
+
+    const { gain } = mock.gains[0];
+    const faded = expect.closeTo(0.525, 9);
+    expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, faded);
+    expect(gain.setValueAtTime).toHaveBeenLastCalledWith(
+      1,
+      expect.closeTo(0.53, 9),
+    );
+    for (const source of mock.sources)
+      expect(source.stop).toHaveBeenCalledWith(faded);
+    // What plays next starts no earlier than 30 ms ahead: at full level.
+    queue.enqueue(ctx, spoken(500), RATE);
+    expect(mock.started.at(-1)?.at).toBeCloseTo(0.53, 9);
+  });
+
+  it("goes back no further than where it last went on from", () => {
+    const { queue, mock, ctx } = speaking();
+    mock.currentTime = 0.03 + 1.0;
+    const first = queue.pause(ctx);
+    mock.currentTime = 5;
+    for (const chunk of first.chunks)
+      queue.enqueue(ctx, chunk.audio, chunk.sampleRate, chunk.text);
+    queue.flush();
+    // Paused again right after: the gap it went on in is not looked for.
+    mock.currentTime = 5.03 + 0.1;
+    const again = queue.pause(ctx);
+    expect(again.chunks).toEqual(first.chunks.slice(1));
+    expect(again.playedAt).toBeCloseTo(5.03 + 0.04, 6);
   });
 });
 
@@ -480,7 +578,7 @@ class StreamContext {
   gains: {
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
-    gain: { setTargetAtTime: ReturnType<typeof vi.fn> };
+    gain: ReturnType<typeof gainParam>;
   }[] = [];
   streams: {
     context: StreamContext;
@@ -505,7 +603,7 @@ class StreamContext {
   createGain() {
     const gain = {
       context: this,
-      gain: { value: 1, setTargetAtTime: vi.fn() },
+      gain: gainParam(),
       connect: vi.fn(),
       disconnect: vi.fn(),
     };
@@ -748,19 +846,22 @@ describe("the voice as conversation audio", () => {
     expect(sink(shared)).toBe(shared.streams[0]);
   });
 
-  it("lowers the voice that feeds the stream", async () => {
+  it("fades out the voice that feeds the stream when it pauses", async () => {
     const playback = await import("./pcmPlayback");
     playback.voiceHeardBy(microphone());
     const context = await playback.resumePlaybackContext();
     await vi.advanceTimersByTimeAsync(0);
-    speak(context, playback);
+    const queue = playback.createPcmQueue(vi.fn());
+    queue.enqueue(context, pcm(500), RATE);
     const shared = StreamContext.last!;
     expect(sink(shared)).toBe(shared.streams[0]);
 
-    playback.lowerVoice(true);
+    queue.pause(context);
 
-    const [lowered] = shared.gains[0].gain.setTargetAtTime.mock.calls.at(-1)!;
-    expect(lowered).toBeLessThan(1);
+    expect(shared.gains[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+      0,
+      expect.any(Number),
+    );
   });
 
   it("plays through the context's output where the browser has no media stream output", async () => {
@@ -845,7 +946,6 @@ describe("while the app shell's voice audio has the conversation", () => {
       },
       "voiceAudio.play": null,
       "voiceAudio.stop": { unplayed: [] },
-      "voiceAudio.lower": null,
       "voiceAudio.close": null,
       ...answers,
     });
@@ -867,7 +967,7 @@ describe("while the app shell's voice audio has the conversation", () => {
     vi.restoreAllMocks();
   });
 
-  it("plays and lowers the voice through the shell, with no context or element of its own", async () => {
+  it("plays the voice through the shell, with no context or element of its own", async () => {
     const playback = await import("./pcmPlayback");
     const shell = await playback.openConversationAudio();
     playback.voiceHeardBy(microphone());
@@ -880,16 +980,12 @@ describe("while the app shell's voice audio has the conversation", () => {
     expect(playback.createPcmQueue(vi.fn()).enqueue(voice, audio, RATE)).toBe(
       true,
     );
-    playback.lowerVoice(true);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(StreamContext.last).toBeUndefined();
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     expect(asked("voiceAudio.play")).toEqual([
       ["voiceAudio.play", { id: expect.any(String), audio, sampleRate: RATE }],
-    ]);
-    expect(asked("voiceAudio.lower")).toEqual([
-      ["voiceAudio.lower", { lowered: true }],
     ]);
     expect(playback.playbackOutputDelayMs()).toBe(40);
   });

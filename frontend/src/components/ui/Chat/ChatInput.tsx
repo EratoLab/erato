@@ -41,13 +41,13 @@ import {
   configureVoiceOutput,
   configureVoiceStart,
   holdConversationAudio,
-  lowerVoice,
   openConversationAudio,
 } from "@/hooks/audio/pcmPlayback";
 import { setReadAloudAudioModeActive } from "@/hooks/audio/readAloud";
 import { takeSpeechEnd } from "@/hooks/audio/speechEnd";
 import {
   unlockSpeechPlayback,
+  hushSpeechPlayback,
   pauseSpeechPlayback,
   replySoundedAtPause,
   resumeSpeechPlayback,
@@ -989,6 +989,13 @@ export const ChatInput = ({
     audioModeRestartSawPendingResponseRef.current = true;
   }, []);
 
+  // Speech over the voice may be starting: it falls silent at once, and goes
+  // on from the start of its phrase when that was only a sound.
+  const handleVoicePaused = useCallback((paused: boolean) => {
+    if (paused) hushSpeechPlayback();
+    else resumeSpeechPlayback();
+  }, []);
+
   const handleTurnLanguage = useCallback((language: string) => {
     // Words to a card are no turn of their own.
     if (dictationTargetRef.current?.card) return;
@@ -1068,6 +1075,7 @@ export const ChatInput = ({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    speechOverVoiceMs,
   } = useAudioDictationRecorder({
     enabled: audioDictationEnabled || audioConversationalEnabled,
     mode: isAudioMode ? "conversational" : "dictation",
@@ -1083,7 +1091,7 @@ export const ChatInput = ({
     voiceSpeaking: overVoiceSpeaking,
     overVoiceMinSpeechMs: talkOverVoiceMinSpeechMs,
     onSpeechOverVoice: handleSpeechOverVoice,
-    onVoiceLowered: lowerVoice,
+    onVoicePaused: handleVoicePaused,
     chatId,
     onTurnLanguage: handleTurnLanguage,
     onStoppedByHiddenPage: handleStoppedByHiddenPage,
@@ -3278,7 +3286,8 @@ export const ChatInput = ({
   // The recording over a reply has ended. Before the auto-send looks at it:
   // - words are the user's next message, sent at once, whatever they are;
   // - words that only repeat the voice are its echo: dropped, and the voice
-  //   goes on where it was cut;
+  //   goes on from the start of the phrase it was cut in;
+  // - a word or two said briefly ("ja", "genau"): dropped, the voice goes on;
   // - no words (a cough, a noise): the voice goes on.
   // A hesitation alone ("äh") ends no turn: the voice waits for what follows.
   // Words over a reply that has since stopped on a card are left to the
@@ -3301,6 +3310,7 @@ export const ChatInput = ({
     const turn = classifyOverVoiceTurn(message, {
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
+      speechMs: speechOverVoiceMs(),
       numberWords: deploymentNumberWords(hesitationLanguage),
     });
     if (turn === "message") {
@@ -3311,7 +3321,7 @@ export const ChatInput = ({
       sendsNowRef.current = pendingAutoSendRef.current && replySoundedAtPause();
       return;
     }
-    if (turn === "echo") dropTurnAndListenAgain();
+    if (turn !== "empty") dropTurnAndListenAgain();
     resumeSpeechPlayback();
   }, [
     cardSpeaking,
@@ -3323,6 +3333,7 @@ export const ChatInput = ({
     isDictationCompleting,
     isDictationStarting,
     message,
+    speechOverVoiceMs,
     spokeOnAfterVoice,
   ]);
 

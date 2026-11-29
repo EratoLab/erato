@@ -9,6 +9,7 @@ import {
 } from "@/test/hostShellStub";
 import { pcm16 } from "@/test/pcm16";
 
+import { slicePcm16 } from "./audio-pcm-codec";
 import {
   closeShellVoiceAudio,
   createShellVoiceQueue,
@@ -35,6 +36,13 @@ const RATE = 24000;
 
 /** Base64 PCM of `ms` milliseconds of silence. */
 const pcm = (ms: number) => pcm16(new Array((RATE * ms) / 1000).fill(0));
+/** Base64 PCM of `ms` milliseconds of a voice at speaking level. */
+const spoken = (ms: number) =>
+  pcm16(
+    Array.from({ length: (RATE * ms) / 1000 }, (_, at) =>
+      at % 2 === 0 ? 8000 : -8000,
+    ),
+  );
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -304,7 +312,7 @@ describe("the voice through the app shell", () => {
     // The first piece ended just before the stop; its event is still on its way.
     unplayed = [ids[1], ids[2]];
 
-    const held = queue.pause();
+    const held = queue.pause().chunks;
     expect(held).toEqual(chunks);
     expect(queue.active).toBe(false);
     for (const chunk of held) queue.enqueue(voice, chunk);
@@ -317,6 +325,54 @@ describe("the voice through the app shell", () => {
         .map(({ audio }) => audio),
     ).toEqual([chunks[1].audio, chunks[2].audio]);
     expect(queue.active).toBe(true);
+  });
+
+  it("goes back to the start of the phrase it was in, from what the shell said it played", async () => {
+    const { request, voice } = await opened();
+    const scheduled = vi.fn();
+    const queue = createShellVoiceQueue(vi.fn(), scheduled);
+    const chunks = [spoken(300), pcm(200), spoken(300), spoken(300)].map(
+      (audio, at) => ({
+        audio,
+        sampleRate: RATE,
+        ...(at === 0 ? { text: "Erster Satz. Zweiter." } : {}),
+      }),
+    );
+    for (const chunk of chunks) queue.enqueue(voice, chunk);
+    await settle();
+    const ids = played(request).map(({ id }) => id);
+    // The third piece has played for 100 ms.
+    const start = Date.now() - 600;
+    const ends = [300, 500, 800];
+    emitHostShellEvent("voiceAudio.started", { id: ids[0], at: start });
+    for (const [at, end] of ends.slice(0, 2).entries()) {
+      emitHostShellEvent("voiceAudio.played", {
+        id: ids[at],
+        at: start + end,
+        durationMs: end - (ends[at - 1] ?? 0),
+      });
+      emitHostShellEvent("voiceAudio.started", {
+        id: ids[at + 1],
+        at: start + end,
+      });
+    }
+
+    const paused = queue.pause();
+
+    expect(paused.chunks).toEqual([
+      { ...chunks[1], audio: slicePcm16(chunks[1].audio, (RATE * 160) / 1000) },
+      chunks[2],
+      chunks[3],
+    ]);
+    expect(paused.playedAt).toBeCloseTo((start + 300 + 160) / 1000, 6);
+    // Said again, with nothing skipped as heard before the pause.
+    for (const chunk of paused.chunks) queue.enqueue(voice, chunk);
+    await settle();
+    expect(
+      played(request)
+        .slice(4)
+        .map(({ audio }) => audio),
+    ).toEqual(paused.chunks.map(({ audio }) => audio));
   });
 
   it("forgets what was heard before a pause once the queue is stopped", async () => {

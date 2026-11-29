@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import words from "@/lib/toolCallGist/fixtures/spokenNumberWords.json";
 
-import { classifyOverVoiceTurn, echoCoverage } from "./overVoiceTurn";
+import {
+  BACKCHANNEL_MAX_SPEECH_MS,
+  classifyOverVoiceTurn,
+  echoCoverage,
+  wordCount,
+} from "./overVoiceTurn";
 import { foldSpokenWords } from "./spokenWords";
 
 import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
@@ -100,6 +105,38 @@ describe("short real questions over the voice (review 2)", () => {
       "Frau Schneider?",
     ])
       expect(turn(said, false, VOICE_SAID)).toBe("message");
+  });
+});
+
+describe("a word or two said briefly over the voice", () => {
+  const said = (text: string, speechMs: number) =>
+    classifyOverVoiceTurn(text, { voiceText: VOICE, spokeOn: true, speechMs });
+
+  it("is a backchannel: the voice goes on", () => {
+    for (const text of ["Ja.", "Mhm, okay.", "Genau", "Oui, d'accord"])
+      expect(said(text, 700)).toBe("backchannel");
+    expect(said("Ja, genau.", BACKCHANNEL_MAX_SPEECH_MS)).toBe("backchannel");
+  });
+
+  it("is a message with three words or more, or said for longer", () => {
+    expect(said("Ja, mach das.", 700)).toBe("message");
+    expect(said("Warte mal kurz", 900)).toBe("message");
+    expect(said("Nein.", BACKCHANNEL_MAX_SPEECH_MS + 32)).toBe("message");
+  });
+
+  it("is a message when how long it was said is not known", () => {
+    expect(turn("Ja.", true)).toBe("message");
+  });
+});
+
+describe("counting the words of a turn", () => {
+  it("follows the language's own word boundaries, spaces or not", () => {
+    expect(wordCount("Ja, genau.")).toBe(2);
+    expect(wordCount("Mach das, bitte!")).toBe(3);
+    expect(wordCount("42 Euro")).toBe(2);
+    expect(wordCount(" … ")).toBe(0);
+    // No spaces between words: "Please wait a moment".
+    expect(wordCount("ちょっと待ってください")).toBeGreaterThanOrEqual(3);
   });
 });
 

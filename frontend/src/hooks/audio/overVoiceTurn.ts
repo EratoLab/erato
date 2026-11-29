@@ -6,10 +6,29 @@ import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
 
 /**
  * What a turn said over a reply's voice is: nothing (a cough, a noise), the
- * voice's own echo that got past echo cancellation, or the user's next
- * message, whatever its words.
+ * voice's own echo that got past echo cancellation, a backchannel, or the
+ * user's next message, whatever its words.
  */
-export type OverVoiceTurn = "empty" | "echo" | "message";
+export type OverVoiceTurn = "empty" | "echo" | "backchannel" | "message";
+
+/**
+ * A word or two said briefly over the voice ("ja", "genau", "mhm, okay")
+ * tells it to go on, as between people: no turn of its own.
+ */
+export const BACKCHANNEL_MAX_WORDS = 2;
+export const BACKCHANNEL_MAX_SPEECH_MS = 1000;
+
+/** Words as the language's own rules divide them, spaces or not. */
+export function wordCount(text: string): number {
+  if (typeof Intl.Segmenter !== "function")
+    return text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
+  let count = 0;
+  for (const segment of new Intl.Segmenter(undefined, {
+    granularity: "word",
+  }).segment(text))
+    if (segment.isWordLike) count += 1;
+  return count;
+}
 
 /**
  * Words that only repeat the voice are its echo when they are covered this
@@ -96,15 +115,22 @@ export function echoCoverage(said: string[], voice: string[]): number {
  * `voiceText`: what the voice was saying when the user talked over it, empty
  * when nothing was sounding. `spokeOn`: the user's speech went on once the
  * voice had paused; an echo ends with the voice, so such a turn is the
- * user's even where it quotes the reply.
+ * user's even where it quotes the reply. `speechMs`: all the user said from
+ * the speech that paused the voice on.
  */
 export function classifyOverVoiceTurn(
   text: string,
   {
     voiceText,
     spokeOn,
+    speechMs,
     numberWords,
-  }: { voiceText: string; spokeOn: boolean; numberWords?: NumberWords },
+  }: {
+    voiceText: string;
+    spokeOn: boolean;
+    speechMs?: number;
+    numberWords?: NumberWords;
+  },
 ): OverVoiceTurn {
   if (foldSpokenWords(text).length === 0) return "empty";
   if (
@@ -115,5 +141,11 @@ export function classifyOverVoiceTurn(
     ) >= ECHO_COVERAGE
   )
     return "echo";
+  if (
+    speechMs !== undefined &&
+    speechMs <= BACKCHANNEL_MAX_SPEECH_MS &&
+    wordCount(text) <= BACKCHANNEL_MAX_WORDS
+  )
+    return "backchannel";
   return "message";
 }
