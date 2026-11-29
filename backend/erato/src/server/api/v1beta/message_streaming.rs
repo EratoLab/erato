@@ -1048,6 +1048,19 @@ struct OpenAiResponsesReasoningReplayMessage {
     replay_message: GenAiChatMessage,
 }
 
+impl OpenAiResponsesReasoningReplayMessage {
+    /// Whether `text` is the reply's text as the history sends it: its
+    /// written text, after its spoken part when that is replayed with it.
+    fn is_reply_text(&self, text: &str) -> bool {
+        let written = self.assistant_text.as_str();
+        text == written
+            || (!written.is_empty()
+                && text
+                    .strip_suffix(written)
+                    .is_some_and(|spoken| spoken.ends_with("\n\n")))
+    }
+}
+
 fn insert_openai_responses_reasoning_replay_messages(
     chat_request: &mut ChatRequest,
     reasoning_replay_messages: Vec<OpenAiResponsesReasoningReplayMessage>,
@@ -1058,7 +1071,10 @@ fn insert_openai_responses_reasoning_replay_messages(
             .iter()
             .position(|message| {
                 message.role == ChatRole::Assistant
-                    && message.content.first_text() == Some(replay.assistant_text.as_str())
+                    && message
+                        .content
+                        .first_text()
+                        .is_some_and(|text| replay.is_reply_text(text))
             })
             .unwrap_or_else(|| chat_request.messages.len().saturating_sub(1));
 
@@ -1090,15 +1106,33 @@ async fn collect_reasoning_replay_messages(
         .get_message_by_id(just_submitted_user_message_id)
         .await?;
     let mut replay_messages = Vec::new();
+    // A reply whose voice was cut off is in the history as the user heard it,
+    // when the message after it says so.
+    let heard_of = |message: &messages::Model| {
+        crate::models::message::get_input_interrupted_reply_from_message(message)
+            .ok()
+            .flatten()
+    };
+    let mut heard = heard_of(&current_message);
 
     while let Some(previous_message_id) = current_message.previous_message_id {
         current_message = message_repo.get_message_by_id(&previous_message_id).await?;
         if crate::models::message::compaction_marker(&current_message)?.is_some() {
             break;
         }
-        let parsed_message = MessageSchema::validate(&current_message.raw_message)?;
+        let mut parsed_message = MessageSchema::validate(&current_message.raw_message)?;
         if parsed_message.role != MessageRole::Assistant {
+            heard = heard_of(&current_message);
             continue;
+        }
+        if let Some(cut) = heard
+            .take()
+            .filter(|cut| cut.reply_id == current_message.id)
+        {
+            parsed_message.content = crate::services::speech::heard::cut_off(
+                std::mem::take(&mut parsed_message.content),
+                &cut,
+            );
         }
 
         let Some(generation_metadata_value) = current_message.generation_metadata.as_ref() else {
@@ -1701,7 +1735,7 @@ pub struct MessageSubmitRequest {
     /// last response, or the end of that starting with "…". The model is told
     /// on this turn, and sees that reply's spoken part only up to there from
     /// now on. Ignored unless it is what that reply's voice read.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::models::message::readable_or_none")]
     #[schema(nullable = false, example = "Morgen um zwei.")]
     interrupted_reply_heard: Option<String>,
 }
@@ -6076,8 +6110,9 @@ async fn emit_reply_pieces(
 /// The stored shape of a split reply, on every way out of the generation.
 /// A reply with no written text keeps what was spoken as its text, so the
 /// message is never empty for titles, search or read aloud; a spoken part
-/// the written text repeats is not kept twice.
-fn settle_spoken_parts(content: &mut Vec<ContentPart>) {
+/// the written text repeats is not kept twice. True when the text is what
+/// was spoken.
+fn settle_spoken_parts(content: &mut Vec<ContentPart>) -> bool {
     // A turn parked on a decision is settled when it ends, with what the
     // continuation writes.
     if crate::models::message::is_durable_stop(content)
@@ -6085,7 +6120,7 @@ fn settle_spoken_parts(content: &mut Vec<ContentPart>) {
             .iter()
             .any(|part| matches!(part, ContentPart::Spoken(_)))
     {
-        return;
+        return false;
     }
     let has_written = content
         .iter()
@@ -6107,7 +6142,7 @@ fn settle_spoken_parts(content: &mut Vec<ContentPart>) {
             }
         }
         *content = settled;
-        return;
+        return true;
     }
     let mut index = 0;
     while index < content.len() {
@@ -6126,12 +6161,123 @@ fn settle_spoken_parts(content: &mut Vec<ContentPart>) {
         }
         index += 1;
     }
+    false
 }
 
 #[cfg(test)]
 mod spoken_part_tests {
     use super::*;
     use crate::models::message::ContentPartSpoken;
+
+    /// A reply streamed call by call as live speech hears it: one reader for
+    /// the response, a spoken part said to its end at its close, text read as
+    /// written. Returns the stored content, whether its text was spoken, and
+    /// the letters the voice said.
+    fn spoken_live(calls: &[&[&str]]) -> (Vec<ContentPart>, bool, String) {
+        use crate::services::speech::reply_split::{Piece, ReplySplit};
+        use crate::services::speech::sentences::Sentences;
+        use crate::services::speech::spoken::SpeechLanguage;
+        let mut sentences = Sentences::new(SpeechLanguage::new("de"));
+        let mut said = Vec::new();
+        let mut content = Vec::new();
+        for (call, deltas) in calls.iter().enumerate() {
+            if call > 0 {
+                content.push(
+                    serde_json::from_value(serde_json::json!({
+                        "content_type": "tool_use", "tool_call_id": format!("call-{call}"),
+                        "status": "success", "tool_name": "calendar"
+                    }))
+                    .unwrap(),
+                );
+            }
+            let mut split = ReplySplit::new();
+            let mut pieces = Vec::new();
+            for delta in *deltas {
+                pieces.extend(split.push(delta));
+            }
+            pieces.extend(split.finish());
+            for piece in &pieces {
+                match piece {
+                    Piece::Spoken(text) | Piece::Plain(text) => said.extend(sentences.push(text)),
+                    Piece::SpokenEnd | Piece::SpokenIsWritten => said.extend(sentences.finish()),
+                    Piece::Written(_) => {}
+                }
+            }
+            store_reply_pieces(pieces, &mut content);
+        }
+        said.extend(sentences.finish());
+        let text_spoken = settle_spoken_parts(&mut content);
+        (content, text_spoken, letters(&said.join(" ")))
+    }
+
+    fn letters(text: &str) -> String {
+        text.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+
+    fn read_again(content: &[ContentPart], text_spoken: bool) -> String {
+        letters(&crate::services::speech::heard::read_as_the_voice(
+            content,
+            text_spoken,
+            &crate::services::speech::spoken::SpeechLanguage::new("de"),
+        ))
+    }
+
+    #[test]
+    fn the_server_reads_a_reply_again_as_its_voice_said_it() {
+        let table = "| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |";
+        let replies: [&[&[&str]]; 4] = [
+            &[
+                &["<spo", "ken>Ich schaue ", "nach.</spoken>"],
+                &[
+                    "<spoken>Es kommen ca. 20 Leute, z. B. ",
+                    "aus Köln.</spoken>\n\n",
+                    table,
+                ],
+            ],
+            // Only conversation: settled as text, still what was spoken.
+            &[&["<spoken>Hallo! Wie kann ich ", "helfen?</spoken>"]],
+            // Spoken and written alike: kept once, as text.
+            &[&["<spoken>Ja.</spoken>", "Ja."]],
+            // A call without the format, read as written, runs into the next.
+            &[
+                &["Ich schaue nach."],
+                &["<spoken>Morgen um zwei.</spoken>\n\n", table],
+            ],
+        ];
+        for calls in replies {
+            let (content, text_spoken, said) = spoken_live(calls);
+            assert_eq!(read_again(&content, text_spoken), said, "{content:?}");
+        }
+        let (content, text_spoken, _) = spoken_live(&[&["<spoken>Hallo!</spoken>"]]);
+        assert!(text_spoken && matches!(&content[..], [ContentPart::Text(_)]));
+        // A spoken part that runs too long becomes written text after the
+        // voice said its start: the server reads on past what was said.
+        let long = format!("<spoken>{}", "Ein Satz mehr. ".repeat(100));
+        let (content, text_spoken, said) = spoken_live(&[&[long.as_str(), "Ende."]]);
+        assert!(read_again(&content, text_spoken).starts_with(&said));
+    }
+
+    #[test]
+    fn what_was_heard_of_the_wrong_type_is_ignored_not_refused() {
+        for heard in [serde_json::json!(3), serde_json::json!({ "heard": "Ja" })] {
+            let request: MessageSubmitRequest = serde_json::from_value(serde_json::json!({
+                "user_message": "Und?", "interrupted_reply_heard": heard,
+            }))
+            .unwrap();
+            assert_eq!(request.interrupted_reply_heard, None);
+        }
+        let request: MessageSubmitRequest = serde_json::from_value(serde_json::json!({
+            "user_message": "Und?", "interrupted_reply_heard": "Morgen um",
+        }))
+        .unwrap();
+        assert_eq!(
+            request.interrupted_reply_heard.as_deref(),
+            Some("Morgen um")
+        );
+    }
 
     fn spoken(text: &str) -> ContentPart {
         ContentPart::Spoken(ContentPartSpoken { text: text.into() })
@@ -6144,14 +6290,14 @@ mod spoken_part_tests {
     #[test]
     fn a_reply_stopped_while_speaking_keeps_what_was_said_as_its_text() {
         let mut content = vec![spoken("Ich schaue nach. "), spoken("Morgen um zwei.")];
-        settle_spoken_parts(&mut content);
+        assert!(settle_spoken_parts(&mut content));
         assert_eq!(content, [text("Ich schaue nach. Morgen um zwei.")]);
     }
 
     #[test]
     fn a_spoken_part_the_written_text_repeats_is_kept_once() {
         let mut content = vec![spoken("Gern."), text("Gern.")];
-        settle_spoken_parts(&mut content);
+        assert!(!settle_spoken_parts(&mut content));
         assert_eq!(content, [text("Gern.")]);
 
         let mut content = vec![
@@ -13482,8 +13628,12 @@ async fn stream_generate_chat_completion<'a>(
         }
         send_budget_stream_error(&tx, streaming_task, assistant_message_id, error).await?;
     }
-    if let Ok((content, _)) = &mut completion {
-        settle_spoken_parts(content);
+    if let Ok((content, metadata)) = &mut completion {
+        if settle_spoken_parts(content) {
+            metadata
+                .get_or_insert_with(GenerationMetadata::default)
+                .text_spoken = Some(true);
+        }
         let upgraded = label_upgrades.finish(content);
         announce_tool_rows(
             content,
@@ -18718,6 +18868,60 @@ mod reasoning_replay_tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_reply_heard_only_in_part_keeps_its_reasoning_by_the_text_the_history_sends() {
+        let reply_id = Uuid::new_v4();
+        let draft_id = Uuid::new_v4();
+        let now = chrono::Utc::now().into();
+        let row = |id, previous_message_id, role, text: &str| messages::Model {
+            id,
+            chat_id: Uuid::new_v4(),
+            created_at: now,
+            updated_at: now,
+            previous_message_id,
+            sibling_message_id: None,
+            is_message_in_active_thread: true,
+            raw_message: MessageSchema {
+                role,
+                content: vec![ContentPart::Text(ContentPartText { text: text.into() })],
+                name: None,
+                additional_fields: Default::default(),
+            }
+            .to_json()
+            .unwrap(),
+            generation_input_messages: None,
+            generation_parameters: None,
+            generation_metadata: None,
+            input_parameters: None,
+            input_file_uploads: None,
+        };
+        let mut reply = row(
+            reply_id,
+            None,
+            MessageRole::Assistant,
+            "Hallo! Schön, dass du da bist.",
+        );
+        reply.generation_parameters =
+            Some(serde_json::json!({"generation_chat_provider_id":"conversation"}));
+        reply.generation_metadata = Some(serde_json::json!({
+            "text_spoken": true,
+            "reasoning_item_encrypted_content": ["encrypted"],
+        }));
+        let mut draft = row(draft_id, Some(reply_id), MessageRole::User, "Und?");
+        draft.input_parameters = Some(serde_json::json!({ "interrupted_reply": {
+            "reply_id": reply_id, "heard": "Hallo! Schön…", "spoken": ["Hallo! Schön…"],
+            "text_spoken": true,
+        }}));
+        let repo = BoundaryRepository(std::collections::HashMap::from([
+            (reply_id, reply),
+            (draft_id, draft),
+        ]));
+        let replay = collect_reasoning_replay_messages(&repo, &draft_id, "conversation", false)
+            .await
+            .unwrap();
+        assert_eq!(replay[0].assistant_text, "Hallo! Schön…");
+    }
+
     struct InMemoryResponsesChatProvider;
 
     impl InMemoryResponsesChatProvider {
@@ -18878,6 +19082,69 @@ mod reasoning_replay_tests {
         assert_eq!(
             chat_request.messages[6].content.first_text(),
             Some("Yes, 34512 is correct.")
+        );
+    }
+
+    #[test]
+    fn an_earlier_reply_s_reasoning_stays_before_it_when_its_spoken_part_is_replayed() {
+        use crate::models::message::ContentPartSpoken;
+        let spoken = || crate::models::message::InputMessage {
+            role: MessageRole::Assistant,
+            content: ContentPart::Spoken(ContentPartSpoken {
+                text: "Morgen um zwei.".into(),
+            }),
+        };
+        let reply = MessageSchema {
+            role: MessageRole::Assistant,
+            content: vec![
+                ContentPart::Spoken(ContentPartSpoken {
+                    text: "Morgen um zwei.".into(),
+                }),
+                ContentPart::Text(ContentPartText {
+                    text: "| Mo | 14:00 |".into(),
+                }),
+            ],
+            name: None,
+            additional_fields: Default::default(),
+        };
+        let generation_input = GenerationInputMessages {
+            messages: vec![
+                input_text(MessageRole::System, "Use extended thinking."),
+                input_text(MessageRole::User, "Wann ist der Termin?"),
+                spoken(),
+                input_text(MessageRole::Assistant, "| Mo | 14:00 |"),
+                input_text(MessageRole::User, "Und danach?"),
+            ],
+        };
+        let resolved =
+            crate::server::api::v1beta::file_resolution::resolve_directive_markers_with_config(
+                &crate::config::AppConfig::default(),
+                generation_input,
+            );
+        let mut chat_request = resolved.into_chat_request().with_store(false);
+        insert_openai_responses_reasoning_replay_messages(
+            &mut chat_request,
+            vec![reasoning_replay_message(
+                &reply.full_text(),
+                "Looking up the date.",
+                "encrypted-1",
+            )],
+        );
+        let reasoning_at = chat_request
+            .messages
+            .iter()
+            .position(|message| {
+                message
+                    .content
+                    .parts()
+                    .iter()
+                    .any(|part| matches!(part, GenAiContentPart::ReasoningItem(_)))
+            })
+            .unwrap();
+        assert_eq!(reasoning_at, 2);
+        assert_eq!(
+            chat_request.messages[3].content.first_text(),
+            Some("Morgen um zwei.\n\n| Mo | 14:00 |")
         );
     }
 

@@ -673,10 +673,48 @@ describe("what the next message says was heard of a reply cut off", () => {
         endsAt: 6,
         complete: false,
         reply: true,
+        again: true,
       },
     ];
     expect(replyHeardUntil(log, 5.6)).toBe("Morgen um zwei. Soll ich");
     expect(replyHeardUntil(log, 0.5)).toBe("");
+    // The same words said twice, before two tool calls, are both heard.
+    const twice = [
+      { text: "Ich schaue nach.", startsAt: 0, endsAt: 1, complete: true },
+      { text: "Ich schaue nach.", startsAt: 1, endsAt: 2, complete: true },
+    ].map((entry) => ({ ...entry, reply: true }));
+    expect(replyHeardUntil(twice, 3)).toBe("Ich schaue nach. Ich schaue nach.");
+  });
+
+  it("leaves out a word the voice was in, and goes no further than its audio", async () => {
+    const { replyHeardUntil } = await import("./speechPlayback");
+    const passage = { startsAt: 0, complete: false, reply: true };
+    expect(
+      replyHeardUntil(
+        [{ ...passage, text: "Erledigt. Der Termin steht.", endsAt: 2 }],
+        0.27,
+      ),
+    ).toBe("");
+    // Its audio so far ran out after half a second: the voice waits there.
+    expect(
+      replyHeardUntil([{ ...passage, text: PASSAGE, endsAt: 0.5 }], 3),
+    ).toBe("Morgen");
+  });
+
+  it("reads the last passage at its own pace once all its audio has come", async () => {
+    const p = await import("./speechPlayback");
+    const { playbackContext } = await import("./pcmPlayback");
+    p.useSpeechPlayback.setState({ conversational: true, enabled: true });
+    await p.unlockSpeechPlayback();
+    const clock = playbackContext() as unknown as { currentTime: number };
+    p.beginSpeechResponse("s");
+    // 60 characters over two chunks of half a second from 1.03 s.
+    p.playSpeechChunk("m", 0, "AQIDBA==", 24000, "s", "Wort ".repeat(12));
+    p.playSpeechChunk("m", 1, "AQIDBA==", 24000, "s");
+    p.spokenPartBegins("s");
+    p.spokenPartEnds("s", "m");
+    clock.currentTime = 1.53;
+    expect(p.takeInterruptedReply("m")).toBe("Wort ".repeat(6).trim());
   });
 
   it("keeps text without spaces to the character, and sends at most the server's limit, as its end", async () => {

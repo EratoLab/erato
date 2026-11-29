@@ -898,7 +898,7 @@ fn spoken_reply(repo: &mut MockMessageRepository, id: Uuid, previous: Uuid) {
 fn answering_cut_off(repo: &mut MockMessageRepository, id: Uuid, reply: Uuid, spoken: &[&str]) {
     repo.add_message(id, Some(reply), MessageRole::User, "U2");
     repo.messages.get_mut(&id).unwrap().input_parameters = Some(serde_json::json!({
-        "interrupted_reply": { "heard": "Morgen um zwei.", "spoken": spoken }
+        "interrupted_reply": { "reply_id": reply, "heard": "Morgen um zwei.", "spoken": spoken }
     }));
 }
 
@@ -1005,6 +1005,38 @@ async fn a_reply_cut_off_keeps_its_spoken_part_as_heard_and_only_the_next_turn_s
             "U2",
             "R2",
             "U3"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn what_was_heard_applies_only_to_the_reply_the_server_checked() {
+    // A submit re-anchored below a later reply: the cut names the reply the
+    // user heard, never the one the message now follows.
+    let mut repo = MockMessageRepository::new();
+    let u1 = Uuid::new_v4();
+    repo.add_message(u1, None, MessageRole::User, "U1");
+    let r1 = Uuid::new_v4();
+    spoken_reply(&mut repo, r1, u1);
+    let delivered = Uuid::new_v4();
+    repo.add_message(delivered, Some(r1), MessageRole::User, "T");
+    let r2 = Uuid::new_v4();
+    spoken_reply(&mut repo, r2, delivered);
+    let u2 = Uuid::new_v4();
+    answering_cut_off(&mut repo, u2, r2, &["Morgen um zwei."]);
+    repo.messages.get_mut(&u2).unwrap().input_parameters = Some(serde_json::json!({
+        "interrupted_reply": { "reply_id": r1, "heard": "Morgen um zwei.", "spoken": ["Morgen um zwei."] }
+    }));
+    let (_, next) = compose(&repo, u2, &[], None).await;
+    let said = "spoken:Morgen um zwei. Soll ich ihn eintragen?";
+    assert_eq!(
+        spoken_labels(&next)[baseline().len()..],
+        [
+            "spoken:Morgen um zwei.",
+            "| Mo | 14:00 |",
+            said,
+            "| Mo | 14:00 |",
+            "U2"
         ]
     );
 }

@@ -128,24 +128,18 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
     }
     previous_messages.reverse();
 
-    // A reply whose voice the user cut off is replayed as far as they heard
-    // its spoken parts: the one the current message answers.
+    // The reply whose voice the user cut off, as the server checked it, is
+    // replayed as far as they heard its spoken parts.
     let interrupted_reply =
         crate::models::message::get_input_interrupted_reply_from_message(&previous_message)
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "Cannot read what was heard of the reply");
                 None
             });
-    let answered_reply = previous_messages
-        .iter()
-        .rev()
-        .find(|message| message.raw_message["role"] == "assistant")
-        .map(|message| message.id);
-    let spoken_heard = |message_id: Uuid| {
+    let heard_of = |message_id: Uuid| {
         interrupted_reply
-            .as_ref()
-            .filter(|_| answered_reply == Some(message_id))
-            .map(|reply| reply.spoken.clone())
+            .clone()
+            .filter(|reply| reply.reply_id == message_id)
     };
 
     // 4. Find the most recent message with generation_input_messages
@@ -453,7 +447,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                 if include_raw_assistant {
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
-                        spoken_heard: spoken_heard(prev_msg.id),
+                        heard: heard_of(prev_msg.id),
                     });
                 }
             }
@@ -503,7 +497,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                     }
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
-                        spoken_heard: spoken_heard(prev_msg.id),
+                        heard: heard_of(prev_msg.id),
                     });
                 }
                 // System and Tool messages are embedded in the content, not tracked separately here
@@ -767,16 +761,13 @@ pub async fn resolve_sequence(
                 }
             }
 
-            AbstractChatSequencePart::PreviousAssistantMessage {
-                message_id,
-                spoken_heard,
-            } => {
+            AbstractChatSequencePart::PreviousAssistantMessage { message_id, heard } => {
                 let message = message_repo.get_message_by_id(&message_id).await?;
                 let parsed = MessageSchema::validate(&message.raw_message)?;
                 let offered = OfferedClientTools::from_generation_parameters(
                     message.generation_parameters.as_ref(),
                 );
-                let content = match spoken_heard {
+                let content = match heard {
                     Some(heard) => heard::cut_off(parsed.content, &heard),
                     None => parsed.content,
                 };

@@ -460,6 +460,8 @@ export type OnScheduled = (
   text: string | undefined,
   startsAt: number,
   endsAt: number,
+  /** The passage plays again from where it was, logged anew. */
+  again?: boolean,
 ) => void;
 
 /**

@@ -178,12 +178,17 @@ pub struct InputParameters {
 /// What the user heard of a spoken reply whose voice they cut off.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InterruptedReply {
+    /// The reply, as the server checked it.
+    pub reply_id: Uuid,
     /// What the voice had said, in its words, as the model is told.
     pub heard: String,
     /// The reply's spoken parts as heard: those the voice reached, the last
     /// up to where it was. The model sees only these of them.
     #[serde(default)]
     pub spoken: Vec<String>,
+    /// The reply wrote no written part, so its text parts are what it said.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_spoken: bool,
 }
 
 /// The marker on a delivered task result's user row.
@@ -486,6 +491,10 @@ pub struct GenerationMetadata {
     /// Whether this generation was stopped before natural completion
     #[serde(skip_serializing_if = "Option::is_none")]
     pub was_aborted: Option<bool>,
+    /// The reply wrote no written part: its text is what its voice said,
+    /// kept as text so the message is never empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_spoken: Option<bool>,
     /// Error information if generation failed
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<GenerationErrorType>,

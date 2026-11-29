@@ -887,6 +887,8 @@ describe("useChatMessaging", () => {
       const { result } = renderHook(() => useChatMessaging("chat1"), {
         wrapper: TestWrapper,
       });
+      vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hi");
+      vi.mocked(putBackInterruptedReply).mockClear();
       await act(async () => {
         await result.current.sendMessage("Anything new?");
       });
@@ -909,7 +911,9 @@ describe("useChatMessaging", () => {
         byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
       });
 
-      // Not an error: another turn holds the lease, so attach to it.
+      // Not an error: another turn holds the lease, so attach to it. The
+      // queued draft still answers the reply whose voice was cut off.
+      expect(putBackInterruptedReply).toHaveBeenCalledWith("msg2", "Hi");
       expect(result.current.error).toBeNull();
       expect(mockCreateSSEConnection).toHaveBeenCalledWith(
         "/api/v1beta/me/messages/resumestream",
@@ -963,6 +967,32 @@ describe("useChatMessaging", () => {
       expect(result.current.isPendingResponse).toBe(false);
       expect(result.current.messageOrder).toHaveLength(0);
       expect(byUrl["/api/v1beta/me/messages/resumestream"]).toBeUndefined();
+    });
+
+    it("keeps what was heard of the reply for a draft the budget refused", async () => {
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hi");
+      vi.mocked(putBackInterruptedReply).mockClear();
+      await act(async () => {
+        await result.current.sendMessage("Keep my draft");
+      });
+      const refusal = new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+        {
+          status: 403,
+          statusText: "Forbidden",
+          body: JSON.stringify({ code: "budget_limit_reached" }),
+        },
+      );
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
+      });
+      expect(putBackInterruptedReply).toHaveBeenCalledWith("msg2", "Hi");
     });
 
     // The `refusedFiles.every(...)` conjunct on the handoff is not a dead

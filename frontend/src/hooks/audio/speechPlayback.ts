@@ -6,6 +6,7 @@ import {
   playbackPlays,
   resumePlaybackContext,
 } from "./pcmPlayback";
+import { ShellVoiceAudio } from "./shellVoiceAudio";
 
 import type { OnScheduled, PcmChunk } from "./pcmPlayback";
 
@@ -68,6 +69,8 @@ export interface Said {
   complete: boolean;
   /** The reply's own words, not a wait line. */
   reply?: boolean;
+  /** The passage before it goes on here, from where it was. */
+  again?: boolean;
 }
 let said: Said[] = [];
 const MAX_SAID = 40;
@@ -92,6 +95,7 @@ export function noteVoiceChunk(
   text: string | undefined,
   startsAt: number,
   endsAt: number,
+  again = false,
   reply = false,
 ) {
   const last = said.at(-1);
@@ -103,7 +107,7 @@ export function noteVoiceChunk(
   saidShortened ||= said.length >= MAX_SAID;
   said = [
     ...said.slice(-(MAX_SAID - 1)),
-    { text, startsAt, endsAt, complete: false, reply },
+    { text, startsAt, endsAt, complete: false, reply, again },
   ];
 }
 
@@ -135,13 +139,17 @@ export function voiceTextAt(log: readonly Said[], at: number): string {
   )}`.trim();
 }
 
-/** How far into its passage the voice was at playback time `at`. */
+/**
+ * How far into its passage the voice was at playback time `at`, no further
+ * than the audio it had.
+ */
 function spotAt(entry: Said, at: number): number {
   const length = entry.text.length;
   const duration = entry.endsAt - entry.startsAt;
   const rate =
     entry.complete && duration > 0.5 ? length / duration : CHARS_PER_SECOND;
-  return Math.min(length, Math.round((at - entry.startsAt) * rate));
+  const played = Math.min(at, entry.endsAt) - entry.startsAt;
+  return Math.min(length, Math.max(0, Math.round(played * rate)));
 }
 
 /**
@@ -161,11 +169,7 @@ export function replyHeardUntil(
   shortened = false,
 ): string {
   const begun = log.filter((entry) => entry.reply && entry.startsAt <= at);
-  // A passage said on after a pause, or started again by the app shell, is
-  // logged again: its later entry is where it went on.
-  const passages = begun.filter(
-    (entry, index) => begun[index + 1]?.text !== entry.text,
-  );
+  const passages = begun.filter((_, index) => !begun[index + 1]?.again);
   const heard = passages
     .map((entry) => {
       if (entry.complete && at >= entry.endsAt) return entry.text;
@@ -173,9 +177,11 @@ export function replyHeardUntil(
       const reached = entry.text.slice(0, spot);
       // A word cut off was not heard; text without spaces is kept to the
       // character.
-      return spot >= entry.text.length || /\s/.test(entry.text[spot])
+      return spot >= entry.text.length ||
+        /\s/.test(entry.text[spot]) ||
+        !/\s/.test(entry.text)
         ? reached
-        : reached.replace(/\s\S*$/, "");
+        : reached.replace(/\S+$/, "");
     })
     .join(" ")
     .replace(/\s+/g, " ")
@@ -285,8 +291,8 @@ const settleQuiet = () => {
   quietWaiters = [];
   for (const resolve of waiters) resolve();
 };
-const noteReplyChunk: OnScheduled = (text, startsAt, endsAt) =>
-  noteVoiceChunk(text, startsAt, endsAt, true);
+const noteReplyChunk: OnScheduled = (text, startsAt, endsAt, again) =>
+  noteVoiceChunk(text, startsAt, endsAt, again, true);
 const queue = createPcmQueue(() => {
   clearUnderrun();
   settleQuiet();
@@ -495,6 +501,7 @@ export function resumeSpeechPlayback() {
         ...cut,
         startsAt: cut.startsAt + shift,
         endsAt: cut.complete ? cut.endsAt + shift : context.currentTime,
+        again: true,
       },
     ];
   }
@@ -553,6 +560,12 @@ export function endSpeechResponse(streamKey?: string, messageId?: string) {
   // A paused voice or one behind a wait line is finished by its release.
   if (held !== null || gate !== null) return;
   queue.flush();
+  // All its audio is scheduled now, so its passage's pace is known; the app
+  // shell logs a passage's pieces only as they start to be heard.
+  if (!(playbackContext() instanceof ShellVoiceAudio)) {
+    const last = said.findLast((entry) => entry.reply);
+    if (last) last.complete = true;
+  }
   if (!queue.active) {
     clearUnderrun();
     useSpeechPlayback.setState({ playing: false });

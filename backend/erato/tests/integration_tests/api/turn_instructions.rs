@@ -283,14 +283,14 @@ async fn a_reply_cut_off_is_seen_up_to_what_was_heard_and_the_next_turn_says_so(
     let next = of_turn("Und danach?");
     assert!(next.contains(note), "{next}");
     assert!(
-        next.contains(&format!(r#""Morgen um\n\n{table}""#)),
+        next.contains(&format!(r#""Morgen um…\n\n{table}""#)),
         "{next}"
     );
     assert!(!next.contains("zwei"), "{next}");
     // A spoken turn later: the cut stays, in the protocol's markers.
     let later = of_turn("Und dann?");
     assert!(
-        later.contains(&format!(r#""<spoken>Morgen um</spoken>\n\n{table}""#)),
+        later.contains(&format!(r#""<spoken>Morgen um…</spoken>\n\n{table}""#)),
         "{later}"
     );
     assert!(
