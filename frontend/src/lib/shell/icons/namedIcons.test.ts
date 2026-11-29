@@ -74,7 +74,11 @@ describe("drawIcons", () => {
     );
     // @ts-expect-error -- a drawing may not be ready, so no icon is required
     const strict: { icon: DrawnIcon } = required;
-    expect([piece, strict]).toHaveLength(2);
+    // A field that may be absent stays so.
+    const optional = drawIcons<Named<{ status?: string }>>({}, drawnAs);
+    // @ts-expect-error -- `status` is optional, so it may be undefined
+    const status: string = optional.status;
+    expect([piece, strict, status]).toHaveLength(3);
   });
 
   it("leaves out an icon that is not drawn, rather than sending it empty", () => {
