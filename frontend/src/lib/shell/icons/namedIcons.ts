@@ -40,7 +40,8 @@ type IconKeys<T> = {
 export type Drawn<T> = T extends readonly (infer Item)[]
   ? Drawn<Item>[]
   : T extends object
-    ? { [K in Exclude<keyof T, IconKeys<T>>]: Drawn<T[K]> } & {
+    ? // Remapping the keys keeps each field optional where it was.
+      { [K in keyof T as K extends IconField ? never : K]: Drawn<T[K]> } & {
         [K in IconKeys<T>]?: DrawnIcon;
       }
     : T;
