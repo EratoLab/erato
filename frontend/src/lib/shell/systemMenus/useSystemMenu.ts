@@ -18,6 +18,7 @@ import {
   drawnShellIcon,
   drawShellIcon,
   drawShellIcons,
+  ICON_WAIT_MS,
 } from "@/lib/shell/icons/drawShellIcon";
 import { menuIcons, toShellMenuItems } from "@/lib/shell/menus/menuEntry";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -55,8 +56,6 @@ export interface NativeMenu {
   attachTo(trigger: Element | null): void;
 }
 
-/** A first menu waits this long at most for its icons to be drawn. */
-const ICON_WAIT_MS = 400;
 /**
  * How long a shown menu may take to appear: the icons' wait, then the app's
  * own second before it answers that nothing opened. A tap later than that,

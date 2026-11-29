@@ -23,6 +23,40 @@ export const documentName = {
     `app.event.${short(event)}${kase ? `.${kase}` : ""}`,
 };
 
+/**
+ * A piece's two answers to `set`: drawn, and what an app that does not draw
+ * the field at `unsupportedPath` answers.
+ */
+export const setResultDocuments = <Method extends string>(
+  method: Method,
+  unsupportedPath: string,
+) => [
+  {
+    name: documentName.result(method, "set"),
+    document: { result: method, value: { set: true as const } },
+  },
+  {
+    name: documentName.result(method, "unsupported"),
+    document: {
+      result: method,
+      value: { set: false as const, unsupported: [unsupportedPath] },
+    },
+  },
+];
+
+/** An event the app sends, named by `kase` where one event has several. */
+export const eventDocument = <Message extends { event: string }>(
+  document: Message,
+  kase?: string,
+) => ({ name: documentName.event(document.event, kase), document });
+
+/** The page's calls that take no parameters. */
+export const requestDocuments = <Method extends string>(...methods: Method[]) =>
+  methods.map((method) => ({
+    name: documentName.request(method),
+    document: { method },
+  }));
+
 /** A piece's `set`, as the catalogue holds it. */
 interface SetDocument<Method extends string, Params> {
   name: string;
