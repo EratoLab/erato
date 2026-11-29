@@ -254,19 +254,10 @@
           "items": { "$ref": "#/$defs/Button" }
         },
         "colors": { "$ref": "#/$defs/Colors" },
-        "slot": { "$ref": "#/$defs/Slot" }
-      }
-    },
-    "Slot": {
-      "description": "Where the page's own composer is, which the bar takes in its stead: that composer's box in CSS pixels from the top left of the page's viewport, as `getBoundingClientRect` gives it. The page keeps the box in every layout (centered on an empty chat, at the foot in a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.",
-      "type": "object",
-      "required": ["x", "y", "width", "height"],
-      "additionalProperties": false,
-      "properties": {
-        "x": { "type": "number" },
-        "y": { "type": "number" },
-        "width": { "type": "number", "minimum": 0 },
-        "height": { "type": "number", "minimum": 0 }
+        "slot": {
+          "description": "Where the page's own composer is, which the bar takes in its stead. The page keeps that box in every layout (centered on an empty chat, at the foot of a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.",
+          "$ref": "shapes.v1.schema.json#/$defs/Box"
+        }
       }
     },
     "Field": {

@@ -1,6 +1,7 @@
 /* Generated from composerBar.v1.schema.json by `pnpm shell:types`. Do not edit. */
 
 import type {
+  Box,
   Color,
   Empty,
   Id,
@@ -68,7 +69,10 @@ export interface Bar {
    */
   buttons: Button[];
   colors: Colors;
-  slot?: Slot;
+  /**
+   * Where the page's own composer is, which the bar takes in its stead. The page keeps that box in every layout (centered on an empty chat, at the foot of a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.
+   */
+  slot?: Box;
 }
 export interface Field {
   /**
@@ -195,15 +199,6 @@ export interface Colors {
    * An icon on the accent colour.
    */
   onAccent: Color;
-}
-/**
- * Where the page's own composer is, which the bar takes in its stead: that composer's box in CSS pixels from the top left of the page's viewport, as `getBoundingClientRect` gives it. The page keeps the box in every layout (centered on an empty chat, at the foot in a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.
- */
-export interface Slot {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 export interface SetTextRequest {
   method: "composerBar.setText";

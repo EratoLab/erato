@@ -179,11 +179,8 @@ export const COMPOSER_BAR_FIXTURES = {
   empty: fixture(),
   // An empty chat with the composer in the middle, and a conversation's at
   // the foot, on a 393 by 852 phone.
-  centered: fixture({ slot: { x: 16, y: 412, width: 361, height: 58 } }),
-  bottom: fixture({
-    ...typed,
-    slot: { x: 16, y: 742, width: 361, height: 58 },
-  }),
+  slotCentered: fixture({ slot: { x: 16, y: 412, width: 361, height: 58 } }),
+  slotAtFoot: fixture({ slot: { x: 16, y: 742, width: 361, height: 58 } }),
   typed: fixture(typed),
   "typed-dark": fixture({ ...typed, colors: COLORS.dark }),
   noAudio: fixture({

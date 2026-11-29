@@ -3799,8 +3799,6 @@ export const ChatInput = ({
   // does not cover keeps the web composer, whole.
   const barOffered = oneLineComposer && offersComposerBar();
   const barColors = useComposerBarColors(barOffered);
-  // The bar takes the place of the page's own composer, wherever the layout
-  // puts it (in the middle of an empty chat, at a conversation's foot).
   const barSlot = useComposerSlot(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,

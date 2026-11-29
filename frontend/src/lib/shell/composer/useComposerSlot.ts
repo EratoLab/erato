@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { shellAnchor } from "@/lib/hostShell";
+import { observePopoverViewport } from "@/lib/popoverViewport";
+
 import type { ShellComposerSlot } from "@/lib/shell/contract/composerBar";
 
 /** Frames a moving box is followed before its place is taken as it stands. */
 const SETTLE_FRAMES = 60;
 
 const boxOf = (element: Element): ShellComposerSlot => {
-  const { x, y, width, height } = element.getBoundingClientRect();
+  const { x, y, width, height } = shellAnchor(element);
   return {
     x: Math.round(x),
     y: Math.round(y),
@@ -57,32 +60,28 @@ export function useComposerSlot(wanted: boolean): {
           return;
         }
         last = box;
-        frame = requestAnimationFrame(check);
+        frame = window.requestAnimationFrame(check);
       };
-      frame = requestAnimationFrame(check);
+      frame = window.requestAnimationFrame(check);
     };
     commit(boxOf(element));
 
     const onChange = () => settle.current();
     // Content above or below the composer moves it by resizing something
-    // around it, not the composer itself.
+    // around it, not the composer itself; a transform (the web drawer
+    // pushing the page aside) only by a transition.
     const resizes = new ResizeObserver(onChange);
     for (let node: Element | null = element; node; node = node.parentElement) {
       resizes.observe(node);
     }
-    window.addEventListener("resize", onChange);
-    window.visualViewport?.addEventListener("resize", onChange);
-    document.addEventListener("scroll", onChange, {
-      capture: true,
-      passive: true,
-    });
+    const stopViewport = observePopoverViewport(onChange);
+    document.addEventListener("transitionend", onChange, true);
     return () => {
-      cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(frame);
       settle.current = () => {};
       resizes.disconnect();
-      window.removeEventListener("resize", onChange);
-      window.visualViewport?.removeEventListener("resize", onChange);
-      document.removeEventListener("scroll", onChange, { capture: true });
+      stopViewport();
+      document.removeEventListener("transitionend", onChange, true);
     };
   }, [wanted, element]);
 

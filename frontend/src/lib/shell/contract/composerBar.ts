@@ -56,7 +56,7 @@ export type {
   Colors as ShellComposerColors,
   Notice as ShellComposerNotice,
   Selection as ComposerSelection,
-  Slot as ShellComposerSlot,
   Request as ComposerBarRequest,
   AppMessage as ComposerBarAppMessage,
 } from "./composerBar.v1.generated";
+export type { Box as ShellComposerSlot } from "./shapes.v1.generated";

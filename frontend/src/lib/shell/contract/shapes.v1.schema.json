@@ -8,6 +8,7 @@
     { "$ref": "#/$defs/Color" },
     { "$ref": "#/$defs/Picture" },
     { "$ref": "#/$defs/SpokenLabel" },
+    { "$ref": "#/$defs/Box" },
     { "$ref": "#/$defs/Empty" },
     { "$ref": "#/$defs/SetResult" }
   ],
@@ -43,6 +44,10 @@
     "SpokenLabel": {
       "description": "What a screen reader says in place of the label or the text, where it says more (\"Edit queued message\").",
       "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+    },
+    "Box": {
+      "description": "A box of the page: x and y from the top left of its viewport, in CSS pixels as `getBoundingClientRect()` gives them (rounded to whole pixels where a piece says so).",
+      "$ref": "systemMenus.v1.schema.json#/$defs/Anchor"
     },
     "Empty": {
       "type": "object",
