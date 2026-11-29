@@ -21,6 +21,9 @@ export type OverVoiceTurn = "empty" | "echo" | "backchannel" | "message";
 export const BACKCHANNEL_MAX_WORDS = 2;
 export const BACKCHANNEL_EXTRA_SPEECH_MS = 700;
 
+/** Latin, full-width, Arabic and Greek (U+037E). */
+const QUESTION_MARK = /[?\uFF1F\u061F\u037E]/u;
+
 /** Scripts written without spaces between words. */
 const UNSPACED =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -165,7 +168,7 @@ export function classifyOverVoiceTurn(
     speechMs === undefined ||
     speechMs >
       resolveOverVoiceMinSpeechMs(minSpeechMs) + BACKCHANNEL_EXTRA_SPEECH_MS ||
-    /[?？]/u.test(text)
+    QUESTION_MARK.test(text)
   )
     return "message";
   const words = wordCount(text, language);

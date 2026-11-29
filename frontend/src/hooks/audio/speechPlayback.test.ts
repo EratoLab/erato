@@ -333,8 +333,8 @@ describe("talking over a reply", () => {
     Object.assign(playbackContext() as object, { currentTime: 1.4 });
     p.pauseSpeechPlayback();
     expect(stops).toHaveBeenCalledTimes(2);
-    // Now a turn: what else speaks for it ends.
-    expect(interrupted).toHaveBeenCalledTimes(1);
+    // A turn, but maybe an echo or a backchannel: nothing else ends yet.
+    expect(interrupted).not.toHaveBeenCalled();
     expect(p.replySoundedAtPause()).toBe(true);
     expect(p.useSpeechPlayback.getState()).toMatchObject({
       playing: false,
@@ -342,6 +342,21 @@ describe("talking over a reply", () => {
     });
     p.resumeSpeechPlayback();
     expect(starts).toHaveLength(4);
+  });
+
+  it("counts audio that arrives while it is silent for speech as still to be said", async () => {
+    const p = await import("./speechPlayback");
+    p.useSpeechPlayback.setState({ conversational: true });
+    await p.unlockSpeechPlayback();
+    p.beginSpeechResponse("chat-1");
+    // Talked over before the reply's first audio.
+    p.hushVoice(true);
+    expect(p.useSpeechPlayback.getState().playing).toBe(false);
+    p.playSpeechChunk("m1", 0, "AQIDBA==", 24000, "chat-1");
+    expect(starts).toHaveLength(0);
+    expect(p.useSpeechPlayback.getState().playing).toBe(true);
+    p.hushVoice(false);
+    expect(starts).toHaveLength(1);
   });
 
   it("goes quiet when it goes on with nothing left to say", async () => {

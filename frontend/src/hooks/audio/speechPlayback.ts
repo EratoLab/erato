@@ -400,7 +400,7 @@ function hushSpeechPlayback() {
   fadeVoices();
   if (accepting && context) {
     clearUnderrun();
-    const paused = queue.pause(context);
+    const paused = queue.pause(context, audioEnded);
     held = paused.chunks;
     replayFrom = paused.playedAt;
     if (gate) held.push(...gate);
@@ -417,14 +417,14 @@ export function hushVoice(paused: boolean) {
 
 /**
  * The user talks over the voice: it is silent, and keeps what it has not
- * said yet until it is known whether that was a turn or only a sound; what
- * else speaks for the turn stops.
+ * said yet until it is known whether that was a turn or only a sound. What
+ * else speaks for the turn stays silent; it ends only with the reply's
+ * voice, once the words are a message.
  */
 export function pauseSpeechPlayback() {
   hushSpeechPlayback();
-  if (held === null) return;
-  useSpeechPlayback.setState({ playing: false, paused: true });
-  interrupted();
+  if (held !== null)
+    useSpeechPlayback.setState({ playing: false, paused: true });
 }
 
 /**
@@ -604,6 +604,10 @@ export function playSpeechChunk(
   activeMessage = messageId;
   if (held !== null) {
     held.push({ audio, sampleRate, text });
+    // Still to be said: the voice counts as speaking until it is known
+    // whether it goes on.
+    if (!state.playing && !state.paused)
+      useSpeechPlayback.setState({ playing: true });
     return;
   }
   if (gate !== null) {

@@ -17,6 +17,11 @@ import type { VoicePiece } from "./phraseStart";
 import type { HostShell } from "@/lib/hostShell";
 
 const logger = createLogger("HOOK", "shellVoiceAudio");
+/**
+ * When a piece began is known from the shell's events, which come late by
+ * up to about one of its audio buffers: a shorter gap is no silence.
+ */
+const EVENT_JITTER_MS = 30;
 
 const CAPABILITY = "voiceAudio";
 /** The largest piece the shell plays. */
@@ -226,11 +231,11 @@ export class ShellVoiceAudio {
    * heard to its end meanwhile is not played again; what the stop silenced of
    * other owners plays again before anything queued after the stop.
    */
-  silence(owner: Owner, pausing: boolean): PausedVoice {
+  silence(owner: Owner, pausing: boolean, ended = false): PausedVoice {
     const stopped = owner.pieces;
+    if (stopped.length === 0) return { chunks: [], playedAt: null };
     const heard = owner.played;
     owner.played = [];
-    if (stopped.length === 0) return { chunks: [], playedAt: null };
     owner.pieces = [];
     owner.pauses += 1;
     owner.heard = null;
@@ -239,6 +244,8 @@ export class ShellVoiceAudio {
     const { from, ...paused } = pausing
       ? replayFromPhrase(queued.map(voicePiece), this.currentTime, {
           resumed: owner.resumed,
+          ended,
+          jitterMs: EVENT_JITTER_MS,
           heardFrom: heard.length,
         })
       : {
@@ -599,7 +606,7 @@ export interface ShellVoiceQueue {
   enqueue(voice: ShellVoiceAudio, chunk: PcmChunk): boolean;
   flush(): void;
   /** What had not been heard to its end, from the start of its phrase. */
-  pause(): PausedVoice;
+  pause(ended?: boolean): PausedVoice;
   stop(): void;
   readonly active: boolean;
 }
@@ -620,12 +627,12 @@ export function createShellVoiceQueue(
     resumed: false,
   };
   let session: ShellVoiceAudio | null = null;
-  const silence = (pausing: boolean): PausedVoice => {
+  const silence = (pausing: boolean, ended?: boolean): PausedVoice => {
     if (!pausing) owner.heard = null;
     const playing = session;
     session = null;
     return playing
-      ? playing.silence(owner, pausing)
+      ? playing.silence(owner, pausing, ended)
       : { chunks: [], playedAt: null };
   };
   const restart = () => {
@@ -648,8 +655,10 @@ export function createShellVoiceQueue(
     flush() {
       if (owner.pieces.length > 0) session?.flush();
     },
-    pause() {
-      const paused = silence(true);
+    pause(ended) {
+      // The next audio still begins the voice, and from its start.
+      if (owner.pieces.length === 0) return silence(true, ended);
+      const paused = silence(true, ended);
       owner.opens = false;
       owner.resumed = true;
       return paused;

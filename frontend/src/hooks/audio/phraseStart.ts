@@ -42,6 +42,13 @@ interface PauseOptions {
    * pauses it again each time it goes on would keep it at the same word.
    */
   resumed?: boolean;
+  /** All of the voice's audio has come: after the last of it is silence. */
+  ended?: boolean;
+  /**
+   * Real silence between pieces shorter than this is the clock's rounding or
+   * the player's jitter in reporting when a piece began.
+   */
+  jitterMs?: number;
 }
 
 /** Pieces a pause may still look back into, at `now`. */
@@ -55,6 +62,9 @@ export const keepRecent = <T extends Pick<VoicePiece, "startsAt" | "seconds">>(
       piece.startsAt + piece.seconds >= now - RESUME_LOOKBACK_S,
   );
 
+/** The page's own clock schedules the pieces: only rounding is left. */
+const CLOCK_JITTER_MS = WINDOW_MS;
+
 const quiet = (samples: Float32Array, from: number, to: number) =>
   removeDcAndRms(samples.subarray(from, to)) < PHRASE_GAP_LEVEL;
 
@@ -62,14 +72,17 @@ const windowOf = (piece: VoicePiece) =>
   Math.max(1, Math.round((piece.chunk.sampleRate * WINDOW_MS) / 1000));
 
 /** Real silence before piece `index`, in ms, as far as the times show. */
-function silenceBefore(pieces: readonly VoicePiece[], index: number): number {
+function silenceBefore(
+  pieces: readonly VoicePiece[],
+  index: number,
+  jitterMs: number,
+): number {
   if (index === 0) return pieces[0].opensVoice ? Infinity : 0;
   const start = pieces[index].startsAt;
   const before = pieces[index - 1];
   if (start === undefined || before.startsAt === undefined) return 0;
   const ms = (start - before.startsAt - before.seconds) * 1000;
-  // Less is the clocks' rounding and jitter, not silence.
-  return ms >= WINDOW_MS ? ms : 0;
+  return ms >= jitterMs ? ms : 0;
 }
 
 /** Quiet from `spot` on, after `silentMs` of real silence there. */
@@ -77,10 +90,11 @@ function quietAhead(
   pieces: readonly VoicePiece[],
   spot: PhraseStart,
   silentMs: number,
+  { ended, jitterMs }: { ended: boolean; jitterMs: number },
 ): number {
   let ms = silentMs;
   for (let index = spot.index; index < pieces.length; index += 1) {
-    if (index > spot.index) ms += silenceBefore(pieces, index);
+    if (index > spot.index) ms += silenceBefore(pieces, index, jitterMs);
     if (ms >= PHRASE_GAP_MS) return ms;
     const piece = pieces[index];
     const samples = piece.samples();
@@ -93,15 +107,19 @@ function quietAhead(
       if (ms >= PHRASE_GAP_MS) return ms;
     }
   }
-  // Nothing more to say after it.
-  return Infinity;
+  // What has not come yet is no quiet, unless nothing more comes.
+  return ended ? Infinity : ms;
 }
 
 /** Where in `pieces`, in play order, a voice paused at `now` goes on. */
 export function phraseStart(
   pieces: readonly VoicePiece[],
   now: number,
-  { resumed = false }: PauseOptions = {},
+  {
+    resumed = false,
+    ended = false,
+    jitterMs = CLOCK_JITTER_MS,
+  }: PauseOptions = {},
 ): PhraseStart {
   let playing = -1;
   for (let at = 0; at < pieces.length; at += 1) {
@@ -124,7 +142,9 @@ export function phraseStart(
   const silentAfter = inside
     ? 0
     : next === undefined
-      ? Infinity
+      ? ended
+        ? Infinity
+        : 0
       : next.startsAt === undefined
         ? 0
         : Math.max(0, (next.startsAt - now) * 1000);
@@ -132,7 +152,7 @@ export function phraseStart(
 
   // The quiet the pause fell in counts with what follows it: a pause early
   // in a gap after a phrase is not taken for one inside it.
-  let quietMs = quietAhead(pieces, spot, silentAfter);
+  let quietMs = quietAhead(pieces, spot, silentAfter, { ended, jitterMs });
   let scannedMs = 0;
   let leadMs = 0;
   let lead: PhraseStart | null = null;
@@ -172,7 +192,7 @@ export function phraseStart(
       }
       to = from;
     }
-    const gapMs = silenceBefore(pieces, index);
+    const gapMs = silenceBefore(pieces, index, jitterMs);
     if (gapMs > 0) silence(gapMs, { index, sample: 0 });
     if (gapMs === Infinity) break;
     index -= 1;

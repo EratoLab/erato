@@ -375,6 +375,22 @@ describe("the voice through the app shell", () => {
     ).toEqual(paused.chunks.map(({ audio }) => audio));
   });
 
+  /** Reports `ids` heard back to back from `start`, `ms` each, the last one begun. */
+  const heardFrom = (ids: string[], ms: number[], start: number) => {
+    let at = start;
+    emitHostShellEvent("voiceAudio.started", { id: ids[0], at });
+    for (const [index, length] of ms.entries()) {
+      at += length;
+      emitHostShellEvent("voiceAudio.played", {
+        id: ids[index],
+        at,
+        durationMs: length,
+      });
+      emitHostShellEvent("voiceAudio.started", { id: ids[index + 1], at });
+    }
+    return at;
+  };
+
   it("paused again before a new phrase start, goes on from where it was, not from the same onset", async () => {
     const { request, voice } = await opened();
     const clock = vi.spyOn(Date, "now");
@@ -386,22 +402,8 @@ describe("the voice through the app shell", () => {
       }));
       for (const chunk of chunks) queue.enqueue(voice, chunk);
       await settle();
-      const heardTo = (ids: string[], ms: number[], start: number) => {
-        let at = start;
-        emitHostShellEvent("voiceAudio.started", { id: ids[0], at });
-        for (const [index, length] of ms.entries()) {
-          at += length;
-          emitHostShellEvent("voiceAudio.played", {
-            id: ids[index],
-            at,
-            durationMs: length,
-          });
-          emitHostShellEvent("voiceAudio.started", { id: ids[index + 1], at });
-        }
-        return at;
-      };
       const first = played(request).map(({ id }) => id);
-      clock.mockReturnValue(heardTo(first, [300, 200], 1_000_000) + 100);
+      clock.mockReturnValue(heardFrom(first, [300, 200], 1_000_000) + 100);
       const paused = queue.pause();
       for (const chunk of paused.chunks) queue.enqueue(voice, chunk);
       await settle();
@@ -409,7 +411,7 @@ describe("the voice through the app shell", () => {
       const again = played(request)
         .slice(3)
         .map(({ id }) => id);
-      clock.mockReturnValue(heardTo(again, [40], 2_000_000) + 60);
+      clock.mockReturnValue(heardFrom(again, [40], 2_000_000) + 60);
 
       expect(queue.pause().chunks).toEqual([
         {
@@ -417,6 +419,56 @@ describe("the voice through the app shell", () => {
           sampleRate: RATE,
         },
       ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("paused while nothing plays, still goes back to the start of the reply that comes next", async () => {
+    const { request, voice } = await opened();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      const queue = createShellVoiceQueue(vi.fn());
+      // A cough during a wait line, before the answer's audio.
+      expect(queue.pause()).toEqual({ chunks: [], playedAt: null });
+      const answer = [spoken(400), spoken(300)].map((audio) => ({
+        audio,
+        sampleRate: RATE,
+      }));
+      for (const chunk of answer) queue.enqueue(voice, chunk);
+      await settle();
+      const ids = played(request).map(({ id }) => id);
+      clock.mockReturnValue(heardFrom(ids, [400], 1_000_000) + 100);
+      expect(queue.pause().chunks).toEqual(answer);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("takes a few ms between the shell's reports of two pieces for no silence", async () => {
+    const { request, voice } = await opened();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      const queue = createShellVoiceQueue(vi.fn());
+      // A 110 ms dip inside a word; the next piece reported 12 ms late.
+      const chunks = [spoken(300), pcm(110), spoken(300)].map((audio) => ({
+        audio,
+        sampleRate: RATE,
+      }));
+      for (const chunk of chunks) queue.enqueue(voice, chunk);
+      await settle();
+      const ids = played(request).map(({ id }) => id);
+      const start = 1_000_000;
+      heardFrom(ids.slice(0, 2), [300], start);
+      emitHostShellEvent("voiceAudio.played", {
+        id: ids[1],
+        at: start + 410,
+        durationMs: 110,
+      });
+      emitHostShellEvent("voiceAudio.started", { id: ids[2], at: start + 422 });
+      clock.mockReturnValue(start + 522);
+      // No phrase start in the dip: back to the reply's own start.
+      expect(queue.pause().chunks).toEqual(chunks);
     } finally {
       clock.mockRestore();
     }

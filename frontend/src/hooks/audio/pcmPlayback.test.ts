@@ -301,6 +301,19 @@ describe("pausing a voice the user talks over", () => {
     });
   });
 
+  it("paused while nothing plays, still goes back to the start of the reply that comes next", () => {
+    const queue = createPcmQueue(vi.fn());
+    const mock = new MockContext();
+    const ctx = mock as unknown as AudioContext;
+    // A cough during a wait line, before the answer's audio.
+    expect(queue.pause(ctx)).toEqual({ chunks: [], playedAt: null });
+    const answer = [spoken(400), spoken(300)];
+    for (const audio of answer) queue.enqueue(ctx, audio, RATE);
+    // An echo pauses it 100 ms into the answer's second chunk.
+    mock.currentTime = 0.03 + 0.5;
+    expect(queue.pause(ctx).chunks.map(({ audio }) => audio)).toEqual(answer);
+  });
+
   it("after going on, goes back to a phrase start it has passed since", () => {
     const { queue, mock, ctx, chunks } = speaking();
     // In the first phrase: from the start of its chunk.

@@ -18,8 +18,16 @@ const GERMAN = (words as unknown as Record<"de", NumberWords>).de;
 const VOICE =
   "Für den Kunden Müller habe ich drei offene Angebote gefunden. Einen Moment, das größte ist das Angebot über die neue Fertigungsstraße.";
 
-const turn = (text: string, spokeOn = false, voiceText = VOICE) =>
-  classifyOverVoiceTurn(text, { voiceText, spokeOn });
+/**
+ * As the app classifies a turn: with all the user said from the speech that
+ * paused the voice on, here said at length unless `speechMs` is given.
+ */
+const turn = (
+  text: string,
+  spokeOn = false,
+  voiceText = VOICE,
+  speechMs = 1500,
+) => classifyOverVoiceTurn(text, { voiceText, spokeOn, speechMs });
 
 describe("a turn said over a reply's voice", () => {
   it("is nothing when it holds no words", () => {
@@ -27,7 +35,7 @@ describe("a turn said over a reply's voice", () => {
     expect(turn(" … ")).toBe("empty");
   });
 
-  it("is the next message whatever its words", () => {
+  it("is the next message whatever its words, when said at length", () => {
     for (const said of [
       "Stopp!",
       "Okay.",
@@ -37,7 +45,17 @@ describe("a turn said over a reply's voice", () => {
       "Was heißt das?",
       "Zeig mir lieber die Angebote von Schmidt",
     ])
-      expect(turn(said)).toBe("message");
+      expect(turn(said, true)).toBe("message");
+  });
+
+  it("said briefly, lets the voice go on for a word or two, even 'Stopp' or 'Nein', but not for a question or three words", () => {
+    const brief = (said: string) => turn(said, true, VOICE, 500);
+    expect(brief("Stopp!")).toBe("backchannel");
+    expect(brief("Nein.")).toBe("backchannel");
+    expect(brief("Okay.")).toBe("backchannel");
+    expect(brief("Warum?")).toBe("message");
+    expect(brief("Und dann?")).toBe("message");
+    expect(brief("Nein, warte mal")).toBe("message");
   });
 
   it("is the voice's echo when it only repeats what the voice was saying", () => {
@@ -135,6 +153,8 @@ describe("a word or two said briefly over the voice", () => {
     expect(said("Warum?", 400)).toBe("message");
     expect(said("Wie bitte ?", 400)).toBe("message");
     expect(said("本当？", 400)).toBe("message");
+    expect(said("لماذا؟", 400)).toBe("message");
+    expect(said("Γιατί\u037E", 400)).toBe("message");
   });
 
   it("is said briefly for longer where the deployment wants longer speech for a turn", () => {
@@ -143,7 +163,9 @@ describe("a word or two said briefly over the voice", () => {
   });
 
   it("is a message when how long it was said is not known", () => {
-    expect(turn("Ja.", true)).toBe("message");
+    expect(
+      classifyOverVoiceTurn("Ja.", { voiceText: VOICE, spokeOn: true }),
+    ).toBe("message");
   });
 });
 

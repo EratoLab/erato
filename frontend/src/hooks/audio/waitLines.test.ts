@@ -311,15 +311,38 @@ describe("wait lines", () => {
     expect(sources).toHaveLength(2);
   });
 
-  it("ends its turn once the speech over the voice is a turn", async () => {
+  it("keeps its turn while speech over the voice is a turn not yet understood, and goes on when it was an echo", async () => {
+    const { playback, lines } = await setup();
+    playback.beginSpeechResponse("s");
+    lines.beginWaitTurn("s");
+    await vi.advanceTimersByTimeAsync(3000);
+    let cardMayStart = false;
+    void lines.afterWaitLine().then(() => {
+      cardMayStart = true;
+    });
+    playback.hushVoice(true);
+    playback.pauseSpeechPlayback();
+    // The turn ends, then its words are transcribed.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sources).toHaveLength(1);
+    expect(cardMayStart).toBe(false);
+
+    playback.resumeSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cardMayStart).toBe(true);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(sources).toHaveLength(2);
+  });
+
+  it("ends with the reply's voice once the words over it are a message", async () => {
     const { playback, lines } = await setup();
     playback.beginSpeechResponse("s");
     lines.beginWaitTurn("s");
     await vi.advanceTimersByTimeAsync(3000);
     playback.hushVoice(true);
     playback.pauseSpeechPlayback();
+    playback.stopSpeechPlayback();
     await expect(lines.afterWaitLine()).resolves.toBeUndefined();
-    playback.hushVoice(false);
     await vi.advanceTimersByTimeAsync(30000);
     expect(sources).toHaveLength(1);
   });

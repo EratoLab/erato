@@ -457,9 +457,10 @@ export interface PcmQueue {
    * again: from the start of the phrase that was playing (see
    * {@link phraseStart}), then what had not played. On the app shell's voice
    * audio, a chunk it goes on from is skipped when the shell then reports it
-   * heard to its end.
+   * heard to its end. `ended`: all of the voice's audio has come. A queue
+   * with nothing playing or waiting is left as it is.
    */
-  pause(context: VoicePlayback): PausedVoice;
+  pause(context: VoicePlayback, ended?: boolean): PausedVoice;
   /** Whether a chunk is playing, scheduled, or waits for the start buffer. */
   readonly active: boolean;
 }
@@ -516,13 +517,13 @@ export function createPcmQueue(
       onContext.stop();
       onShell.stop();
     },
-    pause(playback) {
+    pause(playback, ended) {
       if (playback instanceof ShellVoiceAudio) {
         onContext.stop();
-        return onShell.pause();
+        return onShell.pause(ended);
       }
       onShell.stop();
-      return onContext.pause(playback);
+      return onContext.pause(playback, ended);
     },
   };
 }
@@ -534,7 +535,7 @@ interface ContextQueue extends Omit<PcmQueue, "enqueue" | "pause"> {
     sampleRate: number,
     text?: string,
   ): boolean;
-  pause(context: AudioContext): PausedVoice;
+  pause(context: AudioContext, ended?: boolean): PausedVoice;
 }
 
 const pieceOf = ({
@@ -675,11 +676,13 @@ function createContextQueue(
     },
     flush: release,
     stop,
-    pause(context) {
+    pause(context, ended = false) {
+      // The next audio still begins the voice, and from its start.
+      if (sources.size === 0 && !waiting) return { chunks: [], playedAt: null };
       const { chunks, playedAt } = replayFromPhrase(
         [...played, ...(waiting?.chunks ?? []).map(pieceOf)],
         context.currentTime,
-        { resumed },
+        { resumed, ended },
       );
       fadeVoices();
       stop();

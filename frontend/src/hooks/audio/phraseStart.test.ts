@@ -113,6 +113,31 @@ describe("where a paused voice goes on", () => {
     });
   });
 
+  it("does not take the end of the audio come so far for quiet, unless no more comes", () => {
+    // A dip inside a word, at the very end of what the stream has sent.
+    const dip = Float32Array.from([...voice(200), ...quiet(30)]);
+    const played = pieces([voice(400), quiet(200), voice(300), dip]);
+    const at = 10 + 0.9 + 0.22;
+    expect(phraseStart(played, at)).toEqual({
+      index: 1,
+      sample: samplesIn(200 - PHRASE_LEAD_MS),
+    });
+    // The reply ended there: it had said all of it.
+    expect(phraseStart(played, at, { ended: true })).toEqual({
+      index: 3,
+      sample: samplesIn(200),
+    });
+  });
+
+  it("takes no jitter in a player's reported times for real silence", () => {
+    // A 110 ms dip inside a word, the next piece reported 12 ms late.
+    const played = pieces([voice(300), quiet(110), 12, voice(300)]);
+    expect(phraseStart(played, 10 + 0.422 + 0.1, { jitterMs: 30 })).toEqual({
+      index: 2,
+      sample: 0,
+    });
+  });
+
   it("takes the start of a reply that began from silence for a phrase start", () => {
     const played = pieces([voice(300), voice(300)], { opensVoice: true });
     expect(phraseStart(played, 10 + 0.4)).toEqual({ index: 0, sample: 0 });
