@@ -11,6 +11,7 @@ import {
   useBudgetWarning,
 } from "@/hooks/budget/useBudgetWarning";
 import { useBudgetWarningAcknowledgement } from "@/hooks/budget/useBudgetWarningAcknowledgement";
+import { useComposerNotice } from "@/lib/shell/composer/composerNotices";
 import { ProfileContext } from "@/providers/ProfileProvider";
 
 import { Button } from "../../Controls/Button";
@@ -73,10 +74,6 @@ export const BudgetWarning: React.FC<BudgetWarningProps> = ({
     confirmedSeverity,
   );
 
-  if (!severity || acknowledgement === severity) {
-    return null;
-  }
-
   const title = warning.isError
     ? t(
         msg({
@@ -120,6 +117,38 @@ export const BudgetWarning: React.FC<BudgetWarningProps> = ({
     message = `${message} ${windowDescription}`;
   }
 
+  const shown = Boolean(severity) && acknowledgement !== severity;
+  const retryLabel = t({ id: "preferences.budget.retry", message: "Retry" });
+  useComposerNotice(
+    "budget",
+    shown && severity
+      ? {
+          id: "budget",
+          tone: severity,
+          text: message,
+          onDismiss: () => {
+            acknowledge(severity);
+            onDismiss?.();
+          },
+          ...(isError
+            ? {
+                actions: [
+                  {
+                    id: "retry",
+                    label: retryLabel,
+                    onSelect: () => void refetch(),
+                  },
+                ],
+              }
+            : {}),
+        }
+      : null,
+  );
+
+  if (!shown || !severity) {
+    return null;
+  }
+
   return (
     <Alert
       type={severity}
@@ -139,7 +168,7 @@ export const BudgetWarning: React.FC<BudgetWarningProps> = ({
             disabled={isFetching}
             onClick={() => void refetch()}
           >
-            {t({ id: "preferences.budget.retry", message: "Retry" })}
+            {retryLabel}
           </Button>
         ) : undefined
       }
