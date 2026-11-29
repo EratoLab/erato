@@ -2222,6 +2222,11 @@ msgstr "Déposez pour téléverser"
 #~ msgstr "Référence uniquement — le contenu du fichier est omis"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Compte"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "Impossible d'archiver la discussion"

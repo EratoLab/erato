@@ -1,10 +1,10 @@
 /* eslint-disable lingui/no-unlocalized-strings -- fixture data standing in for what a server sends */
-import { everyValue } from "@/utils/everyValue";
 import { de, enUS } from "date-fns/locale";
 
 import { CATALOGUE_ICON_PNG } from "@/lib/shell/catalogue/catalogueIcon";
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
 import { DELEGATION_PROVENANCE_KIND } from "@/utils/chat/recentChatSession";
+import { everyValue } from "@/utils/everyValue";
 
 import type {
   ChatListPanelState,
@@ -305,7 +305,9 @@ export const CHAT_LIST_PANEL_FIXTURES: Record<string, ChatListPanelState> = {
 };
 
 /** The state's own fields; each takes more than one value across the fixtures. */
-export const CHAT_LIST_PANEL_STATE_KEYS = everyValue<keyof ChatListPanelState>()(
+export const CHAT_LIST_PANEL_STATE_KEYS = everyValue<
+  keyof ChatListPanelState
+>()(
   "kitList",
   "colors",
   "themeIcons",

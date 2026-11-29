@@ -2222,6 +2222,11 @@ msgstr "Suelta para subir"
 #~ msgstr "Solo referencia — se ha omitido el contenido del archivo"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Cuenta"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "No se pudo archivar el chat"

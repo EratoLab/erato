@@ -2222,6 +2222,11 @@ msgstr "Upuść, aby przesłać"
 #~ msgstr "Tylko odwołanie — pominięto treść pliku"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Konto"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "Nie udało się zarchiwizować czatu"

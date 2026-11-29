@@ -27,8 +27,8 @@ import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 import { ResolvedIcon, MultiplePagesIcon } from "../icons";
 
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
+import type { ChatRowFacts } from "@/lib/shell/panel/chatRowFacts";
 import type { ChatSession } from "@/types/chat";
-import type { DelegatedRunOrigin } from "@/utils/chat/delegatedRunOrigin";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 import type { ReactNode } from "react";
 
@@ -70,16 +70,9 @@ ChatItemIcon.displayName = "ChatItemIcon";
  * Render `badges` and `subline` rather than their ingredients; a kit that
  * rebuilds either loses row rules added later.
  */
-export interface ChatHistoryRowPresentation {
-  title: string;
-  status: ChatAttentionStatus | null;
-  statusLabel: string | null;
-  archived: boolean;
-  archivedLabel: string | null;
-  runOrigin: DelegatedRunOrigin | null;
+export interface ChatHistoryRowPresentation extends ChatRowFacts {
   badges: ReactNode;
   subline: ReactNode;
-  ariaLabel: string;
 }
 
 // Takes the two resolved values rather than reading them, so the hook below

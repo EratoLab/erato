@@ -17,7 +17,8 @@ import type { ChatListPanel } from "@/lib/shell/contract/chatListPanel";
 const describe_ = (state: ChatListPanelState) => {
   const panel = describeChatListPanel(state);
   if (!panel) throw new Error("the panel stays web");
-  return drawIcons<ChatListPanel>(panel, catalogueDrawn);
+  const wire: ChatListPanel = drawIcons(panel, catalogueDrawn);
+  return wire;
 };
 const sections = (panel: ChatListPanel) =>
   "sections" in panel.chats ? panel.chats.sections : [];
@@ -135,10 +136,18 @@ describe("describeChatListPanel", () => {
     const { recent } = typical.chats as ListedChats;
     if (!("chats" in recent)) throw new Error("typical lists its chats flat");
     const [first] = recent.chats;
+    const longTitle = "a".repeat(5000);
     const long = withLists({
       recent: {
         chats: [
-          { ...first, session: { ...first.session, title: "a".repeat(5000) } },
+          {
+            ...first,
+            session: {
+              ...first.session,
+              title: longTitle,
+              titleResolved: longTitle,
+            },
+          },
         ],
         folded: false,
       },

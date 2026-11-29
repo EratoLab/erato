@@ -2222,6 +2222,11 @@ msgstr "Drop to upload"
 #~ msgstr "Reference only — file contents are omitted"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Account"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "Couldn't archive the chat"

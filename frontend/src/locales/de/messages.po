@@ -2222,6 +2222,11 @@ msgstr "Zum Hochladen ablegen"
 #~ msgstr "Nur Referenz — Dateiinhalte wurden ausgelassen"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Konto"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "Chat konnte nicht archiviert werden"

@@ -52,10 +52,10 @@ export const PANEL_SECTION_ID = {
 } as const;
 
 /** The schema's most rows in a section; a longer list ends there. */
-export const PANEL_ROWS_LIMIT = 10_000;
+const PANEL_ROWS_LIMIT = 10_000;
 
 const GROUP_PREFIX = "group:";
-export const groupSectionId = (key: string) => `${GROUP_PREFIX}${key}`;
+const groupSectionId = (key: string) => `${GROUP_PREFIX}${key}`;
 /** The date group a section shows, or null for another section. */
 export const sectionGroupKey = (sectionId: string): string | null =>
   sectionId.startsWith(GROUP_PREFIX)
