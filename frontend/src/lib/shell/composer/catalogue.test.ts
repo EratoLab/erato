@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { schemaChecks } from "@/lib/shell/catalogue/schemaChecks";
+import { COMPOSER_BAR_METHOD } from "@/lib/shell/contract/composerBar";
 import schema from "@/lib/shell/contract/composerBar.v1.schema.json";
 import { describeCatalogue, expectFixturesVary } from "@/test/shellCatalogue";
 
@@ -18,7 +19,7 @@ const { fixtures } = catalogue.index;
 
 const barOf = (document: unknown): ShellComposerBar | undefined => {
   const { method, params } = document as { method?: string; params?: unknown };
-  return method === "composerBar.set"
+  return method === COMPOSER_BAR_METHOD.set
     ? (params as ShellComposerBar)
     : undefined;
 };

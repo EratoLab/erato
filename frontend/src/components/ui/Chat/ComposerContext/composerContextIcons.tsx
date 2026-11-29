@@ -21,10 +21,8 @@ import type {
 } from "./types";
 import type { ComponentType } from "react";
 
-const GLYPHS: Record<
-  ComposerContextIconName,
-  ComponentType<{ className?: string }>
-> = {
+/** A context item's or mode's own icons, by the names it gives. */
+export const COMPOSER_CONTEXT_ICONS = {
   document: PageIcon,
   selection: QuoteIcon,
   comment: ChatBubbleIcon,
@@ -37,10 +35,18 @@ const GLYPHS: Record<
   file: PageIcon,
   clock: TimerIcon,
   lock: LockIcon,
-};
+} satisfies Record<
+  ComposerContextIconName,
+  ComponentType<{ className?: string }>
+>;
 
-const isIconName = (icon: string): icon is ComposerContextIconName =>
-  Object.prototype.hasOwnProperty.call(GLYPHS, icon);
+/** The icon an item's name draws: its own, or the plain file's. */
+export const composerContextIconName = (
+  icon: string,
+): ComposerContextIconName =>
+  Object.prototype.hasOwnProperty.call(COMPOSER_CONTEXT_ICONS, icon)
+    ? (icon as ComposerContextIconName)
+    : "file";
 
 export const resolveComposerContextTone = (
   state: ComposerContextState,
@@ -81,7 +87,7 @@ export const ComposerContextGlyph = ({
     (toneIcon === "tone" && (tone === "warning" || tone === "error"));
   const errorMark = state === "error" ? tone !== "warning" : tone === "error";
   const Glyph = !marked
-    ? GLYPHS[isIconName(icon) ? icon : "file"]
+    ? COMPOSER_CONTEXT_ICONS[composerContextIconName(icon)]
     : errorMark
       ? WarningCircleIcon
       : WarningIcon;

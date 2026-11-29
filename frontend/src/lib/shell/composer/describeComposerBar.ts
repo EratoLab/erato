@@ -1,4 +1,5 @@
 /* eslint-disable lingui/no-unlocalized-strings -- icon names, and ids the page reads back */
+import { composerContextIconName } from "@/components/ui/Chat/ComposerContext/composerContextIcons";
 import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { addMenuTriggerLabel } from "@/lib/shell/menus/addMenuTexts";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
@@ -259,7 +260,7 @@ const fileChip = (file: ComposerFileChip): Named<ShellComposerChip> => {
 const modeChip = (mode: ComposerMode): Named<ShellComposerChip> => ({
   id: `${COMPOSER_CHIP_PREFIX.mode}${mode.id}`,
   label: shellText(mode.label),
-  ...(mode.icon === "lock" ? { icon: { name: "lock" as const } } : {}),
+  icon: { name: composerContextIconName(mode.icon) },
   remove: {
     label: shellText(mode.endLabel),
     ...(mode.locked ? { disabled: true as const } : {}),
