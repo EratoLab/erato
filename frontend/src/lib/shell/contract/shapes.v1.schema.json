@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/shapes.v1.schema.json",
+  "title": "Shapes the capabilities share",
+  "description": "The shapes every capability the page describes as data takes from here, so each means the same in all of them. A menu, its entries, their texts and icons are `systemMenus.v1.schema.json`'s. Ways of saying things that hold for every capability: a switch the page sets (`active`, `disabled`, `busy`) is a boolean it sends only when it is on, while a state the app shows either way and the person may flip (`on`, `folded`) is sent both ways; `label` names a thing (its text, or what a screen reader says for an icon or a picture) and `spokenLabel` is what a screen reader says instead, where it says more; a piece's theme colours sit in its `colors`, and a colour of one thing in it (a status dot) with that thing; a menu's entries sit in a field named `items`, an icon in one named `icon` or ending in `Icon`; a pick in a menu inside a piece is `{ menu, itemId }` and where the menu sits, and a `keepOpen` entry's tap the same with `on`. The root lists every shape, so each has a type.",
+  "anyOf": [
+    { "$ref": "#/$defs/Id" },
+    { "$ref": "#/$defs/Color" },
+    { "$ref": "#/$defs/Picture" },
+    { "$ref": "#/$defs/SpokenLabel" },
+    { "$ref": "#/$defs/Empty" },
+    { "$ref": "#/$defs/SetResult" }
+  ],
+  "$defs": {
+    "Id": {
+      "description": "Chosen by the page; unique among its siblings.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "Color": {
+      "description": "An sRGB colour from the page's theme, for the appearance the page shows now.",
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "Picture": {
+      "description": "A photo the app shows as it is, not tinted.",
+      "type": "object",
+      "required": ["png"],
+      "additionalProperties": false,
+      "properties": {
+        "png": {
+          "description": "A square PNG, base64 without a `data:` prefix, at least 48 pixels on a side.",
+          "type": "string",
+          "contentEncoding": "base64",
+          "contentMediaType": "image/png",
+          "minLength": 8,
+          "maxLength": 200000,
+          "pattern": "^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$"
+        }
+      }
+    },
+    "SpokenLabel": {
+      "description": "What a screen reader says in place of the label or the text, where it says more (\"Edit queued message\").",
+      "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+    },
+    "Empty": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "SetResult": {
+      "description": "The answer to a piece's `set`.",
+      "oneOf": [
+        {
+          "description": "The app draws the description.",
+          "type": "object",
+          "required": ["set"],
+          "additionalProperties": false,
+          "properties": { "set": { "const": true } }
+        },
+        {
+          "description": "The app cannot draw the description; the page keeps its web piece, and the app draws none.",
+          "type": "object",
+          "required": ["set", "unsupported"],
+          "additionalProperties": false,
+          "properties": {
+            "set": { "const": false },
+            "unsupported": {
+              "$ref": "systemMenus.v1.schema.json#/$defs/UnsupportedPaths"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

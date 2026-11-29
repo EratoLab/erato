@@ -3,6 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { hostShellWithCapability, shellAnchor } from "@/lib/hostShell";
 import { observePopoverViewport } from "@/lib/popoverViewport";
 import {
+  payloadField,
+  payloadFlag,
+  payloadText,
+} from "@/lib/shell/contract/shellPayload";
+import {
   requestSystemMenus,
   SYSTEM_MENUS_CAPABILITY,
   SYSTEM_MENUS_EVENT,
@@ -10,15 +15,15 @@ import {
   SYSTEM_MENUS_VERSION,
 } from "@/lib/shell/contract/systemMenus";
 import {
-  CONFIRM_ACTION_ID,
-  confirmParams,
-  findMenuEntry,
-  menuIcons,
-  toShellMenuItems,
-} from "@/lib/shell/menus/menuEntry";
+  drawnShellIcon,
+  drawShellIcon,
+  drawShellIcons,
+  ICON_WAIT_MS,
+} from "@/lib/shell/icons/drawShellIcon";
+import { menuIcons, toShellMenuItems } from "@/lib/shell/menus/menuEntry";
 import { playHaptic } from "@/lib/shellHaptics";
 
-import { drawMenuIcon, drawnMenuIcon } from "./drawMenuIcon";
+import { chooseMenuEntry } from "./chooseMenuEntry";
 
 import type { HostShell } from "@/lib/hostShell";
 import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
@@ -51,8 +56,6 @@ export interface NativeMenu {
   attachTo(trigger: Element | null): void;
 }
 
-/** A first menu waits this long at most for its icons to be drawn. */
-const ICON_WAIT_MS = 400;
 /**
  * How long a shown menu may take to appear: the icons' wait, then the app's
  * own second before it answers that nothing opened. A tap later than that,
@@ -100,24 +103,14 @@ export function useSystemMenu(
   );
 }
 
-interface Pick {
-  id: string;
-  itemId: string;
-}
-
-const isPick = (value: unknown): value is Pick =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as Pick).id === "string" &&
-  typeof (value as Pick).itemId === "string";
-
-const isToggle = (value: unknown): value is Pick & { on: boolean } =>
-  isPick(value) && typeof (value as { on?: unknown }).on === "boolean";
-
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)[key]
-    : undefined;
+/* eslint-disable lingui/no-unlocalized-strings -- the payload's field names */
+/** The menu and entry of a pick, where the payload has both. */
+const pickOf = (payload: unknown) => {
+  const id = payloadText(payload, "id");
+  const itemId = payloadText(payload, "itemId");
+  return id !== undefined && itemId !== undefined ? { id, itemId } : null;
+};
+/* eslint-enable lingui/no-unlocalized-strings */
 
 /** Covered by something the page drew over it, or in an inert part of it. */
 function unreachable(trigger: Element): boolean {
@@ -166,7 +159,7 @@ class SystemMenuSession {
   setOptions(options: SystemMenuOptions) {
     this.options = options;
     for (const icon of menuIcons(options.entries ?? []))
-      void drawMenuIcon(icon);
+      void drawShellIcon(icon);
     this.reconcile();
   }
 
@@ -177,15 +170,11 @@ class SystemMenuSession {
   }
 
   private items() {
-    return toShellMenuItems(this.options.entries ?? [], drawnMenuIcon);
+    return toShellMenuItems(this.options.entries ?? [], drawnShellIcon);
   }
 
-  private async iconsDrawn() {
-    const drawing = menuIcons(this.options.entries ?? []).map(drawMenuIcon);
-    await Promise.race([
-      Promise.all(drawing),
-      new Promise((resolve) => setTimeout(resolve, ICON_WAIT_MS)),
-    ]);
+  private iconsDrawn() {
+    return drawShellIcons(menuIcons(this.options.entries ?? []), ICON_WAIT_MS);
   }
 
   // MARK: events
@@ -193,22 +182,25 @@ class SystemMenuSession {
   private listen() {
     if (this.stopListening) return;
     const offChosen = this.shell.on(SYSTEM_MENUS_EVENT.chosen, (payload) => {
+      const pick = pickOf(payload);
       if (
-        isPick(payload) &&
+        pick &&
         this.attachment === "attached" &&
-        payload.id === this.options.id
+        pick.id === this.options.id
       ) {
-        void this.choose(payload.itemId);
+        void this.choose(pick.itemId);
       }
     });
     const offToggled = this.shell.on(SYSTEM_MENUS_EVENT.toggled, (payload) => {
-      if (!isToggle(payload)) return;
+      const pick = pickOf(payload);
+      const on = payloadFlag(payload, "on");
+      if (!pick || on === undefined) return;
       const mine =
-        (this.attachment === "attached" && payload.id === this.options.id) ||
-        (this.shownId !== null && payload.id === this.shownId);
+        (this.attachment === "attached" && pick.id === this.options.id) ||
+        (this.shownId !== null && pick.id === this.shownId);
       if (!mine) return;
       playHaptic("selection");
-      this.options.onToggle?.(payload.itemId, payload.on);
+      this.options.onToggle?.(pick.itemId, on);
     });
     this.stopListening = () => {
       offChosen();
@@ -270,38 +262,24 @@ class SystemMenuSession {
       if (show !== this.shows) return;
       this.shownId = null;
       this.stopListeningUnlessUsed();
-      if (field(answer, "shown") !== true) {
+      if (payloadField(answer, "shown") !== true) {
         web();
         return;
       }
-      const chosen = field(answer, "chosen");
+      const chosen = payloadField(answer, "chosen");
       if (typeof chosen === "string") await this.choose(chosen, trigger);
     })();
     return true;
   }
 
   private async choose(itemId: string, trigger = this.trigger) {
-    // The page may have changed while the menu was open (an archived chat).
-    const entry = findMenuEntry(this.options.entries ?? [], itemId);
-    if (!entry || entry.disabled) return;
-    if (entry.confirm) {
-      let answer: unknown;
-      try {
-        answer = await requestSystemMenus(
-          this.shell,
-          SYSTEM_MENUS_METHOD.confirm,
-          confirmParams(
-            entry.confirm,
-            trigger ? shellAnchor(trigger) : undefined,
-          ),
-        );
-      } catch {
-        // Not asked is not agreed: the person can pick it again.
-        return;
-      }
-      if (field(answer, "chosen") !== CONFIRM_ACTION_ID) return;
-    }
-    this.options.onChoose(itemId);
+    const entry = await chooseMenuEntry(
+      this.shell,
+      this.options.entries ?? [],
+      itemId,
+      () => (trigger ? shellAnchor(trigger) : undefined),
+    );
+    if (entry) this.options.onChoose(entry.id);
   }
 
   // MARK: attached menus
@@ -358,7 +336,7 @@ class SystemMenuSession {
       } catch {
         answer = undefined;
       }
-      const attached = field(answer, "attached") === true;
+      const attached = payloadField(answer, "attached") === true;
       if (generation !== this.generation) {
         // Superseded while on its way: what the app attached must go.
         if (attached) this.requestDetach();
@@ -366,7 +344,7 @@ class SystemMenuSession {
       }
       if (!attached) {
         this.attachment = "none";
-        if (field(answer, "unsupported") !== undefined) {
+        if (payloadField(answer, "unsupported") !== undefined) {
           this.refusedItems = JSON.stringify(items);
         }
         this.stopListeningUnlessUsed();

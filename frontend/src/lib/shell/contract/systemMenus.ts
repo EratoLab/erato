@@ -1,6 +1,7 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and event names */
+import { requestShell } from "./shellRequest";
+
 import type { AppMessage, Request } from "./systemMenus.v1.generated";
-import type { HostShell } from "@/lib/hostShell";
 
 /**
  * `systemMenus: 1`: its names here, its shapes typed from
@@ -46,14 +47,5 @@ export type {
   AppMessage as SystemMenusAppMessage,
 } from "./systemMenus.v1.generated";
 
-/** Each method's parameters, as the contract types them. */
-export type SystemMenusParams = {
-  [R in Request as R["method"]]: R["params"];
-};
-
 /** A `systemMenus` call, its parameters typed by the contract. */
-export const requestSystemMenus = <M extends keyof SystemMenusParams>(
-  shell: HostShell,
-  method: M,
-  params: SystemMenusParams[M],
-): Promise<unknown> => shell.request(method, params);
+export const requestSystemMenus = requestShell<Request>();
