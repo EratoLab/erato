@@ -1,10 +1,10 @@
 import { t } from "@lingui/core/macro";
 import clsx from "clsx";
-import { formatDistanceToNow } from "date-fns";
 import { memo, useEffect, useState } from "react";
 import { useUpdateEffect } from "react-use";
 
 import { useDateFnsLocale } from "@/hooks/useDateFnsLocale";
+import { relativeTime } from "@/utils/relativeTime";
 
 interface MessageTimestampProps {
   createdAt: Date;
@@ -68,11 +68,7 @@ export const MessageTimestamp = memo(function MessageTimestamp({
           hour: "2-digit", // eslint-disable-line lingui/no-unlocalized-strings
           minute: "2-digit", // eslint-disable-line lingui/no-unlocalized-strings
         })
-      : formatDistanceToNow(safeCreatedAt, {
-          addSuffix: true,
-          includeSeconds: true,
-          locale: dateFnsLocale,
-        }),
+      : relativeTime(safeCreatedAt, Date.now(), dateFnsLocale),
   );
 
   // Fix: Properly manage the dependencies to prevent infinite rerenders
@@ -86,11 +82,7 @@ export const MessageTimestamp = memo(function MessageTimestamp({
             hour: "2-digit", // eslint-disable-line lingui/no-unlocalized-strings
             minute: "2-digit", // eslint-disable-line lingui/no-unlocalized-strings
           })
-        : formatDistanceToNow(safeCreatedAt, {
-            addSuffix: true,
-            includeSeconds: true,
-            locale: dateFnsLocale,
-          }),
+        : relativeTime(safeCreatedAt, Date.now(), dateFnsLocale),
     );
   }, [
     safeCreatedAt,

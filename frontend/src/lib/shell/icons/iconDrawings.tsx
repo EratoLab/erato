@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/icons";
 import { ResolvedIcon } from "@/components/ui/icons/ResolvedIcon";
 
+import { CHAT_LIST_ICONS } from "./chatListIcons";
 import { COMPOSER_ICONS } from "./composerIcons";
 
 import type React from "react";
@@ -41,5 +42,6 @@ const MENU_ICONS = {
  */
 export const SHELL_ICONS = {
   ...MENU_ICONS,
+  ...CHAT_LIST_ICONS,
   ...COMPOSER_ICONS,
 } satisfies Record<string, IconDrawing>;

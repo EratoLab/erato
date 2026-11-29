@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import clsx from "clsx";
 import {
   Fragment,
@@ -25,6 +24,7 @@ import {
   describeFilterMenu,
   filterMenuChoice,
 } from "@/lib/shell/menus/describeFilterMenu";
+import { panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
@@ -535,10 +535,7 @@ export function ChatHistoryFilterMenu({
           {...triggerProps}
           variant="sidebar-icon"
           size="sm"
-          aria-label={t({
-            id: "chat.history.filterMenu.trigger",
-            message: "Filter and sort chats",
-          })}
+          aria-label={panelTexts.filter()}
           data-testid="chat-history-filter-menu-trigger"
           className={clsx(
             "relative",

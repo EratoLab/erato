@@ -2222,6 +2222,11 @@ msgstr "Drop to upload"
 #~ msgstr "Reference only — file contents are omitted"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Account"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "Couldn't archive the chat"
@@ -2307,7 +2312,7 @@ msgid "chat.history.filterMenu.groupBy.unread"
 msgstr "Unread"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.filterMenu.noMatches"
 msgstr "No chats match the current filters"
 
@@ -2397,7 +2402,7 @@ msgid "chat.history.filterMenu.status.all"
 msgstr "All"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistoryFilterMenu.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.filterMenu.trigger"
 msgstr "Filter and sort chats"
 
@@ -2442,17 +2447,17 @@ msgid "chat.history.generation.finished"
 msgstr "Finished"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.generation.liveError"
 msgstr "{errored, plural, one {# chat failed} other {# chats failed}}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.generation.liveFinished"
 msgstr "{finished, plural, one {# chat finished} other {# chats finished}}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.generation.liveRunning"
 msgstr "{running, plural, one {# chat generating} other {# chats generating}}"
 
@@ -2556,12 +2561,12 @@ msgid "chat.history.pinFailed"
 msgstr "Couldn't pin the chat"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.pinned"
 msgstr "Pinned"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.recent"
 msgstr "Recent"
 
@@ -8203,12 +8208,12 @@ msgid "scheduled.loading"
 msgstr "Loading scheduled items..."
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "scheduled.navigation.failed"
 msgstr "something could not be carried out"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "scheduled.navigation.label"
 msgstr "Scheduled"
 
@@ -12383,7 +12388,7 @@ msgstr "Assistant avatar"
 #~ msgid "Assistant updated successfully!"
 #~ msgstr "Assistant updated successfully!"
 
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "Assistants"
 msgstr "Assistants"
 
@@ -13245,8 +13250,7 @@ msgstr "My Assistant"
 msgid "Name"
 msgstr "Name"
 
-#: src/components/ui/Chat/ChatHistoryList.tsx
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "New Chat"
 msgstr "New Chat"
 
@@ -13560,7 +13564,7 @@ msgstr "sample rate: {sampleRate} Hz"
 msgid "Saving..."
 msgstr "Saving..."
 
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "Search"
 msgstr "Search"
 
@@ -13657,7 +13661,7 @@ msgstr "Skipped"
 #~ msgid "Some files won't be accepted..."
 #~ msgstr "Some files won't be accepted..."
 
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "Something went wrong"
 msgstr "Something went wrong"
 

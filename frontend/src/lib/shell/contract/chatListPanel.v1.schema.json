@@ -1,0 +1,656 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/chatListPanel.v1.schema.json",
+  "title": "chatListPanel 1",
+  "description": "What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/AppMessage"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetRequest"
+        },
+        {
+          "$ref": "#/$defs/OpenRequest"
+        },
+        {
+          "$ref": "#/$defs/CloseRequest"
+        },
+        {
+          "$ref": "#/$defs/HideRequest"
+        }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or an event it sends.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetResultMessage"
+        },
+        {
+          "$ref": "#/$defs/SelectedEventMessage"
+        },
+        {
+          "$ref": "#/$defs/NewChatEventMessage"
+        },
+        {
+          "$ref": "#/$defs/ChosenEventMessage"
+        },
+        {
+          "$ref": "#/$defs/ToggledEventMessage"
+        },
+        {
+          "$ref": "#/$defs/FoldedEventMessage"
+        },
+        {
+          "$ref": "#/$defs/LoadMoreEventMessage"
+        },
+        {
+          "$ref": "#/$defs/OpenedEventMessage"
+        },
+        {
+          "$ref": "#/$defs/ClosedEventMessage"
+        }
+      ]
+    },
+    "SetRequest": {
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "chatListPanel.set"
+        },
+        "params": {
+          "$ref": "#/$defs/Panel"
+        }
+      },
+      "description": "Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and while a row's menu is open the next description waits until it closes."
+    },
+    "OpenRequest": {
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "chatListPanel.open"
+        }
+      },
+      "description": "Slides the panel in, as the page's own button would open its web panel."
+    },
+    "CloseRequest": {
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "chatListPanel.close"
+        }
+      },
+      "description": "Slides the panel out: the page does so before a pick opens something of its own (Rename, Share)."
+    },
+    "HideRequest": {
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "chatListPanel.hide"
+        }
+      },
+      "description": "The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before too, without `closed`: the answer says so."
+    },
+    "SetResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "chatListPanel.set"
+        },
+        "value": {
+          "$ref": "shapes.v1.schema.json#/$defs/SetResult"
+        }
+      }
+    },
+    "SelectedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.selected"
+        },
+        "payload": {
+          "$ref": "#/$defs/SelectedEvent"
+        }
+      }
+    },
+    "NewChatEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.newChat"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      },
+      "description": "The person tapped New Chat; the app closes the panel."
+    },
+    "ChosenEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.chosen"
+        },
+        "payload": {
+          "$ref": "#/$defs/ChosenEvent"
+        }
+      }
+    },
+    "ToggledEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.toggled"
+        },
+        "payload": {
+          "$ref": "#/$defs/ToggledEvent"
+        }
+      }
+    },
+    "FoldedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.folded"
+        },
+        "payload": {
+          "$ref": "#/$defs/FoldedEvent"
+        }
+      }
+    },
+    "LoadMoreEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.loadMore"
+        },
+        "payload": {
+          "$ref": "#/$defs/LoadMoreEvent"
+        }
+      }
+    },
+    "OpenedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.opened"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      }
+    },
+    "ClosedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.closed"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      }
+    },
+    "MenuKey": {
+      "description": "Names a row menu in the panel's `menus`; chosen by the page.",
+      "$ref": "shapes.v1.schema.json#/$defs/Id"
+    },
+    "Panel": {
+      "description": "The whole panel.",
+      "type": "object",
+      "required": ["colors", "header", "newChat", "chats"],
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "$ref": "#/$defs/Colors"
+        },
+        "header": {
+          "description": "Above the chats: Search, Assistants, Scheduled.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/HeaderRow"
+          }
+        },
+        "recentAssistants": {
+          "description": "The assistants the person used last, between the header rows and the chats; shown whatever the chats' state.",
+          "$ref": "#/$defs/Section"
+        },
+        "chats": {
+          "$ref": "#/$defs/Chats"
+        },
+        "newChat": {
+          "$ref": "#/$defs/NewChat"
+        },
+        "account": {
+          "$ref": "#/$defs/Account"
+        },
+        "menus": {
+          "description": "The row menus, each once; rows name theirs.",
+          "type": "object",
+          "maxProperties": 50,
+          "propertyNames": {
+            "$ref": "#/$defs/MenuKey"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/RowMenu"
+          }
+        },
+        "announcement": {
+          "description": "What a screen reader says about the chats besides the one shown (\"2 chats generating\"): once it has stayed so for a second, and not for the first `set`.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "rowIcon": {
+          "description": "The theme's icon before each chat's title.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        }
+      }
+    },
+    "Colors": {
+      "description": "The theme's colours for the panel.",
+      "type": "object",
+      "required": ["accent", "background"],
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "description": "The page's accent: New Chat, the active row, ticks.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        },
+        "background": {
+          "description": "Behind the rows.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        }
+      }
+    },
+    "HeaderRow": {
+      "type": "object",
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "label": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        },
+        "active": {
+          "description": "The page shows this row's place now.",
+          "type": "boolean"
+        },
+        "warning": {
+          "description": "Something there needs the person; shown with the row and read with it.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        }
+      }
+    },
+    "Chats": {
+      "description": "The lists below the header: still loading, failed, or the sections.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["loading"],
+          "additionalProperties": false,
+          "properties": {
+            "loading": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["error"],
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/ErrorText"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["sections"],
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/$defs/Section"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ErrorText": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "message": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        }
+      }
+    },
+    "Section": {
+      "description": "A list of rows: Pinned, Recent, a date group, the recent assistants. Without a `title` or a `filter` it has no header.",
+      "type": "object",
+      "required": ["id", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "title": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "foldable": {
+          "description": "A tap on the header folds it; the app sends `folded` and shows the page's next `folded`.",
+          "type": "boolean"
+        },
+        "folded": {
+          "type": "boolean"
+        },
+        "filter": {
+          "$ref": "#/$defs/Filter"
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/Row"
+          }
+        },
+        "empty": {
+          "description": "Shown when it has no rows (\"No chats match the current filters\").",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "loading": {
+          "description": "Its rows are on the way.",
+          "type": "boolean"
+        },
+        "more": {
+          "description": "More rows exist: `available` asks for them (`loadMore`) once the end comes into view, `loading` shows that they are on the way.",
+          "enum": ["available", "loading"]
+        }
+      },
+      "dependentRequired": {
+        "foldable": ["title"],
+        "folded": ["foldable"]
+      }
+    },
+    "Filter": {
+      "description": "A button in the section's header with the page's filter menu.",
+      "type": "object",
+      "required": ["label", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "What a screen reader reads for the button.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "active": {
+          "description": "A filter is set; the button shows it.",
+          "type": "boolean"
+        },
+        "items": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Items"
+        }
+      }
+    },
+    "Row": {
+      "description": "A chat, or an assistant to start a chat with.",
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "A chat may be a row of two sections.",
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "title": {
+          "description": "Kept current while a chat is being named.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "spokenLabel": {
+          "description": "What a screen reader says for the row, where it says more than `title`.",
+          "$ref": "shapes.v1.schema.json#/$defs/SpokenLabel"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "tag": {
+          "description": "A short mark after the title (\"Archived\").",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "subtitle": {
+          "description": "A line below the title: where a run comes from.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "time": {
+          "description": "As the page shows it (\"5 minutes ago\"); the page sends it again as it ages.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "active": {
+          "description": "The chat the page shows.",
+          "type": "boolean"
+        },
+        "menuKey": {
+          "description": "Its menu in the panel's `menus`, opened by a long press and titled with the row's title.",
+          "$ref": "#/$defs/MenuKey"
+        }
+      }
+    },
+    "Status": {
+      "description": "A dot before the title; `label` is what it means, for a screen reader.",
+      "type": "object",
+      "required": ["kind", "label", "color"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "`running` is drawn as still going, unless the person asked for less motion.",
+          "enum": ["running", "finished", "error", "actionRequired"]
+        },
+        "label": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "color": {
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        }
+      }
+    },
+    "RowMenu": {
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Items"
+        },
+        "swipe": {
+          "$ref": "#/$defs/Swipe"
+        }
+      }
+    },
+    "Swipe": {
+      "description": "Entries of the menu a swipe on the row offers: `leading` from the edge a line of text starts at, `trailing` from the other. A swipe picks the entry as the menu would; a disabled entry is not offered.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "leading": {
+          "$ref": "#/$defs/SwipeEntries"
+        },
+        "trailing": {
+          "$ref": "#/$defs/SwipeEntries"
+        }
+      }
+    },
+    "SwipeEntries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
+      }
+    },
+    "NewChat": {
+      "description": "The button at the panel's foot.",
+      "type": "object",
+      "required": ["label"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        }
+      }
+    },
+    "Account": {
+      "description": "The person, at the panel's foot, with the account menu.",
+      "type": "object",
+      "required": ["label", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "What a screen reader says for the account button: the person's name, or a word for the account where the page knows none.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "initials": {
+          "description": "Shown where there is no picture; absent where the page knows no name, and the app shows a person's symbol instead.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3
+        },
+        "picture": {
+          "$ref": "shapes.v1.schema.json#/$defs/Picture"
+        },
+        "items": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Items"
+        }
+      }
+    },
+    "SelectedEvent": {
+      "description": "The person picked a row or a header row; the app closes the panel.",
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "section": {
+          "description": "The row's section; absent for a header row.",
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "ChosenEvent": {
+      "description": "An entry of a menu in the panel closed it, or a swipe picked it: a row's menu (with `section` and `row`), a section's filter (with `section`), or the account's. The panel stays open.",
+      "type": "object",
+      "required": ["menu", "itemId"],
+      "additionalProperties": false,
+      "properties": {
+        "menu": {
+          "enum": ["row", "filter", "account"]
+        },
+        "section": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "row": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "itemId": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
+        }
+      }
+    },
+    "ToggledEvent": {
+      "description": "A `keepOpen` entry of a section's filter was tapped, the only menu here that keeps open; `on` is what the person asked for. The menu stays open and shows that until the page's next `set`.",
+      "type": "object",
+      "required": ["menu", "section", "itemId", "on"],
+      "additionalProperties": false,
+      "properties": {
+        "menu": {
+          "const": "filter"
+        },
+        "section": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "itemId": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      }
+    },
+    "FoldedEvent": {
+      "type": "object",
+      "required": ["section", "folded"],
+      "additionalProperties": false,
+      "properties": {
+        "section": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "folded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "LoadMoreEvent": {
+      "type": "object",
+      "required": ["section"],
+      "additionalProperties": false,
+      "properties": {
+        "section": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        }
+      }
+    }
+  }
+}

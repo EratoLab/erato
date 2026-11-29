@@ -2222,6 +2222,11 @@ msgstr "Zum Hochladen ablegen"
 #~ msgstr "Nur Referenz — Dateiinhalte wurden ausgelassen"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/panel/panelTexts.ts
+msgid "chat.history.account"
+msgstr "Konto"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/chatActionFeedback.ts
 msgid "chat.history.archiveFailed"
 msgstr "Chat konnte nicht archiviert werden"
@@ -2307,7 +2312,7 @@ msgid "chat.history.filterMenu.groupBy.unread"
 msgstr "Ungelesen"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.filterMenu.noMatches"
 msgstr "Keine Chats entsprechen den aktuellen Filtern"
 
@@ -2397,7 +2402,7 @@ msgid "chat.history.filterMenu.status.all"
 msgstr "Alle"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistoryFilterMenu.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.filterMenu.trigger"
 msgstr "Chats filtern und sortieren"
 
@@ -2442,17 +2447,17 @@ msgid "chat.history.generation.finished"
 msgstr "Fertig"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.generation.liveError"
 msgstr "{errored, plural, one {# Chat fehlgeschlagen} other {# Chats fehlgeschlagen}}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.generation.liveFinished"
 msgstr "{finished, plural, one {# Chat fertig} other {# Chats fertig}}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.generation.liveRunning"
 msgstr "{running, plural, one {# Chat wird generiert} other {# Chats werden generiert}}"
 
@@ -2556,12 +2561,12 @@ msgid "chat.history.pinFailed"
 msgstr "Chat konnte nicht angeheftet werden"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.pinned"
 msgstr "Angepinnt"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "chat.history.recent"
 msgstr "Kürzlich"
 
@@ -8203,12 +8208,12 @@ msgid "scheduled.loading"
 msgstr "Geplante Einträge werden geladen..."
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "scheduled.navigation.failed"
 msgstr "etwas konnte nicht ausgeführt werden"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "scheduled.navigation.label"
 msgstr "Geplant"
 
@@ -12383,7 +12388,7 @@ msgstr "Assistent-Avatar"
 #~ msgid "Assistant updated successfully!"
 #~ msgstr "Assistent erfolgreich aktualisiert!"
 
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "Assistants"
 msgstr "Assistenten"
 
@@ -13245,8 +13250,7 @@ msgstr ""
 msgid "Name"
 msgstr ""
 
-#: src/components/ui/Chat/ChatHistoryList.tsx
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "New Chat"
 msgstr "Neuer Chat"
 
@@ -13560,7 +13564,7 @@ msgstr "Abtastrate: {sampleRate} Hz"
 msgid "Saving..."
 msgstr ""
 
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "Search"
 msgstr "Suchen"
 
@@ -13657,7 +13661,7 @@ msgstr "Übersprungen"
 #~ msgid "Some files won't be accepted..."
 #~ msgstr "Einige Dateien werden nicht akzeptiert..."
 
-#: src/components/ui/Chat/ChatHistorySidebar.tsx
+#: src/lib/shell/panel/panelTexts.ts
 msgid "Something went wrong"
 msgstr "Etwas ist schiefgelaufen"
 

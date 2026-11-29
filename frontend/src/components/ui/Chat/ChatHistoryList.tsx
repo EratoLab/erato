@@ -8,18 +8,17 @@ import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
 import { useChatRowStatus } from "@/hooks/chat/useChatRowStatus";
 import { useThemedIcon } from "@/hooks/ui";
 import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
-import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
-import { delegatedRunOrigin } from "@/utils/chat/delegatedRunOrigin";
 import {
-  DELEGATION_PROVENANCE_KIND,
-  resolveRecentChatTitle,
-} from "@/utils/chat/recentChatSession";
+  chatRowFacts,
+  chatRowTitle,
+  rowMenuState,
+} from "@/lib/shell/panel/chatRowFacts";
+import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import { getChatUrl } from "@/utils/chat/urlUtils";
-import { chatAttentionStatusLabel } from "@/utils/chatHistoryGrouping";
 import { createLogger } from "@/utils/debugLogger";
 
 import { ChatAttentionStatusDot } from "./ChatAttentionStatusDot";
-import { ArchivedChatPill, archivedChatLabel } from "./chatArchiveActions";
+import { ArchivedChatPill } from "./chatArchiveActions";
 import { CHAT_HISTORY_ROW_TEST_ID } from "./chatHistoryRowTestIds";
 import { InteractiveContainer } from "../Container/InteractiveContainer";
 import { DropdownMenu } from "../Controls/DropdownMenu";
@@ -28,9 +27,8 @@ import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 import { ResolvedIcon, MultiplePagesIcon } from "../icons";
 
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
-import type { RowMenuState } from "@/lib/shell/menus/describeRowMenu";
+import type { ChatRowFacts } from "@/lib/shell/panel/chatRowFacts";
 import type { ChatSession } from "@/types/chat";
-import type { DelegatedRunOrigin } from "@/utils/chat/delegatedRunOrigin";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 import type { ReactNode } from "react";
 
@@ -43,22 +41,11 @@ const sidebarRowLinkClassName =
 // gate without touching the gate.
 export const DEFAULT_PINNED_CHATS_LIMIT = 5;
 
-/**
- * Row title: a real backend title, else the recorded user-message hint, else
- * a localized placeholder. Reads `titleResolved` (the raw backend value)
- * rather than `title`, which the session mappers fill with their own
- * localized fallback.
- */
-const useRowTitle = (session: ChatSession): string => {
-  const titleHint = useChatHistoryStore(
-    (state) => state.titleHintByChatId[session.id],
+const useRowTitle = (session: ChatSession): string =>
+  chatRowTitle(
+    session,
+    useChatHistoryStore((state) => state.titleHintByChatId[session.id]),
   );
-  return (
-    resolveRecentChatTitle(session.titleResolved ?? session.title) ??
-    titleHint ??
-    t`New Chat`
-  );
-};
 
 const ChatItemIcon = memo(() => {
   // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal theme icon identifier, not user-facing text
@@ -83,16 +70,9 @@ ChatItemIcon.displayName = "ChatItemIcon";
  * Render `badges` and `subline` rather than their ingredients; a kit that
  * rebuilds either loses row rules added later.
  */
-export interface ChatHistoryRowPresentation {
-  title: string;
-  status: ChatAttentionStatus | null;
-  statusLabel: string | null;
-  archived: boolean;
-  archivedLabel: string | null;
-  runOrigin: DelegatedRunOrigin | null;
+export interface ChatHistoryRowPresentation extends ChatRowFacts {
   badges: ReactNode;
   subline: ReactNode;
-  ariaLabel: string;
 }
 
 // Takes the two resolved values rather than reading them, so the hook below
@@ -102,18 +82,11 @@ const rowPresentation = (
   title: string,
   status: ChatAttentionStatus | null,
 ): ChatHistoryRowPresentation => {
-  const statusLabel = status ? chatAttentionStatusLabel(status) : null;
-  const archived = session.archivedAt != null;
-  const archivedLabel = archived ? archivedChatLabel() : null;
-  const runOrigin = delegatedRunOrigin(session);
+  const facts = chatRowFacts(session, title, status);
+  const { archivedLabel, runOrigin } = facts;
 
   return {
-    title,
-    status,
-    statusLabel,
-    archived,
-    archivedLabel,
-    runOrigin,
+    ...facts,
     badges: (
       <>
         {status && <ChatAttentionStatusDot status={status} />}
@@ -129,9 +102,6 @@ const rowPresentation = (
         {runOrigin.label}
       </p>
     ) : null,
-    ariaLabel: [title, archivedLabel, runOrigin?.label, statusLabel]
-      .filter(Boolean)
-      .join(", "),
   };
 };
 
@@ -184,21 +154,6 @@ const chatHistoryRowMenuOptions = (
   onPin: onSessionPin
     ? () => onSessionPin(session.id, !(session.isPinned ?? false))
     : undefined,
-});
-
-const rowMenuState = (
-  session: ChatSession,
-  status: ChatAttentionStatus | null,
-  waitingOnly: boolean,
-): RowMenuState => ({
-  archived: session.archivedAt != null,
-  isPinned: session.isPinned ?? false,
-  canEdit: session.canEdit ?? true,
-  // Keyed on provenance, not on the origin label: `delegatedRunOrigin` is
-  // null for a run that records no origin at all, and that is still a run.
-  isRun: session.provenanceKind === DELEGATION_PROVENANCE_KIND,
-  status,
-  waitingOnly,
 });
 
 export const useChatHistoryRowMenuItems = ({
