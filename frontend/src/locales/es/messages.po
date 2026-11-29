@@ -12867,8 +12867,7 @@ msgstr "Dictado de audio en curso"
 msgid "Dictation stopped automatically after the configured maximum duration."
 msgstr "El dictado se detuvo automáticamente tras la duración máxima configurada."
 
-#: src/components/ui/Feedback/Alert.tsx
-#: src/lib/shell/composer/describeComposerBar.ts
+#: src/utils/dismissLabel.ts
 msgid "Dismiss"
 msgstr "Descartar"
 

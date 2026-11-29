@@ -1,5 +1,9 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and event names */
-import type { AppMessage, Request } from "./composerBar.v1.generated";
+import type {
+  AppMessage,
+  ChosenEvent,
+  Request,
+} from "./composerBar.v1.generated";
 
 /**
  * `composerBar: 1`: its names here, its shapes typed from
@@ -35,30 +39,18 @@ export const COMPOSER_BAR_EVENT = {
 >;
 
 /** The menus of the bar, as `chosen` and `toggled` name them. */
-export const COMPOSER_BAR_MENU = { add: "add" } as const;
+export const COMPOSER_BAR_MENU = { add: "add" } as const satisfies Record<
+  string,
+  ChosenEvent["menu"]
+>;
 
 export type {
-  Add as ShellComposerAdd,
   Bar as ShellComposerBar,
   Button as ShellComposerButton,
   Chip as ShellComposerChip,
-  ChipEvent,
-  ChosenEvent as ComposerChosenEvent,
   Colors as ShellComposerColors,
-  Field as ShellComposerField,
-  FocusResult,
-  HeightEvent,
   Notice as ShellComposerNotice,
-  NoticeActionEvent,
-  NoticeDismissedEvent,
-  SetResult as ComposerSetResult,
-  SetTextParams,
-  SetTextResult,
   Selection as ComposerSelection,
-  SendEvent,
-  SwitchEvent,
-  TextEvent,
-  ToggledEvent as ComposerToggledEvent,
   Request as ComposerBarRequest,
   AppMessage as ComposerBarAppMessage,
 } from "./composerBar.v1.generated";

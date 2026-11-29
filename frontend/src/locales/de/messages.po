@@ -12867,8 +12867,7 @@ msgstr "Audiodiktat läuft"
 msgid "Dictation stopped automatically after the configured maximum duration."
 msgstr "Audiodiktat wurde nach der konfigurierten Höchstdauer automatisch beendet."
 
-#: src/components/ui/Feedback/Alert.tsx
-#: src/lib/shell/composer/describeComposerBar.ts
+#: src/utils/dismissLabel.ts
 msgid "Dismiss"
 msgstr "Schließen"
 

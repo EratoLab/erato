@@ -116,7 +116,11 @@ import {
   useFacets,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
-import { composerControls } from "@/lib/shell/composer/composerControls";
+import {
+  composerControls,
+  composerPhases,
+  selectedToolCount,
+} from "@/lib/shell/composer/composerControls";
 import {
   audioModeStatusText,
   cancelQueuedLabel,
@@ -130,6 +134,7 @@ import {
   sendButtonLabel,
   stopButtonLabel,
 } from "@/lib/shell/composer/composerTexts";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { playHaptic } from "@/lib/shellHaptics";
 import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
@@ -157,13 +162,7 @@ import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
-import {
-  ArrowUpIcon,
-  CloseIcon,
-  EditIcon,
-  StopIcon,
-  VoiceIcon,
-} from "../icons";
+import { CloseIcon, EditIcon } from "../icons";
 import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
@@ -220,7 +219,6 @@ import type {
   ChatModel,
   DelegationRunMode,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
-import type { ComposerCapturePhase } from "@/lib/shell/composer/composerControls";
 import type {
   ComposerAudioStatus,
   ComposerSendLimit,
@@ -2936,21 +2934,16 @@ export const ChatInput = ({
   const shouldShowAudioModeSelector =
     audioConversationalEnabled && audioTranscriptionEnabled;
 
-  const microphonePhase: ComposerCapturePhase =
-    isCapturingAudio && isDictating
-      ? "capturing"
-      : isDictationStarting || isDictating || isCapturingAudio
-        ? "starting"
-        : isDictationCompleting
-          ? "finishing"
-          : "off";
-  const recordingPhase: ComposerCapturePhase = isRecording
-    ? isRecordingCapturingAudio
-      ? "capturing"
-      : "starting"
-    : isRecordingUpload
-      ? "finishing"
-      : "off";
+  const { microphone: microphonePhase, recording: recordingPhase } =
+    composerPhases({
+      isDictating,
+      isDictationStarting,
+      isDictationCompleting,
+      isCapturingAudio,
+      isRecording,
+      isRecordingCapturingAudio,
+      isRecordingUpload,
+    });
   // The send button slot becomes the audio entry point when the compose
   // input is clean. If both audio paths are enabled, it asks the user which
   // mode to start; otherwise it starts the one available audio flow. A host
@@ -4146,7 +4139,12 @@ export const ChatInput = ({
                     disabled={composeLocked}
                     uploadDisabled={attachedFiles.length >= maxFiles}
                     selectedToolCount={
-                      oneLineComposer ? selectedFacets.length : undefined
+                      oneLineComposer
+                        ? selectedToolCount({
+                            facets: availableFacets,
+                            selectedFacetIds,
+                          })
+                        : undefined
                     }
                   />
                 ) : (
@@ -4405,7 +4403,7 @@ export const ChatInput = ({
                     // Colours the slot, so the mic and the busy ring that
                     // replaces it read the same.
                     iconClassName="text-[var(--theme-fg-primary)]"
-                    icon={<VoiceIcon className="size-4" />}
+                    icon={<COMPOSER_ICONS.dictation className="size-4" />}
                     onClick={toggleDictationByHand}
                     disabled={
                       disabled ||
@@ -4433,7 +4431,7 @@ export const ChatInput = ({
                       variant="secondary"
                       size="sm"
                       geometry="icon"
-                      icon={<ArrowUpIcon className="size-5" />}
+                      icon={<COMPOSER_ICONS.send className="size-5" />}
                       onClick={() => enqueueCurrentMessage()}
                       data-testid="chat-input-queue-message"
                       aria-label={queueButtonLabel()}
@@ -4445,7 +4443,7 @@ export const ChatInput = ({
                     variant="secondary"
                     size="sm"
                     geometry="icon"
-                    icon={<StopIcon />}
+                    icon={<COMPOSER_ICONS.stop />}
                     onClick={() => {
                       // Stopping never auto-sends: return any queued draft to the
                       // composer, then abort. Clearing the queue here also means
@@ -4489,7 +4487,7 @@ export const ChatInput = ({
                   variant={oneLineComposer ? "primary" : "secondary"}
                   size="sm"
                   geometry="icon"
-                  icon={<ArrowUpIcon className="size-5" />}
+                  icon={<COMPOSER_ICONS.send className="size-5" />}
                   disabled={!canSendMessage || isSendDisabled}
                   data-testid="chat-input-send-message"
                   aria-label={sendButtonLabel(sendLimit)}

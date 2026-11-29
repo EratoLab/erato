@@ -1,5 +1,14 @@
 /* Generated from composerBar.v1.schema.json by `pnpm shell:types`. Do not edit. */
 
+import type {
+  Color,
+  Empty,
+  Id,
+  SetResult,
+  SpokenLabel,
+} from "./shapes.v1.generated";
+import type { Icon, ItemId, Items, Text } from "./systemMenus.v1.generated";
+
 /**
  * What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.
  */
@@ -8,15 +17,6 @@ export type ComposerBar1 = Request | AppMessage;
  * A call the page makes with `request(method, params)`.
  */
 export type Request = SetRequest | SetTextRequest | FocusRequest | HideRequest;
-export type Items = MenuItem[];
-/**
- * Chosen by the page; names one chip, notice, action or draft.
- */
-export type Id = string;
-/**
- * An sRGB colour from the page's theme, for the appearance it shows now.
- */
-export type Color = string;
 /**
  * What the field holds, as the person typed it; may be empty.
  */
@@ -40,18 +40,6 @@ export type AppMessage =
   | NoticeActionEventMessage
   | NoticeDismissedEventMessage
   | HeightEventMessage;
-export type SetResult =
-  | {
-      set: true;
-    }
-  | {
-      set: false;
-      unsupported: UnsupportedPaths;
-    };
-/**
- * Where the description has something this app does not draw, as JSON paths (`items[2].badge`).
- */
-export type UnsupportedPaths = string[];
 
 export interface SetRequest {
   method: "composerBar.set";
@@ -65,7 +53,7 @@ export interface Bar {
   /**
    * Shown in place of the field while audio mode runs ("Listening", "Speaking", "Thinking").
    */
-  status?: string;
+  status?: Text;
   add?: Add;
   /**
    * What goes with the next message, above the field: files, and the modes it runs in. Each id once.
@@ -85,19 +73,19 @@ export interface Field {
   /**
    * Shown while the field is empty; it says why when nothing can be sent (`error`).
    */
-  placeholder: string;
+  placeholder: Text;
   /**
    * The draft is over a limit: the placeholder and the field's edge take the error colour.
    */
-  error?: true;
+  error?: boolean;
   /**
    * The person cannot type now (a file uploads, a recording runs); the text stays.
    */
-  locked?: true;
+  locked?: boolean;
   /**
    * Why it is locked; read by VoiceOver.
    */
-  lockedReason?: string;
+  lockedReason?: Text;
 }
 /**
  * The "+" before the field and its menu, drawn as `systemMenus` draws an attached menu; picks come back as `chosen` and `toggled` with `menu: "add"`.
@@ -106,7 +94,7 @@ export interface Add {
   /**
    * What VoiceOver reads for the button.
    */
-  label: string;
+  label: Text;
   icon?: Icon;
   items: Items;
   /**
@@ -116,132 +104,65 @@ export interface Add {
   /**
    * A file is being read in: a spinner, and the menu does not open.
    */
-  busy?: true;
-  disabled?: true;
-}
-/**
- * The page's own icon, drawn by the page. The app uses only its shape (the alpha channel) and tints it the system's way.
- */
-export interface Icon {
-  /**
-   * A square PNG, base64 without a `data:` prefix, at least 48 pixels on a side.
-   */
-  png: string;
-}
-/**
- * An entry, or with `children` a sub-menu or (with `inline`) a section. A tap on an entry that is not `keepOpen` closes the menu; on a `keepOpen` entry it flips the entry and the menu stays open.
- */
-export interface MenuItem {
-  /**
-   * Unique within the whole menu, sub-menus and sections included.
-   */
-  id: string;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  label?: string;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  subtitle?: string;
-  icon?: Icon;
-  /**
-   * A tick. Every child of a parent with `selection` has one.
-   */
-  state?: "on" | "off";
-  /**
-   * On a parent: its children are one choice (`single`, at most one on) or several (`multiple`).
-   */
-  selection?: "single" | "multiple";
+  busy?: boolean;
   disabled?: boolean;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  disabledReason?: string;
-  /**
-   * The menu stays open after a tap on this entry; the app sends `systemMenus.toggled` instead of choosing it.
-   */
-  keepOpen?: boolean;
-  /**
-   * On a parent: its children are a section of this menu (with `label` as its header), not a sub-menu.
-   */
-  inline?: boolean;
-  children?: MenuItem[];
 }
 export interface Chip {
   id: Id;
+  label: Text;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * A second, smaller text: a recording's length, "Transcribing…", what went wrong.
    */
-  label: string;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  detail?: string;
+  detail?: Text;
   icon?: Icon;
   tone?: "error";
   /**
    * Still being worked on (a recording uploading or transcribing): a spinner.
    */
-  busy?: true;
+  busy?: boolean;
   /**
    * One button on the chip ("Retry"); a tap sends `chipAction`.
    */
   action?: {
-    /**
-     * Plain text in the person's language, as the page shows it.
-     */
-    label: string;
-    /**
-     * What VoiceOver reads in place of the label ("Edit queued message").
-     */
-    spokenLabel?: string;
-    disabled?: true;
+    label: Text;
+    spokenLabel?: SpokenLabel;
+    disabled?: boolean;
   };
   /**
    * The chip's (x); a tap sends `chipRemoved`.
    */
   remove?: {
     /**
-     * Plain text in the person's language, as the page shows it.
+     * What VoiceOver reads for it ("Remove report.pdf", "Allow changes again").
      */
-    label: string;
-    disabled?: true;
+    label: Text;
+    disabled?: boolean;
   };
 }
 export interface Notice {
   id: Id;
   tone: "info" | "warning" | "error";
+  text: Text;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * A counter after the text ("3 of 12"), not read out each time it changes.
    */
-  text: string;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  progress?: string;
+  progress?: Text;
   /**
    * A spinner in place of the tone's mark.
    */
-  busy?: true;
+  busy?: boolean;
   /**
    * Buttons at the end of the line; a tap sends `noticeAction`. Each id once in its notice.
    */
   actions?: {
     id: Id;
-    /**
-     * Plain text in the person's language, as the page shows it.
-     */
-    label: string;
-    /**
-     * What VoiceOver reads in place of the label ("Edit queued message").
-     */
-    spokenLabel?: string;
+    label: Text;
+    spokenLabel?: SpokenLabel;
   }[];
   /**
-   * Plain text in the person's language, as the page shows it.
+   * The notice has an (x), read by VoiceOver with this label; a tap sends `noticeDismissed`.
    */
-  dismissLabel?: string;
+  dismissLabel?: Text;
 }
 /**
  * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts) or `dictation`, with the state asked for.
@@ -249,9 +170,9 @@ export interface Notice {
 export interface Button {
   kind: "send" | "stop" | "audio" | "dictation";
   /**
-   * Plain text in the person's language, as the page shows it.
+   * What VoiceOver reads ("Send message", "Stop dictation").
    */
-  label: string;
+  label: Text;
   icon?: Icon;
   /**
    * `audio` and `dictation`: it runs now, so a tap ends it.
@@ -260,19 +181,19 @@ export interface Button {
   /**
    * Filled with the accent colour.
    */
-  prominent?: true;
+  prominent?: boolean;
   /**
    * Starting or finishing: a spinner in place of the icon.
    */
-  busy?: true;
-  disabled?: true;
+  busy?: boolean;
+  disabled?: boolean;
 }
 export interface Colors {
   accent: Color;
   /**
-   * An sRGB colour from the page's theme, for the appearance it shows now.
+   * An icon on the accent colour.
    */
-  onAccent: string;
+  onAccent: Color;
 }
 export interface SetTextRequest {
   method: "composerBar.setText";
@@ -354,9 +275,8 @@ export interface SendEvent {
 }
 export interface StopEventMessage {
   event: "composerBar.stop";
-  payload: EmptyEvent;
+  payload: Empty;
 }
-export interface EmptyEvent {}
 export interface AudioEventMessage {
   event: "composerBar.audio";
   payload: SwitchEvent;
@@ -380,10 +300,7 @@ export interface ChosenEventMessage {
  */
 export interface ChosenEvent {
   menu: "add";
-  /**
-   * Unique within the whole menu, sub-menus and sections included.
-   */
-  itemId: string;
+  itemId: ItemId;
 }
 export interface ToggledEventMessage {
   event: "composerBar.toggled";
@@ -394,10 +311,7 @@ export interface ToggledEventMessage {
  */
 export interface ToggledEvent {
   menu: "add";
-  /**
-   * Unique within the whole menu, sub-menus and sections included.
-   */
-  itemId: string;
+  itemId: ItemId;
   on: boolean;
 }
 export interface ChipRemovedEventMessage {

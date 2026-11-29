@@ -1,18 +1,20 @@
 import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import {
-  COMPOSER_BAR_COLORS,
-  COMPOSER_BAR_FIXTURES,
-} from "./__fixtures__/composerBar.fixtures";
-import { composerControls } from "./composerControls";
-import {
-  chipChoice,
-  describeComposerBar,
-  toShellComposerBar,
-} from "./describeComposerBar";
+import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 
-import type { ComposerControlsState } from "./composerControls";
+import { COMPOSER_BAR_FIXTURES } from "./__fixtures__/composerBar.fixtures";
+import {
+  composerControls,
+  composerPhases,
+  selectedToolCount,
+} from "./composerControls";
+import { chipChoice, describeComposerBar } from "./describeComposerBar";
+
+import type {
+  ComposerControlsState,
+  ComposerRecorderFlags,
+} from "./composerControls";
 import type { ComposerBarState } from "./describeComposerBar";
 
 beforeAll(() => {
@@ -78,8 +80,65 @@ describe("composerControls", () => {
   });
 });
 
-const describe_ = (state: ComposerBarState) =>
-  describeComposerBar(state, COMPOSER_BAR_COLORS.light);
+const quiet: ComposerRecorderFlags = {
+  isDictating: false,
+  isDictationStarting: false,
+  isDictationCompleting: false,
+  isCapturingAudio: false,
+  isRecording: false,
+  isRecordingCapturingAudio: false,
+  isRecordingUpload: false,
+};
+
+describe("composerPhases", () => {
+  it.each<[string, Partial<ComposerRecorderFlags>, string, string]>([
+    ["nothing runs", {}, "off", "off"],
+    ["dictation waits for audio", { isDictating: true }, "starting", "off"],
+    ["dictation starts up", { isDictationStarting: true }, "starting", "off"],
+    [
+      "audio mode's recorder hears, dictation off",
+      { isCapturingAudio: true },
+      "starting",
+      "off",
+    ],
+    [
+      "dictation hears the person",
+      { isDictating: true, isCapturingAudio: true },
+      "capturing",
+      "off",
+    ],
+    [
+      "audio mode's recorder still finishing",
+      { isDictationCompleting: true },
+      "finishing",
+      "off",
+    ],
+    ["a recording waits for audio", { isRecording: true }, "off", "starting"],
+    [
+      "a recording hears the person",
+      { isRecording: true, isRecordingCapturingAudio: true },
+      "off",
+      "capturing",
+    ],
+    ["a recording uploads", { isRecordingUpload: true }, "off", "finishing"],
+  ])("%s", (_case, flags, microphone, recording) => {
+    expect(composerPhases({ ...quiet, ...flags })).toEqual({
+      microphone,
+      recording,
+    });
+  });
+});
+
+describe("selectedToolCount", () => {
+  it("counts only the selected tools the server still offers", () => {
+    expect(
+      selectedToolCount({
+        facets: ADD_MENU_FIXTURES.tools.facets,
+        selectedFacetIds: ["web_search", "image_generation", "retired_tool"],
+      }),
+    ).toBe(2);
+  });
+});
 
 const named = (name: string): ComposerBarState => {
   const fixtures: Partial<Record<string, ComposerBarState>> =
@@ -91,7 +150,7 @@ const named = (name: string): ComposerBarState => {
 
 describe("describeComposerBar", () => {
   it("lets the person end audio mode where the field was", () => {
-    const bar = describe_(named("audio-listening"));
+    const bar = describeComposerBar(named("audio-listening"));
     expect(bar?.status).toBe("Listening");
     expect(bar?.buttons).toEqual([
       expect.objectContaining({ kind: "audio", on: true }),
@@ -99,7 +158,7 @@ describe("describeComposerBar", () => {
   });
 
   it("keeps the queued message with its edit and its cancel", () => {
-    const bar = describe_(named("queued-decision"));
+    const bar = describeComposerBar(named("queued-decision"));
     expect(bar?.notices).toEqual([
       {
         id: "queued",
@@ -118,15 +177,15 @@ describe("describeComposerBar", () => {
   });
 
   it("shows a long queued message as the start of its first line", () => {
-    const bar = describe_(COMPOSER_BAR_FIXTURES.queuedLong);
+    const bar = describeComposerBar(COMPOSER_BAR_FIXTURES.queuedLong);
     const label = bar?.notices?.[0]?.actions?.[0]?.label ?? "";
     expect(Array.from(label)).toHaveLength(120);
     expect(label).not.toContain("\n");
   });
 
   it("names chips so a removal finds its file or mode", () => {
-    const bar = describe_(COMPOSER_BAR_FIXTURES.files);
-    const readOnly = describe_(COMPOSER_BAR_FIXTURES.readOnlyMode);
+    const bar = describeComposerBar(COMPOSER_BAR_FIXTURES.files);
+    const readOnly = describeComposerBar(COMPOSER_BAR_FIXTURES.readOnlyMode);
     expect(chipChoice(bar?.chips?.[0]?.id ?? "")).toEqual({ file: "f-1" });
     expect(chipChoice(readOnly?.chips?.[0]?.id ?? "")).toEqual({
       mode: "connectors.read-only",
@@ -135,7 +194,7 @@ describe("describeComposerBar", () => {
   });
 
   it("offers a failed recording's retry on its chip", () => {
-    const failed = describe_(COMPOSER_BAR_FIXTURES.files)?.chips?.[2];
+    const failed = describeComposerBar(COMPOSER_BAR_FIXTURES.files)?.chips?.[2];
     expect(failed).toMatchObject({
       tone: "error",
       action: { label: "Retry transcription" },
@@ -143,23 +202,30 @@ describe("describeComposerBar", () => {
   });
 
   it("leaves out a + with nothing in it", () => {
-    expect(describe_(COMPOSER_BAR_FIXTURES.addMenuEmpty)?.add).toBeUndefined();
+    expect(
+      describeComposerBar(COMPOSER_BAR_FIXTURES.addMenuEmpty)?.add,
+    ).toBeUndefined();
   });
 
-  it("sends an icon only where the page could draw it", () => {
-    const bar = describe_(COMPOSER_BAR_FIXTURES.typed);
-    if (!bar) throw new Error("no bar");
-    const shell = toShellComposerBar(bar, (icon) =>
-      "name" in icon && icon.name === "send"
-        ? { png: "iVBORw0KGgoAA" }
-        : undefined,
-    );
-    expect(shell.add?.icon).toBeUndefined();
-    expect(shell.add?.items.length).toBeGreaterThan(0);
-    expect(shell.buttons.map((b) => b.icon?.png)).toEqual([
-      undefined,
-      "iVBORw0KGgoAA",
-    ]);
-    expect(JSON.stringify(shell)).not.toContain("entries");
+  it("gives a file chip its type's icon, with the plain file behind it", () => {
+    const chip = describeComposerBar(COMPOSER_BAR_FIXTURES.files)?.chips?.[0];
+    expect(chip?.icon).toEqual({ iconId: "Page", fallback: "file" });
+  });
+
+  it("counts the tools on as the web + does", () => {
+    const state = COMPOSER_BAR_FIXTURES.toolsOn;
+    const add = state.add;
+    if (!add) throw new Error("no +");
+    const bar = describeComposerBar({
+      ...state,
+      add: {
+        ...add,
+        menu: {
+          ...add.menu,
+          selectedFacetIds: [...add.menu.selectedFacetIds, "retired_tool"],
+        },
+      },
+    });
+    expect(bar?.add?.count).toBe(2);
   });
 });

@@ -16,7 +16,7 @@ import type {
 import type { ShellComposerColors } from "@/lib/shell/contract/composerBar";
 
 /** The theme's colours, for each appearance. */
-export const COMPOSER_BAR_COLORS = {
+const COLORS = {
   light: { accent: "#1f6feb", onAccent: "#ffffff" },
   dark: { accent: "#58a6ff", onAccent: "#0d1117" },
 } satisfies Record<string, ShellComposerColors>;
@@ -45,6 +45,7 @@ const plain: ComposerBarState = {
   files: [],
   modes: [],
   notices: [],
+  colors: COLORS.light,
 };
 
 const fixture = (state: Partial<ComposerBarState> = {}): ComposerBarState => ({
@@ -161,6 +162,7 @@ const recording = (
 ): ComposerFileChip => ({
   id,
   filename: `recording-${id}.webm`,
+  iconId: "MediaVideo",
   audio_transcription: {
     status,
     recorded_duration_ms: 42_000,
@@ -174,6 +176,7 @@ const recording = (
 export const COMPOSER_BAR_FIXTURES = {
   empty: fixture(),
   typed: fixture(typed),
+  "typed-dark": fixture({ ...typed, colors: COLORS.dark }),
   noAudio: fixture({
     ...typed,
     audioMode: undefined,
@@ -249,7 +252,7 @@ export const COMPOSER_BAR_FIXTURES = {
   files: fixture({
     ...typed,
     files: [
-      { id: "f-1", filename: "Quarterly report.pdf" },
+      { id: "f-1", filename: "Quarterly report.pdf", iconId: "Page" },
       recording("f-2", "transcribing"),
       recording("f-3", "failed", { retryable: true }),
     ],
@@ -260,7 +263,14 @@ export const COMPOSER_BAR_FIXTURES = {
   filesLocked: fixture({
     ...typed,
     locked: {},
-    files: [{ id: "f-1", filename: "Quarterly report.pdf", locked: true }],
+    files: [
+      {
+        id: "f-1",
+        filename: "Quarterly report.pdf",
+        iconId: "Page",
+        locked: true,
+      },
+    ],
   }),
   readOnlyMode: fixture({
     modes: [
@@ -338,6 +348,7 @@ export const COMPOSER_BAR_FIXTURES = {
     files: Array.from({ length: 51 }, (_, index) => ({
       id: `f-${index}`,
       filename: `Scan ${index + 1}.pdf`,
+      iconId: "Page",
     })),
   }),
   locked: fixture({ locked: { reason: "Compacting chat history…" } }),
@@ -368,4 +379,5 @@ export const COMPOSER_BAR_STATE_KEYS = everyValue<keyof ComposerBarState>()(
   "modes",
   "notices",
   "queued",
+  "colors",
 );
