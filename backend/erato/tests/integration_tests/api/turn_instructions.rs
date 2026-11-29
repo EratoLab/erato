@@ -179,8 +179,8 @@ async fn a_natural_reply_is_spoken_short_and_kept_complete_in_the_chat(pool: Poo
         ]
     );
 
-    // A typed turn after it gets no protocol and sees what was said aloud
-    // labelled before the written answer, so it has no format to copy.
+    // A typed turn after it gets no protocol and sees what was said aloud as
+    // plain text before the written answer, so it has no format to copy.
     let typed_id = submit(
         &server,
         json!({ "user_message": "Und danach?", "previous_message_id": spoken_id }),
@@ -206,7 +206,7 @@ async fn a_natural_reply_is_spoken_short_and_kept_complete_in_the_chat(pool: Poo
     assert!(!typed.is_empty());
     for body in typed {
         assert!(!body.contains(protocol) && !body.contains("<spoken>"));
-        assert!(body.contains("[Said aloud: “Morgen um zwei.”]"));
+        assert!(body.contains(r"Morgen um zwei.\n\n| Tag | Zeit |"));
         assert!(body.contains("| Mo | 14:00 |"));
     }
     speech.abort();
@@ -252,23 +252,24 @@ async fn a_reply_cut_off_is_seen_up_to_what_was_heard_and_the_next_turn_says_so(
         json!({
             "user_message": "Und danach?",
             "previous_message_id": spoken_id,
-            "interrupted_reply": { "message_id": spoken_id, "heard": "Morgen um" },
+            "interrupted_reply_heard": "Morgen um",
         }),
     )
     .await;
-    // Words the reply's voice never said are no stretch of it: ignored.
+    // Words the reply's voice never read are ignored.
     submit(
         &server,
         json!({
             "user_message": "Und dann?",
             "previous_message_id": typed_id,
-            "interrupted_reply": { "message_id": typed_id, "heard": "Übermorgen" },
+            "conversational_audio_back": true,
+            "interrupted_reply_heard": "Übermorgen",
         }),
     )
     .await;
 
-    let note = "Your previous spoken reply was cut off by the user after: “Morgen um”.";
-    let cut = "[Said aloud, cut off by the user after: “Morgen um”]";
+    let note = "Your previous spoken reply was cut off by the user after: “Morgen um…” They heard";
+    let table = r"| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |";
     let bodies = recorder.bodies();
     let of_turn = |asked: &str| {
         bodies
@@ -277,16 +278,23 @@ async fn a_reply_cut_off_is_seen_up_to_what_was_heard_and_the_next_turn_says_so(
             .cloned()
             .unwrap()
     };
+    // The typed turn after the cut: the spoken part only as heard, the
+    // written answer whole.
     let next = of_turn("Und danach?");
-    assert!(next.contains(note) && next.contains(cut), "{next}");
-    assert!(!next.contains("| Mo | 14:00 |"), "{next}");
+    assert!(next.contains(note), "{next}");
+    assert!(
+        next.contains(&format!(r#""Morgen um\n\n{table}""#)),
+        "{next}"
+    );
+    assert!(!next.contains("zwei"), "{next}");
+    // A spoken turn later: the cut stays, in the protocol's markers.
     let later = of_turn("Und dann?");
     assert!(
-        later.contains(cut) && !later.contains("“Übermorgen"),
+        later.contains(&format!(r#""<spoken>Morgen um</spoken>\n\n{table}""#)),
         "{later}"
     );
     assert!(
-        !later.contains(note) && !later.contains("| Mo | 14:00 |"),
+        !later.contains("cut off by the user") && !later.contains("zwei"),
         "{later}"
     );
     // The chat keeps the whole reply.

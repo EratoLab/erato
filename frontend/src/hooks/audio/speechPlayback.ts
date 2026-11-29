@@ -71,6 +71,8 @@ export interface Said {
 }
 let said: Said[] = [];
 const MAX_SAID = 40;
+/** The log of the current response no longer holds its first passages. */
+let saidShortened = false;
 /** When the user last talked over the voice, in playback time. */
 let pausedAt: number | null = null;
 /** Whether the reply's own voice, not a wait line, was sounding then. */
@@ -98,6 +100,7 @@ export function noteVoiceChunk(
     return;
   }
   if (last) last.complete = true;
+  saidShortened ||= said.length >= MAX_SAID;
   said = [
     ...said.slice(-(MAX_SAID - 1)),
     { text, startsAt, endsAt, complete: false, reply },
@@ -121,11 +124,7 @@ export function voiceTextAt(log: readonly Said[], at: number): string {
   const started = log.filter((entry) => entry.startsAt <= at);
   const current = started.at(-1);
   if (!current || at > current.endsAt + STILL_SOUNDING_S) return "";
-  const length = current.text.length;
-  const duration = current.endsAt - current.startsAt;
-  const rate =
-    current.complete && duration > 0.5 ? length / duration : CHARS_PER_SECOND;
-  const spot = Math.min(length, Math.round((at - current.startsAt) * rate));
+  const spot = spotAt(current, at);
   const earlier =
     spot < HEARD_BEFORE_CHARS
       ? (started.at(-2)?.text.slice(-(HEARD_BEFORE_CHARS - spot)) ?? "")
@@ -136,15 +135,31 @@ export function voiceTextAt(log: readonly Said[], at: number): string {
   )}`.trim();
 }
 
-/** At most the end of what was heard goes to the next message. */
-const HEARD_MAX_CHARS = 1000;
+/** How far into its passage the voice was at playback time `at`. */
+function spotAt(entry: Said, at: number): number {
+  const length = entry.text.length;
+  const duration = entry.endsAt - entry.startsAt;
+  const rate =
+    entry.complete && duration > 0.5 ? length / duration : CHARS_PER_SECOND;
+  return Math.min(length, Math.round((at - entry.startsAt) * rate));
+}
+
+/**
+ * The most the server takes of what was heard (`HEARD_MAX_CHARS` in the
+ * backend's `speech/heard.rs`); a longer text is sent as its end, after "…".
+ */
+const HEARD_MAX_CHARS = 2000;
 
 /**
  * The reply's own words the voice had said by playback time `at`: its
- * passages begun by then, the one sounding up to the last word it reached
- * at its own pace.
+ * passages begun by then, the one sounding up to the last word it reached.
+ * `shortened`: the log has lost the response's first passages.
  */
-export function replyHeardUntil(log: readonly Said[], at: number): string {
+export function replyHeardUntil(
+  log: readonly Said[],
+  at: number,
+  shortened = false,
+): string {
   const begun = log.filter((entry) => entry.reply && entry.startsAt <= at);
   // A passage said on after a pause, or started again by the app shell, is
   // logged again: its later entry is where it went on.
@@ -152,21 +167,24 @@ export function replyHeardUntil(log: readonly Said[], at: number): string {
     (entry, index) => begun[index + 1]?.text !== entry.text,
   );
   const heard = passages
-    .map(({ text, startsAt, endsAt, complete }) => {
-      if (complete && at >= endsAt) return text;
-      const duration = endsAt - startsAt;
-      const rate =
-        complete && duration > 0.5 ? text.length / duration : CHARS_PER_SECOND;
-      const spot = Math.round((at - startsAt) * rate);
-      if (spot >= text.length) return text;
-      const reached = text.slice(0, spot);
-      return /\s/.test(text[spot]) ? reached : reached.replace(/\S+$/, "");
+    .map((entry) => {
+      if (entry.complete && at >= entry.endsAt) return entry.text;
+      const spot = spotAt(entry, at);
+      const reached = entry.text.slice(0, spot);
+      // A word cut off was not heard; text without spaces is kept to the
+      // character.
+      return spot >= entry.text.length || /\s/.test(entry.text[spot])
+        ? reached
+        : reached.replace(/\s\S*$/, "");
     })
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  if (heard.length <= HEARD_MAX_CHARS) return heard;
-  return heard.slice(heard.indexOf(" ", heard.length - HEARD_MAX_CHARS) + 1);
+  if (!heard || (!shortened && heard.length <= HEARD_MAX_CHARS)) return heard;
+  if (heard.length < HEARD_MAX_CHARS) return `…${heard}`;
+  const end = heard.slice(heard.length - (HEARD_MAX_CHARS - 1));
+  const word = end.indexOf(" ");
+  return `…${word < 0 ? end : end.slice(word + 1)}`;
 }
 
 /**
@@ -373,8 +391,8 @@ export async function unlockSpeechPlayback() {
   }
 }
 /**
- * The reply whose voice was stopped before its end, and what of it had been
- * said by then: the next message tells the model.
+ * The reply whose voice the user stopped before its end, and what of it had
+ * been said by then: the next message tells the model.
  */
 let interruptedReply: { messageId: string; heard: string } | null = null;
 
@@ -385,31 +403,46 @@ function noteInterruptedReply() {
   const unsaid =
     held === null ? queue.active || Boolean(gate?.length) : held.length > 0;
   if (at === null || (!unsaid && audioEnded)) return;
-  const heard = replyHeardUntil(said, at);
+  const heard = replyHeardUntil(said, at, saidShortened);
   if (heard) interruptedReply = { messageId: activeMessage, heard };
 }
 
 /**
- * For a message that answers `messageId`: what the user heard of that reply,
- * when its voice was stopped before the end, sending this message included.
- * Taken once.
+ * The user stops the voice (the Stop button, words over it that make a
+ * message, leaving conversation mode): what it had said of the reply goes
+ * with the next message.
+ */
+export function stopSpeechPlaybackByUser() {
+  noteInterruptedReply();
+  stopSpeechPlayback();
+}
+
+/**
+ * For a message that answers `messageId`: what the user heard of that reply
+ * when they stopped its voice before the end, sending this message while it
+ * reads included. Taken once.
  */
 export function takeInterruptedReply(
   messageId: string | undefined,
-): { message_id: string; heard: string } | undefined {
+): string | undefined {
   noteInterruptedReply();
   const taken = interruptedReply;
   interruptedReply = null;
-  if (!taken || taken.messageId !== messageId) return undefined;
-  return { message_id: taken.messageId, heard: taken.heard };
+  return taken && taken.messageId === messageId ? taken.heard : undefined;
+}
+
+/** A message that never reached the server leaves it for the next one. */
+export function putBackInterruptedReply(messageId: string, heard: string) {
+  interruptedReply ??= { messageId, heard };
+}
+
+/** What was heard in another chat goes with no message here. */
+export function forgetInterruptedReply() {
+  interruptedReply = null;
 }
 
 export function stopSpeechPlayback(streamKey?: string) {
   if (streamKey !== undefined && acceptingStream !== streamKey) return;
-  noteInterruptedReply();
-  silence();
-}
-function silence() {
   accepting = false;
   held = null;
   gate = null;
@@ -477,7 +510,7 @@ export function resumeSpeechPlayback() {
 }
 export function beginSpeechResponse(streamKey?: string) {
   acceptingStream = streamKey;
-  silence();
+  stopSpeechPlayback();
   interruptedReply = null;
   activeMessage = undefined;
   lastSequence = -1;
@@ -487,6 +520,7 @@ export function beginSpeechResponse(streamKey?: string) {
   audioEnded = !accepting;
   resetParts();
   said = [];
+  saidShortened = false;
   pausedAt = null;
   replySounded = false;
   runningCalls.clear();
@@ -581,7 +615,7 @@ export function moveSpeechStream(from: string, to: string) {
 }
 export function speechFailed(streamKey?: string) {
   if (streamKey !== undefined && acceptingStream !== streamKey) return;
-  silence();
+  stopSpeechPlayback();
   useSpeechPlayback.setState({ failed: true });
 }
 export function playSpeechChunk(

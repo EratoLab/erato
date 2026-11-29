@@ -1,45 +1,30 @@
 //! What the user heard of a spoken reply whose voice they stopped or talked
-//! over before its end: the reply's own text up to where the voice was. From
-//! the next turn on the model sees that reply only up to there; the stored
-//! message and what the chat shows stay whole.
+//! over before its end. The page reports what the voice had said, in the
+//! voice's words; it is checked against the reply read the way the voice
+//! reads it, and the reply's spoken parts are kept up to there.
 
-use super::reply_split::said_aloud_cut_off;
+use super::sentences::Sentences;
+use super::spoken::SpeechLanguage;
 use crate::db::entity::messages;
-use crate::models::message::{ContentPart, ContentPartText, MessageRole, MessageSchema};
+use crate::models::message::{ContentPart, InterruptedReply, MessageRole, MessageSchema};
 use sea_orm::prelude::Uuid;
 
-/// A longer heard text from a client is no stretch of one reply's voice.
+/// The longest heard text a page may send; it shortens a longer one to its
+/// end, starting it with [`SHORTENED`].
 pub const HEARD_MAX_CHARS: usize = 2000;
 
-/// Where the voice was stopped in a reply.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cut {
-    /// The stretch heard up to the cut, in the reply's own words.
-    pub heard: String,
-    /// The voiced part the voice was stopped in, counted among those parts.
-    part: usize,
-    /// Where in that part's text, in bytes.
-    end: usize,
+const SHORTENED: char = '…';
+
+/// What the voice says of `text`, as live speech splits and reads it.
+fn read_aloud(text: &str, language: &SpeechLanguage) -> String {
+    let mut sentences = Sentences::new(language.clone());
+    let mut said = sentences.push(text);
+    said.extend(sentences.finish());
+    said.join(" ")
 }
 
-/// The parts a reply's voice reads: its spoken parts, or, without any, its
-/// text, which the voice then read as written.
-fn voiced(part: &ContentPart, has_spoken: bool) -> Option<&str> {
-    match part {
-        ContentPart::Spoken(spoken) if has_spoken => Some(&spoken.text),
-        ContentPart::Text(text) if !has_spoken => Some(&text.text),
-        _ => None,
-    }
-}
-
-fn has_spoken(content: &[ContentPart]) -> bool {
-    content
-        .iter()
-        .any(|part| matches!(part, ContentPart::Spoken(_)))
-}
-
-/// The letters and digits of `text`, lowercased, each with its byte range in
-/// `text`: the voice's own punctuation, marks and spacing do not count.
+/// The lowercased letters and digits of `text`, each with its byte range:
+/// how the voice spaced and punctuated its passages does not count.
 fn letters(text: &str) -> impl Iterator<Item = (char, usize, usize)> + '_ {
     text.char_indices()
         .filter(|(_, c)| c.is_alphanumeric())
@@ -49,114 +34,206 @@ fn letters(text: &str) -> impl Iterator<Item = (char, usize, usize)> + '_ {
         })
 }
 
-/// Where the voice was stopped, when `heard` (what the client says the voice
-/// had said, as the voice said it) is the voiced text from its start or a
-/// stretch of it. `None` for anything else, and for a reply heard to its end:
-/// that changes nothing.
-pub fn locate(content: &[ContentPart], heard: &str) -> Option<Cut> {
+fn key(text: &str) -> String {
+    letters(text).map(|(c, ..)| c).collect()
+}
+
+/// A part the voice read: a spoken part, or the text of a model call that
+/// wrote none, which the voice read as written.
+struct Voiced<'a> {
+    index: usize,
+    text: &'a str,
+    spoken: bool,
+}
+
+/// The parts the voice read in the last response that spoke for the reply:
+/// after an approval the page hears only the answer that follows it.
+fn voiced<'a>(content: &'a [ContentPart]) -> Vec<Voiced<'a>> {
+    let from = content
+        .iter()
+        .rposition(|part| {
+            matches!(
+                part,
+                ContentPart::ToolApproval(_) | ContentPart::ToolRejection(_)
+            )
+        })
+        .map_or(0, |index| index + 1);
+    let mut parts = Vec::new();
+    let mut call = Vec::new();
+    let end_call = |call: &mut Vec<Voiced<'a>>, parts: &mut Vec<Voiced<'a>>| {
+        let spoke = call.iter().any(|part| part.spoken);
+        parts.extend(call.drain(..).filter(|part| part.spoken || !spoke));
+    };
+    for (index, part) in content.iter().enumerate().skip(from) {
+        match part {
+            ContentPart::Spoken(spoken) => call.push(Voiced {
+                index,
+                text: &spoken.text,
+                spoken: true,
+            }),
+            ContentPart::Text(text) => call.push(Voiced {
+                index,
+                text: &text.text,
+                spoken: false,
+            }),
+            ContentPart::Reasoning(_) => {}
+            _ => end_call(&mut call, &mut parts),
+        }
+    }
+    end_call(&mut call, &mut parts);
+    parts
+}
+
+/// How far into `text` the voice had come once it had said `said` of it: the
+/// longest stretch up to a word's end whose reading `said` holds.
+fn reached(text: &str, said: &str, language: &SpeechLanguage) -> usize {
+    let said = key(said);
+    text.char_indices()
+        .filter(|(_, c)| !c.is_alphanumeric())
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .rev()
+        .find(|&end| said.starts_with(&key(&read_aloud(&text[..end], language))))
+        .unwrap_or(0)
+}
+
+/// What `heard` (what the page says the voice had said, from the start of
+/// what the voice read for the reply's last response) tells about `content`.
+/// `None` when it is not that, and for a reply heard to its end: that changes
+/// nothing.
+pub fn interrupted_reply(
+    content: &[ContentPart],
+    heard: &str,
+    language: &SpeechLanguage,
+) -> Option<InterruptedReply> {
     if heard.chars().count() > HEARD_MAX_CHARS {
         return None;
     }
-    let wanted: String = letters(heard).map(|(c, ..)| c).collect();
+    let wanted = key(heard);
     if wanted.is_empty() {
         return None;
     }
-    let has_spoken = has_spoken(content);
-    let texts: Vec<&str> = content
+    let parts = voiced(content);
+    let readings: Vec<String> = parts
         .iter()
-        .filter_map(|part| voiced(part, has_spoken))
+        .map(|part| read_aloud(part.text, language))
         .collect();
-    let mut key = String::new();
-    // Per letter of `key`: where it ends in `key`, its part, and its range there.
+    let mut all = String::new();
+    // Per letter of `all`: where it ends there, its part, and its range in that part's reading.
     let mut spots: Vec<(usize, usize, usize, usize)> = Vec::new();
-    for (part, text) in texts.iter().enumerate() {
-        for (c, start, end) in letters(text) {
-            key.push(c);
-            spots.push((key.len(), part, start, end));
+    for (part, reading) in readings.iter().enumerate() {
+        for (c, start, end) in letters(reading) {
+            all.push(c);
+            spots.push((all.len(), part, start, end));
         }
     }
-    let start = key.find(&wanted)?;
+    let shortened = heard.trim_start().starts_with(SHORTENED);
+    let start = if shortened {
+        all.rfind(&wanted)?
+    } else if all.starts_with(&wanted) {
+        0
+    } else {
+        return None;
+    };
     let stop = start + wanted.len();
-    if stop == key.len() {
+    if stop == all.len() {
         return None;
     }
     let (_, first_part, first_start, _) = spots[spots.partition_point(|spot| spot.0 <= start)];
     let (_, part, _, end) = spots[spots.partition_point(|spot| spot.0 < stop)];
-    let text = texts[part];
     let end = end
-        + text[end..]
+        + readings[part][end..]
             .chars()
             .take_while(|c| !c.is_whitespace() && !c.is_alphanumeric())
             .map(char::len_utf8)
             .sum::<usize>();
-    let stretch: Vec<&str> = (first_part..=part)
+    let quoted: Vec<&str> = (first_part..=part)
         .map(|index| {
             let from = if index == first_part { first_start } else { 0 };
             let to = if index == part {
                 end
             } else {
-                texts[index].len()
+                readings[index].len()
             };
-            &texts[index][from..to]
+            &readings[index][from..to]
         })
         .collect();
-    Some(Cut {
-        heard: stretch
-            .join(" ")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" "),
-        part,
-        end,
+    let mut quote = quoted
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if shortened {
+        quote.insert(0, SHORTENED);
+    }
+    if !quote.ends_with(['.', '!', '?', '…', '。', '！', '？']) {
+        quote.push(SHORTENED);
+    }
+    let cut = &parts[part];
+    let mut spoken = Vec::new();
+    for (index, content_part) in content.iter().enumerate() {
+        let ContentPart::Spoken(said) = content_part else {
+            continue;
+        };
+        if index < cut.index {
+            spoken.push(said.text.clone());
+            continue;
+        }
+        if index == cut.index {
+            let kept = &cut.text[..reached(cut.text, &readings[part][..end], language)];
+            if !kept.trim().is_empty() {
+                spoken.push(kept.trim_end().to_string());
+            }
+        }
+        break;
+    }
+    Some(InterruptedReply {
+        heard: quote,
+        spoken,
     })
 }
 
-/// The reply as the model sees it from then on: its parts before the cut,
-/// the part the voice was stopped in said aloud up to there and marked as cut
-/// off, and nothing after it. `content` is the one `cut` was located in.
-pub fn cut_off(content: Vec<ContentPart>, cut: &Cut) -> Vec<ContentPart> {
-    let has_spoken = has_spoken(&content);
-    let mut index = 0;
-    let mut kept = Vec::new();
-    for part in content {
-        if let Some(text) = voiced(&part, has_spoken) {
-            if index == cut.part {
-                kept.push(ContentPart::Text(ContentPartText {
-                    text: said_aloud_cut_off(&text[..cut.end]),
-                }));
-                break;
+/// The reply as the model sees it from then on: its spoken parts as the user
+/// heard them, those the voice never reached left out. Its written text and
+/// its tool calls stay, as the chat shows them.
+pub fn cut_off(content: Vec<ContentPart>, heard: &[String]) -> Vec<ContentPart> {
+    let mut heard = heard.iter();
+    content
+        .into_iter()
+        .filter_map(|part| match part {
+            ContentPart::Spoken(mut spoken) => {
+                spoken.text = heard.next()?.clone();
+                Some(ContentPart::Spoken(spoken))
             }
-            index += 1;
-        }
-        kept.push(part);
-    }
-    kept
+            part => Some(part),
+        })
+        .collect()
 }
 
-/// What a submit says the user heard of `reply`, in the reply's own words,
-/// when it holds: `reply` is an assistant message of the chat, the new
-/// message answers it, and `heard` is a stretch of what its voice read.
-/// Anything else is ignored rather than failing the message.
+/// What a submit says the user heard of `reply`, the message it answers,
+/// when that holds: `reply` is an assistant message of the chat and `heard`
+/// is what its voice read. Anything else is ignored rather than failing the
+/// message.
 pub fn heard_of_reply(
     reply: &messages::Model,
     chat_id: Uuid,
-    answers: Option<Uuid>,
     heard: &str,
-) -> Option<String> {
-    if answers != Some(reply.id) || reply.chat_id != chat_id {
+    language: &SpeechLanguage,
+) -> Option<InterruptedReply> {
+    if reply.chat_id != chat_id {
         return None;
     }
     let parsed = MessageSchema::validate(&reply.raw_message).ok()?;
     if parsed.role != MessageRole::Assistant {
         return None;
     }
-    locate(&parsed.content, heard).map(|cut| cut.heard)
+    interrupted_reply(&parsed.content, heard, language)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::message::ContentPartSpoken;
+    use crate::models::message::{ContentPartSpoken, ContentPartText};
 
     fn spoken(text: &str) -> ContentPart {
         ContentPart::Spoken(ContentPartSpoken { text: text.into() })
@@ -166,84 +243,160 @@ mod tests {
         ContentPart::Text(ContentPartText { text: text.into() })
     }
 
-    fn tool() -> ContentPart {
-        ContentPart::ToolUse(
-            serde_json::from_value(serde_json::json!({
-                "tool_call_id": "call", "status": "success", "tool_name": "calendar"
-            }))
-            .unwrap(),
-        )
+    fn part(value: serde_json::Value) -> ContentPart {
+        serde_json::from_value(value).unwrap()
     }
 
-    fn reply() -> Vec<ContentPart> {
-        vec![
-            spoken("Morgen um zwei. Soll ich ihn eintragen?"),
-            text("| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |"),
-        ]
+    fn tool() -> ContentPart {
+        part(serde_json::json!({
+            "content_type": "tool_use", "tool_call_id": "call", "status": "success",
+            "tool_name": "create_event"
+        }))
+    }
+
+    fn approved() -> ContentPart {
+        part(serde_json::json!({
+            "content_type": "tool_approval", "tool_call_id": "call",
+            "approved_at": "2026-11-29T10:00:00Z"
+        }))
+    }
+
+    const TABLE: &str = "| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |";
+
+    fn heard(content: &[ContentPart], heard: &str) -> Option<InterruptedReply> {
+        interrupted_reply(content, heard, &SpeechLanguage::new("de"))
+    }
+
+    fn reply(heard: &str, spoken: &[&str]) -> Option<InterruptedReply> {
+        Some(InterruptedReply {
+            heard: heard.into(),
+            spoken: spoken.iter().map(|text| text.to_string()).collect(),
+        })
     }
 
     #[test]
-    fn the_voice_stopped_in_its_spoken_part_cuts_the_reply_there() {
-        let cut = locate(&reply(), "Morgen um zwei.").unwrap();
-        assert_eq!(cut.heard, "Morgen um zwei.");
+    fn the_spoken_part_ends_where_the_voice_was_and_the_written_answer_stays() {
+        let content = vec![
+            spoken("Morgen um zwei. Soll ich ihn eintragen?"),
+            text(TABLE),
+        ];
+        let cut = heard(&content, "Morgen um zwei.");
+        assert_eq!(cut, reply("Morgen um zwei.", &["Morgen um zwei."]));
         assert_eq!(
-            cut_off(reply(), &cut),
-            [text(
-                "[Said aloud, cut off by the user after: “Morgen um zwei.”]"
-            )]
+            cut_off(content, &cut.unwrap().spoken),
+            [spoken("Morgen um zwei."), text(TABLE)]
+        );
+        assert_eq!(
+            heard(
+                &[spoken("Morgen um zwei. Soll ich?")],
+                "  morgen um   zwei soll"
+            ),
+            reply("Morgen um zwei. Soll…", &["Morgen um zwei. Soll"])
         );
     }
 
     #[test]
-    fn the_voice_s_own_spacing_and_punctuation_do_not_matter() {
-        let cut = locate(&reply(), "  morgen um   zwei soll").unwrap();
-        assert_eq!(cut.heard, "Morgen um zwei. Soll");
+    fn a_tool_call_after_the_cut_stays_and_only_the_unheard_spoken_part_goes() {
+        let content = vec![
+            spoken("Ich trage den Termin ein und schaue dann nach."),
+            tool(),
+            spoken("Erledigt. Er steht morgen um zwei."),
+            text(TABLE),
+        ];
+        let cut = heard(&content, "Ich trage den Termin").unwrap();
+        assert_eq!(cut.spoken, ["Ich trage den Termin"]);
+        assert_eq!(
+            cut_off(content, &cut.spoken),
+            [spoken("Ich trage den Termin"), tool(), text(TABLE)]
+        );
     }
 
     #[test]
-    fn a_stretch_from_later_in_the_reply_cuts_at_its_end() {
+    fn what_was_heard_is_matched_as_the_voice_read_it() {
+        assert_eq!(
+            heard(
+                &[spoken(
+                    "Es kommen ca. 20 Leute, z. B. aus Köln. Soll ich buchen?"
+                )],
+                "Es kommen circa 20 Leute, zum Beispiel aus Köln."
+            ),
+            reply(
+                "Es kommen circa 20 Leute, zum Beispiel aus Köln.",
+                &["Es kommen ca. 20 Leute, z. B. aus Köln."]
+            )
+        );
+        let list = [text("So geht es:\n\n1. Öffnen\n2. Prüfen\n3. Senden")];
+        let said = read_aloud(
+            "So geht es:\n\n1. Öffnen\n2. Prüfen",
+            &SpeechLanguage::new("de"),
+        );
+        assert_eq!(heard(&list, &said).map(|cut| cut.spoken), Some(vec![]));
+        let link = [text(
+            "Siehe [die Anleitung](https://example.com/a) und dann weiter. Danach mehr.",
+        )];
+        assert!(heard(&link, "Siehe die Anleitung und dann").is_some());
+        assert!(heard(&link, "Siehe die Anleitung example com").is_none());
+        let table = [text(&format!(
+            "Hier die Zeiten:\n\n{TABLE}\n\nSoll ich buchen?"
+        ))];
+        assert_eq!(
+            heard(&table, "Hier die Zeiten: Die Tabelle steht im Chat.").map(|cut| cut.heard),
+            Some("Hier die Zeiten: Die Tabelle steht im Chat.".into())
+        );
+    }
+
+    #[test]
+    fn a_call_that_wrote_no_spoken_part_was_read_as_written() {
         let content = vec![
             spoken("Ich schaue nach."),
             tool(),
-            spoken("Morgen um zwei. Soll ich ihn eintragen?"),
-            text("Der Termin ist morgen um 14:00."),
+            text("Morgen um zwei. Danach ist frei."),
         ];
-        let cut = locate(&content, "Morgen um zwei.").unwrap();
-        assert_eq!(cut.heard, "Morgen um zwei.");
-        assert_eq!(
-            cut_off(content, &cut),
-            [
-                spoken("Ich schaue nach."),
-                tool(),
-                text("[Said aloud, cut off by the user after: “Morgen um zwei.”]"),
-            ]
-        );
+        let cut = heard(&content, "Ich schaue nach. Morgen um zwei.").unwrap();
+        assert_eq!(cut.spoken, ["Ich schaue nach."]);
+        assert_eq!(cut_off(content.clone(), &cut.spoken), content);
     }
 
     #[test]
-    fn a_reply_read_as_written_is_cut_in_its_text() {
-        let content = vec![text("Der Termin ist **morgen** um 14 Uhr. Danach frei.")];
-        let cut = locate(&content, "Der Termin ist morgen um").unwrap();
+    fn it_matches_from_the_start_or_a_shortened_end_at_its_last_occurrence() {
+        let content = [spoken("Ja. Ja. Gut so, dann buche ich.")];
+        assert_eq!(heard(&content, "Gut so"), None);
+        assert_eq!(heard(&content, "Ja."), reply("Ja.", &["Ja."]));
+        assert_eq!(heard(&content, "…Ja."), reply("…Ja.", &["Ja. Ja."]));
+    }
+
+    #[test]
+    fn after_an_approval_it_is_matched_against_the_answer_that_followed() {
+        let content = vec![
+            spoken("Ich lege den Termin an."),
+            approved(),
+            tool(),
+            spoken("Erledigt. Er steht morgen um zwei."),
+            text(TABLE),
+        ];
+        assert_eq!(heard(&content, "Ich lege den"), None);
         assert_eq!(
-            cut_off(content, &cut),
-            [text(
-                "[Said aloud, cut off by the user after: “Der Termin ist **morgen** um”]"
-            )]
+            heard(&content, "Erledigt."),
+            reply("Erledigt.", &["Ich lege den Termin an.", "Erledigt."])
         );
     }
 
     #[test]
     fn a_reply_heard_to_its_end_or_anything_else_changes_nothing() {
-        for heard in [
+        let content = [
+            spoken("Morgen um zwei. Soll ich ihn eintragen?"),
+            text(TABLE),
+        ];
+        for said in [
             "Morgen um zwei. Soll ich ihn eintragen?",
             "",
             " ... ",
             "Übermorgen um drei.",
-            "14:00",
+            "Mo 14:00",
         ] {
-            assert_eq!(locate(&reply(), heard), None, "{heard:?}");
+            assert_eq!(heard(&content, said), None, "{said:?}");
         }
-        assert_eq!(locate(&reply(), &"Morgen ".repeat(400)), None);
+        assert_eq!(heard(&content, &"Morgen ".repeat(400)), None);
     }
 
     fn row(chat_id: Uuid, role: &str) -> messages::Model {
@@ -252,7 +405,7 @@ mod tests {
             chat_id,
             raw_message: serde_json::json!({
                 "role": role,
-                "content": serde_json::to_value(reply()).unwrap(),
+                "content": [{ "content_type": "spoken", "text": "Morgen um zwei. Soll ich?" }],
             }),
             created_at: chrono::Utc::now().into(),
             updated_at: chrono::Utc::now().into(),
@@ -268,26 +421,12 @@ mod tests {
     }
 
     #[test]
-    fn only_the_reply_the_message_answers_in_its_own_chat_takes_what_was_heard() {
+    fn only_an_assistant_reply_of_the_chat_takes_what_was_heard() {
         let chat = Uuid::new_v4();
-        let reply = row(chat, "assistant");
-        assert_eq!(
-            heard_of_reply(&reply, chat, Some(reply.id), "Morgen um zwei").as_deref(),
-            Some("Morgen um zwei.")
-        );
-        assert_eq!(heard_of_reply(&reply, chat, None, "Morgen um zwei"), None);
-        assert_eq!(
-            heard_of_reply(&reply, chat, Some(Uuid::new_v4()), "Morgen um zwei"),
-            None
-        );
-        assert_eq!(
-            heard_of_reply(&reply, Uuid::new_v4(), Some(reply.id), "Morgen um zwei"),
-            None
-        );
-        let user = row(chat, "user");
-        assert_eq!(
-            heard_of_reply(&user, chat, Some(user.id), "Morgen um zwei"),
-            None
-        );
+        let german = SpeechLanguage::new("de");
+        let of = |reply: &messages::Model, chat| heard_of_reply(reply, chat, "Morgen um", &german);
+        assert!(of(&row(chat, "assistant"), chat).is_some());
+        assert!(of(&row(chat, "assistant"), Uuid::new_v4()).is_none());
+        assert!(of(&row(chat, "user"), chat).is_none());
     }
 }

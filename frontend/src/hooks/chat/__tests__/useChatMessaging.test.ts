@@ -6,6 +6,8 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { setIdToken } from "@/auth/tokenStore";
 import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
 import {
+  forgetInterruptedReply,
+  putBackInterruptedReply,
   takeInterruptedReply,
   useSpeechPlayback,
 } from "@/hooks/audio/speechPlayback";
@@ -129,6 +131,8 @@ vi.mock("@/utils/sse/sseClient", () => {
 vi.mock("@/hooks/audio/speechPlayback", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/audio/speechPlayback")>()),
   takeInterruptedReply: vi.fn(),
+  putBackInterruptedReply: vi.fn(),
+  forgetInterruptedReply: vi.fn(),
 }));
 
 vi.mock("@/hooks/audio/waitLines", async (importOriginal) => {
@@ -4525,21 +4529,40 @@ describe("useChatMessaging", () => {
     // before it reads the conversation, after its placeholders have rendered.
     const body = await sentFollowUp();
     expect(body).toMatchObject({ previous_message_id: "msg-asst-1" });
-    expect(body).not.toHaveProperty("interrupted_reply");
+    expect(body).not.toHaveProperty("interrupted_reply_heard");
   });
 
   it("tells the server what was heard of the reply it answers when its voice was cut off", async () => {
     lastReplyAnswered();
-    vi.mocked(takeInterruptedReply).mockReturnValueOnce({
-      message_id: "msg-asst-1",
-      heard: "Hello!",
-    });
+    vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hello!");
     const body = await sentFollowUp();
     expect(takeInterruptedReply).toHaveBeenLastCalledWith("msg-asst-1");
-    expect(body.interrupted_reply).toEqual({
-      message_id: "msg-asst-1",
-      heard: "Hello!",
+    expect(body.interrupted_reply_heard).toBe("Hello!");
+  });
+
+  it("keeps what was heard for the next send when the server never took the message", async () => {
+    lastReplyAnswered();
+    vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hello!");
+    vi.mocked(putBackInterruptedReply).mockClear();
+    await sentFollowUp();
+    act(() => {
+      sseCallbacks.onError?.(new Event("error"));
     });
+    expect(putBackInterruptedReply).toHaveBeenCalledWith(
+      "msg-asst-1",
+      "Hello!",
+    );
+  });
+
+  it("forgets what was heard when the chat changes", () => {
+    vi.mocked(forgetInterruptedReply).mockClear();
+    const { rerender } = renderHook(
+      ({ chatId }: { chatId: string }) => useChatMessaging(chatId),
+      { wrapper: TestWrapper, initialProps: { chatId: "chat-123" } },
+    );
+    expect(forgetInterruptedReply).not.toHaveBeenCalled();
+    rerender({ chatId: "chat-456" });
+    expect(forgetInterruptedReply).toHaveBeenCalled();
   });
 
   describe("X-Erato-Platform header", () => {

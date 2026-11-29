@@ -577,14 +577,11 @@ describe("what the next message says was heard of a reply cut off", () => {
     return { p, clock };
   };
 
-  it("is the reply's words up to where its voice was stopped", async () => {
+  it("is the reply's words up to where the user stopped its voice", async () => {
     const { p, clock } = await speaking();
     clock.currentTime = 2;
-    p.stopSpeechPlayback();
-    expect(p.takeInterruptedReply("m")).toEqual({
-      message_id: "m",
-      heard: "Morgen um zwei.",
-    });
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
     expect(p.takeInterruptedReply("m")).toBeUndefined();
   });
 
@@ -593,14 +590,14 @@ describe("what the next message says was heard of a reply cut off", () => {
     clock.currentTime = 2;
     p.pauseSpeechPlayback();
     clock.currentTime = 6;
-    p.stopSpeechPlayback();
-    expect(p.takeInterruptedReply("m")?.heard).toBe("Morgen um zwei.");
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
   });
 
   it("counts a message sent while the voice still reads", async () => {
     const { p, clock } = await speaking();
     clock.currentTime = 2;
-    expect(p.takeInterruptedReply("m")?.heard).toBe("Morgen um zwei.");
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
   });
 
   it("is nothing for a reply read to its end", async () => {
@@ -608,22 +605,47 @@ describe("what the next message says was heard of a reply cut off", () => {
     p.endSpeechResponse("s", "m");
     for (const end of ended.splice(0)) end();
     clock.currentTime = 9;
-    p.stopSpeechPlayback();
+    p.stopSpeechPlaybackByUser();
     expect(p.takeInterruptedReply("m")).toBeUndefined();
   });
 
-  it("is only for a message that answers that reply, and gone with the next response", async () => {
+  it("is nothing for a voice stopped by anything but the user", async () => {
+    for (const stop of [
+      (p: typeof import("./speechPlayback")) => p.stopSpeechPlayback("s"),
+      (p: typeof import("./speechPlayback")) => p.speechFailed("s"),
+      (p: typeof import("./speechPlayback")) =>
+        p.applySpokenSettings({ replies: false }),
+    ]) {
+      vi.resetModules();
+      const { p, clock } = await speaking();
+      clock.currentTime = 2;
+      stop(p);
+      expect(p.takeInterruptedReply("m")).toBeUndefined();
+    }
+  });
+
+  it("is only for a message that answers that reply, and gone with the next response or another chat", async () => {
     const { p, clock } = await speaking();
     clock.currentTime = 2;
-    p.stopSpeechPlayback();
+    p.stopSpeechPlaybackByUser();
     expect(p.takeInterruptedReply("other")).toBeUndefined();
+    expect(p.takeInterruptedReply("m")).toBeUndefined();
+
+    p.putBackInterruptedReply("m", "Morgen um zwei.");
+    p.forgetInterruptedReply();
     expect(p.takeInterruptedReply("m")).toBeUndefined();
 
     const again = await speaking();
     again.clock.currentTime = 2;
-    again.p.stopSpeechPlayback();
+    again.p.stopSpeechPlaybackByUser();
     again.p.beginSpeechResponse("t");
     expect(again.p.takeInterruptedReply("m")).toBeUndefined();
+  });
+
+  it("is kept for the next message when this one never reached the server", async () => {
+    const { p } = await speaking();
+    p.putBackInterruptedReply("m", "Morgen um zwei.");
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
   });
 
   it("leaves out wait lines, and a passage logged again counts once", async () => {
@@ -655,6 +677,24 @@ describe("what the next message says was heard of a reply cut off", () => {
     ];
     expect(replyHeardUntil(log, 5.6)).toBe("Morgen um zwei. Soll ich");
     expect(replyHeardUntil(log, 0.5)).toBe("");
+  });
+
+  it("keeps text without spaces to the character, and sends at most the server's limit, as its end", async () => {
+    const { replyHeardUntil } = await import("./speechPlayback");
+    const passage = (text: string, complete = false) => ({
+      text,
+      startsAt: 0,
+      endsAt: 2,
+      complete,
+      reply: true,
+    });
+    expect(
+      replyHeardUntil([passage("明日の午後二時です。予定を入れますか？")], 0.4),
+    ).toBe("明日の午後二");
+    const long = replyHeardUntil([passage("Wort ".repeat(600), true)], 2);
+    expect(long.startsWith("…Wort")).toBe(true);
+    expect(long.length).toBeLessThanOrEqual(2000);
+    expect(replyHeardUntil([passage("Ja.", true)], 2, true)).toBe("…Ja.");
   });
 });
 
@@ -703,7 +743,7 @@ describe("what was heard of a reply the app shell's voice played", () => {
       at: Date.now() - 1000,
     });
 
-    p.stopSpeechPlayback();
-    expect(p.takeInterruptedReply("m")?.heard).toBe("Morgen um zwei.");
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
   });
 });

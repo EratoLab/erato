@@ -4,7 +4,6 @@ import type {
   ActionFacetRequest,
   ContentPart,
   DelegationRunMode,
-  InterruptedReplyRequest,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
 import type { AssistantMention } from "@/utils/chat/assistantMentions";
@@ -133,8 +132,8 @@ export interface SubmitStreamRequestBody {
   conversational_audio_back?: boolean;
   /** The language the message was spoken in, in conversational audio mode. */
   spoken_language?: string;
-  /** The reply this message answers, when its voice was cut off: what was heard. */
-  interrupted_reply?: InterruptedReplyRequest;
+  /** What was heard of the reply this message answers, when its voice was cut off. */
+  interrupted_reply_heard?: string;
   mcp_write_tools_enabled?: boolean;
   disabled_mcp_server_ids?: string[];
   disabled_mcp_tools?: string[];

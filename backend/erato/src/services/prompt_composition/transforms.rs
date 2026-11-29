@@ -20,7 +20,7 @@ use crate::models::message::{
     ContentPartTurnInstructionMarker, GenerationInputMessages, GenerationParameters, InputMessage,
     MessageRole, MessageSchema,
 };
-use crate::services::speech::{heard, reply_split};
+use crate::services::speech::heard;
 use crate::services::template_rendering::contexts::system_prompt::SystemPromptContext;
 use eyre::Report;
 use sea_orm::prelude::Uuid;
@@ -101,13 +101,6 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
     // 1. Check if this is the first message
     let previous_message = message_repo.get_message_by_id(previous_message_id).await?;
     let is_first_message = previous_message.previous_message_id.is_none();
-    let interrupted_reply = crate::models::message::interrupted_reply_of(&previous_message);
-    let heard_of = |message_id: Uuid| {
-        interrupted_reply
-            .as_ref()
-            .filter(|reply| reply.message_id == message_id)
-            .map(|reply| reply.heard.clone())
-    };
 
     // 2. Get assistant configuration if available
     let assistant_config = prompt_provider.get_assistant_config(chat).await?;
@@ -134,6 +127,26 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
         }
     }
     previous_messages.reverse();
+
+    // A reply whose voice the user cut off is replayed as far as they heard
+    // its spoken parts: the one the current message answers.
+    let interrupted_reply =
+        crate::models::message::get_input_interrupted_reply_from_message(&previous_message)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "Cannot read what was heard of the reply");
+                None
+            });
+    let answered_reply = previous_messages
+        .iter()
+        .rev()
+        .find(|message| message.raw_message["role"] == "assistant")
+        .map(|message| message.id);
+    let spoken_heard = |message_id: Uuid| {
+        interrupted_reply
+            .as_ref()
+            .filter(|_| answered_reply == Some(message_id))
+            .map(|reply| reply.spoken.clone())
+    };
 
     // 4. Find the most recent message with generation_input_messages
     let most_recent_with_gen_input = previous_messages
@@ -440,7 +453,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                 if include_raw_assistant {
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
-                        heard: heard_of(prev_msg.id),
+                        spoken_heard: spoken_heard(prev_msg.id),
                     });
                 }
             }
@@ -490,7 +503,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                     }
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
-                        heard: heard_of(prev_msg.id),
+                        spoken_heard: spoken_heard(prev_msg.id),
                     });
                 }
                 // System and Tool messages are embedded in the content, not tracked separately here
@@ -754,21 +767,23 @@ pub async fn resolve_sequence(
                 }
             }
 
-            AbstractChatSequencePart::PreviousAssistantMessage { message_id, heard } => {
+            AbstractChatSequencePart::PreviousAssistantMessage {
+                message_id,
+                spoken_heard,
+            } => {
                 let message = message_repo.get_message_by_id(&message_id).await?;
                 let parsed = MessageSchema::validate(&message.raw_message)?;
                 let offered = OfferedClientTools::from_generation_parameters(
                     message.generation_parameters.as_ref(),
                 );
-                let content = match heard
-                    .as_deref()
-                    .and_then(|heard| heard::locate(&parsed.content, heard))
-                {
-                    Some(cut) => heard::cut_off(parsed.content, &cut),
+                let content = match spoken_heard {
+                    Some(heard) => heard::cut_off(parsed.content, &heard),
                     None => parsed.content,
                 };
+                // Spoken parts stay parts: how they read depends on the turn
+                // the history is sent with, see `file_resolution`.
                 input_messages.extend(
-                    replay_parts(&parsed.role, content, reply_split::said_aloud)
+                    replay_parts(&parsed.role, content, true)
                         .into_iter()
                         .map(|message| {
                             replay_policy.apply_to_prior_turn_message(message, &offered)
@@ -834,15 +849,15 @@ pub(crate) fn replay_assistant_content(
 ) -> Vec<InputMessage> {
     // A spoken part of the turn in progress replays in the format the turn's
     // prompt asks for, so a continuation goes on writing it.
-    replay_parts(role, content, reply_split::spoken_markup)
+    replay_parts(role, content, false)
 }
 
-/// `spoken_form` writes a spoken part, placed before the written text that
-/// follows it.
+/// Without `keep_spoken_parts` a spoken part becomes text in the protocol's
+/// markers, before the written text that follows it.
 fn replay_parts(
     role: &MessageRole,
     content: Vec<ContentPart>,
-    spoken_form: fn(&str) -> String,
+    keep_spoken_parts: bool,
 ) -> Vec<InputMessage> {
     let mut input_messages = Vec::new();
     let mut spoken: Option<String> = None;
@@ -851,14 +866,14 @@ fn replay_parts(
             input_messages.push(InputMessage {
                 role: role.clone(),
                 content: ContentPart::Text(ContentPartText {
-                    text: spoken_form(&said),
+                    text: crate::services::speech::reply_split::spoken_markup(&said),
                 }),
             });
         }
     };
     for content_part in content {
         match content_part {
-            ContentPart::Spoken(part) => {
+            ContentPart::Spoken(part) if !keep_spoken_parts => {
                 flush_spoken(&mut spoken, &mut input_messages);
                 spoken = Some(part.text);
             }
@@ -867,7 +882,10 @@ fn replay_parts(
                 input_messages.push(InputMessage {
                     role: role.clone(),
                     content: ContentPart::Text(ContentPartText {
-                        text: format!("{}\n\n{text}", spoken_form(&said)),
+                        text: format!(
+                            "{}\n\n{text}",
+                            crate::services::speech::reply_split::spoken_markup(&said)
+                        ),
                     }),
                 });
             }

@@ -195,10 +195,10 @@ pub enum AbstractChatSequencePart {
     /// Reference to a previous assistant message in the chat history
     PreviousAssistantMessage {
         message_id: Uuid,
-        /// What the user heard of it, when they cut its voice off: it is
-        /// replayed only up to there.
+        /// Its spoken parts as the user heard them, when they cut its voice
+        /// off: it is replayed with only these.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        heard: Option<String>,
+        spoken_heard: Option<Vec<String>>,
     },
 
     /// Reference point for reconstructing history from generation_input_messages

@@ -895,15 +895,29 @@ fn spoken_reply(repo: &mut MockMessageRepository, id: Uuid, previous: Uuid) {
     );
 }
 
-fn answering_cut_off(repo: &mut MockMessageRepository, id: Uuid, reply: Uuid, heard: &str) {
+fn answering_cut_off(repo: &mut MockMessageRepository, id: Uuid, reply: Uuid, spoken: &[&str]) {
     repo.add_message(id, Some(reply), MessageRole::User, "U2");
     repo.messages.get_mut(&id).unwrap().input_parameters = Some(serde_json::json!({
-        "interrupted_reply": { "message_id": reply, "heard": heard }
+        "interrupted_reply": { "heard": "Morgen um zwei.", "spoken": spoken }
     }));
 }
 
+fn spoken_labels(messages: &GenerationInputMessages) -> Vec<String> {
+    messages
+        .messages
+        .iter()
+        .map(|m| match &m.content {
+            ContentPart::Spoken(spoken) => format!("spoken:{}", spoken.text),
+            _ => labels(&GenerationInputMessages {
+                messages: vec![m.clone()],
+            })
+            .remove(0),
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn an_earlier_spoken_part_replays_said_aloud_before_its_written_answer() {
+async fn an_earlier_spoken_part_reads_before_its_written_answer_in_the_form_of_the_turn() {
     let mut repo = MockMessageRepository::new();
     let u1 = Uuid::new_v4();
     repo.add_message(u1, None, MessageRole::User, "U1");
@@ -912,25 +926,36 @@ async fn an_earlier_spoken_part_replays_said_aloud_before_its_written_answer() {
     spoken_reply(&mut repo, r1, u1);
     repo.update_generation_input_messages(r1, &first);
     let u2 = Uuid::new_v4();
-    // What was heard names no stretch of the reply: it replays whole.
-    answering_cut_off(&mut repo, u2, r1, "Übermorgen um drei.");
-    let (_, next) = compose(&repo, u2, &[], None).await;
+    repo.add_message(u2, Some(r1), MessageRole::User, "U2");
+    let said = "Morgen um zwei. Soll ich ihn eintragen?";
+    let (_, typed) = compose(&repo, u2, &[], None).await;
     assert_eq!(
-        labels(&next),
+        spoken_labels(&typed)[baseline().len()..],
         [
-            baseline(),
-            vec![
-                "U1".into(),
-                "[Said aloud: “Morgen um zwei. Soll ich ihn eintragen?”]\n\n| Mo | 14:00 |".into(),
-                "U2".into(),
-            ],
+            "U1".to_string(),
+            format!("spoken:{said}"),
+            "| Mo | 14:00 |".into(),
+            "U2".into()
         ]
-        .concat()
+    );
+    assert_eq!(
+        labels(&resolve_directive_markers_with_config(&config(), typed))[baseline().len()..],
+        [
+            "U1".to_string(),
+            format!("{said}\n\n| Mo | 14:00 |"),
+            "U2".into()
+        ]
+    );
+    let protocol = TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten);
+    let (_, spoken) = compose_turn(&repo, u2, &[], None, &[], &[protocol]).await;
+    assert_eq!(
+        labels(&resolve_directive_markers_with_config(&config(), spoken))[baseline().len() + 1],
+        format!("<spoken>{said}</spoken>\n\n| Mo | 14:00 |")
     );
 }
 
 #[tokio::test]
-async fn a_reply_cut_off_replays_up_to_what_was_heard_and_only_the_next_turn_says_so() {
+async fn a_reply_cut_off_keeps_its_spoken_part_as_heard_and_only_the_next_turn_says_so() {
     let mut repo = MockMessageRepository::new();
     let u1 = Uuid::new_v4();
     repo.add_message(u1, None, MessageRole::User, "U1");
@@ -939,30 +964,30 @@ async fn a_reply_cut_off_replays_up_to_what_was_heard_and_only_the_next_turn_say
     spoken_reply(&mut repo, r1, u1);
     repo.update_generation_input_messages(r1, &first);
     let u2 = Uuid::new_v4();
-    answering_cut_off(&mut repo, u2, r1, "Morgen um zwei.");
+    answering_cut_off(&mut repo, u2, r1, &["Morgen um zwei."]);
     let note = TurnInstruction::InterruptedReply("Morgen um zwei.".into());
     let (_, next) = compose_turn(&repo, u2, &[], None, &[], &[note]).await;
-    let cut = "[Said aloud, cut off by the user after: “Morgen um zwei.”]";
     assert_eq!(
-        labels(&next),
+        spoken_labels(&next)[baseline().len()..],
         [
-            baseline(),
-            vec![
-                "U1".into(),
-                cut.into(),
-                "turn:\"interrupted_reply\"".into(),
-                "U2".into(),
-            ],
+            "U1",
+            "spoken:Morgen um zwei.",
+            "| Mo | 14:00 |",
+            "turn:\"interrupted_reply\"",
+            "U2"
         ]
-        .concat()
     );
-    let config = config();
-    let resolved = resolve_directive_markers_with_config(&config, next.clone());
+    let resolved = resolve_directive_markers_with_config(&config(), next.clone());
     assert_eq!(
-        labels(&resolved)[baseline().len() + 2],
-        reminder(
-            "Your previous spoken reply was cut off by the user after: “Morgen um zwei.”. They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters."
-        )
+        labels(&resolved)[baseline().len()..],
+        [
+            "U1".to_string(),
+            "Morgen um zwei.\n\n| Mo | 14:00 |".into(),
+            reminder(
+                "Your previous spoken reply was cut off by the user after: “Morgen um zwei.” They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters."
+            ),
+            "U2".into()
+        ]
     );
 
     let r2 = Uuid::new_v4();
@@ -972,18 +997,15 @@ async fn a_reply_cut_off_replays_up_to_what_was_heard_and_only_the_next_turn_say
     repo.add_message(u3, Some(r2), MessageRole::User, "U3");
     let (_, later) = compose(&repo, u3, &[], None).await;
     assert_eq!(
-        labels(&later),
+        spoken_labels(&later)[baseline().len()..],
         [
-            baseline(),
-            vec![
-                "U1".into(),
-                cut.into(),
-                "U2".into(),
-                "R2".into(),
-                "U3".into()
-            ],
+            "U1",
+            "spoken:Morgen um zwei.",
+            "| Mo | 14:00 |",
+            "U2",
+            "R2",
+            "U3"
         ]
-        .concat()
     );
 }
 

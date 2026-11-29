@@ -604,6 +604,7 @@ pub(crate) fn resolve_directive_markers_with_config(
     generation_input_messages: GenerationInputMessages,
 ) -> GenerationInputMessages {
     let action_facet_configs = &config.action_facets.facets;
+    let protocol = super::message_streaming::splits_reply(&generation_input_messages);
     let resolved_messages = generation_input_messages
         .messages
         .into_iter()
@@ -698,8 +699,46 @@ pub(crate) fn resolve_directive_markers_with_config(
         })
         .collect();
     GenerationInputMessages {
-        messages: resolved_messages,
+        messages: render_spoken_parts(resolved_messages, protocol),
     }
+}
+
+/// An earlier reply's spoken part, before the written text that follows it:
+/// in the protocol's markers on a turn that asks for that format, which the
+/// model writes anyway, and as plain text on any other, which would copy the
+/// markers into a reply nobody parses.
+fn render_spoken_parts(messages: Vec<InputMessage>, protocol: bool) -> Vec<InputMessage> {
+    let mut rendered: Vec<InputMessage> = Vec::with_capacity(messages.len());
+    let mut spoken_at: Option<usize> = None;
+    for message in messages {
+        let joins = spoken_at
+            .take()
+            .filter(|&at| rendered[at].role == message.role);
+        match (message.content, joins) {
+            (ContentPart::Spoken(spoken), _) => {
+                let text = if protocol {
+                    crate::services::speech::reply_split::spoken_markup(&spoken.text)
+                } else {
+                    spoken.text.trim().to_string()
+                };
+                spoken_at = Some(rendered.len());
+                rendered.push(InputMessage {
+                    role: message.role,
+                    content: ContentPart::Text(ContentPartText { text }),
+                });
+            }
+            (ContentPart::Text(ContentPartText { text }), Some(at)) => {
+                if let ContentPart::Text(said) = &mut rendered[at].content {
+                    said.text = format!("{}\n\n{text}", said.text);
+                }
+            }
+            (content, _) => rendered.push(InputMessage {
+                role: message.role,
+                content,
+            }),
+        }
+    }
+    rendered
 }
 
 #[cfg(test)]
