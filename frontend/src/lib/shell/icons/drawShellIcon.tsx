@@ -15,6 +15,12 @@ const PIXELS = 60;
 const SETTLE_MS = 250;
 const LIMIT_MS = 1500;
 
+/**
+ * How long a first description or menu waits at most for its icons: what
+ * is drawn by then goes with it, the rest in a later one.
+ */
+export const ICON_WAIT_MS = 400;
+
 const drawn = new Map<string, Promise<DrawnIcon | undefined>>();
 
 /**

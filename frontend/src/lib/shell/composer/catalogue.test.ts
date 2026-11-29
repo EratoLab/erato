@@ -24,10 +24,7 @@ const barOf = (document: unknown): ShellComposerBar | undefined => {
     : undefined;
 };
 
-describeCatalogue(catalogue, schema, (document) => {
-  const items = barOf(document)?.add?.items;
-  return items ? [["add.items", items]] : [];
-});
+describeCatalogue(catalogue, schema);
 
 describe("the composerBar catalogue's bars", () => {
   it("draws a button in every bar, and keeps the web composer where it must", () => {

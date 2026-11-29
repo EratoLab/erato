@@ -22,10 +22,7 @@ const itemsOf = (document: unknown): ShellMenuItem[] | undefined => {
   return params?.items;
 };
 
-describeCatalogue(catalogue, schema, (document) => {
-  const items = itemsOf(document);
-  return items ? [["items", items]] : [];
-});
+describeCatalogue(catalogue, schema);
 
 describe("the systemMenus catalogue's menus", () => {
   it("describes every fixture of every registered menu, or keeps it web", () => {

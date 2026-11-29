@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { documentName, fixtureDocuments } from "./catalogueDocuments";
+import {
+  documentName,
+  eventDocument,
+  fixtureDocuments,
+  requestDocuments,
+  setResultDocuments,
+} from "./catalogueDocuments";
 import { CATALOGUE_ICON_PNG } from "./catalogueIcon";
 
 import type { Named } from "@/lib/shell/icons/namedIcons";
@@ -17,6 +23,37 @@ describe("documentName", () => {
       "app.event.chosen.row",
     );
     expect(documentName.event("piece.opened")).toBe("app.event.opened");
+  });
+});
+
+describe("the answer, event and call documents", () => {
+  it("hold what every piece's catalogue holds alike", () => {
+    expect(setResultDocuments("piece.set", "rows[0].badge")).toEqual([
+      {
+        name: "app.set.set",
+        document: { result: "piece.set", value: { set: true } },
+      },
+      {
+        name: "app.set.unsupported",
+        document: {
+          result: "piece.set",
+          value: { set: false, unsupported: ["rows[0].badge"] },
+        },
+      },
+    ]);
+    expect(
+      eventDocument(
+        { event: "piece.chosen", payload: { itemId: "pin" } },
+        "row",
+      ),
+    ).toEqual({
+      name: "app.event.chosen.row",
+      document: { event: "piece.chosen", payload: { itemId: "pin" } },
+    });
+    expect(requestDocuments("piece.open", "piece.hide")).toEqual([
+      { name: "open", document: { method: "piece.open" } },
+      { name: "hide", document: { method: "piece.hide" } },
+    ]);
   });
 });
 
