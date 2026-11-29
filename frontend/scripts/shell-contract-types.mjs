@@ -39,31 +39,77 @@ const shapeOf = (node) => {
   );
 };
 
+// A `$ref` into another contract file becomes that file's generated type,
+// imported, so each shape is declared once. Only a named definition can be
+// imported, by the name its own file gives it.
+const DEFINITION = /^\/\$defs\/([A-Z][A-Za-z0-9]*)$/;
+// An object that can hold nothing, which `{}` would not say in TypeScript.
+const isEmptyObject = (node) =>
+  node.type === "object" &&
+  node.additionalProperties === false &&
+  Object.keys(node.properties ?? {}).length === 0;
+
+const withImports = (schema, file) => {
+  const imports = new Map();
+  const visit = (node) => {
+    if (Array.isArray(node)) return node.map(visit);
+    if (node === null || typeof node !== "object") return node;
+    const { $ref: ref, ...rest } = node;
+    const fields = Object.fromEntries(
+      Object.entries(rest).map(([keyword, value]) => [keyword, visit(value)]),
+    );
+    if (isEmptyObject(fields))
+      return { ...fields, tsType: "Record<string, never>" };
+    if (typeof ref !== "string") return fields;
+    if (ref.startsWith("#")) return { $ref: ref, ...fields };
+    const [target, pointer = ""] = ref.split("#");
+    const name = DEFINITION.exec(pointer)?.[1];
+    if (!name) {
+      throw new Error(
+        `${file}: ${ref} is not another schema's named definition.`,
+      );
+    }
+    const module = `./${target.replace(/\.schema\.json$/, ".generated")}`;
+    imports.set(module, new Set([...(imports.get(module) ?? []), name]));
+    return { ...fields, tsType: name };
+  };
+  return { schema: visit(schema), imports };
+};
+
+const importLines = (imports) =>
+  [...imports]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([module, names]) =>
+        `import type { ${[...names].sort().join(", ")} } from "${module}";\n`,
+    )
+    .join("");
+
 const stale = [];
 const schemas = (await readdir(contract))
   .filter((file) => file.endsWith(".schema.json"))
   .sort();
 for (const file of schemas) {
-  const schema = JSON.parse(await readFile(path.join(contract, file), "utf8"));
+  const { schema, imports } = withImports(
+    shapeOf(JSON.parse(await readFile(path.join(contract, file), "utf8"))),
+    file,
+  );
+  const named = new Set(Object.keys(schema.$defs ?? {}));
+  for (const name of [...imports.values()].flatMap((names) => [...names])) {
+    if (named.has(name)) {
+      throw new Error(
+        `${file}: ${name} is its own and another schema's; refer to one of them only.`,
+      );
+    }
+    named.add(name);
+  }
   const target = path.join(
     contract,
     file.replace(/\.schema\.json$/, ".generated.ts"),
   );
-  const typed = await compile(shapeOf(schema), file, {
-    bannerComment: `/* Generated from ${file} by \`pnpm shell:types\`. Do not edit. */`,
-    // A `$ref` into another capability's schema names its file here, and
-    // takes only its shape too.
-    cwd: contract,
-    $refOptions: {
-      resolve: {
-        file: {
-          read: async ({ url }) => {
-            const text = await readFile(decodeURIComponent(url), "utf8");
-            return JSON.stringify(shapeOf(JSON.parse(text)));
-          },
-        },
-      },
-    },
+  const banner = `/* Generated from ${file} by \`pnpm shell:types\`. Do not edit. */`;
+  const typed = await compile(schema, file, {
+    bannerComment: `${banner}\n\n${importLines(imports)}`,
     declareExternallyReferenced: true,
     enableConstEnums: false,
     format: false,
@@ -80,6 +126,16 @@ for (const file of schemas) {
   }
   const written = await readFile(target, "utf8").catch(() => "");
   if (written !== source) stale.push(path.relative(process.cwd(), target));
+}
+
+if (check) {
+  const generated = (await readdir(contract)).filter((file) =>
+    file.endsWith(".generated.ts"),
+  );
+  for (const file of generated) {
+    const source = file.replace(/\.generated\.ts$/, ".schema.json");
+    if (!schemas.includes(source)) stale.push(`${file} (its schema is gone)`);
+  }
 }
 
 if (stale.length > 0) {

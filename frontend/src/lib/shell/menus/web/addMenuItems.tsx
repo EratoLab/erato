@@ -1,6 +1,5 @@
+import { ShellIconView } from "@/lib/shell/icons/ShellIconView";
 import { ADD_MENU_SECTION } from "@/lib/shell/menus/describeAddMenu";
-
-import { MenuIconView } from "./MenuIconView";
 
 import type {
   AddMenuActionItem,
@@ -57,7 +56,7 @@ export function addMenuItems(
       label: drawn ?? entry.label,
       icon:
         drawn === undefined && entry.icon ? (
-          <MenuIconView icon={entry.icon} />
+          <ShellIconView icon={entry.icon} />
         ) : undefined,
       ...(entry.disabled ? { disabled: true } : {}),
     };
