@@ -50,11 +50,13 @@ import { hostShellWithCapability } from "@/lib/hostShell";
 import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
+import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
 import {
   useAssistantsFeature,
   useScheduledFeature,
   useSidebarFeature,
 } from "@/providers/FeatureConfigProvider";
+import { mapApiUserProfileToUiProfile } from "@/utils/adapters/userProfileAdapter";
 import { UNTITLED_BACKEND_SENTINEL } from "@/utils/chat/recentChatSession";
 import { getAssistantUrl } from "@/utils/chat/urlUtils";
 import { createLogger } from "@/utils/debugLogger";
@@ -79,6 +81,7 @@ import {
 } from "./SidebarResizeHandle";
 import { SidebarToggle } from "./SidebarToggle";
 import { useSidebarPushesPage } from "./sidebarPage";
+import { useChatHistoryFilterMenu } from "./useChatHistoryFilterMenu";
 import { useSidebarDrawerSwipe } from "./useSidebarDrawerSwipe";
 import { Button } from "../Controls/Button";
 import { UserProfileThemeDropdown } from "../Controls/UserProfileThemeDropdown";
@@ -589,29 +592,12 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     const [edgeShell] = useState(() =>
       hostShellWithCapability(LEFT_EDGE_SWIPE_CAPABILITY, 1),
     );
-    const drawerEdgeShell =
-      isNarrowScreen && onToggleCollapse ? edgeShell : null;
-    const edgeOpensDrawer = drawerEdgeShell !== null;
-    useEffect(
-      () => (drawerEdgeShell ? claimLeftEdge(drawerEdgeShell) : undefined),
-      [drawerEdgeShell],
-    );
     const scrimRef = useRef<HTMLDivElement>(null);
     const edgeRef = useRef<HTMLDivElement>(null);
     const openDrawer = useCallback(
       () => onToggleCollapse?.(),
       [onToggleCollapse],
     );
-    useSidebarDrawerSwipe({
-      enabled: isNarrowScreen && Boolean(onToggleCollapse),
-      isOpen: isDrawerOpen,
-      drawerRef: ref,
-      scrimRef,
-      edgeRef,
-      pageRef,
-      onOpen: openDrawer,
-      onClose: dismissDrawer,
-    });
     // The open drawer makes the page inert, so focus goes into the drawer;
     // once it closes, focus left in it (or dropped to the body by inert)
     // would sit on a control that has slid out of view, so it goes to the
@@ -887,6 +873,112 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       [navigate, closeDrawerAfterPick],
     );
 
+    const filterMenuState = useChatHistoryFilterMenu(filterCapabilities);
+    const nativePanel = useNativeChatListPanel({
+      enabled:
+        isNarrowScreen &&
+        onToggleCollapse !== undefined &&
+        componentRegistry.ChatHistoryList == null,
+      sessions,
+      pinnedSessions: onSessionPin ? pinnedSessions : null,
+      groups: chatHistoryFilters.groupBy === "none" ? null : recentChatGroups,
+      folds: {
+        pinned: !isPinnedChatsExpanded,
+        recent: !isRecentChatsExpanded,
+        assistants: !isAssistantsExpanded,
+        groups: collapsedGroupKeys,
+      },
+      setFolded: {
+        pinned: (folded) => setIsPinnedChatsExpanded(!folded),
+        recent: (folded) => setIsRecentChatsExpanded(!folded),
+        assistants: (folded) => setIsAssistantsExpanded(!folded),
+        group: (key, folded) => setGroupExpanded(key, !folded),
+      },
+      filter: chatHistoryFiltersEnabled
+        ? {
+            values: filterMenuState.values,
+            capabilities: filterCapabilities,
+            pick: filterMenuState.pick,
+          }
+        : null,
+      more: {
+        hasMore: hasMoreSessions,
+        loading: isLoadingMoreSessions,
+        paused: isLoadMorePaused,
+      },
+      isLoading,
+      error,
+      currentSessionId: currentSessionId === "" ? null : currentSessionId,
+      showTimestamps,
+      pinnedChatsLimit,
+      navigation: {
+        activePage: isOnSearchPage
+          ? "search"
+          : isOnAssistantsPage
+            ? "assistants"
+            : isOnScheduledPage
+              ? "scheduled"
+              : null,
+        assistants: showAssistantsNavigation,
+        scheduled: scheduledEnabled,
+        recentAssistants: {
+          shown: assistantsEnabled && assistantsShowRecent,
+          collapsible: assistantsShowRecentCollapsible,
+        },
+      },
+      accountName: mapApiUserProfileToUiProfile(userProfile)?.name,
+      generation: generationStatusByChatId,
+      on: {
+        selectSession: onSessionSelect,
+        newChat: () => onNewChat?.(),
+        header: (id) =>
+          navigate(
+            id === "search"
+              ? "/search"
+              : id === "assistants"
+                ? assistantsLandingRoute
+                : scheduledRoute,
+          ),
+        assistant: (id) => navigate(getAssistantUrl(id)),
+        archive: onSessionArchive,
+        unarchive: onSessionUnarchive,
+        editTitle: onSessionEditTitle,
+        share: onSessionShare,
+        pin: onSessionPin,
+        loadMore: onLoadMoreSessions,
+        // The settings dialog stays the web account menu's, mounted while
+        // its drawer is out of view.
+
+        settings: () => navigate({ search: "?preferencesDialog=open" }),
+        signOut: handleSignOut,
+      },
+    });
+    // While the app draws the list as its own panel, the left edge and the
+    // gesture for a side panel are the app's, and the web drawer stays shut.
+    const drawerEdgeShell =
+      isNarrowScreen && onToggleCollapse && !nativePanel.drawn
+        ? edgeShell
+        : null;
+    const edgeOpensDrawer = drawerEdgeShell !== null;
+    useEffect(
+      () => (drawerEdgeShell ? claimLeftEdge(drawerEdgeShell) : undefined),
+      [drawerEdgeShell],
+    );
+    useSidebarDrawerSwipe({
+      enabled:
+        isNarrowScreen && Boolean(onToggleCollapse) && !nativePanel.drawn,
+      isOpen: isDrawerOpen,
+      drawerRef: ref,
+      scrimRef,
+      edgeRef,
+      pageRef,
+      onOpen: openDrawer,
+      onClose: dismissDrawer,
+    });
+    useEffect(() => {
+      if (nativePanel.drawn && isDrawerOpen) dismissDrawer();
+    }, [nativePanel.drawn, isDrawerOpen, dismissDrawer]);
+
     // Width is runtime state (slim vs expanded); the surface lives in
     // .sidebar-skin so [data-ui="sidebar"] stays themeable. The override
     // variable carries a user-dragged width; the theme token stays untouched
@@ -941,7 +1033,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
             <SidebarExpandToggle
               ref={expandToggleRef}
               surface="floating"
-              onToggle={onToggleCollapse}
+              onToggle={nativePanel.drawn ? nativePanel.open : onToggleCollapse}
               className="absolute left-2 top-2 z-[43] touch-phone:left-[var(--phone-edge-inset)]"
             />
           )}

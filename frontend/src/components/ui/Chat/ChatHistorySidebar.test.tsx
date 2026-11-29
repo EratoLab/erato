@@ -64,14 +64,22 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   useAssistantHubConfig: () => ({
     data: { enabled: mockedAssistantHubEnabled },
   }),
-  useListScheduledItems: ({
-    queryParams,
-  }: {
-    queryParams: { tab: "upcoming" | "past" };
-  }) => mockedScheduledLists[queryParams.tab] ?? { data: undefined },
+  // A query asked with skipToken (not wanted) gives nothing.
+  useListScheduledItems: (
+    variables: { queryParams: { tab: "upcoming" | "past" } } | symbol,
+  ) =>
+    typeof variables === "object"
+      ? (mockedScheduledLists[variables.queryParams.tab] ?? { data: undefined })
+      : { data: undefined },
+  useFrequentAssistants: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useAuthFeature: () => ({ showLogout: true }),
   useAssistantsFeature: () => ({
     enabled: mockedAssistantsEnabled,
     showRecentItems: false,
@@ -1915,6 +1923,31 @@ describe("ChatHistorySidebar", () => {
 
       cleanup();
       expect(mockReleaseLeftEdge).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the edge and its gesture to the app while it draws the list as its panel", async () => {
+      shellRequest.mockImplementation((name: string) =>
+        Promise.resolve(name === "chatListPanel.set" ? { set: true } : null),
+      );
+      window.ERATO_SHELL = {
+        contract: 1,
+        capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
+        request: shellRequest,
+        on: () => () => {},
+      };
+      // jsdom paints no canvas: the theme's colours and icons go without.
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      mockReleaseLeftEdge.mockClear();
+      await renderDrawer(false);
+
+      await waitFor(
+        () => expect(screen.queryByTestId("sidebar-edge")).toBeNull(),
+        { timeout: 3000 },
+      );
+      expect(mockReleaseLeftEdge).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(shellRequest).toHaveBeenCalledWith("chatListPanel.open");
+      expect(sidebarMode()).toBe("hidden");
     });
 
     it("opens on a short flick", async () => {

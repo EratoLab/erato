@@ -11,7 +11,6 @@ import {
 
 import {
   hasActiveFilters,
-  sanitizeChatHistoryFilters,
   useChatHistoryFilterStore,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
@@ -27,6 +26,7 @@ import {
 import { panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
+import { useChatHistoryFilterMenu } from "./useChatHistoryFilterMenu";
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
 import { Button } from "../Controls/Button";
 import {
@@ -199,32 +199,17 @@ export function ChatHistoryFilterMenu({
   // "hover, read, then click" gesture), not toggle it away.
   const submenuOpenedByHoverRef = useRef(false);
 
-  const typeFilter = store((state) => state.typeFilter);
-  const statusFilter = store((state) => state.statusFilter);
-  const delegatedFilter = store((state) => state.delegatedFilter);
-  const groupBy = store((state) => state.groupBy);
-  const sourceFilter = store((state) => state.sourceFilter);
-  const setTypeFilter = store((state) => state.setTypeFilter);
-  const setStatusFilter = store((state) => state.setStatusFilter);
-  const setDelegatedFilter = store((state) => state.setDelegatedFilter);
-  const setGroupBy = store((state) => state.setGroupBy);
-  const setSourceMode = store((state) => state.setSourceMode);
-  const toggleSource = store((state) => state.toggleSource);
-  const resetToDefaults = store((state) => state.resetToDefaults);
-
-  const filterValues = {
-    typeFilter,
-    statusFilter,
-    delegatedFilter,
-    groupBy,
-    sourceFilter,
-  };
   const filterCapabilities = {
     assistantsEnabled,
     delegationEnabled,
     availableSources,
   };
-  const filters = sanitizeChatHistoryFilters(filterValues, filterCapabilities);
+  const {
+    values: filterValues,
+    filters,
+    setters,
+    pick: applyPick,
+  } = useChatHistoryFilterMenu(filterCapabilities, store);
 
   const clearHoverTimers = useCallback(() => {
     clearTimeout(hoverOpenTimerRef.current);
@@ -406,15 +391,6 @@ export function ChatHistoryFilterMenu({
     [closeSubmenu, openSubmenu, openSubmenuFor],
   );
 
-  const setters = {
-    setTypeFilter,
-    setStatusFilter,
-    setDelegatedFilter,
-    setGroupBy,
-    setSourceMode,
-    toggleSource,
-    resetToDefaults,
-  };
   const choose = (entry: MenuEntry) => {
     const choice = filterMenuChoice(entry.id);
     if (!choice) return;
@@ -425,16 +401,6 @@ export function ChatHistoryFilterMenu({
     }
   };
   const description = describeFilterMenu(filterValues, filterCapabilities);
-  const applyPick = (itemId: string, on = true) => {
-    const choice = filterMenuChoice(itemId);
-    if (!choice) return;
-    // A source flips; act only when it is not already as asked.
-    const ticked =
-      choice.kind === "source" &&
-      filters.sourceFilter.sources.includes(choice.value);
-    if (choice.kind === "source" && ticked === on) return;
-    applyFilterMenuChoice(choice, setters);
-  };
   const nativeMenu = useSystemMenu({
     id: "chat-history-filter",
     mode: "show",
