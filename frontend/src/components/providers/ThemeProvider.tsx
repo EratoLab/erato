@@ -871,9 +871,9 @@ export function ThemeProvider({
   useEffect(() => {
     syncThemeVariablesStyle(theme);
   }, [theme]);
-  // Replaced in place on a change, never removed then: the effects below this
-  // one run in between, and would read the stylesheet's defaults, which follow
-  // the device's appearance, not the page's.
+  // Replaced in place on a change, never removed then: the children's effects
+  // run in between, and would read the stylesheet's defaults, which follow the
+  // device's appearance, not the page's.
   useEffect(() => removeThemeVariablesStyle, []);
 
   // Read by the system-glass shape rules in globals.css; a layout effect for

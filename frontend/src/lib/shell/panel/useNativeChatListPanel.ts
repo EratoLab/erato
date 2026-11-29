@@ -372,13 +372,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           : recent.chats;
     return chats.find((session) => session.id === id);
   };
-  const closePanel = () => {
-    if (shell) {
-      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
-        () => {},
-      );
-    }
-  };
+  const [panelOpen, setPanelOpen] = useState(false);
 
   const { drawn, shell } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
@@ -475,18 +469,25 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         // One page at a time, as the web list asks; a paused list offers none.
         if (hasMore && !loadingMore) input.on.loadMore?.();
       },
+      [CHAT_LIST_PANEL_EVENT.opened]: () => setPanelOpen(true),
+      [CHAT_LIST_PANEL_EVENT.closed]: () => setPanelOpen(false),
     },
   });
 
-  // A dialog of the page's opens over the page, not beside an open panel.
-  const covered = usePageCovered(enabled);
-  useEffect(() => {
-    if (covered && shell) {
+  const closePanel = useCallback(() => {
+    if (shell) {
       void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
         () => {},
       );
     }
-  }, [covered, shell]);
+  }, [shell]);
+
+  // A dialog of the page's opens over the page, not beside the panel: an
+  // open one closes, and so does one a swipe from the edge opens then.
+  const covered = usePageCovered(enabled);
+  useEffect(() => {
+    if (covered && panelOpen) closePanel();
+  }, [covered, panelOpen, closePanel]);
 
   const open = useCallback(() => {
     if (shell) {

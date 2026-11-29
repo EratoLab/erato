@@ -1478,6 +1478,61 @@ describe("ChatInput", () => {
       );
     });
 
+    it("steps the app's bar aside while a dialog of the page's covers the chat", async () => {
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      // jsdom lays nothing out: a dialog in the document counts as shown.
+      const rects = Element.prototype.getClientRects;
+      vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
+        function (this: Element) {
+          return this.getAttribute("role") === "dialog"
+            ? ([new DOMRect()] as unknown as DOMRectList)
+            : rects.call(this);
+        },
+      );
+      await renderPhoneComposer({ touch: true });
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "composerBar.set",
+          expect.anything(),
+        ),
+      );
+      const sets = () =>
+        request.mock.calls.filter(([method]) => method === "composerBar.set")
+          .length;
+      const shown = sets();
+
+      // The settings page, a share or rename dialog over the chat.
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.append(dialog);
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.hide"),
+      );
+
+      dialog.remove();
+      await waitFor(() => expect(sets()).toBeGreaterThan(shown));
+    });
+
     it("marks the shell one-line, drops the tool chips and model picker, and hands the model and tool count to the + menu", async () => {
       const { container, onModelChange } = await renderPhoneComposer({
         touch: true,

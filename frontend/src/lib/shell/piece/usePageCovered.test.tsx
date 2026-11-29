@@ -66,13 +66,15 @@ describe("usePageCovered", () => {
 
   it("counts no hidden dialog, and the composer's own dialog does not cover it", async () => {
     const seen = vi.fn();
-    render(<Composer dialog="hidden" seen={seen} />);
+    const { unmount } = render(<Composer dialog="hidden" seen={seen} />);
     await act(() => new Promise((done) => setTimeout(done, 30)));
     expect(seen).toHaveBeenLastCalledWith(false);
+    unmount();
 
+    const inside = vi.fn();
     function Inside() {
       const composer = useRef<HTMLDivElement>(null);
-      seen(usePageCovered(true, composer));
+      inside(usePageCovered(true, composer));
       return (
         <div role="dialog">
           <div ref={composer} />
@@ -80,7 +82,27 @@ describe("usePageCovered", () => {
       );
     }
     render(<Inside />);
-    expect(seen).toHaveBeenLastCalledWith(false);
+    await act(() => new Promise((done) => setTimeout(done, 30)));
+    expect(inside).toHaveBeenLastCalledWith(false);
+  });
+
+  it("is not covered by menus, pickers, tooltips or toasts", async () => {
+    const seen = vi.fn();
+    render(<Composer seen={seen} />);
+    const popups = ["menu", "listbox", "tooltip", "status", "alert"].map(
+      (role) => {
+        const popup = document.createElement("div");
+        popup.setAttribute("role", role);
+        document.body.append(popup);
+        return popup;
+      },
+    );
+    try {
+      await act(() => new Promise((done) => setTimeout(done, 30)));
+      expect(seen).toHaveBeenLastCalledWith(false);
+    } finally {
+      for (const popup of popups) popup.remove();
+    }
   });
 
   it("is covered while the composer sits in an inert part of the page", async () => {
