@@ -179,8 +179,8 @@ async fn a_natural_reply_is_spoken_short_and_kept_complete_in_the_chat(pool: Poo
         ]
     );
 
-    // A typed turn after it gets no protocol and sees only the written
-    // answer, so it has no format to copy.
+    // A typed turn after it gets no protocol and sees what was said aloud
+    // labelled before the written answer, so it has no format to copy.
     let typed_id = submit(
         &server,
         json!({ "user_message": "Und danach?", "previous_message_id": spoken_id }),
@@ -206,8 +206,100 @@ async fn a_natural_reply_is_spoken_short_and_kept_complete_in_the_chat(pool: Poo
     assert!(!typed.is_empty());
     for body in typed {
         assert!(!body.contains(protocol) && !body.contains("<spoken>"));
+        assert!(body.contains("[Said aloud: “Morgen um zwei.”]"));
         assert!(body.contains("| Mo | 14:00 |"));
     }
+    speech.abort();
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_reply_cut_off_is_seen_up_to_what_was_heard_and_the_next_turn_says_so(
+    pool: Pool<Postgres>,
+) {
+    let recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    for (asked, later, reply) in [
+        ("Wann ist der Termin?", "Und danach?", SPLIT_REPLY),
+        ("Und danach?", "Und dann?", &["Nichts mehr."][..]),
+        ("Und dann?", "", &["Gut."][..]),
+    ] {
+        let recorded = recorder.clone();
+        let later: Vec<&str> = [later].into_iter().filter(|l| !l.is_empty()).collect();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[asked], &later))
+                .matcher(recorded);
+            then.status(StatusCode::OK)
+                .headers([("Content-Type", "text/event-stream")])
+                .bytes_stream_with_delays(build_openai_text_streaming_response(reply));
+        });
+    }
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    let (speech_url, speech) = mock_speech().await;
+    speaking_config(&mut config, speech_url);
+    config.audio_conversational.reply_speech.wording = ReplySpeechWording::Natural;
+    let state = test_app_state(config, pool).await;
+    let server = create_test_server(state.clone());
+
+    let spoken_id = submit(
+        &server,
+        json!({ "user_message": "Wann ist der Termin?", "conversational_audio_back": true }),
+    )
+    .await;
+    let typed_id = submit(
+        &server,
+        json!({
+            "user_message": "Und danach?",
+            "previous_message_id": spoken_id,
+            "interrupted_reply": { "message_id": spoken_id, "heard": "Morgen um" },
+        }),
+    )
+    .await;
+    // Words the reply's voice never said are no stretch of it: ignored.
+    submit(
+        &server,
+        json!({
+            "user_message": "Und dann?",
+            "previous_message_id": typed_id,
+            "interrupted_reply": { "message_id": typed_id, "heard": "Übermorgen" },
+        }),
+    )
+    .await;
+
+    let note = "Your previous spoken reply was cut off by the user after: “Morgen um”.";
+    let cut = "[Said aloud, cut off by the user after: “Morgen um”]";
+    let bodies = recorder.bodies();
+    let of_turn = |asked: &str| {
+        bodies
+            .iter()
+            .find(|body| body.contains(asked))
+            .cloned()
+            .unwrap()
+    };
+    let next = of_turn("Und danach?");
+    assert!(next.contains(note) && next.contains(cut), "{next}");
+    assert!(!next.contains("| Mo | 14:00 |"), "{next}");
+    let later = of_turn("Und dann?");
+    assert!(
+        later.contains(cut) && !later.contains("“Übermorgen"),
+        "{later}"
+    );
+    assert!(
+        !later.contains(note) && !later.contains("| Mo | 14:00 |"),
+        "{later}"
+    );
+    // The chat keeps the whole reply.
+    assert_eq!(
+        stored_parts(&state, &spoken_id).await,
+        [
+            ("spoken".to_string(), "Morgen um zwei.".to_string()),
+            (
+                "text".to_string(),
+                "| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |".to_string()
+            ),
+        ]
+    );
     speech.abort();
 }
 

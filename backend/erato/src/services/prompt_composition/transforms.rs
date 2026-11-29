@@ -20,6 +20,7 @@ use crate::models::message::{
     ContentPartTurnInstructionMarker, GenerationInputMessages, GenerationParameters, InputMessage,
     MessageRole, MessageSchema,
 };
+use crate::services::speech::{heard, reply_split};
 use crate::services::template_rendering::contexts::system_prompt::SystemPromptContext;
 use eyre::Report;
 use sea_orm::prelude::Uuid;
@@ -100,6 +101,13 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
     // 1. Check if this is the first message
     let previous_message = message_repo.get_message_by_id(previous_message_id).await?;
     let is_first_message = previous_message.previous_message_id.is_none();
+    let interrupted_reply = crate::models::message::interrupted_reply_of(&previous_message);
+    let heard_of = |message_id: Uuid| {
+        interrupted_reply
+            .as_ref()
+            .filter(|reply| reply.message_id == message_id)
+            .map(|reply| reply.heard.clone())
+    };
 
     // 2. Get assistant configuration if available
     let assistant_config = prompt_provider.get_assistant_config(chat).await?;
@@ -432,6 +440,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                 if include_raw_assistant {
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
+                        heard: heard_of(prev_msg.id),
                     });
                 }
             }
@@ -481,6 +490,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                     }
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
+                        heard: heard_of(prev_msg.id),
                     });
                 }
                 // System and Tool messages are embedded in the content, not tracked separately here
@@ -655,6 +665,7 @@ pub async fn resolve_sequence(
                     content: ContentPart::TurnInstructionMarker(ContentPartTurnInstructionMarker {
                         kind: kind.stored(),
                         language: kind.language().map(str::to_string),
+                        heard: kind.heard().map(str::to_string),
                     }),
                 });
             }
@@ -743,22 +754,21 @@ pub async fn resolve_sequence(
                 }
             }
 
-            AbstractChatSequencePart::PreviousAssistantMessage { message_id } => {
+            AbstractChatSequencePart::PreviousAssistantMessage { message_id, heard } => {
                 let message = message_repo.get_message_by_id(&message_id).await?;
                 let parsed = MessageSchema::validate(&message.raw_message)?;
                 let offered = OfferedClientTools::from_generation_parameters(
                     message.generation_parameters.as_ref(),
                 );
-                // An earlier reply's written text stands on its own; its
-                // spoken part shown here would be copied on a later turn
-                // that did not ask for the format.
-                let content = parsed
-                    .content
-                    .into_iter()
-                    .filter(|part| !matches!(part, ContentPart::Spoken(_)))
-                    .collect();
+                let content = match heard
+                    .as_deref()
+                    .and_then(|heard| heard::locate(&parsed.content, heard))
+                {
+                    Some(cut) => heard::cut_off(parsed.content, &cut),
+                    None => parsed.content,
+                };
                 input_messages.extend(
-                    replay_assistant_content(&parsed.role, content)
+                    replay_parts(&parsed.role, content, reply_split::said_aloud)
                         .into_iter()
                         .map(|message| {
                             replay_policy.apply_to_prior_turn_message(message, &offered)
@@ -822,16 +832,26 @@ pub(crate) fn replay_assistant_content(
     role: &MessageRole,
     content: Vec<ContentPart>,
 ) -> Vec<InputMessage> {
-    let mut input_messages = Vec::new();
     // A spoken part of the turn in progress replays in the format the turn's
     // prompt asks for, so a continuation goes on writing it.
+    replay_parts(role, content, reply_split::spoken_markup)
+}
+
+/// `spoken_form` writes a spoken part, placed before the written text that
+/// follows it.
+fn replay_parts(
+    role: &MessageRole,
+    content: Vec<ContentPart>,
+    spoken_form: fn(&str) -> String,
+) -> Vec<InputMessage> {
+    let mut input_messages = Vec::new();
     let mut spoken: Option<String> = None;
     let flush_spoken = |spoken: &mut Option<String>, input_messages: &mut Vec<InputMessage>| {
         if let Some(said) = spoken.take() {
             input_messages.push(InputMessage {
                 role: role.clone(),
                 content: ContentPart::Text(ContentPartText {
-                    text: crate::services::speech::reply_split::spoken_markup(&said),
+                    text: spoken_form(&said),
                 }),
             });
         }
@@ -847,10 +867,7 @@ pub(crate) fn replay_assistant_content(
                 input_messages.push(InputMessage {
                     role: role.clone(),
                     content: ContentPart::Text(ContentPartText {
-                        text: format!(
-                            "{}\n\n{text}",
-                            crate::services::speech::reply_split::spoken_markup(&said)
-                        ),
+                        text: format!("{}\n\n{text}", spoken_form(&said)),
                     }),
                 });
             }

@@ -9622,6 +9622,10 @@
           "kind"
         ],
         "properties": {
+          "heard": {
+            "type": "string",
+            "description": "For `interrupted_reply`: what the user heard of the reply."
+          },
           "kind": {
             "type": "string",
             "description": "The instruction type, e.g. `spoken_reply`."
@@ -11304,6 +11308,25 @@
           "reference_only"
         ]
       },
+      "InterruptedReplyRequest": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "heard"
+        ],
+        "properties": {
+          "heard": {
+            "type": "string",
+            "description": "What the voice had said of it by then, as the voice said it.",
+            "example": "Morgen um zwei."
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The assistant message whose voice was stopped."
+          }
+        }
+      },
       "LastDelivery": {
         "type": "object",
         "description": "The most recent occurrence that is over.",
@@ -11973,6 +11996,10 @@
             },
             "description": "The IDs of any files attached to this message. These files must already be uploaded to the file_uploads table.\nThe files should normally only be provided with the first message they appear in the chat. After that they can assumed to be part of the chat history.",
             "example": "[\"00000000-0000-0000-0000-000000000000\"]"
+          },
+          "interrupted_reply": {
+            "$ref": "#/components/schemas/InterruptedReplyRequest",
+            "description": "The reply this message answers, when the user stopped or talked over\nits voice before the end: the model is told on this turn what they\nheard, and sees the reply only up to there from now on. Ignored\nunless `previous_message_id` names that reply and `heard` is a\nstretch of what its voice read."
           },
           "mcp_write_tools_enabled": {
             "type": "boolean",

@@ -169,6 +169,19 @@ pub struct InputParameters {
     /// the chat keeps to it when a turn is unclear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken_language: Option<String>,
+    /// The reply this message answers, when the user stopped or talked over
+    /// its voice before the end. Never shown; the model sees that reply only
+    /// up to what was heard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interrupted_reply: Option<InterruptedReply>,
+}
+
+/// What the user heard of a spoken reply they cut off.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InterruptedReply {
+    pub message_id: Uuid,
+    /// The stretch the voice had said, in the reply's own words.
+    pub heard: String,
 }
 
 /// The marker on a delivered task result's user row.
@@ -2235,6 +2248,10 @@ pub struct ContentPartTurnInstructionMarker {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub language: Option<String>,
+    /// For `interrupted_reply`: what the user heard of the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub heard: Option<String>,
 }
 
 /// A type name stored in a snapshot. One the backend no longer knows still
@@ -3123,6 +3140,14 @@ pub fn get_input_delegation_run_mode_from_message(
             )
         })?;
     Ok(input_params.delegation_run_mode)
+}
+
+/// The reply a user message answers whose voice the user cut off, as the
+/// message stores it.
+pub fn interrupted_reply_of(message: &messages::Model) -> Option<InterruptedReply> {
+    let parameters: InputParameters =
+        serde_json::from_value(message.input_parameters.clone()?).ok()?;
+    parameters.interrupted_reply
 }
 
 /// Resolve a provider for a user message branch by checking the assistant response that follows

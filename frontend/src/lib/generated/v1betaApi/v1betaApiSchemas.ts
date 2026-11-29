@@ -2106,6 +2106,10 @@ export type ContentPartToolRejection = {
 
 export type ContentPartTurnInstructionMarker = {
   /**
+   * For `interrupted_reply`: what the user heard of the reply.
+   */
+  heard?: string;
+  /**
    * The instruction type, e.g. `spoken_reply`.
    */
   kind: string;
@@ -2988,6 +2992,21 @@ export type HostContext = {
 
 export type InclusionMode = "full" | "preview" | "reference_only";
 
+export type InterruptedReplyRequest = {
+  /**
+   * What the voice had said of it by then, as the voice said it.
+   *
+   * @example Morgen um zwei.
+   */
+  heard: string;
+  /**
+   * The assistant message whose voice was stopped.
+   *
+   * @format uuid
+   */
+  message_id: string;
+};
+
 /**
  * The most recent occurrence that is over.
  */
@@ -3367,6 +3386,7 @@ export type MessageSubmitRequest = {
    * @example ["00000000-0000-0000-0000-000000000000"]
    */
   input_files_ids?: string[];
+  interrupted_reply?: InterruptedReplyRequest;
   /**
    * Whether a newly created chat offers the model MCP write tools and
    * client actions. Defaults to enabled. Ignored when existing_chat_id is

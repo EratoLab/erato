@@ -42,6 +42,19 @@ pub fn spoken_markup(said: &str) -> String {
     format!("{OPEN}{}{CLOSE}", said.trim())
 }
 
+/// An earlier reply's spoken part as later turns see it, before its written
+/// answer: said aloud, in a label rather than the protocol's markers. A typed
+/// turn would copy the markers into a reply nobody parses, and a spoken turn
+/// gets them from the protocol anyway.
+pub fn said_aloud(said: &str) -> String {
+    format!("[Said aloud: “{}”]", said.trim())
+}
+
+/// The part of an earlier reply its voice was stopped in, up to where it was.
+pub fn said_aloud_cut_off(said: &str) -> String {
+    format!("[Said aloud, cut off by the user after: “{}”]", said.trim())
+}
+
 pub const OPEN: &str = "<spoken>";
 pub const CLOSE: &str = "</spoken>";
 

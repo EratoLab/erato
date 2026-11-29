@@ -1695,6 +1695,24 @@ pub struct MessageSubmitRequest {
     #[serde(default)]
     #[schema(nullable = false, example = "de")]
     spoken_language: Option<String>,
+    /// The reply this message answers, when the user stopped or talked over
+    /// its voice before the end: the model is told on this turn what they
+    /// heard, and sees the reply only up to there from now on. Ignored
+    /// unless `previous_message_id` names that reply and `heard` is a
+    /// stretch of what its voice read.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    interrupted_reply: Option<InterruptedReplyRequest>,
+}
+
+#[derive(Clone, serde::Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub struct InterruptedReplyRequest {
+    /// The assistant message whose voice was stopped.
+    message_id: Uuid,
+    /// What the voice had said of it by then, as the voice said it.
+    #[schema(example = "Morgen um zwei.")]
+    heard: String,
 }
 
 impl MessageSubmitRequest {
@@ -4425,6 +4443,7 @@ impl MessageSubmitRequest {
             mentioned_assistant_ids: None,
             delegation_run_mode: None,
             spoken_language: None,
+            interrupted_reply: None,
         }
     }
 
@@ -4461,6 +4480,7 @@ impl MessageSubmitRequest {
             mentioned_assistant_ids: None,
             delegation_run_mode: None,
             spoken_language: None,
+            interrupted_reply: None,
         }
     }
 
@@ -4487,6 +4507,7 @@ impl MessageSubmitRequest {
             mentioned_assistant_ids: None,
             delegation_run_mode: None,
             spoken_language: None,
+            interrupted_reply: None,
         }
     }
 }
@@ -5928,9 +5949,9 @@ fn append_spoken_delta_part(content: &mut Vec<ContentPart>, new_text: String) ->
 }
 
 /// Whether a generation's reply is split into a spoken and a written part:
-/// only when its prompt asked for the format. Earlier replies are replayed
-/// without their spoken parts, so a turn that did not ask has no format to
-/// copy.
+/// only when its prompt asked for the format. Earlier replies replay their
+/// spoken parts as labelled text, not in the format's markers, so a turn
+/// that did not ask has no format to copy.
 fn splits_reply(messages: &GenerationInputMessages) -> bool {
     use crate::models::message::{BuiltinTurnInstruction, StoredTurnInstructionKind};
     messages.messages.iter().any(|message| {
@@ -6182,6 +6203,7 @@ mod spoken_part_tests {
                         BuiltinTurnInstruction::SpokenAndWritten,
                     ),
                     language: None,
+                    heard: None,
                 }),
             )],
         };
@@ -19600,10 +19622,12 @@ pub(crate) async fn save_user_message_for_submit(
         .delegation_run_mode
         .filter(|mode| *mode == DelegationRunMode::Background);
     let spoken_language = request.spoken_language();
+    let interrupted_reply = heard_of_interrupted_reply(app_state, &chat, request).await;
     let user_input_parameters = if request.action_facet.is_some()
         || mentioned_assistant_ids_for_persistence.is_some()
         || delegation_run_mode_for_persistence.is_some()
         || spoken_language.is_some()
+        || interrupted_reply.is_some()
     {
         Some(crate::models::message::InputParameters {
             action_facet_id: request.action_facet.as_ref().map(|af| af.id.clone()),
@@ -19612,6 +19636,7 @@ pub(crate) async fn save_user_message_for_submit(
             delegation_run_mode: delegation_run_mode_for_persistence,
             task_result: None,
             spoken_language,
+            interrupted_reply,
         })
     } else {
         None
@@ -19674,6 +19699,33 @@ pub(crate) async fn save_user_message_for_submit(
     }
 
     Ok((chat, saved_user_message))
+}
+
+/// What the user heard of the reply the submitted message answers, when the
+/// request says they cut its voice off and that holds.
+async fn heard_of_interrupted_reply(
+    app_state: &AppState,
+    chat: &chats::Model,
+    request: &MessageSubmitRequest,
+) -> Option<crate::models::message::InterruptedReply> {
+    let interrupted = request.interrupted_reply.as_ref()?;
+    let reply = messages::Entity::find_by_id(interrupted.message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "Cannot read the reply whose voice was cut off");
+            None
+        })?;
+    let heard = crate::services::speech::heard::heard_of_reply(
+        &reply,
+        chat.id,
+        request.previous_message_id,
+        &interrupted.heard,
+    )?;
+    Some(crate::models::message::InterruptedReply {
+        message_id: reply.id,
+        heard,
+    })
 }
 
 /// What started this generation.
@@ -19821,6 +19873,9 @@ async fn run_generation_after_user_message_memory_inner(
             &app_state.config.turn_instructions,
             reply_speech,
             spoken_language.as_deref(),
+            crate::models::message::interrupted_reply_of(saved_user_message)
+                .map(|reply| reply.heard)
+                .as_deref(),
         ),
         delegation_targets,
         delegation_run_mode: effective_delegation_run_mode,
@@ -21136,9 +21191,12 @@ pub(crate) async fn start_edit(
         None,
         &app_state.config.delegation,
     );
+    // The edited message answers the same reply, heard no further.
+    let interrupted_reply = crate::models::message::interrupted_reply_of(&message_to_edit);
     let edit_input_parameters = if resolved_action_facet.is_some()
         || resolved_mentioned_assistant_ids.is_some()
         || resolved_delegation_run_mode.is_some()
+        || interrupted_reply.is_some()
     {
         Some(crate::models::message::InputParameters {
             action_facet_id: resolved_action_facet.as_ref().map(|af| af.id.clone()),
@@ -21150,6 +21208,7 @@ pub(crate) async fn start_edit(
             delegation_run_mode: resolved_delegation_run_mode,
             task_result: None,
             spoken_language: None,
+            interrupted_reply,
         })
     } else {
         None

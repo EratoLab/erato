@@ -824,18 +824,19 @@ fn a_spoken_reply_keeps_the_configured_style_and_natural_adds_the_protocol() {
     let protocol = TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten);
     let mut config = config().turn_instructions;
     assert_eq!(
-        turn_instructions_for_turn(&config, natural, None)
+        turn_instructions_for_turn(&config, natural, None, None)
             .into_iter()
             .collect::<Vec<_>>(),
         std::slice::from_ref(&protocol)
     );
     assert!(
-        turn_instructions_for_turn(&config, Some(ReplySpeechWording::Precise), None).is_empty()
+        turn_instructions_for_turn(&config, Some(ReplySpeechWording::Precise), None, None)
+            .is_empty()
     );
     config.spoken_reply.prompt = Some("Answer as speech.".into());
-    assert!(turn_instructions_for_turn(&config, None, None).is_empty());
+    assert!(turn_instructions_for_turn(&config, None, None, None).is_empty());
     assert_eq!(
-        turn_instructions_for_turn(&config, Some(ReplySpeechWording::Precise), None)
+        turn_instructions_for_turn(&config, Some(ReplySpeechWording::Precise), None, None)
             .into_iter()
             .collect::<Vec<_>>(),
         [TurnInstruction::Configured(
@@ -843,7 +844,7 @@ fn a_spoken_reply_keeps_the_configured_style_and_natural_adds_the_protocol() {
         )]
     );
     assert_eq!(
-        turn_instructions_for_turn(&config, natural, None)
+        turn_instructions_for_turn(&config, natural, None, None)
             .into_iter()
             .collect::<Vec<_>>(),
         [
@@ -858,13 +859,13 @@ fn a_spoken_turn_names_its_language_whether_or_not_it_is_read_back() {
     let config = config().turn_instructions;
     let spoken = TurnInstruction::SpokenLanguage("de".into());
     assert_eq!(
-        turn_instructions_for_turn(&config, None, Some("de"))
+        turn_instructions_for_turn(&config, None, Some("de"), None)
             .into_iter()
             .collect::<Vec<_>>(),
         std::slice::from_ref(&spoken)
     );
     assert_eq!(
-        turn_instructions_for_turn(&config, Some(ReplySpeechWording::Natural), Some("de"))
+        turn_instructions_for_turn(&config, Some(ReplySpeechWording::Natural), Some("de"), None)
             .into_iter()
             .collect::<Vec<_>>(),
         [
@@ -875,5 +876,145 @@ fn a_spoken_turn_names_its_language_whether_or_not_it_is_read_back() {
     assert_eq!(
         config.spoken_language_text("German"),
         "The user spoke German in this turn."
+    );
+}
+
+fn spoken_reply(repo: &mut MockMessageRepository, id: Uuid, previous: Uuid) {
+    repo.add_message_with_content(
+        id,
+        Some(previous),
+        MessageRole::Assistant,
+        vec![
+            ContentPart::Spoken(crate::models::message::ContentPartSpoken {
+                text: "Morgen um zwei. Soll ich ihn eintragen?".into(),
+            }),
+            ContentPart::Text(ContentPartText {
+                text: "| Mo | 14:00 |".into(),
+            }),
+        ],
+    );
+}
+
+fn answering_cut_off(repo: &mut MockMessageRepository, id: Uuid, reply: Uuid, heard: &str) {
+    repo.add_message(id, Some(reply), MessageRole::User, "U2");
+    repo.messages.get_mut(&id).unwrap().input_parameters = Some(serde_json::json!({
+        "interrupted_reply": { "message_id": reply, "heard": heard }
+    }));
+}
+
+#[tokio::test]
+async fn an_earlier_spoken_part_replays_said_aloud_before_its_written_answer() {
+    let mut repo = MockMessageRepository::new();
+    let u1 = Uuid::new_v4();
+    repo.add_message(u1, None, MessageRole::User, "U1");
+    let (_, first) = compose(&repo, u1, &[], None).await;
+    let r1 = Uuid::new_v4();
+    spoken_reply(&mut repo, r1, u1);
+    repo.update_generation_input_messages(r1, &first);
+    let u2 = Uuid::new_v4();
+    // What was heard names no stretch of the reply: it replays whole.
+    answering_cut_off(&mut repo, u2, r1, "Übermorgen um drei.");
+    let (_, next) = compose(&repo, u2, &[], None).await;
+    assert_eq!(
+        labels(&next),
+        [
+            baseline(),
+            vec![
+                "U1".into(),
+                "[Said aloud: “Morgen um zwei. Soll ich ihn eintragen?”]\n\n| Mo | 14:00 |".into(),
+                "U2".into(),
+            ],
+        ]
+        .concat()
+    );
+}
+
+#[tokio::test]
+async fn a_reply_cut_off_replays_up_to_what_was_heard_and_only_the_next_turn_says_so() {
+    let mut repo = MockMessageRepository::new();
+    let u1 = Uuid::new_v4();
+    repo.add_message(u1, None, MessageRole::User, "U1");
+    let (_, first) = compose(&repo, u1, &[], None).await;
+    let r1 = Uuid::new_v4();
+    spoken_reply(&mut repo, r1, u1);
+    repo.update_generation_input_messages(r1, &first);
+    let u2 = Uuid::new_v4();
+    answering_cut_off(&mut repo, u2, r1, "Morgen um zwei.");
+    let note = TurnInstruction::InterruptedReply("Morgen um zwei.".into());
+    let (_, next) = compose_turn(&repo, u2, &[], None, &[], &[note]).await;
+    let cut = "[Said aloud, cut off by the user after: “Morgen um zwei.”]";
+    assert_eq!(
+        labels(&next),
+        [
+            baseline(),
+            vec![
+                "U1".into(),
+                cut.into(),
+                "turn:\"interrupted_reply\"".into(),
+                "U2".into(),
+            ],
+        ]
+        .concat()
+    );
+    let config = config();
+    let resolved = resolve_directive_markers_with_config(&config, next.clone());
+    assert_eq!(
+        labels(&resolved)[baseline().len() + 2],
+        reminder(
+            "Your previous spoken reply was cut off by the user after: “Morgen um zwei.”. They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters."
+        )
+    );
+
+    let r2 = Uuid::new_v4();
+    repo.add_message(r2, Some(u2), MessageRole::Assistant, "R2");
+    repo.update_generation_input_messages(r2, &next);
+    let u3 = Uuid::new_v4();
+    repo.add_message(u3, Some(r2), MessageRole::User, "U3");
+    let (_, later) = compose(&repo, u3, &[], None).await;
+    assert_eq!(
+        labels(&later),
+        [
+            baseline(),
+            vec![
+                "U1".into(),
+                cut.into(),
+                "U2".into(),
+                "R2".into(),
+                "U3".into()
+            ],
+        ]
+        .concat()
+    );
+}
+
+#[test]
+fn only_a_turn_after_a_cut_off_reply_says_what_was_heard_and_last() {
+    let config = config().turn_instructions;
+    let heard = TurnInstruction::InterruptedReply("Morgen um".into());
+    assert_eq!(
+        turn_instructions_for_turn(&config, None, None, Some("Morgen um"))
+            .into_iter()
+            .collect::<Vec<_>>(),
+        std::slice::from_ref(&heard)
+    );
+    assert_eq!(
+        turn_instructions_for_turn(
+            &config,
+            Some(ReplySpeechWording::Natural),
+            Some("de"),
+            Some("Morgen um")
+        )
+        .into_iter()
+        .collect::<Vec<_>>(),
+        [
+            TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten),
+            TurnInstruction::SpokenLanguage("de".into()),
+            heard
+        ]
+    );
+    assert!(
+        !turn_instructions_for_turn(&config, Some(ReplySpeechWording::Natural), None, None)
+            .iter()
+            .any(|instruction| instruction.heard().is_some())
     );
 }

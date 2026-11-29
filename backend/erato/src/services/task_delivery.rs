@@ -1001,6 +1001,7 @@ pub async fn deliver_task_result(
                     mentioned_assistant_ids: None,
                     delegation_run_mode: None,
                     spoken_language: None,
+                    interrupted_reply: None,
                     task_result: Some(crate::models::message::TaskResultInput {
                         delivery_id: delivery.delivery_id,
                         child_chat_id,
@@ -1811,6 +1812,7 @@ async fn deliver_one_child_db_only(
                 mentioned_assistant_ids: None,
                 delegation_run_mode: None,
                 spoken_language: None,
+                interrupted_reply: None,
                 task_result: Some(crate::models::message::TaskResultInput {
                     delivery_id: delivery.delivery_id,
                     child_chat_id,

@@ -10180,16 +10180,27 @@ pub struct TurnInstructionsConfig {
     /// built-in sentence is used.
     #[serde(default)]
     pub spoken_language: TurnInstructionConfig,
+    /// On the turn after the user stopped or talked over a spoken reply
+    /// before its voice reached the end: says what they heard of it.
+    /// `{heard}` is that part, in the reply's own words. Unset, a built-in
+    /// sentence is used.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub interrupted_reply: TurnInstructionConfig,
 }
 
 /// What `turn_instructions.spoken_language` says when it is not set.
 pub const BUILT_IN_SPOKEN_LANGUAGE_INSTRUCTION: &str = "The user spoke {language} in this turn.";
+
+/// What `turn_instructions.interrupted_reply` says when it is not set.
+pub const BUILT_IN_INTERRUPTED_REPLY_INSTRUCTION: &str = "Your previous spoken reply was cut off by the user after: “{heard}”. They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters.";
 
 impl TurnInstructionsConfig {
     pub fn get(&self, kind: TurnInstructionKind) -> &TurnInstructionConfig {
         match kind {
             TurnInstructionKind::SpokenReply => &self.spoken_reply,
             TurnInstructionKind::SpokenLanguage => &self.spoken_language,
+            TurnInstructionKind::InterruptedReply => &self.interrupted_reply,
         }
     }
 
@@ -10199,6 +10210,14 @@ impl TurnInstructionsConfig {
         self.prompt(TurnInstructionKind::SpokenLanguage)
             .unwrap_or(BUILT_IN_SPOKEN_LANGUAGE_INSTRUCTION)
             .replace("{language}", language)
+    }
+
+    /// The sentence telling the model what the user heard of the reply they
+    /// cut off.
+    pub fn interrupted_reply_text(&self, heard: &str) -> String {
+        self.prompt(TurnInstructionKind::InterruptedReply)
+            .unwrap_or(BUILT_IN_INTERRUPTED_REPLY_INSTRUCTION)
+            .replace("{heard}", heard)
     }
 
     /// The instruction text of `kind`, when it is set and not blank.
@@ -10228,6 +10247,7 @@ pub struct TurnInstructionConfig {
 pub enum TurnInstructionKind {
     SpokenReply,
     SpokenLanguage,
+    InterruptedReply,
 }
 
 const TURN_INSTRUCTION_SETTINGS: &[&str] = &["prompt"];
@@ -10360,6 +10380,17 @@ mod turn_instructions_tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn the_interrupted_reply_note_quotes_what_was_heard_and_can_be_reworded() {
+        let built_in = load("").unwrap().interrupted_reply_text("Morgen um");
+        assert!(built_in.contains("after: “Morgen um”."), "{built_in}");
+        let reworded = load("[interrupted_reply]\nprompt = \"Heard: {heard}\"").unwrap();
+        assert_eq!(
+            reworded.interrupted_reply_text("Morgen um"),
+            "Heard: Morgen um"
+        );
     }
 
     #[test]
