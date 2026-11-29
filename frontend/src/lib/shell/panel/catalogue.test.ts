@@ -10,7 +10,6 @@ import {
 import { buildCatalogue } from "./catalogue";
 
 import type { ChatListPanel } from "@/lib/shell/contract/chatListPanel";
-import type { ShellMenuItem } from "@/lib/shell/contract/systemMenus";
 
 const catalogue = buildCatalogue();
 
@@ -32,24 +31,7 @@ const sectionsOf = (panel: ChatListPanel) => [
   ...("sections" in panel.chats ? panel.chats.sections : []),
 ];
 
-/** Every menu a panel holds, by where it sits. */
-const menusOf = (panel: ChatListPanel): [string, ShellMenuItem[]][] =>
-  [
-    ...(panel.account ? [["account", panel.account.items] as const] : []),
-    ...sectionsOf(panel).flatMap((section) =>
-      section.filter
-        ? [[`${section.id}.filter`, section.filter.items] as const]
-        : [],
-    ),
-    ...Object.entries(panel.menus ?? {}).map(
-      ([key, menu]) => [`menus.${key}`, menu.items] as const,
-    ),
-  ].map(([at, items]) => [at, [...items]]);
-
-describeCatalogue(catalogue, schema, (document) => {
-  const panel = panelOf(document);
-  return panel ? menusOf(panel) : [];
-});
+describeCatalogue(catalogue, schema);
 
 describe("the chatListPanel catalogue's panels", () => {
   it("name only menus and entries that are there", () => {
@@ -75,6 +57,13 @@ describe("the chatListPanel catalogue's panels", () => {
       return found;
     });
     expect(breaches).toEqual([]);
+  });
+
+  it("give no two sections one id, the recent assistants' among them", () => {
+    for (const { name, panel } of panels) {
+      const ids = sectionsOf(panel).map((section) => section.id);
+      expect(new Set(ids).size, name).toBe(ids.length);
+    }
   });
 
   it("send each distinct row menu once", () => {

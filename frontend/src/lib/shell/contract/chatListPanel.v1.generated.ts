@@ -238,7 +238,7 @@ export interface NewChat {
  */
 export interface Account {
   /**
-   * The person's name, for a screen reader.
+   * What a screen reader says for the account button: the person's name, or a word for the account where the page knows none.
    */
   label: Text;
   /**
@@ -272,7 +272,7 @@ export interface CloseRequest {
   method: "chatListPanel.close";
 }
 /**
- * The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before in the same way.
+ * The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before too, without `closed`: the answer says so.
  */
 export interface HideRequest {
   method: "chatListPanel.hide";

@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import { catalogueDrawn } from "@/lib/shell/catalogue/catalogueIcon";
 import { drawIcons, namedIcons } from "@/lib/shell/icons/namedIcons";
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
-import { SHELL_TEXT_MAX } from "@/lib/shell/text";
 
 import { CHAT_LIST_PANEL_FIXTURES } from "./__fixtures__/chatListPanel.fixtures";
+import schema from "@/lib/shell/contract/chatListPanel.v1.schema.json";
+
 import {
+  PANEL_ROWS_LIMIT,
   PANEL_SECTION_ID,
+  PANEL_TITLE_MAX,
   describeChatListPanel,
 } from "./describeChatListPanel";
 
@@ -155,6 +158,10 @@ describe("describeChatListPanel", () => {
     const [row] = sections(describe_(long))
       .filter((section) => section.id === PANEL_SECTION_ID.recent)
       .flatMap((section) => section.rows);
-    expect(Array.from(row.title)).toHaveLength(SHELL_TEXT_MAX);
+    expect(Array.from(row.title)).toHaveLength(PANEL_TITLE_MAX);
+  });
+
+  it("keeps the schema's most rows in a section", () => {
+    expect(PANEL_ROWS_LIMIT).toBe(schema.$defs.Section.properties.rows.maxItems);
   });
 });

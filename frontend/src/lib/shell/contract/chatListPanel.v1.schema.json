@@ -106,7 +106,7 @@
           "const": "chatListPanel.hide"
         }
       },
-      "description": "The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before in the same way."
+      "description": "The app draws no panel any more and gives the gesture back; the page shows its web panel again. A `set` answered `unsupported` hides a panel drawn before too, without `closed`: the answer says so."
     },
     "SetResultMessage": {
       "type": "object",
@@ -557,7 +557,7 @@
       "additionalProperties": false,
       "properties": {
         "label": {
-          "description": "The person's name, for a screen reader.",
+          "description": "What a screen reader says for the account button: the person's name, or a word for the account where the page knows none.",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "initials": {

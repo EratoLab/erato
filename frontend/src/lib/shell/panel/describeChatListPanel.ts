@@ -8,7 +8,7 @@ import { describeAccountMenu } from "@/lib/shell/menus/describeAccountMenu";
 import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { describeRowMenu } from "@/lib/shell/menus/describeRowMenu";
 import { menuItems } from "@/lib/shell/menus/menuEntry";
-import { shellText } from "@/lib/shell/text";
+import { SHELL_TEXT_MAX, shellText } from "@/lib/shell/text";
 import { personInitials } from "@/utils/personInitials";
 import { relativeTime } from "@/utils/relativeTime";
 
@@ -52,7 +52,10 @@ export const PANEL_SECTION_ID = {
 } as const;
 
 /** The schema's most rows in a section; a longer list ends there. */
-const PANEL_ROWS_LIMIT = 10_000;
+export const PANEL_ROWS_LIMIT = 10_000;
+
+/** A row's title, with room for what a screen reader hears after it. */
+export const PANEL_TITLE_MAX = SHELL_TEXT_MAX - 100;
 
 const GROUP_PREFIX = "group:";
 const groupSectionId = (key: string) => `${GROUP_PREFIX}${key}`;
@@ -252,9 +255,9 @@ function chatsOf(
     status,
     waitingOnly,
   }: ListedChat): Named<PanelRow> => {
-    const title = chatRowTitle(session, titleHint);
+    const title = shellText(chatRowTitle(session, titleHint), PANEL_TITLE_MAX);
     const facts = chatRowFacts(session, title, status);
-    const row: Named<PanelRow> = { id: session.id, title: shellText(title) };
+    const row: Named<PanelRow> = { id: session.id, title };
     if (facts.ariaLabel !== title) {
       row.spokenLabel = shellText(facts.ariaLabel);
     }
