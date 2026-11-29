@@ -1,4 +1,5 @@
 import { act, render } from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useComposerSlot } from "./useComposerSlot";
@@ -21,13 +22,16 @@ const flushFrames = () =>
 function Composer({
   wanted,
   seen,
+  tick = 0,
 }: {
   wanted: boolean;
   seen: (slot: ShellComposerSlot | undefined) => void;
+  /** Changes to render again, as a layout switch does. */
+  tick?: number;
 }) {
-  const { ref, slot } = useComposerSlot(wanted);
-  seen(slot);
-  return <div ref={ref} />;
+  const shell = useRef<HTMLDivElement>(null);
+  seen(useComposerSlot(wanted, shell));
+  return <div ref={shell} data-tick={tick} />;
 }
 
 describe("useComposerSlot", () => {
@@ -45,9 +49,11 @@ describe("useComposerSlot", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("gives the composer's box in whole CSS pixels", () => {
+  it("gives the box in whole CSS pixels once it has stood still", () => {
     const seen = vi.fn();
     render(<Composer wanted seen={seen} />);
+    expect(seen).toHaveBeenLastCalledWith(undefined);
+    flushFrames();
     expect(seen).toHaveBeenLastCalledWith({
       x: 16,
       y: 412,
@@ -56,19 +62,22 @@ describe("useComposerSlot", () => {
     });
   });
 
-  it("follows the box once it stands, keeping the same object while it holds", () => {
+  it("follows a render that moves the box, keeping its place while the bottom holds", () => {
     const seen = vi.fn();
-    render(<Composer wanted seen={seen} />);
-    const first = seen.mock.lastCall?.[0] as ShellComposerSlot;
-
-    act(() => window.dispatchEvent(new Event("resize")));
+    const { rerender } = render(<Composer wanted seen={seen} />);
     flushFrames();
-    expect(seen.mock.lastCall?.[0]).toBe(first);
+    const centered = seen.mock.lastCall?.[0] as ShellComposerSlot;
 
-    // The conversation starts: the composer goes to the foot.
-    box = { ...box, y: 600 };
-    act(() => window.dispatchEvent(new Event("resize")));
-    box = { ...box, y: 742 };
+    // Taller by a line, the bottom where it was: the bar's place holds.
+    box = { ...box, y: 391.6, height: 78.2 };
+    rerender(<Composer wanted seen={seen} tick={1} />);
+    flushFrames();
+    expect(seen.mock.lastCall?.[0]).toBe(centered);
+
+    // The conversation starts: the composer goes to the foot, with no event
+    // but the render.
+    box = { ...box, y: 742, height: 58 };
+    rerender(<Composer wanted seen={seen} tick={2} />);
     flushFrames();
     expect(seen).toHaveBeenLastCalledWith({
       x: 16,
@@ -76,12 +85,28 @@ describe("useComposerSlot", () => {
       width: 361,
       height: 58,
     });
-    expect(seen).not.toHaveBeenCalledWith(expect.objectContaining({ y: 600 }));
+  });
+
+  it("starts over once it is wanted again, from where the box stands then", () => {
+    const seen = vi.fn();
+    const { rerender } = render(<Composer wanted seen={seen} />);
+    flushFrames();
+    rerender(<Composer wanted={false} seen={seen} />);
+    expect(seen).toHaveBeenLastCalledWith(undefined);
+
+    box = { ...box, x: 300 };
+    rerender(<Composer wanted seen={seen} />);
+    expect(seen).toHaveBeenLastCalledWith(undefined);
+    flushFrames();
+    expect(seen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 300, y: 412 }),
+    );
   });
 
   it("measures nothing where no bar takes the composer's place", () => {
     const seen = vi.fn();
     render(<Composer wanted={false} seen={seen} />);
+    flushFrames();
     expect(seen).toHaveBeenLastCalledWith(undefined);
     expect(HTMLElement.prototype.getBoundingClientRect).not.toHaveBeenCalled();
   });
