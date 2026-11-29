@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { catalogueDrawn } from "@/lib/shell/catalogue/catalogueIcon";
+import schema from "@/lib/shell/contract/chatListPanel.v1.schema.json";
 import { drawIcons, namedIcons } from "@/lib/shell/icons/namedIcons";
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
 
 import { CHAT_LIST_PANEL_FIXTURES } from "./__fixtures__/chatListPanel.fixtures";
-import schema from "@/lib/shell/contract/chatListPanel.v1.schema.json";
-
 import {
   PANEL_ROWS_LIMIT,
   PANEL_SECTION_ID,
@@ -162,6 +161,8 @@ describe("describeChatListPanel", () => {
   });
 
   it("keeps the schema's most rows in a section", () => {
-    expect(PANEL_ROWS_LIMIT).toBe(schema.$defs.Section.properties.rows.maxItems);
+    expect(PANEL_ROWS_LIMIT).toBe(
+      schema.$defs.Section.properties.rows.maxItems,
+    );
   });
 });
