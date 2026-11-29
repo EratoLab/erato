@@ -128,7 +128,19 @@ export interface ChatHistoryRowMenuOptions extends ChatHistoryRowMenuHandlers {
   session: ChatSession;
 }
 
-const chatHistoryRowMenuOptions = (
+/** What the list's rows may do, as the sidebar hands it to each list. */
+export type ChatHistoryRowActions = Pick<
+  ChatHistoryListProps,
+  | "onSessionArchive"
+  | "onSessionUnarchive"
+  | "onSessionEditTitle"
+  | "onSessionShare"
+  | "onSessionPin"
+  | "pinnedChatsCount"
+  | "pinnedChatsLimit"
+>;
+
+export const chatHistoryRowMenuOptions = (
   {
     onSessionArchive,
     onSessionUnarchive,
@@ -137,7 +149,7 @@ const chatHistoryRowMenuOptions = (
     onSessionPin,
     pinnedChatsCount = 0,
     pinnedChatsLimit = DEFAULT_PINNED_CHATS_LIMIT,
-  }: ChatHistoryListProps,
+  }: ChatHistoryRowActions,
   session: ChatSession,
 ): ChatHistoryRowMenuOptions => ({
   session,

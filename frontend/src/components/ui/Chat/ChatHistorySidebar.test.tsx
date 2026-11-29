@@ -39,6 +39,7 @@ vi.mock("@/components/providers/ThemeProvider", () => ({
     // The sidebar reads its logo from here, not from the existence check.
     assetPaths: { assistantAvatar: null, sidebarLogo: mockedLogoPath },
   }),
+  useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
 }));
 
 vi.mock("@/config/themeConfig", () => ({
@@ -64,14 +65,22 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   useAssistantHubConfig: () => ({
     data: { enabled: mockedAssistantHubEnabled },
   }),
-  useListScheduledItems: ({
-    queryParams,
-  }: {
-    queryParams: { tab: "upcoming" | "past" };
-  }) => mockedScheduledLists[queryParams.tab] ?? { data: undefined },
+  // A query asked with skipToken (not wanted) gives nothing.
+  useListScheduledItems: (
+    variables: { queryParams: { tab: "upcoming" | "past" } } | symbol,
+  ) =>
+    typeof variables === "object"
+      ? (mockedScheduledLists[variables.queryParams.tab] ?? { data: undefined })
+      : { data: undefined },
+  useFrequentAssistants: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useAuthFeature: () => ({ showLogout: true }),
   useAssistantsFeature: () => ({
     enabled: mockedAssistantsEnabled,
     showRecentItems: false,
@@ -100,7 +109,8 @@ const historyListProps = vi.hoisted(
       onSessionUnarchive?: (sessionId: string) => void;
     }[],
 );
-vi.mock("./ChatHistoryList", () => ({
+vi.mock("./ChatHistoryList", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ChatHistoryList")>()),
   ChatHistoryList: (props: {
     sessions: { id: string }[];
     hasMore?: boolean;
@@ -1915,6 +1925,70 @@ describe("ChatHistorySidebar", () => {
 
       cleanup();
       expect(mockReleaseLeftEdge).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the edge and its gesture to the app while it draws the list as its panel", async () => {
+      const panelRequest = vi.fn((name: string, _args?: unknown) =>
+        Promise.resolve(name === "chatListPanel.set" ? { set: true } : null),
+      );
+      window.ERATO_SHELL = {
+        contract: 1,
+        capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
+        request: panelRequest,
+        on: () => () => {},
+      };
+      // jsdom paints no canvas: the theme's colours and icons go without.
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      mockReleaseLeftEdge.mockClear();
+      await renderDrawer(false);
+
+      await waitFor(
+        () => expect(screen.queryByTestId("sidebar-edge")).toBeNull(),
+        { timeout: 3000 },
+      );
+      expect(mockReleaseLeftEdge).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(panelRequest).toHaveBeenCalledWith("chatListPanel.open");
+      expect(sidebarMode()).toBe("hidden");
+    });
+
+    const offerPanel = (set: boolean) => {
+      const panelRequest = vi.fn((name: string, _args?: unknown) =>
+        Promise.resolve(name === "chatListPanel.set" ? { set } : null),
+      );
+      window.ERATO_SHELL = {
+        contract: 1,
+        capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
+        request: panelRequest,
+        on: () => () => {},
+      };
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      return panelRequest;
+    };
+
+    it("shuts its open drawer once the app draws the list", async () => {
+      offerPanel(true);
+      await renderDrawer(true);
+
+      await waitFor(() => expect(sidebarMode()).toBe("hidden"), {
+        timeout: 3000,
+      });
+    });
+
+    it("keeps its own drawer, edge and gesture where the app does not draw the list", async () => {
+      const panelRequest = offerPanel(false);
+      await renderDrawer(false);
+
+      await waitFor(() =>
+        expect(panelRequest).toHaveBeenCalledWith(
+          "chatListPanel.set",
+          expect.anything(),
+        ),
+      );
+      expect(screen.getByTestId("sidebar-edge")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(panelRequest).not.toHaveBeenCalledWith("chatListPanel.open");
+      expect(sidebarMode()).not.toBe("hidden");
     });
 
     it("opens on a short flick", async () => {

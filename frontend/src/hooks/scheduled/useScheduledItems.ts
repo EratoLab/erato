@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
 import {
@@ -193,10 +193,15 @@ export function useScheduledItems(): ScheduledItemsState {
  * the sidebar entry. It reads the page's own two lists from the shared cache
  * and the same condition, so the dot and the alert always agree; a list that
  * failed to load shows the page's load error instead, so no dot either.
+ * Asks nothing while not `enabled`.
  */
-export function useScheduledFailureAlertShown(): boolean {
-  const upcoming = useListScheduledItems({ queryParams: { tab: "upcoming" } });
-  const past = useListScheduledItems({ queryParams: { tab: "past" } });
+export function useScheduledFailureAlertShown(enabled = true): boolean {
+  const upcoming = useListScheduledItems(
+    enabled ? { queryParams: { tab: "upcoming" } } : skipToken,
+  );
+  const past = useListScheduledItems(
+    enabled ? { queryParams: { tab: "past" } } : skipToken,
+  );
   const failed = upcoming.error != null || past.error != null;
   return useMemo(
     () =>
