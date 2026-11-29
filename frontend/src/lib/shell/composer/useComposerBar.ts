@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import { hostShellWithCapability } from "@/lib/hostShell";
 import { themeColor } from "@/lib/shell/colors";
 import {
@@ -20,6 +19,7 @@ import {
 } from "@/lib/shell/contract/shellPayload";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
+import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
 
 import type {
@@ -214,21 +214,11 @@ export function useComposerBar({
 export function useComposerBarColors(
   wanted: boolean,
 ): ShellComposerColors | null {
-  const themed = useOptionalTheme();
-  const theme = themed?.theme;
-  const effectiveTheme = themed?.effectiveTheme;
-  const [colors, setColors] = useState<ShellComposerColors | null>(null);
-  useEffect(() => {
-    if (!wanted) return;
-    const accent = themeColor("--theme-action-primary-bg");
-    const onAccent = themeColor("--theme-action-primary-fg");
-    setColors((before) =>
-      accent && onAccent
-        ? before?.accent === accent && before.onAccent === onAccent
-          ? before
-          : { accent, onAccent }
-        : null,
-    );
-  }, [wanted, theme, effectiveTheme]);
-  return wanted ? colors : null;
+  return useThemeColors(wanted, readComposerColors);
+}
+
+function readComposerColors(): ShellComposerColors | null {
+  const accent = themeColor("--theme-action-primary-bg");
+  const onAccent = themeColor("--theme-action-primary-fg");
+  return accent && onAccent ? { accent, onAccent } : null;
 }
