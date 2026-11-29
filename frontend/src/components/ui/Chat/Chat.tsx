@@ -864,6 +864,7 @@ export const Chat = ({
       className="p-[var(--chat-composer-gutter)]"
       isLoading={chatLoading}
       disabled={composerDisabled || isLastMessageBlockedByPromptInjection}
+      editingMessage={editingMessageId !== null}
       showControls
       maxFiles={maxFiles}
       onRegenerate={onRegenerate}
