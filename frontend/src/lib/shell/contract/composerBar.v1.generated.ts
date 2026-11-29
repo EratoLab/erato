@@ -68,6 +68,7 @@ export interface Bar {
    */
   buttons: Button[];
   colors: Colors;
+  slot?: Slot;
 }
 export interface Field {
   /**
@@ -194,6 +195,15 @@ export interface Colors {
    * An icon on the accent colour.
    */
   onAccent: Color;
+}
+/**
+ * Where the page's own composer is, which the bar takes in its stead: that composer's box in CSS pixels from the top left of the page's viewport, as `getBoundingClientRect` gives it. The page keeps the box in every layout (centered on an empty chat, at the foot in a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.
+ */
+export interface Slot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 export interface SetTextRequest {
   method: "composerBar.setText";
@@ -348,7 +358,7 @@ export interface HeightEventMessage {
   payload: HeightEvent;
 }
 /**
- * How much of the page's visible area the bar covers from its bottom edge, in CSS pixels, keyboard excluded (the page's visible area already ends above it). Sent when it changes and after each `set`; 0 once the bar is hidden.
+ * The bar's own height in CSS pixels, which the page keeps its composer's box (the bar's `slot`) at least as tall as. Sent when it changes and after each `set`; 0 once the bar is hidden.
  */
 export interface HeightEvent {
   height: number;
