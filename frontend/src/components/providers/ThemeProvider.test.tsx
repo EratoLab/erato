@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/env", () => ({
@@ -572,6 +573,38 @@ describe("ThemeProvider", () => {
       2,
       "/themes/customer/theme.json",
     );
+  });
+
+  it("keeps its variables while the theme changes, for what reads them then", async () => {
+    const present: boolean[] = [];
+    function Reader() {
+      const { theme, setThemeMode } = useTheme();
+      useEffect(() => {
+        present.push(
+          document.querySelector('style[data-theme-vars="true"]') !== null,
+        );
+      }, [theme]);
+      return <button onClick={() => setThemeMode("dark")}>dark</button>;
+    }
+    render(
+      <ThemeProvider>
+        <Reader />
+      </ThemeProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('style[data-theme-vars="true"]'),
+      ).not.toBeNull(),
+    );
+    const before = present.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "dark" }));
+
+    await waitFor(() =>
+      expect(document.documentElement).toHaveAttribute("data-theme", "dark"),
+    );
+    await waitFor(() => expect(present.length).toBeGreaterThan(before));
+    expect(present.slice(before)).not.toContain(false);
   });
 
   it("writes the explicit dark mode to documentElement data-theme", async () => {

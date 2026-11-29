@@ -41,6 +41,7 @@ import {
 import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
+import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
 import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -208,6 +209,9 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   const dateLocale = useDateFnsLocale() ?? enUS;
   const now = useNow(enabled && showTimestamps);
   const themeColors = useThemeColors(enabled, panelColors);
+  // A dialog of the page's over it: the app closes the panel and keeps its
+  // edge until it goes.
+  const covered = usePageCovered(enabled);
 
   const listed = useCallback(
     (session: ChatSession): ListedChat => {
@@ -323,6 +327,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         showLogout,
       },
       generation,
+      covered,
     });
   }, [
     enabled,
@@ -358,6 +363,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     accountName,
     showLogout,
     generation,
+    covered,
   ]);
 
   /** The chat a row of `section` shows, as that section holds it. */
@@ -371,14 +377,6 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           : recent.chats;
     return chats.find((session) => session.id === id);
   };
-  const closePanel = () => {
-    if (shell) {
-      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
-        () => {},
-      );
-    }
-  };
-
   const { drawn, shell } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
     version: CHAT_LIST_PANEL_VERSION,
@@ -476,6 +474,14 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       },
     },
   });
+
+  const closePanel = useCallback(() => {
+    if (shell) {
+      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
+        () => {},
+      );
+    }
+  }, [shell]);
 
   const open = useCallback(() => {
     if (shell) {

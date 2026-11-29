@@ -279,6 +279,10 @@
         "rowIcon": {
           "description": "The theme's icon before each chat's title.",
           "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        },
+        "covered": {
+          "description": "The page shows something over itself (a dialog, a sheet, a settings page): the panel closes, and a swipe from the edge opens nothing until a `set` without it.",
+          "const": true
         }
       }
     },

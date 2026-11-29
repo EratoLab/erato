@@ -108,6 +108,8 @@ Typical "Notable changes" categories to copy & paste:
 
 **In the phone app the native composer bar sits where the page's composer would.** Where the app draws the composer as its own bar (`composerBar: 1`), the page sends its composer's place with each description, so the bar sits in the middle of an empty chat where the empty-chat layout is centered, at the foot of a conversation, and moves along when the layout changes or the screen turns.
 
+**In the phone app the native panel and composer bar keep out of the page's dialogs and follow its theme.** While a dialog, a sheet or the settings page covers the chat, the native composer bar steps aside and an open native panel closes; both come back when it closes. After switching between light and dark in Appearance, the panel takes the new theme's colours instead of ones that followed the phone's appearance.
+
 #### Deprecations and upgrade notes
 
 - **Hover rules in a theme's `theme.css` should be limited to a mouse or trackpad.** The app's own hover looks now apply only inside `@media (hover: hover) and (pointer: fine)` and show while pressed on a touch screen. A `:hover` rule in `theme.css` still applies on a touch screen and stays on whatever was tapped last; put it inside that media query and add an `:active` twin inside `@media not all and (hover: hover) and (pointer: fine)` (see Theming).
