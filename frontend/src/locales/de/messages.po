@@ -2855,7 +2855,7 @@ msgid "chat.message.email.copy"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/components/ui/Feedback/CopyErrorButton.tsx
+#: src/hooks/ui/useFrontendErrorReport.ts
 msgid "chat.message.error.copy_report"
 msgstr "Fehlerbericht kopieren"
 

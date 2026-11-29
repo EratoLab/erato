@@ -46,8 +46,10 @@ import { useMessageQueueStore } from "@/hooks/chat/store/messageQueueStore";
 import { UploadTooLargeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex";
+import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
+  emitHostShellEvent,
   installHostShell,
   removeHostShell,
   shellAnswers,
@@ -321,6 +323,12 @@ vi.mock("./ChatInputAddControls", () => ({
     mockChatInputAddControls(props);
     return <div data-testid="chat-input-add-controls" />;
   },
+}));
+
+// jsdom computes no theme colours; the app's bar needs two.
+vi.mock("@/lib/shell/colors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shell/colors")>()),
+  themeColor: () => "#1f6feb",
 }));
 
 vi.mock("./FacetSelector", () => ({
@@ -1393,6 +1401,77 @@ describe("ChatInput", () => {
         actions: ChatInputAddMenuActions;
         selectedToolCount?: number;
       };
+
+    it("hands the composer to an app's bar that offers one, keeping the page's in its place", async () => {
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": { set: true },
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      const { container } = await renderPhoneComposer({ touch: true });
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as {
+        composerBar?: {
+          onAddMenu: (add: unknown) => void;
+        };
+      };
+      const choose = vi.fn();
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          busy: false,
+          disabled: false,
+          choose,
+          toggle: vi.fn(),
+        }),
+      );
+
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "composerBar.set",
+          expect.objectContaining({
+            field: expect.objectContaining({ placeholder: expect.any(String) }),
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        ),
+      );
+
+      // What the person types is the page's draft; the field keeps it.
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Hello",
+          selection: { start: 5, end: 5 },
+        }),
+      );
+      expect(
+        request.mock.calls.filter(
+          ([method, params]) =>
+            method === "composerBar.setText" &&
+            (params as { text: string }).text === "Hello",
+        ),
+      ).toEqual([]);
+
+      // A pick in its "+" runs the page's own.
+      act(() =>
+        emitHostShellEvent("composerBar.chosen", {
+          menu: "add",
+          itemId: "upload:computer",
+        }),
+      );
+      await waitFor(() =>
+        expect(choose).toHaveBeenCalledWith("upload:computer"),
+      );
+    });
 
     it("marks the shell one-line, drops the tool chips and model picker, and hands the model and tool count to the + menu", async () => {
       const { container, onModelChange } = await renderPhoneComposer({
