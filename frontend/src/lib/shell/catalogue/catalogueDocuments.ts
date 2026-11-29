@@ -3,7 +3,7 @@ import { drawIcons } from "@/lib/shell/icons/namedIcons";
 
 import { catalogueDrawn } from "./catalogueIcon";
 
-import type { Named } from "@/lib/shell/icons/namedIcons";
+import type { Drawn } from "@/lib/shell/icons/namedIcons";
 
 /** A method's or an event's name without its capability. */
 const short = (name: string) => name.slice(name.indexOf(".") + 1);
@@ -40,7 +40,7 @@ export function fixtureDocuments<
   Method extends string,
   Fixture extends string,
   State,
-  Params,
+  Described,
 >({
   method,
   fixtures,
@@ -49,15 +49,15 @@ export function fixtureDocuments<
 }: {
   method: Method;
   fixtures: Record<Fixture, State>;
-  describe: (state: State) => Named<Params> | null;
+  describe: (state: State) => Described | null;
   undrawn: NoInfer<Fixture>;
 }): {
-  documents: SetDocument<Method, Params>[];
+  documents: SetDocument<Method, Drawn<Described>>[];
   fixtures: Record<string, string | null>;
 } {
-  const documents: SetDocument<Method, Params>[] = [];
+  const documents: SetDocument<Method, Drawn<Described>>[] = [];
   const names: Record<string, string | null> = {};
-  const add = (name: string, params: Params) =>
+  const add = (name: string, params: Drawn<Described>) =>
     documents.push({ name, document: { method, params } });
   for (const [fixture, state] of Object.entries(fixtures) as [
     Fixture,
@@ -66,14 +66,13 @@ export function fixtureDocuments<
     const described = describe(state);
     const name = described ? documentName.request(method, fixture) : null;
     names[fixture] = name;
-    if (described && name)
-      add(name, drawIcons<Params>(described, catalogueDrawn));
+    if (described && name) add(name, drawIcons(described, catalogueDrawn));
   }
   const bare = describe(fixtures[undrawn]);
   if (!bare) throw new Error(`The ${undrawn} fixture keeps the web piece.`);
   add(
     documentName.request(method, "iconsNotDrawn"),
-    drawIcons<Params>(bare, () => undefined),
+    drawIcons(bare, () => undefined),
   );
   return { documents, fixtures: names };
 }
