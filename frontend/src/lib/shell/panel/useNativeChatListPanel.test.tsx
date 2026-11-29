@@ -180,6 +180,16 @@ describe("useNativeChatListPanel", () => {
     expect(options.on.loadMore).not.toHaveBeenCalled();
   });
 
+  it("loads more in an ungrouped list even after a page that added nothing", async () => {
+    offered();
+    const options = input({
+      more: { hasMore: true, loading: false, paused: true },
+    });
+    await drawn(options);
+    emitHostShellEvent("chatListPanel.loadMore", { section: "recent" });
+    expect(options.on.loadMore).toHaveBeenCalledTimes(1);
+  });
+
   it("does a row's pick, closing the panel before a dialog of the page's", async () => {
     const request = offered();
     const options = input();

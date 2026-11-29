@@ -471,8 +471,8 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         }
       },
       [CHAT_LIST_PANEL_EVENT.loadMore]: () => {
-        // As the web list asks: one page at a time, and none a fold would hide.
-        if (hasMore && !loadingMore && !paused) input.on.loadMore?.();
+        // One page at a time, as the web list asks; a paused list offers none.
+        if (hasMore && !loadingMore) input.on.loadMore?.();
       },
     },
   });
