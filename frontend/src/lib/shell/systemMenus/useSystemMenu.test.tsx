@@ -13,17 +13,23 @@ import {
 import { useSystemMenu } from "./useSystemMenu";
 
 import type { NativeMenu, SystemMenuOptions } from "./useSystemMenu";
-import type { MenuEntry, MenuIcon } from "@/lib/shell/menus/menuEntry";
+import type { ShellIcon } from "@/lib/shell/icons/shellIcon";
+import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
 
 // An icon drawing that throws, while a test asks for it.
 const drawing = vi.hoisted(() => ({ fails: false }));
-vi.mock("./drawMenuIcon", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./drawMenuIcon")>();
+vi.mock("@/lib/shell/icons/drawShellIcon", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/shell/icons/drawShellIcon")>();
   return {
     ...actual,
-    drawMenuIcon: (icon: MenuIcon) => {
+    drawShellIcon: (icon: ShellIcon) => {
       if (drawing.fails) throw new Error("cannot draw");
-      return actual.drawMenuIcon(icon);
+      return actual.drawShellIcon(icon);
+    },
+    drawShellIcons: (icons: ShellIcon[], waitMs: number) => {
+      if (drawing.fails) throw new Error("cannot draw");
+      return actual.drawShellIcons(icons, waitMs);
     },
   };
 });

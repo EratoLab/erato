@@ -2,19 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import { schemaChecks } from "@/lib/shell/catalogue/schemaChecks";
 import schema from "@/lib/shell/contract/systemMenus.v1.schema.json";
+import { describeCatalogue, expectFixturesVary } from "@/test/shellCatalogue";
 
 import {
   ADD_MENU_FIXTURES,
   ADD_MENU_STATE_KEYS,
 } from "./__fixtures__/addMenu.fixtures";
-import { buildSystemMenusCatalogue } from "./catalogue";
-import { menuRuleViolations } from "./menuRules";
+import { buildCatalogue } from "./catalogue";
 import { SHELL_MENUS, WEB_MENUS } from "./registry";
 
 import type { ShellMenuItem } from "@/lib/shell/contract/systemMenus";
 
 const checks = schemaChecks(schema);
-const catalogue = buildSystemMenusCatalogue();
+const catalogue = buildCatalogue();
 const { menus } = catalogue.index;
 
 const itemsOf = (document: unknown): ShellMenuItem[] | undefined => {
@@ -22,27 +22,12 @@ const itemsOf = (document: unknown): ShellMenuItem[] | undefined => {
   return params?.items;
 };
 
-describe("the systemMenus catalogue", () => {
-  it.each(catalogue.documents.map(({ name, document }) => [name, document]))(
-    "%s fits the schema",
-    (_name, document) => {
-      expect(checks.errors(document)).toEqual([]);
-    },
-  );
+describeCatalogue(catalogue, schema, (document) => {
+  const items = itemsOf(document);
+  return items ? [["items", items]] : [];
+});
 
-  it("holds each menu to the rules the schema cannot say", () => {
-    const breaches = catalogue.documents.flatMap(({ name, document }) => {
-      const items = itemsOf(document);
-      return items ? menuRuleViolations(items).map((v) => `${name}: ${v}`) : [];
-    });
-    expect(breaches).toEqual([]);
-  });
-
-  it("uses every property, value and alternative of the schema", () => {
-    const documents = catalogue.documents.map(({ document }) => document);
-    expect(checks.unused(documents)).toEqual([]);
-  });
-
+describe("the systemMenus catalogue's menus", () => {
   it("describes every fixture of every registered menu, or keeps it web", () => {
     expect(Object.keys(menus).sort()).toEqual(Object.keys(SHELL_MENUS).sort());
     for (const [menu, { fixtures }] of Object.entries(menus)) {
@@ -55,22 +40,10 @@ describe("the systemMenus catalogue", () => {
     }
     expect(menus.addMenu.fixtures.hostContent).toBeNull();
   });
-
-  it("names each document once", () => {
-    const names = catalogue.documents.map(({ name }) => name);
-    expect(new Set(names).size).toBe(names.length);
-  });
 });
 
 describe("the add menu fixtures", () => {
-  it.each(ADD_MENU_STATE_KEYS)("vary %s", (key) => {
-    const values = new Set(
-      Object.values(ADD_MENU_FIXTURES).map((state) =>
-        JSON.stringify(state[key]),
-      ),
-    );
-    expect(values.size).toBeGreaterThan(1);
-  });
+  expectFixturesVary(ADD_MENU_FIXTURES, ADD_MENU_STATE_KEYS);
 });
 
 const MENU_TAG = /<(DropdownMenu|AnchoredPopover)\b/;

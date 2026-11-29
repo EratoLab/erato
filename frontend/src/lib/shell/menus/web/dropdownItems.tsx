@@ -1,4 +1,4 @@
-import { MenuIconView } from "./MenuIconView";
+import { ShellIconView } from "@/lib/shell/icons/ShellIconView";
 
 import type { DropdownMenuItem } from "@/components/ui/Controls/DropdownMenu";
 import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
@@ -41,7 +41,7 @@ export function menuEntryDropdownItems(
     items.push({
       id: entry.id,
       label: entry.label,
-      icon: entry.icon ? <MenuIconView icon={entry.icon} /> : undefined,
+      icon: entry.icon ? <ShellIconView icon={entry.icon} /> : undefined,
       onClick,
       ...(entry.disabled ? { disabled: true } : {}),
       ...(entry.state === "on" ? { checked: true } : {}),

@@ -117,7 +117,7 @@ export interface MenuItem {
    */
   disabledReason?: string;
   /**
-   * The menu stays open after a tap on this entry; the app sends `systemMenus.toggled` instead of choosing it.
+   * The menu stays open after a tap on this entry; the app tells the page it was toggled (`systemMenus.toggled`, or the event of the capability whose description holds the menu) instead of choosing it.
    */
   keepOpen?: boolean;
   /**

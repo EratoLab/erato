@@ -12,13 +12,12 @@ import {
 } from "@/components/ui/icons";
 import { ResolvedIcon } from "@/components/ui/icons/ResolvedIcon";
 
-import type { MenuIcon, MenuIconName } from "@/lib/shell/menus/menuEntry";
 import type React from "react";
 
-const NAMED_MENU_ICONS: Record<
-  MenuIconName,
-  (props: { className?: string }) => React.ReactNode
-> = {
+type IconDrawing = (props: { className?: string }) => React.ReactNode;
+
+/** The menu entries' own icons. */
+const MENU_ICONS = {
   pin: PinIcon,
   unpin: PinSlashIcon,
   share: ShareIcon,
@@ -29,20 +28,15 @@ const NAMED_MENU_ICONS: Record<
   signOut: LogOutIcon,
   uploadComputer: Computer,
   uploadCloud: Cloud,
+  /** What a tool without an icon of its own is drawn with. */
   tool: ({ className }) => <ResolvedIcon className={className} />,
-};
+} satisfies Record<string, IconDrawing>;
 
-/** The page's drawing of an icon a menu entry names. */
-export function MenuIconView({
-  icon,
-  className = "size-4",
-}: {
-  icon: MenuIcon;
-  className?: string;
-}) {
-  if ("iconId" in icon) {
-    return <ResolvedIcon iconId={icon.iconId} className={className} />;
-  }
-  const Icon = NAMED_MENU_ICONS[icon.name];
-  return <Icon className={className} />;
-}
+/**
+ * Every icon of the page's own a native piece can name, in groups; a piece
+ * adds its group here, and its web drawing takes the same group, so both
+ * show one picture.
+ */
+export const SHELL_ICONS = {
+  ...MENU_ICONS,
+} satisfies Record<string, IconDrawing>;

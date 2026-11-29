@@ -3,15 +3,9 @@ import path from "node:path";
 
 import { i18n } from "@lingui/core";
 
-import { buildSystemMenusCatalogue } from "@/lib/shell/menus/catalogue";
+import { shellCatalogues } from "./shellCatalogues";
 
-import type { CapabilityCatalogue } from "./capabilityCatalogue";
 import type { Messages } from "@lingui/core";
-
-/** Every capability's catalogue; a new capability adds its builder here. */
-const SHELL_CATALOGUES: readonly (() => CapabilityCatalogue)[] = [
-  buildSystemMenusCatalogue,
-];
 
 /**
  * Writes the catalogue under `outDir` in English, in a folder per capability
@@ -30,7 +24,7 @@ export function writeShellCatalogue({
   i18n.activate("en");
 
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-  return SHELL_CATALOGUES.map((build) => {
+  return shellCatalogues().map((build) => {
     const { capability, version, documents, index } = build();
     const folder = path.join(outDir, `${capability}.v${version}`);
     fs.rmSync(folder, { recursive: true, force: true });
