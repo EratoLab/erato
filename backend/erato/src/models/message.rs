@@ -170,8 +170,13 @@ pub struct InputParameters {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken_language: Option<String>,
     /// The spoken reply this message answers, when the user stopped or
-    /// talked over its voice before the end. Never shown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// talked over its voice before the end. Never shown; one stored in
+    /// another shape reads as none rather than hiding the rest.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable_or_none"
+    )]
     pub interrupted_reply: Option<InterruptedReply>,
 }
 

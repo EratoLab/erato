@@ -1045,16 +1045,19 @@ async fn prior_assistant_chat_provider_changed(
 
 struct OpenAiResponsesReasoningReplayMessage {
     assistant_text: String,
+    /// The reply has a spoken part, which the history sends before its
+    /// written text.
+    spoken_prefix: bool,
     replay_message: GenAiChatMessage,
 }
 
 impl OpenAiResponsesReasoningReplayMessage {
-    /// Whether `text` is the reply's text as the history sends it: its
-    /// written text, after its spoken part when that is replayed with it.
+    /// Whether `text` is the reply's text as the history sends it.
     fn is_reply_text(&self, text: &str) -> bool {
         let written = self.assistant_text.as_str();
         text == written
-            || (!written.is_empty()
+            || (self.spoken_prefix
+                && !written.is_empty()
                 && text
                     .strip_suffix(written)
                     .is_some_and(|spoken| spoken.ends_with("\n\n")))
@@ -1065,9 +1068,11 @@ fn insert_openai_responses_reasoning_replay_messages(
     chat_request: &mut ChatRequest,
     reasoning_replay_messages: Vec<OpenAiResponsesReasoningReplayMessage>,
 ) {
+    // Replies come in history order, so each one is looked for after the one
+    // before it.
+    let mut from = 0;
     for replay in reasoning_replay_messages {
-        let insert_index = chat_request
-            .messages
+        let found = chat_request.messages[from.min(chat_request.messages.len())..]
             .iter()
             .position(|message| {
                 message.role == ChatRole::Assistant
@@ -1076,7 +1081,11 @@ fn insert_openai_responses_reasoning_replay_messages(
                         .first_text()
                         .is_some_and(|text| replay.is_reply_text(text))
             })
-            .unwrap_or_else(|| chat_request.messages.len().saturating_sub(1));
+            .map(|at| from + at);
+        if let Some(at) = found {
+            from = at + 2;
+        }
+        let insert_index = found.unwrap_or_else(|| chat_request.messages.len().saturating_sub(1));
 
         chat_request
             .messages
@@ -1107,13 +1116,19 @@ async fn collect_reasoning_replay_messages(
         .await?;
     let mut replay_messages = Vec::new();
     // A reply whose voice was cut off is in the history as the user heard it,
-    // when the message after it says so.
-    let heard_of = |message: &messages::Model| {
-        crate::models::message::get_input_interrupted_reply_from_message(message)
-            .ok()
-            .flatten()
-    };
-    let mut heard = heard_of(&current_message);
+    // when a later message says so and the reply was replayed on its own
+    // then, not inside a later reply's snapshot.
+    let mut heard: HashMap<Uuid, crate::models::message::InterruptedReply> = HashMap::new();
+    let note_heard =
+        |message: &messages::Model,
+         heard: &mut HashMap<Uuid, crate::models::message::InterruptedReply>| {
+            if let Ok(Some(cut)) =
+                crate::models::message::get_input_interrupted_reply_from_message(message)
+            {
+                heard.entry(cut.reply_id).or_insert(cut);
+            }
+        };
+    note_heard(&current_message, &mut heard);
 
     while let Some(previous_message_id) = current_message.previous_message_id {
         current_message = message_repo.get_message_by_id(&previous_message_id).await?;
@@ -1122,17 +1137,17 @@ async fn collect_reasoning_replay_messages(
         }
         let mut parsed_message = MessageSchema::validate(&current_message.raw_message)?;
         if parsed_message.role != MessageRole::Assistant {
-            heard = heard_of(&current_message);
+            note_heard(&current_message, &mut heard);
             continue;
         }
-        if let Some(cut) = heard
-            .take()
-            .filter(|cut| cut.reply_id == current_message.id)
-        {
+        if let Some(cut) = heard.remove(&current_message.id) {
             parsed_message.content = crate::services::speech::heard::cut_off(
                 std::mem::take(&mut parsed_message.content),
                 &cut,
             );
+        }
+        if current_message.generation_input_messages.is_some() {
+            heard.clear();
         }
 
         let Some(generation_metadata_value) = current_message.generation_metadata.as_ref() else {
@@ -1181,6 +1196,10 @@ async fn collect_reasoning_replay_messages(
 
             replay_messages.push(OpenAiResponsesReasoningReplayMessage {
                 assistant_text: parsed_message.full_text(),
+                spoken_prefix: parsed_message
+                    .content
+                    .iter()
+                    .any(|part| matches!(part, ContentPart::Spoken(_))),
                 replay_message: GenAiChatMessage::assistant(MessageContent::from_parts(
                     replay_parts,
                 )),
@@ -18907,19 +18926,111 @@ mod reasoning_replay_tests {
             "text_spoken": true,
             "reasoning_item_encrypted_content": ["encrypted"],
         }));
-        let mut draft = row(draft_id, Some(reply_id), MessageRole::User, "Und?");
-        draft.input_parameters = Some(serde_json::json!({ "interrupted_reply": {
+        let cut = serde_json::json!({ "interrupted_reply": {
             "reply_id": reply_id, "heard": "Hallo! Schön…", "spoken": ["Hallo! Schön…"],
             "text_spoken": true,
-        }}));
+        }});
+        let mut draft = row(draft_id, Some(reply_id), MessageRole::User, "Und?");
+        draft.input_parameters = Some(cut.clone());
         let repo = BoundaryRepository(std::collections::HashMap::from([
-            (reply_id, reply),
-            (draft_id, draft),
+            (reply_id, reply.clone()),
+            (draft_id, draft.clone()),
         ]));
         let replay = collect_reasoning_replay_messages(&repo, &draft_id, "conversation", false)
             .await
             .unwrap();
         assert_eq!(replay[0].assistant_text, "Hallo! Schön…");
+
+        // Submitted below a delivered result: the cut still names the reply.
+        let delivered_id = Uuid::new_v4();
+        let delivered = row(delivered_id, Some(reply_id), MessageRole::User, "Ergebnis");
+        draft.previous_message_id = Some(delivered_id);
+        let mut repo = BoundaryRepository(std::collections::HashMap::from([
+            (reply_id, reply),
+            (delivered_id, delivered),
+            (draft_id, draft.clone()),
+        ]));
+        let replay = collect_reasoning_replay_messages(&repo, &draft_id, "conversation", false)
+            .await
+            .unwrap();
+        assert_eq!(replay[0].assistant_text, "Hallo! Schön…");
+
+        // Below a reply that answered the result, the cut reply was in that
+        // reply's snapshot, whole.
+        let reaction_id = Uuid::new_v4();
+        let mut reaction = row(
+            reaction_id,
+            Some(delivered_id),
+            MessageRole::Assistant,
+            "Gut.",
+        );
+        reaction.generation_input_messages = Some(serde_json::json!({ "messages": [] }));
+        draft.previous_message_id = Some(reaction_id);
+        repo.0.insert(reaction_id, reaction);
+        repo.0.insert(draft_id, draft);
+        let replay = collect_reasoning_replay_messages(&repo, &draft_id, "conversation", false)
+            .await
+            .unwrap();
+        assert_eq!(replay[0].assistant_text, "Hallo! Schön, dass du da bist.");
+    }
+
+    #[test]
+    fn a_typed_chat_places_each_reasoning_before_its_own_reply() {
+        let generation_input = GenerationInputMessages {
+            messages: vec![
+                input_text(MessageRole::System, "Use extended thinking."),
+                input_text(MessageRole::User, "Ändere den Absatz."),
+                input_text(
+                    MessageRole::Assistant,
+                    "Ich habe den Absatz geändert.\n\nErledigt.",
+                ),
+                input_text(MessageRole::User, "Und den Titel?"),
+                input_text(MessageRole::Assistant, "Erledigt."),
+                input_text(MessageRole::User, "Danke."),
+            ],
+        };
+        let mut chat_request = generation_input.into_chat_request().with_store(false);
+        insert_openai_responses_reasoning_replay_messages(
+            &mut chat_request,
+            vec![
+                reasoning_replay_message(
+                    "Ich habe den Absatz geändert.\n\nErledigt.",
+                    "Editing the paragraph.",
+                    "encrypted-1",
+                ),
+                reasoning_replay_message("Erledigt.", "Editing the title.", "encrypted-2"),
+            ],
+        );
+        let reasoning_item_indexes = chat_request
+            .messages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, message)| {
+                message
+                    .content
+                    .parts()
+                    .iter()
+                    .any(|part| matches!(part, GenAiContentPart::ReasoningItem(_)))
+                    .then_some(index)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(reasoning_item_indexes, vec![2, 5]);
+        assert_eq!(
+            chat_request.messages[6].content.first_text(),
+            Some("Erledigt.")
+        );
+    }
+
+    #[test]
+    fn what_was_heard_stored_in_an_older_shape_hides_nothing_else() {
+        let parameters: crate::models::message::InputParameters =
+            serde_json::from_value(serde_json::json!({
+                "spoken_language": "de",
+                "interrupted_reply": { "heard": "Morgen um", "spoken": ["Morgen um"] },
+            }))
+            .unwrap();
+        assert_eq!(parameters.spoken_language.as_deref(), Some("de"));
+        assert_eq!(parameters.interrupted_reply, None);
     }
 
     struct InMemoryResponsesChatProvider;
@@ -19005,6 +19116,7 @@ mod reasoning_replay_tests {
     ) -> OpenAiResponsesReasoningReplayMessage {
         OpenAiResponsesReasoningReplayMessage {
             assistant_text: assistant_text.to_string(),
+            spoken_prefix: false,
             replay_message: GenAiChatMessage::assistant(MessageContent::from_parts(vec![
                 GenAiContentPart::ReasoningItem(ReasoningItem {
                     summary: vec![ReasoningSummaryText::new(summary)],
@@ -19124,11 +19236,14 @@ mod reasoning_replay_tests {
         let mut chat_request = resolved.into_chat_request().with_store(false);
         insert_openai_responses_reasoning_replay_messages(
             &mut chat_request,
-            vec![reasoning_replay_message(
-                &reply.full_text(),
-                "Looking up the date.",
-                "encrypted-1",
-            )],
+            vec![OpenAiResponsesReasoningReplayMessage {
+                spoken_prefix: true,
+                ..reasoning_replay_message(
+                    &reply.full_text(),
+                    "Looking up the date.",
+                    "encrypted-1",
+                )
+            }],
         );
         let reasoning_at = chat_request
             .messages

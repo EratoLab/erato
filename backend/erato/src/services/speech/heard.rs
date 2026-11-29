@@ -142,12 +142,24 @@ pub(crate) fn read_as_the_voice(
 fn reached(text: &str, said: &str, language: &SpeechLanguage) -> usize {
     let said = key(said);
     let spaced = text.contains(char::is_whitespace);
-    text.char_indices()
+    let ends: Vec<usize> = text
+        .char_indices()
         .filter(|(_, c)| !spaced || !c.is_alphanumeric())
         .map(|(at, _)| at)
         .chain([text.len()])
+        .collect();
+    let holds = |end: usize| said.starts_with(&key(&read_aloud(&text[..end], language)));
+    // A reading grows with the text, so the ends that hold come first; a
+    // reading that only applies once its word is whole ("ca." for "circa")
+    // can fail for an end just before the one that holds.
+    let first_failing = ends.partition_point(|&end| holds(end));
+    ends.iter()
+        .skip(first_failing)
+        .take(3)
         .rev()
-        .find(|&end| said.starts_with(&key(&read_aloud(&text[..end], language))))
+        .find(|&&end| holds(end))
+        .or_else(|| first_failing.checked_sub(1).map(|at| &ends[at]))
+        .copied()
         .unwrap_or(0)
 }
 
@@ -228,7 +240,24 @@ pub fn interrupted_reply(
             continue;
         }
         if index == cut.index && cut.spoken {
-            let reached = reached(cut.text, &readings[part][..end], language);
+            // Text read as written in calls before it was said only with this
+            // part, so the voice's words for it start with that text.
+            let before = parts[..part]
+                .iter()
+                .rposition(|voiced| voiced.spoken)
+                .map_or(0, |at| at + 1);
+            let pending: String = parts[before..part]
+                .iter()
+                .map(|voiced| voiced.text)
+                .collect();
+            let said = readings[before..part]
+                .iter()
+                .map(String::as_str)
+                .chain([&readings[part][..end]])
+                .collect::<Vec<_>>()
+                .join(" ");
+            let reached = reached(&format!("{pending}{}", cut.text), &said, language)
+                .saturating_sub(pending.len());
             let mut kept = cut.text[..reached]
                 .trim_end_matches(|c: char| !c.is_alphanumeric() && !SENTENCE_ENDS.contains(&c))
                 .to_string();
@@ -483,6 +512,27 @@ mod tests {
         // read it: a table's last row takes in what follows it.
         let joined = [text(TABLE), tool(), text("Fertig.")];
         assert!(!read_as_the_voice(&joined, false, &german()).contains("Fertig"));
+    }
+
+    #[test]
+    fn a_spoken_part_said_with_an_earlier_call_s_text_is_cut_where_the_voice_was() {
+        let content = vec![
+            text("Ich schaue nach."),
+            tool(),
+            spoken("Morgen um zwei. Soll ich ihn eintragen?"),
+            text(TABLE),
+        ];
+        let cut = heard(&content, "Ich schaue nach. Morgen um").unwrap();
+        assert_eq!(cut.spoken, ["Morgen um…"]);
+        assert_eq!(
+            cut_off(content, &cut),
+            [
+                text("Ich schaue nach."),
+                tool(),
+                spoken("Morgen um…"),
+                text(TABLE)
+            ]
+        );
     }
 
     #[test]
