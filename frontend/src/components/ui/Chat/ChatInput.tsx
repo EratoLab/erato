@@ -10,6 +10,7 @@ import {
   useImperativeHandle,
 } from "react";
 
+import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import { FileAttachmentsPreview } from "@/components/ui/FileUpload";
 import { FileUploadWithTokenCheck } from "@/components/ui/FileUpload/FileUploadWithTokenCheck";
 import {
@@ -104,6 +105,7 @@ import {
 import { UnsupportedFileTypeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
+import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
 import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
 import { useDocumentHidden } from "@/hooks/useDocumentHidden";
 import {
@@ -121,6 +123,7 @@ import {
   composerPhases,
   selectedToolCount,
 } from "@/lib/shell/composer/composerControls";
+import { ComposerNoticesContext } from "@/lib/shell/composer/composerNotices";
 import {
   audioModeStatusText,
   cancelQueuedLabel,
@@ -134,6 +137,17 @@ import {
   sendButtonLabel,
   stopButtonLabel,
 } from "@/lib/shell/composer/composerTexts";
+import {
+  chipChoice,
+  COMPOSER_NOTICE_ACTION,
+  COMPOSER_NOTICE_ID,
+  describeComposerBar,
+} from "@/lib/shell/composer/describeComposerBar";
+import {
+  offersComposerBar,
+  useComposerBar,
+  useComposerBarColors,
+} from "@/lib/shell/composer/useComposerBar";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -147,6 +161,7 @@ import {
   useAudioConversationalFeature,
   useAssistantsFeature,
 } from "@/providers/FeatureConfigProvider";
+import { useUIStore } from "@/state/uiStore";
 import {
   applyMentionSelection,
   detectMentionTrigger,
@@ -159,6 +174,7 @@ import { resolveChatSendErrorMessage } from "@/utils/chatSendErrorMessage";
 import { createLogger } from "@/utils/debugLogger";
 import { disambiguatePastedImageFileNames } from "@/utils/file/disambiguatePastedImageFileNames";
 import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
+import { getFileTypeIcon } from "@/utils/fileTypes";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
@@ -196,9 +212,12 @@ import { Alert } from "../Feedback/Alert";
 import { BudgetWarning } from "../Feedback/ChatWarnings/BudgetWarning";
 import { ConnectionWarning } from "../Feedback/ChatWarnings/ConnectionWarning";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
+import { getFileType } from "../FileUpload/FilePreviewBase";
 import { toast } from "../Toast/toast";
+import { useToastStore } from "../Toast/toastStore";
 
 import type { AssistantMentionPopoverHandle } from "./AssistantMentionPopover";
+import type { ChatInputAddMenuForBar } from "./ChatInputAddControls";
 import type {
   AppendToDraftOptions,
   ChatInputControlsHandle,
@@ -221,8 +240,11 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type {
   ComposerAudioStatus,
+  ComposerQueueWait,
   ComposerSendLimit,
 } from "@/lib/shell/composer/composerTexts";
+import type { ComposerBarState } from "@/lib/shell/composer/describeComposerBar";
+import type { ComposerBarHandlers } from "@/lib/shell/composer/useComposerBar";
 import type {
   AssistantMention,
   MentionTrigger,
@@ -230,6 +252,7 @@ import type {
 import type { FileType } from "@/utils/fileTypes";
 import type {
   ClipboardEvent as ReactClipboardEvent,
+  FocusEvent as ReactFocusEvent,
   FormEvent,
   Ref,
 } from "react";
@@ -237,6 +260,15 @@ import type {
 const logger = createLogger("UI", "ChatInput");
 const AUDIO_TRANSCRIPTION_STATUS_POLL_INTERVAL_MS = 1000;
 const AUDIO_MODE_SELECTOR_TOAST_ID = "chat-input-audio-mode-selector-toast";
+/* eslint-disable lingui/no-unlocalized-strings -- the warnings' names */
+/** The warnings that tell the composer bar their notices, in the page's order. */
+const PLACED_NOTICES = new Set([
+  "connection",
+  "compactionSuggestion",
+  "tokens",
+  "budget",
+]);
+/* eslint-enable lingui/no-unlocalized-strings */
 const AUDIO_MODE_SELECTOR_DEDUPE_KEY = "chat-input-audio-mode-selector";
 const CONVERSATIONAL_AUTO_SEND_EMPTY_TRANSCRIPT_TIMEOUT_MS = 8000;
 
@@ -356,6 +388,11 @@ interface ChatInputProps {
    * the add controls. Omitted, nothing renders.
    */
   composerModes?: ComposerMode[];
+  /**
+   * A sent message is being edited: a host app's composer bar steps aside
+   * and the web composer shows.
+   */
+  editingMessage?: boolean;
   /** Show file type in previews */
   showFileTypes?: boolean;
   // Add prop for preview callback
@@ -501,6 +538,7 @@ export const ChatInput = ({
   contextItems,
   composerNotice,
   composerModes,
+  editingMessage = false,
   showFileTypes = false,
   // Destructure the new props
   onFilePreview,
@@ -904,6 +942,11 @@ export const ChatInput = ({
   // microphone closed: words spoken now would be sent as a new message and
   // take the turn away from the card.
   const decisionWaiting = hasPendingConfirmation && !onlyWaitingConfirmations;
+  const queueWait: ComposerQueueWait = onlyWaitingConfirmations
+    ? "tasks"
+    : hasPendingConfirmation
+      ? "decision"
+      : "reply";
   const cardSpeaking = useApprovalSpeech((state) => state.speaking);
   // Talking over the voice: the microphone may open while a reply's voice
   // speaks (or a spoken reply is still coming) and waits there for confirmed
@@ -1499,7 +1542,12 @@ export const ChatInput = ({
     [],
   );
 
+  const barFocusRef = useRef<(() => Promise<boolean>) | null>(null);
   const focusInput = useCallback(() => {
+    if (barFocusRef.current) {
+      void barFocusRef.current();
+      return;
+    }
     textareaRef.current?.focus();
   }, []);
 
@@ -2411,23 +2459,26 @@ export const ChatInput = ({
 
   // Keep the caret-derived trigger current: typing moves it, and so does a
   // plain caret move, which can leave or re-enter a half-typed mention.
-  const syncMentionTrigger = useCallback(
-    (element: HTMLTextAreaElement) => {
+  const syncMentionTriggerAt = useCallback(
+    (value: string, caret: number) => {
       if (!canMentionAssistants) {
         return;
       }
-      const trigger = detectMentionTrigger(
-        element.value.slice(0, element.selectionStart),
-      );
+      const trigger = detectMentionTrigger(value.slice(0, caret));
       const dismissed = dismissedMentionRef.current;
       const isDismissed =
         trigger !== null &&
         dismissed !== null &&
         dismissed.startIndex === trigger.startIndex &&
-        dismissed.text === element.value;
+        dismissed.text === value;
       setMentionTrigger(isDismissed ? null : trigger);
     },
     [canMentionAssistants],
+  );
+  const syncMentionTrigger = useCallback(
+    (element: HTMLTextAreaElement) =>
+      syncMentionTriggerAt(element.value, element.selectionStart),
+    [syncMentionTriggerAt],
   );
 
   // Escape and click-outside dismiss the picker for one fragment. Without
@@ -3610,6 +3661,9 @@ export const ChatInput = ({
     message: "This assistant sets the tools for its chats.",
   });
 
+  const shownHesitation = isDictating ? heldHesitation : null;
+  // Audio mode's microphone is not delivering audio yet.
+  const audioModeStarting = isConversationalAudioActive && !showsListening;
   const audioStatus: ComposerAudioStatus =
     speech.playing || cardSpeaking
       ? "speaking"
@@ -3624,7 +3678,7 @@ export const ChatInput = ({
   // is heard. A held hesitation already says it is still listening.
   const audioModeStatusField = isAudioMode &&
     oneLineComposer &&
-    !(isDictating && heldHesitation) && (
+    !shownHesitation && (
       <span
         aria-hidden="true"
         className="chat-input-textarea-geometry min-w-0 flex-1 truncate text-base text-theme-fg-secondary"
@@ -3634,6 +3688,10 @@ export const ChatInput = ({
         {audioModeStatusText(audioStatus)}
       </span>
     );
+
+  const fieldPlaceholder = isAnyTokenLimitExceeded
+    ? t`Message exceeds token limit. Please reduce length or remove files.`
+    : (sizeLimitPlaceholder ?? placeholder);
 
   const textareaField = !isAudioMode && (
     // isolate keeps the backdrop's negative layer above the shell's own
@@ -3687,11 +3745,7 @@ export const ChatInput = ({
             handleComposerSubmit(e);
           }
         }}
-        placeholder={
-          isAnyTokenLimitExceeded
-            ? t`Message exceeds token limit. Please reduce length or remove files.`
-            : (sizeLimitPlaceholder ?? placeholder)
-        }
+        placeholder={fieldPlaceholder}
         rows={1}
         disabled={composeLocked}
         tabIndex={0}
@@ -3718,13 +3772,388 @@ export const ChatInput = ({
     </div>
   );
 
-  return (
-    <div className="mx-auto w-full" style={shellWrapperStyle}>
+  const compactionErrorText = t({
+    id: "chat.compaction.error",
+    message:
+      "Could not compact chat history. Please retry; if the chat changed, refresh it first.",
+  });
+  const compactionPendingText = t({
+    id: "chat.compaction.pending",
+    message: "Compacting chat history…",
+  });
+
+  // Stopping never auto-sends: return any queued draft to the composer, then
+  // abort. Clearing the queue here also means the completion edge won't arm
+  // a drain. (ERMAIN-470)
+  const stopReply = () => {
+    const queued = getQueuedBySessionId(composeSessionId);
+    if (queued) {
+      restoreQueuedToComposer(queued);
+    }
+    cancelMessage();
+  };
+
+  // A host app's own bar for the composer, on a phone where it offers one.
+  // It draws what the web composer would, from the same values; any state it
+  // does not cover keeps the web composer, whole.
+  const barOffered = oneLineComposer && offersComposerBar();
+  const barColors = useComposerBarColors(barOffered);
+  const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
+    null,
+  );
+  const [reportedNotices, setReportedNotices] = useState<
+    Partial<Record<string, ComposerNotice>>
+  >({});
+  const reportNotice = useCallback(
+    (source: string, notice: ComposerNotice | null) =>
+      setReportedNotices((before) => {
+        if (notice) return { ...before, [source]: notice };
+        if (!(source in before)) return before;
+        const rest = { ...before };
+        delete rest[source];
+        return rest;
+      }),
+    [],
+  );
+  // The store's flag, as `useSidebar().isOpen` reads it.
+  const sidebarCollapsed = useUIStore((state) => state.isSidebarOpen);
+  // On a phone (the one-line composer's screen) the web drawer, open, pushes
+  // the page aside with its composer.
+  const webDrawerOpen = !sidebarCollapsed;
+  const audioModeChoiceOpen = useToastStore((state) =>
+    state.toasts.some((entry) => entry.id === AUDIO_MODE_SELECTOR_TOAST_ID),
+  );
+  const iconMappings = useOptionalTheme()?.iconMappings;
+  const sendErrorReportOptions = useMemo(() => ({ chatId }), [chatId]);
+  const sendErrorReport = useFrontendErrorReport(
+    sendErrorText ? (messagingError ?? undefined) : undefined,
+    sendErrorReportOptions,
+  );
+  const fileErrorText = fileError ? getFileErrorMessage() : null;
+  const speechBlockedText = t({
+    id: "chat.audio_blocked",
+    message: "Autoplay blocked. Replay the completed response below.",
+  });
+  const speechFailedText = t({
+    id: "chat.audio_failed",
+    message: "Audio unavailable. Your text response is still available.",
+  });
+  const facetsErrorText = t({
+    id: "chat.facets.loadError",
+    message: "Failed to load tools for this workspace.",
+  });
+  const speechShown = isAudioMode && speechEnabled;
+  const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
+  const dictationDisabled =
+    disabled ||
+    isLoading ||
+    isUploading ||
+    isFileButtonProcessing ||
+    isAnyTokenLimitExceeded;
+  const recordingStopDisabled = disabled || isLoading;
+  /* eslint-disable lingui/no-unlocalized-strings -- the notices' ids */
+  const barNotices: ComposerNotice[] = [
+    ...(composerNotice ? [composerNotice] : []),
+    ...["connection", "compactionSuggestion", "tokens"].flatMap((source) => {
+      const notice = reportedNotices[source];
+      return notice ? [notice] : [];
+    }),
+    ...(compaction.error
+      ? [
+          {
+            id: "compactionError",
+            tone: "error" as const,
+            text: compactionErrorText,
+          },
+        ]
+      : []),
+    ...(compaction.isPending
+      ? [
+          {
+            id: "compactionPending",
+            tone: "info" as const,
+            text: compactionPendingText,
+            busy: true,
+          },
+        ]
+      : []),
+    ...(reportedNotices.budget ? [reportedNotices.budget] : []),
+    ...(speechShown && speech.blocked
+      ? [
+          {
+            id: "speechBlocked",
+            tone: "warning" as const,
+            text: speechBlockedText,
+          },
+        ]
+      : []),
+    ...(speechShown && speech.failed
+      ? [
+          {
+            id: "speechFailed",
+            tone: "warning" as const,
+            text: speechFailedText,
+          },
+        ]
+      : []),
+    ...(facetsError
+      ? [{ id: "facetsError", tone: "error" as const, text: facetsErrorText }]
+      : []),
+    // A warning that tells one and has no place above goes last, not lost.
+    ...Object.entries(reportedNotices).flatMap(([source, notice]) =>
+      notice && !PLACED_NOTICES.has(source) ? [notice] : [],
+    ),
+    ...(fileErrorText
+      ? [
+          {
+            id: "fileError",
+            tone: "error" as const,
+            text: fileErrorText,
+            onDismiss: handleDismissFileError,
+          },
+        ]
+      : []),
+    ...(sendErrorText
+      ? [
+          {
+            id: "sendError",
+            tone: "error" as const,
+            text: sendErrorText,
+            onDismiss: () => setMessagingError(null),
+          },
+        ]
+      : []),
+    ...((dictationError ?? recordingError)
+      ? [
+          {
+            id: "audioError",
+            tone: "error" as const,
+            text: dictationError ?? recordingError ?? "",
+            onDismiss: () => {
+              setDictationError(null);
+              setRecordingError(null);
+            },
+          },
+        ]
+      : []),
+  ];
+  const barWebOnly: ComposerBarState["webOnly"] = isMentionPickerOpen
+    ? "mentionPicker"
+    : audioModeChoiceOpen
+      ? "audioModeChoice"
+      : delegationRunModeIntent !== null
+        ? "runModeChoice"
+        : editingMessage
+          ? "editingMessage"
+          : ChatInputAttachmentPreview
+            ? "kitChips"
+            : contextItems !== undefined
+              ? "hostContext"
+              : isAssistantBrowserOpen ||
+                  isMcpToolsBrowserOpen ||
+                  queueReplacePending ||
+                  barAddMenu?.dialogOpen
+                ? "dialog"
+                : sendErrorReport
+                  ? "errorReport"
+                  : undefined;
+  /* eslint-enable lingui/no-unlocalized-strings */
+  const barDescription =
+    barOffered && barColors && barAddMenu && !webDrawerOpen
+      ? describeComposerBar({
+          webOnly: barWebOnly,
+          placeholder: fieldPlaceholder,
+          sendLimit,
+          locked: composeLocked ? {} : undefined,
+          canSend: canSendNow,
+          replyPending: isPendingResponse,
+          hasContent: hasComposeContent,
+          canQueue: canQueueMessage,
+          audioMode:
+            audioConversationalEnabled || audioTranscriptionEnabled
+              ? isAudioMode
+                ? {
+                    on: true,
+                    starting: audioModeStarting,
+                    status: shownHesitation
+                      ? { heldHesitation: shownHesitation }
+                      : audioStatus,
+                  }
+                : { on: false, disabled: isAudioModeButtonDisabled }
+              : undefined,
+          recording: audioTranscriptionEnabled
+            ? { phase: recordingPhase, disabled: recordingStopDisabled }
+            : undefined,
+          microphone: microphonePhase,
+          dictation: Boolean(audioDictationEnabled),
+          dictationDisabled,
+          add: {
+            menu: barAddMenu.menu,
+            busy: barAddMenu.busy,
+            disabled: barAddMenu.disabled,
+          },
+          files: stagedFiles.map((file) => ({
+            id: file.id,
+            filename: file.filename,
+            iconId: getFileTypeIcon(
+              getFileType(file.filename),
+              iconMappings?.fileTypes,
+            ),
+            audio_transcription: file.audio_transcription ?? undefined,
+            retryable: audioTranscriptionControls.canRetry(file.id),
+            retrying: audioTranscriptionControls.retryingFileId === file.id,
+            locked: audioTranscriptionControls.disabled,
+          })),
+          modes: visibleComposerModes ?? [],
+          notices: barNotices,
+          queued: queuedMessage
+            ? {
+                message: queuedMessage.message,
+                attachedFiles: queuedMessage.attachedFiles,
+                waitsFor: queueWait,
+              }
+            : undefined,
+          colors: barColors,
+        })
+      : null;
+
+  // A send the bar asked for before the page heard its last text waits for it.
+  const barSendPending = useRef(false);
+  const sendFromBar = () => {
+    // As Enter does: while a turn generates the draft is queued.
+    if (enqueueCurrentMessage()) return;
+    formRef.current?.requestSubmit();
+  };
+  const sendFromBarRef = useRef(sendFromBar);
+  useLayoutEffect(() => {
+    sendFromBarRef.current = sendFromBar;
+  });
+  useEffect(() => {
+    if (!barSendPending.current) return;
+    barSendPending.current = false;
+    sendFromBarRef.current();
+  }, [message]);
+  const barCaret = useRef(0);
+
+  const barHandlers: ComposerBarHandlers = {
+    text: (typed, selection) => {
+      barCaret.current = selection.start;
+      setMessage(typed);
+      syncMentionTriggerAt(typed, selection.start);
+    },
+    send: (typed) => {
+      if (typed !== message) {
+        barSendPending.current = true;
+        setMessage(typed);
+        return;
+      }
+      sendFromBar();
+    },
+    stop: stopReply,
+    audio: (on) => {
+      if (controls.includes("recording")) {
+        if (!on) stopAudioRecordingByHand();
+      } else if (isAudioMode) {
+        if (!on) exitAudioMode();
+      } else if (on) {
+        handleAudioModeButtonToggle();
+      }
+    },
+    dictation: (on) => {
+      if (on !== (microphonePhase !== "off")) toggleDictationByHand();
+    },
+    chosen: (itemId) => barAddMenu?.choose(itemId),
+    toggled: (itemId, on) => barAddMenu?.toggle(itemId, on),
+    chipRemoved: (chipId) => {
+      const choice = chipChoice(chipId);
+      if (choice && "file" in choice) {
+        handleRemoveFileById(choice.file);
+        return;
+      }
+      const mode = choice
+        ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
+        : undefined;
+      if (mode && !mode.locked) mode.onEnd();
+    },
+    chipAction: (chipId) => {
+      const choice = chipChoice(chipId);
+      if (choice && "file" in choice) void retryAudioTranscription(choice.file);
+    },
+    noticeAction: (noticeId, actionId) => {
+      if (noticeId === COMPOSER_NOTICE_ID.queued) {
+        if (actionId === COMPOSER_NOTICE_ACTION.editQueued && queuedMessage) {
+          restoreQueuedToComposer(queuedMessage);
+        }
+        return;
+      }
+      barNotices
+        .find((notice) => notice.id === noticeId)
+        ?.actions?.find((action) => action.id === actionId)
+        ?.onSelect();
+    },
+    noticeDismissed: (noticeId) => {
+      if (noticeId === COMPOSER_NOTICE_ID.queued) {
+        cancelQueuedMessage();
+        return;
+      }
+      barNotices.find((notice) => notice.id === noticeId)?.onDismiss?.();
+    },
+  };
+  const composerBar = useComposerBar({
+    bar: barDescription,
+    addEntries: barAddMenu?.entries ?? [],
+    text: message,
+    draftId: composeSessionId,
+    handlers: barHandlers,
+  });
+  useLayoutEffect(() => {
+    barFocusRef.current = composerBar.active ? composerBar.focus : null;
+  });
+  const focusBarInstead = (event: ReactFocusEvent) => {
+    if (event.target instanceof HTMLElement) event.target.blur();
+    void composerBar.focus();
+  };
+  // The "@" picker is the web composer's: it takes over at the bar's caret.
+  // Back, the bar takes the focus the web composer had.
+  const barWasActive = useRef(false);
+  useEffect(() => {
+    const steppedAside = barWasActive.current && !composerBar.active;
+    const cameBack = !barWasActive.current && composerBar.active;
+    barWasActive.current = composerBar.active;
+    const focused = document.activeElement;
+    if (
+      cameBack &&
+      focused instanceof HTMLElement &&
+      formRef.current?.contains(focused)
+    ) {
+      focused.blur();
+      void barFocusRef.current?.();
+      return;
+    }
+    if (!steppedAside || !isMentionPickerOpen) return;
+    const field = textareaRef.current;
+    field?.focus();
+    field?.setSelectionRange(barCaret.current, barCaret.current);
+  }, [composerBar.active, isMentionPickerOpen]);
+
+  const composerView = (
+    <div
+      className="mx-auto w-full"
+      style={
+        composerBar.active
+          ? { ...shellWrapperStyle, minHeight: composerBar.height }
+          : shellWrapperStyle
+      }
+    >
       <form
         ref={formRef}
         className={clsx("w-full ", className, {
           "pb-0 sm:pb-0": renderUsageAdvisory && usageAdvisory,
+          // The app's bar draws the composer; the page's keeps its place.
+          invisible: composerBar.active,
         })}
+        aria-hidden={composerBar.active || undefined}
+        onFocusCapture={composerBar.active ? focusBarInstead : undefined}
         onSubmit={handleComposerSubmit}
       >
         <ConnectionWarning />
@@ -3746,19 +4175,12 @@ export const ChatInput = ({
 
         {compaction.error && (
           <Alert type="error" geometryVariant="message">
-            {t({
-              id: "chat.compaction.error",
-              message:
-                "Could not compact chat history. Please retry; if the chat changed, refresh it first.",
-            })}
+            {compactionErrorText}
           </Alert>
         )}
         {compaction.isPending && (
           <Alert type="info" geometryVariant="message">
-            {t({
-              id: "chat.compaction.pending",
-              message: "Compacting chat history…",
-            })}
+            {compactionPendingText}
           </Alert>
         )}
 
@@ -3789,11 +4211,7 @@ export const ChatInput = ({
             data-testid="chat-send-error"
           >
             <p>{sendErrorText}</p>
-            <CopyErrorButton
-              error={messagingError}
-              reportOptions={{ chatId }}
-              className="mt-3"
-            />
+            <CopyErrorButton report={sendErrorReport} className="mt-3" />
           </Alert>
         )}
         {(dictationError ?? recordingError) && (
@@ -3828,13 +4246,7 @@ export const ChatInput = ({
             {/* flex-auto, not flex-1: a zero basis would collapse the message
                 to nothing in the add-in's ~320px pane. */}
             <span className="min-w-0 truncate text-theme-fg-muted">
-              {queuedMessageStatus(
-                onlyWaitingConfirmations
-                  ? "tasks"
-                  : hasPendingConfirmation
-                    ? "decision"
-                    : "reply",
-              )}
+              {queuedMessageStatus(queueWait)}
             </span>
             <button
               type="button"
@@ -4103,7 +4515,10 @@ export const ChatInput = ({
                           }
                         : undefined,
                       assistants: canMentionAssistants
-                        ? { suggested: suggestedAssistants, suggestedFromUsage }
+                        ? {
+                            suggested: suggestedAssistants,
+                            suggestedFromUsage,
+                          }
                         : undefined,
                       compaction: compaction.available
                         ? {
@@ -4138,6 +4553,14 @@ export const ChatInput = ({
                     }}
                     disabled={composeLocked}
                     uploadDisabled={attachedFiles.length >= maxFiles}
+                    composerBar={
+                      barOffered
+                        ? {
+                            active: composerBar.active,
+                            onAddMenu: setBarAddMenu,
+                          }
+                        : undefined
+                    }
                     selectedToolCount={
                       oneLineComposer
                         ? selectedToolCount({
@@ -4277,37 +4700,25 @@ export const ChatInput = ({
               {isAudioMode && speechEnabled && (
                 <>
                   {speech.blocked && (
-                    <span role="status">
-                      {t({
-                        id: "chat.audio_blocked",
-                        message:
-                          "Autoplay blocked. Replay the completed response below.",
-                      })}
-                    </span>
+                    <span role="status">{speechBlockedText}</span>
                   )}
                   {speech.failed && (
-                    <span role="status">
-                      {t({
-                        id: "chat.audio_failed",
-                        message:
-                          "Audio unavailable. Your text response is still available.",
-                      })}
-                    </span>
+                    <span role="status">{speechFailedText}</span>
                   )}
                   {/* After the buttons, so they do not move as it grows. */}
                   {decisionWaiting && <ApprovalHeardStatus />}
                 </>
               )}
-              {isAudioMode && isDictating && heldHesitation && (
+              {isAudioMode && shownHesitation && (
                 // Only a hesitation was heard: nothing was sent, and the
                 // microphone still listens for what follows.
                 <span
                   role="status"
                   className="max-w-64 truncate text-sm text-theme-fg-secondary"
                   data-testid="chat-input-audio-hesitation"
-                  title={heldHesitation}
+                  title={shownHesitation}
                 >
-                  {heldHesitationText(heldHesitation)}
+                  {heldHesitationText(shownHesitation)}
                 </span>
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
@@ -4324,7 +4735,7 @@ export const ChatInput = ({
                 <ChatInputAudioModeButton
                   isRecording
                   recordingBars={dictationBars}
-                  isStarting={isConversationalAudioActive && !showsListening}
+                  isStarting={audioModeStarting}
                   isQuiet={!isConversationalAudioActive && !showsListening}
                   onToggle={exitAudioMode}
                   listeningLabel={t`Listening for your next message`}
@@ -4342,7 +4753,7 @@ export const ChatInput = ({
                   <WaveformButton
                     onClick={stopAudioRecordingByHand}
                     bars={recordingBars}
-                    disabled={disabled || isLoading}
+                    disabled={recordingStopDisabled}
                     ariaLabel={recordingButtonLabel(recordingPhase)}
                     statusLabel={t`Recording audio transcript`}
                     testIds={{
@@ -4378,13 +4789,7 @@ export const ChatInput = ({
                   <WaveformButton
                     onClick={toggleDictationByHand}
                     bars={dictationBars}
-                    disabled={
-                      disabled ||
-                      isLoading ||
-                      isUploading ||
-                      isFileButtonProcessing ||
-                      isAnyTokenLimitExceeded
-                    }
+                    disabled={dictationDisabled}
                     ariaLabel={dictationButtonLabel(microphonePhase)}
                     statusLabel={t`Dictating audio`}
                     testIds={{
@@ -4405,14 +4810,7 @@ export const ChatInput = ({
                     iconClassName="text-[var(--theme-fg-primary)]"
                     icon={<COMPOSER_ICONS.dictation className="size-4" />}
                     onClick={toggleDictationByHand}
-                    disabled={
-                      disabled ||
-                      isLoading ||
-                      isUploading ||
-                      isFileButtonProcessing ||
-                      isDictationCompleting ||
-                      isAnyTokenLimitExceeded
-                    }
+                    disabled={dictationDisabled || isDictationCompleting}
                     data-testid="chat-input-record-audio"
                     aria-label={dictationButtonLabel(microphonePhase)}
                     title={dictationButtonLabel(microphonePhase)}
@@ -4444,16 +4842,7 @@ export const ChatInput = ({
                     size="sm"
                     geometry="icon"
                     icon={<COMPOSER_ICONS.stop />}
-                    onClick={() => {
-                      // Stopping never auto-sends: return any queued draft to the
-                      // composer, then abort. Clearing the queue here also means
-                      // the completion edge won't arm a drain. (ERMAIN-470)
-                      const queued = getQueuedBySessionId(composeSessionId);
-                      if (queued) {
-                        restoreQueuedToComposer(queued);
-                      }
-                      cancelMessage();
-                    }}
+                    onClick={stopReply}
                     data-testid="chat-input-stop-generation"
                     aria-label={stopButtonLabel()}
                   />
@@ -4467,7 +4856,7 @@ export const ChatInput = ({
                     isRecording
                     recordingBars={dictationBars}
                     // Spinner until capture is live; waveform once real audio flows.
-                    isStarting={isConversationalAudioActive && !showsListening}
+                    isStarting={audioModeStarting}
                     isQuiet={!isConversationalAudioActive && !showsListening}
                     onToggle={exitAudioMode}
                   />
@@ -4488,7 +4877,7 @@ export const ChatInput = ({
                   size="sm"
                   geometry="icon"
                   icon={<COMPOSER_ICONS.send className="size-5" />}
-                  disabled={!canSendMessage || isSendDisabled}
+                  disabled={!canSendNow}
                   data-testid="chat-input-send-message"
                   aria-label={sendButtonLabel(sendLimit)}
                 />
@@ -4497,10 +4886,7 @@ export const ChatInput = ({
           </div>
           {facetsError && (
             <Alert type="error" className="mb-1">
-              {t({
-                id: "chat.facets.loadError",
-                message: "Failed to load tools for this workspace.",
-              })}
+              {facetsErrorText}
             </Alert>
           )}
         </div>
@@ -4517,5 +4903,10 @@ export const ChatInput = ({
       )}
       {renderUsageAdvisory ? <ChatUsageAdvisory /> : null}
     </div>
+  );
+  return (
+    <ComposerNoticesContext.Provider value={barOffered ? reportNotice : null}>
+      {composerView}
+    </ComposerNoticesContext.Provider>
   );
 };

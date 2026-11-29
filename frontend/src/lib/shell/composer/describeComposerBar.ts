@@ -65,7 +65,17 @@ export type ComposerWebOnly =
   /** A kit draws the faces of the attachments or context chips. */
   | "kitChips"
   /** Context from the host application (an add-in's lane). */
-  | "hostContext";
+  | "hostContext"
+  /**
+   * One of the composer's dialogs is open: on a phone it rises from the
+   * foot, where the bar would cover it.
+   */
+  | "dialog"
+  /**
+   * An error offers its report to copy, which only a tap on the page can
+   * put on the clipboard.
+   */
+  | "errorReport";
 
 /** A staged file, with what its tile needs to draw a recording's status. */
 export interface ComposerFileChip {

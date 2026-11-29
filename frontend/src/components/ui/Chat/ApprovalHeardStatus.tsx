@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 
 import { useApprovalListening } from "@/hooks/audio/approvalListening";
 import { useApprovalSpeech } from "@/hooks/audio/approvalSpeech";
+import { useComposerNotice } from "@/lib/shell/composer/composerNotices";
 
 import type { ApprovalVoiceMeaning } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -60,9 +61,23 @@ export function ApprovalHeardStatus() {
   const heard = useApprovalListening((state) =>
     state.heard?.key === cardKey ? state.heard : null,
   );
+  const words = heard?.words ?? null;
+  const meaning = heard?.meaning ? understoodAs(heard.meaning) : null;
+  const text =
+    words === null
+      ? t({ id: "chat.audio.card_heard", message: "Heard …" })
+      : meaning
+        ? t({
+            id: "chat.audio.card_understood",
+            message: `“${words}” · Understood: ${meaning}`,
+          })
+        : `“${words}”`;
+
+  useComposerNotice(
+    "heard",
+    heard ? { id: "heard", tone: "info", text } : null,
+  );
   if (!heard) return null;
-  const { words } = heard;
-  const meaning = heard.meaning ? understoodAs(heard.meaning) : null;
   return (
     <span
       role="status"
@@ -70,14 +85,7 @@ export function ApprovalHeardStatus() {
       data-testid="chat-input-audio-card-heard"
       title={words ?? undefined}
     >
-      {words === null
-        ? t({ id: "chat.audio.card_heard", message: "Heard …" })
-        : meaning
-          ? t({
-              id: "chat.audio.card_understood",
-              message: `“${words}” · Understood: ${meaning}`,
-            })
-          : `“${words}”`}
+      {text}
     </span>
   );
 }

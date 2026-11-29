@@ -1,4 +1,6 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and event names */
+import { requestShell } from "./shellRequest";
+
 import type {
   AppMessage,
   ChosenEvent,
@@ -37,6 +39,9 @@ export const COMPOSER_BAR_EVENT = {
   string,
   Extract<AppMessage, { event: string }>["event"]
 >;
+
+/** The bar's calls, each method's parameters typed by the contract. */
+export const requestComposerBar = requestShell<Request>();
 
 /** The menus of the bar, as `chosen` and `toggled` name them. */
 export const COMPOSER_BAR_MENU = { add: "add" } as const satisfies Record<
