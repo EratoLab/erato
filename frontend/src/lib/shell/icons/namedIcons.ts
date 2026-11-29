@@ -28,6 +28,23 @@ export type Named<T> = T extends readonly (infer Item)[]
     ? { [K in keyof T]: K extends IconField ? ShellIcon : Named<T[K]> }
     : T;
 
+type IconKeys<T> = {
+  [K in keyof T]: K extends IconField ? K : never;
+}[keyof T];
+
+/**
+ * What `drawIcons` makes of a description: the wire's, every icon field
+ * optional, as a drawing may not be ready. A schema that requires an icon
+ * would not take it, so no piece can ask for one.
+ */
+export type Drawn<T> = T extends readonly (infer Item)[]
+  ? Drawn<Item>[]
+  : T extends object
+    ? { [K in Exclude<keyof T, IconKeys<T>>]: Drawn<T[K]> } & {
+        [K in IconKeys<T>]?: DrawnIcon;
+      }
+    : T;
+
 /** Every distinct icon a description names, for drawing each once. */
 export function namedIcons(described: unknown): ShellIcon[] {
   const icons = new Map<string, ShellIcon>();
@@ -54,9 +71,9 @@ export function namedIcons(described: unknown): ShellIcon[] {
  * sent empty, so a failed drawing costs the picture, not the description.
  */
 export function drawIcons<T>(
-  described: Named<T>,
+  described: T,
   draw: (icon: ShellIcon) => DrawnIcon | undefined,
-): T {
+): Drawn<T> {
   const walk = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(walk);
     if (value === null || typeof value !== "object") return value;
@@ -72,5 +89,5 @@ export function drawIcons<T>(
     }
     return wire;
   };
-  return walk(described) as T;
+  return walk(described) as Drawn<T>;
 }

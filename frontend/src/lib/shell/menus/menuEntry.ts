@@ -93,7 +93,7 @@ export function menuItems(
 export const toShellMenuItems = (
   entries: readonly MenuEntry[],
   drawIcon: (icon: ShellIcon) => DrawnIcon | undefined,
-): ShellMenuItem[] => drawIcons<ShellMenuItem[]>(menuItems(entries), drawIcon);
+): ShellMenuItem[] => drawIcons(menuItems(entries), drawIcon);
 
 export function findMenuEntry(
   entries: readonly MenuEntry[],
