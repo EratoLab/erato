@@ -209,6 +209,9 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   const dateLocale = useDateFnsLocale() ?? enUS;
   const now = useNow(enabled && showTimestamps);
   const themeColors = useThemeColors(enabled, panelColors);
+  // A dialog of the page's over it: the app closes the panel and keeps its
+  // edge until it goes.
+  const covered = usePageCovered(enabled);
 
   const listed = useCallback(
     (session: ChatSession): ListedChat => {
@@ -324,6 +327,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         showLogout,
       },
       generation,
+      covered,
     });
   }, [
     enabled,
@@ -359,6 +363,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     accountName,
     showLogout,
     generation,
+    covered,
   ]);
 
   /** The chat a row of `section` shows, as that section holds it. */
@@ -372,8 +377,6 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           : recent.chats;
     return chats.find((session) => session.id === id);
   };
-  const [panelOpen, setPanelOpen] = useState(false);
-
   const { drawn, shell } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
     version: CHAT_LIST_PANEL_VERSION,
@@ -469,8 +472,6 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         // One page at a time, as the web list asks; a paused list offers none.
         if (hasMore && !loadingMore) input.on.loadMore?.();
       },
-      [CHAT_LIST_PANEL_EVENT.opened]: () => setPanelOpen(true),
-      [CHAT_LIST_PANEL_EVENT.closed]: () => setPanelOpen(false),
     },
   });
 
@@ -481,13 +482,6 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       );
     }
   }, [shell]);
-
-  // A dialog of the page's opens over the page, not beside the panel: an
-  // open one closes, and so does one a swipe from the edge opens then.
-  const covered = usePageCovered(enabled);
-  useEffect(() => {
-    if (covered && panelOpen) closePanel();
-  }, [covered, panelOpen, closePanel]);
 
   const open = useCallback(() => {
     if (shell) {

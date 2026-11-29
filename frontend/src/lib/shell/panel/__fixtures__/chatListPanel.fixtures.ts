@@ -302,6 +302,7 @@ export const CHAT_LIST_PANEL_FIXTURES: Record<string, ChatListPanelState> = {
     chats: lists({ pinned: null }),
   }),
   kitList: fixture({ kitList: true }),
+  covered: fixture({ covered: true }),
 };
 
 /** The state's own fields; each takes more than one value across the fixtures. */
@@ -323,4 +324,5 @@ export const CHAT_LIST_PANEL_STATE_KEYS = everyValue<
   "dateLocale",
   "account",
   "generation",
+  "covered",
 );

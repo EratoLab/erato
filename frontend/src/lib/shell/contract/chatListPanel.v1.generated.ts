@@ -80,6 +80,10 @@ export interface Panel {
    * The theme's icon before each chat's title.
    */
   rowIcon?: Icon;
+  /**
+   * The page shows something over itself (a dialog, a sheet, a settings page): the panel closes, and a swipe from the edge opens nothing until a `set` without it.
+   */
+  covered?: true;
 }
 /**
  * The theme's colours for the panel.

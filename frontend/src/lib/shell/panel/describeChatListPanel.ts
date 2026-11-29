@@ -130,6 +130,8 @@ export interface ChatListPanelState {
     showLogout: boolean;
   };
   generation: Readonly<Record<string, ChatGenerationStatus | undefined>>;
+  /** A dialog, a sheet or a settings page of the page's is over it. */
+  covered?: boolean;
 }
 
 const STATUS_KIND = {
@@ -205,6 +207,7 @@ export function describeChatListPanel(
   if (menus.size > 0) panel.menus = menus.table();
   const announcement = generationSummary(state.generation, state.currentChatId);
   if (announcement) panel.announcement = announcement;
+  if (state.covered) panel.covered = true;
   return panel;
 }
 
