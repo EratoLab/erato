@@ -44,7 +44,7 @@ describe("namedIcons", () => {
 
 describe("drawIcons", () => {
   it("puts each drawing in its place and leaves every other field as it is", () => {
-    expect(drawIcons<Piece>(named, drawnAs)).toEqual({
+    expect(drawIcons(named, drawnAs)).toEqual({
       label: "Chats",
       icon: { png: "pin" },
       rowIcon: { png: "chat" },
@@ -59,16 +59,26 @@ describe("drawIcons", () => {
   it("leaves a field named like an icon as it is when it holds no named icon", () => {
     const drawn = { png: "iVBORw0KGgoBBBB" };
     expect(namedIcons({ icon: drawn, menuIcon: "a" })).toEqual([]);
-    expect(
-      drawIcons<{ icon: DrawnIcon; menuIcon: string }>(
-        { icon: drawn, menuIcon: "a" } as never,
-        drawnAs,
-      ),
-    ).toEqual({ icon: drawn, menuIcon: "a" });
+    expect(drawIcons({ icon: drawn, menuIcon: "a" }, drawnAs)).toEqual({
+      icon: drawn,
+      menuIcon: "a",
+    });
+  });
+
+  it("gives the wire's type with every icon optional", () => {
+    const wire = drawIcons(named, drawnAs);
+    const piece: Piece = wire;
+    const required = drawIcons<Named<{ icon: DrawnIcon }>>(
+      { icon: { name: "pin" } },
+      drawnAs,
+    );
+    // @ts-expect-error -- a drawing may not be ready, so no icon is required
+    const strict: { icon: DrawnIcon } = required;
+    expect([piece, strict]).toHaveLength(2);
   });
 
   it("leaves out an icon that is not drawn, rather than sending it empty", () => {
-    const wire = drawIcons<Piece>(named, (icon) =>
+    const wire = drawIcons(named, (icon) =>
       "name" in icon && icon.name === "pin" ? undefined : drawnAs(icon),
     );
     expect(wire).not.toHaveProperty("icon");
