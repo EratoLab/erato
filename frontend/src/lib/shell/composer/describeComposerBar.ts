@@ -45,6 +45,7 @@ import type {
   ShellComposerChip,
   ShellComposerColors,
   ShellComposerNotice,
+  ShellComposerSlot,
 } from "@/lib/shell/contract/composerBar";
 import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
@@ -128,6 +129,8 @@ export interface ComposerBarState extends ComposerControlsState {
   };
   /** The theme's, for the appearance the page shows now. */
   colors: ShellComposerColors;
+  /** Where the page's own composer is, which the bar takes. */
+  slot?: ShellComposerSlot;
 }
 
 export const COMPOSER_CHIP_PREFIX = { file: "file:", mode: "mode:" } as const;
@@ -374,5 +377,6 @@ export function describeComposerBar(
     ...(notices.length > 0 ? { notices } : {}),
     buttons: composerControls(state).map((control) => button(control, state)),
     colors: state.colors,
+    ...(state.slot ? { slot: state.slot } : {}),
   };
 }

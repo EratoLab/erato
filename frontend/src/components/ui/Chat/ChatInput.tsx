@@ -148,6 +148,7 @@ import {
   useComposerBar,
   useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
+import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -3798,6 +3799,9 @@ export const ChatInput = ({
   // does not cover keeps the web composer, whole.
   const barOffered = oneLineComposer && offersComposerBar();
   const barColors = useComposerBarColors(barOffered);
+  // The bar takes the place of the page's own composer, wherever the layout
+  // puts it (in the middle of an empty chat, at a conversation's foot).
+  const barSlot = useComposerSlot(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
   );
@@ -4014,6 +4018,7 @@ export const ChatInput = ({
               }
             : undefined,
           colors: barColors,
+          slot: barSlot.slot,
         })
       : null;
 
@@ -4138,6 +4143,7 @@ export const ChatInput = ({
 
   const composerView = (
     <div
+      ref={barSlot.ref}
       className="mx-auto w-full"
       style={
         composerBar.active
