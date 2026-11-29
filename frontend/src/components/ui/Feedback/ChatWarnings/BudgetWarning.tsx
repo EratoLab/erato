@@ -118,6 +118,10 @@ export const BudgetWarning: React.FC<BudgetWarningProps> = ({
   }
 
   const shown = Boolean(severity) && acknowledgement !== severity;
+  const staleText = t({
+    id: "chat.warning.budget.stale",
+    message: "Could not refresh your budget. These figures may be out of date.",
+  });
   const retryLabel = t({ id: "preferences.budget.retry", message: "Retry" });
   useComposerNotice(
     "budget",
@@ -125,12 +129,12 @@ export const BudgetWarning: React.FC<BudgetWarningProps> = ({
       ? {
           id: "budget",
           tone: severity,
-          text: message,
+          text: isError ? `${message} ${staleText}` : message,
           onDismiss: () => {
             acknowledge(severity);
             onDismiss?.();
           },
-          ...(isError
+          ...(isError && !isFetching
             ? {
                 actions: [
                   {
@@ -174,15 +178,7 @@ export const BudgetWarning: React.FC<BudgetWarningProps> = ({
       }
     >
       {message}
-      {isError ? (
-        <p className="mt-1">
-          {t({
-            id: "chat.warning.budget.stale",
-            message:
-              "Could not refresh your budget. These figures may be out of date.",
-          })}
-        </p>
-      ) : null}
+      {isError ? <p className="mt-1">{staleText}</p> : null}
     </Alert>
   );
 };

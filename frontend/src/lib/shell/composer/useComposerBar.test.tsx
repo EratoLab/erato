@@ -221,6 +221,10 @@ describe("useComposerBar", () => {
       expect(calls(request, "composerBar.set")).toHaveLength(2),
     );
     expect(result.current.active).toBe(false);
+    // The page keeps its web composer: later bars are not sent.
+    rerender({ bar: typed, text: "", draftId: "chat-1", handlers: handlers() });
+    await act(async () => {});
+    expect(calls(request, "composerBar.set")).toHaveLength(2);
   });
 
   it("puts the caret in the bar's field while it is drawn", async () => {

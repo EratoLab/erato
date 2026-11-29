@@ -1462,6 +1462,9 @@ describe("ChatInput", () => {
             (params as { text: string }).text === "Hello",
         ),
       ).toEqual([]);
+      expect(
+        container.querySelector<HTMLTextAreaElement>("textarea")?.value,
+      ).toBe("Hello");
 
       // A pick in its "+" runs the page's own.
       act(() =>

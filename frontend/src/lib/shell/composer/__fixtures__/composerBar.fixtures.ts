@@ -148,6 +148,8 @@ const webOnly = everyValue<ComposerWebOnly>()(
   "editingMessage",
   "kitChips",
   "hostContext",
+  "dialog",
+  "errorReport",
 );
 
 const webOnlyFixtures = Object.fromEntries(

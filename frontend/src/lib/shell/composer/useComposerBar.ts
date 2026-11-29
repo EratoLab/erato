@@ -179,8 +179,9 @@ export function useComposerBar({
     if (!drawn) field.current = null;
   }, [drawn]);
 
-  // The page's own changes to the draft, and another chat's draft.
-  useEffect(() => {
+  // The page's own changes to the draft, and another chat's draft. During
+  // the commit, so a text heard after it is never taken for the page's.
+  useLayoutEffect(() => {
     if (!shell || !drawn) return;
     if (field.current?.text === text && field.current.draftId === draftId) {
       return;

@@ -105,10 +105,7 @@ import {
 import { UnsupportedFileTypeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
-import {
-  copyErrorReportLabel,
-  useFrontendErrorReport,
-} from "@/hooks/ui/useFrontendErrorReport";
+import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
 import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
 import { useDocumentHidden } from "@/hooks/useDocumentHidden";
 import {
@@ -255,6 +252,7 @@ import type {
 import type { FileType } from "@/utils/fileTypes";
 import type {
   ClipboardEvent as ReactClipboardEvent,
+  FocusEvent as ReactFocusEvent,
   FormEvent,
   Ref,
 } from "react";
@@ -3832,6 +3830,19 @@ export const ChatInput = ({
     sendErrorReportOptions,
   );
   const fileErrorText = fileError ? getFileErrorMessage() : null;
+  const speechBlockedText = t({
+    id: "chat.audio_blocked",
+    message: "Autoplay blocked. Replay the completed response below.",
+  });
+  const speechFailedText = t({
+    id: "chat.audio_failed",
+    message: "Audio unavailable. Your text response is still available.",
+  });
+  const facetsErrorText = t({
+    id: "chat.facets.loadError",
+    message: "Failed to load tools for this workspace.",
+  });
+  const speechShown = isAudioMode && speechEnabled;
   const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
   const dictationDisabled =
     disabled ||
@@ -3867,6 +3878,27 @@ export const ChatInput = ({
         ]
       : []),
     ...(reportedNotices.budget ? [reportedNotices.budget] : []),
+    ...(speechShown && speech.blocked
+      ? [
+          {
+            id: "speechBlocked",
+            tone: "warning" as const,
+            text: speechBlockedText,
+          },
+        ]
+      : []),
+    ...(speechShown && speech.failed
+      ? [
+          {
+            id: "speechFailed",
+            tone: "warning" as const,
+            text: speechFailedText,
+          },
+        ]
+      : []),
+    ...(facetsError
+      ? [{ id: "facetsError", tone: "error" as const, text: facetsErrorText }]
+      : []),
     // A warning that tells one and has no place above goes last, not lost.
     ...Object.entries(reportedNotices).flatMap(([source, notice]) =>
       notice && !PLACED_NOTICES.has(source) ? [notice] : [],
@@ -3888,18 +3920,6 @@ export const ChatInput = ({
             tone: "error" as const,
             text: sendErrorText,
             onDismiss: () => setMessagingError(null),
-            ...(sendErrorReport
-              ? {
-                  actions: [
-                    {
-                      id: "copyErrorReport",
-                      label: copyErrorReportLabel(),
-                      onSelect: () =>
-                        void navigator.clipboard.writeText(sendErrorReport),
-                    },
-                  ],
-                }
-              : {}),
           },
         ]
       : []),
@@ -3929,7 +3949,14 @@ export const ChatInput = ({
             ? "kitChips"
             : contextItems !== undefined
               ? "hostContext"
-              : undefined;
+              : isAssistantBrowserOpen ||
+                  isMcpToolsBrowserOpen ||
+                  queueReplacePending ||
+                  barAddMenu?.dialogOpen
+                ? "dialog"
+                : sendErrorReport
+                  ? "errorReport"
+                  : undefined;
   /* eslint-enable lingui/no-unlocalized-strings */
   const barDescription =
     barOffered && barColors && barAddMenu && !webDrawerOpen
@@ -3965,7 +3992,7 @@ export const ChatInput = ({
             busy: barAddMenu.busy,
             disabled: barAddMenu.disabled,
           },
-          files: attachedFiles.map((file) => ({
+          files: stagedFiles.map((file) => ({
             id: file.id,
             filename: file.filename,
             iconId: getFileTypeIcon(
@@ -4024,11 +4051,17 @@ export const ChatInput = ({
     },
     stop: stopReply,
     audio: (on) => {
-      if (controls.includes("recording")) stopAudioRecordingByHand();
-      else if (isAudioMode) exitAudioMode();
-      else if (on) handleAudioModeButtonToggle();
+      if (controls.includes("recording")) {
+        if (!on) stopAudioRecordingByHand();
+      } else if (isAudioMode) {
+        if (!on) exitAudioMode();
+      } else if (on) {
+        handleAudioModeButtonToggle();
+      }
     },
-    dictation: () => toggleDictationByHand(),
+    dictation: (on) => {
+      if (on !== (microphonePhase !== "off")) toggleDictationByHand();
+    },
     chosen: (itemId) => barAddMenu?.choose(itemId),
     toggled: (itemId, on) => barAddMenu?.toggle(itemId, on),
     chipRemoved: (chipId) => {
@@ -4076,11 +4109,27 @@ export const ChatInput = ({
   useLayoutEffect(() => {
     barFocusRef.current = composerBar.active ? composerBar.focus : null;
   });
+  const focusBarInstead = (event: ReactFocusEvent) => {
+    if (event.target instanceof HTMLElement) event.target.blur();
+    void composerBar.focus();
+  };
   // The "@" picker is the web composer's: it takes over at the bar's caret.
+  // Back, the bar takes the focus the web composer had.
   const barWasActive = useRef(false);
   useEffect(() => {
     const steppedAside = barWasActive.current && !composerBar.active;
+    const cameBack = !barWasActive.current && composerBar.active;
     barWasActive.current = composerBar.active;
+    const focused = document.activeElement;
+    if (
+      cameBack &&
+      focused instanceof HTMLElement &&
+      formRef.current?.contains(focused)
+    ) {
+      focused.blur();
+      void barFocusRef.current?.();
+      return;
+    }
     if (!steppedAside || !isMentionPickerOpen) return;
     const field = textareaRef.current;
     field?.focus();
@@ -4104,6 +4153,7 @@ export const ChatInput = ({
           invisible: composerBar.active,
         })}
         aria-hidden={composerBar.active || undefined}
+        onFocusCapture={composerBar.active ? focusBarInstead : undefined}
         onSubmit={handleComposerSubmit}
       >
         <ConnectionWarning />
@@ -4161,11 +4211,7 @@ export const ChatInput = ({
             data-testid="chat-send-error"
           >
             <p>{sendErrorText}</p>
-            <CopyErrorButton
-              error={messagingError}
-              reportOptions={{ chatId }}
-              className="mt-3"
-            />
+            <CopyErrorButton report={sendErrorReport} className="mt-3" />
           </Alert>
         )}
         {(dictationError ?? recordingError) && (
@@ -4654,22 +4700,10 @@ export const ChatInput = ({
               {isAudioMode && speechEnabled && (
                 <>
                   {speech.blocked && (
-                    <span role="status">
-                      {t({
-                        id: "chat.audio_blocked",
-                        message:
-                          "Autoplay blocked. Replay the completed response below.",
-                      })}
-                    </span>
+                    <span role="status">{speechBlockedText}</span>
                   )}
                   {speech.failed && (
-                    <span role="status">
-                      {t({
-                        id: "chat.audio_failed",
-                        message:
-                          "Audio unavailable. Your text response is still available.",
-                      })}
-                    </span>
+                    <span role="status">{speechFailedText}</span>
                   )}
                   {/* After the buttons, so they do not move as it grows. */}
                   {decisionWaiting && <ApprovalHeardStatus />}
@@ -4852,10 +4886,7 @@ export const ChatInput = ({
           </div>
           {facetsError && (
             <Alert type="error" className="mb-1">
-              {t({
-                id: "chat.facets.loadError",
-                message: "Failed to load tools for this workspace.",
-              })}
+              {facetsErrorText}
             </Alert>
           )}
         </div>

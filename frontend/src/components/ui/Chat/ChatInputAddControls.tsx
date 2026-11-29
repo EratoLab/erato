@@ -34,6 +34,8 @@ export interface ChatInputAddMenuForBar {
   /** A file is being read in. */
   busy: boolean;
   disabled: boolean;
+  /** Its cloud picker is open. */
+  dialogOpen: boolean;
   choose: (itemId: string) => void;
   toggle: (itemId: string, on: boolean) => void;
 }
@@ -211,8 +213,9 @@ export function ChatInputAddControls({
     latest.current = { state, choose, toggle };
   });
   const onAddMenu = composerBar?.onAddMenu;
+  const cloudPickerOpen = cloudPickerProps?.isOpen === true;
   const reported = onAddMenu
-    ? JSON.stringify([state, isProcessing, disabled])
+    ? JSON.stringify([state, isProcessing, disabled, cloudPickerOpen])
     : "";
   useEffect(() => {
     if (!onAddMenu) return;
@@ -221,6 +224,7 @@ export function ChatInputAddControls({
       entries: describeAddMenu(latest.current.state),
       busy: isProcessing,
       disabled,
+      dialogOpen: cloudPickerOpen,
       choose: (itemId) => latest.current.choose(itemId),
       toggle: (itemId, on) => latest.current.toggle(itemId, on),
     };
