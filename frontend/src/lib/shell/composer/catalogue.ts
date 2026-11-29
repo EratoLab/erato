@@ -1,7 +1,10 @@
 /* eslint-disable lingui/no-unlocalized-strings -- document names and sample ids of the catalogue */
 import {
   documentName,
+  eventDocument,
   fixtureDocuments,
+  requestDocuments,
+  setResultDocuments,
 } from "@/lib/shell/catalogue/catalogueDocuments";
 import {
   COMPOSER_BAR_CAPABILITY,
@@ -67,37 +70,12 @@ const calls = (): CatalogueDocument[] => [
       },
     },
   },
-  {
-    name: documentName.request(COMPOSER_BAR_METHOD.focus),
-    document: { method: COMPOSER_BAR_METHOD.focus },
-  },
-  {
-    name: documentName.request(COMPOSER_BAR_METHOD.hide),
-    document: { method: COMPOSER_BAR_METHOD.hide },
-  },
+  ...requestDocuments(COMPOSER_BAR_METHOD.focus, COMPOSER_BAR_METHOD.hide),
 ];
-
-const event = (
-  document: Extract<ComposerBarAppMessage, { event: string }>,
-  kase?: string,
-): CatalogueDocument => ({
-  name: documentName.event(document.event, kase),
-  document,
-});
 
 /** Results and events in every shape the page accepts from the app. */
 const appMessages = (): CatalogueDocument[] => [
-  {
-    name: documentName.result(COMPOSER_BAR_METHOD.set, "set"),
-    document: { result: COMPOSER_BAR_METHOD.set, value: { set: true } },
-  },
-  {
-    name: documentName.result(COMPOSER_BAR_METHOD.set, "unsupported"),
-    document: {
-      result: COMPOSER_BAR_METHOD.set,
-      value: { set: false, unsupported: ["chips[0].badge"] },
-    },
-  },
+  ...setResultDocuments(COMPOSER_BAR_METHOD.set, "chips[0].badge"),
   {
     name: documentName.result(COMPOSER_BAR_METHOD.setText, "set"),
     document: { result: COMPOSER_BAR_METHOD.setText, value: { set: true } },
@@ -114,7 +92,7 @@ const appMessages = (): CatalogueDocument[] => [
     name: documentName.result(COMPOSER_BAR_METHOD.focus, "notFocused"),
     document: { result: COMPOSER_BAR_METHOD.focus, value: { focused: false } },
   },
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.text,
     payload: {
       text: "Summarise the",
@@ -122,29 +100,38 @@ const appMessages = (): CatalogueDocument[] => [
       selection: { start: 13, end: 13 },
     },
   }),
-  event(
+  eventDocument(
     {
       event: COMPOSER_BAR_EVENT.text,
       payload: { text: "Hello", selection: { start: 0, end: 5 } },
     },
     "beforeDraft",
   ),
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.send,
     payload: { text: "Summarise the attached report.", draftId: DRAFT_ID },
   }),
-  event({ event: COMPOSER_BAR_EVENT.stop, payload: {} }),
-  event({ event: COMPOSER_BAR_EVENT.audio, payload: { on: true } }, "on"),
-  event({ event: COMPOSER_BAR_EVENT.audio, payload: { on: false } }, "off"),
-  event({ event: COMPOSER_BAR_EVENT.dictation, payload: { on: true } }, "on"),
-  event({
+  eventDocument({ event: COMPOSER_BAR_EVENT.stop, payload: {} }),
+  eventDocument(
+    { event: COMPOSER_BAR_EVENT.audio, payload: { on: true } },
+    "on",
+  ),
+  eventDocument(
+    { event: COMPOSER_BAR_EVENT.audio, payload: { on: false } },
+    "off",
+  ),
+  eventDocument(
+    { event: COMPOSER_BAR_EVENT.dictation, payload: { on: true } },
+    "on",
+  ),
+  eventDocument({
     event: COMPOSER_BAR_EVENT.chosen,
     payload: {
       menu: COMPOSER_BAR_MENU.add,
       itemId: ADD_MENU_ID.uploadComputer,
     },
   }),
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.toggled,
     payload: {
       menu: COMPOSER_BAR_MENU.add,
@@ -152,26 +139,26 @@ const appMessages = (): CatalogueDocument[] => [
       on: false,
     },
   }),
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.chipRemoved,
     payload: { chipId: `${COMPOSER_CHIP_PREFIX.file}f-1` },
   }),
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.chipAction,
     payload: { chipId: `${COMPOSER_CHIP_PREFIX.file}f-3` },
   }),
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.noticeAction,
     payload: {
       noticeId: COMPOSER_NOTICE_ID.queued,
       actionId: COMPOSER_NOTICE_ACTION.editQueued,
     },
   }),
-  event({
+  eventDocument({
     event: COMPOSER_BAR_EVENT.noticeDismissed,
     payload: { noticeId: COMPOSER_NOTICE_ID.queued },
   }),
-  event({ event: COMPOSER_BAR_EVENT.height, payload: { height: 58 } }),
+  eventDocument({ event: COMPOSER_BAR_EVENT.height, payload: { height: 58 } }),
 ];
 
 /**
