@@ -1,21 +1,20 @@
 import { t } from "@lingui/core/macro";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useErrorReportFeature } from "@/providers/FeatureConfigProvider";
-import { renderFrontendErrorReport } from "@/utils/errorReport";
+import {
+  copyErrorReportLabel,
+  useFrontendErrorReport,
+} from "@/hooks/ui/useFrontendErrorReport";
 
 import { Button } from "../Controls/Button";
 import { CheckIcon, CopyIcon } from "../icons";
 
-import type { FrontendErrorReportOptions } from "@/utils/errorReport";
+import type { ErrorReportOptions } from "@/hooks/ui/useFrontendErrorReport";
 
 export interface CopyErrorButtonProps {
   error?: unknown;
   report?: string | null;
-  reportOptions?: Omit<
-    FrontendErrorReportOptions,
-    "template" | "environment" | "platform"
-  >;
+  reportOptions?: ErrorReportOptions;
   className?: string;
   iconOnly?: boolean;
 }
@@ -27,22 +26,9 @@ export function CopyErrorButton({
   className,
   iconOnly = false,
 }: CopyErrorButtonProps) {
-  const config = useErrorReportFeature();
   const [isCopied, setIsCopied] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
-  const errorReport = useMemo(
-    () =>
-      report ??
-      (error === undefined
-        ? null
-        : renderFrontendErrorReport(error, {
-            ...reportOptions,
-            template: config.errorReportTemplate,
-            environment: config.environment,
-            platform: config.platform,
-          })),
-    [config, error, report, reportOptions],
-  );
+  const errorReport = useFrontendErrorReport(error, reportOptions, report);
 
   useEffect(
     () => () => {
@@ -66,7 +52,7 @@ export function CopyErrorButton({
     resetTimerRef.current = window.setTimeout(() => setIsCopied(false), 2000);
   }, [errorReport]);
 
-  if (!config.showCopyErrorReport || !errorReport) {
+  if (!errorReport) {
     return null;
   }
 
@@ -87,14 +73,7 @@ export function CopyErrorButton({
         id: "chat.message.error.copy_report.aria",
         message: "Copy error report",
       })}
-      title={
-        iconOnly
-          ? t({
-              id: "chat.message.error.copy_report",
-              message: "Copy error report",
-            })
-          : undefined
-      }
+      title={iconOnly ? copyErrorReportLabel() : undefined}
     >
       {!iconOnly &&
         (isCopied
@@ -102,10 +81,7 @@ export function CopyErrorButton({
               id: "chat.message.error.copy_report.copied",
               message: "Copied",
             })
-          : t({
-              id: "chat.message.error.copy_report",
-              message: "Copy error report",
-            }))}
+          : copyErrorReportLabel())}
     </Button>
   );
 }

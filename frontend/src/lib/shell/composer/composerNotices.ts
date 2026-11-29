@@ -60,7 +60,6 @@ export function useComposerNotice(
       },
     );
     // `data` is what changes; the handlers are read when they run.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [report, source, data]);
   useEffect(() => () => report?.(source, null), [report, source]);
 }
