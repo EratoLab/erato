@@ -1,0 +1,241 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { schemaChecks } from "@/lib/shell/catalogue/schemaChecks";
+import schema from "@/lib/shell/contract/composerBar.v1.schema.json";
+import {
+  emitHostShellEvent,
+  installHostShell,
+  removeHostShell,
+  shellAnswers,
+} from "@/test/hostShellStub";
+
+import { COMPOSER_BAR_FIXTURES } from "./__fixtures__/composerBar.fixtures";
+import { describeComposerBar } from "./describeComposerBar";
+import { useComposerBar } from "./useComposerBar";
+
+import type { ComposerBarHandlers, ComposerBarOptions } from "./useComposerBar";
+
+vi.mock("@/lib/shell/icons/drawShellIcon", () => ({
+  ICON_WAIT_MS: 0,
+  drawnShellIcon: () => ({ png: "iVBORw0KGgo" }),
+  drawShellIcon: () => Promise.resolve({ png: "iVBORw0KGgo" }),
+  drawShellIcons: () => Promise.resolve(),
+}));
+
+const checks = schemaChecks(schema);
+const typed = describeComposerBar(COMPOSER_BAR_FIXTURES.typed);
+const streaming = describeComposerBar(COMPOSER_BAR_FIXTURES.streaming);
+
+const handlers = (): ComposerBarHandlers => ({
+  text: vi.fn(),
+  send: vi.fn(),
+  stop: vi.fn(),
+  audio: vi.fn(),
+  dictation: vi.fn(),
+  chosen: vi.fn(),
+  toggled: vi.fn(),
+  chipRemoved: vi.fn(),
+  chipAction: vi.fn(),
+  noticeAction: vi.fn(),
+  noticeDismissed: vi.fn(),
+});
+
+/** The "+" menu's entries: a pick is taken from them. */
+const ADD_ENTRIES = [{ id: "upload:computer", label: "Upload from Computer" }];
+
+type Options = Omit<ComposerBarOptions, "addEntries">;
+const render = (initial: Options) =>
+  renderHook(
+    (options: Options) =>
+      useComposerBar({ addEntries: ADD_ENTRIES, ...options }),
+    { initialProps: initial },
+  );
+
+const shellDrawing = () =>
+  installHostShell(
+    { composerBar: 1, systemMenus: 1 },
+    shellAnswers({
+      "composerBar.set": { set: true },
+      "composerBar.setText": { set: true },
+      "composerBar.focus": { focused: true },
+      "composerBar.hide": null,
+    }),
+  );
+
+const calls = (request: ReturnType<typeof shellDrawing>, method: string) =>
+  request.mock.calls.filter(([name]) => name === method);
+
+describe("useComposerBar", () => {
+  afterEach(() => removeHostShell());
+
+  it("keeps the web composer where the app offers no bar", () => {
+    const { result } = render({
+      bar: typed,
+      text: "",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    expect(result.current.active).toBe(false);
+  });
+
+  it("sends a bar the schema takes, and the draft once it is drawn", async () => {
+    const request = shellDrawing();
+    const { result } = render({
+      bar: typed,
+      text: "Hello",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    const [[, bar]] = calls(request, "composerBar.set");
+    expect(checks.errors({ method: "composerBar.set", params: bar })).toEqual(
+      [],
+    );
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toEqual([
+        ["composerBar.setText", { text: "Hello", draftId: "chat-1" }],
+      ]),
+    );
+  });
+
+  it("hears what the person types and does not put it back", async () => {
+    const request = shellDrawing();
+    const heard = handlers();
+    const { result, rerender } = render({
+      bar: typed,
+      text: "",
+      draftId: "chat-1",
+      handlers: heard,
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(1),
+    );
+
+    act(() =>
+      emitHostShellEvent("composerBar.text", {
+        text: "Hi @",
+        draftId: "chat-1",
+        selection: { start: 4, end: 4 },
+      }),
+    );
+    expect(heard.text).toHaveBeenCalledWith("Hi @", { start: 4, end: 4 });
+    rerender({ bar: typed, text: "Hi @", draftId: "chat-1", handlers: heard });
+    // Typed under another chat's draft: dropped.
+    act(() =>
+      emitHostShellEvent("composerBar.text", {
+        text: "old",
+        draftId: "chat-0",
+        selection: { start: 3, end: 3 },
+      }),
+    );
+    expect(heard.text).toHaveBeenCalledTimes(1);
+
+    // The page's own change, after the send, goes into the field.
+    rerender({ bar: typed, text: "", draftId: "chat-1", handlers: heard });
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(2),
+    );
+    expect(calls(request, "composerBar.setText")[1]).toEqual([
+      "composerBar.setText",
+      { text: "", draftId: "chat-1" },
+    ]);
+  });
+
+  it("hands each tap to the page", async () => {
+    shellDrawing();
+    const heard = handlers();
+    const { result } = render({
+      bar: streaming,
+      text: "",
+      draftId: "chat-1",
+      handlers: heard,
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    act(() => {
+      emitHostShellEvent("composerBar.send", { text: "Go", draftId: "chat-1" });
+      emitHostShellEvent("composerBar.stop", {});
+      emitHostShellEvent("composerBar.audio", { on: true });
+      emitHostShellEvent("composerBar.dictation", { on: false });
+      emitHostShellEvent("composerBar.chosen", {
+        menu: "add",
+        itemId: "upload:computer",
+      });
+      emitHostShellEvent("composerBar.toggled", {
+        menu: "add",
+        itemId: "tool:web_search",
+        on: true,
+      });
+      emitHostShellEvent("composerBar.chipRemoved", { chipId: "file:f-1" });
+      emitHostShellEvent("composerBar.chipAction", { chipId: "file:f-3" });
+      emitHostShellEvent("composerBar.noticeAction", {
+        noticeId: "queued",
+        actionId: "edit",
+      });
+      emitHostShellEvent("composerBar.noticeDismissed", { noticeId: "queued" });
+      emitHostShellEvent("composerBar.height", { height: 64 });
+    });
+    expect(heard.send).toHaveBeenCalledWith("Go");
+    expect(heard.stop).toHaveBeenCalled();
+    expect(heard.audio).toHaveBeenCalledWith(true);
+    expect(heard.dictation).toHaveBeenCalledWith(false);
+    await waitFor(() =>
+      expect(heard.chosen).toHaveBeenCalledWith("upload:computer"),
+    );
+    expect(heard.toggled).toHaveBeenCalledWith("tool:web_search", true);
+    expect(heard.chipRemoved).toHaveBeenCalledWith("file:f-1");
+    expect(heard.chipAction).toHaveBeenCalledWith("file:f-3");
+    expect(heard.noticeAction).toHaveBeenCalledWith("queued", "edit");
+    expect(heard.noticeDismissed).toHaveBeenCalledWith("queued");
+    expect(result.current.height).toBe(64);
+  });
+
+  it("steps aside while the web composer shows, and for good when unsupported", async () => {
+    const request = shellDrawing();
+    const { result, rerender } = render({
+      bar: typed,
+      text: "",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    rerender({ bar: null, text: "", draftId: "chat-1", handlers: handlers() });
+    await waitFor(() => expect(result.current.active).toBe(false));
+    expect(calls(request, "composerBar.hide")).toHaveLength(1);
+
+    request.mockImplementation((method: string) =>
+      Promise.resolve(
+        method === "composerBar.set"
+          ? { set: false, unsupported: ["chips[0].badge"] }
+          : null,
+      ),
+    );
+    rerender({
+      bar: streaming,
+      text: "",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    await waitFor(() =>
+      expect(calls(request, "composerBar.set")).toHaveLength(2),
+    );
+    expect(result.current.active).toBe(false);
+    // The page keeps its web composer: later bars are not sent.
+    rerender({ bar: typed, text: "", draftId: "chat-1", handlers: handlers() });
+    await act(async () => {});
+    expect(calls(request, "composerBar.set")).toHaveLength(2);
+  });
+
+  it("puts the caret in the bar's field while it is drawn", async () => {
+    shellDrawing();
+    const { result } = render({
+      bar: typed,
+      text: "",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await expect(result.current.focus()).resolves.toBe(true);
+  });
+});

@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useId, useLayoutEffect, useRef } from "react";
 
-import { CloseIcon, LockIcon, ResolvedIcon } from "@/components/ui/icons";
+import { CloseIcon, ResolvedIcon } from "@/components/ui/icons";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 
 import { useLiveAnnouncement } from "./ComposerContext/useLiveAnnouncement";
 import { getFacetDisplayName } from "./facetDisplayName";
@@ -137,7 +138,7 @@ export const ComposerToolChips = ({
                   className="inline-flex shrink-0 opacity-70"
                 >
                   {locked ? (
-                    <LockIcon className="size-[13px]" />
+                    <COMPOSER_ICONS.lock className="size-[13px]" />
                   ) : (
                     <CloseIcon className="size-[13px]" />
                   )}

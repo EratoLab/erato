@@ -1,4 +1,4 @@
-import { plural, t } from "@lingui/core/macro";
+import { t } from "@lingui/core/macro";
 import clsx from "clsx";
 import {
   Fragment,
@@ -11,7 +11,11 @@ import {
 } from "react";
 
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
-import { toolsHeaderLabel } from "@/lib/shell/menus/addMenuTexts";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
+import {
+  addMenuTriggerLabel,
+  toolsHeaderLabel,
+} from "@/lib/shell/menus/addMenuTexts";
 
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
 import { Button } from "../Controls/Button";
@@ -23,12 +27,7 @@ import {
 } from "../Controls/PopoverPanel";
 import { Row, ROW_ITEM_SELECTOR } from "../Controls/Row";
 import { SpinnerIcon } from "../Feedback/SpinnerIcon";
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  PlusIcon,
-} from "../icons";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
 
 import type { NativeMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import type React from "react";
@@ -579,20 +578,7 @@ export function ChatInputAddMenu({
           variant="icon-only"
           size="sm"
           disabled={isBusy}
-          aria-label={
-            selectedToolCount > 0
-              ? t({
-                  id: "chatInput.addMenu.triggerWithTools",
-                  message: plural(selectedToolCount, {
-                    one: "Add files and tools, # tool switched on",
-                    other: "Add files and tools, # tools switched on",
-                  }),
-                })
-              : t({
-                  id: "chatInput.addMenu.trigger",
-                  message: "Add files and tools",
-                })
-          }
+          aria-label={addMenuTriggerLabel(selectedToolCount)}
           data-testid="chat-input-add-menu-trigger"
           className={className}
           icon={
@@ -600,7 +586,7 @@ export function ChatInputAddMenu({
               <SpinnerIcon size="md" style={TRIGGER_RING_STYLE} />
             ) : selectedToolCount > 0 ? (
               <span className="relative flex">
-                <PlusIcon className="size-5" />
+                <COMPOSER_ICONS.add className="size-5" />
                 <CountBadge
                   variant="attention"
                   className="absolute -end-2 -top-1.5"
@@ -611,7 +597,7 @@ export function ChatInputAddMenu({
                 </CountBadge>
               </span>
             ) : (
-              <PlusIcon className="size-5" />
+              <COMPOSER_ICONS.add className="size-5" />
             )
           }
         />

@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 
 export type AddMenuFileSource = "computer" | "sharepoint";
 
@@ -22,3 +22,15 @@ export const toolsHeaderLabel = (): string =>
 
 export const modelHeaderLabel = (): string =>
   t({ id: "chatInput.addMenu.modelHeader", message: "Model" });
+
+/** The "+" button's name, with the tools switched on where it shows them. */
+export const addMenuTriggerLabel = (selectedToolCount: number): string =>
+  selectedToolCount > 0
+    ? t({
+        id: "chatInput.addMenu.triggerWithTools",
+        message: plural(selectedToolCount, {
+          one: "Add files and tools, # tool switched on",
+          other: "Add files and tools, # tools switched on",
+        }),
+      })
+    : t({ id: "chatInput.addMenu.trigger", message: "Add files and tools" });

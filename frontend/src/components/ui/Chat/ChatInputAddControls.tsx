@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { componentRegistry } from "@/config/componentRegistry";
 import { useChatFileSources } from "@/hooks/files/useChatFileSources";
@@ -21,6 +21,24 @@ import { CloudFilePickerModal } from "../FileUpload/CloudFilePickerModal";
 import type { UseChatFileSourcesParams } from "@/hooks/files/useChatFileSources";
 import type { FacetInfo } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
+import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
+
+/**
+ * The "+" as a host app's composer bar takes it: its menu's state, and what
+ * a pick in that menu does, as a pick in the page's own menu does it.
+ */
+export interface ChatInputAddMenuForBar {
+  menu: AddMenuState;
+  /** The menu's entries, or null where it stays web (`describeAddMenu`). */
+  entries: MenuDescription;
+  /** A file is being read in. */
+  busy: boolean;
+  disabled: boolean;
+  /** Its cloud picker is open. */
+  dialogOpen: boolean;
+  choose: (itemId: string) => void;
+  toggle: (itemId: string, on: boolean) => void;
+}
 
 /** The rows besides uploads and tools, as data; absent ones are not offered. */
 export type ChatInputAddMenuData = Pick<
@@ -65,6 +83,15 @@ export interface ChatInputAddControlsProps {
   disabled?: boolean;
   /** Extra gate for file-source rows (e.g. attachment limit reached). */
   uploadDisabled?: boolean;
+  /**
+   * A host app's composer bar: told the "+" whenever it changes, or null
+   * once gone. While the bar is `active` it draws the "+", so the page's
+   * own system menu is not attached.
+   */
+  composerBar?: {
+    active: boolean;
+    onAddMenu: (add: ChatInputAddMenuForBar | null) => void;
+  };
 }
 
 /**
@@ -85,6 +112,7 @@ export function ChatInputAddControls({
   selectedToolCount,
   disabled = false,
   uploadDisabled = false,
+  composerBar,
 }: ChatInputAddControlsProps) {
   const {
     isProcessing,
@@ -173,10 +201,39 @@ export function ChatInputAddControls({
   const nativeMenu = useSystemMenu({
     id: "chat-input-add",
     mode: "attach",
-    entries: waiting ? null : describeAddMenu(state),
+    entries: waiting || composerBar?.active ? null : describeAddMenu(state),
     onChoose: choose,
     onToggle: toggle,
   });
+
+  // The bar hears of the "+" when its data changes; a pick runs this
+  // render's handlers.
+  const latest = useRef({ state, choose, toggle });
+  useLayoutEffect(() => {
+    latest.current = { state, choose, toggle };
+  });
+  const onAddMenu = composerBar?.onAddMenu;
+  const cloudPickerOpen = cloudPickerProps?.isOpen === true;
+  const reported = onAddMenu
+    ? JSON.stringify([state, isProcessing, disabled, cloudPickerOpen])
+    : "";
+  useEffect(() => {
+    if (!onAddMenu) return;
+    const add: ChatInputAddMenuForBar = {
+      menu: latest.current.state,
+      entries: describeAddMenu(latest.current.state),
+      busy: isProcessing,
+      disabled,
+      dialogOpen: cloudPickerOpen,
+      choose: (itemId) => latest.current.choose(itemId),
+      toggle: (itemId, on) => latest.current.toggle(itemId, on),
+    };
+    onAddMenu(add);
+    // `reported` is the data, read from `latest`; the handlers are read when
+    // a pick runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onAddMenu, reported]);
+  useEffect(() => () => onAddMenu?.(null), [onAddMenu]);
 
   return (
     <>
