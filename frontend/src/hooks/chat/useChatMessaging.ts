@@ -50,6 +50,7 @@ import {
   spokenPartBegins,
   spokenPartEnds,
   stopSpeechPlayback,
+  takeInterruptedReply,
   useSpeechPlayback,
   writtenPartArrives,
 } from "@/hooks/audio/speechPlayback";
@@ -2551,6 +2552,8 @@ export function useChatMessaging(
           ? takeSpokenTurnLanguage()
           : undefined;
         if (spokenLanguage) requestBody.spoken_language = spokenLanguage;
+        const interruptedReply = takeInterruptedReply(previousMessageId);
+        if (interruptedReply) requestBody.interrupted_reply = interruptedReply;
         beginSpeechResponse(streamKey);
         if (useSpeechPlayback.getState().spokenTurn === streamKey)
           beginWaitTurn(streamKey, { language: voiceTurnLanguage() });

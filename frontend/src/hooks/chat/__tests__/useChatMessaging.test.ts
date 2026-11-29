@@ -5,7 +5,10 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { setIdToken } from "@/auth/tokenStore";
 import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
-import { useSpeechPlayback } from "@/hooks/audio/speechPlayback";
+import {
+  takeInterruptedReply,
+  useSpeechPlayback,
+} from "@/hooks/audio/speechPlayback";
 import * as waitLines from "@/hooks/audio/waitLines";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { clientOperationHandlerRegistry } from "@/lib/clientOperations/handlers";
@@ -122,6 +125,11 @@ vi.mock("@/utils/sse/sseClient", () => {
     }),
   };
 });
+
+vi.mock("@/hooks/audio/speechPlayback", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/audio/speechPlayback")>()),
+  takeInterruptedReply: vi.fn(),
+}));
 
 vi.mock("@/hooks/audio/waitLines", async (importOriginal) => {
   const actual =
@@ -4468,7 +4476,7 @@ describe("useChatMessaging", () => {
     expect(result.current.messageOrder).toHaveLength(0);
   });
 
-  it("sends the last reply as the previous message, not the placeholder it adds for the new one", async () => {
+  const lastReplyAnswered = () =>
     mockUseChatMessages.mockReturnValue({
       data: {
         messages: [
@@ -4496,23 +4504,41 @@ describe("useChatMessaging", () => {
       error: null,
       refetch: vi.fn().mockResolvedValue({}),
     });
+  const sentFollowUp = async () => {
     const { result } = renderHook(() => useChatMessaging("chat-123"), {
       wrapper: TestWrapper,
     });
-
-    // The connection still open from the resume attempt makes the send wait
-    // before it reads the conversation, after its placeholders have rendered.
     await act(async () => {
       await result.current.sendMessage("Follow-up");
     });
-
     const submit = mockCreateSSEConnection.mock.calls
       .filter((call: unknown[]) =>
         (call[0] as string).endsWith("/submitstream"),
       )
       .at(-1);
-    expect(JSON.parse(submit?.[1].body as string)).toMatchObject({
-      previous_message_id: "msg-asst-1",
+    return JSON.parse(submit?.[1].body as string) as Record<string, unknown>;
+  };
+
+  it("sends the last reply as the previous message, not the placeholder it adds for the new one", async () => {
+    lastReplyAnswered();
+    // The connection still open from the resume attempt makes the send wait
+    // before it reads the conversation, after its placeholders have rendered.
+    const body = await sentFollowUp();
+    expect(body).toMatchObject({ previous_message_id: "msg-asst-1" });
+    expect(body).not.toHaveProperty("interrupted_reply");
+  });
+
+  it("tells the server what was heard of the reply it answers when its voice was cut off", async () => {
+    lastReplyAnswered();
+    vi.mocked(takeInterruptedReply).mockReturnValueOnce({
+      message_id: "msg-asst-1",
+      heard: "Hello!",
+    });
+    const body = await sentFollowUp();
+    expect(takeInterruptedReply).toHaveBeenLastCalledWith("msg-asst-1");
+    expect(body.interrupted_reply).toEqual({
+      message_id: "msg-asst-1",
+      heard: "Hello!",
     });
   });
 

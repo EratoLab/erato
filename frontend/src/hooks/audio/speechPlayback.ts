@@ -7,7 +7,7 @@ import {
   resumePlaybackContext,
 } from "./pcmPlayback";
 
-import type { PcmChunk } from "./pcmPlayback";
+import type { OnScheduled, PcmChunk } from "./pcmPlayback";
 
 interface SpeechState {
   conversational: boolean;
@@ -66,6 +66,8 @@ export interface Said {
   endsAt: number;
   /** All its audio is scheduled: the next passage has begun. */
   complete: boolean;
+  /** The reply's own words, not a wait line. */
+  reply?: boolean;
 }
 let said: Said[] = [];
 const MAX_SAID = 40;
@@ -88,6 +90,7 @@ export function noteVoiceChunk(
   text: string | undefined,
   startsAt: number,
   endsAt: number,
+  reply = false,
 ) {
   const last = said.at(-1);
   if (text === undefined) {
@@ -97,7 +100,7 @@ export function noteVoiceChunk(
   if (last) last.complete = true;
   said = [
     ...said.slice(-(MAX_SAID - 1)),
-    { text, startsAt, endsAt, complete: false },
+    { text, startsAt, endsAt, complete: false, reply },
   ];
 }
 
@@ -131,6 +134,39 @@ export function voiceTextAt(log: readonly Said[], at: number): string {
     Math.max(0, spot - HEARD_BEFORE_CHARS),
     spot + HEARD_AFTER_CHARS,
   )}`.trim();
+}
+
+/** At most the end of what was heard goes to the next message. */
+const HEARD_MAX_CHARS = 1000;
+
+/**
+ * The reply's own words the voice had said by playback time `at`: its
+ * passages begun by then, the one sounding up to the last word it reached
+ * at its own pace.
+ */
+export function replyHeardUntil(log: readonly Said[], at: number): string {
+  const begun = log.filter((entry) => entry.reply && entry.startsAt <= at);
+  // A passage said on after a pause, or started again by the app shell, is
+  // logged again: its later entry is where it went on.
+  const passages = begun.filter(
+    (entry, index) => begun[index + 1]?.text !== entry.text,
+  );
+  const heard = passages
+    .map(({ text, startsAt, endsAt, complete }) => {
+      if (complete && at >= endsAt) return text;
+      const duration = endsAt - startsAt;
+      const rate =
+        complete && duration > 0.5 ? text.length / duration : CHARS_PER_SECOND;
+      const spot = Math.round((at - startsAt) * rate);
+      if (spot >= text.length) return text;
+      const reached = text.slice(0, spot);
+      return /\s/.test(text[spot]) ? reached : reached.replace(/\S+$/, "");
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (heard.length <= HEARD_MAX_CHARS) return heard;
+  return heard.slice(heard.indexOf(" ", heard.length - HEARD_MAX_CHARS) + 1);
 }
 
 /**
@@ -231,6 +267,8 @@ const settleQuiet = () => {
   quietWaiters = [];
   for (const resolve of waiters) resolve();
 };
+const noteReplyChunk: OnScheduled = (text, startsAt, endsAt) =>
+  noteVoiceChunk(text, startsAt, endsAt, true);
 const queue = createPcmQueue(() => {
   clearUnderrun();
   settleQuiet();
@@ -242,7 +280,7 @@ const queue = createPcmQueue(() => {
     underrunTimer = undefined;
     if (replyQuiet()) useSpeechPlayback.setState({ playing: false });
   }, UNDERRUN_HOLD_MS);
-}, noteVoiceChunk);
+}, noteReplyChunk);
 const interruptListeners = new Set<() => void>();
 
 /**
@@ -334,8 +372,44 @@ export async function unlockSpeechPlayback() {
     useSpeechPlayback.setState({ blocked: true });
   }
 }
+/**
+ * The reply whose voice was stopped before its end, and what of it had been
+ * said by then: the next message tells the model.
+ */
+let interruptedReply: { messageId: string; heard: string } | null = null;
+
+function noteInterruptedReply() {
+  const context = playbackContext();
+  if (!accepting || activeMessage === undefined || !context) return;
+  const at = held === null ? context.currentTime : pausedAt;
+  const unsaid =
+    held === null ? queue.active || Boolean(gate?.length) : held.length > 0;
+  if (at === null || (!unsaid && audioEnded)) return;
+  const heard = replyHeardUntil(said, at);
+  if (heard) interruptedReply = { messageId: activeMessage, heard };
+}
+
+/**
+ * For a message that answers `messageId`: what the user heard of that reply,
+ * when its voice was stopped before the end, sending this message included.
+ * Taken once.
+ */
+export function takeInterruptedReply(
+  messageId: string | undefined,
+): { message_id: string; heard: string } | undefined {
+  noteInterruptedReply();
+  const taken = interruptedReply;
+  interruptedReply = null;
+  if (!taken || taken.messageId !== messageId) return undefined;
+  return { message_id: taken.messageId, heard: taken.heard };
+}
+
 export function stopSpeechPlayback(streamKey?: string) {
   if (streamKey !== undefined && acceptingStream !== streamKey) return;
+  noteInterruptedReply();
+  silence();
+}
+function silence() {
   accepting = false;
   held = null;
   gate = null;
@@ -403,7 +477,8 @@ export function resumeSpeechPlayback() {
 }
 export function beginSpeechResponse(streamKey?: string) {
   acceptingStream = streamKey;
-  stopSpeechPlayback();
+  silence();
+  interruptedReply = null;
   activeMessage = undefined;
   lastSequence = -1;
   accepting =
@@ -506,7 +581,7 @@ export function moveSpeechStream(from: string, to: string) {
 }
 export function speechFailed(streamKey?: string) {
   if (streamKey !== undefined && acceptingStream !== streamKey) return;
-  stopSpeechPlayback();
+  silence();
   useSpeechPlayback.setState({ failed: true });
 }
 export function playSpeechChunk(
