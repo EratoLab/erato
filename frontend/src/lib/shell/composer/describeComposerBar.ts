@@ -1,13 +1,13 @@
 /* eslint-disable lingui/no-unlocalized-strings -- icon names, and ids the page reads back */
-import { t } from "@lingui/core/macro";
-
+import { dismissLabel } from "@/components/ui/Feedback/dismissLabel";
 import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { addMenuTriggerLabel } from "@/lib/shell/menus/addMenuTexts";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
-import { toShellMenuItems } from "@/lib/shell/menus/menuEntry";
+import { menuItems } from "@/lib/shell/menus/menuEntry";
+import { shellText } from "@/lib/shell/text";
 import { removeAttachmentLabel } from "@/utils/attachmentLabels";
 
-import { composerControls } from "./composerControls";
+import { composerControls, selectedToolCount } from "./composerControls";
 import {
   audioModeButtonLabel,
   audioModeStatusText,
@@ -39,16 +39,14 @@ import type {
 } from "@/components/ui/Chat/ComposerContext/types";
 import type { AudioTranscriptionState } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import type {
-  ShellComposerAdd,
   ShellComposerBar,
   ShellComposerButton,
   ShellComposerChip,
   ShellComposerColors,
   ShellComposerNotice,
 } from "@/lib/shell/contract/composerBar";
-import type { ShellMenuIcon } from "@/lib/shell/contract/systemMenus";
+import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
-import type { MenuEntry, MenuIcon } from "@/lib/shell/menus/menuEntry";
 
 /**
  * A state of the composer the bar does not draw. While one lasts the page
@@ -72,6 +70,8 @@ export type ComposerWebOnly =
 export interface ComposerFileChip {
   id: string;
   filename: string;
+  /** Its type's icon, as the theme maps it (`getFileTypeIcon`). */
+  iconId: string;
   audio_transcription?: AudioTranscriptionState;
   /** The recorder still holds the recording, so its transcription can run again. */
   retryable?: boolean;
@@ -115,19 +115,8 @@ export interface ComposerBarState extends ComposerControlsState {
     attachedFiles: readonly unknown[];
     waitsFor: ComposerQueueWait;
   };
-}
-
-type WithIcon<T> = Omit<T, "icon"> & { icon?: MenuIcon };
-
-/** The bar as data, with icons named; `toShellComposerBar` draws them. */
-export interface ComposerBarDescription
-  extends Omit<ShellComposerBar, "add" | "chips" | "buttons"> {
-  add?: Omit<ShellComposerAdd, "icon" | "items"> & {
-    icon: MenuIcon;
-    entries: MenuEntry[];
-  };
-  chips?: WithIcon<ShellComposerChip>[];
-  buttons: WithIcon<ShellComposerButton>[];
+  /** The theme's, for the appearance the page shows now. */
+  colors: ShellComposerColors;
 }
 
 export const COMPOSER_CHIP_PREFIX = { file: "file:", mode: "mode:" } as const;
@@ -151,7 +140,6 @@ export function chipChoice(
 
 // The schema's limits; past them the page keeps its web composer.
 const LIMITS = {
-  text: 1000,
   chips: 50,
   notices: 6,
   noticeActions: 2,
@@ -160,16 +148,10 @@ const LIMITS = {
 /** A queued message shows as one short line. */
 const PREVIEW_LENGTH = 120;
 
-/** At most `max` code points, as JSON Schema counts them. */
-const clamp = (text: string, max = LIMITS.text): string => {
-  const points = Array.from(text);
-  return points.length <= max ? text : `${points.slice(0, max - 1).join("")}…`;
-};
-
 const button = (
   control: ComposerControl,
   state: ComposerBarState,
-): WithIcon<ShellComposerButton> => {
+): Named<ShellComposerButton> => {
   const { audioMode, recording, microphone } = state;
   switch (control) {
     case "audioWhileReply":
@@ -238,7 +220,7 @@ const button = (
   }
 };
 
-const fileChip = (file: ComposerFileChip): WithIcon<ShellComposerChip> => {
+const fileChip = (file: ComposerFileChip): Named<ShellComposerChip> => {
   const { id, filename, locked } = file;
   const transcription = audioTranscriptionTileStatus(file, {
     retryable: file.retryable ?? false,
@@ -251,35 +233,35 @@ const fileChip = (file: ComposerFileChip): WithIcon<ShellComposerChip> => {
   const action = transcription?.action;
   return {
     id: `${COMPOSER_CHIP_PREFIX.file}${id}`,
-    label: clamp(words?.excerpt ?? words?.placeholder ?? filename),
+    label: shellText(words?.excerpt ?? words?.placeholder ?? filename),
     ...(transcription?.metaLabel
-      ? { detail: clamp(transcription.metaLabel) }
+      ? { detail: shellText(transcription.metaLabel) }
       : {}),
-    icon: { name: "file" },
+    icon: { iconId: file.iconId, fallback: "file" },
     ...(transcription?.tone ? { tone: transcription.tone } : {}),
     ...(transcription?.busy ? { busy: true as const } : {}),
     ...(action
       ? {
           action: {
             label: action.label,
-            spokenLabel: clamp(action.name),
+            spokenLabel: shellText(action.name),
             ...(action.disabled ? { disabled: true as const } : {}),
           },
         }
       : {}),
     remove: {
-      label: clamp(cancel?.name ?? removeAttachmentLabel(filename)),
+      label: shellText(cancel?.name ?? removeAttachmentLabel(filename)),
       ...(locked && !cancel ? { disabled: true as const } : {}),
     },
   };
 };
 
-const modeChip = (mode: ComposerMode): WithIcon<ShellComposerChip> => ({
+const modeChip = (mode: ComposerMode): Named<ShellComposerChip> => ({
   id: `${COMPOSER_CHIP_PREFIX.mode}${mode.id}`,
-  label: clamp(mode.label),
+  label: shellText(mode.label),
   ...(mode.icon === "lock" ? { icon: { name: "lock" as const } } : {}),
   remove: {
-    label: clamp(mode.endLabel),
+    label: shellText(mode.endLabel),
     ...(mode.locked ? { disabled: true as const } : {}),
   },
 });
@@ -287,18 +269,18 @@ const modeChip = (mode: ComposerMode): WithIcon<ShellComposerChip> => ({
 const notice = (entry: ComposerNotice): ShellComposerNotice => ({
   id: entry.id,
   tone: entry.tone,
-  text: clamp(entry.text),
-  ...(entry.progressLabel ? { progress: clamp(entry.progressLabel) } : {}),
+  text: shellText(entry.text),
+  ...(entry.progressLabel ? { progress: shellText(entry.progressLabel) } : {}),
   ...(entry.busy ? { busy: true } : {}),
   ...(entry.actions?.length
     ? {
         actions: entry.actions.map(({ id, label }) => ({
           id,
-          label: clamp(label),
+          label: shellText(label),
         })),
       }
     : {}),
-  ...(entry.onDismiss ? { dismissLabel: t`Dismiss` } : {}),
+  ...(entry.onDismiss ? { dismissLabel: dismissLabel() } : {}),
 });
 
 const queuedNotice = (
@@ -310,7 +292,7 @@ const queuedNotice = (
   actions: [
     {
       id: COMPOSER_NOTICE_ACTION.editQueued,
-      label: clamp(
+      label: shellText(
         queuedMessagePreview(queued).split("\n")[0] ?? "",
         PREVIEW_LENGTH,
       ),
@@ -323,13 +305,11 @@ const queuedNotice = (
 /**
  * The composer as the app's bar draws it, or `null` while it is in a state
  * the bar does not cover; the page then shows its web composer. Texts are the
- * web composer's own, in the active locale; `colors` are the theme's, for
- * the appearance the page shows now.
+ * web composer's own, in the active locale.
  */
 export function describeComposerBar(
   state: ComposerBarState,
-  colors: ShellComposerColors,
-): ComposerBarDescription | null {
+): Named<ShellComposerBar> | null {
   if (state.webOnly) return null;
   const notices = [
     ...state.notices.map(notice),
@@ -351,20 +331,19 @@ export function describeComposerBar(
     audioMode?.on === true
       ? typeof audioMode.status === "string"
         ? audioModeStatusText(audioMode.status)
-        : clamp(heldHesitationText(audioMode.status.heldHesitation))
+        : shellText(heldHesitationText(audioMode.status.heldHesitation))
       : undefined;
-  const toolCount = Math.min(
-    state.add?.menu.selectedFacetIds.length ?? 0,
-    LIMITS.count,
-  );
+  const toolCount = state.add
+    ? Math.min(selectedToolCount(state.add.menu), LIMITS.count)
+    : 0;
 
   return {
     field: {
-      placeholder: clamp(state.placeholder),
+      placeholder: shellText(state.placeholder),
       ...(state.sendLimit ? { error: true } : {}),
       ...(state.locked ? { locked: true } : {}),
       ...(state.locked?.reason
-        ? { lockedReason: clamp(state.locked.reason) }
+        ? { lockedReason: shellText(state.locked.reason) }
         : {}),
     },
     ...(status ? { status } : {}),
@@ -373,7 +352,7 @@ export function describeComposerBar(
           add: {
             label: addMenuTriggerLabel(toolCount),
             icon: { name: "add" },
-            entries,
+            items: menuItems(entries),
             ...(toolCount > 0 ? { count: toolCount } : {}),
             ...(state.add.busy ? { busy: true } : {}),
             ...(state.add.disabled ? { disabled: true } : {}),
@@ -383,34 +362,6 @@ export function describeComposerBar(
     ...(chips.length > 0 ? { chips } : {}),
     ...(notices.length > 0 ? { notices } : {}),
     buttons: composerControls(state).map((control) => button(control, state)),
-    colors,
-  };
-}
-
-/**
- * The wire's bar. An icon without a drawing is left out, so the app draws
- * its own for that button and a failed drawing costs the picture only.
- */
-export function toShellComposerBar(
-  bar: ComposerBarDescription,
-  drawIcon: (icon: MenuIcon) => ShellMenuIcon | undefined,
-): ShellComposerBar {
-  const drawn = <T extends { icon?: MenuIcon }>({ icon, ...rest }: T) => {
-    const png = icon ? drawIcon(icon) : undefined;
-    return { ...rest, ...(png ? { icon: png } : {}) };
-  };
-  const { add, chips, buttons, ...rest } = bar;
-  return {
-    ...rest,
-    ...(add
-      ? {
-          add: (({ entries, ...trigger }) => ({
-            ...drawn(trigger),
-            items: toShellMenuItems(entries, drawIcon),
-          }))(add),
-        }
-      : {}),
-    ...(chips ? { chips: chips.map(drawn) } : {}),
-    buttons: buttons.map(drawn),
+    colors: state.colors,
   };
 }

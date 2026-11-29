@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { schemaChecks } from "@/lib/shell/catalogue/schemaChecks";
 import schema from "@/lib/shell/contract/composerBar.v1.schema.json";
-import { menuRuleViolations } from "@/lib/shell/menus/menuRules";
+import { describeCatalogue, expectFixturesVary } from "@/test/shellCatalogue";
 
 import {
   COMPOSER_BAR_FIXTURES,
   COMPOSER_BAR_STATE_KEYS,
 } from "./__fixtures__/composerBar.fixtures";
-import { buildComposerBarCatalogue } from "./catalogue";
+import { buildCatalogue } from "./catalogue";
 
 import type { ShellComposerBar } from "@/lib/shell/contract/composerBar";
 
 const checks = schemaChecks(schema);
-const catalogue = buildComposerBarCatalogue();
+const catalogue = buildCatalogue();
 const { fixtures } = catalogue.index;
 
 const barOf = (document: unknown): ShellComposerBar | undefined => {
@@ -23,41 +23,13 @@ const barOf = (document: unknown): ShellComposerBar | undefined => {
     : undefined;
 };
 
-describe("the composerBar catalogue", () => {
-  it.each(catalogue.documents.map(({ name, document }) => [name, document]))(
-    "%s fits the schema",
-    (_name, document) => {
-      expect(checks.errors(document)).toEqual([]);
-    },
-  );
+describeCatalogue(catalogue, schema, (document) => {
+  const items = barOf(document)?.add?.items;
+  return items ? [["add.items", items]] : [];
+});
 
-  it("holds the + menus to the rules the schema cannot say", () => {
-    const breaches = catalogue.documents.flatMap(({ name, document }) => {
-      const items = barOf(document)?.add?.items;
-      return items ? menuRuleViolations(items).map((v) => `${name}: ${v}`) : [];
-    });
-    expect(breaches).toEqual([]);
-  });
-
-  it("names each chip and notice once", () => {
-    for (const { name, document } of catalogue.documents) {
-      const bar = barOf(document);
-      for (const list of [bar?.chips ?? [], bar?.notices ?? []]) {
-        const ids = list.map(({ id }) => id);
-        expect(new Set(ids).size, name).toBe(ids.length);
-      }
-    }
-  });
-
-  it("uses every property, value and alternative of the schema", () => {
-    const documents = catalogue.documents.map(({ document }) => document);
-    expect(checks.unused(documents)).toEqual([]);
-  });
-
-  it("describes every fixture, or keeps the web composer", () => {
-    expect(Object.keys(fixtures).sort()).toEqual(
-      Object.keys(COMPOSER_BAR_FIXTURES).sort(),
-    );
+describe("the composerBar catalogue's bars", () => {
+  it("draws a button in every bar, and keeps the web composer where it must", () => {
     for (const name of Object.values(fixtures)) {
       if (name === null) continue;
       const document = catalogue.documents.find((d) => d.name === name);
@@ -70,22 +42,10 @@ describe("the composerBar catalogue", () => {
     expect(fixtures.noticeTooBusy).toBeNull();
     expect(fixtures.manyFiles).toBeNull();
   });
-
-  it("names each document once", () => {
-    const names = catalogue.documents.map(({ name }) => name);
-    expect(new Set(names).size).toBe(names.length);
-  });
 });
 
 describe("the composer bar fixtures", () => {
-  it.each(COMPOSER_BAR_STATE_KEYS)("vary %s", (key) => {
-    const values = new Set(
-      Object.values(COMPOSER_BAR_FIXTURES).map((state) =>
-        JSON.stringify(state[key]),
-      ),
-    );
-    expect(values.size).toBeGreaterThan(1);
-  });
+  expectFixturesVary(COMPOSER_BAR_FIXTURES, COMPOSER_BAR_STATE_KEYS);
 });
 
 describe("the composerBar schema", () => {
@@ -118,6 +78,13 @@ describe("the composerBar schema", () => {
     [
       "a reason on a field that is not locked",
       { ...base, field: { placeholder: "x", lockedReason: "Uploading" } },
+    ],
+    [
+      "a reason on a field that is unlocked",
+      {
+        ...base,
+        field: { placeholder: "x", locked: false, lockedReason: "Uploading" },
+      },
     ],
     [
       "a colour that is not #rrggbb",

@@ -1,4 +1,6 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the buttons' names */
+import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
+
 /**
  * Where a microphone flow stands: off, starting up (or winding up its
  * session) before audio arrives, capturing, or finishing what it heard.
@@ -8,6 +10,53 @@ export type ComposerCapturePhase =
   | "starting"
   | "capturing"
   | "finishing";
+
+/** What the composer's recorders report, as `composerPhases` reads them. */
+export interface ComposerRecorderFlags {
+  /** Dictation, or the recorder conversational audio mode shares with it. */
+  isDictating: boolean;
+  isDictationStarting: boolean;
+  isDictationCompleting: boolean;
+  isCapturingAudio: boolean;
+  /** The transcript recording. */
+  isRecording: boolean;
+  isRecordingCapturingAudio: boolean;
+  isRecordingUpload: boolean;
+}
+
+/** Where the microphone and the transcript recording stand. */
+export function composerPhases(flags: ComposerRecorderFlags): {
+  microphone: ComposerCapturePhase;
+  recording: ComposerCapturePhase;
+} {
+  const microphone: ComposerCapturePhase =
+    flags.isCapturingAudio && flags.isDictating
+      ? "capturing"
+      : flags.isDictationStarting || flags.isDictating || flags.isCapturingAudio
+        ? "starting"
+        : flags.isDictationCompleting
+          ? "finishing"
+          : "off";
+  const recording: ComposerCapturePhase = flags.isRecording
+    ? flags.isRecordingCapturingAudio
+      ? "capturing"
+      : "starting"
+    : flags.isRecordingUpload
+      ? "finishing"
+      : "off";
+  return { microphone, recording };
+}
+
+/**
+ * The tools switched on, as the "+" counts them: a selected tool the server
+ * no longer offers does not count.
+ */
+export function selectedToolCount(
+  menu: Pick<AddMenuState, "facets" | "selectedFacetIds">,
+): number {
+  const selected = new Set(menu.selectedFacetIds);
+  return menu.facets.filter((facet) => selected.has(facet.id)).length;
+}
 
 /** What decides the round buttons after the composer's field. */
 export interface ComposerControlsState {

@@ -74,7 +74,7 @@
       "additionalProperties": false,
       "properties": {
         "result": { "const": "composerBar.set" },
-        "value": { "$ref": "#/$defs/SetResult" }
+        "value": { "$ref": "shapes.v1.schema.json#/$defs/SetResult" }
       }
     },
     "SetTextResultMessage": {
@@ -119,7 +119,7 @@
       "additionalProperties": false,
       "properties": {
         "event": { "const": "composerBar.stop" },
-        "payload": { "$ref": "#/$defs/EmptyEvent" }
+        "payload": { "$ref": "shapes.v1.schema.json#/$defs/Empty" }
       }
     },
     "AudioEventMessage": {
@@ -204,25 +204,10 @@
       }
     },
 
-    "Id": {
-      "description": "Chosen by the page; names one chip, notice, action or draft.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
     "Typed": {
       "description": "What the field holds, as the person typed it; may be empty.",
       "type": "string",
       "maxLength": 200000
-    },
-    "Color": {
-      "description": "An sRGB colour from the page's theme, for the appearance it shows now.",
-      "type": "string",
-      "pattern": "^#[0-9a-fA-F]{6}$"
-    },
-    "SpokenLabel": {
-      "description": "What VoiceOver reads in place of the label (\"Edit queued message\").",
-      "$ref": "systemMenus.v1.schema.json#/$defs/Text"
     },
     "Selection": {
       "description": "The caret, or the marked part of the text, in UTF-16 code units as a JavaScript string counts them; `end` is not before `start`.",
@@ -282,18 +267,20 @@
         },
         "error": {
           "description": "The draft is over a limit: the placeholder and the field's edge take the error colour.",
-          "const": true
+          "type": "boolean"
         },
         "locked": {
           "description": "The person cannot type now (a file uploads, a recording runs); the text stays.",
-          "const": true
+          "type": "boolean"
         },
         "lockedReason": {
           "description": "Why it is locked; read by VoiceOver.",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         }
       },
-      "dependentRequired": { "lockedReason": ["locked"] }
+      "dependentRequired": { "lockedReason": ["locked"] },
+      "if": { "required": ["lockedReason"] },
+      "then": { "properties": { "locked": { "const": true } } }
     },
     "Add": {
       "description": "The \"+\" before the field and its menu, drawn as `systemMenus` draws an attached menu; picks come back as `chosen` and `toggled` with `menu: \"add\"`.",
@@ -315,9 +302,9 @@
         },
         "busy": {
           "description": "A file is being read in: a spinner, and the menu does not open.",
-          "const": true
+          "type": "boolean"
         },
-        "disabled": { "const": true }
+        "disabled": { "type": "boolean" }
       }
     },
     "Chip": {
@@ -325,7 +312,7 @@
       "required": ["id", "label"],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "#/$defs/Id" },
+        "id": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
         "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
         "detail": {
           "description": "A second, smaller text: a recording's length, \"Transcribing…\", what went wrong.",
@@ -335,7 +322,7 @@
         "tone": { "enum": ["error"] },
         "busy": {
           "description": "Still being worked on (a recording uploading or transcribing): a spinner.",
-          "const": true
+          "type": "boolean"
         },
         "action": {
           "description": "One button on the chip (\"Retry\"); a tap sends `chipAction`.",
@@ -344,8 +331,10 @@
           "additionalProperties": false,
           "properties": {
             "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
-            "spokenLabel": { "$ref": "#/$defs/SpokenLabel" },
-            "disabled": { "const": true }
+            "spokenLabel": {
+              "$ref": "shapes.v1.schema.json#/$defs/SpokenLabel"
+            },
+            "disabled": { "type": "boolean" }
           }
         },
         "remove": {
@@ -358,7 +347,7 @@
               "description": "What VoiceOver reads for it (\"Remove report.pdf\", \"Allow changes again\").",
               "$ref": "systemMenus.v1.schema.json#/$defs/Text"
             },
-            "disabled": { "const": true }
+            "disabled": { "type": "boolean" }
           }
         }
       }
@@ -368,7 +357,7 @@
       "required": ["id", "tone", "text"],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "#/$defs/Id" },
+        "id": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
         "tone": { "enum": ["info", "warning", "error"] },
         "text": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
         "progress": {
@@ -377,7 +366,7 @@
         },
         "busy": {
           "description": "A spinner in place of the tone's mark.",
-          "const": true
+          "type": "boolean"
         },
         "actions": {
           "description": "Buttons at the end of the line; a tap sends `noticeAction`. Each id once in its notice.",
@@ -389,9 +378,11 @@
             "required": ["id", "label"],
             "additionalProperties": false,
             "properties": {
-              "id": { "$ref": "#/$defs/Id" },
+              "id": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
               "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
-              "spokenLabel": { "$ref": "#/$defs/SpokenLabel" }
+              "spokenLabel": {
+                "$ref": "shapes.v1.schema.json#/$defs/SpokenLabel"
+              }
             }
           }
         },
@@ -419,13 +410,13 @@
         },
         "prominent": {
           "description": "Filled with the accent colour.",
-          "const": true
+          "type": "boolean"
         },
         "busy": {
           "description": "Starting or finishing: a spinner in place of the icon.",
-          "const": true
+          "type": "boolean"
         },
-        "disabled": { "const": true }
+        "disabled": { "type": "boolean" }
       },
       "allOf": [
         {
@@ -442,36 +433,14 @@
       "required": ["accent", "onAccent"],
       "additionalProperties": false,
       "properties": {
-        "accent": { "$ref": "#/$defs/Color" },
+        "accent": { "$ref": "shapes.v1.schema.json#/$defs/Color" },
         "onAccent": {
           "description": "An icon on the accent colour.",
-          "$ref": "#/$defs/Color"
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
         }
       }
     },
 
-    "SetResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["set"],
-          "additionalProperties": false,
-          "properties": { "set": { "const": true } }
-        },
-        {
-          "description": "The app cannot draw the description; the page keeps its web composer, and an earlier bar goes.",
-          "type": "object",
-          "required": ["set", "unsupported"],
-          "additionalProperties": false,
-          "properties": {
-            "set": { "const": false },
-            "unsupported": {
-              "$ref": "systemMenus.v1.schema.json#/$defs/UnsupportedPaths"
-            }
-          }
-        }
-      ]
-    },
     "SetTextParams": {
       "description": "Puts text in the field, only when the page changes it itself: after it took a sent message (`\"\"`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text.",
       "type": "object",
@@ -479,7 +448,7 @@
       "additionalProperties": false,
       "properties": {
         "text": { "$ref": "#/$defs/Typed" },
-        "draftId": { "$ref": "#/$defs/Id" },
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
         "selection": { "$ref": "#/$defs/Selection" }
       }
     },
@@ -513,7 +482,7 @@
       "additionalProperties": false,
       "properties": {
         "text": { "$ref": "#/$defs/Typed" },
-        "draftId": { "$ref": "#/$defs/Id" },
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
         "selection": { "$ref": "#/$defs/Selection" }
       }
     },
@@ -524,13 +493,8 @@
       "additionalProperties": false,
       "properties": {
         "text": { "$ref": "#/$defs/Typed" },
-        "draftId": { "$ref": "#/$defs/Id" }
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" }
       }
-    },
-    "EmptyEvent": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {}
     },
     "SwitchEvent": {
       "description": "The person asked to start (`on`) or end it.",
@@ -565,22 +529,24 @@
       "type": "object",
       "required": ["chipId"],
       "additionalProperties": false,
-      "properties": { "chipId": { "$ref": "#/$defs/Id" } }
+      "properties": { "chipId": { "$ref": "shapes.v1.schema.json#/$defs/Id" } }
     },
     "NoticeActionEvent": {
       "type": "object",
       "required": ["noticeId", "actionId"],
       "additionalProperties": false,
       "properties": {
-        "noticeId": { "$ref": "#/$defs/Id" },
-        "actionId": { "$ref": "#/$defs/Id" }
+        "noticeId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "actionId": { "$ref": "shapes.v1.schema.json#/$defs/Id" }
       }
     },
     "NoticeDismissedEvent": {
       "type": "object",
       "required": ["noticeId"],
       "additionalProperties": false,
-      "properties": { "noticeId": { "$ref": "#/$defs/Id" } }
+      "properties": {
+        "noticeId": { "$ref": "shapes.v1.schema.json#/$defs/Id" }
+      }
     },
     "HeightEvent": {
       "description": "How much of the page's visible area the bar covers from its bottom edge, in CSS pixels, keyboard excluded (the page's visible area already ends above it). Sent when it changes and after each `set`; 0 once the bar is hidden.",

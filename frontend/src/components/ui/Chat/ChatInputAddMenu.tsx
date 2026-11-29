@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import {
   addMenuTriggerLabel,
   toolsHeaderLabel,
@@ -26,12 +27,7 @@ import {
 } from "../Controls/PopoverPanel";
 import { Row, ROW_ITEM_SELECTOR } from "../Controls/Row";
 import { SpinnerIcon } from "../Feedback/SpinnerIcon";
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  PlusIcon,
-} from "../icons";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
 
 import type { NativeMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import type React from "react";
@@ -590,7 +586,7 @@ export function ChatInputAddMenu({
               <SpinnerIcon size="md" style={TRIGGER_RING_STYLE} />
             ) : selectedToolCount > 0 ? (
               <span className="relative flex">
-                <PlusIcon className="size-5" />
+                <COMPOSER_ICONS.add className="size-5" />
                 <CountBadge
                   variant="attention"
                   className="absolute -end-2 -top-1.5"
@@ -601,7 +597,7 @@ export function ChatInputAddMenu({
                 </CountBadge>
               </span>
             ) : (
-              <PlusIcon className="size-5" />
+              <COMPOSER_ICONS.add className="size-5" />
             )
           }
         />

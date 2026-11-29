@@ -8,6 +8,11 @@ export const DEFAULT_WAVEFORM_MAX_BAR_HEIGHT_PX = 14;
 // so these map to {6px, 10px, 14px, 10px, 6px}.
 export const AUDIO_MODE_STATIC_BAR_PATTERN: readonly number[] = [3, 5, 7, 5, 3];
 
+/** `Waveform`'s default bars in pixels: `w-0.5` wide, `gap-0.5` apart, in `h-5`. */
+const BAR_WIDTH_PX = 2;
+const BAR_GAP_PX = 2;
+const BOX_PX = 20;
+
 interface WaveformProps {
   /**
    * Final per-bar heights in pixels. Indexes beyond `heights.length` fall
@@ -93,5 +98,34 @@ export function Waveform({
         );
       })}
     </span>
+  );
+}
+
+/**
+ * The audio-mode button's resting waveform as an SVG, at `Waveform`'s
+ * default geometry: the picture a host app's bar takes.
+ */
+export function AudioModeGlyph({ className }: { className?: string }) {
+  const heights = audioLevelsToBarHeights(AUDIO_MODE_STATIC_BAR_PATTERN);
+  const pitch = BAR_WIDTH_PX + BAR_GAP_PX;
+  const left = (BOX_PX - (heights.length * pitch - BAR_GAP_PX)) / 2;
+  return (
+    <svg
+      viewBox={`0 0 ${BOX_PX} ${BOX_PX}`}
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      {heights.map((height, index) => (
+        <rect
+          key={index}
+          x={left + index * pitch}
+          y={(BOX_PX - height) / 2}
+          width={BAR_WIDTH_PX}
+          height={height}
+          rx={BAR_WIDTH_PX / 2}
+        />
+      ))}
+    </svg>
   );
 }
