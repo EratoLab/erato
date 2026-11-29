@@ -41,10 +41,16 @@ const handlers = (): ComposerBarHandlers => ({
   noticeDismissed: vi.fn(),
 });
 
-const render = (initial: ComposerBarOptions) =>
-  renderHook((options: ComposerBarOptions) => useComposerBar(options), {
-    initialProps: initial,
-  });
+/** The "+" menu's entries: a pick is taken from them. */
+const ADD_ENTRIES = [{ id: "upload:computer", label: "Upload from Computer" }];
+
+type Options = Omit<ComposerBarOptions, "addEntries">;
+const render = (initial: Options) =>
+  renderHook(
+    (options: Options) =>
+      useComposerBar({ addEntries: ADD_ENTRIES, ...options }),
+    { initialProps: initial },
+  );
 
 const shellDrawing = () =>
   installHostShell(
@@ -174,7 +180,9 @@ describe("useComposerBar", () => {
     expect(heard.stop).toHaveBeenCalled();
     expect(heard.audio).toHaveBeenCalledWith(true);
     expect(heard.dictation).toHaveBeenCalledWith(false);
-    expect(heard.chosen).toHaveBeenCalledWith("upload:computer");
+    await waitFor(() =>
+      expect(heard.chosen).toHaveBeenCalledWith("upload:computer"),
+    );
     expect(heard.toggled).toHaveBeenCalledWith("tool:web_search", true);
     expect(heard.chipRemoved).toHaveBeenCalledWith("file:f-1");
     expect(heard.chipAction).toHaveBeenCalledWith("file:f-3");

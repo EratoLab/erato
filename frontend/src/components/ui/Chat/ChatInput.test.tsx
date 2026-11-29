@@ -47,6 +47,7 @@ import { UploadTooLargeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
+import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
   emitHostShellEvent,
@@ -1424,6 +1425,7 @@ describe("ChatInput", () => {
       act(() =>
         composerBar?.onAddMenu({
           menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
           busy: false,
           disabled: false,
           choose,

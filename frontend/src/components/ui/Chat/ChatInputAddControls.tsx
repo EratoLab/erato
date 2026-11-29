@@ -21,6 +21,7 @@ import { CloudFilePickerModal } from "../FileUpload/CloudFilePickerModal";
 import type { UseChatFileSourcesParams } from "@/hooks/files/useChatFileSources";
 import type { FacetInfo } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
+import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
 
 /**
  * The "+" as a host app's composer bar takes it: its menu's state, and what
@@ -28,6 +29,8 @@ import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
  */
 export interface ChatInputAddMenuForBar {
   menu: AddMenuState;
+  /** The menu's entries, or null where it stays web (`describeAddMenu`). */
+  entries: MenuDescription;
   /** A file is being read in. */
   busy: boolean;
   disabled: boolean;
@@ -215,6 +218,7 @@ export function ChatInputAddControls({
     if (!onAddMenu) return;
     const add: ChatInputAddMenuForBar = {
       menu: latest.current.state,
+      entries: describeAddMenu(latest.current.state),
       busy: isProcessing,
       disabled,
       choose: (itemId) => latest.current.choose(itemId),

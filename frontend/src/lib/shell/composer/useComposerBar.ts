@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import { hostShellWithCapability } from "@/lib/hostShell";
@@ -19,14 +19,16 @@ import {
   payloadText,
 } from "@/lib/shell/contract/shellPayload";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
+import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
+import { playHaptic } from "@/lib/shellHaptics";
 
-import type { HostShell } from "@/lib/hostShell";
 import type {
   ComposerSelection,
   ShellComposerBar,
   ShellComposerColors,
 } from "@/lib/shell/contract/composerBar";
 import type { Named } from "@/lib/shell/icons/namedIcons";
+import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
 
 /* eslint-disable lingui/no-unlocalized-strings -- the payloads' field names */
 
@@ -37,6 +39,7 @@ export interface ComposerBarHandlers {
   stop: () => void;
   audio: (on: boolean) => void;
   dictation: (on: boolean) => void;
+  /** An entry of the "+" menu, after the confirmation it asks for. */
   chosen: (itemId: string) => void;
   toggled: (itemId: string, on: boolean) => void;
   chipRemoved: (chipId: string) => void;
@@ -48,9 +51,11 @@ export interface ComposerBarHandlers {
 export interface ComposerBarOptions {
   /**
    * The bar with its icons named, or `null` while the web composer shows (a
-   * state the bar does not draw). The same object while nothing changed.
+   * state the bar does not draw).
    */
   bar: Named<ShellComposerBar> | null;
+  /** The "+" menu's entries as they are now, which a pick is taken from. */
+  addEntries: readonly MenuEntry[];
   /** The draft as the page holds it; put in the field when the page changed it. */
   text: string;
   /** The draft it belongs to, such as the chat. */
@@ -65,8 +70,6 @@ export interface ComposerBar {
   height: number;
   /** Puts the caret in the bar's field; false where it could not. */
   focus: () => Promise<boolean>;
-  /** The shell, for a pick in the bar's menu that asks first. */
-  shell: HostShell | null;
 }
 
 /** Whether the host app offers the bar; it is worth describing only then. */
@@ -83,10 +86,17 @@ export const offersComposerBar = (): boolean =>
  */
 export function useComposerBar({
   bar,
+  addEntries,
   text,
   draftId,
   handlers,
 }: ComposerBarOptions): ComposerBar {
+  // The same description while nothing in it changed.
+  const barJson = bar ? JSON.stringify(bar) : null;
+  const described = useMemo(
+    () => (barJson ? (JSON.parse(barJson) as Named<ShellComposerBar>) : null),
+    [barJson],
+  );
   const [height, setHeight] = useState(0);
   // What the field holds as far as the page knows: the last text it put in
   // or heard back. Text the page holds otherwise is the page's own change.
@@ -114,7 +124,7 @@ export function useComposerBar({
   const { drawn, shell } = useDescribedPiece({
     capability: COMPOSER_BAR_CAPABILITY,
     version: COMPOSER_BAR_VERSION,
-    described: bar,
+    described,
     events: {
       [COMPOSER_BAR_EVENT.text]: (payload) => {
         const typed = payloadText(payload, "text");
@@ -134,11 +144,15 @@ export function useComposerBar({
       [COMPOSER_BAR_EVENT.dictation]: toggle("dictation"),
       [COMPOSER_BAR_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
-        if (pick?.menu === COMPOSER_BAR_MENU.add) handlers.chosen(pick.itemId);
+        if (pick?.menu !== COMPOSER_BAR_MENU.add || !shell) return;
+        void chooseMenuEntry(shell, addEntries, pick.itemId).then((entry) => {
+          if (entry) handlers.chosen(entry.id);
+        });
       },
       [COMPOSER_BAR_EVENT.toggled]: (payload) => {
         const pick = menuPickOf(payload);
         if (pick?.menu === COMPOSER_BAR_MENU.add && pick.on !== undefined) {
+          playHaptic("selection");
           handlers.toggled(pick.itemId, pick.on);
         }
       },
@@ -188,7 +202,7 @@ export function useComposerBar({
     }
   };
 
-  return { active: drawn, height: drawn ? height : 0, focus, shell };
+  return { active: drawn, height: drawn ? height : 0, focus };
 }
 
 /**
