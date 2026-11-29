@@ -94,6 +94,13 @@ describe("composerPhases", () => {
   it.each<[string, Partial<ComposerRecorderFlags>, string, string]>([
     ["nothing runs", {}, "off", "off"],
     ["dictation waits for audio", { isDictating: true }, "starting", "off"],
+    ["dictation starts up", { isDictationStarting: true }, "starting", "off"],
+    [
+      "audio mode's recorder hears, dictation off",
+      { isCapturingAudio: true },
+      "starting",
+      "off",
+    ],
     [
       "dictation hears the person",
       { isDictating: true, isCapturingAudio: true },

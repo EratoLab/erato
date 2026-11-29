@@ -1,6 +1,6 @@
 /* eslint-disable lingui/no-unlocalized-strings -- icon names, and ids the page reads back */
-import { composerContextIconName } from "@/components/ui/Chat/ComposerContext/composerContextIcons";
 import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
+import { composerContextIconName } from "@/lib/shell/icons/composerIcons";
 import { addMenuTriggerLabel } from "@/lib/shell/menus/addMenuTexts";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { menuItems } from "@/lib/shell/menus/menuEntry";
