@@ -1,8 +1,8 @@
 import clsx from "clsx";
 
 import { useThemedIcon } from "@/hooks/ui/useThemedIcon";
+import { dismissLabel } from "@/utils/dismissLabel";
 
-import { dismissLabel } from "./dismissLabel";
 import { Button } from "../Controls/Button";
 import { CloseIcon, ResolvedIcon } from "../icons";
 

@@ -12867,7 +12867,7 @@ msgstr "Dictée audio en cours"
 msgid "Dictation stopped automatically after the configured maximum duration."
 msgstr "La dictée s’est arrêtée automatiquement après la durée maximale configurée."
 
-#: src/components/ui/Feedback/dismissLabel.ts
+#: src/utils/dismissLabel.ts
 msgid "Dismiss"
 msgstr "Fermer"
 

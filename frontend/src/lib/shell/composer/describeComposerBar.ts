@@ -1,11 +1,11 @@
 /* eslint-disable lingui/no-unlocalized-strings -- icon names, and ids the page reads back */
-import { dismissLabel } from "@/components/ui/Feedback/dismissLabel";
 import { audioTranscriptionTileStatus } from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { addMenuTriggerLabel } from "@/lib/shell/menus/addMenuTexts";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { menuItems } from "@/lib/shell/menus/menuEntry";
 import { shellText } from "@/lib/shell/text";
 import { removeAttachmentLabel } from "@/utils/attachmentLabels";
+import { dismissLabel } from "@/utils/dismissLabel";
 
 import { composerControls, selectedToolCount } from "./composerControls";
 import {
