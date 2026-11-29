@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { CATALOGUE_ICON_PNG } from "@/lib/shell/catalogue/catalogueIcon";
+import { catalogueDrawn } from "@/lib/shell/catalogue/catalogueIcon";
+import { drawIcons, namedIcons } from "@/lib/shell/icons/namedIcons";
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
+import { SHELL_TEXT_MAX } from "@/lib/shell/text";
 
 import { CHAT_LIST_PANEL_FIXTURES } from "./__fixtures__/chatListPanel.fixtures";
 import {
@@ -11,13 +13,11 @@ import {
 
 import type { ChatListPanelState, ListedChats } from "./describeChatListPanel";
 import type { ChatListPanel } from "@/lib/shell/contract/chatListPanel";
-import type { MenuIcon } from "@/lib/shell/menus/menuEntry";
 
-const drawn = () => ({ png: CATALOGUE_ICON_PNG });
 const describe_ = (state: ChatListPanelState) => {
-  const panel = describeChatListPanel(state, drawn);
+  const panel = describeChatListPanel(state);
   if (!panel) throw new Error("the panel stays web");
-  return panel;
+  return drawIcons<ChatListPanel>(panel, catalogueDrawn);
 };
 const sections = (panel: ChatListPanel) =>
   "sections" in panel.chats ? panel.chats.sections : [];
@@ -28,17 +28,13 @@ const withLists = (more: Partial<ListedChats>): ChatListPanelState => {
 
 describe("describeChatListPanel", () => {
   it("stays web while a kit draws the list", () => {
-    expect(
-      describeChatListPanel(CHAT_LIST_PANEL_FIXTURES.kitList, drawn),
-    ).toBeNull();
+    expect(describeChatListPanel(CHAT_LIST_PANEL_FIXTURES.kitList)).toBeNull();
   });
 
   it("asks the theme's icons, with the list's own where it names none", () => {
-    const asked: MenuIcon[] = [];
-    describeChatListPanel(CHAT_LIST_PANEL_FIXTURES.themedIcons, (icon) => {
-      asked.push(icon);
-      return undefined;
-    });
+    const asked = namedIcons(
+      describeChatListPanel(CHAT_LIST_PANEL_FIXTURES.themedIcons),
+    );
     expect(asked).toEqual(
       expect.arrayContaining([
         { iconId: "custom-search", fallback: "search" },
@@ -46,11 +42,9 @@ describe("describeChatListPanel", () => {
         { iconId: "custom-chat" },
       ]),
     );
-    const plain: MenuIcon[] = [];
-    describeChatListPanel(CHAT_LIST_PANEL_FIXTURES.typical, (icon) => {
-      plain.push(icon);
-      return undefined;
-    });
+    const plain = namedIcons(
+      describeChatListPanel(CHAT_LIST_PANEL_FIXTURES.typical),
+    );
     expect(plain).toEqual(expect.arrayContaining([{ name: "search" }]));
     expect(plain).not.toContainEqual({ iconId: "custom-chat" });
   });
@@ -119,9 +113,39 @@ describe("describeChatListPanel", () => {
     const rows = sections(describe_(CHAT_LIST_PANEL_FIXTURES.typical)).flatMap(
       (section) => section.rows,
     );
-    expect(rows.find((row) => row.id === "c-archived")?.label).toBe(
+    expect(rows.find((row) => row.id === "c-archived")?.spokenLabel).toBe(
       "Old plan, Archived",
     );
-    expect(rows.find((row) => row.id === "c-shared")?.label).toBeUndefined();
+    expect(
+      rows.find((row) => row.id === "c-shared")?.spokenLabel,
+    ).toBeUndefined();
+  });
+
+  it("sends no initials for a person without a name, and a name for the button", () => {
+    const account = describe_(CHAT_LIST_PANEL_FIXTURES.withoutName).account;
+    expect(account?.initials).toBeUndefined();
+    expect(account?.label).toBe("Account");
+    expect(describe_(CHAT_LIST_PANEL_FIXTURES.typical).account?.initials).toBe(
+      "RE",
+    );
+  });
+
+  it("cuts a title past the contract's limit, so the panel is still drawn", () => {
+    const { typical } = CHAT_LIST_PANEL_FIXTURES;
+    const { recent } = typical.chats as ListedChats;
+    if (!("chats" in recent)) throw new Error("typical lists its chats flat");
+    const [first] = recent.chats;
+    const long = withLists({
+      recent: {
+        chats: [
+          { ...first, session: { ...first.session, title: "a".repeat(5000) } },
+        ],
+        folded: false,
+      },
+    });
+    const [row] = sections(describe_(long))
+      .filter((section) => section.id === PANEL_SECTION_ID.recent)
+      .flatMap((section) => section.rows);
+    expect(Array.from(row.title)).toHaveLength(SHELL_TEXT_MAX);
   });
 });

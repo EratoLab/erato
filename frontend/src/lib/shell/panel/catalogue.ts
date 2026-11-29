@@ -1,5 +1,8 @@
 /* eslint-disable lingui/no-unlocalized-strings -- document names and sample ids of the catalogue */
-import { CATALOGUE_ICON_PNG } from "@/lib/shell/catalogue/catalogueIcon";
+import {
+  documentName,
+  fixtureDocuments,
+} from "@/lib/shell/catalogue/catalogueDocuments";
 import {
   CHAT_LIST_PANEL_CAPABILITY,
   CHAT_LIST_PANEL_EVENT,
@@ -21,8 +24,8 @@ import type {
 } from "@/lib/shell/contract/chatListPanel";
 
 /**
- * Document names are `set.<fixture>`, `request.<method>` or `app.<case>`;
- * `fixtures` names each fixture's document, or null where the panel stays web.
+ * Document names are `documentName`'s; `fixtures` names each fixture's
+ * document, or null where the panel stays web.
  */
 type ChatListPanelCatalogue = CapabilityCatalogue<
   ChatListPanelRequest | ChatListPanelAppMessage,
@@ -31,32 +34,41 @@ type ChatListPanelCatalogue = CapabilityCatalogue<
 
 type CatalogueDocument = ChatListPanelCatalogue["documents"][number];
 
-const drawn = () => ({ png: CATALOGUE_ICON_PNG });
+const answer = (
+  kase: string,
+  document: Extract<ChatListPanelAppMessage, { result: string }>,
+): CatalogueDocument => ({
+  name: documentName.result(CHAT_LIST_PANEL_METHOD.set, kase),
+  document,
+});
 
 const event = (
-  name: string,
-  document: ChatListPanelAppMessage,
-): CatalogueDocument => ({ name: `app.${name}`, document });
+  kase: string | undefined,
+  document: Extract<ChatListPanelAppMessage, { event: string }>,
+): CatalogueDocument => ({
+  name: documentName.event(document.event, kase),
+  document,
+});
 
 const appMessages = (): CatalogueDocument[] => [
-  event("set.set", {
+  answer("set", {
     result: CHAT_LIST_PANEL_METHOD.set,
     value: { set: true },
   }),
-  event("set.unsupported", {
+  answer("unsupported", {
     result: CHAT_LIST_PANEL_METHOD.set,
     value: { set: false, unsupported: ["chats.sections[0].rows[2].badge"] },
   }),
-  event("selected.row", {
+  event("row", {
     event: CHAT_LIST_PANEL_EVENT.selected,
     payload: { section: PANEL_SECTION_ID.recent, id: "c-finished" },
   }),
-  event("selected.header", {
+  event("header", {
     event: CHAT_LIST_PANEL_EVENT.selected,
     payload: { id: PANEL_ROW_ID.search },
   }),
-  event("newChat", { event: CHAT_LIST_PANEL_EVENT.newChat, payload: {} }),
-  event("chosen.row", {
+  event(undefined, { event: CHAT_LIST_PANEL_EVENT.newChat, payload: {} }),
+  event("row", {
     event: CHAT_LIST_PANEL_EVENT.chosen,
     payload: {
       menu: "row",
@@ -65,7 +77,7 @@ const appMessages = (): CatalogueDocument[] => [
       itemId: "archive",
     },
   }),
-  event("chosen.filter", {
+  event("filter", {
     event: CHAT_LIST_PANEL_EVENT.chosen,
     payload: {
       menu: "filter",
@@ -73,11 +85,11 @@ const appMessages = (): CatalogueDocument[] => [
       itemId: "groupBy:date",
     },
   }),
-  event("chosen.account", {
+  event("account", {
     event: CHAT_LIST_PANEL_EVENT.chosen,
     payload: { menu: "account", itemId: "settings" },
   }),
-  event("toggled.filter", {
+  event("filter", {
     event: CHAT_LIST_PANEL_EVENT.toggled,
     payload: {
       menu: "filter",
@@ -86,52 +98,36 @@ const appMessages = (): CatalogueDocument[] => [
       on: true,
     },
   }),
-  event("folded", {
+  event(undefined, {
     event: CHAT_LIST_PANEL_EVENT.folded,
     payload: { section: PANEL_SECTION_ID.pinned, folded: true },
   }),
-  event("loadMore", {
+  event(undefined, {
     event: CHAT_LIST_PANEL_EVENT.loadMore,
     payload: { section: PANEL_SECTION_ID.recent },
   }),
-  event("opened", { event: CHAT_LIST_PANEL_EVENT.opened, payload: {} }),
-  event("closed", { event: CHAT_LIST_PANEL_EVENT.closed, payload: {} }),
+  event(undefined, { event: CHAT_LIST_PANEL_EVENT.opened, payload: {} }),
+  event(undefined, { event: CHAT_LIST_PANEL_EVENT.closed, payload: {} }),
 ];
 
-export function buildChatListPanelCatalogue(): ChatListPanelCatalogue {
-  const fixtures: Record<string, string | null> = {};
-  const documents: CatalogueDocument[] = [];
-  for (const [fixture, state] of Object.entries(CHAT_LIST_PANEL_FIXTURES)) {
-    const panel = describeChatListPanel(state, drawn);
-    fixtures[fixture] = panel ? `set.${fixture}` : null;
-    if (panel) {
-      documents.push({
-        name: `set.${fixture}`,
-        document: { method: CHAT_LIST_PANEL_METHOD.set, params: panel },
-      });
-    }
-  }
-  const undrawn = describeChatListPanel(
-    CHAT_LIST_PANEL_FIXTURES.typical,
-    () => undefined,
-  );
-  if (undrawn) {
-    documents.push({
-      name: "set.iconsNotDrawn",
-      document: { method: CHAT_LIST_PANEL_METHOD.set, params: undrawn },
-    });
-  }
-  documents.push(
-    ...(["open", "close", "hide"] as const).map((method) => ({
-      name: `request.${method}`,
-      document: { method: CHAT_LIST_PANEL_METHOD[method] },
-    })),
-    ...appMessages(),
-  );
+export function buildCatalogue(): ChatListPanelCatalogue {
+  const { documents, fixtures } = fixtureDocuments({
+    method: CHAT_LIST_PANEL_METHOD.set,
+    fixtures: CHAT_LIST_PANEL_FIXTURES,
+    describe: describeChatListPanel,
+    undrawn: "typical",
+  });
   return {
     capability: CHAT_LIST_PANEL_CAPABILITY,
     version: CHAT_LIST_PANEL_VERSION,
-    documents,
+    documents: [
+      ...documents,
+      ...(["open", "close", "hide"] as const).map((method) => ({
+        name: documentName.request(CHAT_LIST_PANEL_METHOD[method]),
+        document: { method: CHAT_LIST_PANEL_METHOD[method] },
+      })),
+      ...appMessages(),
+    ],
     index: { fixtures },
   };
 }

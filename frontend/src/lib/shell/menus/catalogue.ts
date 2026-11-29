@@ -1,5 +1,6 @@
 /* eslint-disable lingui/no-unlocalized-strings -- document names and sample ids of the catalogue */
-import { CATALOGUE_ICON_PNG } from "@/lib/shell/catalogue/catalogueIcon";
+import { documentName } from "@/lib/shell/catalogue/catalogueDocuments";
+import { catalogueDrawn } from "@/lib/shell/catalogue/catalogueIcon";
 import {
   SYSTEM_MENUS_CAPABILITY,
   SYSTEM_MENUS_EVENT,
@@ -88,7 +89,7 @@ const describedMenus = (): Record<ShellMenuName, Record<string, Described>> => {
 };
 
 const wireItems = (entries: readonly MenuEntry[]): ShellMenuItem[] =>
-  toShellMenuItems(entries, () => ({ png: CATALOGUE_ICON_PNG }));
+  toShellMenuItems(entries, catalogueDrawn);
 
 const confirmations = (
   entries: readonly MenuEntry[],
@@ -101,79 +102,79 @@ const confirmations = (
 /** Results and events in every shape the page accepts from the app. */
 const appMessages = (): CatalogueDocument[] => [
   {
-    name: "app.show.chosen",
+    name: documentName.result(SYSTEM_MENUS_METHOD.show, "chosen"),
     document: {
       result: SYSTEM_MENUS_METHOD.show,
       value: { shown: true, chosen: "archive" },
     },
   },
   {
-    name: "app.show.dismissed",
+    name: documentName.result(SYSTEM_MENUS_METHOD.show, "dismissed"),
     document: {
       result: SYSTEM_MENUS_METHOD.show,
       value: { shown: true, chosen: null },
     },
   },
   {
-    name: "app.show.unsupported",
+    name: documentName.result(SYSTEM_MENUS_METHOD.show, "unsupported"),
     document: {
       result: SYSTEM_MENUS_METHOD.show,
       value: { shown: false, unsupported: ["items[2].badge"] },
     },
   },
   {
-    name: "app.attach.attached",
+    name: documentName.result(SYSTEM_MENUS_METHOD.attach, "attached"),
     document: { result: SYSTEM_MENUS_METHOD.attach, value: { attached: true } },
   },
   {
-    name: "app.attach.unsupported",
+    name: documentName.result(SYSTEM_MENUS_METHOD.attach, "unsupported"),
     document: {
       result: SYSTEM_MENUS_METHOD.attach,
       value: { attached: false, unsupported: ["items[0].children[1].state"] },
     },
   },
   {
-    name: "app.update.updated",
+    name: documentName.result(SYSTEM_MENUS_METHOD.update, "updated"),
     document: { result: SYSTEM_MENUS_METHOD.update, value: { updated: true } },
   },
   {
-    name: "app.update.gone",
+    name: documentName.result(SYSTEM_MENUS_METHOD.update, "gone"),
     document: { result: SYSTEM_MENUS_METHOD.update, value: { updated: false } },
   },
   {
-    name: "app.update.unsupported",
+    name: documentName.result(SYSTEM_MENUS_METHOD.update, "unsupported"),
     document: {
       result: SYSTEM_MENUS_METHOD.update,
       value: { updated: false, unsupported: ["items[1].badge"] },
     },
   },
   {
-    name: "app.confirm.chosen",
+    name: documentName.result(SYSTEM_MENUS_METHOD.confirm, "chosen"),
     document: {
       result: SYSTEM_MENUS_METHOD.confirm,
       value: { chosen: CONFIRM_ACTION_ID },
     },
   },
   {
-    name: "app.confirm.cancelled",
+    name: documentName.result(SYSTEM_MENUS_METHOD.confirm, "cancelled"),
     document: { result: SYSTEM_MENUS_METHOD.confirm, value: { chosen: null } },
   },
   {
-    name: "app.event.chosen",
+    name: documentName.event(SYSTEM_MENUS_EVENT.chosen),
     document: {
       event: SYSTEM_MENUS_EVENT.chosen,
       payload: { id: "addMenu", itemId: "upload:computer" },
     },
   },
   {
-    name: "app.event.toggled",
+    name: documentName.event(SYSTEM_MENUS_EVENT.toggled),
     document: {
       event: SYSTEM_MENUS_EVENT.toggled,
       payload: { id: "addMenu", itemId: "tool:web_search", on: false },
     },
   },
   {
-    name: "app.event.closed",
+    name: documentName.event(SYSTEM_MENUS_EVENT.closed),
     document: { event: SYSTEM_MENUS_EVENT.closed, payload: { id: "addMenu" } },
   },
 ];
@@ -183,7 +184,7 @@ const appMessages = (): CatalogueDocument[] => [
  * requests it would make, plus the app's answers it accepts. Labels are in
  * the active locale.
  */
-export function buildSystemMenusCatalogue(): SystemMenusCatalogue {
+export function buildCatalogue(): SystemMenusCatalogue {
   const described = describedMenus();
   const documents: CatalogueDocument[] = [];
   const menus = {} as CatalogueMenus;

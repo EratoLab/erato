@@ -27,6 +27,8 @@ export const panelTexts = {
       message: "No chats match the current filters",
     }),
   failed: () => t`Something went wrong`,
+  /** The account button's name where the page knows none of the person's. */
+  account: () => t({ id: "chat.history.account", message: "Account" }),
 };
 
 /**

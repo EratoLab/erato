@@ -1,4 +1,6 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and event names */
+import { requestShell } from "./shellRequest";
+
 import type { AppMessage, Request } from "./chatListPanel.v1.generated";
 
 /**
@@ -31,21 +33,15 @@ export const CHAT_LIST_PANEL_EVENT = {
 >;
 
 export type {
-  Account as PanelAccount,
   Chats as PanelChats,
-  ChosenEvent as PanelChosenEvent,
-  Filter as PanelFilter,
-  FoldedEvent as PanelFoldedEvent,
   HeaderRow as PanelHeaderRow,
-  LoadMoreEvent as PanelLoadMoreEvent,
   Panel as ChatListPanel,
   Row as PanelRow,
   RowMenu as PanelRowMenu,
   Section as PanelSection,
-  SelectedEvent as PanelSelectedEvent,
-  SetResult as PanelSetResult,
-  Status as PanelStatus,
-  ToggledEvent as PanelToggledEvent,
   Request as ChatListPanelRequest,
   AppMessage as ChatListPanelAppMessage,
 } from "./chatListPanel.v1.generated";
+
+/** A `chatListPanel` call, its parameters typed by the contract. */
+export const requestChatListPanel = requestShell<Request>();

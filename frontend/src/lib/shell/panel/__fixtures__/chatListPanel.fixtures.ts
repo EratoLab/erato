@@ -1,4 +1,5 @@
 /* eslint-disable lingui/no-unlocalized-strings -- fixture data standing in for what a server sends */
+import { everyValue } from "@/utils/everyValue";
 import { de, enUS } from "date-fns/locale";
 
 import { CATALOGUE_ICON_PNG } from "@/lib/shell/catalogue/catalogueIcon";
@@ -304,6 +305,20 @@ export const CHAT_LIST_PANEL_FIXTURES: Record<string, ChatListPanelState> = {
 };
 
 /** The state's own fields; each takes more than one value across the fixtures. */
-export const CHAT_LIST_PANEL_STATE_KEYS = Object.keys(
-  base,
-) as (keyof ChatListPanelState)[];
+export const CHAT_LIST_PANEL_STATE_KEYS = everyValue<keyof ChatListPanelState>()(
+  "kitList",
+  "colors",
+  "themeIcons",
+  "activePage",
+  "assistants",
+  "scheduled",
+  "recentAssistants",
+  "chats",
+  "currentChatId",
+  "rowMenus",
+  "showTimestamps",
+  "now",
+  "dateLocale",
+  "account",
+  "generation",
+);

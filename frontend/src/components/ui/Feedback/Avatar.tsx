@@ -51,7 +51,7 @@ export const Avatar = React.memo<AvatarProps>(
       if (typeof userOrAssistant !== "undefined" && !userOrAssistant) {
         return "A"; // 'A' for Assistant
       }
-      return personInitials(uiProfile?.name);
+      return personInitials(uiProfile?.name) ?? "E"; // Default to 'E' for Erato
     };
 
     const sizeClasses = {

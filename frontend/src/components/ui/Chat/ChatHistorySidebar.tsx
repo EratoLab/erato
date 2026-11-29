@@ -47,7 +47,7 @@ import {
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { claimLeftEdge, LEFT_EDGE_SWIPE_CAPABILITY } from "@/lib/hostLeftEdge";
 import { hostShellWithCapability } from "@/lib/hostShell";
-import { CHAT_LIST_ICONS } from "@/lib/shell/menus/web/MenuIconView";
+import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import {

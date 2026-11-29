@@ -1,5 +1,15 @@
 /* Generated from chatListPanel.v1.schema.json by `pnpm shell:types`. Do not edit. */
 
+import type {
+  Color,
+  Empty,
+  Id,
+  Picture,
+  SetResult,
+  SpokenLabel,
+} from "./shapes.v1.generated";
+import type { Icon, ItemId, Items, Text } from "./systemMenus.v1.generated";
+
 /**
  * What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
  */
@@ -8,23 +18,6 @@ export type ChatListPanel1 = Request | AppMessage;
  * A call the page makes with `request(method, params)`.
  */
 export type Request = SetRequest | OpenRequest | CloseRequest | HideRequest;
-/**
- * An sRGB colour from the page's theme, for the system's current appearance.
- */
-export type Color = string;
-/**
- * Chosen by the page; unique among its siblings (a row within its section, a section within the panel). A chat may be a row of two sections.
- */
-export type Id = string;
-/**
- * Plain text in the person's language, as the page shows it.
- */
-export type Text = string;
-/**
- * Unique within the whole menu, sub-menus and sections included.
- */
-export type ItemId = string;
-export type Items = MenuItem[];
 /**
  * The lists below the header: still loading, failed, or the sections.
  */
@@ -52,17 +45,6 @@ export type AppMessage =
   | LoadMoreEventMessage
   | OpenedEventMessage
   | ClosedEventMessage;
-export type SetResult =
-  | {
-      set: true;
-    }
-  | {
-      set: false;
-      /**
-       * Where the description has something this app does not draw, as JSON paths (`chats.sections[0].rows[2].badge`).
-       */
-      unsupported: string[];
-    };
 
 /**
  * Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and while a row's menu is open the next description waits until it closes.
@@ -75,11 +57,7 @@ export interface SetRequest {
  * The whole panel.
  */
 export interface Panel {
-  /**
-   * The page's accent: New Chat, the active row, ticks.
-   */
-  accent: string;
-  background: Color;
+  colors: Colors;
   /**
    * Above the chats: Search, Assistants, Scheduled.
    */
@@ -95,10 +73,26 @@ export interface Panel {
     [k: string]: RowMenu;
   };
   /**
-   * Plain text in the person's language, as the page shows it.
+   * What a screen reader says about the chats besides the one shown ("2 chats generating"): once it has stayed so for a second, and not for the first `set`.
    */
-  announcement?: string;
-  rowIcon?: Icon1;
+  announcement?: Text;
+  /**
+   * The theme's icon before each chat's title.
+   */
+  rowIcon?: Icon;
+}
+/**
+ * The theme's colours for the panel.
+ */
+export interface Colors {
+  /**
+   * The page's accent: New Chat, the active row, ticks.
+   */
+  accent: Color;
+  /**
+   * Behind the rows.
+   */
+  background: Color;
 }
 export interface HeaderRow {
   id: Id;
@@ -109,18 +103,9 @@ export interface HeaderRow {
    */
   active?: boolean;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * Something there needs the person; shown with the row and read with it.
    */
-  warning?: string;
-}
-/**
- * The page's own icon, drawn by the page. The app uses only its shape (the alpha channel) and tints it the system's way.
- */
-export interface Icon {
-  /**
-   * A square PNG, base64 without a `data:` prefix, at least 48 pixels on a side.
-   */
-  png: string;
+  warning?: Text;
 }
 /**
  * The assistants the person used last, between the header rows and the chats; shown whatever the chats' state.
@@ -136,9 +121,9 @@ export interface Section {
   filter?: Filter;
   rows: Row[];
   /**
-   * Plain text in the person's language, as the page shows it.
+   * Shown when it has no rows ("No chats match the current filters").
    */
-  empty?: string;
+  empty?: Text;
   /**
    * Its rows are on the way.
    */
@@ -153,9 +138,9 @@ export interface Section {
  */
 export interface Filter {
   /**
-   * Plain text in the person's language, as the page shows it.
+   * What a screen reader reads for the button.
    */
-  label: string;
+  label: Text;
   /**
    * A filter is set; the button shows it.
    */
@@ -163,65 +148,34 @@ export interface Filter {
   items: Items;
 }
 /**
- * An entry, or with `children` a sub-menu or (with `inline`) a section. A tap on an entry that is not `keepOpen` closes the menu; on a `keepOpen` entry it flips the entry and the menu stays open.
- */
-export interface MenuItem {
-  id: ItemId;
-  label?: Text;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  subtitle?: string;
-  icon?: Icon;
-  /**
-   * A tick. Every child of a parent with `selection` has one.
-   */
-  state?: "on" | "off";
-  /**
-   * On a parent: its children are one choice (`single`, at most one on) or several (`multiple`).
-   */
-  selection?: "single" | "multiple";
-  disabled?: boolean;
-  /**
-   * Plain text in the person's language, as the page shows it.
-   */
-  disabledReason?: string;
-  /**
-   * The menu stays open after a tap on this entry; the app tells the page it was toggled (`systemMenus.toggled`, or the event of the capability whose description holds the menu) instead of choosing it.
-   */
-  keepOpen?: boolean;
-  /**
-   * On a parent: its children are a section of this menu (with `label` as its header), not a sub-menu.
-   */
-  inline?: boolean;
-  children?: MenuItem[];
-}
-/**
  * A chat, or an assistant to start a chat with.
  */
 export interface Row {
+  /**
+   * A chat may be a row of two sections.
+   */
   id: Id;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * Kept current while a chat is being named.
    */
-  title: string;
+  title: Text;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * What a screen reader says for the row, where it says more than `title`.
    */
-  label?: string;
+  spokenLabel?: SpokenLabel;
   status?: Status;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * A short mark after the title ("Archived").
    */
-  tag?: string;
+  tag?: Text;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * A line below the title: where a run comes from.
    */
-  subtitle?: string;
+  subtitle?: Text;
   /**
-   * Plain text in the person's language, as the page shows it.
+   * As the page shows it ("5 minutes ago"); the page sends it again as it ages.
    */
-  time?: string;
+  time?: Text;
   /**
    * The chat the page shows.
    */
@@ -229,7 +183,7 @@ export interface Row {
   /**
    * Its menu in the panel's `menus`, opened by a long press and titled with the row's title.
    */
-  menuKey?: string;
+  menuKey?: Id;
 }
 /**
  * A dot before the title; `label` is what it means, for a screen reader.
@@ -260,9 +214,9 @@ export interface Section1 {
   filter?: Filter;
   rows: Row[];
   /**
-   * Plain text in the person's language, as the page shows it.
+   * Shown when it has no rows ("No chats match the current filters").
    */
-  empty?: string;
+  empty?: Text;
   /**
    * Its rows are on the way.
    */
@@ -284,24 +238,15 @@ export interface NewChat {
  */
 export interface Account {
   /**
-   * Plain text in the person's language, as the page shows it.
+   * The person's name, for a screen reader.
    */
-  label: string;
+  label: Text;
   /**
-   * Shown where there is no picture.
+   * Shown where there is no picture; absent where the page knows no name, and the app shows a person's symbol instead.
    */
-  initials: string;
+  initials?: string;
   picture?: Picture;
   items: Items;
-}
-/**
- * A photo the app shows as it is, in a circle.
- */
-export interface Picture {
-  /**
-   * A square PNG, base64 without a `data:` prefix, at least 48 pixels on a side.
-   */
-  png: string;
 }
 export interface RowMenu {
   items: Items;
@@ -313,15 +258,6 @@ export interface RowMenu {
 export interface Swipe {
   leading?: SwipeEntries;
   trailing?: SwipeEntries;
-}
-/**
- * The page's own icon, drawn by the page. The app uses only its shape (the alpha channel) and tints it the system's way.
- */
-export interface Icon1 {
-  /**
-   * A square PNG, base64 without a `data:` prefix, at least 48 pixels on a side.
-   */
-  png: string;
 }
 /**
  * Slides the panel in, as the page's own button would open its web panel.
@@ -354,9 +290,9 @@ export interface SelectedEventMessage {
  */
 export interface SelectedEvent {
   /**
-   * Chosen by the page; unique among its siblings (a row within its section, a section within the panel). A chat may be a row of two sections.
+   * The row's section; absent for a header row.
    */
-  section?: string;
+  section?: Id;
   id: Id;
 }
 /**
@@ -364,9 +300,8 @@ export interface SelectedEvent {
  */
 export interface NewChatEventMessage {
   event: "chatListPanel.newChat";
-  payload: EmptyPayload;
+  payload: Empty;
 }
-export interface EmptyPayload {}
 export interface ChosenEventMessage {
   event: "chatListPanel.chosen";
   payload: ChosenEvent;
@@ -410,9 +345,9 @@ export interface LoadMoreEvent {
 }
 export interface OpenedEventMessage {
   event: "chatListPanel.opened";
-  payload: EmptyPayload;
+  payload: Empty;
 }
 export interface ClosedEventMessage {
   event: "chatListPanel.closed";
-  payload: EmptyPayload;
+  payload: Empty;
 }

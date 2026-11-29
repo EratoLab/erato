@@ -117,7 +117,7 @@
           "const": "chatListPanel.set"
         },
         "value": {
-          "$ref": "#/$defs/SetResult"
+          "$ref": "shapes.v1.schema.json#/$defs/SetResult"
         }
       }
     },
@@ -143,7 +143,7 @@
           "const": "chatListPanel.newChat"
         },
         "payload": {
-          "$ref": "#/$defs/EmptyPayload"
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
         }
       },
       "description": "The person tapped New Chat; the app closes the panel."
@@ -209,7 +209,7 @@
           "const": "chatListPanel.opened"
         },
         "payload": {
-          "$ref": "#/$defs/EmptyPayload"
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
         }
       }
     },
@@ -222,51 +222,22 @@
           "const": "chatListPanel.closed"
         },
         "payload": {
-          "$ref": "#/$defs/EmptyPayload"
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
         }
       }
     },
-    "Text": {
-      "$ref": "systemMenus.v1.schema.json#/$defs/Text"
-    },
-    "Icon": {
-      "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
-    },
-    "Items": {
-      "$ref": "systemMenus.v1.schema.json#/$defs/Items"
-    },
-    "ItemId": {
-      "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
-    },
-    "Id": {
-      "description": "Chosen by the page; unique among its siblings (a row within its section, a section within the panel). A chat may be a row of two sections.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
     "MenuKey": {
       "description": "Names a row menu in the panel's `menus`; chosen by the page.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "Color": {
-      "description": "An sRGB colour from the page's theme, for the system's current appearance.",
-      "type": "string",
-      "pattern": "^#[0-9a-fA-F]{6}$"
+      "$ref": "shapes.v1.schema.json#/$defs/Id"
     },
     "Panel": {
       "description": "The whole panel.",
       "type": "object",
-      "required": ["accent", "background", "header", "newChat", "chats"],
+      "required": ["colors", "header", "newChat", "chats"],
       "additionalProperties": false,
       "properties": {
-        "accent": {
-          "description": "The page's accent: New Chat, the active row, ticks.",
-          "$ref": "#/$defs/Color"
-        },
-        "background": {
-          "$ref": "#/$defs/Color"
+        "colors": {
+          "$ref": "#/$defs/Colors"
         },
         "header": {
           "description": "Above the chats: Search, Assistants, Scheduled.",
@@ -303,11 +274,27 @@
         },
         "announcement": {
           "description": "What a screen reader says about the chats besides the one shown (\"2 chats generating\"): once it has stayed so for a second, and not for the first `set`.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "rowIcon": {
           "description": "The theme's icon before each chat's title.",
-          "$ref": "#/$defs/Icon"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        }
+      }
+    },
+    "Colors": {
+      "description": "The theme's colours for the panel.",
+      "type": "object",
+      "required": ["accent", "background"],
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "description": "The page's accent: New Chat, the active row, ticks.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        },
+        "background": {
+          "description": "Behind the rows.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
         }
       }
     },
@@ -317,13 +304,13 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "label": {
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "icon": {
-          "$ref": "#/$defs/Icon"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
         },
         "active": {
           "description": "The page shows this row's place now.",
@@ -331,7 +318,7 @@
         },
         "warning": {
           "description": "Something there needs the person; shown with the row and read with it.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         }
       }
     },
@@ -380,10 +367,10 @@
       "additionalProperties": false,
       "properties": {
         "title": {
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "message": {
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         }
       }
     },
@@ -394,10 +381,10 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "title": {
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "foldable": {
           "description": "A tap on the header folds it; the app sends `folded` and shows the page's next `folded`.",
@@ -418,7 +405,7 @@
         },
         "empty": {
           "description": "Shown when it has no rows (\"No chats match the current filters\").",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "loading": {
           "description": "Its rows are on the way.",
@@ -442,14 +429,14 @@
       "properties": {
         "label": {
           "description": "What a screen reader reads for the button.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "active": {
           "description": "A filter is set; the button shows it.",
           "type": "boolean"
         },
         "items": {
-          "$ref": "#/$defs/Items"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Items"
         }
       }
     },
@@ -460,30 +447,31 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "$ref": "#/$defs/Id"
+          "description": "A chat may be a row of two sections.",
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "title": {
           "description": "Kept current while a chat is being named.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
-        "label": {
-          "description": "What a screen reader reads for the row, where it says more than `title`.",
-          "$ref": "#/$defs/Text"
+        "spokenLabel": {
+          "description": "What a screen reader says for the row, where it says more than `title`.",
+          "$ref": "shapes.v1.schema.json#/$defs/SpokenLabel"
         },
         "status": {
           "$ref": "#/$defs/Status"
         },
         "tag": {
           "description": "A short mark after the title (\"Archived\").",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "subtitle": {
           "description": "A line below the title: where a run comes from.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "time": {
           "description": "As the page shows it (\"5 minutes ago\"); the page sends it again as it ages.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "active": {
           "description": "The chat the page shows.",
@@ -506,10 +494,10 @@
           "enum": ["running", "finished", "error", "actionRequired"]
         },
         "label": {
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "color": {
-          "$ref": "#/$defs/Color"
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
         }
       }
     },
@@ -519,7 +507,7 @@
       "additionalProperties": false,
       "properties": {
         "items": {
-          "$ref": "#/$defs/Items"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Items"
         },
         "swipe": {
           "$ref": "#/$defs/Swipe"
@@ -545,7 +533,7 @@
       "minItems": 1,
       "maxItems": 3,
       "items": {
-        "$ref": "#/$defs/ItemId"
+        "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
       }
     },
     "NewChat": {
@@ -555,91 +543,36 @@
       "additionalProperties": false,
       "properties": {
         "label": {
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "icon": {
-          "$ref": "#/$defs/Icon"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
         }
       }
     },
     "Account": {
       "description": "The person, at the panel's foot, with the account menu.",
       "type": "object",
-      "required": ["label", "initials", "items"],
+      "required": ["label", "items"],
       "additionalProperties": false,
       "properties": {
         "label": {
           "description": "The person's name, for a screen reader.",
-          "$ref": "#/$defs/Text"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "initials": {
-          "description": "Shown where there is no picture.",
+          "description": "Shown where there is no picture; absent where the page knows no name, and the app shows a person's symbol instead.",
           "type": "string",
           "minLength": 1,
           "maxLength": 3
         },
         "picture": {
-          "$ref": "#/$defs/Picture"
+          "$ref": "shapes.v1.schema.json#/$defs/Picture"
         },
         "items": {
-          "$ref": "#/$defs/Items"
+          "$ref": "systemMenus.v1.schema.json#/$defs/Items"
         }
       }
-    },
-    "Picture": {
-      "description": "A photo the app shows as it is, in a circle.",
-      "type": "object",
-      "required": ["png"],
-      "additionalProperties": false,
-      "properties": {
-        "png": {
-          "description": "A square PNG, base64 without a `data:` prefix, at least 48 pixels on a side.",
-          "type": "string",
-          "contentEncoding": "base64",
-          "contentMediaType": "image/png",
-          "minLength": 8,
-          "maxLength": 200000,
-          "pattern": "^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$"
-        }
-      }
-    },
-    "SetResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["set"],
-          "additionalProperties": false,
-          "properties": {
-            "set": {
-              "const": true
-            }
-          }
-        },
-        {
-          "description": "The app cannot draw the description; the page keeps its web panel.",
-          "type": "object",
-          "required": ["set", "unsupported"],
-          "additionalProperties": false,
-          "properties": {
-            "set": {
-              "const": false
-            },
-            "unsupported": {
-              "description": "Where the description has something this app does not draw, as JSON paths (`chats.sections[0].rows[2].badge`).",
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      ]
-    },
-    "EmptyPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {}
     },
     "SelectedEvent": {
       "description": "The person picked a row or a header row; the app closes the panel.",
@@ -649,10 +582,10 @@
       "properties": {
         "section": {
           "description": "The row's section; absent for a header row.",
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "id": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         }
       }
     },
@@ -666,13 +599,13 @@
           "enum": ["row", "filter", "account"]
         },
         "section": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "row": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "itemId": {
-          "$ref": "#/$defs/ItemId"
+          "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
         }
       }
     },
@@ -686,10 +619,10 @@
           "const": "filter"
         },
         "section": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "itemId": {
-          "$ref": "#/$defs/ItemId"
+          "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
         },
         "on": {
           "type": "boolean"
@@ -702,7 +635,7 @@
       "additionalProperties": false,
       "properties": {
         "section": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         },
         "folded": {
           "type": "boolean"
@@ -715,7 +648,7 @@
       "additionalProperties": false,
       "properties": {
         "section": {
-          "$ref": "#/$defs/Id"
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
         }
       }
     }

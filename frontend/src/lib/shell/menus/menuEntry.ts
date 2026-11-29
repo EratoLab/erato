@@ -1,39 +1,13 @@
+import { drawIcons, namedIcons } from "@/lib/shell/icons/namedIcons";
 import { everyValue } from "@/utils/everyValue";
 
 import type { ShellAnchor } from "@/lib/hostShell";
 import type {
   ConfirmParams,
-  ShellMenuIcon,
   ShellMenuItem,
 } from "@/lib/shell/contract/systemMenus";
-
-/** The page's own icons a menu entry can name; each drawing resolves them. */
-export type MenuIconName =
-  | "pin"
-  | "unpin"
-  | "share"
-  | "rename"
-  | "archive"
-  | "unarchive"
-  | "settings"
-  | "signOut"
-  | "uploadComputer"
-  | "uploadCloud"
-  /** What a tool without an icon of its own is drawn with. */
-  | "tool"
-  /** The chat list's own rows, where the theme names no icon. */
-  | "newChat"
-  | "search"
-  | "assistants"
-  | "scheduled";
-
-export type MenuIcon =
-  | { name: MenuIconName }
-  /**
-   * An id `ResolvedIcon` understands: a facet's, a model's or a theme's
-   * icon; `fallback` is drawn where the id names none.
-   */
-  | { iconId: string; fallback?: MenuIconName };
+import type { Named } from "@/lib/shell/icons/namedIcons";
+import type { DrawnIcon, ShellIcon } from "@/lib/shell/icons/shellIcon";
 
 /** Asked before the entry takes effect, in the web menu and the app's alike. */
 export interface MenuConfirm {
@@ -58,7 +32,7 @@ export interface MenuEntryWebDrawing {
  * menu draws it; the last two are never sent.
  */
 export interface MenuEntry extends Omit<ShellMenuItem, "icon" | "children"> {
-  icon?: MenuIcon;
+  icon?: ShellIcon;
   children?: MenuEntry[];
   confirm?: MenuConfirm;
   web?: MenuEntryWebDrawing;
@@ -70,23 +44,9 @@ export interface MenuEntry extends Omit<ShellMenuItem, "icon" | "children"> {
  */
 export type MenuDescription = MenuEntry[] | null;
 
-/* eslint-disable lingui/no-unlocalized-strings -- map keys */
-export const iconKey = (icon: MenuIcon): string =>
-  "name" in icon
-    ? `name:${icon.name}`
-    : `iconId:${icon.iconId}:${icon.fallback ?? ""}`;
-/* eslint-enable lingui/no-unlocalized-strings */
-
 /** Every distinct icon the entries name, for drawing them once each. */
-export function menuIcons(entries: readonly MenuEntry[]): MenuIcon[] {
-  const icons = new Map<string, MenuIcon>();
-  const visit = (entry: MenuEntry) => {
-    if (entry.icon) icons.set(iconKey(entry.icon), entry.icon);
-    entry.children?.forEach(visit);
-  };
-  entries.forEach(visit);
-  return [...icons.values()];
-}
+export const menuIcons = (entries: readonly MenuEntry[]): ShellIcon[] =>
+  namedIcons(menuItems(entries));
 
 /**
  * The wire's fields an entry sends as it holds them, every one the contract
@@ -110,28 +70,30 @@ const WIRE_FIELDS = everyValue<
 /* eslint-enable lingui/no-unlocalized-strings */
 
 /**
- * The wire's items. An icon without a drawing is left out rather than sent
- * empty, so a failed drawing costs the picture, not the menu.
+ * The wire's items with their icons still named, for a description that
+ * holds a menu and draws its icons at once (`drawIcons`).
  */
-export function toShellMenuItems(
+export function menuItems(
   entries: readonly MenuEntry[],
-  drawIcon: (icon: MenuIcon) => ShellMenuIcon | undefined,
-): ShellMenuItem[] {
+): Named<ShellMenuItem>[] {
   return entries.map((entry) => {
-    const item: ShellMenuItem = { id: entry.id };
+    const item: Named<ShellMenuItem> = { id: entry.id };
     for (const field of WIRE_FIELDS) {
       if (entry[field] !== undefined) {
         Object.assign(item, { [field]: entry[field] });
       }
     }
-    const drawn = entry.icon ? drawIcon(entry.icon) : undefined;
-    if (drawn) item.icon = drawn;
-    if (entry.children) {
-      item.children = toShellMenuItems(entry.children, drawIcon);
-    }
+    if (entry.icon) item.icon = entry.icon;
+    if (entry.children) item.children = menuItems(entry.children);
     return item;
   });
 }
+
+/** The wire's items, with what is drawn of their icons. */
+export const toShellMenuItems = (
+  entries: readonly MenuEntry[],
+  drawIcon: (icon: ShellIcon) => DrawnIcon | undefined,
+): ShellMenuItem[] => drawIcons<ShellMenuItem[]>(menuItems(entries), drawIcon);
 
 export function findMenuEntry(
   entries: readonly MenuEntry[],
