@@ -59,3 +59,4 @@ export type {
   Request as ComposerBarRequest,
   AppMessage as ComposerBarAppMessage,
 } from "./composerBar.v1.generated";
+export type { Box as ShellComposerSlot } from "./shapes.v1.generated";

@@ -106,6 +106,8 @@ Typical "Notable changes" categories to copy & paste:
 
 **The chat list can be the phone app's own side panel.** Where the page runs inside an app that offers `chatListPanel: 1` and shows its phone layout, the sidebar sends its list to the app, which draws it as a native panel pushed in from the left edge: the same chats, sections, filter, row menus and account, and each pick does what the web sidebar's does (a confirmation asked through the app's own sheet, Rename and Share in the page's own dialogs). While the app draws it, the page leaves the left edge and the drawer gesture to the app. Where the app answers `unsupported`, or a customer kit draws the list, the web sidebar stays.
 
+**In the phone app the native composer bar sits where the page's composer would.** Where the app draws the composer as its own bar (`composerBar: 1`), the page sends its composer's place with each description, so the bar sits in the middle of an empty chat where the empty-chat layout is centered, at the foot of a conversation, and moves along when the layout changes or the screen turns.
+
 #### Deprecations and upgrade notes
 
 - **Hover rules in a theme's `theme.css` should be limited to a mouse or trackpad.** The app's own hover looks now apply only inside `@media (hover: hover) and (pointer: fine)` and show while pressed on a touch screen. A `:hover` rule in `theme.css` still applies on a touch screen and stays on whatever was tapped last; put it inside that media query and add an `:active` twin inside `@media not all and (hover: hover) and (pointer: fine)` (see Theming).

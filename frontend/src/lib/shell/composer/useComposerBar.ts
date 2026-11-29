@@ -66,7 +66,7 @@ export interface ComposerBarOptions {
 export interface ComposerBar {
   /** The app draws the bar; the page's own composer steps aside. */
   active: boolean;
-  /** CSS pixels of the page's visible area the bar covers, from its foot. */
+  /** The bar's own height in CSS pixels, which its place on the page keeps. */
   height: number;
   /** Puts the caret in the bar's field; false where it could not. */
   focus: () => Promise<boolean>;

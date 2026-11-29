@@ -1,6 +1,7 @@
 /* Generated from composerBar.v1.schema.json by `pnpm shell:types`. Do not edit. */
 
 import type {
+  Box,
   Color,
   Empty,
   Id,
@@ -68,6 +69,10 @@ export interface Bar {
    */
   buttons: Button[];
   colors: Colors;
+  /**
+   * Where the page's own composer is, which the bar takes in its stead. The page keeps that box in every layout (centered on an empty chat, at the foot of a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.
+   */
+  slot?: Box;
 }
 export interface Field {
   /**
@@ -348,7 +353,7 @@ export interface HeightEventMessage {
   payload: HeightEvent;
 }
 /**
- * How much of the page's visible area the bar covers from its bottom edge, in CSS pixels, keyboard excluded (the page's visible area already ends above it). Sent when it changes and after each `set`; 0 once the bar is hidden.
+ * The bar's own height in CSS pixels, which the page keeps its composer's box (the bar's `slot`) at least as tall as. Sent when it changes and after each `set`; 0 once the bar is hidden.
  */
 export interface HeightEvent {
   height: number;

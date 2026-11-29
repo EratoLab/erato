@@ -148,6 +148,7 @@ import {
   useComposerBar,
   useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
+import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -3820,6 +3821,11 @@ export const ChatInput = ({
   // On a phone (the one-line composer's screen) the web drawer, open, pushes
   // the page aside with its composer.
   const webDrawerOpen = !sidebarCollapsed;
+  // Not while the drawer has the page pushed aside: the box would be there.
+  const barSlot = useComposerSlot(
+    barOffered && !webDrawerOpen,
+    composerShellRef,
+  );
   const audioModeChoiceOpen = useToastStore((state) =>
     state.toasts.some((entry) => entry.id === AUDIO_MODE_SELECTOR_TOAST_ID),
   );
@@ -3959,7 +3965,7 @@ export const ChatInput = ({
                   : undefined;
   /* eslint-enable lingui/no-unlocalized-strings */
   const barDescription =
-    barOffered && barColors && barAddMenu && !webDrawerOpen
+    barOffered && barColors && barAddMenu && !webDrawerOpen && barSlot
       ? describeComposerBar({
           webOnly: barWebOnly,
           placeholder: fieldPlaceholder,
@@ -4014,6 +4020,7 @@ export const ChatInput = ({
               }
             : undefined,
           colors: barColors,
+          slot: barSlot,
         })
       : null;
 
@@ -4137,14 +4144,7 @@ export const ChatInput = ({
   }, [composerBar.active, isMentionPickerOpen]);
 
   const composerView = (
-    <div
-      className="mx-auto w-full"
-      style={
-        composerBar.active
-          ? { ...shellWrapperStyle, minHeight: composerBar.height }
-          : shellWrapperStyle
-      }
-    >
+    <div className="mx-auto w-full" style={shellWrapperStyle}>
       <form
         ref={formRef}
         className={clsx("w-full ", className, {
@@ -4345,6 +4345,13 @@ export const ChatInput = ({
           data-layout={oneLineComposer ? "one-line" : undefined}
           ref={composerShellRef}
           tabIndex={-1}
+          // The bar's place: as tall as the bar, whatever the hidden field
+          // holds, so its wrapping moves nothing.
+          style={
+            composerBar.active && composerBar.height > 0
+              ? { height: composerBar.height, overflow: "hidden" }
+              : undefined
+          }
         >
           {/* Out of flow on purpose: the shell is a gapped flex column, so an
               in-flow anchor would add a row of spacing to every composer. */}
