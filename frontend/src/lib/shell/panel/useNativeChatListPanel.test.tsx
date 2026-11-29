@@ -170,6 +170,28 @@ describe("useNativeChatListPanel", () => {
     expect(options.on.loadMore).toHaveBeenCalledTimes(1);
   });
 
+  it("closes the panel when a dialog of the page's opens", async () => {
+    // jsdom lays nothing out; a dialog in the document counts as shown.
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
+      new DOMRect(),
+    ] as unknown as DOMRectList);
+    const request = offered();
+    await drawn(input());
+    request.mockClear();
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    try {
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("chatListPanel.close"),
+      );
+    } finally {
+      dialog.remove();
+      vi.mocked(Element.prototype.getClientRects).mockRestore();
+    }
+  });
+
   it("asks for no page while one is loading", async () => {
     offered();
     const options = input({

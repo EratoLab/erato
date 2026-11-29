@@ -151,6 +151,7 @@ import {
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
+import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { playHaptic } from "@/lib/shellHaptics";
 import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
@@ -3826,6 +3827,8 @@ export const ChatInput = ({
     barOffered && !webDrawerOpen,
     composerShellRef,
   );
+  // A dialog or settings page over the chat: the bar would float on top.
+  const pageCovered = usePageCovered(barOffered, composerShellRef);
   const audioModeChoiceOpen = useToastStore((state) =>
     state.toasts.some((entry) => entry.id === AUDIO_MODE_SELECTOR_TOAST_ID),
   );
@@ -3965,7 +3968,12 @@ export const ChatInput = ({
                   : undefined;
   /* eslint-enable lingui/no-unlocalized-strings */
   const barDescription =
-    barOffered && barColors && barAddMenu && !webDrawerOpen && barSlot
+    barOffered &&
+    barColors &&
+    barAddMenu &&
+    !webDrawerOpen &&
+    !pageCovered &&
+    barSlot
       ? describeComposerBar({
           webOnly: barWebOnly,
           placeholder: fieldPlaceholder,

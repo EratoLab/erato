@@ -41,6 +41,7 @@ import {
 import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
+import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
 import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -476,6 +477,16 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       },
     },
   });
+
+  // A dialog of the page's opens over the page, not beside an open panel.
+  const covered = usePageCovered(enabled);
+  useEffect(() => {
+    if (covered && shell) {
+      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
+        () => {},
+      );
+    }
+  }, [covered, shell]);
 
   const open = useCallback(() => {
     if (shell) {
