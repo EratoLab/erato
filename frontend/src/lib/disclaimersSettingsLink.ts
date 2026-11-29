@@ -26,6 +26,19 @@ export function isDisclaimersSettingsLink(params: URLSearchParams): boolean {
   );
 }
 
+/** Open Settings on its first tab, keeping other state in the URL. */
+export function settingsOpenLocation({
+  pathname,
+  search,
+  hash,
+}: SettingsLocation): SettingsLocation {
+  const params = new URLSearchParams(search);
+  params.set("preferencesDialog", "open");
+  params.delete("preferencesTab");
+  params.delete("mcpServerId");
+  return { pathname, search: `?${params.toString()}`, hash };
+}
+
 /** Remove the Settings handoff while keeping other state in the URL. */
 export function settingsClosedLocation({
   pathname,

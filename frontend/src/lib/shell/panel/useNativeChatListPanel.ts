@@ -3,11 +3,20 @@ import { enUS } from "date-fns/locale";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useTheme } from "@/components/providers/ThemeProvider";
+import {
+  DEFAULT_PINNED_CHATS_LIMIT,
+  chatHistoryRowMenuOptions,
+} from "@/components/ui/Chat/ChatHistoryList";
+import { FREQUENT_ASSISTANTS_LIMIT } from "@/components/ui/Chat/FrequentAssistantsList";
 import { CHAT_HISTORY_ROW_MENU_ID } from "@/components/ui/Chat/chatHistoryRowMenuIds";
-import { waitsOnly } from "@/hooks/chat/store/generationStatusStore";
+import {
+  useGenerationStatusStore,
+  waitsOnly,
+} from "@/hooks/chat/store/generationStatusStore";
 import { useChatsAskingForDecision } from "@/hooks/chat/useChatAsksForDecision";
 import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
 import { useScheduledFailureAlertShown } from "@/hooks/scheduled/useScheduledItems";
+import { themedIconId } from "@/hooks/ui/useThemedIcon";
 import { useDateFnsLocale } from "@/hooks/useDateFnsLocale";
 import { useFrequentAssistants } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { hostShellWithCapability } from "@/lib/hostShell";
@@ -15,6 +24,7 @@ import { themeColor } from "@/lib/shell/colors";
 import {
   CHAT_LIST_PANEL_CAPABILITY,
   CHAT_LIST_PANEL_EVENT,
+  CHAT_LIST_PANEL_MENU,
   CHAT_LIST_PANEL_METHOD,
   CHAT_LIST_PANEL_VERSION,
   requestChatListPanel,
@@ -24,12 +34,21 @@ import {
   payloadFlag,
   payloadText,
 } from "@/lib/shell/contract/shellPayload";
-import { describeAccountMenu } from "@/lib/shell/menus/describeAccountMenu";
+import {
+  ACCOUNT_MENU_ID,
+  describeAccountMenu,
+} from "@/lib/shell/menus/describeAccountMenu";
+import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
+import { useThemeColors } from "@/lib/shell/useThemeColors";
+import { playHaptic } from "@/lib/shellHaptics";
 import { useAuthFeature } from "@/providers/FeatureConfigProvider";
-import { resolveSessionRowStatus } from "@/utils/chatHistoryGrouping";
+import {
+  chatAttentionStatusColorVariable,
+  resolveSessionRowStatus,
+} from "@/utils/chatHistoryGrouping";
 
 import { rowMenuState } from "./chatRowFacts";
 import {
@@ -39,35 +58,30 @@ import {
   sectionGroupKey,
 } from "./describeChatListPanel";
 
+import type { ChatListSectionsInput } from "./chatListSections";
 import type {
   ChatListPanelState,
   ListedChat,
   ListedChats,
 } from "./describeChatListPanel";
+import type { ChatHistoryRowActions } from "@/components/ui/Chat/ChatHistoryList";
 import type {
   ChatHistoryFilterCapabilities,
   ChatHistoryFilterValues,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
 import type { ChatSession } from "@/types/chat";
-import type { ChatSessionGroup } from "@/utils/chatHistoryGrouping";
+import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 
-/** How often the rows' times are written again as they age. */
 const CLOCK_MS = 60_000;
+const NO_TITLE_HINTS: Readonly<Record<string, string | undefined>> = {};
 
 /** What the web sidebar knows of the list, as it holds it. */
 export interface NativeChatListPanelInput {
   /** The phone's drawer, with no kit drawing the list. */
   enabled: boolean;
-  sessions: ChatSession[];
-  /** Null where pinning is not handled. */
-  pinnedSessions: ChatSession[] | null;
-  groups: ChatSessionGroup[] | null;
-  folds: {
-    pinned: boolean;
-    recent: boolean;
-    assistants: boolean;
-    groups: ReadonlySet<string>;
-  };
+  /** The chats as the sidebar lays them out, with the recent section's folds. */
+  list: Pick<ChatListSectionsInput<ChatSession>, "pinned" | "recent">;
+  folds: { pinned: boolean; assistants: boolean };
   setFolded: {
     pinned: (folded: boolean) => void;
     recent: (folded: boolean) => void;
@@ -84,44 +98,46 @@ export interface NativeChatListPanelInput {
   error?: Error;
   currentSessionId: string | null;
   showTimestamps: boolean;
-  pinnedChatsLimit: number;
+  rows: ChatHistoryRowActions;
   navigation: {
     activePage: ChatListPanelState["activePage"];
     assistants: boolean;
     scheduled: boolean;
     recentAssistants: { shown: boolean; collapsible: boolean };
   };
-  /** The person's name, where the page has it. */
   accountName?: string;
-  generation: ChatListPanelState["generation"];
   on: {
     selectSession: (id: string) => void;
     newChat: () => void;
-    header: (id: keyof typeof PANEL_ROW_ID) => void;
+    header: Record<keyof typeof PANEL_ROW_ID, () => void>;
     assistant: (id: string) => void;
-    archive?: (id: string) => void;
-    unarchive?: (id: string) => void;
-    editTitle?: (id: string) => void;
-    share?: (id: string) => void;
-    pin?: (id: string, pinned: boolean) => void;
     loadMore?: () => void;
     settings: () => void;
     signOut: () => void;
   };
 }
 
-/* eslint-disable lingui/no-unlocalized-strings -- CSS variables and colours, never shown */
-/** The theme's colours for the appearance shown now; the defaults where a variable gives none. */
-const colors = (): ChatListPanelState["colors"] => ({
-  accent: themeColor("--theme-action-primary-bg") ?? "#1f2937",
-  background: themeColor("--theme-shell-sidebar") ?? "#ffffff",
-  status: {
-    running: themeColor("--theme-fg-muted") ?? "#6b7280",
-    finished: themeColor("--theme-success-fg") ?? "#15803d",
-    error: themeColor("--theme-error-fg") ?? "#b91c1c",
-    action_required: themeColor("--theme-warning-fg") ?? "#b45309",
-  },
-});
+/* eslint-disable lingui/no-unlocalized-strings -- colours, never shown */
+const STATUS_FALLBACK: Record<ChatAttentionStatus, string> = {
+  running: "#6b7280",
+  finished: "#15803d",
+  error: "#b91c1c",
+  action_required: "#b45309",
+};
+
+/** The defaults stand where a variable gives no colour. */
+const panelColors = (): ChatListPanelState["colors"] => {
+  const status = { ...STATUS_FALLBACK };
+  for (const kind of Object.keys(status) as ChatAttentionStatus[]) {
+    status[kind] =
+      themeColor(chatAttentionStatusColorVariable[kind]) ?? status[kind];
+  }
+  return {
+    accent: themeColor("--theme-action-primary-bg") ?? "#1f2937",
+    background: themeColor("--theme-shell-sidebar") ?? "#ffffff",
+    status,
+  };
+};
 /* eslint-enable lingui/no-unlocalized-strings */
 
 /** A clock for the rows' times, written again as they age. */
@@ -129,6 +145,8 @@ function useNow(enabled: boolean): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     if (!enabled) return;
+    // Off for a while, the last time read is old.
+    setNow(new Date());
     const timer = window.setInterval(() => setNow(new Date()), CLOCK_MS);
     return () => window.clearInterval(timer);
   }, [enabled]);
@@ -148,9 +166,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   const {
     enabled: wanted,
     navigation,
-    sessions,
-    pinnedSessions,
-    groups,
+    list,
     folds,
     filter,
     more,
@@ -158,9 +174,8 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     error,
     currentSessionId,
     showTimestamps,
-    pinnedChatsLimit,
+    rows,
     accountName,
-    generation,
   } = input;
   // Nothing is described where no app would draw it.
   const [offered] = useState(
@@ -175,25 +190,24 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   const filterValues = filter?.values;
   const filterCapabilities = filter?.capabilities;
   const { hasMore, loading: loadingMore, paused } = more;
-  const { iconMappings, effectiveTheme } = useTheme();
-  const titleHints = useChatHistoryStore((state) => state.titleHintByChatId);
+  const { iconMappings } = useTheme();
+  const titleHints = useChatHistoryStore((state) =>
+    enabled ? state.titleHintByChatId : NO_TITLE_HINTS,
+  );
+  const generation = useGenerationStatusStore((state) => state.statusByChatId);
   const asking = useChatsAskingForDecision();
   const scheduledFailed = useScheduledFailureAlertShown(
     enabled && navigation.scheduled,
   );
   const recentShown = enabled && navigation.recentAssistants.shown;
   const frequent = useFrequentAssistants(
-    recentShown ? { queryParams: { limit: 5 } } : skipToken,
+    recentShown
+      ? { queryParams: { limit: FREQUENT_ASSISTANTS_LIMIT } }
+      : skipToken,
   );
   const dateLocale = useDateFnsLocale() ?? enUS;
-  const now = useNow(enabled && input.showTimestamps);
-  // The colours come from the page's styles, so they are read again when
-  // the theme or its appearance changes.
-  const themeColors = useMemo(
-    () => (enabled ? colors() : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-    [enabled, effectiveTheme],
-  );
+  const now = useNow(enabled && showTimestamps);
+  const themeColors = useThemeColors(enabled, panelColors);
 
   const listed = useCallback(
     (session: ChatSession): ListedChat => {
@@ -213,11 +227,11 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   );
 
   // Which row actions the page handles; the same object while that holds.
-  const pins = input.on.pin !== undefined;
-  const shares = input.on.share !== undefined;
-  const renames = input.on.editTitle !== undefined;
-  const archives = input.on.archive !== undefined;
-  const unarchives = input.on.unarchive !== undefined;
+  const pins = rows.onSessionPin !== undefined;
+  const shares = rows.onSessionShare !== undefined;
+  const renames = rows.onSessionEditTitle !== undefined;
+  const archives = rows.onSessionArchive !== undefined;
+  const unarchives = rows.onSessionUnarchive !== undefined;
   const handles = useMemo(
     () => ({
       [CHAT_HISTORY_ROW_MENU_ID.pin]: pins,
@@ -228,30 +242,28 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     }),
     [pins, shares, renames, archives, unarchives],
   );
-  const state = useMemo((): ChatListPanelState | null => {
+  const pinnedChatsCount = rows.pinnedChatsCount ?? 0;
+  const pinnedChatsLimit = rows.pinnedChatsLimit ?? DEFAULT_PINNED_CHATS_LIMIT;
+  const described = useMemo(() => {
     if (!enabled || !themeColors) return null;
-    const navigationIcons = iconMappings?.navigation ?? {};
+    const { pinned, recent } = list;
     const chats: ChatListPanelState["chats"] = error
       ? { error: error.message }
       : isLoading
         ? { loading: true }
         : ({
-            pinned: pinnedSessions
-              ? {
-                  chats: pinnedSessions.map(listed),
-                  folded: folds.pinned,
-                }
+            pinned: pinned
+              ? { chats: pinned.map(listed), folded: folds.pinned }
               : null,
-            recent: groups
-              ? {
-                  groups: groups.map((group) => ({
-                    key: group.key,
-                    label: group.label,
-                    chats: group.sessions.map(listed),
-                    folded: folds.groups.has(group.key),
-                  })),
-                }
-              : { chats: sessions.map(listed), folded: folds.recent },
+            recent:
+              "groups" in recent
+                ? {
+                    groups: recent.groups.map((group) => ({
+                      ...group,
+                      chats: group.chats.map(listed),
+                    })),
+                  }
+                : { chats: recent.chats.map(listed), folded: recent.folded },
             ...(filterValues && filterCapabilities
               ? {
                   filter: {
@@ -262,16 +274,20 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
               : {}),
             more: { hasMore, loading: loadingMore, paused },
           } satisfies ListedChats);
-    return {
+    const icon = (key: keyof ChatListPanelState["themeIcons"]) =>
+      themedIconId(iconMappings, "navigation", key);
+    return describeChatListPanel({
       kitList: false,
       colors: themeColors,
+      /* eslint-disable lingui/no-unlocalized-strings -- theme icon keys, never shown */
       themeIcons: {
-        newChat: navigationIcons.newChat,
-        search: navigationIcons.search,
-        assistants: navigationIcons.assistants,
-        scheduled: navigationIcons.scheduled,
-        chatItem: navigationIcons.chatItem,
+        newChat: icon("newChat"),
+        search: icon("search"),
+        assistants: icon("assistants"),
+        scheduled: icon("scheduled"),
+        chatItem: icon("chatItem"),
       },
+      /* eslint-enable lingui/no-unlocalized-strings */
       activePage: navigation.activePage,
       assistants: navigation.assistants,
       ...(navigation.scheduled
@@ -295,38 +311,35 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       chats,
       currentChatId: currentSessionId,
       rowMenus: {
-        pinnedChatsCount: pinnedSessions?.length ?? 0,
-        pinnedChatsLimit: pinnedChatsLimit,
+        pinnedChatsCount,
+        pinnedChatsLimit,
         handles,
       },
-      showTimestamps: showTimestamps,
+      showTimestamps,
       now,
       dateLocale,
       account: {
         ...(accountName ? { name: accountName } : {}),
         showLogout,
       },
-      generation: generation,
-    };
+      generation,
+    });
   }, [
     enabled,
     themeColors,
     iconMappings,
     error,
     isLoading,
-    pinnedSessions,
-    groups,
-    sessions,
+    list,
     folds.pinned,
-    folds.recent,
     folds.assistants,
-    folds.groups,
     filterValues,
     filterCapabilities,
     hasMore,
     loadingMore,
     paused,
     currentSessionId,
+    pinnedChatsCount,
     pinnedChatsLimit,
     showTimestamps,
     handles,
@@ -346,14 +359,25 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     showLogout,
     generation,
   ]);
-  const described = useMemo(
-    () => (state ? describeChatListPanel(state) : null),
-    [state],
-  );
 
-  const findSession = (id: string) =>
-    input.sessions.find((session) => session.id === id) ??
-    input.pinnedSessions?.find((session) => session.id === id);
+  /** The chat a row of `section` shows, as that section holds it. */
+  const sessionIn = (section: string | undefined, id: string) => {
+    const { pinned, recent } = input.list;
+    const chats =
+      section === PANEL_SECTION_ID.pinned
+        ? (pinned ?? [])
+        : "groups" in recent
+          ? recent.groups.flatMap((group) => group.chats)
+          : recent.chats;
+    return chats.find((session) => session.id === id);
+  };
+  const closePanel = () => {
+    if (shell) {
+      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
+        () => {},
+      );
+    }
+  };
 
   const { drawn, shell } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
@@ -368,7 +392,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           const header = (
             Object.keys(PANEL_ROW_ID) as (keyof typeof PANEL_ROW_ID)[]
           ).find((key) => PANEL_ROW_ID[key] === id);
-          if (header) input.on.header(header);
+          if (header) input.on.header[header]();
         } else if (section === PANEL_SECTION_ID.recentAssistants) {
           input.on.assistant(id);
         } else {
@@ -379,69 +403,58 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       [CHAT_LIST_PANEL_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
         if (!pick || !shell) return;
-        if (pick.menu === "filter") {
-          input.filter?.pick(pick.itemId);
-          return;
-        }
-        if (pick.menu === "account") {
-          const entries = describeAccountMenu({
-            showLogout,
+        if (pick.menu === CHAT_LIST_PANEL_MENU.filter) {
+          const { filter } = input;
+          if (!filter) return;
+          const entries = describeFilterMenu(
+            filter.values,
+            filter.capabilities,
+          );
+          void chooseMenuEntry(shell, entries, pick.itemId).then((entry) => {
+            if (entry) filter.pick(entry.id);
           });
+        } else if (pick.menu === CHAT_LIST_PANEL_MENU.account) {
+          const actions: Partial<Record<string, () => void>> = {
+            [ACCOUNT_MENU_ID.settings]: input.on.settings,
+            [ACCOUNT_MENU_ID.signOut]: input.on.signOut,
+          };
+          const entries = describeAccountMenu({ showLogout });
           void chooseMenuEntry(shell, entries, pick.itemId).then((entry) => {
             if (!entry) return;
-            void requestChatListPanel(
-              shell,
-              CHAT_LIST_PANEL_METHOD.close,
-            ).catch(() => {});
-            if (entry.id === "signOut") input.on.signOut();
-            else input.on.settings();
+            closePanel();
+            actions[entry.id]?.();
           });
-          return;
+        } else if (pick.menu === CHAT_LIST_PANEL_MENU.row) {
+          const rowId = payloadText(payload, "row");
+          const session = rowId
+            ? sessionIn(payloadText(payload, "section"), rowId)
+            : undefined;
+          if (!session) return;
+          const { status, waitingOnly } = listed(session);
+          const menu = rowMenu(
+            rowMenuState(session, status, waitingOnly),
+            chatHistoryRowMenuOptions(input.rows, session),
+          );
+          void chooseMenuEntry(shell, menu.entries, pick.itemId).then(
+            (entry) => {
+              if (!entry) return;
+              // A dialog of the page's own opens over the page, not the panel.
+              if (
+                entry.id === CHAT_HISTORY_ROW_MENU_ID.rename ||
+                entry.id === CHAT_HISTORY_ROW_MENU_ID.share
+              ) {
+                closePanel();
+              }
+              menu.choose(entry.id);
+            },
+          );
         }
-        const rowId = payloadText(payload, "row");
-        const session = rowId ? findSession(rowId) : undefined;
-        if (!session) return;
-        const status = listed(session);
-        const menu = rowMenu(
-          rowMenuState(session, status.status, status.waitingOnly),
-          {
-            pinnedChatsCount: input.pinnedSessions?.length ?? 0,
-            pinnedChatsLimit: input.pinnedChatsLimit,
-            onPin: input.on.pin
-              ? () => input.on.pin?.(session.id, !(session.isPinned ?? false))
-              : undefined,
-            onShare: input.on.share
-              ? () => input.on.share?.(session.id)
-              : undefined,
-            onEditTitle: input.on.editTitle
-              ? () => input.on.editTitle?.(session.id)
-              : undefined,
-            onArchive: input.on.archive
-              ? () => input.on.archive?.(session.id)
-              : undefined,
-            onUnarchive: input.on.unarchive
-              ? () => input.on.unarchive?.(session.id)
-              : undefined,
-          },
-        );
-        void chooseMenuEntry(shell, menu.entries, pick.itemId).then((entry) => {
-          if (!entry) return;
-          // A dialog of the page's own opens over the page, not the panel.
-          if (
-            entry.id === CHAT_HISTORY_ROW_MENU_ID.rename ||
-            entry.id === CHAT_HISTORY_ROW_MENU_ID.share
-          ) {
-            void requestChatListPanel(
-              shell,
-              CHAT_LIST_PANEL_METHOD.close,
-            ).catch(() => {});
-          }
-          menu.choose(entry.id);
-        });
       },
       [CHAT_LIST_PANEL_EVENT.toggled]: (payload) => {
         const pick = menuPickOf(payload);
-        if (pick?.menu === "filter") input.filter?.pick(pick.itemId, pick.on);
+        if (pick?.menu !== CHAT_LIST_PANEL_MENU.filter || !input.filter) return;
+        playHaptic("selection");
+        input.filter.pick(pick.itemId, pick.on);
       },
       [CHAT_LIST_PANEL_EVENT.folded]: (payload) => {
         const section = payloadText(payload, "section");
@@ -457,7 +470,10 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           if (key !== null) input.setFolded.group(key, folded);
         }
       },
-      [CHAT_LIST_PANEL_EVENT.loadMore]: () => input.on.loadMore?.(),
+      [CHAT_LIST_PANEL_EVENT.loadMore]: () => {
+        // As the web list asks: one page at a time, and none a fold would hide.
+        if (hasMore && !loadingMore && !paused) input.on.loadMore?.();
+      },
     },
   });
 

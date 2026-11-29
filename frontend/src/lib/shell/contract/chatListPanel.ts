@@ -1,7 +1,11 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and event names */
 import { requestShell } from "./shellRequest";
 
-import type { AppMessage, Request } from "./chatListPanel.v1.generated";
+import type {
+  AppMessage,
+  ChosenEvent,
+  Request,
+} from "./chatListPanel.v1.generated";
 
 /**
  * `chatListPanel: 1`: its names here, its shapes typed from
@@ -31,6 +35,13 @@ export const CHAT_LIST_PANEL_EVENT = {
   string,
   Extract<AppMessage, { event: string }>["event"]
 >;
+
+/** The panel's menus, as a pick names them. */
+export const CHAT_LIST_PANEL_MENU = {
+  row: "row",
+  filter: "filter",
+  account: "account",
+} as const satisfies Record<string, ChosenEvent["menu"]>;
 
 export type {
   Chats as PanelChats,

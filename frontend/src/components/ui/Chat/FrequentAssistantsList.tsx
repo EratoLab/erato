@@ -10,6 +10,9 @@ import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 
 const logger = createLogger("UI", "FrequentAssistantsList");
 
+/** How many the list shows; the panel asks the same, so both share one query. */
+export const FREQUENT_ASSISTANTS_LIMIT = 5;
+
 export interface FrequentAssistantsListProps {
   /** Callback when an assistant is clicked to start a new chat */
   onAssistantSelect?: (assistantId: string) => void;
@@ -50,7 +53,11 @@ AssistantItem.displayName = "AssistantItem";
  * Clicking an assistant starts a new chat with that assistant's configuration.
  */
 export const FrequentAssistantsList = memo<FrequentAssistantsListProps>(
-  ({ onAssistantSelect, limit = 5, showBottomDivider = false }) => {
+  ({
+    onAssistantSelect,
+    limit = FREQUENT_ASSISTANTS_LIMIT,
+    showBottomDivider = false,
+  }) => {
     const navigate = useNavigate();
 
     // Fetch frequent assistants

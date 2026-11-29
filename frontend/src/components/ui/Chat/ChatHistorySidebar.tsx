@@ -25,7 +25,6 @@ import { discardComposeDraftsOnUnload } from "@/hooks/chat/composeDraftReloadKee
 import {
   hasActiveFilters,
   useChatHistoryFilterFoldback,
-  useSanitizedChatHistoryFilters,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
 import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
@@ -41,6 +40,7 @@ import {
   useThemedIcon,
 } from "@/hooks/ui";
 import { usePersistedState } from "@/hooks/usePersistedState";
+import { settingsOpenLocation } from "@/lib/disclaimersSettingsLink";
 import {
   useAssistantHubConfig,
   useChatDetail,
@@ -63,8 +63,15 @@ import { createLogger } from "@/utils/debugLogger";
 import { isImeComposing } from "@/utils/isImeComposing";
 
 import { ChatHistoryFilterMenu } from "./ChatHistoryFilterMenu";
-import { ChatHistoryList, ChatHistoryListSkeleton } from "./ChatHistoryList";
-import { FrequentAssistantsList } from "./FrequentAssistantsList";
+import {
+  ChatHistoryList,
+  ChatHistoryListSkeleton,
+  DEFAULT_PINNED_CHATS_LIMIT,
+} from "./ChatHistoryList";
+import {
+  FREQUENT_ASSISTANTS_LIMIT,
+  FrequentAssistantsList,
+} from "./FrequentAssistantsList";
 import { SidebarBand } from "./SidebarBand";
 import {
   parsePersistedBoolean,
@@ -91,6 +98,7 @@ import { ERATO_GEOMETRY_CLASS } from "../styles/geometryClassNames";
 
 import type { SidebarToggleSurface } from "./SidebarToggle";
 import type { UserProfile } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { NativeChatListPanelInput } from "@/lib/shell/panel/useNativeChatListPanel";
 import type { ChatSession } from "@/types/chat";
 import type { ReactNode, Ref, RefObject } from "react";
 
@@ -527,7 +535,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     onSessionShare,
     pinnedSessions = [],
     onSessionPin,
-    pinnedChatsLimit = 5,
+    pinnedChatsLimit = DEFAULT_PINNED_CHATS_LIMIT,
     isLoading,
     error,
     userProfile,
@@ -703,16 +711,26 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       (state) => state.statusByChatId,
     );
 
-    const filterCapabilities = {
-      enabled: chatHistoryFiltersEnabled,
-      assistantsEnabled,
-      delegationEnabled,
-      availableSources: chatHistorySources,
-    };
+    // The same object while its values hold: the app's panel describes the
+    // list again whenever it changes.
+    const filterCapabilities = useMemo(
+      () => ({
+        enabled: chatHistoryFiltersEnabled,
+        assistantsEnabled,
+        delegationEnabled,
+        availableSources: chatHistorySources,
+      }),
+      [
+        chatHistoryFiltersEnabled,
+        assistantsEnabled,
+        delegationEnabled,
+        chatHistorySources,
+      ],
+    );
     useChatHistoryFilterFoldback(filterCapabilities);
 
-    const chatHistoryFilters =
-      useSanitizedChatHistoryFilters(filterCapabilities);
+    const { filters: chatHistoryFilters, pick: pickFilter } =
+      useChatHistoryFilterMenu(filterCapabilities);
     const filterMenu = chatHistoryFiltersEnabled ? (
       <ChatHistoryFilterMenu
         assistantsEnabled={assistantsEnabled}
@@ -746,19 +764,33 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       collapsedGroupKeys,
       isLoadingMoreSessions,
     );
+    const chatList = useMemo(
+      (): NativeChatListPanelInput["list"] => ({
+        pinned: onSessionPin ? pinnedSessions : null,
+        recent:
+          chatHistoryFilters.groupBy === "none"
+            ? { chats: sessions, folded: !isRecentChatsExpanded }
+            : {
+                groups: recentChatGroups.map((group) => ({
+                  key: group.key,
+                  label: group.label,
+                  chats: group.sessions,
+                  folded: collapsedGroupKeys.has(group.key),
+                })),
+              },
+      }),
+      [
+        onSessionPin,
+        pinnedSessions,
+        chatHistoryFilters.groupBy,
+        sessions,
+        isRecentChatsExpanded,
+        recentChatGroups,
+        collapsedGroupKeys,
+      ],
+    );
     const listSections = chatListSections({
-      pinned: onSessionPin ? pinnedSessions : null,
-      recent:
-        chatHistoryFilters.groupBy === "none"
-          ? { chats: sessions, folded: !isRecentChatsExpanded }
-          : {
-              groups: recentChatGroups.map((group) => ({
-                key: group.key,
-                label: group.label,
-                chats: group.sessions,
-                folded: collapsedGroupKeys.has(group.key),
-              })),
-            },
+      ...chatList,
       filters: filterMenu !== undefined,
       filtered: hasActiveFilters(chatHistoryFilters),
       loadMorePaused: isLoadMorePaused,
@@ -873,20 +905,15 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       [navigate, closeDrawerAfterPick],
     );
 
-    const filterMenuState = useChatHistoryFilterMenu(filterCapabilities);
     const nativePanel = useNativeChatListPanel({
       enabled:
         isNarrowScreen &&
         onToggleCollapse !== undefined &&
         componentRegistry.ChatHistoryList == null,
-      sessions,
-      pinnedSessions: onSessionPin ? pinnedSessions : null,
-      groups: chatHistoryFilters.groupBy === "none" ? null : recentChatGroups,
+      list: chatList,
       folds: {
         pinned: !isPinnedChatsExpanded,
-        recent: !isRecentChatsExpanded,
         assistants: !isAssistantsExpanded,
-        groups: collapsedGroupKeys,
       },
       setFolded: {
         pinned: (folded) => setIsPinnedChatsExpanded(!folded),
@@ -896,9 +923,9 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       },
       filter: chatHistoryFiltersEnabled
         ? {
-            values: filterMenuState.values,
+            values: chatHistoryFilters,
             capabilities: filterCapabilities,
-            pick: filterMenuState.pick,
+            pick: pickFilter,
           }
         : null,
       more: {
@@ -910,7 +937,15 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       error,
       currentSessionId: currentSessionId === "" ? null : currentSessionId,
       showTimestamps,
-      pinnedChatsLimit,
+      rows: {
+        onSessionArchive,
+        onSessionUnarchive,
+        onSessionEditTitle,
+        onSessionShare,
+        onSessionPin,
+        pinnedChatsCount: pinnedSessions.length,
+        pinnedChatsLimit,
+      },
       navigation: {
         activePage: isOnSearchPage
           ? "search"
@@ -927,29 +962,20 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
         },
       },
       accountName: mapApiUserProfileToUiProfile(userProfile)?.name,
-      generation: generationStatusByChatId,
       on: {
-        selectSession: onSessionSelect,
-        newChat: () => onNewChat?.(),
-        header: (id) =>
-          navigate(
-            id === "search"
-              ? "/search"
-              : id === "assistants"
-                ? assistantsLandingRoute
-                : scheduledRoute,
-          ),
-        assistant: (id) => navigate(getAssistantUrl(id)),
-        archive: onSessionArchive,
-        unarchive: onSessionUnarchive,
-        editTitle: onSessionEditTitle,
-        share: onSessionShare,
-        pin: onSessionPin,
+        selectSession: handleSessionPick,
+        newChat: handleNewChatPick,
+        header: {
+          search: handleSearchClick,
+          assistants: handleAssistantsClick,
+          scheduled: handleScheduledClick,
+        },
+        assistant: handleRecentAssistantPick,
         loadMore: onLoadMoreSessions,
         // The settings dialog stays the web account menu's, mounted while
         // its drawer is out of view.
-
-        settings: () => navigate({ search: "?preferencesDialog=open" }),
+        settings: () =>
+          navigate(settingsOpenLocation(location), { replace: true }),
         signOut: handleSignOut,
       },
     });
@@ -1164,7 +1190,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     )}
                   >
                     <FrequentAssistantsList
-                      limit={5}
+                      limit={FREQUENT_ASSISTANTS_LIMIT}
                       showBottomDivider={true}
                       onAssistantSelect={handleRecentAssistantPick}
                     />
@@ -1179,7 +1205,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     )}
                   >
                     <FrequentAssistantsList
-                      limit={5}
+                      limit={FREQUENT_ASSISTANTS_LIMIT}
                       showBottomDivider={true}
                       onAssistantSelect={handleRecentAssistantPick}
                     />

@@ -39,6 +39,7 @@ vi.mock("@/components/providers/ThemeProvider", () => ({
     // The sidebar reads its logo from here, not from the existence check.
     assetPaths: { assistantAvatar: null, sidebarLogo: mockedLogoPath },
   }),
+  useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
 }));
 
 vi.mock("@/config/themeConfig", () => ({
@@ -108,7 +109,8 @@ const historyListProps = vi.hoisted(
       onSessionUnarchive?: (sessionId: string) => void;
     }[],
 );
-vi.mock("./ChatHistoryList", () => ({
+vi.mock("./ChatHistoryList", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ChatHistoryList")>()),
   ChatHistoryList: (props: {
     sessions: { id: string }[];
     hasMore?: boolean;
@@ -1926,13 +1928,13 @@ describe("ChatHistorySidebar", () => {
     });
 
     it("leaves the edge and its gesture to the app while it draws the list as its panel", async () => {
-      shellRequest.mockImplementation((name: string) =>
+      const panelRequest = vi.fn((name: string, _args?: unknown) =>
         Promise.resolve(name === "chatListPanel.set" ? { set: true } : null),
       );
       window.ERATO_SHELL = {
         contract: 1,
         capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
-        request: shellRequest,
+        request: panelRequest,
         on: () => () => {},
       };
       // jsdom paints no canvas: the theme's colours and icons go without.
@@ -1946,8 +1948,47 @@ describe("ChatHistorySidebar", () => {
       );
       expect(mockReleaseLeftEdge).toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
-      expect(shellRequest).toHaveBeenCalledWith("chatListPanel.open");
+      expect(panelRequest).toHaveBeenCalledWith("chatListPanel.open");
       expect(sidebarMode()).toBe("hidden");
+    });
+
+    const offerPanel = (set: boolean) => {
+      const panelRequest = vi.fn((name: string, _args?: unknown) =>
+        Promise.resolve(name === "chatListPanel.set" ? { set } : null),
+      );
+      window.ERATO_SHELL = {
+        contract: 1,
+        capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
+        request: panelRequest,
+        on: () => () => {},
+      };
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      return panelRequest;
+    };
+
+    it("shuts its open drawer once the app draws the list", async () => {
+      offerPanel(true);
+      await renderDrawer(true);
+
+      await waitFor(() => expect(sidebarMode()).toBe("hidden"), {
+        timeout: 3000,
+      });
+    });
+
+    it("keeps its own drawer, edge and gesture where the app does not draw the list", async () => {
+      const panelRequest = offerPanel(false);
+      await renderDrawer(false);
+
+      await waitFor(() =>
+        expect(panelRequest).toHaveBeenCalledWith(
+          "chatListPanel.set",
+          expect.anything(),
+        ),
+      );
+      expect(screen.getByTestId("sidebar-edge")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(panelRequest).not.toHaveBeenCalledWith("chatListPanel.open");
+      expect(sidebarMode()).not.toBe("hidden");
     });
 
     it("opens on a short flick", async () => {

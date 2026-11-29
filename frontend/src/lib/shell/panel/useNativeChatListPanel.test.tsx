@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
+import { playHaptic } from "@/lib/shellHaptics";
 import {
   emitHostShellEvent,
   installHostShell,
@@ -16,6 +17,7 @@ import type { ChatSession } from "@/types/chat";
 
 vi.mock("@/components/providers/ThemeProvider", () => ({
   useTheme: () => ({ iconMappings: {}, effectiveTheme: "light" }),
+  useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
 }));
 vi.mock("@/providers/FeatureConfigProvider", () => ({
   useAuthFeature: () => ({ showLogout: true }),
@@ -33,6 +35,7 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     error: null,
   }),
 }));
+vi.mock("@/lib/shellHaptics", () => ({ playHaptic: vi.fn() }));
 vi.mock("@/lib/shell/colors", () => ({ themeColor: () => undefined }));
 vi.mock("@/lib/shell/icons/drawShellIcon", () => ({
   ICON_WAIT_MS: 0,
@@ -55,10 +58,11 @@ const input = (
   more: Partial<NativeChatListPanelInput> = {},
 ): NativeChatListPanelInput => ({
   enabled: true,
-  sessions: [chat("c1"), chat("c2")],
-  pinnedSessions: [],
-  groups: null,
-  folds: { pinned: false, recent: false, assistants: false, groups: new Set() },
+  list: {
+    pinned: [],
+    recent: { chats: [chat("c1"), chat("c2")], folded: false },
+  },
+  folds: { pinned: false, assistants: false },
   setFolded: {
     pinned: vi.fn(),
     recent: vi.fn(),
@@ -66,11 +70,18 @@ const input = (
     group: vi.fn(),
   },
   filter: null,
-  more: { hasMore: false, loading: false, paused: false },
+  more: { hasMore: true, loading: false, paused: false },
   isLoading: false,
   currentSessionId: "c1",
   showTimestamps: false,
-  pinnedChatsLimit: 5,
+  rows: {
+    onSessionArchive: vi.fn(),
+    onSessionEditTitle: vi.fn(),
+    onSessionShare: vi.fn(),
+    onSessionPin: vi.fn(),
+    pinnedChatsCount: 0,
+    pinnedChatsLimit: 5,
+  },
   navigation: {
     activePage: null,
     assistants: true,
@@ -78,15 +89,11 @@ const input = (
     recentAssistants: { shown: true, collapsible: false },
   },
   accountName: "Robin Example",
-  generation: {},
   on: {
     selectSession: vi.fn(),
     newChat: vi.fn(),
-    header: vi.fn(),
+    header: { search: vi.fn(), assistants: vi.fn(), scheduled: vi.fn() },
     assistant: vi.fn(),
-    archive: vi.fn(),
-    editTitle: vi.fn(),
-    pin: vi.fn(),
     loadMore: vi.fn(),
     settings: vi.fn(),
     signOut: vi.fn(),
@@ -110,6 +117,14 @@ const drawn = async (options: NativeChatListPanelInput) => {
   await waitFor(() => expect(hook.result.current.drawn).toBe(true));
   return hook;
 };
+
+const rowPick = (section: string, row: string, itemId: string) =>
+  emitHostShellEvent("chatListPanel.chosen", {
+    menu: "row",
+    section,
+    row,
+    itemId,
+  });
 
 describe("useNativeChatListPanel", () => {
   afterEach(() => removeHostShell());
@@ -149,43 +164,62 @@ describe("useNativeChatListPanel", () => {
     emitHostShellEvent("chatListPanel.newChat", {});
     emitHostShellEvent("chatListPanel.loadMore", { section: "recent" });
     expect(options.on.selectSession).toHaveBeenCalledWith("c2");
-    expect(options.on.header).toHaveBeenCalledWith("search");
+    expect(options.on.header.search).toHaveBeenCalled();
     expect(options.on.assistant).toHaveBeenCalledWith("a1");
     expect(options.on.newChat).toHaveBeenCalled();
-    expect(options.on.loadMore).toHaveBeenCalled();
+    expect(options.on.loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for no page while one is loading", async () => {
+    offered();
+    const options = input({
+      more: { hasMore: true, loading: true, paused: false },
+    });
+    await drawn(options);
+    emitHostShellEvent("chatListPanel.loadMore", { section: "recent" });
+    expect(options.on.loadMore).not.toHaveBeenCalled();
   });
 
   it("does a row's pick, closing the panel before a dialog of the page's", async () => {
     const request = offered();
     const options = input();
     await drawn(options);
-    emitHostShellEvent("chatListPanel.chosen", {
-      menu: "row",
-      section: "recent",
-      row: "c2",
-      itemId: "rename",
-    });
+    rowPick("recent", "c2", "rename");
     await waitFor(() =>
-      expect(options.on.editTitle).toHaveBeenCalledWith("c2"),
+      expect(options.rows.onSessionEditTitle).toHaveBeenCalledWith("c2"),
     );
     expect(request).toHaveBeenCalledWith("chatListPanel.close");
-    emitHostShellEvent("chatListPanel.chosen", {
-      menu: "row",
-      section: "recent",
-      row: "c1",
-      itemId: "archive",
-    });
-    await waitFor(() => expect(options.on.archive).toHaveBeenCalledWith("c1"));
-    emitHostShellEvent("chatListPanel.chosen", {
-      menu: "row",
-      section: "recent",
-      row: "gone",
-      itemId: "archive",
-    });
-    expect(options.on.archive).toHaveBeenCalledTimes(1);
+    request.mockClear();
+    rowPick("recent", "c1", "share");
+    await waitFor(() =>
+      expect(options.rows.onSessionShare).toHaveBeenCalledWith("c1"),
+    );
+    expect(request).toHaveBeenCalledWith("chatListPanel.close");
+    rowPick("recent", "c1", "archive");
+    await waitFor(() =>
+      expect(options.rows.onSessionArchive).toHaveBeenCalledWith("c1"),
+    );
+    rowPick("recent", "gone", "archive");
+    expect(options.rows.onSessionArchive).toHaveBeenCalledTimes(1);
   });
 
-  it("folds, filters and opens the account's settings as the sidebar does", async () => {
+  it("reads a pinned row from the pinned section", async () => {
+    offered();
+    const options = input({
+      list: {
+        pinned: [chat("c1", { isPinned: true })],
+        recent: { chats: [chat("c1", { isPinned: false })], folded: false },
+      },
+      rows: { ...input().rows, pinnedChatsCount: 1 },
+    });
+    await drawn(options);
+    rowPick("pinned", "c1", "pin");
+    await waitFor(() =>
+      expect(options.rows.onSessionPin).toHaveBeenCalledWith("c1", false),
+    );
+  });
+
+  it("folds, filters and opens the account's entries as the sidebar does", async () => {
     offered();
     const pick = vi.fn();
     const options = input({
@@ -215,10 +249,16 @@ describe("useNativeChatListPanel", () => {
       menu: "account",
       itemId: "settings",
     });
+    emitHostShellEvent("chatListPanel.chosen", {
+      menu: "account",
+      itemId: "signOut",
+    });
     expect(options.setFolded.pinned).toHaveBeenCalledWith(true);
     expect(options.setFolded.group).toHaveBeenCalledWith("today", true);
-    expect(pick).toHaveBeenCalledWith("groupBy:date");
     expect(pick).toHaveBeenCalledWith("source:outlook", false);
+    expect(playHaptic).toHaveBeenCalledWith("selection");
+    await waitFor(() => expect(pick).toHaveBeenCalledWith("groupBy:date"));
     await waitFor(() => expect(options.on.settings).toHaveBeenCalled());
+    await waitFor(() => expect(options.on.signOut).toHaveBeenCalled());
   });
 });

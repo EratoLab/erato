@@ -67,14 +67,16 @@ export function useThemedIcon(
   category: "fileTypes" | "status" | "actions" | "navigation",
   key: string,
 ): string | undefined {
-  const { iconMappings } = useTheme();
+  return themedIconId(useTheme().iconMappings, category, key);
+}
 
-  // Try to get from theme first
-  const themedIcon = iconMappings?.[category]?.[key];
-  if (themedIcon) {
-    return themedIcon;
-  }
-
-  // Fall back to default icon
+/** The icon id `useThemedIcon` gives, for a caller holding the theme's mappings. */
+export function themedIconId(
+  iconMappings: ReturnType<typeof useTheme>["iconMappings"],
+  category: "fileTypes" | "status" | "actions" | "navigation",
+  key: string,
+): string | undefined {
+  const themed = iconMappings?.[category]?.[key];
+  if (themed) return themed;
   return getDefaultIcon(category, key);
 }

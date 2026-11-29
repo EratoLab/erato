@@ -205,7 +205,6 @@ export function ChatHistoryFilterMenu({
     availableSources,
   };
   const {
-    values: filterValues,
     filters,
     setters,
     pick: applyPick,
@@ -400,7 +399,7 @@ export function ChatHistoryFilterMenu({
       applyAndClose(() => applyFilterMenuChoice(choice, setters));
     }
   };
-  const description = describeFilterMenu(filterValues, filterCapabilities);
+  const description = describeFilterMenu(filters, filterCapabilities);
   const nativeMenu = useSystemMenu({
     id: "chat-history-filter",
     mode: "show",
