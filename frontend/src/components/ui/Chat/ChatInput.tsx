@@ -116,6 +116,25 @@ import {
   useFacets,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
+import {
+  composerControls,
+  composerPhases,
+  selectedToolCount,
+} from "@/lib/shell/composer/composerControls";
+import {
+  audioModeStatusText,
+  cancelQueuedLabel,
+  dictationButtonLabel,
+  editQueuedLabel,
+  heldHesitationText,
+  queueButtonLabel,
+  queuedMessagePreview,
+  queuedMessageStatus,
+  recordingButtonLabel,
+  sendButtonLabel,
+  stopButtonLabel,
+} from "@/lib/shell/composer/composerTexts";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { playHaptic } from "@/lib/shellHaptics";
 import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
@@ -143,13 +162,7 @@ import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
-import {
-  ArrowUpIcon,
-  CloseIcon,
-  EditIcon,
-  StopIcon,
-  VoiceIcon,
-} from "../icons";
+import { CloseIcon, EditIcon } from "../icons";
 import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
@@ -206,6 +219,10 @@ import type {
   ChatModel,
   DelegationRunMode,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type {
+  ComposerAudioStatus,
+  ComposerSendLimit,
+} from "@/lib/shell/composer/composerTexts";
 import type {
   AssistantMention,
   MentionTrigger,
@@ -814,6 +831,9 @@ export const ChatInput = ({
   const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
   const isComposerBlocked =
     isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
+  const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
+    ? "tokens"
+    : effectiveSizeLimit?.kind;
   const sizeLimitPlaceholder = (() => {
     if (!effectiveSizeLimit) {
       return null;
@@ -2914,23 +2934,36 @@ export const ChatInput = ({
   const shouldShowAudioModeSelector =
     audioConversationalEnabled && audioTranscriptionEnabled;
 
+  const { microphone: microphonePhase, recording: recordingPhase } =
+    composerPhases({
+      isDictating,
+      isDictationStarting,
+      isDictationCompleting,
+      isCapturingAudio,
+      isRecording,
+      isRecordingCapturingAudio,
+      isRecordingUpload,
+    });
   // The send button slot becomes the audio entry point when the compose
   // input is clean. If both audio paths are enabled, it asks the user which
-  // mode to start; otherwise it starts the one available audio flow.
-  const showAudioModeButton =
-    (audioConversationalEnabled || audioTranscriptionEnabled) &&
-    (isAudioMode ||
-      // Don't offer to START an audio mode while a response streams — the
-      // trailing slot is Stop (+ Send/Queue). An already-active session keeps
-      // its own live control (render further up). (ERMAIN-470)
-      (!isPendingResponse &&
-        !hasComposeContent &&
-        !isRecording &&
-        !isRecordingUpload &&
-        !isCapturingAudio &&
-        !isDictating &&
-        !isDictationStarting &&
-        !isDictationCompleting));
+  // mode to start; otherwise it starts the one available audio flow. A host
+  // app's composer bar draws the same buttons.
+  const controls = composerControls({
+    replyPending: isPendingResponse,
+    hasContent: hasComposeContent,
+    canQueue: canQueueMessage,
+    audioMode:
+      audioConversationalEnabled || audioTranscriptionEnabled
+        ? { on: isAudioMode }
+        : undefined,
+    recording: audioTranscriptionEnabled
+      ? { phase: recordingPhase }
+      : undefined,
+    microphone: microphonePhase,
+    dictation: Boolean(audioDictationEnabled),
+  });
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a button's name
+  const audioBesideStop = controls.includes("audioWhileReply");
   const isAudioModeButtonDisabled =
     disabled ||
     isLoading ||
@@ -3577,6 +3610,14 @@ export const ChatInput = ({
     message: "This assistant sets the tools for its chats.",
   });
 
+  const audioStatus: ComposerAudioStatus =
+    speech.playing || cardSpeaking
+      ? "speaking"
+      : showsListening
+        ? "listening"
+        : isPendingResponse || isDictationCompleting
+          ? "thinking"
+          : "on";
   // On one line the audio-mode button alone does not say what is happening,
   // so the state is written where the text field was. Hidden from screen
   // readers: the button announces whether it listens, and the voice itself
@@ -3590,13 +3631,7 @@ export const ChatInput = ({
         data-ui="chat-input-audio-mode-status"
         data-testid="chat-input-audio-mode-status"
       >
-        {speech.playing || cardSpeaking
-          ? t({ id: "chat.audio.mode.speaking", message: "Speaking" })
-          : showsListening
-            ? t`Listening`
-            : isPendingResponse || isDictationCompleting
-              ? t`Thinking`
-              : t`Audio mode is on`}
+        {audioModeStatusText(audioStatus)}
       </span>
     );
 
@@ -3793,27 +3828,25 @@ export const ChatInput = ({
             {/* flex-auto, not flex-1: a zero basis would collapse the message
                 to nothing in the add-in's ~320px pane. */}
             <span className="min-w-0 truncate text-theme-fg-muted">
-              {onlyWaitingConfirmations
-                ? t`Queued — sends when the waiting tasks finish`
-                : hasPendingConfirmation
-                  ? t`Queued — sends after you respond to the confirmation`
-                  : t`Queued — sends when response finishes`}
+              {queuedMessageStatus(
+                onlyWaitingConfirmations
+                  ? "tasks"
+                  : hasPendingConfirmation
+                    ? "decision"
+                    : "reply",
+              )}
             </span>
             <button
               type="button"
               onClick={() => restoreQueuedToComposer(queuedMessage)}
               className="theme-transition focus-ring-tight flex min-w-0 flex-auto items-center gap-1 text-left text-theme-fg-primary hover:underline"
-              aria-label={t`Edit queued message`}
-              title={t`Edit queued message`}
+              aria-label={editQueuedLabel()}
+              title={editQueuedLabel()}
               data-testid="chat-input-queued-message-edit"
             >
               <EditIcon className="size-3.5 shrink-0" />
               <span className="truncate">
-                {queuedMessage.message.trim() ||
-                  plural(queuedMessage.attachedFiles.length, {
-                    one: "# attachment ready to send",
-                    other: "# attachments ready to send",
-                  })}
+                {queuedMessagePreview(queuedMessage)}
               </span>
             </button>
             <Button
@@ -3821,7 +3854,7 @@ export const ChatInput = ({
               size="sm"
               icon={<CloseIcon className="size-4" />}
               onClick={cancelQueuedMessage}
-              aria-label={t`Cancel queued message`}
+              aria-label={cancelQueuedLabel()}
               className="shrink-0"
               data-testid="chat-input-queued-message-cancel"
             />
@@ -4106,7 +4139,12 @@ export const ChatInput = ({
                     disabled={composeLocked}
                     uploadDisabled={attachedFiles.length >= maxFiles}
                     selectedToolCount={
-                      oneLineComposer ? selectedFacets.length : undefined
+                      oneLineComposer
+                        ? selectedToolCount({
+                            facets: availableFacets,
+                            selectedFacetIds,
+                          })
+                        : undefined
                     }
                   />
                 ) : (
@@ -4269,10 +4307,7 @@ export const ChatInput = ({
                   data-testid="chat-input-audio-hesitation"
                   title={heldHesitation}
                 >
-                  {t({
-                    id: "chat.audio.hesitation_held",
-                    message: `“${heldHesitation}” · Still listening`,
-                  })}
+                  {heldHesitationText(heldHesitation)}
                 </span>
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
@@ -4283,7 +4318,7 @@ export const ChatInput = ({
                   disabled={!isSelectionReady}
                 />
               )}
-              {isAudioMode && isPendingResponse && (
+              {audioBesideStop && (
                 // Beside Stop while the answer comes: it ends audio mode,
                 // whether the microphone listens, starts up or is closed.
                 <ChatInputAudioModeButton
@@ -4302,15 +4337,13 @@ export const ChatInput = ({
                   }}
                 />
               )}
-              {audioTranscriptionEnabled &&
-                !isAudioMode &&
-                isRecording &&
-                isRecordingCapturingAudio && (
+              {controls.includes("recording") &&
+                recordingPhase === "capturing" && (
                   <WaveformButton
                     onClick={stopAudioRecordingByHand}
                     bars={recordingBars}
                     disabled={disabled || isLoading}
-                    ariaLabel={t`Stop audio transcript recording`}
+                    ariaLabel={recordingButtonLabel(recordingPhase)}
                     statusLabel={t`Recording audio transcript`}
                     testIds={{
                       root: "chat-input-record-audio-transcript",
@@ -4319,10 +4352,8 @@ export const ChatInput = ({
                     }}
                   />
                 )}
-              {audioTranscriptionEnabled &&
-                !isAudioMode &&
-                (isRecordingUpload ||
-                  (isRecording && !isRecordingCapturingAudio)) && (
+              {controls.includes("recording") &&
+                recordingPhase !== "capturing" && (
                   // The spinner covers the session handshake AND the mic
                   // warm-up: the waveform appears only once real audio is
                   // flowing, so its appearance is the "speak now" cue.
@@ -4336,31 +4367,14 @@ export const ChatInput = ({
                     onClick={isRecording ? stopAudioRecordingByHand : undefined}
                     disabled={!isRecording}
                     data-testid="chat-input-record-audio-transcript"
-                    aria-label={
-                      isRecording
-                        ? t`Starting audio transcript recording`
-                        : t`Finishing audio transcript`
-                    }
-                    title={
-                      isRecording
-                        ? t`Starting audio transcript recording`
-                        : t`Finishing audio transcript`
-                    }
+                    aria-label={recordingButtonLabel(recordingPhase)}
+                    title={recordingButtonLabel(recordingPhase)}
                   />
                 )}
-              {audioDictationEnabled &&
-                !isAudioMode &&
-                !isRecording &&
-                !isRecordingUpload &&
-                // Keep the trailing controls at ≤2 (ERMAIN-470): while a
-                // response streams with composer content, the Send/Queue button
-                // takes this slot, so hide the idle dictation start — but keep
-                // the live waveform, which is its own stop control.
-                ((isCapturingAudio && isDictating) ||
-                  !(hasComposeContent && isPendingResponse)) &&
+              {controls.includes("dictation") &&
                 // Spinner until capture is live; the waveform appears only
                 // once real audio is flowing.
-                (isCapturingAudio && isDictating ? (
+                (microphonePhase === "capturing" ? (
                   <WaveformButton
                     onClick={toggleDictationByHand}
                     bars={dictationBars}
@@ -4371,7 +4385,7 @@ export const ChatInput = ({
                       isFileButtonProcessing ||
                       isAnyTokenLimitExceeded
                     }
-                    ariaLabel={t`Stop dictation`}
+                    ariaLabel={dictationButtonLabel(microphonePhase)}
                     statusLabel={t`Dictating audio`}
                     testIds={{
                       root: "chat-input-record-audio",
@@ -4385,16 +4399,11 @@ export const ChatInput = ({
                     variant="secondary"
                     size="sm"
                     geometry="icon"
-                    busy={
-                      isDictationStarting ||
-                      isDictating ||
-                      isCapturingAudio ||
-                      isDictationCompleting
-                    }
+                    busy={microphonePhase !== "off"}
                     // Colours the slot, so the mic and the busy ring that
                     // replaces it read the same.
                     iconClassName="text-[var(--theme-fg-primary)]"
-                    icon={<VoiceIcon className="size-4" />}
+                    icon={<COMPOSER_ICONS.dictation className="size-4" />}
                     onClick={toggleDictationByHand}
                     disabled={
                       disabled ||
@@ -4405,39 +4414,27 @@ export const ChatInput = ({
                       isAnyTokenLimitExceeded
                     }
                     data-testid="chat-input-record-audio"
-                    aria-label={
-                      isDictationStarting || isDictating || isCapturingAudio
-                        ? t`Starting dictation`
-                        : isDictationCompleting
-                          ? t`Finishing dictation`
-                          : t`Start dictation`
-                    }
-                    title={
-                      isDictationStarting || isDictating || isCapturingAudio
-                        ? t`Starting dictation`
-                        : isDictationCompleting
-                          ? t`Finishing dictation`
-                          : t`Start dictation`
-                    }
+                    aria-label={dictationButtonLabel(microphonePhase)}
+                    title={dictationButtonLabel(microphonePhase)}
                   />
                 ))}
-              {isPendingResponse ? (
+              {controls.includes("stop") ? (
                 <>
                   {/* Queue the next message while the response streams — same
                       arrow as Send; the tooltip and the "Queued…" chip explain
                       the deferred behavior. Routes through enqueueCurrentMessage
                       (like Enter), NOT a submit, which handleSubmit would no-op
                       during streaming. (ERMAIN-470) */}
-                  {canQueueMessage && (
+                  {controls.includes("queue") && (
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
                       geometry="icon"
-                      icon={<ArrowUpIcon className="size-5" />}
+                      icon={<COMPOSER_ICONS.send className="size-5" />}
                       onClick={() => enqueueCurrentMessage()}
                       data-testid="chat-input-queue-message"
-                      aria-label={t`Queue message`}
+                      aria-label={queueButtonLabel()}
                       title={t`Queue — sends when the response finishes`}
                     />
                   )}
@@ -4446,7 +4443,7 @@ export const ChatInput = ({
                     variant="secondary"
                     size="sm"
                     geometry="icon"
-                    icon={<StopIcon />}
+                    icon={<COMPOSER_ICONS.stop />}
                     onClick={() => {
                       // Stopping never auto-sends: return any queued draft to the
                       // composer, then abort. Clearing the queue here also means
@@ -4458,10 +4455,10 @@ export const ChatInput = ({
                       cancelMessage();
                     }}
                     data-testid="chat-input-stop-generation"
-                    aria-label={t`Stop`}
+                    aria-label={stopButtonLabel()}
                   />
                 </>
-              ) : showAudioModeButton ? (
+              ) : controls.includes("audio") ? (
                 isAudioMode ? (
                   // In audio mode this button ends the mode in every state:
                   // listening, starting up, the voice speaking, a card
@@ -4490,24 +4487,10 @@ export const ChatInput = ({
                   variant={oneLineComposer ? "primary" : "secondary"}
                   size="sm"
                   geometry="icon"
-                  icon={<ArrowUpIcon className="size-5" />}
+                  icon={<COMPOSER_ICONS.send className="size-5" />}
                   disabled={!canSendMessage || isSendDisabled}
                   data-testid="chat-input-send-message"
-                  aria-label={
-                    isAnyTokenLimitExceeded
-                      ? t`Cannot send: Token limit exceeded`
-                      : effectiveSizeLimit?.kind === "size"
-                        ? t({
-                            id: "chat.input.sendLimit.sizeButton",
-                            message: "Cannot send: File size limit exceeded",
-                          })
-                        : effectiveSizeLimit?.kind === "count"
-                          ? t({
-                              id: "chat.input.sendLimit.countButton",
-                              message: "Cannot send: File count limit exceeded",
-                            })
-                          : t`Send message`
-                  }
+                  aria-label={sendButtonLabel(sendLimit)}
                 />
               )}
             </div>

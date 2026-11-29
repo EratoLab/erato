@@ -1,13 +1,15 @@
-import { t } from "@lingui/core/macro";
+import {
+  audioModeButtonLabel,
+  audioModeStatusText,
+} from "@/lib/shell/composer/composerTexts";
 
-import { Waveform, audioLevelsToBarHeights } from "./Waveform";
+import {
+  AUDIO_MODE_STATIC_BAR_PATTERN,
+  Waveform,
+  audioLevelsToBarHeights,
+} from "./Waveform";
 import { WaveformButton } from "./WaveformButton";
 import { Button } from "../Controls/Button";
-
-// Symmetric, gently peaked pattern shown in idle (resting) state. Values
-// flow through the same `max(v, 2) * 2` scale + 14px clamp as live bars,
-// so these map to {6px, 10px, 14px, 10px, 6px}.
-export const AUDIO_MODE_STATIC_BAR_PATTERN: readonly number[] = [3, 5, 7, 5, 3];
 
 type ChatInputAudioModeButtonCommonProps = {
   /** Starts audio mode when idle; ends it in every other state. */
@@ -74,8 +76,8 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
           size="sm"
           onClick={props.onToggle}
           disabled={props.disabled}
-          aria-label={t`Stop audio mode`}
-          title={t`Stop audio mode`}
+          aria-label={audioModeButtonLabel(true)}
+          title={audioModeButtonLabel(true)}
           data-testid={testIds.root}
           busy
           iconClassName="text-[var(--theme-fg-primary)]"
@@ -90,11 +92,11 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
           props.isQuiet ? AUDIO_MODE_STATIC_BAR_PATTERN : props.recordingBars
         }
         disabled={props.disabled}
-        ariaLabel={t`Stop audio mode`}
+        ariaLabel={audioModeButtonLabel(true)}
         statusLabel={
           props.isQuiet
-            ? t`Audio mode is on`
-            : (props.listeningLabel ?? t`Listening`)
+            ? audioModeStatusText("on")
+            : (props.listeningLabel ?? audioModeStatusText("listening"))
         }
         testIds={
           props.isQuiet
@@ -114,8 +116,8 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
       size="sm"
       onClick={props.onToggle}
       disabled={props.disabled}
-      aria-label={t`Start audio mode`}
-      title={t`Start audio mode`}
+      aria-label={audioModeButtonLabel(false)}
+      title={audioModeButtonLabel(false)}
       data-testid="chat-input-audio-mode-start"
       icon={
         <Waveform

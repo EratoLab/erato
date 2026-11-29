@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/icons";
 import { ResolvedIcon } from "@/components/ui/icons/ResolvedIcon";
 
+import { COMPOSER_ICONS } from "./composerIcons";
+
 import type React from "react";
 
 type IconDrawing = (props: { className?: string }) => React.ReactNode;
@@ -39,4 +41,5 @@ const MENU_ICONS = {
  */
 export const SHELL_ICONS = {
   ...MENU_ICONS,
+  ...COMPOSER_ICONS,
 } satisfies Record<string, IconDrawing>;
