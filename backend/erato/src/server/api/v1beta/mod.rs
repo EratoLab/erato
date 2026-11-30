@@ -866,6 +866,10 @@ struct NotFound {
 /// A chat model available to the user
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ChatModel {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reasoning_effort_options: Vec<crate::config::ModelReasoningEffort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort_default: Option<crate::config::ModelReasoningEffort>,
     /// The unique ID of the chat provider
     chat_provider_id: String,
     /// The display name of the model shown to users
@@ -885,6 +889,37 @@ pub async fn fallback() -> impl IntoResponse {
                     .to_string(),
         }),
     )
+}
+
+async fn validate_efforts(
+    state: &AppState,
+    policy: &PolicyEngine,
+    user: &MeProfile,
+    changes: &HashMap<String, crate::models::chat::EffortChoice>,
+) -> Result<(), (StatusCode, String)> {
+    let models = available_models_for_me(state, policy, user)
+        .await
+        .map_err(|err| {
+            (
+                log_internal_server_error(err),
+                "Could not load models".to_owned(),
+            )
+        })?;
+    for (id, choice) in changes {
+        if !models.iter().any(|model| {
+            &model.chat_provider_id == id
+                && !model.reasoning_effort_options.is_empty()
+                && choice
+                    .0
+                    .is_none_or(|value| model.reasoning_effort_options.contains(&value))
+        }) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Reasoning effort choice unavailable for model {id}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 async fn available_models_for_me(
@@ -1422,6 +1457,8 @@ pub async fn update_profile_preferences(
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FacetInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<crate::config::ModelReasoningEffort>,
     id: String,
     display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1580,6 +1617,10 @@ pub async fn facets(
             }
             let default_enabled = config.default_selected_facets.contains(facet_id);
             facets.push(FacetInfo {
+                reasoning_effort: facet
+                    .model_settings
+                    .reasoning_effort
+                    .filter(|_| app_state.config.frontend.enable_reasoning_effort_picker),
                 id: facet_id.clone(),
                 display_name: facet.display_name.clone(),
                 icon: facet.icon.clone(),
@@ -1603,6 +1644,10 @@ pub async fn facets(
         if let Some(facet) = config.facets.get(&facet_id) {
             let default_enabled = config.default_selected_facets.contains(&facet_id);
             facets.push(FacetInfo {
+                reasoning_effort: facet
+                    .model_settings
+                    .reasoning_effort
+                    .filter(|_| app_state.config.frontend.enable_reasoning_effort_picker),
                 id: facet_id,
                 display_name: facet.display_name.clone(),
                 icon: facet.icon.clone(),
@@ -2048,6 +2093,8 @@ pub struct RecentChat {
 /// read its provenance and run parameters from.
 #[derive(Debug, ToSchema, Serialize)]
 pub struct ChatDetail {
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    reasoning_efforts: HashMap<String, crate::config::ModelReasoningEffort>,
     /// Provider used by the latest active-thread generation.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -4083,6 +4130,8 @@ async fn extend_recent_chats_to_api_model(
                 .iter()
                 .find(|model| &model.chat_provider_id == provider_id)
                 .map(|model| ChatModel {
+                    reasoning_effort_options: model.reasoning_effort_options.clone(),
+                    reasoning_effort_default: model.reasoning_effort_default,
                     chat_provider_id: model.chat_provider_id.clone(),
                     model_display_name: model.model_display_name.clone(),
                     model_description: model.model_description.clone(),
@@ -4304,6 +4353,7 @@ pub struct CreateChatResponse {
 #[derive(Deserialize, ToSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct UpdateChatRequest {
+    reasoning_efforts: Option<HashMap<String, crate::models::chat::EffortChoice>>,
     /// Optional user-provided title update.
     /// - `\"some title\"` sets the title
     /// - `null` removes a previously set title
@@ -4494,7 +4544,19 @@ pub async fn chat_detail(
         .await
         .map_err(log_internal_server_error)?;
 
+    let reasoning_efforts = available_models
+        .iter()
+        .filter_map(|model| {
+            let value = chat.reasoning_efforts.get(&model.chat_provider_id)?;
+            let effort = serde_json::from_value(value.clone()).ok()?;
+            model
+                .reasoning_effort_options
+                .contains(&effort)
+                .then(|| (model.chat_provider_id.clone(), effort))
+        })
+        .collect();
     Ok(Json(ChatDetail {
+        reasoning_efforts,
         last_chat_provider_id: app_state
             .effective_saved_model_id(chat.last_chat_provider_id.as_deref(), &available_models),
         last_selected_facets: chat.last_selected_facets,
@@ -4550,14 +4612,20 @@ pub async fn update_chat(
     Extension(policy): Extension<PolicyEngine>,
     Path(chat_id): Path<String>,
     Json(request): Json<UpdateChatRequest>,
-) -> Result<Json<UpdateChatResponse>, StatusCode> {
-    let chat_id = Uuid::parse_str(&chat_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+) -> Result<Json<UpdateChatResponse>, (StatusCode, String)> {
+    let chat_id = Uuid::parse_str(&chat_id)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid chat ID".into()))?;
 
     policy
         .rebuild_data_if_needed_req(&app_state.db, &app_state.config)
-        .await?;
+        .await
+        .map_err(|status| (status, "Could not load policy".into()))?;
 
+    if let Some(changes) = &request.reasoning_efforts {
+        validate_efforts(&app_state, &policy, &me_user, changes).await?;
+    }
     let UpdateChatRequest {
+        reasoning_efforts,
         title_by_user_provided,
         is_pinned,
         mcp_write_tools_enabled,
@@ -4569,11 +4637,24 @@ pub async fn update_chat(
         // A request naming only the title treats an omitted title as a
         // removal; one that names any other field leaves the title alone
         // unless it is supplied too.
-        let title_only = is_pinned.is_none()
+        let title_only = reasoning_efforts.is_none()
+            && is_pinned.is_none()
             && mcp_write_tools_enabled.is_none()
             && disabled_mcp_server_ids.is_none()
             && disabled_mcp_tools.is_none();
         let mut updated_chat = None;
+        if let Some(changes) = reasoning_efforts {
+            updated_chat = Some(
+                models::chat::update_reasoning_efforts(
+                    &app_state.db,
+                    &policy,
+                    &subject,
+                    chat_id,
+                    &changes,
+                )
+                .await?,
+            );
+        }
         if let Some(is_pinned) = is_pinned {
             updated_chat = Some(
                 update_chat_is_pinned(&app_state.db, &policy, &subject, &chat_id, is_pinned)
@@ -4630,7 +4711,12 @@ pub async fn update_chat(
         }
         Ok::<_, eyre::Report>(updated_chat.expect("at least one chat update ran"))
     };
-    let updated_chat = update.await.map_err(chat_write_error_status)?;
+    let updated_chat = update.await.map_err(|error| {
+        (
+            chat_write_error_status(error),
+            "Chat update failed".to_owned(),
+        )
+    })?;
 
     let title_resolved = resolve_chat_display_name(
         updated_chat.title_by_user_provided.as_deref(),
@@ -5267,6 +5353,8 @@ pub async fn available_models(
         .map_err(log_internal_server_error)?
         .into_iter()
         .map(|model| ChatModel {
+            reasoning_effort_options: model.reasoning_effort_options,
+            reasoning_effort_default: model.reasoning_effort_default,
             chat_provider_id: model.chat_provider_id,
             model_display_name: model.model_display_name,
             model_description: model.model_description,

@@ -102,6 +102,7 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
+import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import { UnsupportedFileTypeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
@@ -235,6 +236,7 @@ import type {
 import type { ToastAction } from "../Toast/types";
 import type { AudioDictationTranscriptChunk } from "@/hooks/audio/useAudioDictationRecorder";
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -341,6 +343,7 @@ interface ChatInputProps {
      * before the chat existed; absent when none were.
      */
     disabledMcpTools?: string[],
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onRegenerate?: () => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
@@ -797,6 +800,7 @@ export const ChatInput = ({
   });
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
+  const efforts = useReasoningEfforts(chatId, availableModels);
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
   const isSelectionReady =
     controlledIsModelSelectionReady ?? internalIsSelectionReady;
@@ -870,7 +874,7 @@ export const ChatInput = ({
   );
   const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
   const isComposerBlocked =
-    isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
+    efforts.saving || isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
   const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
     ? "tokens"
     : effectiveSizeLimit?.kind;
@@ -2124,7 +2128,7 @@ export const ChatInput = ({
       });
       // The trailing arguments are only passed when set: hosts compare the
       // call shape, and a chat that takes the defaults must look unchanged.
-      if (disabledMcpToolsSeed !== undefined) {
+      if (efforts.seed || disabledMcpToolsSeed !== undefined) {
         onSendMessage(
           messageContent,
           inputFileIds,
@@ -2135,6 +2139,7 @@ export const ChatInput = ({
           mcpWriteToolsSeed,
           disabledMcpServersSeed,
           disabledMcpToolsSeed,
+          ...(efforts.seed ? [efforts.seed] : []),
         );
       } else if (disabledMcpServersSeed !== undefined) {
         onSendMessage(
@@ -4505,6 +4510,9 @@ export const ChatInput = ({
                     : "min-w-0 flex-wrap items-center",
               )}
             >
+              {efforts.error && (
+                <span role="alert">{t`Could not save reasoning effort.`}</span>
+              )}
               {showControls &&
                 (useUnifiedMobileMenu ? (
                   <ChatInputAddControls
@@ -4557,6 +4565,9 @@ export const ChatInput = ({
                             pending: compaction.isPending,
                           }
                         : undefined,
+                      reasoningEfforts: efforts.enabled
+                        ? efforts.values
+                        : undefined,
                       // The composer's own model picker shows unless on one line.
                       model:
                         oneLineComposer &&
@@ -4566,7 +4577,10 @@ export const ChatInput = ({
                               models: availableModels,
                               selectedId:
                                 selectedModel?.chat_provider_id ?? null,
-                              ready: isSelectionReady,
+                              ready:
+                                isSelectionReady &&
+                                (!efforts.enabled ||
+                                  (efforts.ready && !efforts.saving)),
                             }
                           : undefined,
                     }}
@@ -4574,6 +4588,10 @@ export const ChatInput = ({
                       openConnectors: () => setIsMcpToolsBrowserOpen(true),
                       openAssistants: () => setIsAssistantBrowserOpen(true),
                       compact: compaction.compact,
+                      selectEffort: (model, effort) => {
+                        efforts.choose(model, effort);
+                        setSelectedModel(model);
+                      },
                       selectModel: (chatProviderId) => {
                         const model = availableModels.find(
                           (candidate) =>
@@ -4716,10 +4734,22 @@ export const ChatInput = ({
                 !oneLineComposer &&
                 showModelSelector && (
                   <ModelSelector
+                    effortControls={
+                      efforts.enabled
+                        ? {
+                            values: efforts.values,
+                            choose: efforts.choose,
+                            facets: selectedFacets,
+                          }
+                        : undefined
+                    }
                     availableModels={availableModels}
                     selectedModel={selectedModel}
                     onModelChange={setSelectedModel}
-                    disabled={!isSelectionReady}
+                    disabled={
+                      !isSelectionReady ||
+                      (efforts.enabled && (!efforts.ready || efforts.saving))
+                    }
                     align="left"
                     // Beside wrapped tool rows it lines up with Send, not +.
                     className="ms-[var(--theme-spacing-control-gap)] min-h-9 self-end"
@@ -4774,10 +4804,22 @@ export const ChatInput = ({
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
                 <ModelSelector
+                  effortControls={
+                    efforts.enabled
+                      ? {
+                          values: efforts.values,
+                          choose: efforts.choose,
+                          facets: selectedFacets,
+                        }
+                      : undefined
+                  }
                   availableModels={availableModels}
                   selectedModel={selectedModel}
                   onModelChange={setSelectedModel}
-                  disabled={!isSelectionReady}
+                  disabled={
+                    !isSelectionReady ||
+                    (efforts.enabled && (!efforts.ready || efforts.saving))
+                  }
                 />
               )}
               {audioBesideStop && (

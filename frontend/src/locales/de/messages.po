@@ -12684,6 +12684,10 @@ msgstr "Chat-Verlauf"
 msgid "Chat messages"
 msgstr "Chat-Nachrichten"
 
+#: src/components/ui/Chat/ReasoningModelPicker.tsx
+msgid "Chat model"
+msgstr "Chatmodell"
+
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
 msgstr ""
@@ -12826,6 +12830,10 @@ msgstr "Antwort der Audio-Transkription konnte nicht gelesen werden."
 #: src/hooks/audio/transcribeClipOnce.ts
 msgid "Could not read the transcription response."
 msgstr "Die Antwort der Transkription konnte nicht gelesen werden."
+
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "Could not save reasoning effort."
+msgstr "Der Denkaufwand konnte nicht gespeichert werden."
 
 #: src/hooks/audio/useAudioDictationRecorder.ts
 msgid "Could not start audio dictation."
@@ -13125,6 +13133,10 @@ msgstr "Ausblenden"
 msgid "Hide details"
 msgstr "Details ausblenden"
 
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "High"
+msgstr "Hoch"
+
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr "So testen Sie:"
@@ -13245,9 +13257,17 @@ msgstr ""
 msgid "Logo"
 msgstr "Logo"
 
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Low"
+msgstr "Niedrig"
+
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "Match messages and attachments"
 msgstr "Nachrichten und Anhänge abgleichen"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Medium"
+msgstr "Mittel"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Message exceeds token limit. Please reduce length or remove files."
@@ -13284,6 +13304,18 @@ msgstr "Mikrofonzugriff verweigert. Erlauben Sie den Mikrofonzugriff und versuch
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Microphone settings:"
 #~ msgstr ""
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Minimal"
+msgstr "Minimal"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Model default"
+msgstr "Modellstandard"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Model default ({baseline})"
+msgstr "Modellstandard ({baseline})"
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "more conversations..."
@@ -13350,9 +13382,9 @@ msgstr "Es wurde kein gültiger Vorschlag erstellt"
 msgid "noise suppression: {noiseSuppression}"
 msgstr "Rauschunterdrückung: {noiseSuppression}"
 
-#: src/pages/assistantHubUtils.tsx
-#~ msgid "None"
-#~ msgstr ""
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "None"
+msgstr "Keiner"
 
 #: src/pages/assistantHubUtils.tsx
 #~ msgid "Not set"
@@ -13490,6 +13522,14 @@ msgstr "Bereit zur Prüfung in der Erato-Desktop-App"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Reasoning"
 #~ msgstr "Begründung"
+
+#: src/components/ui/Chat/ReasoningModelPicker.tsx
+msgid "Reasoning effort"
+msgstr "Denkaufwand"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Reasoning effort for {modelName}"
+msgstr "Denkaufwand für {modelName}"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 #~ msgid "Recent"

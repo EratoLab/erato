@@ -514,44 +514,81 @@ pub async fn get_or_create_chat(
         authorize!(policy, subject, &existing_chat, Action::Read)?;
         Ok((existing_chat, ChatCreationStatus::Existing))
     } else {
-        // Authorize that user is allowed to create a chat
-        authorize!(policy, subject, &Resource::ChatSingleton, Action::Create)?;
-
-        // Build assistant_configuration JSON if assistant_id is provided.
-        // Row-state invariant: a chat with no assistant stores SQL NULL here,
-        // never an empty envelope `{}` — the generated `assistant_id` column
-        // reads the same either way, but only one of the two shapes is written.
-        let assistant_configuration = if let Some(aid) = assistant_id {
-            Some(ChatConfiguration::new(*aid).to_json()?)
-        } else {
-            None
-        };
-
-        let new_chat = chats::ActiveModel {
-            owner_user_id: ActiveValue::Set(owner_user_id.to_owned()),
-            assistant_configuration: ActiveValue::Set(assistant_configuration),
-            title_by_user_provided: ActiveValue::Set(title_by_user_provided),
-            mcp_write_tools_enabled: mcp_write_tools_enabled
-                .map(ActiveValue::Set)
-                .unwrap_or(ActiveValue::NotSet),
-            disabled_mcp_server_ids: disabled_mcp_server_ids
-                .map(|ids| ActiveValue::Set(dedup_keep_order(ids)))
-                .unwrap_or(ActiveValue::NotSet),
-            disabled_mcp_tools: disabled_mcp_tools
-                .map(|patterns| ActiveValue::Set(dedup_keep_order(patterns)))
-                .unwrap_or(ActiveValue::NotSet),
-            created_via: ActiveValue::Set(created_via.as_str().to_owned()),
-            ..Default::default()
-        };
-        let observation = policy.observe_facts().await?;
-        let txn = conn.begin().await?;
-        let created_chat = chats::Entity::insert(new_chat)
-            .exec_with_returning(&txn)
-            .await?;
-        txn.commit().await?;
-        policy.seed_committed_chat(&created_chat, observation).await;
-        Ok((created_chat, ChatCreationStatus::Created))
+        create_seeded_chat(
+            conn,
+            policy,
+            subject,
+            owner_user_id,
+            assistant_id,
+            title_by_user_provided,
+            mcp_write_tools_enabled,
+            disabled_mcp_server_ids,
+            disabled_mcp_tools,
+            None,
+            created_via,
+        )
+        .await
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn create_seeded_chat(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    owner_user_id: &str,
+    assistant_id: Option<&Uuid>,
+    title_by_user_provided: Option<String>,
+    mcp_write_tools_enabled: Option<bool>,
+    disabled_mcp_server_ids: Option<Vec<String>>,
+    disabled_mcp_tools: Option<Vec<String>>,
+    efforts: Option<&std::collections::HashMap<String, EffortChoice>>,
+    created_via: ChatCreatedVia,
+) -> Result<(chats::Model, ChatCreationStatus), Report> {
+    // Authorize that user is allowed to create a chat
+    authorize!(policy, subject, &Resource::ChatSingleton, Action::Create)?;
+
+    // Build assistant_configuration JSON if assistant_id is provided.
+    // Row-state invariant: a chat with no assistant stores SQL NULL here,
+    // never an empty envelope `{}` — the generated `assistant_id` column
+    // reads the same either way, but only one of the two shapes is written.
+    let assistant_configuration = if let Some(aid) = assistant_id {
+        Some(ChatConfiguration::new(*aid).to_json()?)
+    } else {
+        None
+    };
+
+    let mut new_chat = chats::ActiveModel {
+        owner_user_id: ActiveValue::Set(owner_user_id.to_owned()),
+        assistant_configuration: ActiveValue::Set(assistant_configuration),
+        title_by_user_provided: ActiveValue::Set(title_by_user_provided),
+        mcp_write_tools_enabled: mcp_write_tools_enabled
+            .map(ActiveValue::Set)
+            .unwrap_or(ActiveValue::NotSet),
+        disabled_mcp_server_ids: disabled_mcp_server_ids
+            .map(|ids| ActiveValue::Set(dedup_keep_order(ids)))
+            .unwrap_or(ActiveValue::NotSet),
+        disabled_mcp_tools: disabled_mcp_tools
+            .map(|patterns| ActiveValue::Set(dedup_keep_order(patterns)))
+            .unwrap_or(ActiveValue::NotSet),
+        created_via: ActiveValue::Set(created_via.as_str().to_owned()),
+        ..Default::default()
+    };
+    if let Some(efforts) = efforts {
+        let overrides: std::collections::HashMap<_, _> = efforts
+            .iter()
+            .filter_map(|(id, choice)| choice.0.map(|value| (id, value)))
+            .collect();
+        new_chat.reasoning_efforts = ActiveValue::Set(serde_json::to_value(overrides)?);
+    }
+    let observation = policy.observe_facts().await?;
+    let txn = conn.begin().await?;
+    let created_chat = chats::Entity::insert(new_chat)
+        .exec_with_returning(&txn)
+        .await?;
+    txn.commit().await?;
+    policy.seed_committed_chat(&created_chat, observation).await;
+    Ok((created_chat, ChatCreationStatus::Created))
 }
 
 /// Get all chats from the database.
@@ -578,6 +615,7 @@ pub async fn get_or_create_chat_by_previous_message_id(
     mcp_write_tools_enabled: Option<bool>,
     disabled_mcp_server_ids: Option<Vec<String>>,
     disabled_mcp_tools: Option<Vec<String>>,
+    efforts: Option<&std::collections::HashMap<String, EffortChoice>>,
     created_via: ChatCreatedVia,
 ) -> Result<(chats::Model, ChatCreationStatus), Report> {
     if let Some(message_id) = previous_message_id {
@@ -607,19 +645,17 @@ pub async fn get_or_create_chat_by_previous_message_id(
         )
         .await
     } else {
-        // No previous message ID, so create a new chat using get_or_create_chat
-        // Pass assistant_id here so it gets stored in the new chat's assistant_configuration
-        get_or_create_chat(
+        create_seeded_chat(
             conn,
             policy,
             subject,
-            None,
             owner_user_id,
             assistant_id,
             title_by_user_provided,
             mcp_write_tools_enabled,
             disabled_mcp_server_ids,
             disabled_mcp_tools,
+            efforts,
             created_via,
         )
         .await
@@ -1637,6 +1673,7 @@ pub async fn get_recent_chats(
 /// hide it by default, so opening one by link has no row to read from.
 #[derive(Debug, Clone)]
 pub struct ChatDetail {
+    pub reasoning_efforts: serde_json::Value,
     pub last_chat_provider_id: Option<String>,
     pub last_selected_facets: Option<Vec<String>>,
     pub id: Uuid,
@@ -1739,6 +1776,7 @@ pub async fn get_chat_detail(
     });
 
     Ok(ChatDetail {
+        reasoning_efforts: chat.reasoning_efforts,
         last_chat_provider_id,
         last_selected_facets,
         id: chat.id,
@@ -2171,6 +2209,34 @@ pub async fn update_chat_disabled_mcp_tools(
     let mut chat_active: chats::ActiveModel = chat.into();
     chat_active.disabled_mcp_tools = ActiveValue::Set(dedup_keep_order(disabled_mcp_tools));
     Ok(chat_active.update(conn).await?)
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[serde(transparent)]
+pub struct EffortChoice(pub Option<crate::config::ModelReasoningEffort>);
+
+/// Merge the named model keys atomically so concurrent model changes compose.
+pub async fn update_reasoning_efforts(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    chat_id: Uuid,
+    changes: &std::collections::HashMap<String, EffortChoice>,
+) -> Result<chats::Model, Report> {
+    authorize!(
+        policy,
+        subject,
+        &Resource::Chat(chat_id.to_string()),
+        Action::Update
+    )?;
+    chats::Model::find_by_statement(sea_orm::Statement::from_sql_and_values(
+        sea_orm::DatabaseBackend::Postgres,
+        "UPDATE chats SET reasoning_efforts = jsonb_strip_nulls(reasoning_efforts || $2::jsonb) WHERE id = $1 RETURNING *",
+        [chat_id.into(), serde_json::to_value(changes)?.into()],
+    ))
+    .one(conn)
+    .await?
+    .ok_or_else(|| eyre!("Chat not found"))
 }
 
 /// A stored list keeps the caller's order but no repeats, so a client

@@ -16,11 +16,16 @@ import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
 import { DropdownMenu } from "../Controls/DropdownMenu";
 import { ChevronDownIcon, ResolvedIcon } from "../icons";
+import {
+  ReasoningModelPicker,
+  type EffortControls,
+} from "./ReasoningModelPicker";
 
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
 import type { ChatModel } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 interface ModelSelectorProps {
+  effortControls?: EffortControls;
   /** Array of available models to choose from */
   availableModels: ChatModel[];
   /** Currently selected model */
@@ -93,6 +98,7 @@ export function ModelSelectorOptionContent({
 
 export const ModelSelector = ({
   availableModels,
+  effortControls,
   selectedModel,
   onModelChange,
   allowNoSelection = false,
@@ -176,7 +182,10 @@ export const ModelSelector = ({
     id: `model:${menuId}`,
     mode: "attach",
     // "No default model" is a row the description does not have.
-    entries: allowNoSelection || availableModels.length < 2 ? null : entries,
+    entries:
+      effortControls || allowNoSelection || availableModels.length < 2
+        ? null
+        : entries,
     onChoose: (itemId) => {
       const chosen = modelOfEntry(availableModels, itemId);
       if (chosen) onModelChange(chosen);
@@ -187,6 +196,19 @@ export const ModelSelector = ({
   if (availableModels.length === 0) {
     return null;
   }
+
+  if (effortControls)
+    return (
+      <ReasoningModelPicker
+        models={availableModels}
+        selected={selectedModel}
+        controls={effortControls}
+        select={onModelChange}
+        disabled={disabled}
+        align={align}
+        className={className}
+      />
+    );
 
   // If only one model available, show read-only display
   if (availableModels.length === 1 && !allowNoSelection) {

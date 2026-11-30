@@ -123,6 +123,17 @@ export const ADD_MENU_FIXTURES = {
     model: { models: MODELS, selectedId: "claude-sonnet", ready: true },
   }),
   // The chat's settings are still loading: the models wait.
+  reasoning: fixture({
+    model: {
+      models: [
+        { ...MODELS[0], reasoning_effort_options: ["none", "high"] },
+        MODELS[1],
+      ],
+      ready: true,
+      selectedId: MODELS[0].chat_provider_id,
+    },
+    reasoningEfforts: { [MODELS[0].chat_provider_id]: "high" },
+  }),
   modelsNotReady: fixture({
     model: { models: MODELS, selectedId: "claude-sonnet", ready: false },
   }),
@@ -146,6 +157,7 @@ export const ADD_MENU_STATE_KEYS = everyValue<keyof AddMenuState>()(
   "facets",
   "selectedFacetIds",
   "onlySingleFacet",
+  "reasoningEfforts",
   "toolsLocked",
   "connectors",
   "assistants",

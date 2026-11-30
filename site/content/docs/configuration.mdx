@@ -1794,6 +1794,32 @@ compat_no_replay_summary = false
 - **`reasoning_effort`** _(default: None)_ - Optional reasoning effort for supported models. Values: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`.
 - **`verbosity`** _(default: None)_ - Optional verbosity for supported models. Values: `"low"`, `"medium"`, `"high"`.
 
+#### Chat reasoning effort picker
+
+{/* erato_toml_config_key: frontend.enable_reasoning_effort_picker */}
+{/* erato_toml_config_key: chat_providers.providers.<provider-id>.model_settings.reasoning_effort_options.[] */}
+{/* erato_toml_config_key: facets.facets.<facet-id>.model_settings.reasoning_effort_options.[] */}
+
+Set `frontend.enable_reasoning_effort_picker = true` to offer reasoning effort in the chat model picker. It defaults to false. Models with `supports_reasoning = true` offer `none`, `low`, and `high` by default. Set `reasoning_effort_options` to an ordered list of provider-compatible values, or to `[]` to hide the control. Remove `none` for providers that reject it.
+
+The picker reads this list from the chat provider's `model_settings`. Erato accepts `reasoning_effort_options` in facet `model_settings` and ignores it there.
+
+For example, when migrating Extended Thinking to the picker on a LUXI deployment whose provider accepts these levels, use:
+
+```toml
+[frontend]
+enable_reasoning_effort_picker = true
+
+[chat_providers.providers.luxi.model_capabilities]
+supports_reasoning = true
+
+[chat_providers.providers.luxi.model_settings]
+reasoning_effort = "medium"
+reasoning_effort_options = ["low", "medium", "high"]
+```
+
+Remove the Extended Thinking facet from the facet definitions and default selections if the picker replaces it. If both are offered, an explicit picker choice overrides the facet's reasoning effort for future turns with that model in that chat. **Model default** clears the choice and restores normal facet and model settings, including a configured default outside the offered list. Without a configured effort, the provider supplies the default. **None** explicitly requests the provider's `none` setting.
+
 #### `chat_providers.summary`
 
 {/* erato_toml_config_key: chat_providers.summary */}

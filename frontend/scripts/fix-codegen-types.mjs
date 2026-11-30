@@ -78,6 +78,10 @@ type Enabled<
 const schemaFile = path.join(targetDir, "v1betaApiSchemas.ts");
 const schemaStringFieldFixes = [
   {
+    from: "reasoning_efforts?: null | undefined;",
+    to: "reasoning_efforts?: Record<string, EffortChoice> | null;",
+  },
+  {
     from: "  allowance_freed_next_24h: void;",
     to: "  allowance_freed_next_24h: number | null;",
   },

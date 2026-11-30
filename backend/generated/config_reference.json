@@ -1543,6 +1543,13 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "chat_provider.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "hide_in_docs": true,
+    "introduced_in": "0.9.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "chat_provider.model_settings.temperature": {
     "default_value_security": "unreviewed",
     "hide_in_docs": true,
@@ -1859,6 +1866,12 @@
   "chat_providers.providers.<provider-id>.model_settings.reasoning_effort": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "chat_providers.providers.<provider-id>.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.9.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -3008,6 +3021,17 @@
     "security_relevance": "unreviewed",
     "stability": "deprecated"
   },
+  "experimental_facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "deprecated": {
+      "note": "Please use `facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]` instead.",
+      "replacement_key": "facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]"
+    },
+    "hide_in_docs": true,
+    "introduced_in": "0.6.0",
+    "security_relevance": "unreviewed",
+    "stability": "deprecated"
+  },
   "experimental_facets.facets.<facet-id>.model_settings.temperature": {
     "default_value_security": "unreviewed",
     "deprecated": {
@@ -3329,6 +3353,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "facets.facets.<facet-id>.model_settings.temperature": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
@@ -3638,6 +3668,12 @@
   "frontend.enable_pinned_chats": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "frontend.enable_reasoning_effort_picker": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.9.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },

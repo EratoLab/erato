@@ -188,6 +188,44 @@ describe("ChatInputAddControls", () => {
     expect(tool).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("expands reasoning choices below a model in the unified menu", () => {
+    const eligible = {
+      chat_provider_id: "b",
+      model_display_name: "Solver",
+      reasoning_effort_options: ["low", "high"] as ("low" | "high")[],
+    };
+    const selectEffort = vi.fn();
+    const selectModel = vi.fn();
+    renderControls({
+      menu: {
+        model: {
+          models: [
+            { chat_provider_id: "a", model_display_name: "Basic" },
+            eligible,
+          ],
+          selectedId: "a",
+          ready: true,
+        },
+        reasoningEfforts: { b: "low" },
+      },
+      actions: { selectEffort, selectModel },
+    });
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-page-model"));
+    const caret = screen.getByRole("menuitem", {
+      name: "Reasoning effort for Solver",
+    });
+    fireEvent.click(caret);
+    expect(selectModel).not.toHaveBeenCalled();
+    const checked = screen.getByRole("menuitemradio", { name: "Low" });
+    expect(checked).toHaveFocus();
+    fireEvent.keyDown(checked, { key: "Escape" });
+    expect(caret).toHaveFocus();
+    fireEvent.click(caret);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "High" }));
+    expect(selectEffort).toHaveBeenCalledWith(eligible, "high");
+  });
+
   it("draws the web menu from the description the app gets", () => {
     renderControls({ menu: { connectors } });
 
