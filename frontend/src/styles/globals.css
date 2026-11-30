@@ -930,6 +930,16 @@ body {
     min-height: var(--theme-spacing-input-min-height);
   }
 
+  [data-ui="chat-input-controls"] {
+    container: composer-controls / inline-size;
+  }
+
+  @container composer-controls (max-width: 639px) {
+    .assistant-picker-label {
+      display: none;
+    }
+  }
+
   .chat-input-controls-geometry {
     gap: calc(var(--theme-spacing-control-gap) / 2);
   }

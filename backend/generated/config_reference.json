@@ -2333,6 +2333,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "delegation.assistants.dedicated_picker": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "unreleased",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "delegation.assistants.enabled": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

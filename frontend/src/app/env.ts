@@ -49,6 +49,7 @@ export type Env = {
   assistantsEnabled: boolean;
   assistantsDelegationEnabled: boolean;
   assistantsDelegationAllowBackground: boolean;
+  assistantsDelegationDedicatedPicker: boolean;
   delegationTasksEnabled: boolean;
   delegationTasksAllowAsync: boolean;
   assistantsEnableEditSharing?: boolean;
@@ -193,6 +194,7 @@ declare global {
     ASSISTANTS_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ALLOW_BACKGROUND?: boolean;
+    ASSISTANTS_DELEGATION_DEDICATED_PICKER?: boolean;
     DELEGATION_TASKS_ENABLED?: boolean;
     DELEGATION_TASKS_ALLOW_ASYNC?: boolean;
     ASSISTANTS_ENABLE_EDIT_SHARING?: boolean;
@@ -411,6 +413,9 @@ export const env = (): Env => {
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ENABLED === "true"
       ? true
       : (window.ASSISTANTS_DELEGATION_ENABLED ?? false);
+  const assistantsDelegationDedicatedPicker =
+    window.ASSISTANTS_DELEGATION_DEDICATED_PICKER ??
+    import.meta.env.VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER === "true";
   const assistantsDelegationAllowBackground =
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND === "true"
       ? true
@@ -719,6 +724,7 @@ export const env = (): Env => {
     assistantsEnabled,
     assistantsDelegationEnabled,
     assistantsDelegationAllowBackground,
+    assistantsDelegationDedicatedPicker,
     delegationTasksEnabled,
     delegationTasksAllowAsync,
     assistantsEnableEditSharing,

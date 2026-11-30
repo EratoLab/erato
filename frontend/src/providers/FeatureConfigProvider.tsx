@@ -126,6 +126,8 @@ interface AssistantsFeatureConfig {
   enabled: boolean;
   /** Whether a message may delegate to other assistants via @-mentions */
   delegationEnabled: boolean;
+  /** Show assistant search beside the composer tools. */
+  delegationDedicatedPicker: boolean;
   /** Whether the deployment lets a delegated run be sent to the background */
   delegationAllowBackground: boolean;
   /** Whether the deployment offers delegated tasks at all */
@@ -363,6 +365,7 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
   assistants: {
     enabled: false,
     delegationEnabled: false,
+    delegationDedicatedPicker: false,
     delegationAllowBackground: false,
     delegationTasksEnabled: false,
     delegationTasksAllowAsync: false,
@@ -524,6 +527,9 @@ function createFeatureConfig(
         environment.mcpServersTabEnabled,
       enabled: environment.assistantsEnabled,
       delegationEnabled: Boolean(environment.assistantsDelegationEnabled),
+      delegationDedicatedPicker: Boolean(
+        environment.assistantsDelegationDedicatedPicker,
+      ),
       delegationAllowBackground: Boolean(
         environment.assistantsDelegationAllowBackground,
       ),
