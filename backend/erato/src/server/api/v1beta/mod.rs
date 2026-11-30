@@ -6,6 +6,7 @@ pub mod assistant_hub;
 pub mod assistant_usage;
 pub mod assistants;
 pub mod audio_transcription;
+pub mod browser_inbox;
 pub mod budget;
 pub mod chat_history_compaction;
 pub mod client_operations;
@@ -354,6 +355,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
     // authenticated routes that are not nested under /me
     // Should at a later time use a more generic middleware that can use a non-me profile as a Subject
     let authenticated_routes = Router::new()
+        .route("/browser-inbox", get(browser_inbox::list))
+        .route("/browser-inbox/{id}/dismiss", post(browser_inbox::dismiss))
         .route("/chats/{chat_id}/messages", get(chat_messages))
         .route("/chats/{chat_id}/archive", post(archive_chat_endpoint))
         .route("/chats/{chat_id}/unarchive", post(unarchive_chat_endpoint))
@@ -563,6 +566,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         create_user_tool_approval_setting,
         apply_user_tool_approval_settings_batch,
         deactivate_user_tool_approval_setting,
+        browser_inbox::list,
+        browser_inbox::dismiss,
         scheduled_items::list_scheduled_items,
         scheduled_items::get_scheduled_item,
         scheduled_items::create_scheduled_item,

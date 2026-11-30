@@ -1694,3 +1694,105 @@ async fn test_starting_assistant_private_pick_rejects_nonexistent_assistant(pool
         http::StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+/// Browser inbox resolves subjects on every read and retains the first dismissal.
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn release_notes_follow_current_audiences_and_retain_receipts(pool: Pool<Postgres>) {
+    let config = hermetic_app_config(None, None);
+    let state = test_app_state(config, pool.clone()).await;
+    let server = create_test_server(state.clone());
+    let path = "/api/v1beta/browser-inbox";
+    let token =
+        |sub: &str, groups: Vec<String>| JwtTokenBuilder::new().subject(sub).groups(groups).build();
+    let viewer = token("viewer", vec!["staff".into()]);
+    let other = token("other", vec!["staff".into()]);
+    server
+        .get(path)
+        .with_bearer_token(&viewer)
+        .await
+        .assert_status_not_found();
+    {
+        let mut live = state.reloadable.write().await;
+        live.release_notes.enabled = true;
+        live.release_notes.entries = ["Second", "First"]
+            .into_iter()
+            .map(|title| erato::config::ReleaseNote {
+                id: Uuid::new_v4().to_string(),
+                title: title.into(),
+                body: "**News**".into(),
+                enabled: true,
+                audience_ids: vec!["a".into(), "b".into()],
+            })
+            .collect();
+    }
+    let groups = |name, id| (name, Some(id), vec![group_subject("staff")], Uuid::nil());
+    install_policy_with_ids(
+        &state,
+        vec![groups("Staff", "a"), groups("Also staff", "b")],
+        vec![],
+        vec![],
+    )
+    .await;
+    async fn read(server: &TestServer, token: &str) -> Vec<Value> {
+        let res = server
+            .get("/api/v1beta/browser-inbox")
+            .with_bearer_token(token)
+            .await;
+        res.assert_status_ok();
+        res.json()
+    }
+    // Two first requests from a freshly provisioned identity.
+    let (left, right) = tokio::join!(read(&server, &other), read(&server, &other));
+    assert_eq!(left, right);
+    assert_eq!(left.len(), 2);
+    let cards = read(&server, &viewer).await;
+    assert_eq!(cards[0]["title"], "Second");
+    assert_eq!(cards[1]["title"], "First");
+    assert!(cards[0].get("created_at").is_none());
+    let item = cards[0]["id"].as_str().unwrap();
+    let dismiss = format!("{path}/{item}/dismiss");
+    server
+        .post(&dismiss)
+        .with_bearer_token(&other)
+        .await
+        .assert_status_not_found();
+    server
+        .post(&dismiss)
+        .with_bearer_token(&viewer)
+        .await
+        .assert_status(http::StatusCode::NO_CONTENT);
+    let timestamp = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT outcome->>'acknowledged_at' FROM scheduled_deliveries WHERE id=$1",
+        )
+        .bind(Uuid::parse_str(item).unwrap())
+        .fetch_one(&pool)
+    };
+    let initial = timestamp().await.unwrap();
+    server
+        .post(&dismiss)
+        .with_bearer_token(&viewer)
+        .await
+        .assert_status(http::StatusCode::NO_CONTENT);
+    assert_eq!(timestamp().await.unwrap(), initial);
+    install_policy_with_ids(&state, vec![groups("Renamed", "a")], vec![], vec![]).await;
+    assert_eq!(read(&server, &viewer).await.len(), 1);
+    assert!(read(&server, &token("viewer", vec![])).await.is_empty());
+    {
+        let mut live = state.reloadable.write().await;
+        live.release_notes.entries.reverse();
+        live.release_notes.entries[0].title = "Edited".into();
+        live.release_notes.entries[0].enabled = false;
+    }
+    assert!(read(&server, &viewer).await.is_empty());
+    state.reloadable.write().await.release_notes.entries[0].enabled = true;
+    let cards = read(&server, &viewer).await;
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["title"], "Edited");
+    assert_eq!(read(&server, &other).await[0]["title"], "Edited");
+    install_policy_with_ids(&state, vec![], vec![], vec![]).await;
+    assert!(read(&server, &viewer).await.is_empty());
+}

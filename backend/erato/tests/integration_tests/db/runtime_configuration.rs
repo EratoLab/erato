@@ -768,3 +768,34 @@ url = "https://admin.example.test/mcp"
     assert_eq!(reloaded.teams_nudge, nudge);
     assert!(reloaded.mcp.config.mcp_servers.contains_key("docs"));
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn release_notes_reload_the_admin_markdown_catalogue(pool: Pool<Postgres>) {
+    let state = app_state_with_encryption(pool.clone()).await;
+    replace_admin_i18n(
+        &state,
+        &pool,
+        Some(
+            r###"
+[release_notes]
+enabled=true
+[[release_notes.entries]]
+id="00000000-0000-4000-8000-000000000001"
+title="Update"
+created_at="2026-11-30T10:00:00Z"
+body="## News\n\nRead **this**."
+enabled=true
+audience_ids=["staff"]
+"###,
+        ),
+        false,
+    )
+    .await;
+    let live = ReloadableAppState::load(&state).await.unwrap();
+    assert!(live.release_notes.enabled);
+    assert_eq!(
+        live.release_notes.entries[0].body,
+        "## News\n\nRead **this**."
+    );
+    assert_eq!(live.release_notes.entries[0].audience_ids, ["staff"]);
+}

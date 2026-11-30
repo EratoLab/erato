@@ -1708,6 +1708,159 @@ export const useGetAssistantUsage = <TData = Schemas.AssistantUsage,>(
   });
 };
 
+export type GetBrowserInboxError = Fetcher.ErrorWrapper<undefined>;
+
+export type GetBrowserInboxResponse = Schemas.InboxItem[];
+
+export type GetBrowserInboxVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchGetBrowserInbox = (
+  variables: GetBrowserInboxVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    GetBrowserInboxResponse,
+    GetBrowserInboxError,
+    undefined,
+    {},
+    {},
+    {}
+  >({ url: "/api/v1beta/browser-inbox", method: "get", ...variables, signal });
+
+export function getBrowserInboxQuery(variables: GetBrowserInboxVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<GetBrowserInboxResponse>;
+};
+
+export function getBrowserInboxQuery(
+  variables: GetBrowserInboxVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<GetBrowserInboxResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function getBrowserInboxQuery(
+  variables: GetBrowserInboxVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/browser-inbox",
+      operationId: "getBrowserInbox",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetBrowserInbox(variables, signal),
+  };
+}
+
+export const useSuspenseGetBrowserInbox = <TData = GetBrowserInboxResponse,>(
+  variables: GetBrowserInboxVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      GetBrowserInboxResponse,
+      GetBrowserInboxError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    GetBrowserInboxResponse,
+    GetBrowserInboxError,
+    TData
+  >({
+    ...getBrowserInboxQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetBrowserInbox = <TData = GetBrowserInboxResponse,>(
+  variables: GetBrowserInboxVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      GetBrowserInboxResponse,
+      GetBrowserInboxError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    GetBrowserInboxResponse,
+    GetBrowserInboxError,
+    TData
+  >({
+    ...getBrowserInboxQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type DismissBrowserItemPathParams = {
+  /**
+   * @format uuid
+   */
+  id: string;
+};
+
+export type DismissBrowserItemError = Fetcher.ErrorWrapper<undefined>;
+
+export type DismissBrowserItemVariables = {
+  pathParams: DismissBrowserItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchDismissBrowserItem = (
+  variables: DismissBrowserItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    DismissBrowserItemError,
+    undefined,
+    {},
+    {},
+    DismissBrowserItemPathParams
+  >({
+    url: "/api/v1beta/browser-inbox/{id}/dismiss",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useDismissBrowserItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      DismissBrowserItemError,
+      DismissBrowserItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    DismissBrowserItemError,
+    DismissBrowserItemVariables
+  >({
+    mutationFn: (variables: DismissBrowserItemVariables) =>
+      fetchDismissBrowserItem(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
 export type ChatsError = Fetcher.ErrorWrapper<undefined>;
 
 export type ChatsResponse = Schemas.Chat[];
@@ -10419,6 +10572,11 @@ export type QueryOperation =
       path: "/api/v1beta/assistants/{assistantId}/usage";
       operationId: "getAssistantUsage";
       variables: GetAssistantUsageVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/browser-inbox";
+      operationId: "getBrowserInbox";
+      variables: GetBrowserInboxVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/chats";

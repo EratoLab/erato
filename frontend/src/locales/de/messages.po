@@ -4776,6 +4776,26 @@ msgstr "Dateien hochladen"
 #~ msgstr "Weiterleitung zum Chat..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.available"
+msgstr "Ungelesene Erinnerungen: {count}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.dismiss"
+msgstr "Ausblenden"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.label"
+msgstr "Erinnerungen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.retry"
+msgstr "Die Erinnerung konnte nicht ausgeblendet werden. Versuchen Sie es erneut."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Controls/InfoTooltip.tsx
 msgid "infotooltip.aria.label"
 msgstr ""

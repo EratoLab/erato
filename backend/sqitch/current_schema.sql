@@ -1704,6 +1704,13 @@ CREATE INDEX ms_teams_requests_user_message ON public.ms_teams_requests USING bt
 
 
 --
+-- Name: release_note_receipts; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX release_note_receipts ON public.scheduled_deliveries USING btree (user_id, dedupe_key) WHERE (kind = 'release_note'::text);
+
+
+--
 -- Name: runtime_configuration_source_service_idx; Type: INDEX; Schema: public; Owner: -
 --
 

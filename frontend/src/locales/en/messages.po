@@ -4776,6 +4776,26 @@ msgstr "Upload Files"
 #~ msgstr "Redirecting to chat..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.available"
+msgstr "Unread reminders: {count}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.dismiss"
+msgstr "Dismiss"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.label"
+msgstr "Reminders"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.retry"
+msgstr "Could not dismiss this reminder. Try again."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Controls/InfoTooltip.tsx
 msgid "infotooltip.aria.label"
 msgstr "More information"

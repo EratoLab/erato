@@ -1640,6 +1640,16 @@ pub mod axum {
                     .additional_environment
                     .insert(key.to_string(), value);
             }
+            frontend_environment.additional_environment.insert(
+                "BROWSER_INBOX_ENABLED".into(),
+                Value::Bool(
+                    reloadable.release_notes.enabled
+                        || frontend_environment
+                            .additional_environment
+                            .get(FRONTEND_ENV_KEY_SCHEDULED_ENABLED)
+                            == Some(&Value::Bool(true)),
+                ),
+            );
             drop(reloadable);
             // HTML files: inject environment variables and prevent caching (for auth)
             let mut res = res.map(move |body| {

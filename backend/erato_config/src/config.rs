@@ -1269,6 +1269,11 @@ pub struct AppConfig {
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub scheduled_deliveries: ScheduledDeliveriesConfig,
 
+    // Audience-targeted news in the authenticated browser inbox.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    pub release_notes: ReleaseNotesConfig,
+
     // The web app's Scheduled page. The page itself is shown when
     // `scheduled_deliveries.enabled` is true.
     #[serde(default)]
@@ -7690,6 +7695,35 @@ pub struct StarterPromptConfig {
 
     // Optional chat provider ID to select when the starter prompt is activated.
     pub chat_provider: Option<String>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+pub struct ReleaseNotesConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    #[facet(sensitive)]
+    pub entries: Vec<ReleaseNote>,
+}
+
+// The admin owns creation timestamps. Reader configuration only needs these fields.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
+pub struct ReleaseNote {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub enabled: bool,
+    pub audience_ids: Vec<String>,
+}
+
+impl ReleaseNotesConfig {
+    pub fn from_toml_sources(sources: &[ConfigSourceFile]) -> Result<Self, Report> {
+        match runtime_sources(sources)?.get("release_notes") {
+            Ok(section) => Ok(section),
+            Err(ConfigError::NotFound(_)) => Ok(Self::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]

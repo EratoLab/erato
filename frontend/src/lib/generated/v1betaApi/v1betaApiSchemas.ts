@@ -2986,6 +2986,19 @@ export type HostContext = {
   kind: string;
 };
 
+export type InboxAction = "dismiss";
+
+export type InboxItem = {
+  actions: InboxAction[];
+  body: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  kind: string;
+  title: string;
+};
+
 export type InclusionMode = "full" | "preview" | "reference_only";
 
 /**
