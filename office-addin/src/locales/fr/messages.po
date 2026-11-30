@@ -517,6 +517,16 @@ msgstr "Terminé"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "Le brouillon a changé depuis votre demande. Demandez une nouvelle version avant de le remplacer."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftPreservation"
+msgstr "Impossible de conserver la signature, les messages cités ou le contenu intégré. Sélectionnez uniquement le passage à reformuler."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.insertAtCursor"
 msgstr "Insérer au curseur"
 
@@ -542,8 +552,23 @@ msgstr "Ouverture..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraft"
+msgstr "Remplacer le brouillon"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraftFailed"
+msgstr "Impossible de remplacer le brouillon. Vérifiez qu’il est toujours ouvert et réessayez."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.replaceSelection"
 msgstr "Remplacer la sélection"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replacing"
+msgstr "Remplacement en cours..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx

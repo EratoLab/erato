@@ -517,6 +517,16 @@ msgstr "Gotowe"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "Wersja robocza zmieniła się od czasu Twojej prośby. Poproś o ponowne przeredagowanie przed jej zastąpieniem."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftPreservation"
+msgstr "Nie udało się zachować podpisu, cytowanej historii lub osadzonej zawartości. Zaznacz tylko fragment, który chcesz przeredagować."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.insertAtCursor"
 msgstr "Wstaw w miejscu kursora"
 
@@ -542,8 +552,23 @@ msgstr "Otwieranie..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraft"
+msgstr "Zastąp wersję roboczą"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraftFailed"
+msgstr "Nie udało się zastąpić wersji roboczej. Upewnij się, że jest nadal otwarta, i spróbuj ponownie."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.replaceSelection"
 msgstr "Zastąp zaznaczenie"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replacing"
+msgstr "Zastępowanie..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx

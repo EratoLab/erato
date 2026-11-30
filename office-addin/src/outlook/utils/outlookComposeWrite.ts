@@ -22,7 +22,7 @@ const COMPOSE_WRITE_TIMEOUT_MS = 15_000;
  * the poller once on completion so a post-insert re-selection is picked up
  * immediately instead of after the next interval. ERMAIN-431.
  */
-async function withPausedSelectionPolling<T>(
+export async function withPausedSelectionPolling<T>(
   write: () => Promise<T>,
 ): Promise<T> {
   pauseComposeSelectionPolling();
@@ -177,6 +177,7 @@ export async function getComposeBodyType(): Promise<BodyFormat> {
 export async function replaceComposeSelection(
   data: string,
   isHtml = false,
+  requireBodyCursor = false,
 ): Promise<void> {
   const item = getActiveComposeItem();
 
@@ -199,8 +200,23 @@ export async function replaceComposeSelection(
           },
         ];
 
-  await withPausedSelectionPolling(() =>
-    tryComposeWrite(writeAttempts, (attempt) =>
+  await withPausedSelectionPolling(async () => {
+    if (requireBodyCursor) {
+      const selection = await callOfficeAsync<{
+        data: string;
+        sourceProperty: string;
+      }>(
+        (callback) =>
+          item.getSelectedDataAsync(Office.CoercionType.Html, callback),
+        { timeoutMs: COMPOSE_WRITE_TIMEOUT_MS },
+      );
+      if (selection.sourceProperty !== "body" || selection.data !== "") {
+        throw new Error("No body cursor available");
+      }
+    }
+    if (Office.context.mailbox.item !== item)
+      throw new Error("The open item changed");
+    await tryComposeWrite(writeAttempts, (attempt) =>
       callOfficeAsync<void>(
         (callback) =>
           item.body.setSelectedDataAsync(
@@ -210,8 +226,8 @@ export async function replaceComposeSelection(
           ),
         { timeoutMs: COMPOSE_WRITE_TIMEOUT_MS },
       ),
-    ),
-  );
+    );
+  });
 }
 
 /** Whitespace-insensitive form for telling whether two selections are the same passage. */

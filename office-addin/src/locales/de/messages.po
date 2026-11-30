@@ -517,6 +517,16 @@ msgstr "Fertig!"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "Der Entwurf wurde seit deiner Anfrage geändert. Bitte vor dem Ersetzen um eine neue Überarbeitung."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftPreservation"
+msgstr "Signatur, zitierter Verlauf oder eingebettete Inhalte konnten nicht erhalten werden. Wähle nur die Passage aus, die du überarbeiten möchtest."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.insertAtCursor"
 msgstr "An Cursorposition einfügen"
 
@@ -542,8 +552,23 @@ msgstr "Wird geöffnet..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraft"
+msgstr "Entwurf ersetzen"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraftFailed"
+msgstr "Der Entwurf konnte nicht ersetzt werden. Stelle sicher, dass er noch geöffnet ist, und versuche es erneut."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.replaceSelection"
 msgstr "Auswahl ersetzen"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replacing"
+msgstr "Wird ersetzt..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx

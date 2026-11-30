@@ -23,7 +23,8 @@ const listeners = new Set<() => void>();
 export function publishComposeSelection(next: OutlookComposeSelection): void {
   if (
     next.data === snapshot.data &&
-    next.sourceProperty === snapshot.sourceProperty
+    next.sourceProperty === snapshot.sourceProperty &&
+    !!next.hasBodyCursor === !!snapshot.hasBodyCursor
   ) {
     return;
   }

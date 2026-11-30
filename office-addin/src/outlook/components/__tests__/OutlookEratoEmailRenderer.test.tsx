@@ -36,10 +36,12 @@ const mockCopyEmailToClipboard = vi.fn();
 const server = vi.hoisted(() => ({
   decisions: {},
 }));
-const mockComposeSelection = vi.fn(() => ({
-  data: "",
-  sourceProperty: "body",
-}));
+const mockComposeSelection = vi.fn(
+  (): { data: string; sourceProperty: string; hasBodyCursor?: boolean } => ({
+    data: "",
+    sourceProperty: "body",
+  }),
+);
 
 const realLibrary = await vi.hoisted(() =>
   vi.importActual<typeof EratoLibrary>("@erato/frontend/library"),
@@ -99,6 +101,7 @@ interface TestArtifact {
   itemIdentity?: string;
   proposedClientAction?: string;
   rewriteTarget?: { selectedText: string; sourceProperty: "body" | "subject" };
+  draftTarget?: { bodyText: string };
 }
 
 let nextMessageId = 0;
@@ -665,15 +668,23 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
 
   function primeCompose(options: {
     rewriteTarget?: TestArtifact["rewriteTarget"];
-    liveSelection: { data: string; sourceProperty: "body" | "subject" };
+    draftTarget?: TestArtifact["draftTarget"];
+    liveSelection: {
+      data: string;
+      sourceProperty: "body" | "subject";
+      hasBodyCursor?: boolean;
+    };
     subject?: string;
     isFreshCompletion?: boolean;
   }) {
     prime({
       artifact: makeArtifact({
-        facetId: "outlook_rewrite_selection",
+        facetId: options.draftTarget
+          ? "outlook_review_draft"
+          : "outlook_rewrite_selection",
         allowedClientActions: [],
         rewriteTarget: options.rewriteTarget,
+        draftTarget: options.draftTarget,
         ...(options.isFreshCompletion
           ? { isFreshCompletion: true, itemIdentity: "draft-a" }
           : {}),
@@ -684,7 +695,10 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
       mailItem: { isComposeMode: true },
       itemIdentity: "draft-a",
     });
-    mockComposeSelection.mockReturnValue(options.liveSelection);
+    mockComposeSelection.mockReturnValue({
+      hasBodyCursor: undefined,
+      ...options.liveSelection,
+    });
 
     const mailbox = installMockMailbox();
     const setSelectedDataAsync = vi.fn((_data, _options, callback) =>
@@ -693,7 +707,13 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
     const subjectSetAsync = vi.fn((_subject, callback) =>
       callback(createMockAsyncResult(undefined)),
     );
+    const setAsync = vi.fn((_data, _options, callback) =>
+      callback(createMockAsyncResult(undefined)),
+    );
     mailbox.item = createMockMessageCompose({
+      getSelectedDataAsync: vi.fn((_type, callback) =>
+        callback(createMockAsyncResult(options.liveSelection)),
+      ),
       subject: {
         getAsync: vi.fn((callback) =>
           callback(
@@ -703,15 +723,22 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
         setAsync: subjectSetAsync,
       },
       body: {
-        getAsync: vi.fn(),
+        getAsync: vi.fn((_type, callback) =>
+          callback(
+            createMockAsyncResult(
+              options.draftTarget?.bodyText ?? "Original draft",
+            ),
+          ),
+        ),
         getTypeAsync: vi.fn((callback) =>
           callback(createMockAsyncResult(Office.CoercionType.Text)),
         ),
         setSelectedDataAsync,
+        setAsync,
         prependAsync: vi.fn(),
       },
     });
-    return { setSelectedDataAsync, subjectSetAsync };
+    return { setSelectedDataAsync, subjectSetAsync, setAsync };
   }
 
   afterEach(() => {
@@ -735,6 +762,143 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
       screen.getByText(/The selection changed after your request/),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled();
+  });
+
+  it.each([false, true])(
+    "makes full replacement primary; a detected cursor (%s) adds Insert",
+    async (hasBodyCursor) => {
+      const { setAsync, setSelectedDataAsync } = primeCompose({
+        draftTarget: { bodyText: "Original draft" },
+        isFreshCompletion: true,
+        liveSelection: { data: "", sourceProperty: "body", hasBodyCursor },
+      });
+      render(
+        <OutlookEratoEmailRenderer
+          content={"<!-- erato:replace-draft -->\n<p>Updated draft</p>"}
+          isHtml
+        />,
+      );
+      const replace = screen.getByRole("button", { name: "Replace draft" });
+      expect(replace).toHaveAttribute("variant", "primary");
+      expect(!!screen.queryByRole("button", { name: "Insert at Cursor" })).toBe(
+        hasBodyCursor,
+      );
+      fireEvent.click(replace);
+      await screen.findByRole("button", { name: "Done!" });
+      expect(setAsync).toHaveBeenCalledWith(
+        "Updated draft",
+        { coercionType: Office.CoercionType.Text },
+        expect.any(Function),
+      );
+      expect(setSelectedDataAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  it("can insert a complete draft without overwriting the original", async () => {
+    const { setAsync, setSelectedDataAsync } = primeCompose({
+      draftTarget: { bodyText: "Original draft" },
+      isFreshCompletion: true,
+      liveSelection: { data: "", sourceProperty: "body", hasBodyCursor: true },
+    });
+    render(
+      <OutlookEratoEmailRenderer
+        content={"<!-- erato:replace-draft -->\n<p>Updated draft</p>"}
+        isHtml
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Insert at Cursor" }));
+    await screen.findByRole("button", { name: "Done!" });
+    expect(setAsync).not.toHaveBeenCalled();
+    expect(setSelectedDataAsync).toHaveBeenCalledWith(
+      "Updated draft",
+      { coercionType: Office.CoercionType.Text },
+      expect.any(Function),
+    );
+    expect(screen.getByRole("button", { name: "Replace draft" })).toBeEnabled();
+  });
+
+  it.each([
+    { data: "", sourceProperty: "body" as const },
+    { data: "", sourceProperty: "subject" as const },
+    { data: "Highlighted", sourceProperty: "body" as const },
+  ])(
+    "does not offer insertion without a detected collapsed body cursor: %j",
+    (liveSelection) => {
+      primeCompose({
+        draftTarget: { bodyText: "Original draft" },
+        liveSelection,
+      });
+      render(
+        <OutlookEratoEmailRenderer
+          content={"<!-- erato:replace-draft -->\n<p>Updated</p>"}
+          isHtml
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Insert at Cursor" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Replace draft" }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("never offers whole replacement for an unmarked paragraph suggestion", () => {
+    primeCompose({
+      draftTarget: { bodyText: "Original draft" },
+      liveSelection: { data: "", sourceProperty: "body", hasBodyCursor: true },
+    });
+    render(
+      <OutlookEratoEmailRenderer content="<p>Suggested paragraph</p>" isHtml />,
+    );
+    expect(screen.queryByRole("button", { name: "Replace draft" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Insert at Cursor" }),
+    ).toBeInTheDocument();
+  });
+
+  it("blocks whole replacement after switching drafts", async () => {
+    const { setAsync } = primeCompose({
+      draftTarget: { bodyText: "Original draft" },
+      isFreshCompletion: true,
+      liveSelection: { data: "", sourceProperty: "body" },
+    });
+    mockUseOutlookMailItem.mockReturnValue({
+      mailItem: { isComposeMode: true },
+      itemIdentity: "draft-b",
+    });
+    render(
+      <OutlookEratoEmailRenderer
+        content={"<!-- erato:replace-draft -->\n<p>Updated</p>"}
+        isHtml
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Replace draft" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "different email",
+    );
+    expect(setAsync).not.toHaveBeenCalled();
+  });
+
+  it("does not apply an unfinished streamed draft", () => {
+    primeCompose({
+      draftTarget: { bodyText: "Original draft" },
+      isFreshCompletion: true,
+      liveSelection: { data: "", sourceProperty: "body", hasBodyCursor: true },
+    });
+    render(
+      <OutlookEratoEmailRenderer
+        content={"<!-- erato:replace-draft -->\n<p>Part"}
+        isHtml
+        isStreaming
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Replace draft" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Insert at Cursor" }),
+    ).toBeDisabled();
   });
 
   it("guards a fresh completion the same way as a card from history", async () => {
@@ -804,7 +968,7 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
   it("keeps Insert at Cursor for a body rewrite when nothing is selected", async () => {
     const { setSelectedDataAsync } = primeCompose({
       rewriteTarget: { selectedText: ORIGINAL, sourceProperty: "body" },
-      liveSelection: { data: "", sourceProperty: "body" },
+      liveSelection: { data: "", sourceProperty: "body", hasBodyCursor: true },
     });
     render(<OutlookEratoEmailRenderer content="Rewritten" isHtml={false} />);
 
@@ -818,7 +982,7 @@ describe("OutlookEratoEmailRenderer — selection rewrite target", () => {
 
   it("shows an HTML draft formatted and inserts it as clean text into a plain-text body", async () => {
     const { setSelectedDataAsync } = primeCompose({
-      liveSelection: { data: "", sourceProperty: "body" },
+      liveSelection: { data: "", sourceProperty: "body", hasBodyCursor: true },
     });
     const { container } = render(
       <OutlookEratoEmailRenderer

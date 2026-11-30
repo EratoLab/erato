@@ -138,6 +138,8 @@ export interface OutlookRewriteTarget {
  */
 export type OutlookHostArtifact = HostArtifact & {
   rewriteTarget?: OutlookRewriteTarget;
+  /** The body the rewrite was requested for. Never inferred from the current draft. */
+  draftTarget?: { bodyText: string };
 };
 
 /**
@@ -201,6 +203,10 @@ export function buildOutlookArtifact(args: {
     ...(bodyFormat ? { bodyFormat } : {}),
     renderMode,
     messageId: args.messageId,
+    ...(args.facetId === "outlook_review_draft" &&
+    args.facetArgs?.full_body !== undefined
+      ? { draftTarget: { bodyText: args.facetArgs.full_body } }
+      : {}),
     ...(allowedClientActions ? { allowedClientActions } : {}),
     ...(renderMode === "body" && !shouldRenderEmailCard
       ? { shouldRenderEmailCard: false }

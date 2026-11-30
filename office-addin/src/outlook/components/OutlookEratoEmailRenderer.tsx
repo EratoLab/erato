@@ -26,6 +26,13 @@ import {
   replaceComposeSubjectText,
 } from "../utils/outlookComposeWrite";
 import {
+  DraftChangedError,
+  DraftPreservationError,
+  isCompleteDraft,
+  replaceComposeDraft,
+  withoutDraftMarker,
+} from "../utils/outlookDraftReplacement";
+import {
   markOutlookFormOpened,
   outlookEmailDraft,
   outlookFormOpened,
@@ -44,7 +51,8 @@ import type { EratoEmailCodeBlockProps } from "@erato/frontend/library";
  * delegates to this component when running inside the Outlook addin.
  *
  * Compose mode: action buttons that write back into the Outlook compose body
- * via Office.js setSelectedDataAsync ("Replace Selection" / "Insert at Cursor").
+ * via Office.js setAsync ("Replace draft") or setSelectedDataAsync
+ * ("Replace Selection" / "Insert at Cursor"). Insertion needs a detected body cursor.
  * A selection rewrite replaces only the passage it was requested for, and a
  * subject passage is rewritten in the subject, never in the body.
  *
@@ -58,10 +66,11 @@ import type { EratoEmailCodeBlockProps } from "@erato/frontend/library";
  * Outlook's own compose window.
  */
 export function OutlookEratoEmailRenderer({
-  content,
+  content: rawContent,
   isHtml,
   isStreaming,
 }: EratoEmailCodeBlockProps) {
+  const content = withoutDraftMarker(rawContent);
   // Subscribe to the shared snapshot instead of running an own poll loop —
   // a second poller would fight the input's over the host's serialized
   // item-API slot and re-learn the ERMAIN-431 coercion switch separately.
@@ -69,6 +78,12 @@ export function OutlookEratoEmailRenderer({
   const hasSelection = composeSelection.data.length > 0;
   const { mailItem, itemIdentity } = useOutlookMailItem();
   const artifact: OutlookHostArtifact | null = useOutlookArtifact();
+  const isDraftReplacement =
+    !!artifact?.draftTarget && isCompleteDraft(rawContent);
+  const canInsertAtCursor =
+    !!composeSelection.hasBodyCursor &&
+    !hasSelection &&
+    composeSelection.sourceProperty === "body";
   // A selection rewrite may only replace the passage it was written for, so
   // a different live selection must not receive it. Results without a
   // captured passage keep following the live selection.
@@ -78,12 +93,8 @@ export function OutlookEratoEmailRenderer({
     composeSelection.sourceProperty === rewriteTarget.sourceProperty &&
     normalizeSelectionText(composeSelection.data) ===
       normalizeSelectionText(rewriteTarget.selectedText);
-  // With nothing selected a body rewrite still inserts at the cursor; a
-  // subject rewrite has no cursor target, only its passage.
-  const isSelectionChanged =
-    !!rewriteTarget &&
-    !isRewriteTargetSelected &&
-    (hasSelection || rewriteTarget.sourceProperty === "subject");
+  // A captured passage remains the replacement target even after deselection.
+  const isSelectionChanged = !!rewriteTarget && !isRewriteTargetSelected;
   const isReadMode =
     !!mailItem &&
     mailItem.itemKind !== "appointment" &&
@@ -148,8 +159,18 @@ export function OutlookEratoEmailRenderer({
     "idle" | "inserting" | "done" | "copied" | "error"
   >("idle");
   const [errorKind, setErrorKind] = useState<
-    "insert" | "subject" | "reply" | "tooLarge" | "staleItem"
+    | "insert"
+    | "subject"
+    | "reply"
+    | "tooLarge"
+    | "staleItem"
+    | "draftChanged"
+    | "draftPreservation"
+    | "replaceDraft"
   >("insert");
+  const [composeAction, setComposeAction] = useState<
+    "replaceDraft" | "selection" | "insert" | null
+  >(null);
   const [busyAction, setBusyAction] = useState<OutlookEmailClientAction | null>(
     null,
   );
@@ -184,10 +205,7 @@ export function OutlookEratoEmailRenderer({
   );
 
   const showError = useCallback(
-    (
-      kind: "insert" | "subject" | "reply" | "tooLarge" | "staleItem",
-      delayMs: number,
-    ) => {
+    (kind: typeof errorKind, delayMs: number) => {
       setErrorKind(kind);
       setStatus("error");
       scheduleStatusReset(delayMs);
@@ -195,30 +213,83 @@ export function OutlookEratoEmailRenderer({
     [scheduleStatusReset],
   );
 
-  const handleInsert = useCallback(async () => {
-    const subjectTarget =
-      rewriteTarget?.sourceProperty === "subject" ? rewriteTarget : undefined;
+  const handleInsert = useCallback(
+    async (atCursor = false) => {
+      if (isStreaming || (atCursor ? !canInsertAtCursor : isSelectionChanged))
+        return;
+      if (isStaleForCurrentItem) {
+        showError("staleItem", 4000);
+        return;
+      }
+      const subjectTarget =
+        rewriteTarget?.sourceProperty === "subject" ? rewriteTarget : undefined;
+      setComposeAction(atCursor ? "insert" : "selection");
+      setStatus("inserting");
+      try {
+        if (subjectTarget) {
+          await replaceComposeSubjectText(
+            subjectTarget.selectedText,
+            content,
+            isHtml,
+          );
+        } else {
+          await replaceComposeSelection(content, isHtml, atCursor);
+        }
+        setStatus("done");
+        scheduleStatusReset(2000);
+      } catch (err) {
+        console.warn("Failed to insert into compose body:", err);
+        showError(
+          subjectTarget ? "subject" : "insert",
+          subjectTarget ? 4000 : 2000,
+        );
+      }
+    },
+    [
+      content,
+      isHtml,
+      rewriteTarget,
+      scheduleStatusReset,
+      showError,
+      isStreaming,
+      canInsertAtCursor,
+      isSelectionChanged,
+      isStaleForCurrentItem,
+    ],
+  );
+
+  const handleReplaceDraft = useCallback(async () => {
+    if (isStreaming || !artifact?.draftTarget) return;
+    // Only results tied to the current compose session may overwrite the whole body.
+    if (!expectedItemIdentity || isStaleForCurrentItem) {
+      showError("staleItem", 4000);
+      return;
+    }
+    setComposeAction("replaceDraft");
     setStatus("inserting");
     try {
-      if (subjectTarget) {
-        await replaceComposeSubjectText(
-          subjectTarget.selectedText,
-          content,
-          isHtml,
-        );
-      } else {
-        await replaceComposeSelection(content, isHtml);
-      }
+      await replaceComposeDraft(rawContent, artifact.draftTarget.bodyText);
       setStatus("done");
       scheduleStatusReset(2000);
-    } catch (err) {
-      console.warn("Failed to insert into compose body:", err);
+    } catch (error) {
       showError(
-        subjectTarget ? "subject" : "insert",
-        subjectTarget ? 4000 : 2000,
+        error instanceof DraftChangedError
+          ? "draftChanged"
+          : error instanceof DraftPreservationError
+            ? "draftPreservation"
+            : "replaceDraft",
+        4000,
       );
     }
-  }, [content, isHtml, rewriteTarget, scheduleStatusReset, showError]);
+  }, [
+    isStreaming,
+    artifact,
+    expectedItemIdentity,
+    isStaleForCurrentItem,
+    rawContent,
+    scheduleStatusReset,
+    showError,
+  ]);
 
   // A click IS the consent: the reply form is the native review surface
   // (recipients visible there, nothing sent until Outlook's Send). The
@@ -271,27 +342,25 @@ export function OutlookEratoEmailRenderer({
       });
   }, [content, isHtml, scheduleStatusReset]);
 
-  const insertLabel = (() => {
+  const composeLabel = (action: typeof composeAction, label: string) => {
+    if (composeAction !== action) return label;
     if (status === "done")
       return t({
         id: "officeAddin.emailRenderer.done",
         message: "Done!",
       });
     if (status === "inserting")
-      return t({
-        id: "officeAddin.emailRenderer.inserting",
-        message: "Inserting...",
-      });
-    return hasSelection || isSelectionChanged
-      ? t({
-          id: "officeAddin.emailRenderer.replaceSelection",
-          message: "Replace Selection",
-        })
-      : t({
-          id: "officeAddin.emailRenderer.insertAtCursor",
-          message: "Insert at Cursor",
-        });
-  })();
+      return action === "replaceDraft"
+        ? t({
+            id: "officeAddin.emailRenderer.replacing",
+            message: "Replacing...",
+          })
+        : t({
+            id: "officeAddin.emailRenderer.inserting",
+            message: "Inserting...",
+          });
+    return label;
+  };
 
   const replyActionLabel = (action: OutlookEmailClientAction) =>
     action === "outlook.reply_all"
@@ -353,14 +422,56 @@ export function OutlookEratoEmailRenderer({
                     : replyActionLabel(action)}
               </Button>
             ))
-          : !isReadMode && (
-              <Button
-                variant="secondary"
-                onClick={() => void handleInsert()}
-                disabled={isBusy || isSelectionChanged}
-              >
-                {insertLabel}
-              </Button>
+          : mailItem?.isComposeMode && (
+              <>
+                {isDraftReplacement ? (
+                  <Button
+                    variant="primary"
+                    onClick={() => void handleReplaceDraft()}
+                    disabled={isBusy || !!isStreaming}
+                  >
+                    {composeLabel(
+                      "replaceDraft",
+                      t({
+                        id: "officeAddin.emailRenderer.replaceDraft",
+                        message: "Replace draft",
+                      }),
+                    )}
+                  </Button>
+                ) : (
+                  (hasSelection || !!rewriteTarget) && (
+                    <Button
+                      variant="primary"
+                      onClick={() => void handleInsert()}
+                      disabled={isBusy || !!isStreaming || isSelectionChanged}
+                    >
+                      {composeLabel(
+                        "selection",
+                        t({
+                          id: "officeAddin.emailRenderer.replaceSelection",
+                          message: "Replace Selection",
+                        }),
+                      )}
+                    </Button>
+                  )
+                )}
+                {canInsertAtCursor &&
+                  rewriteTarget?.sourceProperty !== "subject" && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => void handleInsert(true)}
+                      disabled={isBusy || !!isStreaming}
+                    >
+                      {composeLabel(
+                        "insert",
+                        t({
+                          id: "officeAddin.emailRenderer.insertAtCursor",
+                          message: "Insert at Cursor",
+                        }),
+                      )}
+                    </Button>
+                  )}
+              </>
             )}
         <Button variant="secondary" onClick={handleCopy} disabled={isBusy}>
           {status === "copied"
@@ -394,34 +505,52 @@ export function OutlookEratoEmailRenderer({
       )}
       {status === "error" && (
         <p role="alert" className="mt-1 text-xs text-theme-error-fg">
-          {errorKind === "tooLarge"
+          {errorKind === "draftChanged"
             ? t({
-                id: "officeAddin.emailRenderer.replyTooLarge",
+                id: "officeAddin.emailRenderer.draftChanged",
                 message:
-                  "Draft is too large to prefill a reply. Use Copy and paste it into a reply instead.",
+                  "The draft changed after your request. Ask for a new rewrite before replacing it.",
               })
-            : errorKind === "staleItem"
+            : errorKind === "draftPreservation"
               ? t({
-                  id: "officeAddin.emailRenderer.replyStaleItem",
+                  id: "officeAddin.emailRenderer.draftPreservation",
                   message:
-                    "This draft was written for a different email. Open that email again, or use Copy.",
+                    "Couldn't preserve the signature, quoted history, or embedded content. Select only the passage you want to rewrite.",
                 })
-              : errorKind === "reply"
+              : errorKind === "replaceDraft"
                 ? t({
-                    id: "officeAddin.emailRenderer.replyFailed",
+                    id: "officeAddin.emailRenderer.replaceDraftFailed",
                     message:
-                      "Failed to open the reply form. Make sure the received email is still open, or use Copy.",
+                      "Couldn't replace the draft. Make sure it is still open and try again.",
                   })
-                : errorKind === "subject"
+                : errorKind === "tooLarge"
                   ? t({
-                      id: "officeAddin.emailRenderer.subjectReplaceFailed",
+                      id: "officeAddin.emailRenderer.replyTooLarge",
                       message:
-                        "Couldn't replace the selected text in the subject. Use Copy and edit the subject yourself.",
+                        "Draft is too large to prefill a reply. Use Copy and paste it into a reply instead.",
                     })
-                  : t({
-                      id: "officeAddin.emailRenderer.insertFailed",
-                      message: "Failed to insert into compose body.",
-                    })}
+                  : errorKind === "staleItem"
+                    ? t({
+                        id: "officeAddin.emailRenderer.replyStaleItem",
+                        message:
+                          "This draft was written for a different email. Open that email again, or use Copy.",
+                      })
+                    : errorKind === "reply"
+                      ? t({
+                          id: "officeAddin.emailRenderer.replyFailed",
+                          message:
+                            "Failed to open the reply form. Make sure the received email is still open, or use Copy.",
+                        })
+                      : errorKind === "subject"
+                        ? t({
+                            id: "officeAddin.emailRenderer.subjectReplaceFailed",
+                            message:
+                              "Couldn't replace the selected text in the subject. Use Copy and edit the subject yourself.",
+                          })
+                        : t({
+                            id: "officeAddin.emailRenderer.insertFailed",
+                            message: "Failed to insert into compose body.",
+                          })}
         </p>
       )}
     </div>
