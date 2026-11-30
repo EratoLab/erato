@@ -61,6 +61,10 @@ pub fn offered_builtin_tool_names(
             erato_config::config::CLIENT_ACTION_TOOL_NAME,
             client_actions,
         ),
+        (
+            erato_config::config::SEARCH_ASSISTANTS,
+            config.delegation.assistants.discovery_available(),
+        ),
         // Offered for any assistant a user mentions.
         (erato_config::config::DELEGATE_TO_ASSISTANT_TOOL_NAME, true),
         (

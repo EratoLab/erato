@@ -662,6 +662,8 @@ chat_provider_ids = ["test-token-limit"]
 # enabled = false
 # # Show assistant search beside the composer tools when mentions are available (default: false)
 # dedicated_picker = false
+# # Allow users to select @Any to find assistants for a message (default: false)
+# discovery_enabled = false
 # # Maximum number of assistants that can be mentioned in a single message (default: 3)
 # max_mentions_per_message = 3
 #

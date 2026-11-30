@@ -551,6 +551,7 @@ pub async fn token_usage_estimate(
             }),
             turn_instructions: Default::default(),
             delegation_targets: Vec::new(),
+            allow_assistant_discovery: false,
             delegation_run_mode: Default::default(),
             // An estimate mirrors a user turn, which may plan tasks.
             use_reasoning_effort_picker: false,

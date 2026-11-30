@@ -220,6 +220,7 @@ describe("FeatureConfigProvider", () => {
         assistants: {
           mcpServersEnabled: false,
           enabled: false,
+          discoveryEnabled: false,
           delegationEnabled: false,
           delegationAllowBackground: false,
           delegationDedicatedPicker: false,
@@ -1008,6 +1009,7 @@ describe("FeatureConfigProvider", () => {
       expect(result.current).toEqual({
         mcpServersEnabled: false,
         enabled: false,
+        discoveryEnabled: false,
         delegationEnabled: false,
         delegationAllowBackground: false,
         delegationDedicatedPicker: false,
@@ -1066,6 +1068,7 @@ describe("FeatureConfigProvider", () => {
 
       expect(result.current).toEqual({
         enabled: true,
+        discoveryEnabled: false,
         delegationEnabled: false,
         delegationAllowBackground: false,
         delegationDedicatedPicker: false,

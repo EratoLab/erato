@@ -4660,6 +4660,31 @@ describe("useChatMessaging", () => {
           JSON.parse((call[1] as { body: string }).body),
         );
 
+    it("keeps discovery separate from named IDs on the wire", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage(
+          '@Any @"Any"',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          [
+            { id: "assistant-discovery", name: "Any", kind: "discovery" },
+            { id: "named-any", name: '"Any"' },
+          ],
+        );
+      });
+      expect(getSubmitStreamBodies()[0]).toMatchObject({
+        allow_assistant_discovery: true,
+        mentioned_assistant_ids: ["named-any"],
+      });
+    });
+
     it("threads a chosen background mode into the submitstream body", async () => {
       mockCreateSSEConnection.mockClear();
 

@@ -2538,7 +2538,9 @@ export function useChatMessaging(
           assistantId,
           selectedFacetIds,
           effectiveActionFacet,
-          mentionedAssistants?.map((mention) => mention.id),
+          mentionedAssistants
+            ?.filter((mention) => !mention.kind)
+            .map((mention) => mention.id),
           delegationRunMode,
           effectiveChatIdForRequest ? undefined : mcpWriteToolsEnabled,
           effectiveChatIdForRequest ? undefined : disabledMcpServerIds,
@@ -2546,6 +2548,10 @@ export function useChatMessaging(
         );
 
         if (reasoningEfforts) requestBody.reasoning_efforts = reasoningEfforts;
+        if (
+          mentionedAssistants?.some((mention) => mention.kind === "discovery")
+        )
+          requestBody.allow_assistant_discovery = true;
         const speech = useSpeechPlayback.getState();
         requestBody.conversational_audio_back =
           speech.conversational && speech.enabled;
@@ -2904,6 +2910,7 @@ export function useChatMessaging(
         const requestBody = {
           message_id: messageId,
           replace_user_message: newContent,
+          allow_assistant_discovery: false,
           ...(replaceInputFileIds && replaceInputFileIds.length > 0
             ? { replace_input_files_ids: replaceInputFileIds }
             : {}),

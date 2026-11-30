@@ -1371,6 +1371,7 @@ export type ChatMessage = {
    * The action facet ID supplied with this user message, if any
    */
   action_facet_id?: string;
+  allow_assistant_discovery?: boolean;
   /**
    * The ID of the chat this message belongs to
    */
@@ -2539,6 +2540,10 @@ export type DriveItemsResponse = {
 export type EditMessageRequest = {
   action_facet?: null | ActionFacetRequest;
   /**
+   * Allow this message to search for assistants to delegate to.
+   */
+  allow_assistant_discovery?: boolean;
+  /**
    * The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.
    *
    * @example primary
@@ -3340,6 +3345,10 @@ export type MessageFeedbackRequest = {
 
 export type MessageSubmitRequest = {
   action_facet?: null | ActionFacetRequest;
+  /**
+   * Allow this message to search for assistants to delegate to.
+   */
+  allow_assistant_discovery?: boolean;
   /**
    * Optional assistant ID to associate with the chat when creating a new chat.
    * If provided with an existing_chat_id, this field is ignored.
@@ -4320,6 +4329,10 @@ export type RecentChatsResponse = {
 
 export type RegenerateMessageRequest = {
   action_facet?: null | ActionFacetRequest;
+  /**
+   * Allow this message to search for assistants to delegate to.
+   */
+  allow_assistant_discovery?: boolean;
   /**
    * The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.
    *

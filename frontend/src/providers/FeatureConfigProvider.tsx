@@ -125,6 +125,7 @@ interface AssistantsFeatureConfig {
   /** Whether the assistants feature is enabled */
   enabled: boolean;
   /** Whether a message may delegate to other assistants via @-mentions */
+  discoveryEnabled?: boolean;
   delegationEnabled: boolean;
   /** Show assistant search beside the composer tools. */
   delegationDedicatedPicker: boolean;
@@ -526,6 +527,10 @@ function createFeatureConfig(
         environment.mcpServersInAssistantEditorEnabled ??
         environment.mcpServersTabEnabled,
       enabled: environment.assistantsEnabled,
+      discoveryEnabled: Boolean(
+        environment.assistantsDelegationEnabled &&
+          environment.assistantsDiscoveryEnabled,
+      ),
       delegationEnabled: Boolean(environment.assistantsDelegationEnabled),
       delegationDedicatedPicker: Boolean(
         environment.assistantsDelegationDedicatedPicker,

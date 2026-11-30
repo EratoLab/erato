@@ -610,6 +610,10 @@ fn build_frontend_environment_with(
         Value::Bool(config.delegation.assistants.dedicated_picker),
     );
     env.additional_environment.insert(
+        "ASSISTANTS_DISCOVERY_ENABLED".to_string(),
+        Value::Bool(config.delegation.assistants.discovery_available()),
+    );
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND.to_string(),
         Value::Bool(config.delegation.allow_background),
     );

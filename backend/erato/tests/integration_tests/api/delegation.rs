@@ -21283,3 +21283,306 @@ async fn a_late_decision_for_a_tasks_first_question_leaves_its_second_waiting(
     assert!(extract_full_text_answer(&parse_sse_events(&finished)).contains("PARENT-GATED-FINAL"));
     assert_eq!(task_probe_runs(db, parent_chat_id).await, 2);
 }
+
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn discovery_search_and_delegate(pool: Pool<Postgres>) {
+    let source = Uuid::new_v4();
+    let archived = Uuid::new_v4();
+    let inaccessible = Uuid::new_v4();
+    let hub_id = Uuid::new_v4();
+    let old_id = Uuid::new_v4();
+    let revoked_id = Uuid::new_v4();
+    let mut mocks = MockSet::new();
+    for (marker, answer) in [
+        ("PRICE-BRIEF", "PRICE-RESULT"),
+        ("LEGAL-BRIEF", "LEGAL-RESULT"),
+    ] {
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[marker], &["search_assistants"]));
+            mock_llm_sse_response(
+                then,
+                crate::test_utils::build_openai_text_streaming_response(&[answer]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(
+                &["PRICE-RESULT", "LEGAL-RESULT"],
+                &[],
+            ));
+        mock_llm_sse_response(
+            then,
+            crate::test_utils::build_openai_text_streaming_response(&["Both specialists replied"]),
+        );
+    });
+    let searched = RequestBodyRecorder::new();
+    let recorder = searched.clone();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(
+                &["CATALOG-ONLY"],
+                &["PRICE-RESULT"],
+            ))
+            .matcher(recorder);
+        let mut actions = vec![BodyAction::Delay(std::time::Duration::from_secs(1))];
+        actions.extend(
+            crate::test_utils::build_openai_tool_calls_streaming_response(&[
+                (
+                    "price",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":DELEGATE_ASSISTANT_FIXED_ID, "task":"PRICE-BRIEF"}),
+                ),
+                (
+                    "legal",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":hub_id, "task":"LEGAL-BRIEF"}),
+                ),
+                (
+                    "old",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":old_id, "task":"superseded"}),
+                ),
+                (
+                    "self",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":source,"task":"self"}),
+                ),
+                (
+                    "archived",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":archived,"task":"archived"}),
+                ),
+                (
+                    "private",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":inaccessible,"task":"private"}),
+                ),
+                (
+                    "revoked",
+                    "delegate_to_assistant",
+                    json!({"assistant_id":revoked_id, "task":"revoked"}),
+                ),
+            ]),
+        );
+        mock_llm_sse_response(then, actions);
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(
+                &["search_assistants", "review question"],
+                &["zzunmatched", "CATALOG-ONLY"],
+            ));
+        mock_llm_sse_response(
+            then,
+            crate::test_utils::build_openai_tool_calls_streaming_response(&[(
+                "empty",
+                "search_assistants",
+                json!({"query":"zzunmatched"}),
+            )]),
+        );
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(
+                &["zzunmatched", "review question"],
+                &["CATALOG-ONLY"],
+            ));
+        mock_llm_sse_response(
+            then,
+            crate::test_utils::build_openai_tool_calls_streaming_response(&[(
+                "lookup",
+                "search_assistants",
+                json!({"query":"delegate"}),
+            )]),
+        );
+    });
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.delegation.assistants.enabled = true;
+    config.delegation.assistants.discovery_enabled = true;
+    config.assistant_hub.enabled = true;
+    let state = test_app_state(config, pool.clone()).await;
+    let me = erato::models::user::get_or_create_user(
+        &state.db,
+        TEST_USER_ISSUER,
+        TEST_USER_SUBJECT,
+        None,
+    )
+    .await
+    .unwrap();
+    let other = erato::models::user::get_or_create_user(
+        &state.db,
+        TEST_USER_ISSUER,
+        "discovery-other",
+        None,
+    )
+    .await
+    .unwrap();
+    let fixed = insert_fixed_delegate_assistant(&state.db, me.id, "Check pricing.", None).await;
+    let server = app_server(state.clone());
+    for (id, owner) in [
+        (source, me.id),
+        (hub_id, me.id),
+        (old_id, me.id),
+        (revoked_id, other.id),
+        (archived, me.id),
+        (inaccessible, other.id),
+    ] {
+        sqlx::query("INSERT INTO assistants (id, owner_user_id, name, description, prompt, archived_at) VALUES ($1,$2,'Fixed Delegate','CATALOG-ONLY','Check legal risks.', CASE WHEN $3 THEN now() END)")
+            .bind(id).bind(owner).bind(id == archived).execute(&pool).await.unwrap();
+    }
+    let parent = create_chat(&server, Some(&source.to_string())).await;
+    let hub: Uuid = sqlx::query_scalar("INSERT INTO assistant_hub_assistants (source_assistant_id,owner_user_id) VALUES ($1,$2) RETURNING id").bind(source).bind(me.id).fetch_one(&pool).await.unwrap();
+    for (id, version, current) in [(old_id, "1", false), (hub_id, "2", true)] {
+        sqlx::query("INSERT INTO assistant_hub_assistant_versions (assistant_hub_assistant_id,assistant_id,status,is_published,is_current_published_version,version_number,long_description) VALUES ($1,$2,'review_accepted',true,$3,$4,'legal')").bind(hub).bind(id).bind(current).bind(version).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO share_grants (resource_type,resource_id,subject_type,subject_id_type,subject_id,role) VALUES ('assistant',$1,'user','id',$2,'viewer')").bind(revoked_id.to_string()).bind(me.id.to_string()).execute(&pool).await.unwrap();
+    let submit = async {
+        server.post("/api/v1beta/me/messages/submitstream").with_bearer_token(TEST_JWT_TOKEN).json(&json!({
+            "existing_chat_id":parent, "user_message":"@Any review question", "allow_assistant_discovery":true,
+            "mentioned_assistant_ids":[fixed],
+        })).await
+    };
+    let revoke = async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            while searched.bodies().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("model received search results");
+        sqlx::query("DELETE FROM share_grants WHERE resource_id=$1")
+            .bind(revoked_id.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    let (response, ()) = tokio::join!(submit, revoke);
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    let searches = terminal_tool_call_updates(&events, "search_assistants");
+    assert_eq!(searches.len(), 2);
+    assert_eq!(searches[0]["output"]["assistants"], json!([]));
+    let results = &searches[1]["output"];
+    let ids: std::collections::HashSet<_> = results["assistants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["assistant_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        ids,
+        [fixed, hub_id, revoked_id]
+            .map(|id| id.to_string())
+            .into_iter()
+            .collect()
+    );
+    let runs = terminal_tool_call_updates(&events, "delegate_to_assistant");
+    assert_eq!(runs.len(), 7);
+    assert_eq!(
+        runs.iter()
+            .filter(|run| run["output"]["status"] == "completed")
+            .count(),
+        2
+    );
+    assert_eq!(
+        runs.iter().filter(|run| run["status"] == "error").count(),
+        5
+    );
+    assert!(extract_full_text_answer(&events).contains("Both specialists replied"));
+}
+
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn discovery_gate_and_replay(pool: Pool<Postgres>) {
+    let recorder = RequestBodyRecorder::new();
+    let capture = recorder.clone();
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(capture);
+        mock_llm_sse_response(
+            then,
+            crate::test_utils::build_openai_text_streaming_response(&["Direct answer"]),
+        );
+    });
+    let (config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    let mut state = test_app_state(config, pool).await;
+    let offers_search = || {
+        let request: Value = serde_json::from_str(recorder.bodies().last().unwrap()).unwrap();
+        request["tools"].as_array().is_some_and(|tools| {
+            tools
+                .iter()
+                .any(|t| t["function"]["name"] == "search_assistants")
+        })
+    };
+    let opt_in = json!({"user_message":"@Any question","allow_assistant_discovery":true});
+    for (delegation, discovery) in [(false, false), (false, true), (true, false)] {
+        state.config.delegation.assistants.enabled = delegation;
+        state.config.delegation.assistants.discovery_enabled = discovery;
+        app_server(state.clone())
+            .post("/api/v1beta/me/messages/submitstream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&opt_in)
+            .await
+            .assert_status(http::StatusCode::BAD_REQUEST);
+    }
+    state.config.delegation.assistants.discovery_enabled = true;
+    let server = app_server(state.clone());
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&opt_in)
+        .await;
+    response.assert_status_ok();
+    assert!(offers_search());
+    let events = parse_sse_events(&response);
+    let chat = crate::test_utils::extract_chat_id(&events).unwrap();
+    let user_message = chat_messages_by_created_at(&state.db, Uuid::parse_str(&chat).unwrap())
+        .await
+        .into_iter()
+        .find(|m| m.raw_message["role"] == "user")
+        .unwrap();
+    assert!(erato::models::message::message_allows_assistant_discovery(
+        &user_message
+    ));
+    let regen = json!({"current_message_id":assistant_message_id_from_events(&events)});
+    let response = server
+        .post("/api/v1beta/me/messages/regeneratestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&regen)
+        .await;
+    response.assert_status_ok();
+    assert!(offers_search());
+    state.config.delegation.assistants.discovery_enabled = false;
+    let disabled = app_server(state.clone());
+    let response = disabled.post("/api/v1beta/me/messages/regeneratestream").with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"current_message_id":assistant_message_id_from_events(&parse_sse_events(&response))})).await;
+    response.assert_status_ok();
+    assert!(!offers_search());
+    let response = server.post("/api/v1beta/me/messages/editstream").with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"message_id":user_message.id,"replace_user_message":"edited","allow_assistant_discovery":false})).await;
+    response.assert_status_ok();
+    assert!(!offers_search());
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"existing_chat_id":chat,"user_message":"quoted @Any"}))
+        .await;
+    response.assert_status_ok();
+    assert!(!offers_search());
+}

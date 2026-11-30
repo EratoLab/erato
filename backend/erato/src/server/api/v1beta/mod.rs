@@ -2337,6 +2337,8 @@ pub struct ChatMessage {
     /// omitted; absent on assistant messages and mention-less user messages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mentioned_assistants: Vec<MentionedAssistant>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    allow_assistant_discovery: bool,
 }
 
 /// Statistics for a list of chat messages
@@ -3175,6 +3177,7 @@ impl ChatMessage {
             .and_then(|metadata| metadata.mcp_tools_disabled_by_user.clone());
         let chat_provider_id = get_generation_chat_provider_id_from_message(&msg)?;
         Ok(ChatMessage {
+            allow_assistant_discovery: models::message::message_allows_assistant_discovery(&msg),
             submission_outcome: generation_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.submission_outcome.clone()),

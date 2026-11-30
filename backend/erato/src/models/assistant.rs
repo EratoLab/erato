@@ -347,6 +347,67 @@ async fn get_assistant_by_id_internal(
     ))
 }
 
+/// Read just the identity and public catalog text needed for discovery. Passing a
+/// target id applies exactly the same visibility predicate to a dispatch.
+pub(crate) async fn delegable_catalog(
+    db: &DatabaseConnection,
+    subject: &Subject,
+    hub_enabled: bool,
+    bound: Option<Uuid>,
+    target: Option<Uuid>,
+) -> Result<Vec<crate::services::delegation::DelegationTarget>, Report> {
+    use assistant_hub_assistant_versions::Column as Version;
+    use assistants::Column as Assistant;
+    use sea_orm::QueryTrait;
+
+    let grants = share_grant::get_resources_shared_with_subject_and_groups(
+        db,
+        subject.user_id(),
+        subject.organization_user_id(),
+        "assistant",
+        subject.organization_group_ids(),
+    )
+    .await?;
+    let shared: Vec<Uuid> = grants
+        .iter()
+        .filter(|grant| matches!(grant.role.as_str(), "viewer" | "editor"))
+        .filter_map(|grant| Uuid::parse_str(&grant.resource_id).ok())
+        .collect();
+    let versions = AssistantHubAssistantVersions::find()
+        .select_only()
+        .column(Version::AssistantId);
+    let mut eligible =
+        Condition::any().add(Assistant::Id.not_in_subquery(versions.clone().into_query()));
+    if hub_enabled {
+        eligible = eligible.add(
+            Assistant::Id.in_subquery(
+                versions
+                    .filter(Version::Status.eq(assistant_hub::STATUS_REVIEW_ACCEPTED))
+                    .filter(Version::IsPublished.eq(true))
+                    .filter(Version::IsCurrentPublishedVersion.eq(true))
+                    .into_query(),
+            ),
+        );
+    }
+    let mut query = Assistants::find()
+        .select_only()
+        .columns([Assistant::Id, Assistant::Name, Assistant::Description])
+        .filter(Assistant::ArchivedAt.is_null())
+        .filter(
+            Condition::any()
+                .add(Assistant::OwnerUserId.eq(Uuid::parse_str(subject.user_id())?))
+                .add(Assistant::Id.is_in(shared)),
+        )
+        .filter(eligible);
+    if let Some(bound) = bound {
+        query = query.filter(Assistant::Id.ne(bound));
+    }
+    if let Some(target) = target {
+        query = query.filter(Assistant::Id.eq(target));
+    }
+    Ok(query.into_model().all(db).await?)
+}
+
 /// Get an assistant by ID (user must be the owner or have viewer/editor access)
 ///
 /// This function excludes archived assistants. For user-facing API endpoints only.

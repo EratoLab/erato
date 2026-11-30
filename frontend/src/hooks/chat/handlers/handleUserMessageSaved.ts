@@ -93,6 +93,8 @@ export function handleUserMessageSaved(
         input_files_ids: serverConfirmedMessage.input_files_ids,
         // Server-resolved pairs replace the optimistic ones so the mention
         // highlight survives the temp → real message swap.
+        allow_assistant_discovery:
+          serverConfirmedMessage.allow_assistant_discovery,
         mentioned_assistants: serverConfirmedMessage.mentioned_assistants,
         // The optimistic row has no facet yet, and its selection quote would otherwise wait for the
         // refetch after the stream.

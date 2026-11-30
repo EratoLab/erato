@@ -71,9 +71,9 @@ pub struct PromptCompositionUserInput {
     /// order they are placed in.
     pub turn_instructions: BTreeSet<TurnInstruction>,
 
+    /// The effective discovery opt-in for this turn.
+    pub allow_assistant_discovery: bool,
     /// Validated delegation targets from the user's assistant mentions.
-    /// Non-empty only on mention-carrying turns; drives the request-scoped
-    /// `delegate_to_assistant` tool offer.
     pub delegation_targets: Vec<crate::services::delegation::DelegationTarget>,
 
     /// Effective run mode of any delegated runs this turn dispatches — the

@@ -28,6 +28,8 @@ pub const CLIENT_ACTION_TOOL_NAME: &str = "propose_client_action";
 /// Name reserved for the synthetic assistant-delegation tool exposed by the backend.
 pub const DELEGATE_TO_ASSISTANT_TOOL_NAME: &str = "delegate_to_assistant";
 
+pub const SEARCH_ASSISTANTS: &str = "search_assistants";
+
 /// Namespace reserved for synthetic tools the backend exposes itself. Neither a
 /// client tool nor an MCP server may claim it, so `erato/<name>` always refers
 /// to a built-in.
@@ -2398,7 +2400,9 @@ impl AppConfig {
                     tool.name
                 );
             }
-            if RESERVED_TOOL_NAMES.contains(&name) {
+            if RESERVED_TOOL_NAMES.contains(&name)
+                || (name == SEARCH_ASSISTANTS && config.delegation.assistants.discovery_available())
+            {
                 panic!("Client tool named '{}' is reserved.", name);
             }
             let namespace = tool.namespace_or_default();
@@ -6722,10 +6726,22 @@ pub struct DelegationAssistantsConfig {
     #[serde(default)]
     pub enabled: bool,
 
+    // Allow a user to select @Any to find relevant assistants for a message.
+    // Requires assistant delegation. Defaults to `false`.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub discovery_enabled: bool,
+
     // Maximum number of assistants that can be mentioned in a single message.
     // Defaults to `3`.
     #[serde(default = "default_delegation_max_mentions_per_message")]
     pub max_mentions_per_message: usize,
+}
+
+impl DelegationAssistantsConfig {
+    pub fn discovery_available(&self) -> bool {
+        self.enabled && self.discovery_enabled
+    }
 }
 
 impl Default for DelegationAssistantsConfig {
@@ -6733,6 +6749,7 @@ impl Default for DelegationAssistantsConfig {
         Self {
             dedicated_picker: false,
             enabled: false,
+            discovery_enabled: false,
             max_mentions_per_message: default_delegation_max_mentions_per_message(),
         }
     }

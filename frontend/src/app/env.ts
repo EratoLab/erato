@@ -47,6 +47,7 @@ export type Env = {
   chatInputEmptyStateLayout: "bottom" | "centered";
   disableLogout: boolean;
   assistantsEnabled: boolean;
+  assistantsDiscoveryEnabled?: boolean;
   assistantsDelegationEnabled: boolean;
   assistantsDelegationAllowBackground: boolean;
   assistantsDelegationDedicatedPicker: boolean;
@@ -193,6 +194,7 @@ declare global {
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;
     ASSISTANTS_ENABLED?: boolean;
+    ASSISTANTS_DISCOVERY_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ALLOW_BACKGROUND?: boolean;
     ASSISTANTS_DELEGATION_DEDICATED_PICKER?: boolean;
@@ -724,6 +726,7 @@ export const env = (): Env => {
     chatInputEmptyStateLayout,
     disableLogout,
     assistantsEnabled,
+    assistantsDiscoveryEnabled: window.ASSISTANTS_DISCOVERY_ENABLED ?? false,
     assistantsDelegationEnabled,
     assistantsDelegationAllowBackground,
     assistantsDelegationDedicatedPicker,
