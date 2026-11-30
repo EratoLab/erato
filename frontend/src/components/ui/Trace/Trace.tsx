@@ -1,10 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { memo, useState } from "react";
 
+import { useActivityDisplay } from "@/hooks/useActivityDisplay";
 import {
   isDelegationToolName,
   parseDelegationEnvelope,
 } from "@/lib/delegation/delegationEnvelope";
+import { waitingForHostLabel } from "@/lib/delegation/delegationLabels";
+import { shownToolName } from "@/lib/toolCallGist/toolName";
 import {
   groupSubmissionSteps,
   submissionSpan,
@@ -115,19 +118,42 @@ const TraceToolUseStep = memo(
     shallowEqual({ ...previous, decision: null }, { ...next, decision: null }),
 );
 
-/**
- * Vertical timeline of reasoning + tool-call steps. Renders the rail-with-line
- * pattern from the "Steps" UI: a fixed 20px icon rail plus a fluid body, with
- * an unbroken connector line between adjacent steps.
- *
- * Two modes:
- *
- * - **Streaming**: render the timeline directly with the running step as the
- *   active writer at the bottom. No header pill.
- * - **Cold load** (parent message complete): render a "Thought for X" header
- *   pill above a collapsible body. The body contains the same timeline. The
- *   trailing Done marker is dropped — the pill is the closing summary.
- */
+function liveActivityLabel(
+  steps: LogicalStep[],
+  hasLaterContent: boolean,
+  waitingCall?: WaitingCall,
+) {
+  if (
+    waitingCall &&
+    steps.some(
+      (step) =>
+        stepStatus(step, false, false, false, waitingCall.toolCallId) ===
+        "waiting",
+    )
+  ) {
+    return waitingForHostLabel(undefined);
+  }
+  if (hasLaterContent) return undefined;
+
+  const latest = steps.findLast(
+    (step, index) =>
+      stepStatus(step, index === steps.length - 1, true) === "running",
+  );
+  if (latest?.kind === "tool_use") {
+    const tool = shownToolName(latest.part);
+    return tool
+      ? t({ id: "trace.header.using_tool", message: `Using ${tool}…` })
+      : t({ id: "trace.header.using_unnamed_tool", message: "Using a tool…" });
+  }
+  if (latest?.kind === "submission") {
+    return t({
+      id: "trace.submission.writing",
+      message: "Writing the changes",
+    });
+  }
+  return t({ id: "trace.thinking.placeholder", message: "Thinking…" });
+}
+
 export const Trace = ({
   parts,
   isStreaming,
@@ -138,6 +164,7 @@ export const Trace = ({
   toolDecisions = {},
   waitingCall,
 }: TraceProps) => {
+  const [display] = useActivityDisplay();
   const logicalSteps = flattenToLogicalSteps(parts);
   const { maskReasoningText } = useTraceFeature();
   // Hooks must run on every render path. The gap detector is internally
@@ -150,62 +177,49 @@ export const Trace = ({
 
   if (logicalSteps.length === 0) return null;
 
-  // Mid-stream the timeline is rendered directly. Once text starts (the
-  // trace is no longer the active writer), the Done marker drops in to mark
-  // the trace's logical end. The cold-load pill only appears after the
-  // entire message stream is complete.
-  if (isStreaming) {
-    const isTraceActive = !hasLaterContent;
-    return (
-      <TraceTimeline
-        logicalSteps={logicalSteps}
-        isTraceActive={isTraceActive}
-        hasLaterContent={hasLaterContent}
-        renderMarkdown={renderMarkdown}
-        showDoneMarker={!isTraceActive}
-        showThinkingPlaceholder={showThinkingPlaceholder}
-        maskReasoningText={maskReasoningText}
-        toolDecisions={toolDecisions}
-        waitingCall={waitingCall}
-      />
-    );
-  }
-
-  return (
-    <ColdLoadTrace
+  const isTraceActive = isStreaming && !hasLaterContent;
+  const timeline = (
+    <TraceTimeline
       logicalSteps={logicalSteps}
+      isTraceActive={isTraceActive}
       hasLaterContent={hasLaterContent}
       renderMarkdown={renderMarkdown}
-      durationMs={durationMs}
-      hasError={hasError}
+      showDoneMarker={!isTraceActive}
+      showThinkingPlaceholder={isTraceActive && showThinkingPlaceholder}
       maskReasoningText={maskReasoningText}
       toolDecisions={toolDecisions}
       waitingCall={waitingCall}
     />
   );
+  if (isStreaming && display === "detailed") return timeline;
+
+  return (
+    <CollapsibleTrace
+      key={isStreaming ? "streaming" : "finished"}
+      durationMs={isStreaming ? null : durationMs}
+      hasError={!isStreaming && hasError}
+      liveLabel={
+        isStreaming
+          ? liveActivityLabel(logicalSteps, hasLaterContent, waitingCall)
+          : undefined
+      }
+    >
+      {timeline}
+    </CollapsibleTrace>
+  );
 };
 
-interface ColdLoadTraceProps {
-  logicalSteps: LogicalStep[];
-  hasLaterContent: boolean;
-  renderMarkdown: (text: string) => ReactNode;
-  durationMs: number | null;
-  hasError: boolean;
-  maskReasoningText: boolean;
-  toolDecisions: Record<string, ToolDecision>;
-  waitingCall: WaitingCall | undefined;
-}
-
-const ColdLoadTrace = ({
-  logicalSteps,
-  hasLaterContent,
-  renderMarkdown,
+function CollapsibleTrace({
+  children,
   durationMs,
   hasError,
-  maskReasoningText,
-  toolDecisions,
-  waitingCall,
-}: ColdLoadTraceProps) => {
+  liveLabel,
+}: {
+  children: ReactNode;
+  durationMs: number | null;
+  hasError: boolean;
+  liveLabel?: string;
+}) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -213,25 +227,18 @@ const ColdLoadTrace = ({
       <TraceClusterHeader
         durationMs={durationMs}
         hasError={hasError}
+        liveLabel={liveLabel}
         isOpen={isOpen}
         onToggle={() => setIsOpen((prev) => !prev)}
       />
-      <TraceCollapse isOpen={isOpen} instantWhenTall>
-        <TraceTimeline
-          logicalSteps={logicalSteps}
-          isTraceActive={false}
-          hasLaterContent={hasLaterContent}
-          renderMarkdown={renderMarkdown}
-          showDoneMarker
-          showThinkingPlaceholder={false}
-          maskReasoningText={maskReasoningText}
-          toolDecisions={toolDecisions}
-          waitingCall={waitingCall}
-        />
-      </TraceCollapse>
+      <div inert={!isOpen}>
+        <TraceCollapse isOpen={isOpen} instantWhenTall>
+          {children}
+        </TraceCollapse>
+      </div>
     </div>
   );
-};
+}
 
 interface TraceTimelineProps {
   logicalSteps: LogicalStep[];

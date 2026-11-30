@@ -6160,6 +6160,21 @@ msgid "preferences.dialog.actions.saving"
 msgstr "Saving..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.compact"
+msgstr "Compact"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.detailed"
+msgstr "Detailed"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.heading"
+msgstr "Activity while responding"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Settings/TextSizeSetting.tsx
 msgid "preferences.dialog.appearance.textSize.description"
 msgstr "Scales the whole interface on this device."
@@ -11677,6 +11692,16 @@ msgid "trace.header.thought_for"
 msgstr "Thought for {formatted}"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.using_tool"
+msgstr "Using {tool}…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.using_unnamed_tool"
+msgstr "Using a tool…"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ReasoningStep.tsx
 msgid "trace.reasoning.masked"
 msgstr "Thinking…"
@@ -11732,6 +11757,7 @@ msgid "trace.taskResult.title"
 msgstr "Task reported back"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
 #: src/components/ui/Trace/TraceThinkingPlaceholder.tsx
 msgid "trace.thinking.placeholder"
 msgstr "Thinking…"
