@@ -5,6 +5,8 @@ import {
   SANDBOX_PROXY_READY_METHOD,
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 
+import { allowFrameOrigin } from "@/lib/shellFrames";
+
 import { viewDownloadOf } from "./download";
 import { MAX_VIEW_HEIGHT } from "./hostContext";
 
@@ -224,10 +226,8 @@ export function connectView(
     }
   };
 
-  const transport = new SandboxFrameTransport(
-    frame,
-    new URL(sandboxPageUrl).origin,
-  );
+  const sandboxOrigin = new URL(sandboxPageUrl).origin;
+  const transport = new SandboxFrameTransport(frame, sandboxOrigin);
   // As each message comes in, before the bridge handles it.
   transport.onreceive = (message) => {
     if (!("method" in message)) return;
@@ -249,6 +249,8 @@ export function connectView(
   };
   void bridge
     .connect(transport)
+    // A host app may load a frame from another origin only once told.
+    .then(() => (closed ? undefined : allowFrameOrigin(sandboxOrigin)))
     .then(() => {
       // Loaded only once the bridge listens, so the page's ready message is
       // never missed. A bridge that cannot connect leaves the frame empty,
