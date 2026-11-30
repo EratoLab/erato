@@ -192,6 +192,7 @@ export function PowerPointChatInput({
       mcpWriteToolsEnabled,
       disabledMcpServerIds,
       disabledMcpTools,
+      reasoningEfforts,
     ) => {
       clearNotice();
       const pictureLine = describeFiles(inputFileIds);
@@ -231,6 +232,7 @@ export function PowerPointChatInput({
         disabledMcpServerIds,
         disabledMcpTools,
         prepare,
+        ...(reasoningEfforts ? [reasoningEfforts] : []),
       );
     },
     [onSendMessage, support, clearNotice, describeFiles, rerunRef],

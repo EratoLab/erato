@@ -157,6 +157,8 @@ pub struct AppState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AvailableModel {
+    pub reasoning_effort_options: Vec<crate::config::ModelReasoningEffort>,
+    pub reasoning_effort_default: Option<crate::config::ModelReasoningEffort>,
     pub chat_provider_id: String,
     pub model_display_name: String,
     pub model_description: Option<String>,
@@ -872,7 +874,13 @@ impl AppState {
                 }
             }
 
+            let options = config.effort_options(&self.config.frontend);
             available_models.push(AvailableModel {
+                reasoning_effort_default: config
+                    .model_settings
+                    .reasoning_effort
+                    .filter(|_| !options.is_empty()),
+                reasoning_effort_options: options.to_vec(),
                 chat_provider_id: provider_id.to_string(),
                 model_display_name: config.model_display_name().to_string(),
                 model_description: config.model_description.clone(),

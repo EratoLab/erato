@@ -1268,7 +1268,7 @@ mod tests {
             scheduled_deliveries: Arc::new(
                 crate::services::scheduled_deliveries::DeliveryRegistry::new(),
             ),
-            actor_manager: crate::actors::manager::ActorManager,
+            actor_manager: Default::default(),
             langfuse_client: crate::services::langfuse::LangfuseClient::from_config(
                 &config.integrations.langfuse,
                 None,

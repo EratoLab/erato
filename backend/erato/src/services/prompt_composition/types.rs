@@ -53,6 +53,8 @@ pub struct PromptCompositionUserInput {
     /// The ID of the chat provider requested by the user for this generation.
     /// If None, the system will use the default provider based on configuration.
     pub requested_chat_provider_id: Option<String>,
+    /// Apply per-chat picker settings for an interactive turn or revision.
+    pub use_reasoning_effort_picker: bool,
 
     /// IDs of files attached to the newly submitted user message.
     /// These are file references that will be resolved to actual content

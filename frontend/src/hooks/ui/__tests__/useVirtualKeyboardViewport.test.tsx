@@ -2,6 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  useKeyboardCoversPage,
   useVirtualKeyboardViewport,
   visibleBoxAboveKeyboard,
 } from "../useVirtualKeyboardViewport";
@@ -90,5 +91,37 @@ describe("useVirtualKeyboardViewport", () => {
     expect(root.dataset.virtualKeyboard).toBeUndefined();
     openKeyboard();
     expect(root.dataset.virtualKeyboard).toBeUndefined();
+  });
+
+  it("marks only the layers over the page while the keyboard covers it", () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 852,
+      offsetTop: 0,
+      pageTop: 0,
+      scale: 1,
+    });
+    vi.stubGlobal("visualViewport", viewport);
+    const root = document.documentElement;
+    vi.spyOn(root, "clientHeight", "get").mockReturnValue(852);
+    const page = renderHook(() => useVirtualKeyboardViewport());
+    const claim = renderHook(({ covers }) => useKeyboardCoversPage(covers), {
+      initialProps: { covers: true },
+    });
+
+    viewport.height = 456;
+    viewport.dispatchEvent(new Event("resize"));
+    expect(root.dataset.virtualKeyboard).toBe("covers");
+    expect(root.style.getPropertyValue("--visual-viewport-height")).toBe(
+      "456px",
+    );
+
+    // The composer moves to the foot (a first message): the page resizes.
+    claim.rerender({ covers: false });
+    expect(root.dataset.virtualKeyboard).toBe("open");
+    claim.rerender({ covers: true });
+    expect(root.dataset.virtualKeyboard).toBe("covers");
+    claim.unmount();
+    expect(root.dataset.virtualKeyboard).toBe("open");
+    page.unmount();
   });
 });

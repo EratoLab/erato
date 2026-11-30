@@ -4889,6 +4889,34 @@ describe("useChatMessaging", () => {
       expect(bodies[0]).not.toHaveProperty("mcp_write_tools_enabled");
     });
 
+    it("sends each model's draft effort on first submit", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging(null), {
+        wrapper: TestWrapper,
+      });
+      const efforts = { solver: "none", analyst: "high" } as const;
+      await act(async () => {
+        await result.current.sendMessage(
+          "hello",
+          undefined,
+          "solver",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          efforts,
+        );
+      });
+      expect(getSubmitStreamBodies()).toMatchObject([
+        { chat_provider_id: "solver", reasoning_efforts: efforts },
+      ]);
+    });
+
     it("seeds a new chat with the switched-off tools through the submitstream body", async () => {
       mockCreateSSEConnection.mockClear();
       const updateChat = vi.fn().mockResolvedValue({});

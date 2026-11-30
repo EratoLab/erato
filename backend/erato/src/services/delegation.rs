@@ -1915,6 +1915,7 @@ fn run_delegated_child(
                                 request_context,
                                 chat_id,
                                 true,
+                                serde_json::Value::Null,
                                 Vec::new(),
                             );
                         tokio::pin!(run);
@@ -4682,6 +4683,7 @@ mod tests {
             generation_ended_at: None,
             mcp_write_tools_enabled: false,
             disabled_mcp_server_ids: Vec::new(),
+            reasoning_efforts: serde_json::json!({}),
             disabled_mcp_tools: Vec::new(),
             created_via: "legacy".to_string(),
         }

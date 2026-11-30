@@ -55,6 +55,8 @@ const FRONTEND_ENV_KEY_ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH: &str =
     "ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH";
 const FRONTEND_ENV_KEY_ASSISTANTS_MAX_FILES: &str = "ASSISTANTS_MAX_FILES";
 const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED: &str = "ASSISTANTS_DELEGATION_ENABLED";
+const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER: &str =
+    "ASSISTANTS_DELEGATION_DEDICATED_PICKER";
 const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND: &str =
     "ASSISTANTS_DELEGATION_ALLOW_BACKGROUND";
 const FRONTEND_ENV_KEY_DELEGATION_TASKS_ENABLED: &str = "DELEGATION_TASKS_ENABLED";
@@ -602,6 +604,10 @@ fn build_frontend_environment_with(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED.to_string(),
         Value::Bool(config.delegation.assistants.enabled),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER.to_string(),
+        Value::Bool(config.delegation.assistants.dedicated_picker),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND.to_string(),
@@ -2838,6 +2844,7 @@ mod tests {
         config.assistants.enabled = true;
         config.delegation.assistants.enabled = true;
         config.delegation.allow_background = true;
+        config.delegation.assistants.dedicated_picker = true;
 
         for frontend_kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
             let environment = build_frontend_environment(&config, frontend_kind);
@@ -2845,6 +2852,12 @@ mod tests {
                 environment
                     .additional_environment
                     .get(FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED),
+                Some(&Value::Bool(true))
+            );
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER),
                 Some(&Value::Bool(true))
             );
             assert_eq!(

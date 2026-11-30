@@ -102,11 +102,13 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
+import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import { UnsupportedFileTypeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
 import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
 import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
+import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { useDocumentHidden } from "@/hooks/useDocumentHidden";
 import {
   useIsMobile,
@@ -180,7 +182,7 @@ import { getFileTypeIcon } from "@/utils/fileTypes";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
-import { CloseIcon, EditIcon } from "../icons";
+import { AtSignIcon, CloseIcon, EditIcon } from "../icons";
 import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
@@ -235,6 +237,7 @@ import type {
 import type { ToastAction } from "../Toast/types";
 import type { AudioDictationTranscriptChunk } from "@/hooks/audio/useAudioDictationRecorder";
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -341,6 +344,7 @@ interface ChatInputProps {
      * before the chat existed; absent when none were.
      */
     disabledMcpTools?: string[],
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onRegenerate?: () => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
@@ -442,6 +446,12 @@ interface ChatInputProps {
    * inline advisory.
    */
   renderUsageAdvisory?: boolean;
+  /**
+   * The composer sits in the middle of an empty chat. The host app's bar
+   * stays there while its keyboard is up, which then covers the page's
+   * lower part instead of moving the page.
+   */
+  centered?: boolean;
   /**
    * Whether this host proposes actions of its own that the per-chat write
    * switch pauses too (the Outlook add-in's Reply and Send). Only the
@@ -562,6 +572,7 @@ export const ChatInput = ({
   controlledIsAudioMode,
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
+  centered = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
 }: ChatInputPropsWithRef) => {
@@ -797,6 +808,7 @@ export const ChatInput = ({
   });
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
+  const efforts = useReasoningEfforts(chatId, availableModels);
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
   const isSelectionReady =
     controlledIsModelSelectionReady ?? internalIsSelectionReady;
@@ -870,7 +882,7 @@ export const ChatInput = ({
   );
   const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
   const isComposerBlocked =
-    isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
+    efforts.saving || isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
   const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
     ? "tokens"
     : effectiveSizeLimit?.kind;
@@ -1141,6 +1153,7 @@ export const ChatInput = ({
     startIndex: number;
     text: string;
   } | null>(null);
+  const assistantBrowserOpener = useRef<HTMLButtonElement | null>(null);
   const [isAssistantBrowserOpen, setIsAssistantBrowserOpen] = useState(false);
   const [isMcpToolsBrowserOpen, setIsMcpToolsBrowserOpen] = useState(false);
   const mentionPopoverRef = useRef<AssistantMentionPopoverHandle>(null);
@@ -1176,6 +1189,7 @@ export const ChatInput = ({
   // `allow_background` gate there is no popover at all — offering a choice the
   // server would downgrade to "wait" is worse than not asking.
   const {
+    delegationDedicatedPicker,
     toolsMenuDescriptionDisplay,
     enabled: assistantsFeatureEnabled,
     delegationEnabled,
@@ -2122,7 +2136,7 @@ export const ChatInput = ({
       });
       // The trailing arguments are only passed when set: hosts compare the
       // call shape, and a chat that takes the defaults must look unchanged.
-      if (disabledMcpToolsSeed !== undefined) {
+      if (efforts.seed || disabledMcpToolsSeed !== undefined) {
         onSendMessage(
           messageContent,
           inputFileIds,
@@ -2133,6 +2147,7 @@ export const ChatInput = ({
           mcpWriteToolsSeed,
           disabledMcpServersSeed,
           disabledMcpToolsSeed,
+          ...(efforts.seed ? [efforts.seed] : []),
         );
       } else if (disabledMcpServersSeed !== undefined) {
         onSendMessage(
@@ -2546,9 +2561,16 @@ export const ChatInput = ({
     !isAssistantBrowserOpen &&
     mentionMatches.length > 0;
 
+  const assistantPickerLabel = t({
+    id: "chatInput.mentions.sectionHeader",
+    message: "Assistants",
+  });
+  const showDedicatedPicker = canMentionAssistants && delegationDedicatedPicker;
+  const showAssistantMenuRow =
+    canMentionAssistants && !delegationDedicatedPicker;
   const assistantMentionSection = useMemo(
     () =>
-      canMentionAssistants
+      showAssistantMenuRow
         ? buildAssistantMentionSection({
             suggested: suggestedAssistants,
             suggestedFromUsage,
@@ -2557,7 +2579,7 @@ export const ChatInput = ({
           })
         : undefined,
     [
-      canMentionAssistants,
+      showAssistantMenuRow,
       composeLocked,
       suggestedAssistants,
       suggestedFromUsage,
@@ -2644,7 +2666,8 @@ export const ChatInput = ({
     (canUploadFiles ||
       hasFacets ||
       hasAddMenuExtraContent ||
-      canMentionAssistants ||
+      showAssistantMenuRow ||
+      (showDedicatedPicker && compaction.available) ||
       canBrowseMcpTools);
 
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
@@ -3798,7 +3821,10 @@ export const ChatInput = ({
   // A host app's own bar for the composer, on a phone where it offers one.
   // It draws what the web composer would, from the same values; any state it
   // does not cover keeps the web composer, whole.
-  const barOffered = oneLineComposer && offersComposerBar();
+  // The native bar has no dedicated assistant button. Use the web controls
+  // while that button is offered so it stays reachable.
+  const barOffered =
+    oneLineComposer && !showDedicatedPicker && offersComposerBar();
   const barColors = useAccentColors(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
@@ -4124,6 +4150,7 @@ export const ChatInput = ({
   useLayoutEffect(() => {
     barFocusRef.current = composerBar.active ? composerBar.focus : null;
   });
+  useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
     void composerBar.focus();
@@ -4298,11 +4325,14 @@ export const ChatInput = ({
         {canMentionAssistants && (
           <AssistantBrowserModal
             isOpen={isAssistantBrowserOpen}
-            onClose={() => {
+            onClose={(reason) => {
               setIsAssistantBrowserOpen(false);
-              // Dismissing the dialog leaves focus nowhere; a pick lands the
-              // caret after the inserted token instead.
-              focusInput();
+              const opener = assistantBrowserOpener.current;
+              assistantBrowserOpener.current = null;
+              if (reason === "dismiss") {
+                if (opener?.isConnected) opener.focus();
+                else focusInput();
+              }
             }}
             assistants={mentionableAssistants}
             suggested={suggestedAssistants}
@@ -4489,6 +4519,9 @@ export const ChatInput = ({
                     : "min-w-0 flex-wrap items-center",
               )}
             >
+              {efforts.error && (
+                <span role="alert">{t`Could not save reasoning effort.`}</span>
+              )}
               {showControls &&
                 (useUnifiedMobileMenu ? (
                   <ChatInputAddControls
@@ -4529,7 +4562,7 @@ export const ChatInput = ({
                             writeToolsEnabled: mcpWriteTools.enabled,
                           }
                         : undefined,
-                      assistants: canMentionAssistants
+                      assistants: showAssistantMenuRow
                         ? {
                             suggested: suggestedAssistants,
                             suggestedFromUsage,
@@ -4541,6 +4574,9 @@ export const ChatInput = ({
                             pending: compaction.isPending,
                           }
                         : undefined,
+                      reasoningEfforts: efforts.enabled
+                        ? efforts.values
+                        : undefined,
                       // The composer's own model picker shows unless on one line.
                       model:
                         oneLineComposer &&
@@ -4550,7 +4586,10 @@ export const ChatInput = ({
                               models: availableModels,
                               selectedId:
                                 selectedModel?.chat_provider_id ?? null,
-                              ready: isSelectionReady,
+                              ready:
+                                isSelectionReady &&
+                                (!efforts.enabled ||
+                                  (efforts.ready && !efforts.saving)),
                             }
                           : undefined,
                     }}
@@ -4558,6 +4597,10 @@ export const ChatInput = ({
                       openConnectors: () => setIsMcpToolsBrowserOpen(true),
                       openAssistants: () => setIsAssistantBrowserOpen(true),
                       compact: compaction.compact,
+                      selectEffort: (model, effort) => {
+                        efforts.choose(model, effort);
+                        setSelectedModel(model);
+                      },
                       selectModel: (chatProviderId) => {
                         const model = availableModels.find(
                           (candidate) =>
@@ -4647,6 +4690,26 @@ export const ChatInput = ({
                     )}
                   </>
                 ))}
+              {showControls && showDedicatedPicker && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={composeLocked}
+                  aria-label={assistantPickerLabel}
+                  title={assistantPickerLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={isAssistantBrowserOpen}
+                  onClick={(event) => {
+                    assistantBrowserOpener.current = event.currentTarget;
+                    setIsAssistantBrowserOpen(true);
+                  }}
+                >
+                  <AtSignIcon className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="assistant-picker-label">
+                    {assistantPickerLabel}
+                  </span>
+                </Button>
+              )}
               {/* Mounted whenever a mode can appear, so the announcement
                   after the last one ends is still read. */}
               {(visibleComposerModes !== undefined || canBrowseMcpTools) && (
@@ -4680,10 +4743,22 @@ export const ChatInput = ({
                 !oneLineComposer &&
                 showModelSelector && (
                   <ModelSelector
+                    effortControls={
+                      efforts.enabled
+                        ? {
+                            values: efforts.values,
+                            choose: efforts.choose,
+                            facets: selectedFacets,
+                          }
+                        : undefined
+                    }
                     availableModels={availableModels}
                     selectedModel={selectedModel}
                     onModelChange={setSelectedModel}
-                    disabled={!isSelectionReady}
+                    disabled={
+                      !isSelectionReady ||
+                      (efforts.enabled && (!efforts.ready || efforts.saving))
+                    }
                     align="left"
                     // Beside wrapped tool rows it lines up with Send, not +.
                     className="ms-[var(--theme-spacing-control-gap)] min-h-9 self-end"
@@ -4738,10 +4813,22 @@ export const ChatInput = ({
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
                 <ModelSelector
+                  effortControls={
+                    efforts.enabled
+                      ? {
+                          values: efforts.values,
+                          choose: efforts.choose,
+                          facets: selectedFacets,
+                        }
+                      : undefined
+                  }
                   availableModels={availableModels}
                   selectedModel={selectedModel}
                   onModelChange={setSelectedModel}
-                  disabled={!isSelectionReady}
+                  disabled={
+                    !isSelectionReady ||
+                    (efforts.enabled && (!efforts.ready || efforts.saving))
+                  }
                 />
               )}
               {audioBesideStop && (

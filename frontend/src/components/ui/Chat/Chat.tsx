@@ -77,6 +77,7 @@ import { MessageList } from "../MessageList/MessageList";
 import { DocumentIcon, ShareIcon } from "../icons";
 
 import type { ChatMessage, MessageListProps } from "../MessageList/MessageList";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -456,6 +457,7 @@ export const Chat = ({
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
+      reasoningEfforts?: ReasoningEfforts,
     ) => {
       logger.log("[CHAT_FLOW] Chat - handleSendMessage called", {
         files: inputFileIds,
@@ -480,6 +482,7 @@ export const Chat = ({
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        ...(reasoningEfforts ? [reasoningEfforts] : []),
       ).catch((error) => {
         logger.log("[CHAT_FLOW] Error sending message:", error);
       });
@@ -883,6 +886,7 @@ export const Chat = ({
       controlledIsAudioMode={isAudioMode}
       onControlledIsAudioModeChange={setIsAudioMode}
       renderUsageAdvisory={false}
+      centered={centeredEmpty}
     />
   );
 

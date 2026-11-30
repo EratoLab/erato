@@ -1623,6 +1623,7 @@ pub(crate) async fn settle_executor_call(
 #[derive(Clone, serde::Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub struct MessageSubmitRequest {
+    reasoning_efforts: Option<std::collections::HashMap<String, crate::models::chat::EffortChoice>>,
     /// Generate speech only for a conversational request with audio-back enabled.
     #[serde(default)]
     conversational_audio_back: bool,
@@ -4419,6 +4420,7 @@ impl MessageSubmitRequest {
             title_by_user_provided: None,
             mcp_write_tools_enabled: None,
             disabled_mcp_server_ids: None,
+            reasoning_efforts: None,
             disabled_mcp_tools: None,
             selected_facet_ids: Vec::new(),
             action_facet: None,
@@ -4455,6 +4457,7 @@ impl MessageSubmitRequest {
             title_by_user_provided: None,
             mcp_write_tools_enabled: None,
             disabled_mcp_server_ids: None,
+            reasoning_efforts: None,
             disabled_mcp_tools: None,
             selected_facet_ids: Vec::new(),
             action_facet: None,
@@ -4481,6 +4484,7 @@ impl MessageSubmitRequest {
             title_by_user_provided: None,
             mcp_write_tools_enabled: None,
             disabled_mcp_server_ids: None,
+            reasoning_efforts: None,
             disabled_mcp_tools: None,
             selected_facet_ids,
             action_facet: None,
@@ -5392,11 +5396,24 @@ async fn prepare_chat_request_with_adapters_memory_inner(
         )
         .await?;
 
-    let effective_model_settings = build_model_settings_for_facets(
+    let mut effective_model_settings = build_model_settings_for_facets(
         &chat_provider_config.model_settings,
         &app_state.config.facets,
         &effective_selected_facet_ids,
     );
+    let effort_options = if user_input.use_reasoning_effort_picker {
+        chat_provider_config.effort_options(&app_state.config.frontend)
+    } else {
+        &[]
+    };
+    if let Some(effort) = chat
+        .reasoning_efforts
+        .get(&chat_provider_id)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .filter(|effort| effort_options.contains(effort))
+    {
+        effective_model_settings.reasoning_effort = Some(effort);
+    }
     let embedded_image_tool = crate::services::embedded_images::prepare(
         app_state,
         policy,
@@ -5845,6 +5862,11 @@ async fn prepare_chat_request_with_adapters_memory_inner(
 
     // Create generation parameters with the determined chat provider ID
     let generation_parameters = GenerationParameters {
+        reasoning_settings: (!effort_options.is_empty()).then_some(
+            crate::models::message::TurnReasoningSettings {
+                effort: effective_model_settings.reasoning_effort,
+            },
+        ),
         generation_chat_provider_id: Some(chat_provider_id),
         request_context: Some(generation_request_context.clone()),
         selected_facets: build_selected_facets(
@@ -18382,97 +18404,113 @@ pub(crate) async fn start_message_submit(
 
     admit_generation(app_state, &me_user.id).await?;
 
+    if let Some(changes) = &request.reasoning_efforts {
+        super::validate_efforts(app_state, policy, me_user, changes).await?;
+    }
+
     // Determine the chat_id first so we can use it as the background task key
-    let (chat_id, chat_was_created, chat_assistant_id, chat_is_delegated) =
-        if let Some(existing_chat_id) = request.existing_chat_id {
-            let (chat, _) = get_or_create_chat(
-                &app_state.db,
-                policy,
-                &me_user.to_subject(),
-                Some(&existing_chat_id),
-                &me_user.id,
-                None,
-                None,
-                None,
-                None,
-                None,
-                ChatCreatedVia::from_platform(platform),
-            )
-            .await
-            .map_err(|e| {
-                let s = e.to_string();
-                if s.contains("not found")
-                    || s.contains("Access denied")
-                    || s.contains("not authorized")
-                {
-                    (
-                        axum::http::StatusCode::NOT_FOUND,
-                        "Chat not found".to_string(),
-                    )
-                } else {
-                    (
-                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                        "Failed to load chat".to_string(),
-                    )
-                }
-            })?;
-            reject_if_archived(&chat)?;
-            accept_user_write_into_delegated_run(app_state, &chat).await?;
+    let (mut chat, chat_was_created) = if let Some(existing_chat_id) = request.existing_chat_id {
+        let (chat, _) = get_or_create_chat(
+            &app_state.db,
+            policy,
+            &me_user.to_subject(),
+            Some(&existing_chat_id),
+            &me_user.id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            ChatCreatedVia::from_platform(platform),
+        )
+        .await
+        .map_err(|e| {
+            let s = e.to_string();
+            if s.contains("not found")
+                || s.contains("Access denied")
+                || s.contains("not authorized")
+            {
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    "Chat not found".to_string(),
+                )
+            } else {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to load chat".to_string(),
+                )
+            }
+        })?;
+        reject_if_archived(&chat)?;
+        accept_user_write_into_delegated_run(app_state, &chat).await?;
+        (chat, false)
+    } else {
+        // Need to get or create chat to determine the chat_id
+        let (chat, chat_status) = get_or_create_chat_by_previous_message_id(
+            &app_state.db,
+            policy,
+            &me_user.to_subject(),
+            request.previous_message_id.as_ref(),
+            &me_user.id,
+            request.assistant_id.as_ref(),
+            request.title_by_user_provided.clone(),
+            request.mcp_write_tools_enabled,
+            request.disabled_mcp_server_ids.clone(),
+            request.disabled_mcp_tools.clone(),
+            request.reasoning_efforts.as_ref(),
+            ChatCreatedVia::from_platform(platform),
+        )
+        .await
+        .map_err(|e| {
+            let s = e.to_string();
+            if s.contains("not found")
+                || s.contains("Access denied")
+                || s.contains("not authorized")
+            {
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    "Chat or previous message not found".to_string(),
+                )
+            } else {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to get or create chat".to_string(),
+                )
+            }
+        })?;
+
+        // A brand-new chat has archived_at = None, so new-chat creation is
+        // unaffected; only writes resolved onto an existing archived chat 409.
+        reject_if_archived(&chat)?;
+        // A previous_message_id can resolve onto a live delegated run.
+        accept_user_write_into_delegated_run(app_state, &chat).await?;
+
+        let was_created = chat_status == ChatCreationStatus::Created;
+
+        (chat, was_created)
+    };
+
+    if !chat_was_created && let Some(changes) = &request.reasoning_efforts {
+        chat = crate::models::chat::update_reasoning_efforts(
+            &app_state.db,
+            policy,
+            &me_user.to_subject(),
+            chat.id,
+            changes,
+        )
+        .await
+        .map_err(|e| {
             (
-                existing_chat_id,
-                false,
-                chat.assistant_id,
-                crate::models::chat::chat_is_delegated_run(&chat),
+                super::chat_write_error_status(e),
+                "Could not save reasoning effort".to_owned(),
             )
-        } else {
-            // Need to get or create chat to determine the chat_id
-            let (chat, chat_status) = get_or_create_chat_by_previous_message_id(
-                &app_state.db,
-                policy,
-                &me_user.to_subject(),
-                request.previous_message_id.as_ref(),
-                &me_user.id,
-                request.assistant_id.as_ref(),
-                request.title_by_user_provided.clone(),
-                request.mcp_write_tools_enabled,
-                request.disabled_mcp_server_ids.clone(),
-                request.disabled_mcp_tools.clone(),
-                ChatCreatedVia::from_platform(platform),
-            )
-            .await
-            .map_err(|e| {
-                let s = e.to_string();
-                if s.contains("not found")
-                    || s.contains("Access denied")
-                    || s.contains("not authorized")
-                {
-                    (
-                        axum::http::StatusCode::NOT_FOUND,
-                        "Chat or previous message not found".to_string(),
-                    )
-                } else {
-                    (
-                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                        "Failed to get or create chat".to_string(),
-                    )
-                }
-            })?;
+        })?;
+    }
 
-            // A brand-new chat has archived_at = None, so new-chat creation is
-            // unaffected; only writes resolved onto an existing archived chat 409.
-            reject_if_archived(&chat)?;
-            // A previous_message_id can resolve onto a live delegated run.
-            accept_user_write_into_delegated_run(app_state, &chat).await?;
-
-            let was_created = chat_status == ChatCreationStatus::Created;
-
-            (
-                chat.id,
-                was_created,
-                chat.assistant_id,
-                crate::models::chat::chat_is_delegated_run(&chat),
-            )
-        };
+    let chat_id = chat.id;
+    let chat_assistant_id = chat.assistant_id;
+    let chat_is_delegated = crate::models::chat::chat_is_delegated_run(&chat);
+    let reasoning_efforts = chat.reasoning_efforts;
 
     // Validate assistant mentions before spawning (returns HTTP 400 on failure).
     // The validated targets feed the delegation tool offer.
@@ -18519,6 +18557,7 @@ pub(crate) async fn start_message_submit(
                     generation_request_context,
                     chat_id,
                     chat_was_created,
+                    reasoning_efforts,
                     delegation_targets,
                 ),
             )
@@ -18913,6 +18952,7 @@ mod reasoning_replay_tests {
     #[test]
     fn openai_responses_reasoning_replay_is_disabled_when_chat_provider_changes() {
         let matching_parameters = GenerationParameters {
+            reasoning_settings: None,
             generation_chat_provider_id: Some("responses-opus".to_string()),
             request_context: None,
             selected_facets: HashMap::new(),
@@ -18923,6 +18963,7 @@ mod reasoning_replay_tests {
             turn_consumption: Default::default(),
         };
         let changed_parameters = GenerationParameters {
+            reasoning_settings: None,
             generation_chat_provider_id: Some("responses-sonnet".to_string()),
             request_context: None,
             selected_facets: HashMap::new(),
@@ -19828,6 +19869,7 @@ async fn run_generation_after_user_message_memory_inner(
         // decided inside `prepare_chat_request`, which suppresses it only for a
         // delegated RUN — and a reaction runs in the ORIGIN chat, so nothing
         // there would have stopped it.
+        use_reasoning_effort_picker: origin == GenerationOrigin::UserTurn,
         suppress_task_offer: origin == GenerationOrigin::TaskResultDelivery,
     };
     let PreparedChatRequest {
@@ -20152,9 +20194,10 @@ pub(crate) async fn run_message_submit_task(
     generation_request_context: GenerationRequestContext,
     chat_id: Uuid,
     chat_was_created: bool,
+    reasoning_efforts: serde_json::Value,
     delegation_targets: Vec<crate::services::delegation::DelegationTarget>,
 ) -> Result<(), Report> {
-    let (chat, saved_user_message) = save_user_message_for_submit(
+    let (mut chat, saved_user_message) = save_user_message_for_submit(
         task,
         app_state,
         policy,
@@ -20164,6 +20207,7 @@ pub(crate) async fn run_message_submit_task(
         chat_was_created,
     )
     .await?;
+    chat.reasoning_efforts = reasoning_efforts;
     run_generation_after_user_message(
         task,
         app_state,
@@ -20627,6 +20671,7 @@ pub(crate) async fn start_regeneration(
                 delegation_targets: delegation_targets_for_offer,
                 delegation_run_mode: effective_delegation_run_mode,
                 // A user turn may plan tasks; only a task-result reaction may not.
+                use_reasoning_effort_picker: true,
                 suppress_task_offer: false,
             };
             let PreparedChatRequest {
@@ -21267,6 +21312,7 @@ pub(crate) async fn start_edit(
                 delegation_targets: delegation_targets_for_offer,
                 delegation_run_mode: effective_delegation_run_mode,
                 // A user turn may plan tasks; only a task-result reaction may not.
+                use_reasoning_effort_picker: true,
                 suppress_task_offer: false,
             };
             let PreparedChatRequest {
@@ -27064,8 +27110,12 @@ async fn resume_parked_generation(
         ask_first_new_call: change_requested && !change_on_chained,
     });
 
+    let mut model_settings = provider.model_settings.clone();
+    if let Some(snapshot) = &generation_parameters.reasoning_settings {
+        model_settings.reasoning_effort = snapshot.effort;
+    }
     let chat_options =
-        build_chat_options_for_completion(&provider.model_settings, &provider.model_capabilities);
+        build_chat_options_for_completion(&model_settings, &provider.model_capabilities);
     let headers_context = ChatProviderHeadersContext::new(&me_user.id, &me_user.id_token_claims)
         .with_chat_id(chat.id);
     let delegation = origin_user_message_id

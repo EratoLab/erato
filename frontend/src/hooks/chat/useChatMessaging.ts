@@ -149,6 +149,7 @@ import { useResumeSettledWaitingStop } from "./useResumeSettledWaitingStop";
 
 import type { SeedableApprovalItem, SettledApproval } from "./approvalSeeding";
 import type { SendMessagePreparation } from "./sendMessagePreparation";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
   ContentPart,
@@ -2325,6 +2326,7 @@ export function useChatMessaging(
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
       prepare?: SendMessagePreparation,
+      reasoningEfforts?: ReasoningEfforts,
     ): Promise<string | undefined> => {
       stopReadAloud();
       if (chatId && useCompactionStore.getState().pending[chatId]) {
@@ -2543,6 +2545,7 @@ export function useChatMessaging(
           effectiveChatIdForRequest ? undefined : disabledMcpTools,
         );
 
+        if (reasoningEfforts) requestBody.reasoning_efforts = reasoningEfforts;
         const speech = useSpeechPlayback.getState();
         requestBody.conversational_audio_back =
           speech.conversational && speech.enabled;

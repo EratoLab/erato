@@ -1,3 +1,4 @@
+use super::coordination::Job;
 use crate::db::entity::{chat_file_uploads, chats, messages};
 use crate::models::share_link;
 use chrono::{Duration, Utc};
@@ -35,7 +36,7 @@ pub struct CleanupWorkerArgs {
     pub waiting_parents_cursor: crate::services::delegated_client_tools::WaitingParentsCursor,
 }
 
-pub struct CleanupWorker;
+pub struct CleanupWorker(pub super::coordination::Coordinator);
 
 pub async fn cleanup_archived_chats(
     db: &DatabaseConnection,
@@ -219,8 +220,22 @@ impl Actor for CleanupWorker {
         message: Self::Msg,
         state: &mut Self::State,
     ) -> Result<(), ActorProcessingErr> {
+        let db = match self.0.job_session(&state.db, Job::Cleanup).await {
+            Ok(Some(db)) => db,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%error, "Unable to verify cleanup worker leadership");
+                return Ok(());
+            }
+        };
         match message {
-            CleanupWorkerMessage::Tick => run_cleanup_tick(state).await?,
+            CleanupWorkerMessage::Tick => {
+                run_cleanup_tick(&CleanupWorkerArgs {
+                    db,
+                    ..state.clone()
+                })
+                .await?
+            }
         }
         Ok(())
     }

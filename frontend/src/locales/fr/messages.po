@@ -3629,6 +3629,7 @@ msgid "chatInput.mentions.searchPlaceholder"
 msgstr "Rechercher des assistants..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chatInput.mentions.sectionHeader"
 msgstr "Assistants"
@@ -12683,6 +12684,10 @@ msgstr "Historique des chats"
 msgid "Chat messages"
 msgstr "Messages du chat"
 
+#: src/components/ui/Chat/ReasoningModelPicker.tsx
+msgid "Chat model"
+msgstr "Modèle de discussion"
+
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
 msgstr ""
@@ -12825,6 +12830,10 @@ msgstr "Impossible de lire la réponse de transcription audio."
 #: src/hooks/audio/transcribeClipOnce.ts
 msgid "Could not read the transcription response."
 msgstr ""
+
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "Could not save reasoning effort."
+msgstr "Impossible d’enregistrer l’effort de raisonnement."
 
 #: src/hooks/audio/useAudioDictationRecorder.ts
 msgid "Could not start audio dictation."
@@ -13124,6 +13133,10 @@ msgstr "Masquer"
 msgid "Hide details"
 msgstr "Masquer les détails"
 
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "High"
+msgstr "Élevé"
+
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr ""
@@ -13244,9 +13257,17 @@ msgstr ""
 msgid "Logo"
 msgstr "Logo"
 
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Low"
+msgstr "Faible"
+
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "Match messages and attachments"
 msgstr "Faire correspondre messages et pièces jointes"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Medium"
+msgstr "Moyen"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Message exceeds token limit. Please reduce length or remove files."
@@ -13283,6 +13304,18 @@ msgstr ""
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Microphone settings:"
 #~ msgstr ""
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Minimal"
+msgstr "Minimal"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Model default"
+msgstr "Valeur par défaut du modèle"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Model default ({baseline})"
+msgstr "Valeur par défaut du modèle ({baseline})"
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "more conversations..."
@@ -13349,9 +13382,9 @@ msgstr ""
 msgid "noise suppression: {noiseSuppression}"
 msgstr "réduction du bruit : {noiseSuppression}"
 
-#: src/pages/assistantHubUtils.tsx
-#~ msgid "None"
-#~ msgstr ""
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "None"
+msgstr "Aucun"
 
 #: src/pages/assistantHubUtils.tsx
 #~ msgid "Not set"
@@ -13489,6 +13522,14 @@ msgstr ""
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Reasoning"
 #~ msgstr "Raisonnement"
+
+#: src/components/ui/Chat/ReasoningModelPicker.tsx
+msgid "Reasoning effort"
+msgstr "Effort de raisonnement"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Reasoning effort for {modelName}"
+msgstr "Effort de raisonnement pour {modelName}"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 #~ msgid "Recent"

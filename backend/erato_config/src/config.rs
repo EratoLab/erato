@@ -5798,6 +5798,10 @@ pub enum McpToolApprovalPreset {
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct FrontendConfig {
+    /// Offer per-chat reasoning effort choices for reasoning-capable models.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    pub enable_reasoning_effort_picker: bool,
     // Where to find the static web frontend files to serve.
     // Defaults to `./public`
     #[serde(default = "default_web_frontend_bundle_path")]
@@ -6001,6 +6005,7 @@ pub struct FrontendConfig {
 impl Default for FrontendConfig {
     fn default() -> Self {
         Self {
+            enable_reasoning_effort_picker: false,
             web_frontend_bundle_path: default_web_frontend_bundle_path(),
             translation_po_compilation_mode: Default::default(),
             theme: None,
@@ -6706,6 +6711,11 @@ impl DelegationConfig {
 /// The @-mention delegation route (`[delegation.assistants]`).
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct DelegationAssistantsConfig {
+    // Show assistant search beside the composer tools when mentions are available.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub dedicated_picker: bool,
+
     // Whether in-chat delegation to @-mentioned assistants is enabled.
     // Requires `assistants.enabled` to also be enabled.
     // Defaults to `false`.
@@ -6721,6 +6731,7 @@ pub struct DelegationAssistantsConfig {
 impl Default for DelegationAssistantsConfig {
     fn default() -> Self {
         Self {
+            dedicated_picker: false,
             enabled: false,
             max_mentions_per_message: default_delegation_max_mentions_per_message(),
         }
@@ -13309,7 +13320,9 @@ impl Default for ModelCapabilities {
     }
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy, Facet, HeapSize)]
+#[derive(
+    Debug, Serialize, utoipa::ToSchema, Deserialize, PartialEq, Eq, Clone, Copy, Facet, HeapSize,
+)]
 #[facet(rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 #[repr(C)]
@@ -13358,10 +13371,43 @@ pub struct ModelSettings {
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "chat_provider"))]
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "chat_providers"))]
     pub reasoning_effort: Option<ModelReasoningEffort>,
+    /// Ordered provider-compatible choices. An empty list disables the picker.
+    #[serde(default, deserialize_with = "deserialize_effort_options")]
+    #[facet(erato_config::introduced_in(version = "0.9.0", under = "chat_provider"))]
+    #[facet(erato_config::introduced_in(version = "0.9.0", under = "chat_providers"))]
+    pub reasoning_effort_options: Option<Vec<ModelReasoningEffort>>,
     // Optional verbosity setting for supported models.
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "chat_provider"))]
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "chat_providers"))]
     pub verbosity: Option<ModelVerbosity>,
+}
+
+fn deserialize_effort_options<'de, D: de::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<ModelReasoningEffort>>, D::Error> {
+    let options = Vec::<ModelReasoningEffort>::deserialize(deserializer)?;
+    for (index, effort) in options.iter().enumerate() {
+        if options[..index].contains(effort) {
+            return Err(de::Error::custom(format!(
+                "duplicate reasoning_effort_options entry {effort:?}"
+            )));
+        }
+    }
+    Ok(Some(options))
+}
+
+impl ChatProviderConfig {
+    pub fn effort_options(&self, frontend: &FrontendConfig) -> &[ModelReasoningEffort] {
+        use ModelReasoningEffort::{High, Low, None};
+        if frontend.enable_reasoning_effort_picker && self.model_capabilities.supports_reasoning {
+            self.model_settings
+                .reasoning_effort_options
+                .as_deref()
+                .unwrap_or(&[None, Low, High])
+        } else {
+            &[]
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
@@ -14691,5 +14737,51 @@ scope = "openid target"
                 exchange.validate(&forwarded.credential).unwrap();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reasoning_effort_picker_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn eligibility_and_list_replacement() {
+        use ModelReasoningEffort::{High, Low};
+        let mut provider = ChatProviderConfig::default();
+        let mut frontend = FrontendConfig::default();
+        provider.model_capabilities.supports_reasoning = true;
+        assert!(provider.effort_options(&frontend).is_empty());
+        frontend.enable_reasoning_effort_picker = true;
+        assert_eq!(
+            provider.effort_options(&frontend),
+            &[ModelReasoningEffort::None, Low, High]
+        );
+        provider.model_settings.reasoning_effort_options = Some(vec![High, Low]);
+        assert_eq!(provider.effort_options(&frontend), &[High, Low]);
+        provider.model_capabilities.supports_reasoning = false;
+        assert!(provider.effort_options(&frontend).is_empty());
+        provider.model_capabilities.supports_reasoning = true;
+        provider.model_settings.reasoning_effort_options = Some(vec![]);
+        assert!(provider.effort_options(&frontend).is_empty());
+    }
+
+    #[test]
+    fn ordered_efforts_reject_duplicates_and_unknown_levels() {
+        for invalid in [json!(["none", "none"]), json!(["automatic"])] {
+            assert!(
+                serde_json::from_value::<ModelSettings>(
+                    json!({"reasoning_effort_options":invalid})
+                )
+                .is_err()
+            );
+        }
+        let settings: ModelSettings =
+            serde_json::from_value(json!({"reasoning_effort_options":["high","minimal"]})).unwrap();
+        assert_eq!(
+            settings.reasoning_effort_options.unwrap(),
+            vec![ModelReasoningEffort::High, ModelReasoningEffort::Minimal]
+        );
+        assert!(!FrontendConfig::default().enable_reasoning_effort_picker);
     }
 }

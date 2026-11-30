@@ -1,4 +1,5 @@
 import { I18nProvider } from "@lingui/react";
+import { userEvent } from "@storybook/test";
 import {
   QueryClient,
   QueryClientProvider,
@@ -7,6 +8,7 @@ import {
 import {
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -46,6 +48,7 @@ import { useMessageQueueStore } from "@/hooks/chat/store/messageQueueStore";
 import { UploadTooLargeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex";
+import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { messages as enMessages } from "@/locales/en/messages.json";
@@ -1350,11 +1353,13 @@ describe("ChatInput", () => {
       enforceTools = false,
       availableModels = models,
       audioMode,
+      centered,
     }: {
       touch: boolean;
       enforceTools?: boolean;
       availableModels?: typeof models;
       audioMode?: boolean;
+      centered?: boolean;
     }) => {
       mockUseIsMobile.mockReturnValue(true);
       mockUseIsNarrowTouchScreen.mockReturnValue(touch);
@@ -1387,6 +1392,7 @@ describe("ChatInput", () => {
               onControlledIsAudioModeChange={
                 inAudioMode === undefined ? undefined : vi.fn()
               }
+              centered={centered}
             />
           </I18nProvider>
         </QueryClientProvider>
@@ -1477,6 +1483,67 @@ describe("ChatInput", () => {
         expect(choose).toHaveBeenCalledWith("upload:computer"),
       );
     });
+
+    it.each([
+      [true, "covers"],
+      [false, "open"],
+    ])(
+      "lets the app's keyboard cover the page while its bar sits on a centered composer (%s)",
+      async (centered, marked) => {
+        installHostShell(
+          { composerBar: 1, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+        const viewport = Object.assign(new EventTarget(), {
+          height: 852,
+          offsetTop: 0,
+          pageTop: 0,
+          scale: 1,
+        });
+        vi.stubGlobal("visualViewport", viewport);
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+        vi.spyOn(
+          document.documentElement,
+          "clientHeight",
+          "get",
+        ).mockReturnValue(852);
+        const page = renderHook(() => useVirtualKeyboardViewport());
+        onTestFinished(() => page.unmount());
+        const { container } = await renderPhoneComposer({
+          touch: true,
+          centered,
+        });
+        const { composerBar } = mockChatInputAddControls.mock.calls.at(
+          -1,
+        )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+        act(() =>
+          composerBar?.onAddMenu({
+            menu: ADD_MENU_FIXTURES.tools,
+            entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+            busy: false,
+            disabled: false,
+            choose: vi.fn(),
+            toggle: vi.fn(),
+          }),
+        );
+        await waitFor(() =>
+          expect(container.querySelector("form")).toHaveAttribute(
+            "aria-hidden",
+            "true",
+          ),
+        );
+
+        viewport.height = 456;
+        act(() => viewport.dispatchEvent(new Event("resize")));
+        expect(document.documentElement.dataset.virtualKeyboard).toBe(marked);
+      },
+    );
 
     it("steps the app's bar aside while a dialog of the page's covers the chat", async () => {
       const request = installHostShell(
@@ -5749,17 +5816,21 @@ describe("ChatInput", () => {
         }
       };
 
-    const enableDelegation = () => {
+    const enableDelegation = (
+      delegationDedicatedPicker?: boolean,
+      attachedFiles: FileUploadItem[] = [],
+    ) => {
       mockUseAssistantsFeature.mockReturnValue({
         enabled: true,
         delegationEnabled: true,
+        delegationDedicatedPicker,
       });
       mockUseListAssistants.mockReturnValue({ data: [RESEARCHER, EDITOR] });
       mockUseFrequentAssistants.mockReturnValue({
         data: { assistants: [RESEARCHER, EDITOR] },
       });
       mockUseChatInputHandlers.mockReturnValue({
-        attachedFiles: [],
+        attachedFiles,
         fileError: null,
         setFileError: vi.fn(),
         handleFilesUploaded: vi.fn(),
@@ -5772,7 +5843,7 @@ describe("ChatInput", () => {
 
     const renderComposer = async (
       onSendMessage: () => void,
-      props: { enforceSelectedFacetIds?: boolean } = {},
+      props: Partial<Parameters<typeof ChatInput>[0]> = {},
     ) => {
       const queryClient = new QueryClient({
         defaultOptions: {
@@ -6571,48 +6642,165 @@ describe("ChatInput", () => {
       ).toBeInTheDocument();
     });
 
-    it("feeds the same assistants section into the mobile add menu", async () => {
-      enableDelegation();
-      mockUseIsMobile.mockReturnValue(true);
-      await renderComposer(vi.fn());
+    it.each([false, true])(
+      "moves assistant search out of the menu (mobile=%s)",
+      async (mobile) => {
+        enableDelegation(true, [
+          {
+            id: "file-1",
+            filename: "report.pdf",
+            download_url: "/report.pdf",
+            file_contents_unavailable_missing_permissions: false,
+            is_sharepoint_file: false,
+            file_capability: {
+              id: "pdf",
+              mime_types: ["application/pdf"],
+              extensions: ["pdf"],
+              operations: [],
+            },
+          },
+        ]);
+        mockUseIsMobile.mockReturnValue(mobile);
+        mockUseFacets.mockReturnValue({
+          data: { facets: [{ id: "tool", name: "Tool" }] },
+          error: null,
+        });
+        const onSend = vi.fn();
+        const textarea = await renderComposer(onSend, {
+          contextItems: [
+            {
+              id: "doc",
+              kind: "word.document",
+              origin: "ambient",
+              dismissScope: "chat",
+              state: "included",
+              label: "Supply agreement",
+              icon: "document",
+            },
+          ],
+        });
+        typeWithCaretAtEnd(textarea, "Please review");
+        const trigger = screen.getByRole("button", {
+          name: "Assistants",
+        });
+        expect(trigger).toHaveTextContent(/^Assistants$/);
+        expect(trigger).toHaveAttribute("title", "Assistants");
+        expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+        expect(trigger).toHaveAttribute("aria-expanded", "false");
+        if (mobile) {
+          expect(
+            mockChatInputAddControls.mock.lastCall?.[0].menu.assistants,
+          ).toBeUndefined();
+        } else {
+          expect(
+            mockFacetSelector.mock.lastCall?.[0].assistantSection,
+          ).toBeUndefined();
+        }
 
-      // Neither uploads nor facets are available here: the assistants alone
-      // are what puts the "+" menu on screen.
-      expect(screen.getByTestId("chat-input-add-controls")).toBeInTheDocument();
-      const { menu } = mockChatInputAddControls.mock.calls.at(-1)?.[0] as {
-        menu: ChatInputAddMenuData;
-      };
-      const section = buildAssistantMentionSection({
-        ...menu.assistants!,
-        onOpen: vi.fn(),
-      });
-      expect(section.header).toBeUndefined();
-      expect(section.items.map((item) => item.label)).toEqual([
-        "Ask an assistant…",
-      ]);
-      expect(section.items[0].description).toBe(
-        "Researcher and 1 more you use often",
-      );
+        trigger.focus();
+        await userEvent.keyboard("{Enter}");
+        expect(trigger).toHaveAttribute("aria-expanded", "true");
+        const search = screen.getByRole("searchbox");
+        expect(search).toHaveFocus();
+        fireEvent.change(search, { target: { value: "zzzzzz" } });
+        expect(
+          screen.getByText("No assistants match your search"),
+        ).toBeInTheDocument();
+        expect(search).toHaveFocus();
+        await userEvent.keyboard("{Escape}");
+        expect(trigger).toHaveFocus();
+        expect(textarea).toHaveValue("Please review");
+
+        await userEvent.keyboard(" ");
+        fireEvent.change(screen.getByRole("searchbox"), {
+          target: { value: "Tightens prose" },
+        });
+        await userEvent.tab();
+        expect(
+          screen.getByRole("button", { name: /Editor.*Tightens prose/ }),
+        ).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+        expect(textarea).toHaveFocus();
+        expect(textarea).toHaveValue("Please review @Editor ");
+        expect(screen.getByText("Supply agreement")).toBeInTheDocument();
+        fireEvent.keyDown(textarea, { key: "Enter" });
+        expect(onSend).toHaveBeenCalledWith(
+          "Please review @Editor",
+          ["file-1"],
+          undefined,
+          [],
+          [{ id: EDITOR.id, name: EDITOR.name }],
+        );
+      },
+    );
+
+    it("disables the dedicated picker while the composer is locked", async () => {
+      enableDelegation(true);
+      await renderComposer(vi.fn(), { disabled: true });
+      expect(screen.getByRole("button", { name: "Assistants" })).toBeDisabled();
     });
 
-    it("gives the desktop tool surface the same assistants section", async () => {
-      enableDelegation();
-      mockUseFacets.mockReturnValue({
-        data: {
-          facets: [{ id: "facet-1", name: "Tool", default_enabled: false }],
-          global_facet_settings: undefined,
-        },
-        error: null,
+    it("keeps the dedicated picker hidden when delegation is unavailable", async () => {
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: false,
+        delegationDedicatedPicker: true,
       });
       await renderComposer(vi.fn());
-
-      const section = mockFacetSelector.mock.calls.at(-1)?.[0]
-        .assistantSection as AddMenuSection;
-      expect(section.header).toBeUndefined();
-      expect(section.items.map((item) => item.label)).toEqual([
-        "Ask an assistant…",
-      ]);
+      expect(screen.queryByRole("button", { name: "Assistants" })).toBeNull();
+      expect(mockUseListAssistants).toHaveBeenCalledWith(skipToken);
     });
+
+    it.each([false, undefined])(
+      "keeps assistants in the mobile add menu for dedicated_picker=%s",
+      async (setting) => {
+        enableDelegation(setting);
+        mockUseIsMobile.mockReturnValue(true);
+        await renderComposer(vi.fn());
+
+        // Neither uploads nor facets are available here: the assistants alone
+        // are what puts the "+" menu on screen.
+        expect(
+          screen.getByTestId("chat-input-add-controls"),
+        ).toBeInTheDocument();
+        const { menu } = mockChatInputAddControls.mock.calls.at(-1)?.[0] as {
+          menu: ChatInputAddMenuData;
+        };
+        const section = buildAssistantMentionSection({
+          ...menu.assistants!,
+          onOpen: vi.fn(),
+        });
+        expect(section.header).toBeUndefined();
+        expect(section.items.map((item) => item.label)).toEqual([
+          "Ask an assistant…",
+        ]);
+        expect(section.items[0].description).toBe(
+          "Researcher and 1 more you use often",
+        );
+      },
+    );
+
+    it.each([false, undefined])(
+      "keeps assistants in the desktop tool menu for dedicated_picker=%s",
+      async (setting) => {
+        enableDelegation(setting);
+        mockUseFacets.mockReturnValue({
+          data: {
+            facets: [{ id: "facet-1", name: "Tool", default_enabled: false }],
+            global_facet_settings: undefined,
+          },
+          error: null,
+        });
+        await renderComposer(vi.fn());
+
+        const section = mockFacetSelector.mock.calls.at(-1)?.[0]
+          .assistantSection as AddMenuSection;
+        expect(section.header).toBeUndefined();
+        expect(section.items.map((item) => item.label)).toEqual([
+          "Ask an assistant…",
+        ]);
+      },
+    );
 
     it("keeps the desktop tool surface mounted for assistants when no facet exists", async () => {
       enableDelegation();

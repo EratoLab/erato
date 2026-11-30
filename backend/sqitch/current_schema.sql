@@ -307,6 +307,7 @@ CREATE TABLE public.chats (
     disabled_mcp_server_ids text[] DEFAULT '{}'::text[] NOT NULL,
     disabled_mcp_tools text[] DEFAULT '{}'::text[] NOT NULL,
     created_via text DEFAULT 'legacy'::text NOT NULL,
+    reasoning_efforts jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT chats_created_via_check CHECK ((created_via = ANY (ARRAY['legacy'::text, 'web'::text, 'outlook'::text, 'word'::text, 'excel'::text, 'powerpoint'::text, 'office_addin'::text, 'ms_teams_tab'::text, 'ms_teams_bot'::text])))
 );
 
@@ -2376,9 +2377,14 @@ ALTER TABLE ONLY public.voice_decision_receipts
     ADD CONSTRAINT voice_decision_receipts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
+CREATE TABLE public.worker_instances (
+    incarnation uuid PRIMARY KEY,
+    name text NOT NULL,
+    heartbeat timestamptz NOT NULL
+);
+
 --
 -- PostgreSQL database dump complete
 --
 
 \unrestrict dWey6AoUV9HQHlxlcn95719tGQ1T3SCud2RCn9oyFNx8CBcLjyJgBvnZKdug9cZ
-

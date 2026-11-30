@@ -257,6 +257,7 @@ async fn prepare(
         turn_instructions: Default::default(),
         delegation_targets: vec![],
         delegation_run_mode: Default::default(),
+        use_reasoning_effort_picker: false,
         suppress_task_offer: false,
     };
     let mut overlays = HashMap::from([(draft.id, draft)]);
