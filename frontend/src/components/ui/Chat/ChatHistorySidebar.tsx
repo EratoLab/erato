@@ -39,6 +39,7 @@ import {
   useResponsiveCollapsedMode,
   useThemedIcon,
 } from "@/hooks/ui";
+import { useMergedRef } from "@/hooks/ui/useMergedRef";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { settingsOpenLocation } from "@/lib/disclaimersSettingsLink";
 import {
@@ -47,10 +48,15 @@ import {
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { claimLeftEdge, LEFT_EDGE_SWIPE_CAPABILITY } from "@/lib/hostLeftEdge";
 import { hostShellWithCapability } from "@/lib/hostShell";
+import { TOP_BAR_BUTTON_KIND } from "@/lib/shell/contract/topBarButtons";
 import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
+import {
+  NativeTopBarButtons,
+  useTopBarButton,
+} from "@/lib/shell/topBar/useTopBarButtons";
 import {
   useAssistantsFeature,
   useScheduledFeature,
@@ -135,27 +141,38 @@ const SidebarExpandToggle = ({
   children?: ReactNode;
 }) => {
   const attentionCount = useGenerationIndicatorCount();
+  const own = useRef<HTMLButtonElement | null>(null);
+  const element = useMergedRef(own, ref);
+  const label =
+    attentionCount > 0
+      ? t({
+          id: "chat.history.generation.expandWithAttention",
+          message: plural(attentionCount, {
+            one: "expand sidebar, # chat needs attention",
+            other: "expand sidebar, # chats need attention",
+          }),
+        })
+      : t`expand sidebar`;
+  // The floating one a host app may draw as its own glass button; this one
+  // then keeps its place unseen.
+  const appDraws = useTopBarButton(
+    TOP_BAR_BUTTON_KIND.panel,
+    own,
+    surface === "floating" && onToggle
+      ? { label, badge: attentionCount, onTap: onToggle }
+      : null,
+  );
 
   return (
     <SidebarToggle
-      ref={ref}
+      ref={element}
       surface={surface}
       expanded={false}
       onClick={onToggle}
-      label={
-        attentionCount > 0
-          ? t({
-              id: "chat.history.generation.expandWithAttention",
-              message: plural(attentionCount, {
-                one: "expand sidebar, # chat needs attention",
-                other: "expand sidebar, # chats need attention",
-              }),
-            })
-          : t`expand sidebar`
-      }
+      label={label}
       attentionCount={attentionCount}
       badgeTestId="sidebar-generation-badge"
-      className={className}
+      className={clsx(className, appDraws && "invisible")}
     >
       {children}
     </SidebarToggle>
@@ -1053,6 +1070,14 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
               data-testid="sidebar-edge"
             />
           )}
+          {/* The round buttons over the page's top, Share among them, for a
+              host app that draws them: mounted with the sidebar, which every
+              page with the floating toggle has. A kit's own content in that
+              row on a chat keeps the row the page's on every page, so it
+              looks the same everywhere. */}
+          <NativeTopBarButtons
+            kitRow={componentRegistry.ChatTopLeftAccessory != null}
+          />
           {/* Placement stays here: the add-in's floating trigger disagrees
               about the z-index. */}
           {isHiddenMode && (

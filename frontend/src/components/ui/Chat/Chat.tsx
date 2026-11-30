@@ -64,6 +64,7 @@ import { ChatShareDialog } from "./ChatShareDialog";
 import { ChatUsageAdvisory } from "./ChatUsageAdvisory";
 import { DelegatedRunsSection } from "./DelegatedRunsSection";
 import { EditChatTitleDialog } from "./EditChatTitleDialog";
+import { FloatingShareButton } from "./FloatingShareButton";
 import { dismissChatActionFailure, runChatAction } from "./chatActionFeedback";
 import { useSidebarPage } from "./sidebarPage";
 import { Button } from "../Controls/Button";
@@ -1084,25 +1085,10 @@ export const Chat = ({
                     )}
                   >
                     {floatsTopBar ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        geometry="icon"
-                        className="floating-control-skin relative border"
-                        // A shared chat's link is live: the glyph takes the
-                        // accent, as the word "Shared" did.
-                        iconClassName={
-                          currentChatShareLink?.enabled
-                            ? "text-theme-fg-accent"
-                            : undefined
-                        }
-                        icon={<ShareIcon />}
-                        aria-label={currentShareButtonLabel}
-                        title={currentShareButtonLabel}
-                        data-ui="chat-share-button"
-                        onClick={() => {
-                          handleOpenShareDialog(currentChatId);
-                        }}
+                      <FloatingShareButton
+                        label={currentShareButtonLabel}
+                        shared={currentChatShareLink?.enabled === true}
+                        onShare={() => handleOpenShareDialog(currentChatId)}
                       />
                     ) : (
                       <Button
