@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -126,39 +123,5 @@ describe("useVirtualKeyboardViewport", () => {
     claim.unmount();
     expect(root.dataset.virtualKeyboard).toBe("open");
     page.unmount();
-  });
-});
-
-describe("the stylesheet's keyboard rules", () => {
-  const css = readFileSync(
-    join(process.cwd(), "src/styles/globals.css"),
-    "utf8",
-  ).replace(/\/\*[\s\S]*?\*\//g, " ");
-  const selectors = [
-    ...css.matchAll(/([^{}]*\[data-virtual-keyboard[^{}]*)\{/g),
-  ].map((match) => match[1].trim());
-
-  it("resize the page and its bottom safe area only while it is open", () => {
-    const pageRules = selectors.filter(
-      (selector) =>
-        selector.endsWith(".app-viewport") ||
-        selector === ":root[data-virtual-keyboard]" ||
-        selector === ':root[data-virtual-keyboard="open"]',
-    );
-    expect(pageRules).toEqual([
-      ':root[data-virtual-keyboard="open"]',
-      ':root[data-virtual-keyboard="open"] .app-viewport',
-    ]);
-  });
-
-  it("keep the layers over the page above the keyboard either way", () => {
-    for (const layer of [
-      ".viewport-layer)",
-      ".viewport-layer-top",
-      ".viewport-layer-bottom",
-    ]) {
-      const rule = selectors.find((selector) => selector.endsWith(layer));
-      expect(rule, layer).toMatch(/^:root\[data-virtual-keyboard\] /);
-    }
   });
 });

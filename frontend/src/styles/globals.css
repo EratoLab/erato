@@ -1366,10 +1366,11 @@ body:has(.app-viewport) {
   background: var(--theme-shell-page);
 }
 
-/* An on-screen keyboard covers the page instead of resizing it
-   (useVirtualKeyboardViewport). The box and the fixed layers over it take
-   what is left visible; the keyboard covers the bottom safe area. With
-   "covers" only the layers do, and the page under them stays as it is. */
+/* A phone's on-screen keyboard does not resize the page
+   (useVirtualKeyboardViewport). With "open" the box and the fixed layers over
+   it take what is left visible; with "covers" (useKeyboardCoversPage) only the
+   fixed layers do, and the page keeps its size under the keyboard. The
+   keyboard covers the bottom safe area of whatever stops at its top. */
 :root[data-virtual-keyboard="open"] {
   --safe-area-bottom: 0px;
 }
@@ -1378,6 +1379,16 @@ body:has(.app-viewport) {
   position: relative;
   top: var(--visual-viewport-page-top, 0px);
   height: var(--visual-viewport-height, 100dvh);
+}
+
+:root[data-virtual-keyboard="covers"]
+  :is(
+    .modal-overlay-skin,
+    .viewport-layer,
+    .viewport-layer-top,
+    .viewport-layer-bottom
+  ) {
+  --safe-area-bottom: 0px;
 }
 
 :root[data-virtual-keyboard] :is(.modal-overlay-skin, .viewport-layer) {
