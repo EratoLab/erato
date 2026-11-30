@@ -36,6 +36,10 @@ import {
 import { OutlookComposerMenuContext } from "./OutlookComposerMenuContext";
 import { AddinChatInputCore } from "../../core/AddinChatInputCore";
 import {
+  ACTION_FACET_ARG_MAX_BYTES,
+  cutToUtf8Bytes,
+} from "../../core/clientActions/actionFacetArgs";
+import {
   useAvailableActionFacetArgs,
   useAvailableActionFacetIds,
 } from "../../core/clientActions/useAvailableActionFacets";
@@ -43,7 +47,10 @@ import { draftEffortArgs } from "../../core/draftEffortArgs";
 import { useConversationKey } from "../../core/selection/useConversationKey";
 import { useOffice } from "../../providers/OfficeProvider";
 import { outlookContextStore } from "../hooks/outlookContextStore";
-import { useLiveComposeFields } from "../hooks/useLiveComposeFields";
+import {
+  LIVE_BODY_READ_TIMEOUT_MS,
+  useLiveComposeFields,
+} from "../hooks/useLiveComposeFields";
 import { useOutlookCalendarFetcher } from "../hooks/useOutlookCalendarFetcher";
 import { useOutlookComposeSelection } from "../hooks/useOutlookComposeSelection";
 import { useOutlookContextItems } from "../hooks/useOutlookContextItems";
@@ -54,7 +61,6 @@ import {
 } from "../providers/OutlookEmailSourceProvider";
 import {
   NO_ITEM_SEND_IDENTITY,
-  getLiveOutlookItemIdentity,
   useOutlookMailItem,
   type AppointmentComposeSnapshot,
   type OutlookMailItemData,
@@ -86,6 +92,11 @@ import {
   formatAppointmentWhen,
   formatClockTime,
 } from "../utils/outlookContextFormat";
+import {
+  draftPartsFromHtml,
+  draftPartsFromText,
+  readComposeDraftHtml,
+} from "../utils/outlookDraftReplacement";
 import {
   OUTLOOK_SCHEDULE_FACET_ID,
   SCHEDULING_THREAD_MAX_AGE_MS,
@@ -1107,38 +1118,33 @@ export const AddinChatInput = forwardRef<
       // so neutral-context completions still count as fresh (item-independent
       // actions like create-appointment can run) while item-bound
       // executors treat it as a mismatch and fail closed.
-      // The host can switch items before the provider's React state catches up.
-      const providerItemIdentity = itemIdentity;
-      const liveItemIdentity = getLiveOutlookItemIdentity();
-      const sendItemIdentity = liveItemIdentity ?? NO_ITEM_SEND_IDENTITY;
+      const sendItemIdentity = itemIdentity ?? NO_ITEM_SEND_IDENTITY;
       const sendConversationKey = conversationKey;
       const sendItemKey = itemKey;
       setSendFailure(null);
 
-      // Body edits fire no event, so each request re-reads the live draft.
-      // Each read is bounded (message 2 s, appointment 5 s per field) and may
-      // fall back to the provider's last snapshot only for the same item.
-      const [live, bodyFormat] = await Promise.all([
+      // The draft is re-read from the LIVE item at send time: body edits fire
+      // no event, so render time can hold an older body (text typed just
+      // before Send, or a draft that was empty when it opened). The read also
+      // lands in render state, so the chip after the send shows it. Each read
+      // is bounded (message 2 s, appointment 5 s per field) and falls back to
+      // what render time read last, so a wedged host degrades to the old
+      // behavior instead of holding the send.
+      const splitsDraft =
+        mailItem?.itemKind === "message" &&
+        mailItem.isComposeMode &&
+        !choices.draftOff &&
+        !!availableFacetArgs.get("outlook_review_draft")?.has("kept_tail");
+      const [live, bodyFormat, draftHtml] = await Promise.all([
         refreshLiveDraft(),
+        // The live item can race away from compose (pinned pane, the user
+        // clicked a received email mid-send). The message must still go out,
+        // just without a compose body format.
         mailItem?.isComposeMode ? readComposeBodyFormat() : undefined,
+        splitsDraft
+          ? readComposeDraftHtml(LIVE_BODY_READ_TIMEOUT_MS)
+          : undefined,
       ]);
-      if (
-        liveItemIdentity !== providerItemIdentity ||
-        getLiveOutlookItemIdentity() !== liveItemIdentity
-      ) {
-        setSendFailure({
-          error: new Error(
-            t({
-              id: "officeAddin.chatInput.itemChangedDuringSend",
-              message:
-                "The open email or appointment changed. Check it and send again.",
-            }),
-          ),
-          dropKeys: stagedDrops.map((staged) => staged.key),
-        });
-        restoreDraft(message, inputFileIds);
-        return;
-      }
       const recipients = live.recipients;
       const appointmentSnapshot = isAppointmentCompose
         ? (live.appointment ?? null)
@@ -1157,6 +1163,17 @@ export const AddinChatInput = forwardRef<
       const draftBody = appointmentSnapshot
         ? (appointmentSnapshot.bodyText ?? appointmentSnapshot.bodyHtml ?? "")
         : (live.bodyText ?? draftBodyText);
+      // A draft whose HTML did not come back in time is split as text, so the
+      // model never sees an unfilled kept part.
+      const split = splitsDraft
+        ? bodyFormat === "html" && draftHtml !== undefined
+          ? draftPartsFromHtml(draftHtml)
+          : draftPartsFromText(draftBody)
+        : undefined;
+      const draftParts = split && {
+        ...split,
+        keptTail: cutToUtf8Bytes(split.keptTail, ACTION_FACET_ARG_MAX_BYTES),
+      };
       const draftContextFingerprint = appointmentSnapshot
         ? outlookAppointmentFingerprint(appointmentSnapshot)
         : undefined;
@@ -1173,6 +1190,7 @@ export const AddinChatInput = forwardRef<
               appointmentContextAvailable,
             ) && !choices.draftOff,
           draftBody,
+          draftParts,
           lastSentDraftFingerprint: lastSentDraftRef.current?.sent ?? null,
           draftContextFingerprint,
           bodyFormat,
@@ -1218,7 +1236,7 @@ export const AddinChatInput = forwardRef<
         });
       const actionFacet = withOutlookItemIdentity(
         resolvedFacet,
-        liveItemIdentity,
+        itemIdentity,
         availableFacetArgs,
       );
       // Rolled back on a declined send: the marker means "already sent".

@@ -74,50 +74,6 @@ describe("useOutlookComposeSelection", () => {
     });
   });
 
-  it("distinguishes a body cursor from an unknown empty selection", () => {
-    const item = setComposeItem();
-    const { result } = renderHook(() => useOutlookComposeSelection());
-    expect(result.current.hasBodyCursor).toBe(true);
-    item.getSelectedDataAsync.mockImplementation((_type, callback) =>
-      callback(
-        createMockAsyncResult(undefined, "failed", {
-          message: "Outside body",
-          code: "InvalidSelection",
-        }),
-      ),
-    );
-    act(() => {
-      vi.advanceTimersByTime(2500);
-    });
-    expect(result.current.hasBodyCursor).toBeFalsy();
-    item.getSelectedDataAsync.mockImplementation((_type, callback) =>
-      callback(createMockAsyncResult({ data: "", sourceProperty: "body" })),
-    );
-    act(() => {
-      vi.advanceTimersByTime(2500);
-    });
-    expect(result.current.hasBodyCursor).toBe(true);
-  });
-
-  it("hides insertion after the cursor moves to the subject", () => {
-    const item = setComposeItem();
-    const { result } = renderHook(() => useOutlookComposeSelection());
-    expect(result.current.hasBodyCursor).toBe(true);
-    item.getSelectedDataAsync.mockImplementation((_type, callback) =>
-      callback(createMockAsyncResult({ data: "", sourceProperty: "subject" })),
-    );
-    act(() => {
-      vi.advanceTimersByTime(2500);
-    });
-    expect(result.current.hasBodyCursor).toBeFalsy();
-  });
-
-  it("does not mistake a selected image for a body cursor", () => {
-    setComposeItem({ data: '<img src="cid:logo">', sourceProperty: "body" });
-    const { result } = renderHook(() => useOutlookComposeSelection());
-    expect(result.current.hasBodyCursor).toBeFalsy();
-  });
-
   it("skips state update when data and sourceProperty unchanged", () => {
     const composeItem = setComposeItem({
       data: "same text",

@@ -375,11 +375,6 @@ msgstr "Traitement des e-mails déposés…"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/AddinChatInput.tsx
-msgid "officeAddin.chatInput.itemChangedDuringSend"
-msgstr "Le message ou le rendez-vous ouvert a changé. Vérifiez-le, puis renvoyez votre demande."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/AddinChatInput.tsx
 #~ msgid "officeAddin.chatInput.loadingEmailThread"
 #~ msgstr "Chargement du fil d'e-mails..."
 
@@ -460,31 +455,6 @@ msgstr "Ne sera pas lu par l'IA"
 #~ msgstr "Répondre à tous les destinataires"
 
 #. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.description"
-msgstr "Actualisez la suggestion à partir de votre brouillon actuel ou remplacez vos modifications par cette suggestion."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.replace"
-msgstr "Remplacer quand même"
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.replaceDescription"
-msgstr "Le remplacement supprimera les modifications de texte effectuées depuis la création de cette suggestion."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.title"
-msgstr "Votre brouillon a changé"
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.update"
-msgstr "Actualiser le brouillon"
-
-#. js-lingui-explicit-id
 #: src/outlook/providers/EntraGraphTokenProvider.tsx
 #: src/outlook/utils/outlookContextChips.ts
 msgid "officeAddin.email.allowAccessToLoad.action"
@@ -547,13 +517,13 @@ msgstr "Terminé"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
-#~ msgid "officeAddin.emailRenderer.draftChanged"
-#~ msgstr "Le brouillon a changé depuis votre demande. Demandez une nouvelle version avant de le remplacer."
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "Votre brouillon a changé depuis cette suggestion. Renvoyez votre demande pour inclure vos modifications."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.draftPreservation"
-msgstr "Impossible de conserver la signature, les messages cités ou le contenu intégré. Sélectionnez uniquement le passage à reformuler."
+msgstr "Remplacer tout le brouillon pourrait supprimer des images ou des messages précédents. Sélectionnez uniquement le passage à réécrire."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
@@ -681,11 +651,6 @@ msgstr "La sélection a changé depuis votre demande. Sélectionnez à nouveau l
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.subjectReplaceFailed"
 msgstr "Impossible de remplacer le texte sélectionné dans l'objet. Utilisez Copier et modifiez l'objet vous-même."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/OutlookEratoEmailRenderer.tsx
-msgid "officeAddin.emailRenderer.updateDraftFailed"
-msgstr "Impossible de mettre à jour la suggestion de brouillon. Gardez ce brouillon ouvert et réessayez."
 
 #. js-lingui-explicit-id
 #: src/components/AddinFileSourceSelector.tsx

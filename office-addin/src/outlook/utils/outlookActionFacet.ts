@@ -26,6 +26,8 @@ export interface OutlookActionFacetInput {
   draftContextIncluded: boolean;
   /** Plain-text coercion of the draft body. */
   draftBody: string;
+  /** The draft split for whole-draft replacement; only for a facet that accepts `kept_tail`. */
+  draftParts?: { bodyText: string; keptTail: string };
   /**
    * The draft-context fingerprint last sent in this chat, or `null` if none
    * yet: body plus supported recipient context for message drafts, the JSON
@@ -317,7 +319,12 @@ export function resolveOutlookActionFacet(
         id: "outlook_review_draft",
         args: {
           ...reviewRecipientArgs,
-          full_body: input.draftBody,
+          ...(input.draftParts
+            ? {
+                full_body: input.draftParts.bodyText,
+                kept_tail: input.draftParts.keptTail,
+              }
+            : { full_body: input.draftBody }),
           body_format: "text",
         },
       },

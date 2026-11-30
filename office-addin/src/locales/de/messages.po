@@ -375,11 +375,6 @@ msgstr "Abgelegte E-Mails werden verarbeitet…"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/AddinChatInput.tsx
-msgid "officeAddin.chatInput.itemChangedDuringSend"
-msgstr "Die geöffnete E-Mail oder der Termin hat sich geändert. Prüfe den Inhalt und sende erneut."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/AddinChatInput.tsx
 #~ msgid "officeAddin.chatInput.loadingEmailThread"
 #~ msgstr "E-Mail-Konversation wird geladen..."
 
@@ -460,31 +455,6 @@ msgstr "Wird von der KI nicht gelesen"
 #~ msgstr "Allen Empfängern antworten"
 
 #. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.description"
-msgstr "Aktualisiere den Vorschlag anhand deines aktuellen Entwurfs oder ersetze deine Änderungen durch diesen Vorschlag."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.replace"
-msgstr "Trotzdem ersetzen"
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.replaceDescription"
-msgstr "Beim Ersetzen werden deine Textänderungen seit der Erstellung dieses Vorschlags verworfen."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.title"
-msgstr "Dein Entwurf wurde geändert"
-
-#. js-lingui-explicit-id
-#: src/outlook/components/draftChangedToast.ts
-msgid "officeAddin.draftChanged.update"
-msgstr "Entwurf aktualisieren"
-
-#. js-lingui-explicit-id
 #: src/outlook/providers/EntraGraphTokenProvider.tsx
 #: src/outlook/utils/outlookContextChips.ts
 msgid "officeAddin.email.allowAccessToLoad.action"
@@ -547,13 +517,13 @@ msgstr "Fertig!"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
-#~ msgid "officeAddin.emailRenderer.draftChanged"
-#~ msgstr "Der Entwurf wurde seit deiner Anfrage geändert. Bitte vor dem Ersetzen um eine neue Überarbeitung."
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "Ihr Entwurf hat sich nach diesem Vorschlag geändert. Senden Sie Ihre Anfrage erneut, um Ihre Änderungen einzubeziehen."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.draftPreservation"
-msgstr "Signatur, zitierter Verlauf oder eingebettete Inhalte konnten nicht erhalten werden. Wähle nur die Passage aus, die du überarbeiten möchtest."
+msgstr "Das Ersetzen des ganzen Entwurfs könnte Bilder oder frühere Nachrichten entfernen. Wählen Sie nur die Textpassage aus, die Sie umschreiben möchten."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
@@ -588,7 +558,7 @@ msgstr "Entwurf ersetzen"
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.replaceDraftFailed"
-msgstr "Der Entwurf konnte nicht ersetzt werden. Stelle sicher, dass er noch geöffnet ist, und versuche es erneut."
+msgstr "Der Entwurf konnte nicht ersetzt werden. Stellen Sie sicher, dass er noch geöffnet ist, und versuchen Sie es erneut."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
@@ -681,11 +651,6 @@ msgstr "Die Auswahl hat sich seit Ihrer Anfrage geändert. Wählen Sie die urspr
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.subjectReplaceFailed"
 msgstr "Der ausgewählte Text im Betreff konnte nicht ersetzt werden. Verwenden Sie Kopieren und bearbeiten Sie den Betreff selbst."
-
-#. js-lingui-explicit-id
-#: src/outlook/components/OutlookEratoEmailRenderer.tsx
-msgid "officeAddin.emailRenderer.updateDraftFailed"
-msgstr "Der Entwurfsvorschlag konnte nicht aktualisiert werden. Lass diesen Entwurf geöffnet und versuche es erneut."
 
 #. js-lingui-explicit-id
 #: src/components/AddinFileSourceSelector.tsx

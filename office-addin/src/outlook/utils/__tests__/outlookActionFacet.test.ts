@@ -153,6 +153,21 @@ describe("resolveOutlookActionFacet", () => {
     expect(result.sentDraftFingerprint).toBe("Dear Bob, ...");
   });
 
+  it("sends a split draft as the written part and the kept tail", () => {
+    expect(
+      resolveOutlookActionFacet({
+        ...base,
+        draftContextIncluded: true,
+        draftBody: "Dear Bob, ...\n-- \nAlex",
+        draftParts: { bodyText: "Dear Bob, ...", keptTail: "-- \nAlex" },
+      }).facet?.args,
+    ).toEqual({
+      full_body: "Dear Bob, ...",
+      kept_tail: "-- \nAlex",
+      body_format: "text",
+    });
+  });
+
   it("does NOT send review_draft when the draft chip is dismissed (#1 toggle off)", () => {
     const result = resolveOutlookActionFacet({
       ...base,

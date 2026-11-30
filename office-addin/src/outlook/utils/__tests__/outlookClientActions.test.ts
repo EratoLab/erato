@@ -294,20 +294,34 @@ describe("buildOutlookArtifact", () => {
     expect(build({ body_format: "text" })?.rewriteTarget).toBeUndefined();
   });
 
-  it("carries the request's full draft only on draft review results", () => {
-    const build = (facetId: string) =>
+  it("carries the request's split draft only on draft review results", () => {
+    const build = (facetId: string, facetArgs: Record<string, string>) =>
       buildOutlookArtifact({
         facetId,
-        facetArgs: { full_body: "Original draft", body_format: "text" },
+        facetArgs,
         clientActionInfo: undefined,
         content: [],
         messageId: "m",
         freshItemIdentity: "draft-a",
       });
-    expect(build("outlook_review_draft")?.draftTarget).toEqual({
+    const split = {
+      full_body: "Original draft",
+      kept_tail: "Signature",
+      body_format: "text",
+    };
+    expect(build("outlook_review_draft", split)?.draftTarget).toEqual({
       bodyText: "Original draft",
+      keptTail: "Signature",
     });
-    expect(build("outlook_rewrite_selection")?.draftTarget).toBeUndefined();
-    expect(build("outlook_review_appointment")?.draftTarget).toBeUndefined();
+    expect(
+      build("outlook_review_draft", { full_body: "Original draft" })
+        ?.draftTarget,
+    ).toBeUndefined();
+    expect(
+      build("outlook_rewrite_selection", split)?.draftTarget,
+    ).toBeUndefined();
+    expect(
+      build("outlook_review_appointment", split)?.draftTarget,
+    ).toBeUndefined();
   });
 });

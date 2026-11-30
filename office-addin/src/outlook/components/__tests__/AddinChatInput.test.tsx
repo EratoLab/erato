@@ -54,7 +54,6 @@ const h = vi.hoisted(() => {
     uploadedFile,
     mailItem: null as Record<string, unknown> | null,
     itemIdentity: "item-1",
-    liveItemIdentity: undefined as string | null | undefined,
     composeSelection: { data: "", sourceProperty: "body" },
     calendarFetcher: null as object | null,
     readAppointmentComposeSnapshot: vi.fn(),
@@ -126,7 +125,11 @@ vi.mock("@erato/frontend/library", async () => {
       super(`Upload failed: ${message}`);
     }
   }
+  const real = await vi.importActual<{
+    emailDraftHtmlToText: (html: string) => string;
+  }>("@erato/frontend/library");
   return mock.createEratoLibraryMock({
+    emailDraftHtmlToText: real.emailDraftHtmlToText,
     Alert: AlertMock,
     ChatInput: (props: Record<string, unknown>) => {
       h.chatInput.props = props;
@@ -294,8 +297,6 @@ vi.mock("../../hooks/useOutlookComposeSelection", () => ({
 }));
 vi.mock("../../providers/OutlookMailItemProvider", () => ({
   NO_ITEM_SEND_IDENTITY: "no-item",
-  getLiveOutlookItemIdentity: () =>
-    h.liveItemIdentity === undefined ? h.itemIdentity : h.liveItemIdentity,
   readAppointmentComposeSnapshot: h.readAppointmentComposeSnapshot,
   useOutlookMailItem: () => ({
     mailItem: h.mailItem,
@@ -651,7 +652,6 @@ describe("AddinChatInput", () => {
   beforeEach(() => {
     h.mailItem = null;
     h.itemIdentity = "item-1";
-    h.liveItemIdentity = undefined;
     h.composeSelection = { data: "", sourceProperty: "body" };
     h.calendarFetcher = null;
     h.detailGroups = {};
@@ -721,84 +721,6 @@ describe("AddinChatInput", () => {
 
   describe("sending", () => {
     beforeEach(() => stageDrop());
-
-    it("restores the send while the provider still describes the previous item", async () => {
-      unstageDrops();
-      composeMessage("Previous draft");
-      liveCompose({
-        body: {
-          getAsync: (_coercion: unknown, callback: (result: unknown) => void) =>
-            callback(succeeded("Current draft")),
-          getTypeAsync: (callback: (result: unknown) => void) =>
-            callback(succeeded(Office.CoercionType.Text)),
-        },
-      });
-      h.itemIdentity = "old-provider-item";
-      h.liveItemIdentity = "live-compose-item";
-      const { onSendMessage } = renderInput();
-
-      send();
-
-      await expectDeclinedSend(onSendMessage);
-      expect(uploadErrorText()).toBe(
-        "The open email or appointment changed. Check it and send again.",
-      );
-      expect(recordedSends()).toEqual([]);
-    });
-
-    it("refuses a different live item's failed read instead of sending the cached body", async () => {
-      composeMessage("Cached body from draft A");
-      liveCompose({
-        body: {
-          getAsync: (_coercion: unknown, callback: (result: unknown) => void) =>
-            callback({ status: Office.AsyncResultStatus.Failed }),
-          getTypeAsync: (callback: (result: unknown) => void) =>
-            callback(succeeded(Office.CoercionType.Text)),
-        },
-      });
-      const { onSendMessage, onEmailSourceDropsSent } = renderInput();
-      h.liveItemIdentity = "draft-B";
-
-      send();
-
-      await expectDeclinedSend(onSendMessage);
-      expect(uploadErrorText()).toContain("open email or appointment changed");
-      expect(h.fetchUploadFile).not.toHaveBeenCalled();
-      expect(onEmailSourceDropsSent).not.toHaveBeenCalled();
-      expect(recordedSends()).toEqual([]);
-    });
-
-    it("restores the send when the live item changes while its body is being read", async () => {
-      composeMessage("Draft A");
-      const getAsync = vi.fn(
-        (_coercion: unknown, callback: (result: unknown) => void) =>
-          callback(succeeded("Draft A")),
-      );
-      liveCompose({
-        body: {
-          getAsync,
-          getTypeAsync: (callback: (result: unknown) => void) =>
-            callback(succeeded(Office.CoercionType.Text)),
-        },
-      });
-      const { onSendMessage, onEmailSourceDropsSent } = renderInput();
-      await waitFor(() => expect(getAsync).toHaveBeenCalled());
-      let finishRead: ((result: unknown) => void) | undefined;
-      getAsync.mockImplementationOnce((_coercion, callback) => {
-        finishRead = callback;
-      });
-
-      send();
-      expect(finishRead).toBeDefined();
-      h.liveItemIdentity = "draft-B";
-      await act(async () => finishRead?.(succeeded("Draft A")));
-
-      await expectDeclinedSend(onSendMessage);
-      expect(uploadErrorText()).toContain("open email or appointment changed");
-      expect(h.fetchUploadFile).not.toHaveBeenCalled();
-      expect(onEmailSourceDropsSent).not.toHaveBeenCalled();
-      expect(recordedSends()).toEqual([]);
-    });
 
     it("keeps the same-item cached body when its live read fails", async () => {
       unstageDrops();
@@ -1303,6 +1225,38 @@ describe("AddinChatInput", () => {
           ),
         );
         expect(detailShows("Dear Bob, see you Friday")).toBeInTheDocument();
+      });
+
+      it("splits an HTML reply where the server accepts kept_tail", async () => {
+        h.availableFacetArgs = new Map([
+          ["outlook_review_draft", new Set(["kept_tail"])],
+        ]);
+        typeInDraft("Dear Bob\n\nFrom: Sam\nEarlier");
+        const html =
+          '<p>Dear Bob</p><div id="divRplyFwdMsg">From: Sam</div><p>Earlier</p>';
+        liveCompose({
+          body: {
+            getTypeAsync: (callback: (result: unknown) => void) =>
+              callback(succeeded(Office.CoercionType.Html)),
+            getAsync: (
+              coercion: unknown,
+              callback: (result: unknown) => void,
+            ) =>
+              callback(
+                succeeded(
+                  coercion === Office.CoercionType.Html ? html : typed.text,
+                ),
+              ),
+          },
+        });
+        const { onSendMessage } = renderInput({ chatId: "chat-1" });
+        send();
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+        expect(facetOf(onSendMessage, 0)?.args).toEqual({
+          full_body: "Dear Bob",
+          kept_tail: "From: Sam\n\nEarlier",
+          body_format: "text",
+        });
       });
 
       it("sends current body on the first request, an unchanged refinement, and a later edit", async () => {

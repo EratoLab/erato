@@ -14,8 +14,6 @@ export interface OutlookComposeSelection {
   data: string;
   /** Whether the selection comes from the email body or subject. */
   sourceProperty: "body" | "subject";
-  /** A successful poll found a collapsed cursor in the body, not an unknown selection. */
-  hasBodyCursor?: boolean;
 }
 
 const EMPTY_SELECTION: OutlookComposeSelection = {
@@ -71,7 +69,6 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
     useState<OutlookComposeSelection>(EMPTY_SELECTION);
   const lastDataRef = useRef("");
   const lastSourceRef = useRef<"body" | "subject">("body");
-  const lastBodyCursorRef = useRef(false);
   // The compose surface (conversation + mode) the held selection belongs to,
   // so a switch to a *different* surface can drop a stale selection.
   const selectionSurfaceRef = useRef<{
@@ -98,21 +95,8 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
       lastDataRef.current = "";
       lastSourceRef.current = "body";
       lastRawHtmlRef.current = null;
-      lastBodyCursorRef.current = false;
       setSelection(EMPTY_SELECTION);
       publishComposeSelection(EMPTY_SELECTION);
-    };
-
-    const clearBodyCursor = () => {
-      if (!lastBodyCursorRef.current) return;
-      lastBodyCursorRef.current = false;
-      lastRawHtmlRef.current = null;
-      const next = {
-        data: lastDataRef.current,
-        sourceProperty: lastSourceRef.current,
-      };
-      setSelection(next);
-      publishComposeSelection(next);
     };
 
     // Positive read mode: the user is reading a received email, not composing.
@@ -128,7 +112,6 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
     // gone (or has become a read item) after a short grace period. If a valid
     // compose item returns first, this effect re-runs and cancels the timer.
     if (!mailItem || !item) {
-      clearBodyCursor();
       const graceTimer = setTimeout(() => {
         const latest = resolveSupportedMailboxItem(Office.context.mailbox.item);
         if (!latest || isMessageRead(latest)) {
@@ -187,7 +170,6 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
         Office.context.mailbox.item,
       );
       if (!composeItem || isMessageRead(composeItem)) {
-        clearBodyCursor();
         return;
       }
 
@@ -212,7 +194,6 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
       let callbackFired = false;
       const watchdog = setTimeout(() => {
         if (callbackFired || cancelled) return;
-        clearBodyCursor();
         timedOutStreakRef.current += 1;
         if (
           timedOutStreakRef.current === 1 ||
@@ -249,8 +230,7 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
 
           if (result.status !== Office.AsyncResultStatus.Succeeded) {
             // A failed poll (e.g. InvalidSelection when the cursor is outside
-            // body/subject) retains the passage, but cannot authorize insertion.
-            clearBodyCursor();
+            // body/subject) is routine — retain the last selection, no-op.
             return;
           }
 
@@ -262,33 +242,21 @@ export function useOutlookComposeSelection(): OutlookComposeSelection {
           // when the selection actually changed.
           if (
             raw === lastRawHtmlRef.current &&
-            sourceProperty === lastSourceRef.current &&
-            (result.value?.sourceProperty === "body" && raw.length === 0) ===
-              lastBodyCursorRef.current
+            sourceProperty === lastSourceRef.current
           ) {
             return;
           }
           lastRawHtmlRef.current = raw;
           const data = raw.length > 0 ? htmlToPlainText(raw) : "";
-          // A selected image or whitespace has no extracted text but isn't a cursor.
-          const hasBodyCursor =
-            result.value?.sourceProperty === "body" && raw.length === 0;
 
           if (
             data !== lastDataRef.current ||
-            sourceProperty !== lastSourceRef.current ||
-            hasBodyCursor !== lastBodyCursorRef.current
+            sourceProperty !== lastSourceRef.current
           ) {
             lastDataRef.current = data;
             lastSourceRef.current = sourceProperty;
-            lastBodyCursorRef.current = hasBodyCursor;
-            const next = {
-              data,
-              sourceProperty,
-              ...(hasBodyCursor ? { hasBodyCursor: true } : {}),
-            };
-            setSelection(next);
-            publishComposeSelection(next);
+            setSelection({ data, sourceProperty });
+            publishComposeSelection({ data, sourceProperty });
           }
         },
       );

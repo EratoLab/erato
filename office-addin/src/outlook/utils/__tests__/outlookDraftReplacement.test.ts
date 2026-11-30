@@ -8,34 +8,129 @@ import {
 } from "../../../test/mocks/outlook/mailbox";
 import { isComposeSelectionPollingPaused } from "../../hooks/composeSelectionStore";
 import {
-  getOrMintItemIdentity,
-  UNSAVED_COMPOSE_IDENTITY_PREFIX,
-} from "../../sessionPolicy/outlookAnchor";
-import { replaceComposeSelection } from "../outlookComposeWrite";
-import {
   DRAFT_REPLACEMENT_MARKER,
   DraftChangedError,
-  DraftItemChangedError,
   DraftPreservationError,
-  preserveDraftTail,
-  replaceComposeDraft as replaceBoundDraft,
-  readComposeDraftSnapshot,
+  draftPartsFromHtml,
+  draftPartsFromText,
+  replaceComposeDraft,
+  spliceDraftHtml,
 } from "../outlookDraftReplacement";
 
 const marked = (body: string) => `${DRAFT_REPLACEMENT_MARKER}\n${body}`;
-const currentIdentity = () =>
-  getOrMintItemIdentity(
-    Office.context.mailbox.item!,
-    UNSAVED_COMPOSE_IDENTITY_PREFIX,
-  );
-const replaceComposeDraft = (
-  content: string,
-  text: string,
-  identity = currentIdentity(),
-  signal?: AbortSignal,
-) => replaceBoundDraft(content, text, identity, signal);
 
-describe("whole draft replacement", () => {
+const REPLY_HTML =
+  '<html><head><style>.sig {color: red}</style></head><body><p>Old message</p><div id="Signature" class="sig">Best,<br>Alex<img src="cid:logo"></div><div id="divRplyFwdMsg">From: Sam</div><p>Previous email</p></body></html>';
+
+describe("splitting a draft", () => {
+  it("keeps the signature and earlier conversation out of what Erato rewrites", () => {
+    expect(draftPartsFromHtml(REPLY_HTML)).toEqual({
+      bodyText: "Old message",
+      keptTail: "Best,\nAlex\nFrom: Sam\n\nPrevious email",
+    });
+  });
+
+  it("keeps the separator line Outlook on the web puts above a reply", () => {
+    const html =
+      '<div>Thanks</div><div id="appendonsend"></div><hr><div id="divRplyFwdMsg">From: Sam</div>';
+    expect(draftPartsFromHtml(html).bodyText).toBe("Thanks");
+    expect(spliceDraftHtml(html, "<p>New</p>")).toContain(
+      '<p>New</p><div id="appendonsend"></div><hr>',
+    );
+  });
+
+  it("keeps a classic Outlook reply whose header only has a top border", () => {
+    const html =
+      '<p>Thanks</p><div style="border:none;border-top:solid #E1E1E1 1.0pt"><p><b>From:</b> Sam</p></div><p>Earlier</p><div id="x_Signature">Sam</div>';
+    expect(draftPartsFromHtml(html).bodyText).toBe("Thanks");
+  });
+
+  it("splits HTML at a separator line when no known element marks the reply", () => {
+    const html =
+      "<p>Thanks</p><p>________________________________</p><p>From: Sam</p>";
+    expect(draftPartsFromHtml(html)).toEqual({
+      bodyText: "Thanks\n\n",
+      keptTail: "________________________________\n\nFrom: Sam",
+    });
+    expect(() => spliceDraftHtml(html, "<p>New</p>")).toThrow(
+      DraftPreservationError,
+    );
+  });
+
+  it("gives Erato the whole draft when nothing is kept", () => {
+    expect(draftPartsFromHtml("<p>Hi Sam,</p><p>See you.</p>")).toEqual({
+      bodyText: "Hi Sam,\n\nSee you.",
+      keptTail: "",
+    });
+  });
+
+  it.each([
+    ["Hallo\r\n\r\n-----Ursprüngliche Nachricht-----\r\nVon: Sam", "-----"],
+    ["Hola\n\n-----Mensaje original-----\nDe: Sam", "-----"],
+    ["Cześć\n\n-----Wiadomość oryginalna-----\nOd: Sam", "-----"],
+    ["Hi\n\n________________________________\nFrom: Sam", "_____"],
+    ["Hi\n\n-- \nAlex", "-- "],
+    ["Hi\n\n> Earlier text", "> "],
+  ])("splits a plain-text draft at its separator line: %j", (text, start) => {
+    const parts = draftPartsFromText(text);
+    expect(parts.bodyText.trim()).toMatch(/^(Hallo|Hola|Cześć|Hi)$/);
+    expect(parts.keptTail.startsWith(start)).toBe(true);
+    expect(parts.keptTail).not.toContain("\r");
+  });
+
+  it.each([
+    ["-----Original Message-----\nFrom: Sam", ""],
+    ["> quoted\n> more", ""],
+  ])("keeps a separator on the first line: %j", (text, bodyText) => {
+    expect(draftPartsFromText(text)).toEqual({ bodyText, keptTail: text });
+  });
+
+  it("keeps a plain-text draft whole without a separator", () => {
+    expect(draftPartsFromText("Hi Sam,\nFrom: me")).toEqual({
+      bodyText: "Hi Sam,\nFrom: me",
+      keptTail: "",
+    });
+  });
+});
+
+describe("splicing Erato's draft into Outlook's HTML", () => {
+  it("keeps the original signature markup, CID images, styles and quoted history", () => {
+    const doc = new DOMParser().parseFromString(
+      spliceDraftHtml(REPLY_HTML, '<p>New message</p><img src="https://x">'),
+      "text/html",
+    );
+    expect(doc.body.firstElementChild?.outerHTML).toBe("<p>New message</p>");
+    expect(doc.body.textContent).not.toContain("Old message");
+    expect(doc.querySelector("#Signature")?.outerHTML).toBe(
+      '<div id="Signature" class="sig">Best,<br>Alex<img src="cid:logo"></div>',
+    );
+    expect(doc.querySelector("style")?.textContent).toContain(".sig");
+    expect(doc.querySelectorAll("img")).toHaveLength(1);
+  });
+
+  it("keeps a quoted reply that sits inside a wrapper", () => {
+    const result = spliceDraftHtml(
+      '<div><p>Old</p><blockquote type="cite"><b>Original</b> reply</blockquote></div>',
+      "<p>New</p>",
+    );
+    expect(result).toContain("<p>New</p>");
+    expect(result).not.toContain("Old");
+    expect(result).toContain(
+      '<blockquote type="cite"><b>Original</b> reply</blockquote>',
+    );
+  });
+
+  it.each([
+    '<p>Old<img src="cid:chart"></p>',
+    '<p>Old<img src="cid:chart"></p><div id="Signature">Alex</div>',
+  ])("refuses to drop pictures from the rewritten part: %s", (original) => {
+    expect(() => spliceDraftHtml(original, "<p>New</p>")).toThrow(
+      DraftPreservationError,
+    );
+  });
+});
+
+describe("replacing the open draft", () => {
   let mailbox: ReturnType<typeof installMockMailbox>;
   beforeEach(() => {
     mailbox = installMockMailbox();
@@ -43,264 +138,117 @@ describe("whole draft replacement", () => {
   afterEach(() => {
     uninstallMockMailbox();
     vi.useRealTimers();
-    delete (Office.context as unknown as Record<string, unknown>).requirements;
   });
 
   function compose(
     format = Office.CoercionType.Html,
-    text = "Original draft",
-    html = "<p>Original draft</p>",
+    body = REPLY_HTML as string,
   ) {
-    const setAsync = vi.fn((_data, _options, callback) =>
-      callback(createMockAsyncResult(undefined)),
-    );
     const item = createMockMessageCompose({
       body: {
-        getAsync: vi.fn((coercion, callback) =>
-          callback(
-            createMockAsyncResult(
-              coercion === Office.CoercionType.Html ? html : text,
-            ),
-          ),
+        getAsync: vi.fn((_coercion, callback) =>
+          callback(createMockAsyncResult(body)),
         ),
         getTypeAsync: vi.fn((callback) =>
           callback(createMockAsyncResult(format)),
         ),
-        setAsync,
+        setAsync: vi.fn((_data, _options, callback) =>
+          callback(createMockAsyncResult(undefined)),
+        ),
         setSelectedDataAsync: vi.fn(),
         prependAsync: vi.fn(),
       },
-      getSelectedDataAsync: vi.fn((_coercion, callback) =>
-        callback(createMockAsyncResult({ data: "", sourceProperty: "body" })),
-      ),
     });
     mailbox.item = item;
     return item;
   }
 
-  it("replaces the whole HTML body without requiring a selection", async () => {
+  const asRequested = draftPartsFromHtml(REPLY_HTML);
+
+  it("rewrites only the part above the kept signature and conversation", async () => {
     const item = compose();
-    await replaceComposeDraft(
-      marked(
-        '<p>Updated <strong>draft</strong></p><img src="https://tracker">',
-      ),
-      "Original draft",
-    );
-    expect(item.body.setAsync).toHaveBeenCalledWith(
-      "<p>Updated <strong>draft</strong></p>",
-      { coercionType: Office.CoercionType.Html },
-      expect.any(Function),
-    );
+    await replaceComposeDraft(marked("<p>New message</p>"), asRequested);
+    const [data, options] = item.body.setAsync!.mock.calls[0];
+    expect(options).toEqual({ coercionType: Office.CoercionType.Html });
+    expect(data).toContain("<p>New message</p>");
+    expect(data).toContain('<img src="cid:logo">');
+    expect(data).not.toContain("Old message");
     expect(item.body.setSelectedDataAsync).not.toHaveBeenCalled();
     expect(isComposeSelectionPollingPaused()).toBe(false);
   });
 
-  it("converts a complete HTML draft for a plain-text compose", async () => {
-    const item = compose(Office.CoercionType.Text);
-    await replaceComposeDraft(marked("<p>Updated draft</p>"), "Original draft");
+  it("writes text above the kept part of a plain-text draft", async () => {
+    const text = "Old message\r\n\r\n-----Original Message-----\r\nFrom: Sam";
+    const item = compose(Office.CoercionType.Text, text);
+    await replaceComposeDraft(
+      marked("<p>New message</p>"),
+      draftPartsFromText(text),
+    );
     expect(item.body.setAsync).toHaveBeenCalledWith(
-      "Updated draft",
+      "New message\n\n-----Original Message-----\nFrom: Sam",
       { coercionType: Office.CoercionType.Text },
       expect.any(Function),
     );
   });
 
   it.each(["<p>Only a paragraph</p>", marked("<img src='x'>")])(
-    "refuses unmarked or empty replacements",
+    "refuses unmarked or empty replacements: %s",
     async (content) => {
       const item = compose();
-      await expect(
-        replaceComposeDraft(content, "Original draft"),
-      ).rejects.toThrow();
+      await expect(replaceComposeDraft(content, asRequested)).rejects.toThrow();
       expect(item.body.setAsync).not.toHaveBeenCalled();
     },
   );
 
-  it("refuses to overwrite edits since the request", async () => {
-    const item = compose();
+  it.each([
+    ["the user's text", REPLY_HTML.replace("Old message", "Old message!")],
+    ["the kept conversation", REPLY_HTML.replace("From: Sam", "From: Kim")],
+  ])("reports edits to %s instead of writing", async (_part, edited) => {
+    const item = compose(Office.CoercionType.Html, edited);
     await expect(
-      replaceComposeDraft(marked("<p>Updated</p>"), "Older draft"),
+      replaceComposeDraft(marked("<p>New</p>"), asRequested),
     ).rejects.toBeInstanceOf(DraftChangedError);
     expect(item.body.setAsync).not.toHaveBeenCalled();
-    expect(isComposeSelectionPollingPaused()).toBe(false);
   });
 
-  it("rechecks for typing while the body is being read", async () => {
+  it("still matches a kept part that was cut to the argument limit", async () => {
     const item = compose();
-    let reads = 0;
-    item.body.getAsync.mockImplementation((coercion, callback) =>
-      callback(
-        createMockAsyncResult(
-          coercion === Office.CoercionType.Html
-            ? "<p>Original draft</p>"
-            : ++reads === 1
-              ? "Original draft"
-              : "New typing",
-        ),
-      ),
+    await replaceComposeDraft(marked("<p>New</p>"), {
+      ...asRequested,
+      keptTail: asRequested.keptTail.slice(0, 8),
+    });
+    expect(item.body.setAsync).toHaveBeenCalled();
+  });
+
+  it("ignores styling and edge whitespace when comparing", async () => {
+    const item = compose(
+      Office.CoercionType.Html,
+      REPLY_HTML.replace("<p>Old message</p>", "<p><b>Old message</b> </p>"),
     );
-    await expect(
-      replaceComposeDraft(marked("<p>Updated</p>"), "Original draft"),
-    ).rejects.toBeInstanceOf(DraftChangedError);
-    expect(item.body.setAsync).not.toHaveBeenCalled();
+    await replaceComposeDraft(marked("<p>New</p>"), asRequested);
+    expect(item.body.setAsync).toHaveBeenCalled();
   });
 
-  it("refuses a switch to another message during a read", async () => {
+  it("reads the format from the body on a host without getTypeAsync", async () => {
+    const item = compose();
+    delete (item.body as { getTypeAsync?: unknown }).getTypeAsync;
+    await replaceComposeDraft(marked("<p>New</p>"), asRequested);
+    expect(item.body.setAsync).toHaveBeenCalledWith(
+      expect.stringContaining("<p>New</p>"),
+      { coercionType: Office.CoercionType.Html },
+      expect.any(Function),
+    );
+  });
+
+  it("refuses a switch to another item during the read", async () => {
     const item = compose();
     item.body.getAsync.mockImplementation((_coercion, callback) => {
       mailbox.item = createMockMessageCompose();
-      callback(createMockAsyncResult("Original draft"));
+      callback(createMockAsyncResult(REPLY_HTML));
     });
     await expect(
-      replaceComposeDraft(marked("<p>Updated</p>"), "Original draft"),
-    ).rejects.toBeInstanceOf(DraftItemChangedError);
-    expect(item.body.setAsync).not.toHaveBeenCalled();
-  });
-
-  it("rejects a distinct compose item even with the same conversation and body", async () => {
-    const original = compose();
-    const identity = currentIdentity();
-    const other = compose();
-    other.conversationId = original.conversationId;
-    await expect(
-      replaceComposeDraft(
-        marked("<p>Wrong draft</p>"),
-        "Original draft",
-        identity,
-      ),
-    ).rejects.toBeInstanceOf(DraftItemChangedError);
-    expect(other.body.setAsync).not.toHaveBeenCalled();
-  });
-
-  it("returns the exact current text in a recoverable conflict", async () => {
-    const item = compose(Office.CoercionType.Text, "User edits\n ");
-    const identity = currentIdentity();
-    await expect(
-      replaceComposeDraft(
-        marked("<p>Suggested</p>"),
-        "Original draft",
-        identity,
-      ),
-    ).rejects.toMatchObject({
-      currentBodyText: "User edits\n ",
-      itemIdentity: identity,
-    });
-    expect(item.body.setAsync).not.toHaveBeenCalled();
-    await replaceComposeDraft(
-      marked("<p>Suggested</p>"),
-      "User edits\n ",
-      identity,
-    );
-    expect(item.body.setAsync).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(["Original  draft", "Original\ndraft", "Original\t draft"])(
-    "detects internal text changes: %j",
-    async (body) => {
-      const item = compose(Office.CoercionType.Text, body);
-      await expect(
-        replaceComposeDraft(marked("<p>Suggested</p>"), "Original draft"),
-      ).rejects.toBeInstanceOf(DraftChangedError);
-      expect(item.body.setAsync).not.toHaveBeenCalled();
-    },
-  );
-
-  it("ignores HTML styling and normalizes only line endings and edge whitespace", async () => {
-    const item = compose(
-      Office.CoercionType.Html,
-      "\nOriginal\r\ndraft  ",
-      "<p><strong>Original</strong><br>draft</p>",
-    );
-    await replaceComposeDraft(marked("<p>Suggested</p>"), "Original\ndraft");
-    expect(item.body.setAsync).toHaveBeenCalledTimes(1);
-  });
-
-  it("a confirmed snapshot does not authorize later edits", async () => {
-    const item = compose(
-      Office.CoercionType.Text,
-      "More typing after confirmation opened",
-    );
-    await expect(
-      replaceComposeDraft(marked("<p>Suggested</p>"), "Text at confirmation"),
-    ).rejects.toBeInstanceOf(DraftChangedError);
-    expect(item.body.setAsync).not.toHaveBeenCalled();
-  });
-
-  it("an authorized current snapshot still preserves a changed signature", async () => {
-    const current = "Body\n-- \nNew signature";
-    const item = compose(Office.CoercionType.Text, current);
-    await expect(
-      replaceComposeDraft(
-        marked("<p>Suggested</p><p>-- <br>Old signature</p>"),
-        current,
-      ),
-    ).rejects.toBeInstanceOf(DraftPreservationError);
-    expect(item.body.setAsync).not.toHaveBeenCalled();
-  });
-
-  it("cancels a pending replacement when its card leaves the chat", async () => {
-    const item = compose();
-    const controller = new AbortController();
-    item.body.getAsync.mockImplementation((_coercion, callback) => {
-      controller.abort();
-      callback(createMockAsyncResult("Original draft"));
-    });
-    await expect(
-      replaceComposeDraft(
-        marked("<p>Updated</p>"),
-        "Original draft",
-        currentIdentity(),
-        controller.signal,
-      ),
-    ).rejects.toBeInstanceOf(DraftItemChangedError);
-    expect(item.body.setAsync).not.toHaveBeenCalled();
-  });
-
-  it("a current-draft update reads text and format without cached fallback", async () => {
-    const item = compose(Office.CoercionType.Text, "Latest draft");
-    expect(await readComposeDraftSnapshot(currentIdentity())).toEqual({
-      bodyText: "Latest draft",
-      bodyFormat: Office.CoercionType.Text,
-    });
-    item.body.getAsync.mockImplementation((_coercion, callback) =>
-      callback(
-        createMockAsyncResult(undefined, "failed", {
-          message: "Read failed",
-          code: "5000",
-        }),
-      ),
-    );
-    await expect(readComposeDraftSnapshot(currentIdentity())).rejects.toThrow(
-      "Read failed",
-    );
-    expect(isComposeSelectionPollingPaused()).toBe(false);
-  });
-
-  it("never retries a failed full replacement as a cursor insertion", async () => {
-    const item = compose();
-    item.body.setAsync!.mockImplementation((_data, _options, callback) =>
-      callback(
-        createMockAsyncResult(undefined, "failed", {
-          message: "Host refused",
-          code: "5000",
-        }),
-      ),
-    );
-    await expect(
-      replaceComposeDraft(marked("<p>Updated</p>"), "Original draft"),
-    ).rejects.toThrow("Host refused");
-    expect(item.body.setAsync).toHaveBeenCalledTimes(1);
-    expect(item.body.setSelectedDataAsync).not.toHaveBeenCalled();
-  });
-
-  it("requires Mailbox 1.3 when the host exposes its requirement sets", async () => {
-    const item = compose();
-    Object.assign(Office.context, {
-      requirements: { isSetSupported: vi.fn(() => false) },
-    });
-    await expect(
-      replaceComposeDraft(marked("<p>Updated</p>"), "Original draft"),
-    ).rejects.toThrow("Mailbox 1.3");
+      replaceComposeDraft(marked("<p>New</p>"), asRequested),
+    ).rejects.toThrow("The open draft changed");
     expect(item.body.setAsync).not.toHaveBeenCalled();
   });
 
@@ -309,75 +257,11 @@ describe("whole draft replacement", () => {
     const item = compose();
     item.body.getAsync.mockImplementation(() => {});
     const result = expect(
-      replaceComposeDraft(marked("<p>Updated</p>"), "Original draft"),
+      replaceComposeDraft(marked("<p>New</p>"), asRequested),
     ).rejects.toThrow("timed out");
     await vi.advanceTimersByTimeAsync(15_000);
     await result;
     expect(item.body.setAsync).not.toHaveBeenCalled();
     expect(isComposeSelectionPollingPaused()).toBe(false);
-  });
-
-  it.each([
-    { data: "A newly highlighted passage", sourceProperty: "body" },
-    { data: '<img src="cid:logo">', sourceProperty: "body" },
-    { data: " ", sourceProperty: "body" },
-    { data: "", sourceProperty: "subject" },
-  ])("rechecks the insertion cursor at click time: %j", async (selection) => {
-    const item = compose();
-    item.getSelectedDataAsync.mockImplementation((_coercion, callback) =>
-      callback(createMockAsyncResult(selection)),
-    );
-    await expect(
-      replaceComposeSelection("Insert", false, true),
-    ).rejects.toThrow("No body cursor");
-    expect(item.body.setSelectedDataAsync).not.toHaveBeenCalled();
-  });
-});
-
-describe("preserving Outlook content", () => {
-  it("keeps original signature markup, CID images, styling and quoted history", () => {
-    const original =
-      '<html><head><style>.sig {color: red}</style></head><body><div><p>Old message</p><div id="Signature" class="sig">Best,<br>Alex<img src="cid:logo"></div><div id="divRplyFwdMsg">From: Sam</div><p>Previous email</p></div></body></html>';
-    const result = preserveDraftTail(
-      original,
-      "<p>New message</p><p>Best,<br>Alex</p><p>From: Sam</p><p>Previous email</p>",
-    );
-    const doc = new DOMParser().parseFromString(result, "text/html");
-    expect(doc.body.textContent).toContain("New message");
-    expect(doc.body.textContent).not.toContain("Old message");
-    expect(doc.querySelector("#Signature")?.outerHTML).toBe(
-      '<div id="Signature" class="sig">Best,<br>Alex<img src="cid:logo"></div>',
-    );
-    expect(doc.querySelector("style")?.textContent).toContain(".sig");
-    expect(doc.body.textContent?.match(/Alex/g)).toHaveLength(1);
-    expect(doc.body.textContent?.match(/Previous email/g)).toHaveLength(1);
-  });
-
-  it("keeps a quoted reply without a signature", () => {
-    const result = preserveDraftTail(
-      '<p>Old</p><blockquote type="cite"><b>Original</b> reply</blockquote>',
-      "<p>New</p><p>Original reply</p>",
-    );
-    expect(result).toContain(
-      '<blockquote type="cite"><b>Original</b> reply</blockquote>',
-    );
-  });
-
-  it("refuses missing or changed protected text", () => {
-    expect(() =>
-      preserveDraftTail(
-        '<p>Old</p><div id="Signature">Alex</div>',
-        "<p>New</p>",
-      ),
-    ).toThrow(DraftPreservationError);
-  });
-
-  it.each([
-    '<p>Old<img src="cid:chart"></p>',
-    '<p>Old<img src="cid:chart"></p><div id="Signature">Alex</div>',
-  ])("refuses to discard images outside a recognized tail", (original) => {
-    expect(() => preserveDraftTail(original, "<p>New</p><p>Alex</p>")).toThrow(
-      DraftPreservationError,
-    );
   });
 });

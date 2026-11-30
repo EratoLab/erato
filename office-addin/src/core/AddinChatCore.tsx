@@ -185,7 +185,6 @@ export interface AddinChatController {
   uploadError: ReturnType<typeof useFileUploadWithTokenCheck>["uploadError"];
   isUploading: boolean;
   currentChatLastSelectedFacets?: string[];
-  activeSelectedFacetIds: string[];
   setActiveSelectedFacetIds: (facetIds: string[]) => void;
   editingMessageId: string | null;
   setEditingMessageId: (messageId: string | null) => void;
@@ -677,7 +676,6 @@ function useAddinChatController({
     uploadError,
     isUploading,
     currentChatLastSelectedFacets,
-    activeSelectedFacetIds,
     setActiveSelectedFacetIds,
     editingMessageId,
     setEditingMessageId,

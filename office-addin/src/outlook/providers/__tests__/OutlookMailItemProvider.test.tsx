@@ -10,7 +10,6 @@ import {
 } from "../../../test/mocks/outlook/mailbox";
 import {
   OutlookMailItemProvider,
-  getLiveOutlookItemIdentity,
   useOutlookMailItem,
 } from "../OutlookMailItemProvider";
 
@@ -180,81 +179,6 @@ describe("OutlookMailItemProvider", () => {
     expect(captured?.itemIdentity).toBeNull();
   });
 
-  it("distinguishes compose items in the same conversation", async () => {
-    const first = makeComposeItem({ conversationId: "shared-thread" });
-    const second = makeComposeItem({ conversationId: "shared-thread" });
-    mailbox.item = first;
-    await renderProvider();
-    const firstIdentity = captured?.itemIdentity;
-    expect(firstIdentity).toMatch(/^compose:/);
-
-    mailbox.item = second;
-    const handler = mailbox.addHandlerAsync.mock.calls[0][1] as () => void;
-    await act(async () => handler());
-
-    expect(captured?.itemIdentity).not.toBe(firstIdentity);
-    expect(captured?.mailItem?.conversationId).toBe("shared-thread");
-    expect(getLiveOutlookItemIdentity()).toBe(captured?.itemIdentity);
-  });
-
-  it.each([null, "saved-thread"])(
-    "retains compose identity on refresh and redundant item events (%s)",
-    async (conversationId) => {
-      mailbox.item = makeComposeItem({ conversationId });
-      await renderProvider();
-      const identity = captured?.itemIdentity;
-      expect(identity).toMatch(/^compose:/);
-
-      await act(async () => captured?.refresh());
-      expect(captured?.itemIdentity).toBe(identity);
-      const handler = mailbox.addHandlerAsync.mock.calls[0][1] as () => void;
-      await act(async () => handler());
-      expect(captured?.itemIdentity).toBe(identity);
-    },
-  );
-
-  it("retains identity when the same unsaved compose acquires a conversation", async () => {
-    const item = makeComposeItem();
-    mailbox.item = item;
-    await renderProvider();
-    const identity = captured?.itemIdentity;
-
-    Object.assign(item, { conversationId: "saved-thread" });
-    await act(async () => captured?.refresh());
-
-    expect(captured?.itemIdentity).toBe(identity);
-    expect(captured?.mailItem?.conversationId).toBe("saved-thread");
-  });
-
-  it("fails closed when the host supplies a replacement compose wrapper", async () => {
-    const item = makeComposeItem({ conversationId: "same-thread" });
-    mailbox.item = item;
-    await renderProvider();
-    const identity = captured?.itemIdentity;
-
-    // Identical contents and accessors do not establish that this is the same draft.
-    mailbox.item = { ...item };
-    await act(async () => captured?.refresh());
-
-    expect(captured?.itemIdentity).not.toBe(identity);
-    expect(captured?.hasItemChangedFired).toBe(false);
-  });
-
-  it("captures live identity before the provider observes an item switch", async () => {
-    mailbox.item = makeComposeItem({ conversationId: "same-thread" });
-    await renderProvider();
-    const identity = captured?.itemIdentity;
-    expect(getLiveOutlookItemIdentity()).toBe(identity);
-
-    mailbox.item = makeComposeItem({ conversationId: "same-thread" });
-    const liveIdentity = getLiveOutlookItemIdentity();
-    expect(liveIdentity).not.toBe(identity);
-    expect(captured?.itemIdentity).toBe(identity);
-
-    await act(async () => captured?.refresh());
-    expect(captured?.itemIdentity).toBe(liveIdentity);
-  });
-
   it("loads organizer appointment fields and description", async () => {
     mailbox.item = makeAppointmentCompose();
     await renderProvider();
@@ -324,7 +248,9 @@ describe("OutlookMailItemProvider", () => {
     expect(captured?.hasItemChangedFired).toBe(true);
   });
 
-  // A redundant event for the same compose object must not count as navigation.
+  // Unsaved drafts get a freshly minted identity on every resolve, so a
+  // same-draft re-resolve (e.g. the host's initial-bind event) must not count
+  // as a navigation.
   it("does not flag hasItemChangedFired for a same-draft compose re-resolve", async () => {
     mailbox.item = makeComposeItem();
     await renderProvider();
@@ -538,38 +464,35 @@ describe("OutlookMailItemProvider", () => {
       });
     }
 
-    it.each([makeReadItem, makeComposeItem])(
-      "keeps a committed shared context instead of going back to pending (%s)",
-      async (makeItem) => {
-        const probe = deferredSharedProperties();
-        mailbox.item = makeItem({
-          getSharedPropertiesAsync: probe.getSharedPropertiesAsync,
-        });
-        await renderProvider();
-        expect(captured?.isLoadingSharedContext).toBe(true);
-        await act(async () => {
-          probe.callbacks[0](createMockAsyncResult(sharedProperties()));
-        });
-        const committed = captured?.sharedContext;
-        expect(committed?.owner).toBe("team@x");
+    it("keeps a committed shared context instead of going back to pending", async () => {
+      const probe = deferredSharedProperties();
+      mailbox.item = makeReadItem({
+        getSharedPropertiesAsync: probe.getSharedPropertiesAsync,
+      });
+      await renderProvider();
+      expect(captured?.isLoadingSharedContext).toBe(true);
+      await act(async () => {
+        probe.callbacks[0](createMockAsyncResult(sharedProperties()));
+      });
+      const committed = captured?.sharedContext;
+      expect(committed?.owner).toBe("team@x");
 
-        await fireSelectionChanged();
+      await fireSelectionChanged();
 
-        // Re-probed, but never back to pending: a reset here flips the fetcher
-        // null → new object and restarts every consumer keyed on it for a
-        // byte-identical item.
-        expect(probe.callbacks).toHaveLength(2);
-        expect(captured?.isLoadingSharedContext).toBe(false);
-        expect(captured?.sharedContext).toBe(committed);
+      // Re-probed, but never back to pending: a reset here flips the fetcher
+      // null → new object and restarts every consumer keyed on it for a
+      // byte-identical item.
+      expect(probe.callbacks).toHaveLength(2);
+      expect(captured?.isLoadingSharedContext).toBe(false);
+      expect(captured?.sharedContext).toBe(committed);
 
-        // A same item cannot change store: a failed re-probe is a transient
-        // host answer, not a move.
-        await act(async () => {
-          probe.callbacks[1](createMockAsyncResult(undefined, "failed"));
-        });
-        expect(captured?.sharedContext).toBe(committed);
-      },
-    );
+      // A same item cannot change store: a failed re-probe is a transient
+      // host answer, not a move.
+      await act(async () => {
+        probe.callbacks[1](createMockAsyncResult(undefined, "failed"));
+      });
+      expect(captured?.sharedContext).toBe(committed);
+    });
 
     it("upgrades a committed 'not shared' answer when the re-probe finds the owner", async () => {
       const probe = deferredSharedProperties();

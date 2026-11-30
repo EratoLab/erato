@@ -14,7 +14,7 @@ import { isMessageRead, resolveSupportedMailboxItem } from "../sessionPolicy";
 
 // A compose write (setSelectedDataAsync) drops a callback ~never,
 // but on a wedged host it could hang the whole insert forever — bound it.
-const COMPOSE_WRITE_TIMEOUT_MS = 15_000;
+export const COMPOSE_WRITE_TIMEOUT_MS = 15_000;
 
 /**
  * Run a compose-body write with the selection poller paused (so it can't
@@ -74,9 +74,10 @@ function htmlDraftWriteAttempts(
   return bodyFormat === "html" ? [html, text] : [text, html];
 }
 
-async function tryReadComposeBody(
+export async function tryReadComposeBody(
   item: Office.MessageCompose | Office.AppointmentCompose,
   coercionType: Office.CoercionType,
+  timeoutMs?: number,
 ): Promise<string | null> {
   const body = item.body as {
     getAsync?: (
@@ -91,8 +92,9 @@ async function tryReadComposeBody(
   }
 
   try {
-    return await callOfficeAsync<string>((callback) =>
-      getAsync(coercionType, callback),
+    return await callOfficeAsync<string>(
+      (callback) => getAsync(coercionType, callback),
+      { timeoutMs },
     );
   } catch {
     return null;
@@ -134,9 +136,10 @@ async function tryComposeWrite(
  * Some Outlook hosts omit `body.getTypeAsync`, so this falls back to
  * inspecting body reads instead of throwing.
  */
-export async function getComposeBodyType(): Promise<BodyFormat> {
-  const item = getActiveComposeItem();
-
+export async function getComposeBodyType(
+  item = getActiveComposeItem(),
+  timeoutMs?: number,
+): Promise<BodyFormat> {
   const body = item.body as {
     getTypeAsync?: (
       callback: (result: Office.AsyncResult<Office.CoercionType>) => void,
@@ -145,16 +148,17 @@ export async function getComposeBodyType(): Promise<BodyFormat> {
   const getTypeAsync = body.getTypeAsync;
 
   if (typeof getTypeAsync === "function") {
-    const bodyType = await callOfficeAsync<Office.CoercionType>((callback) =>
-      getTypeAsync(callback),
+    const bodyType = await callOfficeAsync<Office.CoercionType>(
+      (callback) => getTypeAsync(callback),
+      { timeoutMs },
     );
 
     return bodyType === Office.CoercionType.Html ? "html" : "text";
   }
 
   const [htmlBody, textBody] = await Promise.all([
-    tryReadComposeBody(item, Office.CoercionType.Html),
-    tryReadComposeBody(item, Office.CoercionType.Text),
+    tryReadComposeBody(item, Office.CoercionType.Html, timeoutMs),
+    tryReadComposeBody(item, Office.CoercionType.Text, timeoutMs),
   ]);
 
   if (htmlBody !== null) {
@@ -177,7 +181,6 @@ export async function getComposeBodyType(): Promise<BodyFormat> {
 export async function replaceComposeSelection(
   data: string,
   isHtml = false,
-  requireBodyCursor = false,
 ): Promise<void> {
   const item = getActiveComposeItem();
 
@@ -200,23 +203,8 @@ export async function replaceComposeSelection(
           },
         ];
 
-  await withPausedSelectionPolling(async () => {
-    if (requireBodyCursor) {
-      const selection = await callOfficeAsync<{
-        data: string;
-        sourceProperty: string;
-      }>(
-        (callback) =>
-          item.getSelectedDataAsync(Office.CoercionType.Html, callback),
-        { timeoutMs: COMPOSE_WRITE_TIMEOUT_MS },
-      );
-      if (selection.sourceProperty !== "body" || selection.data !== "") {
-        throw new Error("No body cursor available");
-      }
-    }
-    if (Office.context.mailbox.item !== item)
-      throw new Error("The open item changed");
-    await tryComposeWrite(writeAttempts, (attempt) =>
+  await withPausedSelectionPolling(() =>
+    tryComposeWrite(writeAttempts, (attempt) =>
       callOfficeAsync<void>(
         (callback) =>
           item.body.setSelectedDataAsync(
@@ -226,8 +214,8 @@ export async function replaceComposeSelection(
           ),
         { timeoutMs: COMPOSE_WRITE_TIMEOUT_MS },
       ),
-    );
-  });
+    ),
+  );
 }
 
 /** Whitespace-insensitive form for telling whether two selections are the same passage. */
