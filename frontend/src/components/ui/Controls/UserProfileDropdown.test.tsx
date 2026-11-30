@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { disclaimersSettingsHref } from "@/lib/disclaimersSettingsLink";
 
@@ -9,9 +9,18 @@ import { UserProfileDropdown } from "./UserProfileDropdown";
 import type { UserPreferencesDialog } from "../Settings/UserPreferencesDialog";
 import type { ComponentProps } from "react";
 
+const screenAndServer = vi.hoisted(() => ({
+  phone: false,
+  showLogout: false,
+}));
+
 vi.mock("@/providers/FeatureConfigProvider", () => ({
-  useAuthFeature: () => ({ showLogout: false }),
+  useAuthFeature: () => ({ showLogout: screenAndServer.showLogout }),
   useUserPreferencesFeature: () => ({ mcpServersTabEnabled: true }),
+}));
+vi.mock("../Settings/SettingsPages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../Settings/SettingsPages")>()),
+  useIsSettingsPageScreen: () => screenAndServer.phone,
 }));
 vi.mock("./DropdownMenu", () => ({ DropdownMenu: () => null }));
 vi.mock("../Settings/UserPreferencesDialog", () => ({
@@ -23,6 +32,9 @@ vi.mock("../Settings/UserPreferencesDialog", () => ({
         <span>{props.initialTab}</span>
         <span>{props.selectedMcpServerId}</span>
         <button onClick={props.onClose}>Close</button>
+        {props.onSignOut ? (
+          <button onClick={props.onSignOut}>Sign out in settings</button>
+        ) : null}
       </div>
     ) : null,
 }));
@@ -49,6 +61,43 @@ function renderCallback(search: string) {
     </MemoryRouter>,
   );
 }
+
+describe("the account on a phone", () => {
+  afterEach(() => {
+    screenAndServer.phone = false;
+    screenAndServer.showLogout = false;
+  });
+
+  it("opens Settings with a tap, where the person signs out", () => {
+    screenAndServer.phone = true;
+    screenAndServer.showLogout = true;
+    const onSignOut = vi.fn();
+    render(
+      <MemoryRouter>
+        <UserProfileDropdown onSignOut={onSignOut} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Sign out in settings" }),
+    );
+    expect(onSignOut).toHaveBeenCalled();
+  });
+
+  it("offers no Sign out where the server's sign-in allows none", () => {
+    screenAndServer.phone = true;
+    render(
+      <MemoryRouter>
+        <UserProfileDropdown onSignOut={vi.fn()} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Sign out in settings" }),
+    ).not.toBeInTheDocument();
+  });
+});
 
 describe("MCP settings handoff", () => {
   it("opens the selected server and cleans only settings parameters on close", async () => {

@@ -7577,6 +7577,11 @@ msgid "profile.menu.preferences"
 msgstr "Configuración"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/menus/describeAccountMenu.ts
+msgid "profile.signOut.confirmMessage"
+msgstr "¿Seguro que quieres cerrar sesión?"
+
+#. js-lingui-explicit-id
 #: src/hooks/scheduled/useScheduledItems.ts
 msgid "scheduled.cancel.failed"
 msgstr ""

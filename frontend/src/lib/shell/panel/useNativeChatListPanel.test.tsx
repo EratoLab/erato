@@ -296,4 +296,34 @@ describe("useNativeChatListPanel", () => {
     await waitFor(() => expect(options.on.settings).toHaveBeenCalled());
     await waitFor(() => expect(options.on.signOut).toHaveBeenCalled());
   });
+
+  it.each([
+    [1, true],
+    [2, false],
+  ])(
+    "gives the account its menu only where the app cannot draw it as a button (version %i)",
+    async (version, menu) => {
+      const request = installHostShell(
+        { chatListPanel: version, systemMenus: 1 },
+        shellAnswers({ "chatListPanel.set": { set: true } }),
+      );
+      await drawn(input());
+      const [, panel] = request.mock.calls.find(
+        ([method]) => method === "chatListPanel.set",
+      ) as [string, { account: Record<string, unknown> }];
+      expect("items" in panel.account).toBe(menu);
+      expect(panel.account.label).toBe(menu ? "Robin Example" : "Settings");
+    },
+  );
+
+  it("opens Settings for a tap on the account drawn as a button", async () => {
+    installHostShell(
+      { chatListPanel: 2, systemMenus: 1 },
+      shellAnswers({ "chatListPanel.set": { set: true } }),
+    );
+    const options = input();
+    await drawn(options);
+    emitHostShellEvent("chatListPanel.account", {});
+    expect(options.on.settings).toHaveBeenCalled();
+  });
 });

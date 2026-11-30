@@ -10,7 +10,30 @@ import {
 } from "@/lib/shell/menus/menuEntry";
 
 import type { HostShell, ShellAnchor } from "@/lib/hostShell";
-import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
+import type { MenuConfirm, MenuEntry } from "@/lib/shell/menus/menuEntry";
+
+/**
+ * The system's question for `confirm`: true where the person agreed, false
+ * where they did not, null where the app asked nothing (another question or
+ * a sheet was up).
+ */
+export async function askToConfirm(
+  shell: HostShell,
+  confirm: MenuConfirm,
+  anchor?: ShellAnchor,
+): Promise<boolean | null> {
+  let answer: unknown;
+  try {
+    answer = await requestSystemMenus(
+      shell,
+      SYSTEM_MENUS_METHOD.confirm,
+      confirmParams(confirm, anchor),
+    );
+  } catch {
+    return null;
+  }
+  return payloadField(answer, "chosen") === CONFIRM_ACTION_ID;
+}
 
 /**
  * The entry a pick in a menu the app drew takes effect for, after the
@@ -29,16 +52,6 @@ export async function chooseMenuEntry(
   const entry = findMenuEntry(entries, itemId);
   if (!entry || entry.disabled) return null;
   if (!entry.confirm) return entry;
-  let answer: unknown;
-  try {
-    answer = await requestSystemMenus(
-      shell,
-      SYSTEM_MENUS_METHOD.confirm,
-      confirmParams(entry.confirm, anchor?.()),
-    );
-  } catch {
-    // Not asked is not agreed: the person can pick it again.
-    return null;
-  }
-  return payloadField(answer, "chosen") === CONFIRM_ACTION_ID ? entry : null;
+  // Not asked is not agreed: the person can pick it again.
+  return (await askToConfirm(shell, entry.confirm, anchor?.())) ? entry : null;
 }

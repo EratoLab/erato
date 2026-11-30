@@ -8,12 +8,20 @@ import type {
 } from "./chatListPanel.v1.generated";
 
 /**
- * `chatListPanel: 1`: its names here, its shapes typed from
+ * `chatListPanel`: its names here, its shapes typed from
  * `chatListPanel.v1.schema.json` next to this file (`pnpm shell:types`).
  * Normative is the schema; the catalogue tests check documents against it.
+ * Version 2 only adds to version 1, in the same schema, marked "from
+ * version 2" there; the page checks it with its own constant below.
  */
 export const CHAT_LIST_PANEL_CAPABILITY = "chatListPanel";
+/**
+ * The lowest version the page draws with, and the schema's and catalogue's
+ * (`chatListPanel.v1`): it stays 1 while later versions only add.
+ */
 export const CHAT_LIST_PANEL_VERSION = 1;
+/** From this version the app draws an account without a menu, as a button. */
+export const CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION = 2;
 
 export const CHAT_LIST_PANEL_METHOD = {
   set: "chatListPanel.set",
@@ -25,6 +33,7 @@ export const CHAT_LIST_PANEL_METHOD = {
 export const CHAT_LIST_PANEL_EVENT = {
   selected: "chatListPanel.selected",
   newChat: "chatListPanel.newChat",
+  account: "chatListPanel.account",
   chosen: "chatListPanel.chosen",
   toggled: "chatListPanel.toggled",
   folded: "chatListPanel.folded",

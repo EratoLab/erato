@@ -22,6 +22,7 @@ import { useFrequentAssistants } from "@/lib/generated/v1betaApi/v1betaApiCompon
 import { hostShellWithCapability } from "@/lib/hostShell";
 import { themeColor } from "@/lib/shell/colors";
 import {
+  CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
   CHAT_LIST_PANEL_CAPABILITY,
   CHAT_LIST_PANEL_EVENT,
   CHAT_LIST_PANEL_MENU,
@@ -186,6 +187,14 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         CHAT_LIST_PANEL_VERSION,
       ) !== null,
   );
+  // An app that draws the account as a button opens Settings with it.
+  const [accountAsButton] = useState(
+    () =>
+      hostShellWithCapability(
+        CHAT_LIST_PANEL_CAPABILITY,
+        CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
+      ) !== null,
+  );
   const enabled = wanted && offered;
   const { showLogout } = useAuthFeature();
   const filterValues = filter?.values;
@@ -325,6 +334,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       account: {
         ...(accountName ? { name: accountName } : {}),
         showLogout,
+        asButton: accountAsButton,
       },
       generation,
       covered,
@@ -362,6 +372,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     dateLocale,
     accountName,
     showLogout,
+    accountAsButton,
     generation,
     covered,
   ]);
@@ -398,6 +409,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         }
       },
       [CHAT_LIST_PANEL_EVENT.newChat]: () => input.on.newChat(),
+      [CHAT_LIST_PANEL_EVENT.account]: () => input.on.settings(),
       [CHAT_LIST_PANEL_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
         if (!pick || !shell) return;

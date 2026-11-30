@@ -4,7 +4,10 @@ import {
   hasActiveFilters,
   sanitizeChatHistoryFilters,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
-import { describeAccountMenu } from "@/lib/shell/menus/describeAccountMenu";
+import {
+  describeAccountMenu,
+  settingsLabel,
+} from "@/lib/shell/menus/describeAccountMenu";
 import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { describeRowMenu } from "@/lib/shell/menus/describeRowMenu";
 import { menuItems } from "@/lib/shell/menus/menuEntry";
@@ -128,6 +131,11 @@ export interface ChatListPanelState {
     /** Drawn by the page, a square PNG in base64. */
     picture?: string;
     showLogout: boolean;
+    /**
+     * A button, not a menu (`chatListPanel: 2`): a tap opens Settings, where
+     * Sign out is.
+     */
+    asButton?: boolean;
   };
   generation: Readonly<Record<string, ChatGenerationStatus | undefined>>;
   /** A dialog, a sheet or a settings page of the page's is over it. */
@@ -195,13 +203,20 @@ export function describeChatListPanel(
   const assistants = recentAssistantsOf(state);
   if (assistants) panel.recentAssistants = assistants;
   if (state.account) {
-    const { name, picture, showLogout } = state.account;
+    const { name, picture, showLogout, asButton } = state.account;
     const initials = personInitials(name);
     panel.account = {
-      label: name?.trim() ? shellText(name.trim()) : panelTexts.account(),
+      // A button says what a tap opens, as the web's does.
+      label: asButton
+        ? settingsLabel()
+        : name?.trim()
+          ? shellText(name.trim())
+          : panelTexts.account(),
       ...(initials ? { initials } : {}),
       ...(picture ? { picture: { png: picture } } : {}),
-      items: menuItems(describeAccountMenu({ showLogout })),
+      ...(asButton
+        ? {}
+        : { items: menuItems(describeAccountMenu({ showLogout })) }),
     };
   }
   if (menus.size > 0) panel.menus = menus.table();
