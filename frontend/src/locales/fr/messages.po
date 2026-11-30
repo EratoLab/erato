@@ -6160,6 +6160,21 @@ msgid "preferences.dialog.actions.saving"
 msgstr "Enregistrement..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.compact"
+msgstr "Compact"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.detailed"
+msgstr "Détaillé"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.heading"
+msgstr "Activité pendant la réponse"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Settings/TextSizeSetting.tsx
 msgid "preferences.dialog.appearance.textSize.description"
 msgstr "Met à l’échelle toute l’interface sur cet appareil."
@@ -11677,6 +11692,16 @@ msgid "trace.header.thought_for"
 msgstr "Réfléchi pendant {formatted}"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.using_tool"
+msgstr "Utilisation de {tool}…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.using_unnamed_tool"
+msgstr "Utilisation d’un outil…"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ReasoningStep.tsx
 msgid "trace.reasoning.masked"
 msgstr "Réflexion…"
@@ -11732,6 +11757,7 @@ msgid "trace.taskResult.title"
 msgstr "La tâche a répondu"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
 #: src/components/ui/Trace/TraceThinkingPlaceholder.tsx
 msgid "trace.thinking.placeholder"
 msgstr "Réflexion…"

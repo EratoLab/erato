@@ -31,6 +31,7 @@ import {
   useUserPreferencesFeature,
 } from "@/providers/FeatureConfigProvider";
 
+import { ActivityDisplaySetting } from "./ActivityDisplaySetting";
 import { BudgetPane } from "./BudgetPane";
 import { DisclaimersPane } from "./DisclaimersPane";
 import {
@@ -774,6 +775,7 @@ export function UserPreferencesDialog({
               <AppearanceTabContent />
 
               {followsSystemTextSize ? null : <TextSizeSetting />}
+              <ActivityDisplaySetting />
             </section>
 
             {audioInputSettingsEnabled ? (
