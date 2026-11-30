@@ -316,3 +316,28 @@ omitted/default-disabled configuration. Enabled cases select different images
 from the actual request's tool allowlist, validate the MIME type and decoded
 bytes in the follow-up model request, and repeat those assertions on a later
 chat turn to cover persisted replay and tool-response/image ordering.
+
+### Background worker ownership
+
+Apply Sqitch change `0080_worker_instances` before starting upgraded replicas. All backend replicas sharing a PostgreSQL database form one coordination group and should share worker configuration. Supply the Kubernetes pod name in `ERATO_POD_NAME`. Outside Kubernetes the backend uses `HOSTNAME`, then a generated name. Each supervisor start gets a fresh incarnation UUID. Older binaries ignore coordination, so drain them before enabling upgraded replicas if duplicate scans during rollout are unacceptable. Reverse the migration only after stopping coordinated replicas.
+
+Every replica renews its registration each minute. PostgreSQL supplies the clock. The first live name under the bytewise C collation wins, with ascending UUID as the tie-breaker. Election excludes a row at ten minutes of age, even before a survivor deletes it. Graceful shutdown removes the incarnation. With a healthy database, a crash normally delays work by up to ten minutes plus one job interval (five minutes for cleanup). An in-flight statement can extend handoff until PostgreSQL finishes it or detects disconnection.
+
+Cleanup (delivery recovery, interrupted parts, waiting parents, auto-archive and retention) and scheduled delivery each take a separate session advisory lock before checking the election again. An earlier-sorting newcomer waits until a subsequent tick if the old session still holds the lock. Each running job uses its locking connection for database operations. Losing that session fences further writes from the old tick. Use PostgreSQL 14 or later for the worker idle-session timeout. Configure direct PostgreSQL connections or session pooling. Allow one additional connection per concurrently executing job. PostgreSQL closes a worker connection idle for ten minutes, including idle transactions. External delivery still relies on the delivery claim and channel idempotency when a sender loses its database connection mid-request.
+
+Ordinary PostgreSQL tables have no automatic per-row TTL. A scheduled deletion with pg_cron would require installing and preloading an extension and could be delayed during an outage. The timestamp predicate and native session locks work independently of scheduled deletion. Transaction locks would end between the worker's separately committed operations. [PostgreSQL advisory locks](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS) · [pg_cron installation](https://github.com/citusdata/pg_cron#setting-up-pg_cron)
+
+Generation heartbeats, client-operation polling, streaming progress, MCP session housekeeping and process metrics run on the replica that owns their local state. For registry diagnostics, the first live row in the following result is the elected instance.
+
+```sql
+SELECT name, incarnation, heartbeat, now() - heartbeat AS age,
+       heartbeat > now() - interval '10 minutes' AS live
+FROM public.worker_instances
+ORDER BY name COLLATE "C", incarnation;
+
+SELECT pid, objid AS job, granted
+FROM pg_locks
+WHERE locktype = 'advisory' AND classid = 1163018580 AND objsubid = 2;
+```
+
+Job 1 is cleanup and job 2 is scheduled delivery. Logs include startup, leadership changes, expiry, execution and database failures. Skipped ticks are logged at debug level.

@@ -237,6 +237,7 @@ async fn async_main(worker_threads: usize) -> Result<(), Report> {
         },
     );
 
+    let actors = state.actor_manager.clone();
     let background_tasks = state.background_tasks.clone();
 
     let app = if config.integrations.otel.enabled {
@@ -294,7 +295,7 @@ async fn async_main(worker_threads: usize) -> Result<(), Report> {
             // shutdown below waits for open responses, and a live SSE stream
             // only ends once its generation stops — without the abort, the
             // server would sit on streaming connections until killed.
-            background_tasks.request_abort_all().await;
+            tokio::join!(background_tasks.request_abort_all(), actors.shutdown());
         }
     };
     // The graceful shutdown awaits every open response without a timeout of

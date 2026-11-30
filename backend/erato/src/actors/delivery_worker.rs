@@ -1,3 +1,4 @@
+use super::coordination::Job;
 use crate::services::scheduled_deliveries::{
     DeliveryRegistry, ExecutorSettings, run_delivery_tick,
 };
@@ -18,7 +19,7 @@ pub struct DeliveryWorkerArgs {
 }
 
 /// Runs the scheduled-delivery executor on this replica's cron tick.
-pub struct DeliveryWorker;
+pub struct DeliveryWorker(pub super::coordination::Coordinator);
 
 impl Actor for DeliveryWorker {
     type Msg = DeliveryWorkerMessage;
@@ -39,9 +40,17 @@ impl Actor for DeliveryWorker {
         message: Self::Msg,
         state: &mut Self::State,
     ) -> Result<(), ActorProcessingErr> {
+        let db = match self.0.job_session(&state.db, Job::ScheduledDelivery).await {
+            Ok(Some(db)) => db,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%error, "Unable to verify delivery worker leadership");
+                return Ok(());
+            }
+        };
         match message {
             DeliveryWorkerMessage::Tick => {
-                let outcome = run_delivery_tick(&state.db, &state.settings, &state.registry).await;
+                let outcome = run_delivery_tick(&db, &state.settings, &state.registry).await;
                 if outcome.touched() {
                     tracing::info!(?outcome, "Scheduled delivery tick");
                 }

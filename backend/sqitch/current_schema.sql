@@ -2377,9 +2377,14 @@ ALTER TABLE ONLY public.voice_decision_receipts
     ADD CONSTRAINT voice_decision_receipts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
+CREATE TABLE public.worker_instances (
+    incarnation uuid PRIMARY KEY,
+    name text NOT NULL,
+    heartbeat timestamptz NOT NULL
+);
+
 --
 -- PostgreSQL database dump complete
 --
 
 \unrestrict dWey6AoUV9HQHlxlcn95719tGQ1T3SCud2RCn9oyFNx8CBcLjyJgBvnZKdug9cZ
-
