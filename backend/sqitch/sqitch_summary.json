@@ -78,7 +78,8 @@
     "deploy/0076_add_spoken_preferences.sql",
     "deploy/0077_add_spoken_languages_preference.sql",
     "deploy/0078_release_note_receipts.sql",
-    "deploy/0079_add_chat_reasoning_efforts.sql"
+    "deploy/0079_add_chat_reasoning_efforts.sql",
+    "deploy/0080_worker_instances.sql"
   ],
-  "latest_change": "b83b922212820974b190d9f8fa2b69036ac98a3c"
+  "latest_change": "49f19e7ce60a7ed673be339cab48fc79ea4ea00e"
 }
