@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -18,14 +24,15 @@ describe("SettingsSignOut", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("Are you sure you want to sign out?");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onSignOut).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    const confirm = screen
-      .getAllByRole("button", { name: "Sign out" })
-      .find((button) => screen.getByRole("dialog").contains(button));
-    fireEvent.click(confirm!);
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Sign out",
+      }),
+    );
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
@@ -57,4 +64,15 @@ describe("SettingsSignOut", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     },
   );
+
+  it("asks with the page's dialog where the app could not ask", async () => {
+    // A host that answers no question: another one is up, or a sheet.
+    installHostShell({ systemMenus: 1 }, shellAnswers({}));
+    const onSignOut = vi.fn();
+    render(<SettingsSignOut onSignOut={onSignOut} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
 });

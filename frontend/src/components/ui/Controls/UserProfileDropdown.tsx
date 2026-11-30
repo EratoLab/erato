@@ -2,7 +2,6 @@ import { clsx } from "clsx";
 import { memo, useCallback, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { useIsNarrowScreen } from "@/hooks/ui/useSidebar";
 import {
   isDisclaimersSettingsLink,
   settingsClosedLocation,
@@ -10,6 +9,7 @@ import {
 import {
   ACCOUNT_MENU_ID,
   describeAccountMenu,
+  settingsLabel,
 } from "@/lib/shell/menus/describeAccountMenu";
 import { menuEntryDropdownItems } from "@/lib/shell/menus/web/dropdownItems";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
@@ -21,9 +21,13 @@ import {
 import { Button } from "./Button";
 import { DropdownMenu } from "./DropdownMenu";
 import { Avatar } from "../Feedback/Avatar";
+import { useIsSettingsPageScreen } from "../Settings/SettingsPages";
 import { UserPreferencesDialog } from "../Settings/UserPreferencesDialog";
 
 import type { UserProfile } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+
+const TRIGGER_GEOMETRY =
+  "sidebar-icon-col-geometry sidebar-icon-col-geometry-avatar";
 
 interface UserProfileDropdownProps {
   userProfile?: UserProfile;
@@ -51,8 +55,9 @@ export const UserProfileDropdown = memo<UserProfileDropdownProps>(
 
     // Check if logout should be shown
     const { showLogout } = useAuthFeature();
-    // On a phone a tap opens Settings, which ends with Sign out.
-    const opensSettings = useIsNarrowScreen();
+    // Where Settings list their pages (a phone), a tap opens them; the
+    // list ends with Sign out.
+    const opensSettings = useIsSettingsPageScreen();
     const { mcpServersTabEnabled } = useUserPreferencesFeature();
     // Keep supporting legacy OAuth return URLs.
     const openMcpTab =
@@ -96,11 +101,8 @@ export const UserProfileDropdown = memo<UserProfileDropdownProps>(
             size="sm"
             variant="ghost"
             geometry="icon"
-            className="sidebar-icon-col-geometry sidebar-icon-col-geometry-avatar flex min-w-fit items-center justify-center"
-            aria-label={
-              entries.find((entry) => entry.id === ACCOUNT_MENU_ID.settings)
-                ?.label
-            }
+            className={clsx(TRIGGER_GEOMETRY, "min-w-fit")}
+            aria-label={settingsLabel()}
             data-testid="user-profile-settings"
             onClick={() => setOpenFromMenu(true)}
           >
@@ -113,7 +115,7 @@ export const UserProfileDropdown = memo<UserProfileDropdownProps>(
             align="left"
             data-testid="user-profile-dropdown"
             triggerButtonGeometry="icon"
-            triggerButtonClassName="sidebar-icon-col-geometry sidebar-icon-col-geometry-avatar"
+            triggerButtonClassName={TRIGGER_GEOMETRY}
             triggerIcon={avatar}
           />
         )}

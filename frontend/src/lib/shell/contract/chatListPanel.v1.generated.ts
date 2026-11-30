@@ -11,7 +11,7 @@ import type {
 import type { Icon, ItemId, Items, Text } from "./systemMenus.v1.generated";
 
 /**
- * What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
+ * What the page sends to a host app that offers `chatListPanel` from version 1 (what needs a later version says so), and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
  */
 export type ChatListPanel1 = Request | AppMessage;
 /**
@@ -243,7 +243,7 @@ export interface NewChat {
  */
 export interface Account {
   /**
-   * What a screen reader says for the account button: the person's name, or a word for the account where the page knows none.
+   * What a screen reader says for the account: with its menu the person's name, or a word for the account where the page knows none; without (from version 2), what a tap opens.
    */
   label: Text;
   /**
@@ -308,7 +308,7 @@ export interface NewChatEventMessage {
   payload: Empty;
 }
 /**
- * The person tapped the account, which has no menu; the app closes the panel.
+ * The person tapped the account, which has no menu (from version 2); the app closes the panel.
  */
 export interface AccountEventMessage {
   event: "chatListPanel.account";

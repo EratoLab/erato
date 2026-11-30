@@ -307,14 +307,23 @@ describe("useNativeChatListPanel", () => {
         { chatListPanel: version, systemMenus: 1 },
         shellAnswers({ "chatListPanel.set": { set: true } }),
       );
-      const options = input();
-      await drawn(options);
+      await drawn(input());
       const [, panel] = request.mock.calls.find(
         ([method]) => method === "chatListPanel.set",
       ) as [string, { account: Record<string, unknown> }];
       expect("items" in panel.account).toBe(menu);
-      emitHostShellEvent("chatListPanel.account", {});
-      expect(options.on.settings).toHaveBeenCalled();
+      expect(panel.account.label).toBe(menu ? "Robin Example" : "Settings");
     },
   );
+
+  it("opens Settings for a tap on the account drawn as a button", async () => {
+    installHostShell(
+      { chatListPanel: 2, systemMenus: 1 },
+      shellAnswers({ "chatListPanel.set": { set: true } }),
+    );
+    const options = input();
+    await drawn(options);
+    emitHostShellEvent("chatListPanel.account", {});
+    expect(options.on.settings).toHaveBeenCalled();
+  });
 });

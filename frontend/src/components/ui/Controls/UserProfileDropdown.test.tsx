@@ -18,9 +18,9 @@ vi.mock("@/providers/FeatureConfigProvider", () => ({
   useAuthFeature: () => ({ showLogout: screenAndServer.showLogout }),
   useUserPreferencesFeature: () => ({ mcpServersTabEnabled: true }),
 }));
-vi.mock("@/hooks/ui/useSidebar", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/ui/useSidebar")>()),
-  useIsNarrowScreen: () => screenAndServer.phone,
+vi.mock("../Settings/SettingsPages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../Settings/SettingsPages")>()),
+  useIsSettingsPageScreen: () => screenAndServer.phone,
 }));
 vi.mock("./DropdownMenu", () => ({ DropdownMenu: () => null }));
 vi.mock("../Settings/UserPreferencesDialog", () => ({

@@ -188,7 +188,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       ) !== null,
   );
   // An app that draws the account as a button opens Settings with it.
-  const [accountOpensSettings] = useState(
+  const [accountAsButton] = useState(
     () =>
       hostShellWithCapability(
         CHAT_LIST_PANEL_CAPABILITY,
@@ -334,7 +334,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       account: {
         ...(accountName ? { name: accountName } : {}),
         showLogout,
-        opensSettings: accountOpensSettings,
+        asButton: accountAsButton,
       },
       generation,
       covered,
@@ -372,7 +372,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     dateLocale,
     accountName,
     showLogout,
-    accountOpensSettings,
+    accountAsButton,
     generation,
     covered,
   ]);

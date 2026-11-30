@@ -93,7 +93,7 @@ interface UserPreferencesDialogProps {
   onClose: () => void;
   selectedMcpServerId?: string;
   userProfile?: UserProfile;
-  /** Where the person may sign out here: the phone's list ends with it. */
+  /** Given where the person may sign out; the phone's list then ends with Sign out. */
   onSignOut?: () => void;
 }
 
