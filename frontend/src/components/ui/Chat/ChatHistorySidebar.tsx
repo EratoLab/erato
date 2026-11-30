@@ -39,6 +39,7 @@ import {
   useResponsiveCollapsedMode,
   useThemedIcon,
 } from "@/hooks/ui";
+import { useMergedRef } from "@/hooks/ui/useMergedRef";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { settingsOpenLocation } from "@/lib/disclaimersSettingsLink";
 import {
@@ -53,7 +54,7 @@ import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
 import {
-  useNativeTopBarButtons,
+  NativeTopBarButtons,
   useTopBarButton,
 } from "@/lib/shell/topBar/useTopBarButtons";
 import {
@@ -120,9 +121,6 @@ const ASSISTANTS_SECTION_EXPANDED_STORAGE_KEY =
 
 const GENERATION_ANNOUNCE_DEBOUNCE_MS = 1000;
 
-/** A control that is not the floating one: nothing for an app to draw. */
-const NO_ELEMENT: RefObject<HTMLButtonElement | null> = { current: null };
-
 /**
  * The expand control, wherever the sidebar is collapsed. It reads the
  * attention count itself so a count change repaints this button rather than
@@ -135,20 +133,16 @@ const SidebarExpandToggle = ({
   onToggle,
   className,
   children,
-  topBarButton,
 }: {
   ref?: Ref<HTMLButtonElement>;
   surface: SidebarToggleSurface;
   onToggle?: () => void;
   className?: string;
   children?: ReactNode;
-  /**
-   * The floating control as `ref` holds it: a host app may draw it as its
-   * own glass button (topBarButtons) while this one keeps its place unseen.
-   */
-  topBarButton?: RefObject<HTMLButtonElement | null>;
 }) => {
   const attentionCount = useGenerationIndicatorCount();
+  const own = useRef<HTMLButtonElement | null>(null);
+  const element = useMergedRef(own, ref);
   const label =
     attentionCount > 0
       ? t({
@@ -159,17 +153,19 @@ const SidebarExpandToggle = ({
           }),
         })
       : t`expand sidebar`;
+  // The floating one a host app may draw as its own glass button; this one
+  // then keeps its place unseen.
   const appDraws = useTopBarButton(
     TOP_BAR_BUTTON_KIND.panel,
-    topBarButton ?? NO_ELEMENT,
-    topBarButton && onToggle
+    own,
+    surface === "floating" && onToggle
       ? { label, badge: attentionCount, onTap: onToggle }
       : null,
   );
 
   return (
     <SidebarToggle
-      ref={ref}
+      ref={element}
       surface={surface}
       expanded={false}
       onClick={onToggle}
@@ -926,11 +922,6 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       [navigate, closeDrawerAfterPick],
     );
 
-    // The round buttons over the page's top, its Share among them: a kit's
-    // own content in that row keeps the whole row the page's.
-    useNativeTopBarButtons({
-      kitRow: componentRegistry.ChatTopLeftAccessory != null,
-    });
     const nativePanel = useNativeChatListPanel({
       enabled:
         isNarrowScreen &&
@@ -1079,12 +1070,19 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
               data-testid="sidebar-edge"
             />
           )}
+          {/* The round buttons over the page's top, Share among them, for a
+              host app that draws them: mounted with the sidebar, which every
+              page with the floating toggle has. A kit's own content in that
+              row on a chat keeps the row the page's on every page, so it
+              looks the same everywhere. */}
+          <NativeTopBarButtons
+            kitRow={componentRegistry.ChatTopLeftAccessory != null}
+          />
           {/* Placement stays here: the add-in's floating trigger disagrees
               about the z-index. */}
           {isHiddenMode && (
             <SidebarExpandToggle
               ref={expandToggleRef}
-              topBarButton={expandToggleRef}
               surface="floating"
               onToggle={nativePanel.drawn ? nativePanel.open : onToggleCollapse}
               className="absolute left-2 top-2 z-[43] touch-phone:left-[var(--phone-edge-inset)]"

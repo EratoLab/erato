@@ -1,6 +1,4 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and event names */
-import { requestShell } from "./shellRequest";
-
 import type { AppMessage, Kind, Request } from "./topBarButtons.v1.generated";
 
 /**
@@ -37,6 +35,3 @@ export type {
   Request as TopBarButtonsRequest,
   AppMessage as TopBarButtonsAppMessage,
 } from "./topBarButtons.v1.generated";
-
-/** A `topBarButtons` call, its parameters typed by the contract. */
-export const requestTopBarButtons = requestShell<Request>();

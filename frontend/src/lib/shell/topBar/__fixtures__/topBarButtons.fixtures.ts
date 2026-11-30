@@ -48,11 +48,11 @@ export const TOP_BAR_BUTTONS_FIXTURES: Record<string, TopBarButtonsState> = {
   darkTheme: fixture({ colors: { accent: "#7dd3fc", onAccent: "#0b1220" } }),
   // A customer kit's own content in the top row: the whole row stays web.
   kitRow: fixture({ kitRow: true }),
-  covered: fixture({ covered: true }),
-  noneStanding: fixture({ buttons: [] }),
+  // A dialog over the page, or no floating button on it.
+  noneShown: fixture({ buttons: [] }),
 };
 
 /** The state's own fields; each takes more than one value across the fixtures. */
 export const TOP_BAR_BUTTONS_STATE_KEYS = everyValue<
   keyof TopBarButtonsState
->()("buttons", "colors", "kitRow", "covered");
+>()("buttons", "colors", "kitRow");

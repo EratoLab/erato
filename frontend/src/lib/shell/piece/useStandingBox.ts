@@ -3,32 +3,30 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { shellAnchor } from "@/lib/hostShell";
 import { observePopoverViewport } from "@/lib/popoverViewport";
 
+import type { Box } from "@/lib/shell/contract/shapes.v1.generated";
 import type { RefObject } from "react";
-
-/** A box of the page, in whole CSS pixels of its viewport. */
-export interface StandingBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 
 /** Frames in a row a box must hold before it counts as standing. */
 const STILL_FRAMES = 3;
 /** Frames a moving box is followed before its place is taken as it is. */
 const SETTLE_FRAMES = 60;
 
-const boxOf = (element: Element): StandingBox => {
+/**
+ * Where the element shows: a keyboard over a field of the page scrolls what
+ * is visible, which the element's own box does not count.
+ */
+const boxOf = (element: Element): Box => {
   const { x, y, width, height } = shellAnchor(element);
+  const visible = window.visualViewport;
   return {
-    x: Math.round(x),
-    y: Math.round(y),
+    x: Math.round(x - (visible?.offsetLeft ?? 0)),
+    y: Math.round(y - (visible?.offsetTop ?? 0)),
     width: Math.round(width),
     height: Math.round(height),
   };
 };
 
-export const sameBox = (a: StandingBox, b: StandingBox) =>
+const sameBox = (a: Box, b: Box) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
@@ -40,10 +38,10 @@ export const sameBox = (a: StandingBox, b: StandingBox) =>
 export function useStandingBox(
   wanted: boolean,
   element: RefObject<HTMLElement | null>,
-  samePlace: (a: StandingBox, b: StandingBox) => boolean = sameBox,
-): StandingBox | undefined {
-  const [box, setBox] = useState<StandingBox>();
-  const committed = useRef<StandingBox>(undefined);
+  samePlace: (a: Box, b: Box) => boolean = sameBox,
+): Box | undefined {
+  const [box, setBox] = useState<Box>();
+  const committed = useRef<Box>(undefined);
   const settle = useRef<() => void>(() => {});
   const same = useRef(samePlace);
   useLayoutEffect(() => {

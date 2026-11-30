@@ -37,8 +37,6 @@ import {
   chatMessagesQuery,
   useChatDetail,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
-import { TOP_BAR_BUTTON_KIND } from "@/lib/shell/contract/topBarButtons";
-import { useTopBarButton } from "@/lib/shell/topBar/useTopBarButtons";
 import { useSystemGlass } from "@/lib/shellSystemGlass";
 import { useChatSession, useChatTranscript } from "@/providers/ChatProvider";
 import {
@@ -66,6 +64,7 @@ import { ChatShareDialog } from "./ChatShareDialog";
 import { ChatUsageAdvisory } from "./ChatUsageAdvisory";
 import { DelegatedRunsSection } from "./DelegatedRunsSection";
 import { EditChatTitleDialog } from "./EditChatTitleDialog";
+import { FloatingShareButton } from "./FloatingShareButton";
 import { dismissChatActionFailure, runChatAction } from "./chatActionFeedback";
 import { useSidebarPage } from "./sidebarPage";
 import { Button } from "../Controls/Button";
@@ -853,19 +852,6 @@ export const Chat = ({
         id: "chat.share.button",
         message: "Share",
       });
-  // The floating Share, which a host app may draw as its own glass button.
-  const shareButtonRef = useRef<HTMLButtonElement>(null);
-  const appDrawsShare = useTopBarButton(
-    TOP_BAR_BUTTON_KIND.share,
-    shareButtonRef,
-    floatsTopBar && canShareCurrentChat && currentChatId
-      ? {
-          label: currentShareButtonLabel,
-          active: currentChatShareLink?.enabled === true,
-          onTap: () => handleOpenShareDialog(currentChatId),
-        }
-      : null,
-  );
 
   const chatInputElement = (
     <ChatInput
@@ -1095,29 +1081,10 @@ export const Chat = ({
                     )}
                   >
                     {floatsTopBar ? (
-                      <Button
-                        ref={shareButtonRef}
-                        variant="secondary"
-                        size="sm"
-                        geometry="icon"
-                        className={clsx(
-                          "floating-control-skin relative border",
-                          appDrawsShare && "invisible",
-                        )}
-                        // A shared chat's link is live: the glyph takes the
-                        // accent, as the word "Shared" did.
-                        iconClassName={
-                          currentChatShareLink?.enabled
-                            ? "text-theme-fg-accent"
-                            : undefined
-                        }
-                        icon={<ShareIcon />}
-                        aria-label={currentShareButtonLabel}
-                        title={currentShareButtonLabel}
-                        data-ui="chat-share-button"
-                        onClick={() => {
-                          handleOpenShareDialog(currentChatId);
-                        }}
+                      <FloatingShareButton
+                        label={currentShareButtonLabel}
+                        shared={currentChatShareLink?.enabled === true}
+                        onShare={() => handleOpenShareDialog(currentChatId)}
                       />
                     ) : (
                       <Button

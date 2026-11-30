@@ -91,10 +91,10 @@
       "additionalProperties": false,
       "properties": {
         "buttons": {
-          "description": "Each kind once; the limit leaves room for kinds a later version adds.",
+          "description": "Each kind once.",
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 2,
           "items": {
             "$ref": "#/$defs/Button"
           }
@@ -130,8 +130,8 @@
           "maximum": 999
         },
         "active": {
-          "description": "The button drawn in the accent colour: what it controls is on (a chat's shared link is live).",
-          "const": true
+          "description": "The button drawn in the accent colour: what it controls is on (a chat's shared link is live). Sent only when on.",
+          "type": "boolean"
         }
       }
     },
@@ -144,7 +144,7 @@
           "$ref": "shapes.v1.schema.json#/$defs/Color"
         },
         "onAccent": {
-          "description": "A badge's number on the accent colour.",
+          "description": "What is drawn on the accent colour: a badge's number, an active button's icon.",
           "$ref": "shapes.v1.schema.json#/$defs/Color"
         }
       }

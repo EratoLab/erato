@@ -1,11 +1,10 @@
 import { useStandingBox } from "@/lib/shell/piece/useStandingBox";
 
 import type { ShellComposerSlot } from "@/lib/shell/contract/composerBar";
-import type { StandingBox } from "@/lib/shell/piece/useStandingBox";
 import type { RefObject } from "react";
 
 /** The app places the bar by the box's sides and bottom edge only. */
-const samePlace = (a: StandingBox, b: StandingBox) =>
+const samePlace = (a: ShellComposerSlot, b: ShellComposerSlot) =>
   a.x === b.x && a.width === b.width && a.y + a.height === b.y + b.height;
 
 /**

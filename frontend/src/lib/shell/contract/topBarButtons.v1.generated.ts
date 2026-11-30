@@ -29,7 +29,7 @@ export interface SetRequest {
  */
 export interface Buttons {
   /**
-   * Each kind once; the limit leaves room for kinds a later version adds.
+   * Each kind once.
    */
   buttons: Button[];
   colors: Colors;
@@ -50,14 +50,14 @@ export interface Button {
    */
   badge?: number;
   /**
-   * The button drawn in the accent colour: what it controls is on (a chat's shared link is live).
+   * The button drawn in the accent colour: what it controls is on (a chat's shared link is live). Sent only when on.
    */
-  active?: true;
+  active?: boolean;
 }
 export interface Colors {
   accent: Color;
   /**
-   * A badge's number on the accent colour.
+   * What is drawn on the accent colour: a badge's number, an active button's icon.
    */
   onAccent: Color;
 }

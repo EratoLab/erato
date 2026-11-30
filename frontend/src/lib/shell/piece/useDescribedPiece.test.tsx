@@ -65,7 +65,11 @@ describe("useDescribedPiece", () => {
 
   it("keeps the web piece where the app offers none", () => {
     const { result } = render(options(piece("A")));
-    expect(result.current).toEqual({ drawn: false, shell: null });
+    expect(result.current).toEqual({
+      drawn: false,
+      drawnAs: null,
+      shell: null,
+    });
   });
 
   it("sends the piece with its icons drawn, once for the same drawing", async () => {
@@ -76,6 +80,8 @@ describe("useDescribedPiece", () => {
     const a = piece("A");
     const { result, rerender } = render(options(a));
     await waitFor(() => expect(result.current.drawn).toBe(true));
+    // What the app said it draws: the piece as the page described it.
+    expect(result.current.drawnAs).toBe(a);
     expect(request).toHaveBeenCalledWith("piece.set", {
       label: "A",
       icon: { png: "pin" },

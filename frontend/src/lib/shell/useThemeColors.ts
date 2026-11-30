@@ -34,13 +34,16 @@ export function useThemeColors<Colors>(
  * now: a piece's round button, a badge. Null until read, or where the theme
  * gives none, and the page's own piece then shows.
  */
-export function useAccentColors(
-  wanted: boolean,
-): { accent: string; onAccent: string } | null {
+export function useAccentColors(wanted: boolean): AccentColors | null {
   return useThemeColors(wanted, readAccentColors);
 }
 
-function readAccentColors(): { accent: string; onAccent: string } | null {
+export interface AccentColors {
+  accent: string;
+  onAccent: string;
+}
+
+function readAccentColors(): AccentColors | null {
   const accent = themeColor("--theme-action-primary-bg");
   const onAccent = themeColor("--theme-action-primary-fg");
   return accent && onAccent ? { accent, onAccent } : null;

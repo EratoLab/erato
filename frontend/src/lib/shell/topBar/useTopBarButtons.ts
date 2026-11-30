@@ -33,15 +33,11 @@ export interface TopBarButtonOptions {
   onTap: () => void;
 }
 
-interface Standing extends TopBarButtonState {
-  tap: () => void;
-}
-
-/** The page's buttons that stand where the app may draw them, by kind. */
-const standing = createValueStore<ReadonlyMap<TopBarButtonKind, Standing>>(
-  new Map(),
-);
-/** The kinds the app draws now. */
+/** The page's buttons the app may draw now, by kind, as they stand. */
+const shownButtons = createValueStore<
+  ReadonlyMap<TopBarButtonKind, { state: TopBarButtonState; tap: () => void }>
+>(new Map());
+/** The kinds the app said it draws. */
 const drawnKinds = createValueStore<ReadonlySet<TopBarButtonKind>>(new Set());
 
 /** Left to right, as the row stands. */
@@ -64,7 +60,10 @@ export function useTopBarButton(
   button: TopBarButtonOptions | null,
 ): boolean {
   const [isOffered] = useState(offered);
-  const wanted = isOffered && button !== null;
+  // Under a dialog, a sheet or the pushed page of the web drawer, the app's
+  // button would float on top: the page's own shows there.
+  const covered = usePageCovered(isOffered && button !== null, element);
+  const wanted = isOffered && button !== null && !covered;
   const box = useStandingBox(wanted, element);
   const tap = useRef(button?.onTap);
   useLayoutEffect(() => {
@@ -76,20 +75,16 @@ export function useTopBarButton(
 
   useEffect(() => {
     if (!box || label === undefined) return;
-    const next = new Map(standing.get());
+    const next = new Map(shownButtons.get());
     next.set(kind, {
-      kind,
-      label,
-      box,
-      ...(badge ? { badge } : {}),
-      ...(active ? { active } : {}),
+      state: { kind, label, box, badge, active },
       tap: () => tap.current?.(),
     });
-    standing.set(next);
+    shownButtons.set(next);
     return () => {
-      const rest = new Map(standing.get());
+      const rest = new Map(shownButtons.get());
       rest.delete(kind);
-      standing.set(rest);
+      shownButtons.set(rest);
     };
   }, [kind, box, label, badge, active]);
 
@@ -109,48 +104,46 @@ export function useTopBarButton(
  */
 export function useNativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
   const [isOffered] = useState(offered);
-  const buttons = useValueStore(standing);
+  const buttons = useValueStore(shownButtons);
   const colors = useAccentColors(isOffered);
-  // A dialog or a settings page over the chat: the buttons would float on top.
-  const covered = usePageCovered(isOffered && buttons.size > 0);
 
   const described = useMemo(() => {
     if (!isOffered || !colors) return null;
     return describeTopBarButtons({
       buttons: ORDER.flatMap((kind) => {
         const button = buttons.get(kind);
-        if (!button) return [];
-        const { tap: _, ...state } = button;
-        return [state];
+        return button ? [button.state] : [];
       }),
       colors,
       kitRow,
-      covered,
     });
-  }, [isOffered, colors, buttons, kitRow, covered]);
+  }, [isOffered, colors, buttons, kitRow]);
 
-  const { drawn } = useDescribedPiece({
+  const { drawnAs } = useDescribedPiece({
     capability: TOP_BAR_BUTTONS_CAPABILITY,
     version: TOP_BAR_BUTTONS_VERSION,
     described,
     events: {
       [TOP_BAR_BUTTONS_EVENT.tapped]: (payload) => {
-        const kind = payloadText(payload, "kind");
-        if (kind)
-          standing
-            .get()
-            .get(kind as TopBarButtonKind)
-            ?.tap();
+        const kind = payloadText(payload, "kind") as TopBarButtonKind;
+        shownButtons.get().get(kind)?.tap();
       },
     },
   });
 
+  // Only what the app said it draws: a button the page added since keeps
+  // showing until then.
   useEffect(() => {
-    drawnKinds.set(
-      drawn && described
-        ? new Set(described.buttons.map((button) => button.kind))
-        : new Set(),
-    );
-  }, [drawn, described]);
+    drawnKinds.set(new Set(drawnAs?.buttons.map((button) => button.kind)));
+  }, [drawnAs]);
   useEffect(() => () => drawnKinds.set(new Set()), []);
+}
+
+/**
+ * `useNativeTopBarButtons` in a component of its own, so a button's change
+ * (a badge's count) renders only this, not the one it is mounted in.
+ */
+export function NativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
+  useNativeTopBarButtons({ kitRow });
+  return null;
 }

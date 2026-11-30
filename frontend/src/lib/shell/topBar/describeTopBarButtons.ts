@@ -9,6 +9,7 @@ import type {
 } from "@/lib/shell/contract/topBarButtons";
 import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { ShellIconName } from "@/lib/shell/icons/shellIcon";
+import type { AccentColors } from "@/lib/shell/useThemeColors";
 
 /** One of the page's round buttons over its top, measured where it stands. */
 export interface TopBarButtonState {
@@ -24,11 +25,9 @@ export interface TopBarButtonState {
 export interface TopBarButtonsState {
   /** In the order the buttons stand, left to right. */
   buttons: TopBarButtonState[];
-  colors: { accent: string; onAccent: string };
+  colors: AccentColors;
   /** A customer kit's own content in the top row: the whole row stays web. */
   kitRow?: boolean;
-  /** A dialog, a sheet or a settings page of the page's is over it. */
-  covered?: boolean;
 }
 
 const ICONS: Record<TopBarButtonKind, ShellIconName> = {
@@ -40,13 +39,12 @@ const BADGE_MAX = 999;
 
 /**
  * The page's round buttons over its top as the app draws them, or null
- * where the page shows its own: none stands, a kit fills the row, or
- * something of the page's covers it.
+ * where the page shows its own: none is shown, or a kit fills the row.
  */
 export function describeTopBarButtons(
   state: TopBarButtonsState,
 ): Named<TopBarButtons> | null {
-  if (state.kitRow || state.covered || state.buttons.length === 0) return null;
+  if (state.kitRow || state.buttons.length === 0) return null;
   return {
     buttons: state.buttons.map(
       ({ kind, label, box, badge, active }): Named<TopBarButton> => ({

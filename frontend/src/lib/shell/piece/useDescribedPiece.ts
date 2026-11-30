@@ -25,9 +25,14 @@ export interface DescribedPieceOptions<Described> {
   events?: Readonly<Record<string, (payload: unknown) => void>>;
 }
 
-export interface DescribedPiece {
+export interface DescribedPiece<Described = unknown> {
   /** The app draws the piece now: the page shows its web one only otherwise. */
   drawn: boolean;
+  /**
+   * The description the app last said it draws, while it does: a part the
+   * page added since is not drawn before the app says so.
+   */
+  drawnAs: Described | null;
   /** The shell, for the piece's other calls, where it offers the piece. */
   shell: HostShell | null;
 }
@@ -44,11 +49,15 @@ export function useDescribedPiece<Described>({
   version,
   described,
   events,
-}: DescribedPieceOptions<Described>): DescribedPiece {
+}: DescribedPieceOptions<Described>): DescribedPiece<Described> {
   const [shell] = useState(() => hostShellWithCapability(capability, version));
-  const [drawn, setDrawn] = useState(false);
+  const [drawnAs, setDrawnAs] = useState<Described | null>(null);
   const [session] = useState(() =>
-    shell ? new PieceSession(shell, capability, setDrawn) : null,
+    shell
+      ? new PieceSession(shell, capability, (drawn) =>
+          setDrawnAs(drawn as Described | null),
+        )
+      : null,
   );
 
   useEffect(() => {
@@ -73,7 +82,11 @@ export function useDescribedPiece<Described>({
     return () => offs.forEach((off) => off());
   }, [shell, names]);
 
-  return { drawn: shell !== null && drawn, shell };
+  return {
+    drawn: shell !== null && drawnAs !== null,
+    drawnAs: shell ? drawnAs : null,
+    shell,
+  };
 }
 
 class PieceSession {
@@ -88,7 +101,8 @@ class PieceSession {
   constructor(
     private readonly shell: HostShell,
     private readonly capability: string,
-    private readonly setDrawn: (drawn: boolean) => void,
+    /** The description the app draws, or null for none. */
+    private readonly setDrawn: (drawn: unknown) => void,
   ) {}
 
   async describe(described: unknown) {
@@ -130,7 +144,7 @@ class PieceSession {
         if (json !== this.sent) return;
         const set = payloadField(answer, "set");
         if (set === true) {
-          this.setDrawn(true);
+          this.setDrawn(described);
           return;
         }
         if (set === false) this.refused = true;
@@ -147,7 +161,7 @@ class PieceSession {
   private forget() {
     this.sent = "";
     this.shown = false;
-    this.setDrawn(false);
+    this.setDrawn(null);
   }
 
   private hide() {

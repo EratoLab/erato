@@ -31,10 +31,9 @@ describeCatalogue(catalogue, schema);
 describe("the topBarButtons catalogue's rows", () => {
   expectFixturesVary(TOP_BAR_BUTTONS_FIXTURES, TOP_BAR_BUTTONS_STATE_KEYS);
 
-  it("keeps the page's own buttons where a kit fills the row, something covers it, or none stands", () => {
+  it("keeps the page's own buttons where a kit fills the row, or none is shown", () => {
     expect(fixtures.kitRow).toBeNull();
-    expect(fixtures.covered).toBeNull();
-    expect(fixtures.noneStanding).toBeNull();
+    expect(fixtures.noneShown).toBeNull();
     expect(
       buttonsOf(fixtures.conversation)?.buttons.map((b) => b.kind),
     ).toEqual(["panel", "share"]);
