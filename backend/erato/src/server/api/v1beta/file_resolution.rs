@@ -459,8 +459,9 @@ async fn load_attachment_mode(
                     bytes.len(),
                     bytes.capacity(),
                 );
-                if !crate::models::message::is_image_file(&file.filename)
-                    && !infer::is_image(&bytes)
+                // Only a native image is exempt: a file merely named or typed as an
+                // image goes the way of any other file.
+                if crate::services::file_processing_cached::native_image_mime_type(&bytes).is_none()
                     && crate::services::file_context::prepare_eager_attachment(
                         &mut attachment,
                         &bytes,

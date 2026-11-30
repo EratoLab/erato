@@ -215,6 +215,53 @@ fn file_output() -> Value {
     ]})
 }
 
+/// A drawing as an SVG document, and what marks its source.
+const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><title>SVG-SOURCE-MARKER</title><rect width="10" height="10"/></svg>"#;
+const SVG_MARKER: &str = "SVG-SOURCE-MARKER";
+/// Text stored under a `.png` name.
+const MISNAMED_TEXT: &str = "MISNAMED-PNG-TEXT";
+
+/// A white pixel as a 24-bit BMP.
+fn bmp() -> Vec<u8> {
+    let mut bytes = b"BM".to_vec();
+    bytes.extend(58u32.to_le_bytes());
+    bytes.extend([0; 4]);
+    bytes.extend(54u32.to_le_bytes());
+    bytes.extend(40u32.to_le_bytes());
+    bytes.extend(1i32.to_le_bytes());
+    bytes.extend(1i32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(24u16.to_le_bytes());
+    bytes.extend([0; 24]);
+    bytes.extend([0xff, 0xff, 0xff, 0]);
+    bytes
+}
+
+/// One drawing as PNG and as SVG, text under a `.png` name and a BMP: all
+/// typed as images, of which only the PNG is one a model takes.
+fn image_typed_output() -> Value {
+    json!({"stdout": MARKER, "files": [
+        {"path": "chart.png", "mime_type": "image/png", "content_base64": PNG},
+        {"path": "chart.svg", "mime_type": "image/svg+xml",
+         "content_base64": STANDARD.encode(SVG)},
+        {"path": "misnamed.png", "mime_type": "image/png",
+         "content_base64": STANDARD.encode(MISNAMED_TEXT)},
+        {"path": "pixel.bmp", "mime_type": "image/bmp", "content_base64": STANDARD.encode(bmp())}
+    ]})
+}
+
+/// The image inputs of a model request, as data URLs.
+fn image_urls(request: &Value) -> Vec<&str> {
+    request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|message| message["content"].as_array().into_iter().flatten())
+        .filter(|part| part["type"] == "image_url")
+        .map(|part| part["image_url"]["url"].as_str().expect("image URL"))
+        .collect()
+}
+
 const NOTES: &str = "BLOCK-NOTES-TEXT";
 
 /// An image, a resource with a blob and one with text, each named in `_meta`.
@@ -646,7 +693,7 @@ async fn check_output_for_protocol(
             "filtered result must stop generation"
         );
         assert_eq!(
-            row.generation_metadata.unwrap()["error"]["error_type"],
+            row.generation_metadata.as_ref().unwrap()["error"]["error_type"],
             "content_filter"
         );
         assert!(response.text().contains("content_filter"));
@@ -812,6 +859,21 @@ async fn check_output_for_protocol(
         }
         stored_names.push(upload.filename);
     }
+    if fixture.output["files"][1]["path"] == "chart.svg" {
+        // Shown as before: each of them is stored and listed as an image.
+        for pointer in &pointers {
+            assert_eq!(pointer["content_type"], "image_file_pointer", "{parts:?}");
+        }
+        // The turn ends with the model's answer, not with an error.
+        assert!(response.text().contains("Files handled."));
+        assert!(
+            row.generation_metadata
+                .as_ref()
+                .is_none_or(|metadata| metadata.get("error").is_none_or(Value::is_null)),
+            "{:?}",
+            row.generation_metadata
+        );
+    }
     if expected_files > 0 {
         stored_names.sort();
         let mut expected_names: Vec<_> = expected_bytes.into_keys().collect();
@@ -852,6 +914,40 @@ async fn check_output_for_protocol(
                 "a block that is no file reached the model: {body}"
             );
             let body: Value = serde_json::from_str(&body).unwrap();
+            // Whatever a file's name or type claims, only a PNG, JPEG, GIF or
+            // WebP is image input.
+            for url in image_urls(&body) {
+                assert!(
+                    ["png", "jpeg", "gif", "webp"]
+                        .iter()
+                        .any(|format| url.starts_with(&format!("data:image/{format};base64,"))),
+                    "{url}"
+                );
+            }
+            if fixture.output["files"][1]["path"] == "chart.svg" {
+                let serialized = body.to_string();
+                // A turn that runs on unasked sends the PNG as user content.
+                // After an approval and on replay the files are in the
+                // assistant's message, whose images the OpenAI adapter drops.
+                let expected_images = if turn == 0 && approval.is_none() {
+                    vec![format!("data:image/png;base64,{PNG}")]
+                } else {
+                    Vec::new()
+                };
+                assert_eq!(image_urls(&body), expected_images, "{body}");
+                assert!(!serialized.contains("data:image/svg"), "{body}");
+                assert!(!serialized.contains(&STANDARD.encode(SVG)), "{body}");
+                // The SVG and the text under a `.png` name are read as text,
+                // and the BMP is named without content.
+                assert!(serialized.contains(SVG_MARKER), "{body}");
+                assert!(serialized.contains(MISNAMED_TEXT), "{body}");
+                assert!(serialized.contains("file name: pixel.bmp"), "{body}");
+                assert!(
+                    serialized.contains("Erato could not extract text from this file."),
+                    "{body}"
+                );
+                assert!(!serialized.contains(&STANDARD.encode(bmp())), "{body}");
+            }
             if fixture.output["files"][0]["path"] == "png" {
                 let serialized = body.to_string();
                 // Immediate continuation sends images as user content. Historical
@@ -1524,6 +1620,38 @@ async fn extensionless_image_and_unsupported_text_reach_model(pool: Pool<Postgre
         false,
         "success",
         2,
+    )
+    .await;
+}
+
+/// Files typed as images that are none a model takes do not become image
+/// input, on the turn that makes them and on a later one, and the turn ends
+/// with an answer.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn uninterrupted_only_native_image_formats_are_image_input(pool: Pool<Postgres>) {
+    check_output(
+        pool,
+        image_typed_output(),
+        None,
+        true,
+        false,
+        false,
+        "success",
+        4,
+    )
+    .await;
+}
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn approved_only_native_image_formats_are_image_input(pool: Pool<Postgres>) {
+    check_output(
+        pool,
+        image_typed_output(),
+        Some("approve"),
+        true,
+        false,
+        false,
+        "success",
+        4,
     )
     .await;
 }

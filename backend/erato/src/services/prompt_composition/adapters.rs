@@ -144,8 +144,10 @@ impl<'a> FileResolver for AppStateFileResolver<'a> {
         use base64::{Engine as _, engine::general_purpose};
         let base64_data = general_purpose::STANDARD.encode(&file_bytes);
 
-        // Determine MIME type from extension
-        let content_type = get_mime_type_from_extension(&file.filename);
+        // Only a native image, told by its leading bytes, is image input.
+        let content_type = file_processing_cached::native_image_mime_type(&file_bytes)
+            .wrap_err("File is not an image a model takes")?
+            .to_string();
 
         tracing::debug!(
             "Successfully encoded image from file pointer {}: {} (size: {} bytes, content_type: {})",
@@ -355,24 +357,6 @@ fn format_successful_file_content(filename: &str, file_id: Uuid, text: &str) -> 
     content.push_str("File contents\n");
     content.push_str(text);
     content
-}
-
-fn get_mime_type_from_extension(filename: &str) -> String {
-    if let Some(extension) = filename.rsplit('.').next() {
-        match extension.to_lowercase().as_str() {
-            "jpg" | "jpeg" => "image/jpeg".to_string(),
-            "png" => "image/png".to_string(),
-            "gif" => "image/gif".to_string(),
-            "webp" => "image/webp".to_string(),
-            "bmp" => "image/bmp".to_string(),
-            "svg" => "image/svg+xml".to_string(),
-            "tiff" | "tif" => "image/tiff".to_string(),
-            "ico" => "image/x-icon".to_string(),
-            _ => "application/octet-stream".to_string(),
-        }
-    } else {
-        "application/octet-stream".to_string()
-    }
 }
 
 /// Unsaved draft/checkpoint overlays used by estimates and compaction. All
