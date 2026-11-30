@@ -7,16 +7,33 @@ import {
   uninstallMockMailbox,
 } from "../../../test/mocks/outlook/mailbox";
 import { isComposeSelectionPollingPaused } from "../../hooks/composeSelectionStore";
+import {
+  getOrMintItemIdentity,
+  UNSAVED_COMPOSE_IDENTITY_PREFIX,
+} from "../../sessionPolicy/outlookAnchor";
 import { replaceComposeSelection } from "../outlookComposeWrite";
 import {
   DRAFT_REPLACEMENT_MARKER,
   DraftChangedError,
+  DraftItemChangedError,
   DraftPreservationError,
   preserveDraftTail,
-  replaceComposeDraft,
+  replaceComposeDraft as replaceBoundDraft,
+  readComposeDraftSnapshot,
 } from "../outlookDraftReplacement";
 
 const marked = (body: string) => `${DRAFT_REPLACEMENT_MARKER}\n${body}`;
+const currentIdentity = () =>
+  getOrMintItemIdentity(
+    Office.context.mailbox.item!,
+    UNSAVED_COMPOSE_IDENTITY_PREFIX,
+  );
+const replaceComposeDraft = (
+  content: string,
+  text: string,
+  identity = currentIdentity(),
+  signal?: AbortSignal,
+) => replaceBoundDraft(content, text, identity, signal);
 
 describe("whole draft replacement", () => {
   let mailbox: ReturnType<typeof installMockMailbox>;
@@ -136,8 +153,127 @@ describe("whole draft replacement", () => {
     });
     await expect(
       replaceComposeDraft(marked("<p>Updated</p>"), "Original draft"),
+    ).rejects.toBeInstanceOf(DraftItemChangedError);
+    expect(item.body.setAsync).not.toHaveBeenCalled();
+  });
+
+  it("rejects a distinct compose item even with the same conversation and body", async () => {
+    const original = compose();
+    const identity = currentIdentity();
+    const other = compose();
+    other.conversationId = original.conversationId;
+    await expect(
+      replaceComposeDraft(
+        marked("<p>Wrong draft</p>"),
+        "Original draft",
+        identity,
+      ),
+    ).rejects.toBeInstanceOf(DraftItemChangedError);
+    expect(other.body.setAsync).not.toHaveBeenCalled();
+  });
+
+  it("returns the exact current text in a recoverable conflict", async () => {
+    const item = compose(Office.CoercionType.Text, "User edits\n ");
+    const identity = currentIdentity();
+    await expect(
+      replaceComposeDraft(
+        marked("<p>Suggested</p>"),
+        "Original draft",
+        identity,
+      ),
+    ).rejects.toMatchObject({
+      currentBodyText: "User edits\n ",
+      itemIdentity: identity,
+    });
+    expect(item.body.setAsync).not.toHaveBeenCalled();
+    await replaceComposeDraft(
+      marked("<p>Suggested</p>"),
+      "User edits\n ",
+      identity,
+    );
+    expect(item.body.setAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Original  draft", "Original\ndraft", "Original\t draft"])(
+    "detects internal text changes: %j",
+    async (body) => {
+      const item = compose(Office.CoercionType.Text, body);
+      await expect(
+        replaceComposeDraft(marked("<p>Suggested</p>"), "Original draft"),
+      ).rejects.toBeInstanceOf(DraftChangedError);
+      expect(item.body.setAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ignores HTML styling and normalizes only line endings and edge whitespace", async () => {
+    const item = compose(
+      Office.CoercionType.Html,
+      "\nOriginal\r\ndraft  ",
+      "<p><strong>Original</strong><br>draft</p>",
+    );
+    await replaceComposeDraft(marked("<p>Suggested</p>"), "Original\ndraft");
+    expect(item.body.setAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("a confirmed snapshot does not authorize later edits", async () => {
+    const item = compose(
+      Office.CoercionType.Text,
+      "More typing after confirmation opened",
+    );
+    await expect(
+      replaceComposeDraft(marked("<p>Suggested</p>"), "Text at confirmation"),
     ).rejects.toBeInstanceOf(DraftChangedError);
     expect(item.body.setAsync).not.toHaveBeenCalled();
+  });
+
+  it("an authorized current snapshot still preserves a changed signature", async () => {
+    const current = "Body\n-- \nNew signature";
+    const item = compose(Office.CoercionType.Text, current);
+    await expect(
+      replaceComposeDraft(
+        marked("<p>Suggested</p><p>-- <br>Old signature</p>"),
+        current,
+      ),
+    ).rejects.toBeInstanceOf(DraftPreservationError);
+    expect(item.body.setAsync).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending replacement when its card leaves the chat", async () => {
+    const item = compose();
+    const controller = new AbortController();
+    item.body.getAsync.mockImplementation((_coercion, callback) => {
+      controller.abort();
+      callback(createMockAsyncResult("Original draft"));
+    });
+    await expect(
+      replaceComposeDraft(
+        marked("<p>Updated</p>"),
+        "Original draft",
+        currentIdentity(),
+        controller.signal,
+      ),
+    ).rejects.toBeInstanceOf(DraftItemChangedError);
+    expect(item.body.setAsync).not.toHaveBeenCalled();
+  });
+
+  it("a current-draft update reads text and format without cached fallback", async () => {
+    const item = compose(Office.CoercionType.Text, "Latest draft");
+    expect(await readComposeDraftSnapshot(currentIdentity())).toEqual({
+      bodyText: "Latest draft",
+      bodyFormat: Office.CoercionType.Text,
+    });
+    item.body.getAsync.mockImplementation((_coercion, callback) =>
+      callback(
+        createMockAsyncResult(undefined, "failed", {
+          message: "Read failed",
+          code: "5000",
+        }),
+      ),
+    );
+    await expect(readComposeDraftSnapshot(currentIdentity())).rejects.toThrow(
+      "Read failed",
+    );
+    expect(isComposeSelectionPollingPaused()).toBe(false);
   });
 
   it("never retries a failed full replacement as a cursor insertion", async () => {

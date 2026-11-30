@@ -168,15 +168,21 @@ function buildMailItemIdentity(
     return getOrMintItemIdentity(item, UNSAVED_APPOINTMENT_IDENTITY_PREFIX);
   }
 
-  return (
-    item.conversationId ??
-    `${UNSAVED_COMPOSE_IDENTITY_PREFIX}${globalThis.crypto.randomUUID()}`
+  // A conversation can contain several drafts. Bind writes to this compose
+  // item, retaining its identity across refreshes and its first save.
+  return getOrMintItemIdentity(item, UNSAVED_COMPOSE_IDENTITY_PREFIX);
+}
+
+/** Capture the live host item before awaiting work, even before React refreshes. */
+export function getLiveOutlookItemIdentity(): string | null {
+  return buildMailItemIdentity(
+    resolveSupportedMailboxItem(Office.context.mailbox?.item),
   );
 }
 
-// Minted fallbacks differ on every resolve of the SAME unsaved draft (a host
-// may hand out a fresh item object at any time), so comparing two of them
-// can't prove a navigation happened.
+// Hosts may replace the object for the SAME compose item. Minted identities
+// therefore cannot prove navigation for the pin hint, even though writes must
+// fail closed when a replacement object cannot be identified as the same item.
 function isStableItemIdentity(identity: string | null): identity is string {
   return (
     identity !== null &&
@@ -812,7 +818,7 @@ export function OutlookMailItemProvider({
     // appointment compose too, so one code path covers every supported item.
     // Nothing on the calendar side consumes the result yet.
     //
-    // A re-run for the SAME stable item (hosts fire two selection events per
+    // A re-run for the SAME item (hosts fire two selection events per
     // selection; `refresh()`) keeps the committed answer rather than resetting
     // to pending: the reset flips the fetcher to null and back to a new
     // object, and every consumer keyed on it — the thread query, the compose
@@ -822,7 +828,7 @@ export function OutlookMailItemProvider({
     // committed: a null after a committed owner is a transient failure or a
     // timeout, not a move.
     const sharedContextSettled =
-      isStableItemIdentity(nextItemIdentity) &&
+      nextItemIdentity !== null &&
       nextItemIdentity === committedSharedIdentityRef.current;
     if (!sharedContextSettled) {
       setSharedContext(null);
@@ -842,11 +848,7 @@ export function OutlookMailItemProvider({
         }
         return;
       }
-      committedSharedIdentityRef.current = isStableItemIdentity(
-        nextItemIdentity,
-      )
-        ? nextItemIdentity
-        : null;
+      committedSharedIdentityRef.current = nextItemIdentity;
       setSharedContext(nextSharedContext);
       setIsLoadingSharedContext(false);
     });

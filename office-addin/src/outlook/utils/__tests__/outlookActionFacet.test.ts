@@ -167,15 +167,78 @@ describe("resolveOutlookActionFacet", () => {
     });
   });
 
-  it("de-dupes: skips review_draft when the body is unchanged since the last send (#4)", () => {
-    const result = resolveOutlookActionFacet({
-      ...base,
-      draftContextIncluded: true,
-      draftBody: "same body",
-      lastSentDraftFingerprint: "same body",
-    });
+  it("keeps the current draft on initial requests, unchanged refinements, and later edits", () => {
+    let lastSentDraftFingerprint: string | null = null;
+    for (const draftBody of [
+      "Original draft",
+      "Original draft",
+      "Edited draft",
+    ]) {
+      const result = resolveOutlookActionFacet({
+        ...base,
+        itemKind: "message",
+        isComposeMode: true,
+        composeEmailAvailable: true,
+        draftContextIncluded: true,
+        draftBody,
+        lastSentDraftFingerprint,
+      });
+      expect(result).toEqual({
+        facet: {
+          id: "outlook_review_draft",
+          args: { full_body: draftBody, body_format: "text" },
+        },
+        draft: "sent",
+        sentDraftFingerprint: draftBody,
+      });
+      lastSentDraftFingerprint = result.sentDraftFingerprint;
+    }
+  });
 
-    expect(result).toEqual({
+  it.each([
+    [
+      { hasActiveSelection: true, selectionData: "passage" },
+      "outlook_rewrite_selection",
+      "selection",
+    ],
+    [
+      { ...scheduleReady, schedulingThreadActive: true },
+      "outlook_schedule",
+      "scheduling",
+    ],
+    [{ draftContextIncluded: false }, undefined, "none"],
+  ] as const)(
+    "preserves selection, scheduling, and Draft off on refinements: %j",
+    (overrides, facetId, draft) => {
+      const result = resolveOutlookActionFacet({
+        ...base,
+        itemKind: "message",
+        isComposeMode: true,
+        draftContextIncluded: true,
+        draftBody: "Original draft",
+        lastSentDraftFingerprint: "Original draft",
+        ...overrides,
+      });
+      expect(result.facet?.id).toBe(facetId);
+      expect(result.draft).toBe(draft);
+      expect(result.sentDraftFingerprint).toBeNull();
+      expect(result.facet?.args?.full_body).toBeUndefined();
+    },
+  );
+
+  it("still deduplicates unchanged appointment context", () => {
+    expect(
+      resolveOutlookActionFacet({
+        ...base,
+        itemKind: "appointment",
+        isComposeMode: true,
+        appointmentContextAvailable: true,
+        draftContextIncluded: true,
+        draftBody: "Agenda",
+        draftContextFingerprint: "appointment-v1",
+        lastSentDraftFingerprint: "appointment-v1",
+      }),
+    ).toEqual({
       facet: undefined,
       draft: "unchanged",
       sentDraftFingerprint: null,
@@ -392,17 +455,18 @@ describe("resolveOutlookActionFacet", () => {
       resolveOutlookActionFacet({ ...base, ...scheduleReady, isReadMode: true })
         .facet,
     ).toBeUndefined();
-    // … and compose (here: unchanged deduped draft) keeps its email facets.
+    // … and an unchanged compose draft keeps its email facet.
     const unchanged = resolveOutlookActionFacet({
       ...base,
       ...scheduleReady,
+      itemKind: "message",
       isComposeMode: true,
       draftContextIncluded: true,
       draftBody: "same body",
       lastSentDraftFingerprint: "same body",
     });
-    expect(unchanged.facet).toBeUndefined();
-    expect(unchanged.draft).toBe("unchanged");
+    expect(unchanged.facet?.id).toBe("outlook_review_draft");
+    expect(unchanged.draft).toBe("sent");
   });
 
   it("gates outlook_schedule on facet availability AND a calendar backend", () => {
@@ -589,7 +653,7 @@ describe("optional compose recipient context", () => {
       ).toEqual({ body_format: "text" });
     }
   });
-  it("includes recipient edits in draft deduplication", () => {
+  it("carries current recipients on unchanged refinements and recipient edits", () => {
     const input = {
       ...compose,
       draftContextIncluded: true,
@@ -600,8 +664,8 @@ describe("optional compose recipient context", () => {
       resolveOutlookActionFacet({
         ...input,
         lastSentDraftFingerprint: first.sentDraftFingerprint,
-      }).facet,
-    ).toBeUndefined();
+      }).facet?.args?.recipients,
+    ).toBe(recipients);
     expect(
       resolveOutlookActionFacet({
         ...input,
@@ -649,7 +713,11 @@ describe("previewOutlookSend", () => {
   // the send uses and checks the facet it would carry.
   it.each([
     ["sent", draft, "outlook_review_draft"],
-    ["unchanged", { ...draft, lastSentDraft: { sent: "Hello" } }, null],
+    [
+      "sent",
+      { ...draft, lastSentDraft: { sent: "Hello" } },
+      "outlook_review_draft",
+    ],
     [
       "scheduling",
       { ...draft, ...scheduleReady, schedulingThreadActive: true },
@@ -662,7 +730,7 @@ describe("previewOutlookSend", () => {
     ],
     ["none", { ...draft, draftContextIncluded: false }, null],
     [
-      "unchanged",
+      "selection",
       {
         ...draft,
         hasActiveSelection: true,
@@ -672,7 +740,7 @@ describe("previewOutlookSend", () => {
       "outlook_rewrite_selection",
     ],
     [
-      "unchanged",
+      "scheduling",
       {
         ...draft,
         ...scheduleReady,
@@ -758,7 +826,7 @@ describe("previewOutlookSend", () => {
       expect(previewOutlookSend(draft).mode).toBeNull();
     });
 
-    it("shows where ending it drops the facet altogether", () => {
+    it("shows where ending it restores an unchanged message draft", () => {
       const unchanged = {
         ...draft,
         ...sticky,
@@ -777,7 +845,7 @@ describe("previewOutlookSend", () => {
           ...sticky,
           lastSentDraft: { sent: "Hello" },
         }).draftWithoutScheduling,
-      ).toBe("unchanged");
+      ).toBe("sent");
       expect(previewOutlookSend(draft).draftWithoutScheduling).toBeNull();
     });
   });
@@ -798,7 +866,7 @@ describe("previewOutlookSend", () => {
         ...selected,
         lastSentDraft: { sent: "Hello" },
       }).draftWithoutSelection,
-    ).toBe("unchanged");
+    ).toBe("sent");
     expect(previewOutlookSend(draft).draftWithoutSelection).toBeNull();
   });
 
@@ -846,7 +914,7 @@ describe("previewOutlookSend", () => {
     });
 
     expect(result.fingerprint).toBe(sent);
-    expect(result.draft).toBe("unchanged");
+    expect(result.draft).toBe("sent");
   });
 
   it("re-includes the draft once a reported recipient edit changed them", () => {
@@ -885,7 +953,7 @@ describe("previewOutlookSend", () => {
         lastSentDraft,
         liveRecipients: recipients,
       }).draft,
-    ).toBe("unchanged");
+    ).toBe("sent");
   });
 
   describe("appointments", () => {

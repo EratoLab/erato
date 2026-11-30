@@ -6,9 +6,11 @@ import {
 import { withPausedSelectionPolling } from "./outlookComposeWrite";
 import { callOfficeAsync } from "../../utils/officeAsync";
 import {
+  getOrMintItemIdentity,
   isAppointmentCompose,
   isMessageRead,
   resolveSupportedMailboxItem,
+  UNSAVED_COMPOSE_IDENTITY_PREFIX,
 } from "../sessionPolicy/outlookAnchor";
 
 // Only complete bodies carry this marker. Historical / custom paragraph suggestions
@@ -16,7 +18,15 @@ import {
 export const DRAFT_REPLACEMENT_MARKER = "<!-- erato:replace-draft -->";
 const TIMEOUT_MS = 15_000;
 
-export class DraftChangedError extends Error {}
+export class DraftChangedError extends Error {
+  constructor(
+    readonly currentBodyText: string,
+    readonly itemIdentity: string,
+  ) {
+    super("The draft was edited after the request");
+  }
+}
+export class DraftItemChangedError extends Error {}
 export class DraftPreservationError extends Error {}
 
 export function isCompleteDraft(content: string): boolean {
@@ -106,43 +116,74 @@ export function preserveDraftTail(
   return original.documentElement.outerHTML;
 }
 
-/** Mailbox 1.3, including Exchange SE. Never falls back to cursor insertion. */
-export async function replaceComposeDraft(
-  content: string,
-  expectedBodyText: string,
-): Promise<void> {
-  if (!isCompleteDraft(content))
-    throw new Error("Not a complete draft replacement");
-  const html = withoutDraftMarker(content);
-  if (!emailDraftHtmlToText(html).trim()) throw new Error("The draft is empty");
+function bindComposeDraft(expectedItemIdentity: string, signal?: AbortSignal) {
   const item = resolveSupportedMailboxItem(Office.context.mailbox.item);
   if (
+    signal?.aborted ||
     !item ||
     isMessageRead(item) ||
     isAppointmentCompose(item) ||
-    typeof item.body.setAsync !== "function"
+    !expectedItemIdentity ||
+    getOrMintItemIdentity(item, UNSAVED_COMPOSE_IDENTITY_PREFIX) !==
+      expectedItemIdentity
   ) {
-    throw new Error("Draft replacement is unavailable");
-  }
-  if (
-    Office.context.requirements &&
-    !Office.context.requirements.isSetSupported("Mailbox", "1.3")
-  ) {
-    throw new Error("Draft replacement requires Mailbox 1.3");
+    throw new DraftItemChangedError("The open draft changed");
   }
   const assertSameItem = () => {
-    if (Office.context.mailbox.item !== item)
-      throw new DraftChangedError("The open draft changed");
+    if (signal?.aborted || Office.context.mailbox.item !== item)
+      throw new DraftItemChangedError("The open draft changed");
   };
   const readText = () =>
     callOfficeAsync<string>(
       (callback) => item.body.getAsync(Office.CoercionType.Text, callback),
       { timeoutMs: TIMEOUT_MS },
     );
+  return { item, assertSameItem, readText };
+}
+
+/** A strict, item-bound read: an explicit update must never reuse cached text. */
+export async function readComposeDraftSnapshot(expectedItemIdentity: string) {
+  const { item, assertSameItem, readText } =
+    bindComposeDraft(expectedItemIdentity);
+  return withPausedSelectionPolling(async () => {
+    const bodyText = await readText();
+    assertSameItem();
+    const bodyFormat = await callOfficeAsync<Office.CoercionType>(
+      (callback) => item.body.getTypeAsync(callback),
+      { timeoutMs: TIMEOUT_MS },
+    );
+    assertSameItem();
+    return { bodyText, bodyFormat };
+  });
+}
+
+/** Mailbox 1.3, including Exchange SE. Never falls back to cursor insertion. */
+export async function replaceComposeDraft(
+  content: string,
+  expectedBodyText: string,
+  expectedItemIdentity: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!isCompleteDraft(content))
+    throw new Error("Not a complete draft replacement");
+  const html = withoutDraftMarker(content);
+  if (!emailDraftHtmlToText(html).trim()) throw new Error("The draft is empty");
+  const { item, assertSameItem, readText } = bindComposeDraft(
+    expectedItemIdentity,
+    signal,
+  );
+  if (typeof item.body.setAsync !== "function")
+    throw new Error("Draft replacement is unavailable");
+  if (
+    Office.context.requirements &&
+    !Office.context.requirements.isSetSupported("Mailbox", "1.3")
+  ) {
+    throw new Error("Draft replacement requires Mailbox 1.3");
+  }
   const assertSameBody = (body: string) => {
     assertSameItem();
     if (comparableBody(body) !== comparableBody(expectedBodyText)) {
-      throw new DraftChangedError("The draft was edited after the request");
+      throw new DraftChangedError(body, expectedItemIdentity);
     }
   };
 
@@ -176,7 +217,8 @@ export async function replaceComposeDraft(
           );
       }
     }
-    // Reads and conversion may take time. Recheck immediately before the destructive write.
+    // Recheck immediately before writing. Office offers no atomic conditional
+    // write: this bounds the race, but cannot lock out typing in the host editor.
     assertSameBody(await readText());
     await callOfficeAsync<void>(
       (callback) =>

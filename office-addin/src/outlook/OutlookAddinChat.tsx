@@ -40,6 +40,7 @@ import {
 import { useOfficeDragAndDrop } from "../hooks/useOfficeDragAndDrop";
 import { useOutlookClientTools } from "./hooks/useOutlookClientTools";
 import { useOutlookProposalTools } from "./hooks/useOutlookProposalTools";
+import { OutlookDraftUpdateProvider } from "./providers/OutlookDraftUpdateProvider";
 import { useOutlookEmailSource } from "./providers/OutlookEmailSourceProvider";
 import { useOutlookMailItem } from "./providers/OutlookMailItemProvider";
 import { resolveEditExchangeItemIdentity } from "./utils/exchangeItemIdentity";
@@ -54,13 +55,13 @@ import {
   parseDroppedFiles,
 } from "./utils/parseDroppedFiles";
 import { parseEmlBytes } from "./utils/parsedEmail";
-import { carryOverClientDecisions } from "../core/clientActions/carryOverDecisions";
 import {
   carryOverMappingsFor,
   isLatestAssistantMessage,
 } from "../core/clientActions/proposalApply";
 import { useOffice } from "../providers/OfficeProvider";
 import { resolveMailListRowFetcher } from "./utils/resolveMailListRowFetcher";
+import { carryOverClientDecisions } from "../core/clientActions/carryOverDecisions";
 import { FreshCompletionTracker } from "../core/clientActions/freshCompletionTracker";
 import { useActionFacetClientActions } from "../core/clientActions/useAvailableActionFacets";
 import { stampHostArtifact } from "../core/hostArtifactStamp";
@@ -665,30 +666,35 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
   });
 
   return (
-    <AddinChatCoreView
+    <OutlookDraftUpdateProvider
       controller={controller}
-      dropzone={dropzone}
-      showDropOverlay={showDropOverlay}
       messages={messagesWithArtifact}
-      beforeMessages={
-        showPinHint ? (
-          <AddinPinHintBanner onDismiss={() => setPinHintDismissed(true)} />
-        ) : undefined
-      }
-      renderInput={(props) => (
-        <AddinChatInput
-          {...props}
-          freshChat={freshChat}
-          openEmailStagedAsDrop={currentEmailAlreadyAttached}
-          includedEmailMessageIdRef={previewEmailMessageIdRef}
-          onEmailSourceDropsSent={handleEmailSourceDropsSent}
-          isExpandingDroppedEmails={isExpandingDroppedEmails}
-          dropPipeline={dropPipeline}
-          lastSchedulingSignalAt={lastSchedulingSignalAt}
-        />
-      )}
-      renderSettings={(props) => <AddinSettingsDialog {...props} />}
-    />
+    >
+      <AddinChatCoreView
+        controller={controller}
+        dropzone={dropzone}
+        showDropOverlay={showDropOverlay}
+        messages={messagesWithArtifact}
+        beforeMessages={
+          showPinHint ? (
+            <AddinPinHintBanner onDismiss={() => setPinHintDismissed(true)} />
+          ) : undefined
+        }
+        renderInput={(props) => (
+          <AddinChatInput
+            {...props}
+            freshChat={freshChat}
+            openEmailStagedAsDrop={currentEmailAlreadyAttached}
+            includedEmailMessageIdRef={previewEmailMessageIdRef}
+            onEmailSourceDropsSent={handleEmailSourceDropsSent}
+            isExpandingDroppedEmails={isExpandingDroppedEmails}
+            dropPipeline={dropPipeline}
+            lastSchedulingSignalAt={lastSchedulingSignalAt}
+          />
+        )}
+        renderSettings={(props) => <AddinSettingsDialog {...props} />}
+      />
+    </OutlookDraftUpdateProvider>
   );
 }
 

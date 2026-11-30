@@ -375,6 +375,11 @@ msgstr "Przetwarzanie upuszczonych e-maili…"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.itemChangedDuringSend"
+msgstr "Otwarta wiadomość lub spotkanie uległy zmianie. Sprawdź je i wyślij ponownie."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
 #~ msgid "officeAddin.chatInput.loadingEmailThread"
 #~ msgstr "Wczytywanie wątku e-maili..."
 
@@ -455,6 +460,31 @@ msgstr "Nie zostanie odczytane przez AI"
 #~ msgstr "Odpowiedz wszystkim odbiorcom"
 
 #. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.description"
+msgstr "Zaktualizuj propozycję na podstawie bieżącej wersji roboczej lub zastąp swoje zmiany tą propozycją."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.replace"
+msgstr "Zastąp mimo to"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.replaceDescription"
+msgstr "Zastąpienie spowoduje odrzucenie zmian tekstu wprowadzonych od czasu utworzenia tej propozycji."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.title"
+msgstr "Twoja wersja robocza się zmieniła"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.update"
+msgstr "Zaktualizuj wersję roboczą"
+
+#. js-lingui-explicit-id
 #: src/outlook/providers/EntraGraphTokenProvider.tsx
 #: src/outlook/utils/outlookContextChips.ts
 msgid "officeAddin.email.allowAccessToLoad.action"
@@ -517,8 +547,8 @@ msgstr "Gotowe"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
-msgid "officeAddin.emailRenderer.draftChanged"
-msgstr "Wersja robocza zmieniła się od czasu Twojej prośby. Poproś o ponowne przeredagowanie przed jej zastąpieniem."
+#~ msgid "officeAddin.emailRenderer.draftChanged"
+#~ msgstr "Wersja robocza zmieniła się od czasu Twojej prośby. Poproś o ponowne przeredagowanie przed jej zastąpieniem."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
@@ -651,6 +681,11 @@ msgstr "Zaznaczenie zmieniło się po wysłaniu prośby. Zaznacz ponownie orygin
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.subjectReplaceFailed"
 msgstr "Nie udało się zastąpić zaznaczonego tekstu w temacie. Użyj Kopiuj i edytuj temat samodzielnie."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.updateDraftFailed"
+msgstr "Nie udało się zaktualizować propozycji wersji roboczej. Pozostaw tę wersję roboczą otwartą i spróbuj ponownie."
 
 #. js-lingui-explicit-id
 #: src/components/AddinFileSourceSelector.tsx

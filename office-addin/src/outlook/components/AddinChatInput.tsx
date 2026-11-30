@@ -54,6 +54,7 @@ import {
 } from "../providers/OutlookEmailSourceProvider";
 import {
   NO_ITEM_SEND_IDENTITY,
+  getLiveOutlookItemIdentity,
   useOutlookMailItem,
   type AppointmentComposeSnapshot,
   type OutlookMailItemData,
@@ -395,11 +396,10 @@ export const AddinChatInput = forwardRef<
     (!isAppointmentCompose || appointmentRewriteAvailable);
   const hasActiveSelection = selectionCarriable && !choices.selectionDismissed;
 
-  // Draft de-dup marker (#4): what the last send of the draft context left in
-  // this chat (see `OutlookSentDraft`). Client-side by design — the backend is
-  // action-facet toggle-stateless. Reset when the chat changes so a fresh
-  // chat re-sends the draft. The send reads the ref; the draft chip reads the
-  // state, so it re-renders when the marker moves.
+  // Appointment de-dup marker: what the last send left in this chat (see
+  // `OutlookSentDraft`). Message drafts always carry their current body.
+  // Reset when the chat changes so a fresh chat re-sends the appointment.
+  // The send reads the ref; the draft chip reads the state.
   const lastSentDraftRef = useRef<OutlookSentDraft | null>(null);
   const [lastSentDraft, setLastSentDraft] = useState<OutlookSentDraft | null>(
     null,
@@ -413,7 +413,7 @@ export const AddinChatInput = forwardRef<
     // Reset the dedup marker when the chat genuinely changes — but NOT when a
     // brand-new chat just received its id on first send (null → id is the same
     // conversation continuing). Otherwise the second message would needlessly
-    // re-send the unchanged draft.
+    // re-send the unchanged appointment.
     const isNewChatGettingItsId =
       lastDraftChatIdRef.current == null && chatId != null;
     lastDraftChatIdRef.current = chatId;
@@ -1107,33 +1107,45 @@ export const AddinChatInput = forwardRef<
       // so neutral-context completions still count as fresh (item-independent
       // actions like create-appointment can run) while item-bound
       // executors treat it as a mismatch and fail closed.
-      const sendItemIdentity = itemIdentity ?? NO_ITEM_SEND_IDENTITY;
+      // The host can switch items before the provider's React state catches up.
+      const providerItemIdentity = itemIdentity;
+      const liveItemIdentity = getLiveOutlookItemIdentity();
+      const sendItemIdentity = liveItemIdentity ?? NO_ITEM_SEND_IDENTITY;
       const sendConversationKey = conversationKey;
       const sendItemKey = itemKey;
       setSendFailure(null);
 
-      // The draft is re-read from the LIVE item at send time: body edits fire
-      // no event, so render time can hold an older body (text typed just
-      // before Send, or a draft that was empty when it opened), and the de-dup
-      // would compare that older body with itself. The read also lands in
-      // render state, so the chip after the send judges the next one from it.
-      // Each read is bounded (message 2 s, appointment 5 s per field) and
-      // falls back to what render time read last, so a wedged host degrades
-      // to the old behavior instead of holding the send.
+      // Body edits fire no event, so each request re-reads the live draft.
+      // Each read is bounded (message 2 s, appointment 5 s per field) and may
+      // fall back to the provider's last snapshot only for the same item.
       const [live, bodyFormat] = await Promise.all([
         refreshLiveDraft(),
-        // The live item can race away from compose (pinned pane, the user
-        // clicked a received email mid-send). The message must still go out,
-        // just without a compose body format.
         mailItem?.isComposeMode ? readComposeBodyFormat() : undefined,
       ]);
+      if (
+        liveItemIdentity !== providerItemIdentity ||
+        getLiveOutlookItemIdentity() !== liveItemIdentity
+      ) {
+        setSendFailure({
+          error: new Error(
+            t({
+              id: "officeAddin.chatInput.itemChangedDuringSend",
+              message:
+                "The open email or appointment changed. Check it and send again.",
+            }),
+          ),
+          dropKeys: stagedDrops.map((staged) => staged.key),
+        });
+        restoreDraft(message, inputFileIds);
+        return;
+      }
       const recipients = live.recipients;
       const appointmentSnapshot = isAppointmentCompose
         ? (live.appointment ?? null)
         : null;
 
       // Build the action facet (selection rewrite vs. draft review) via a pure
-      // resolver so the selection-priority and draft de-dup rules stay testable.
+      // resolver so selection priority and appointment de-dup stay testable.
       //
       // `outlook_review_draft` only ever carries the user's OWN draft: compose
       // mode is required (`isDraftContextIncluded`), so a read-mode email body
@@ -1206,13 +1218,13 @@ export const AddinChatInput = forwardRef<
         });
       const actionFacet = withOutlookItemIdentity(
         resolvedFacet,
-        itemIdentity,
+        liveItemIdentity,
         availableFacetArgs,
       );
       // Rolled back on a declined send: the marker means "already sent".
       const previousSentDraft = lastSentDraftRef.current;
       if (sentDraftFingerprint !== null) {
-        // Remember what we sent so an unchanged follow-up de-dupes (#4).
+        // Unchanged appointment context can be omitted on follow-ups.
         rememberSentDraft({ sent: sentDraftFingerprint, recipients });
       }
 
@@ -1283,9 +1295,7 @@ export const AddinChatInput = forwardRef<
         };
         if (filesToUpload.length === 0) {
           // No files resolved (e.g. only dismissed drops remain), but the
-          // action facet must still ride along: the dedup marker was already
-          // advanced above, so omitting the facet here would send without it
-          // AND then suppress the same unchanged draft on the next send.
+          // request still needs its current draft or appointment context.
           chatInputProps.onSendMessage(
             message,
             inputFileIds,

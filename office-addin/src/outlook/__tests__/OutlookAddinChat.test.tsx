@@ -9,11 +9,25 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createMockMessageCompose } from "../../test/mocks/outlook/composeMail";
+import {
+  installMockMailbox,
+  uninstallMockMailbox,
+} from "../../test/mocks/outlook/mailbox";
 import { OutlookAddinChat as AddinChat } from "../OutlookAddinChat";
+import {
+  OutlookDraftUpdateProvider,
+  useOutlookDraftUpdate,
+} from "../providers/OutlookDraftUpdateProvider";
 import { OutlookEmailSourceProvider } from "../providers/OutlookEmailSourceProvider";
 
+import type { AddinChatController } from "../../core/AddinChatCore";
 import type * as OfficeDragAndDropModule from "../../hooks/useOfficeDragAndDrop";
 import type * as OutlookMailListDragModule from "../hooks/useOutlookMailListDrag";
+import type { OutlookDraftUpdate } from "../providers/OutlookDraftUpdateProvider";
+import type * as OutlookMailItemModule from "../providers/OutlookMailItemProvider";
+import type * as OutlookRecipientsModule from "../utils/outlookComposeRecipients";
+import type * as OutlookDraftReplacementModule from "../utils/outlookDraftReplacement";
 import type { MutableRefObject, ReactNode } from "react";
 
 // The SE crash regression test for ERMAIN-353: AddinChat used to call the
@@ -40,18 +54,28 @@ const {
   chatState,
   inputProps,
   editState,
+  editMessageMock,
+  draftSnapshotMock,
+  liveItemIdentityMock,
+  recipientsMock,
+  updateApi,
 } = vi.hoisted(() => {
   function recordedProps(): { current: Record<string, unknown> } {
     return { current: {} };
   }
   return {
+    editMessageMock: vi.fn(async () => {}),
+    draftSnapshotMock: vi.fn(),
+    liveItemIdentityMock: vi.fn(),
+    recipientsMock: vi.fn(),
+    updateApi: { current: null as OutlookDraftUpdate | null },
     chatState: {
       currentChatId: null as string | null,
       messageOrder: [] as string[],
     },
     inputProps: recordedProps(),
     editState: {
-      facets: [] as { id: string }[],
+      facets: [] as { id: string; allowed_args?: string[] }[],
       value: null as null | {
         isActionFacetAvailable?: (facetId: string) => boolean;
       },
@@ -79,6 +103,19 @@ const {
   };
 });
 
+vi.mock("../providers/OutlookMailItemProvider", async (importOriginal) => ({
+  ...(await importOriginal<typeof OutlookMailItemModule>()),
+  getLiveOutlookItemIdentity: liveItemIdentityMock,
+}));
+vi.mock("../utils/outlookDraftReplacement", async (importOriginal) => ({
+  ...(await importOriginal<typeof OutlookDraftReplacementModule>()),
+  readComposeDraftSnapshot: draftSnapshotMock,
+}));
+vi.mock("../utils/outlookComposeRecipients", async (importOriginal) => ({
+  ...(await importOriginal<typeof OutlookRecipientsModule>()),
+  readComposeRecipients: recipientsMock,
+}));
+
 vi.mock("../components/sessionAskToast", () => ({
   dismissSessionToasts: dismissSessionToastsMock,
   showSessionAskToast: vi.fn(),
@@ -92,7 +129,7 @@ vi.mock("@erato/frontend/library", async () => {
       messages: {},
       messageOrder: chatState.messageOrder,
       sendMessage: vi.fn(async () => {}),
-      editMessage: vi.fn(async () => {}),
+      editMessage: editMessageMock,
       regenerateMessage: vi.fn(async () => {}),
       isMessagingLoading: false,
       isPendingResponse: false,
@@ -108,6 +145,13 @@ vi.mock("@erato/frontend/library", async () => {
       header: null,
       composerLocked: chatHeaderState.composerLocked,
     }),
+    extractTextFromContent: (
+      content: { content_type: string; text?: string }[],
+    ) =>
+      content
+        .filter((part) => part.content_type === "text")
+        .map((part) => part.text)
+        .join("\n\n"),
     useConversationDropzone: useConversationDropzoneMock,
     useFacets: () => ({ data: { action_facets: editState.facets } }),
     MessageEditProvider: ({
@@ -137,6 +181,7 @@ vi.mock("../components/AddinChatInput", async () => {
   return {
     AddinChatInput: (props: Record<string, unknown>) => {
       inputProps.current = props;
+      updateApi.current = useOutlookDraftUpdate();
       const { stagedEmails } = useOutlookEmailSource();
       return (
         <div
@@ -210,6 +255,7 @@ describe("AddinChat without any Graph provider mounted (Exchange SE / unsupporte
       screen.getByTestId("addin-history-drawer-trigger"),
     ).toBeInTheDocument();
     expect(screen.getByTestId("addin-chat-input")).toBeInTheDocument();
+    expect(updateApi.current).not.toBeNull();
   });
 
   it("renders inside the real OutlookEmailSourceProvider without throwing either", () => {
@@ -339,6 +385,255 @@ describe("AddinChat without any Graph provider mounted (Exchange SE / unsupporte
     expect(screen.getByTestId("addin-chat-input")).toHaveAttribute(
       "data-drops",
       "1",
+    );
+  });
+});
+
+describe("Update using the current Outlook draft", () => {
+  let mailbox: ReturnType<typeof installMockMailbox>;
+  const requestText = "  Make this warmer.\nKeep the exact dates.  ";
+  const beforeSend = vi.fn();
+  let controller: AddinChatController;
+  let messages: AddinChatController["messages"];
+
+  function Probe() {
+    updateApi.current = useOutlookDraftUpdate();
+    return null;
+  }
+
+  function tree() {
+    return (
+      <OutlookDraftUpdateProvider controller={controller} messages={messages}>
+        <Probe />
+      </OutlookDraftUpdateProvider>
+    );
+  }
+
+  beforeEach(() => {
+    i18n.activate("en");
+    mailbox = installMockMailbox();
+    mailbox.item = createMockMessageCompose();
+    chatState.currentChatId = "chat-update";
+    editState.facets = [
+      {
+        id: "outlook_review_draft",
+        allowed_args: [
+          "full_body",
+          "body_format",
+          "recipients",
+          "item_identity",
+        ],
+      },
+    ];
+    liveItemIdentityMock.mockReturnValue("compose-update");
+    draftSnapshotMock.mockResolvedValue({
+      bodyText: "Current Outlook text",
+      bodyFormat: Office.CoercionType.Html,
+    });
+    recipientsMock.mockResolvedValue({
+      to: [{ displayName: "Alex", emailAddress: "alex@example.com" }],
+    });
+    messages = {
+      user: {
+        id: "user",
+        role: "user",
+        createdAt: "2026-01-01",
+        content: [{ content_type: "text", text: requestText }],
+        input_files_ids: ["original-file"],
+        action_facet_id: "outlook_review_draft",
+        action_facet_args: { full_body: "Old draft", body_format: "text" },
+      },
+      answer: {
+        id: "answer",
+        role: "assistant",
+        createdAt: "2026-01-01",
+        previous_message_id: "user",
+        content: [],
+        hostArtifact: {
+          facetId: "outlook_review_draft",
+          itemIdentity: "compose-update",
+          draftTarget: { bodyText: "Old draft" },
+        },
+      },
+    } as unknown as AddinChatController["messages"];
+    controller = {
+      currentChatId: "chat-update",
+      activeSelectedFacetIds: ["tone-setting"],
+      messages,
+      messageOrder: ["user", "answer"],
+      controlsContext: { canEdit: true },
+      composerLocked: false,
+      isPendingResponse: false,
+      isMessagingLoading: false,
+      editingMessageId: null,
+      hostCallbacksRef: { current: { beforeSend } },
+      chatInputControls: {
+        setDraftMessage: vi.fn(),
+        clearQueuedMessage: vi.fn(),
+        addUploadedFiles: vi.fn(),
+      },
+    } as unknown as AddinChatController;
+  });
+
+  afterEach(() => {
+    cleanup();
+    uninstallMockMailbox();
+    vi.clearAllMocks();
+    editState.facets = [];
+    chatState.currentChatId = null;
+  });
+
+  it("updates the original request with a fresh persisted facet and leaves the composer alone", async () => {
+    render(tree());
+    expect(updateApi.current?.canUpdateDraft("answer")).toBe(true);
+    await act(() => updateApi.current!.updateDraft("answer", "compose-update"));
+    expect(draftSnapshotMock).toHaveBeenCalledWith("compose-update");
+    expect(editMessageMock).toHaveBeenCalledWith(
+      "user",
+      requestText,
+      ["original-file"],
+      ["tone-setting"],
+      {
+        id: "outlook_review_draft",
+        args: {
+          full_body: "Current Outlook text",
+          body_format: "text",
+          item_identity: "compose-update",
+          recipients: JSON.stringify({
+            to: [{ displayName: "Alex", emailAddress: "alex@example.com" }],
+          }),
+        },
+      },
+    );
+    expect(beforeSend).toHaveBeenCalledWith("compose-update");
+    expect(controller.chatInputControls.setDraftMessage).not.toHaveBeenCalled();
+    expect(
+      controller.chatInputControls.clearQueuedMessage,
+    ).not.toHaveBeenCalled();
+    expect(
+      controller.chatInputControls.addUploadedFiles,
+    ).not.toHaveBeenCalled();
+  });
+
+  it.each(["item", "chat", "branch", "locked", "pending", "permission"])(
+    "refuses a stale or unavailable %s before reading",
+    async (change) => {
+      if (change === "item")
+        liveItemIdentityMock.mockReturnValue("different-draft");
+      if (change === "chat") chatState.currentChatId = "other-chat";
+      if (change === "branch")
+        controller.messageOrder = ["user", "answer", "later-user"];
+      if (change === "locked") controller.composerLocked = true;
+      if (change === "pending") controller.isPendingResponse = true;
+      if (change === "permission") controller.controlsContext.canEdit = false;
+      render(tree());
+      expect(updateApi.current?.canUpdateDraft("answer")).toBe(false);
+      await expect(
+        updateApi.current!.updateDraft("answer", "compose-update"),
+      ).rejects.toThrow();
+      expect(draftSnapshotMock).not.toHaveBeenCalled();
+      expect(editMessageMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["item", "chat", "unmount"])(
+    "refuses a %s change while reading",
+    async (change) => {
+      let finish!: (value: {
+        bodyText: string;
+        bodyFormat: Office.CoercionType;
+      }) => void;
+      draftSnapshotMock.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const view = render(tree());
+      let result!: Promise<void>;
+      act(() => {
+        result = updateApi.current!.updateDraft("answer", "compose-update");
+      });
+      const failed = expect(result).rejects.toThrow();
+      if (change === "item")
+        liveItemIdentityMock.mockReturnValue("different-draft");
+      if (change === "chat") {
+        controller = { ...controller, currentChatId: "different-chat" };
+        view.rerender(tree());
+      }
+      if (change === "unmount") view.unmount();
+      await act(async () => {
+        finish({
+          bodyText: "Current text",
+          bodyFormat: Office.CoercionType.Text,
+        });
+        await failed;
+      });
+      expect(editMessageMock).not.toHaveBeenCalled();
+      expect(beforeSend).not.toHaveBeenCalled();
+    },
+  );
+
+  it("checks the item again after recipients finish", async () => {
+    recipientsMock.mockImplementation(async () => {
+      mailbox.item = createMockMessageCompose();
+      return {};
+    });
+    render(tree());
+    await act(async () => {
+      await expect(
+        updateApi.current!.updateDraft("answer", "compose-update"),
+      ).rejects.toThrow();
+    });
+    expect(editMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("never substitutes the old draft when the live read fails", async () => {
+    draftSnapshotMock.mockRejectedValue(new Error("Read timed out"));
+    render(tree());
+    await act(async () => {
+      await expect(
+        updateApi.current!.updateDraft("answer", "compose-update"),
+      ).rejects.toThrow("Read timed out");
+    });
+    expect(editMessageMock).not.toHaveBeenCalled();
+    expect(updateApi.current?.canUpdateDraft("answer")).toBe(true);
+  });
+  it("admits one update while reading and uses the current facet settings", async () => {
+    let finish!: (value: {
+      bodyText: string;
+      bodyFormat: Office.CoercionType;
+    }) => void;
+    draftSnapshotMock.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const view = render(tree());
+    let result!: Promise<void>;
+    act(() => {
+      result = updateApi.current!.updateDraft("answer", "compose-update");
+    });
+    expect(updateApi.current?.canUpdateDraft("answer")).toBe(false);
+    await expect(
+      updateApi.current!.updateDraft("answer", "compose-update"),
+    ).rejects.toThrow();
+    controller = { ...controller, activeSelectedFacetIds: ["changed-setting"] };
+    view.rerender(tree());
+    await act(async () => {
+      finish({
+        bodyText: "Current text",
+        bodyFormat: Office.CoercionType.Text,
+      });
+      await result;
+    });
+    expect(draftSnapshotMock).toHaveBeenCalledTimes(1);
+    expect(editMessageMock).toHaveBeenCalledTimes(1);
+    expect(editMessageMock).toHaveBeenCalledWith(
+      "user",
+      requestText,
+      ["original-file"],
+      ["changed-setting"],
+      expect.any(Object),
     );
   });
 });

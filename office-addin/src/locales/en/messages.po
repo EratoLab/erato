@@ -375,6 +375,11 @@ msgstr "Processing dropped emails…"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.itemChangedDuringSend"
+msgstr "The open email or appointment changed. Check it and send again."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
 #~ msgid "officeAddin.chatInput.loadingEmailThread"
 #~ msgstr "Loading email thread..."
 
@@ -455,6 +460,31 @@ msgstr "Won't be read by the AI"
 #~ msgstr "Reply to all recipients"
 
 #. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.description"
+msgstr "Update the suggestion using your current draft, or replace your edits with this suggestion."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.replace"
+msgstr "Replace anyway"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.replaceDescription"
+msgstr "Replacing will discard your text edits since this suggestion was created."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.title"
+msgstr "Your draft has changed"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.update"
+msgstr "Update draft"
+
+#. js-lingui-explicit-id
 #: src/outlook/providers/EntraGraphTokenProvider.tsx
 #: src/outlook/utils/outlookContextChips.ts
 msgid "officeAddin.email.allowAccessToLoad.action"
@@ -517,8 +547,8 @@ msgstr "Done!"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
-msgid "officeAddin.emailRenderer.draftChanged"
-msgstr "The draft changed after your request. Ask for a new rewrite before replacing it."
+#~ msgid "officeAddin.emailRenderer.draftChanged"
+#~ msgstr "The draft changed after your request. Ask for a new rewrite before replacing it."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
@@ -651,6 +681,11 @@ msgstr "The selection changed after your request. Select the original passage ag
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.subjectReplaceFailed"
 msgstr "Couldn't replace the selected text in the subject. Use Copy and edit the subject yourself."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.updateDraftFailed"
+msgstr "Couldn't update the draft suggestion. Keep this draft open and try again."
 
 #. js-lingui-explicit-id
 #: src/components/AddinFileSourceSelector.tsx

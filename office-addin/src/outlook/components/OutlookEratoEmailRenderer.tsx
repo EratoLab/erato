@@ -5,14 +5,23 @@ import {
   useOutlookArtifact,
 } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   OutlookProposalStatus,
   useOutlookProposalState,
 } from "./OutlookProposalStatus";
+import { showDraftChangedToast } from "./draftChangedToast";
 import { useNeverAllowedActions } from "../../core/clientActions/useNeverAllowedActions";
 import { useComposeSelectionSnapshot } from "../hooks/composeSelectionStore";
+import { useOutlookDraftUpdate } from "../providers/OutlookDraftUpdateProvider";
 import { useOutlookMailItem } from "../providers/OutlookMailItemProvider";
 import {
   EMAIL_CLIENT_ACTIONS,
@@ -27,6 +36,7 @@ import {
 } from "../utils/outlookComposeWrite";
 import {
   DraftChangedError,
+  DraftItemChangedError,
   DraftPreservationError,
   isCompleteDraft,
   replaceComposeDraft,
@@ -78,6 +88,8 @@ export function OutlookEratoEmailRenderer({
   const hasSelection = composeSelection.data.length > 0;
   const { mailItem, itemIdentity } = useOutlookMailItem();
   const artifact: OutlookHostArtifact | null = useOutlookArtifact();
+  const draftUpdate = useOutlookDraftUpdate();
+  const draftChoiceKey = useId();
   const isDraftReplacement =
     !!artifact?.draftTarget && isCompleteDraft(rawContent);
   const canInsertAtCursor =
@@ -164,7 +176,7 @@ export function OutlookEratoEmailRenderer({
     | "reply"
     | "tooLarge"
     | "staleItem"
-    | "draftChanged"
+    | "updateDraft"
     | "draftPreservation"
     | "replaceDraft"
   >("insert");
@@ -212,6 +224,21 @@ export function OutlookEratoEmailRenderer({
     },
     [scheduleStatusReset],
   );
+
+  const dismissDraftChoiceRef = useRef<(() => void) | null>(null);
+  const draftOperationRef = useRef<AbortController | null>(null);
+  const draftBusyRef = useRef(false);
+  useEffect(() => {
+    const operation = new AbortController();
+    draftOperationRef.current = operation;
+    if (draftBusyRef.current) setStatus("idle");
+    draftBusyRef.current = false;
+    return () => {
+      operation.abort();
+      dismissDraftChoiceRef.current?.();
+      dismissDraftChoiceRef.current = null;
+    };
+  }, [itemIdentity, artifact?.messageId, rawContent]);
 
   const handleInsert = useCallback(
     async (atCursor = false) => {
@@ -265,22 +292,81 @@ export function OutlookEratoEmailRenderer({
       showError("staleItem", 4000);
       return;
     }
-    setComposeAction("replaceDraft");
-    setStatus("inserting");
-    try {
-      await replaceComposeDraft(rawContent, artifact.draftTarget.bodyText);
-      setStatus("done");
-      scheduleStatusReset(2000);
-    } catch (error) {
+    const operation = draftOperationRef.current;
+    if (!operation || operation.signal.aborted || draftBusyRef.current) return;
+    const messageId = artifact.messageId;
+    dismissDraftChoiceRef.current?.();
+    const reportError = (
+      error: unknown,
+      fallback: "replaceDraft" | "updateDraft",
+    ) => {
       showError(
-        error instanceof DraftChangedError
-          ? "draftChanged"
+        error instanceof DraftItemChangedError
+          ? "staleItem"
           : error instanceof DraftPreservationError
             ? "draftPreservation"
-            : "replaceDraft",
+            : fallback,
         4000,
       );
-    }
+    };
+    const update = async () => {
+      if (
+        operation.signal.aborted ||
+        draftBusyRef.current ||
+        !draftUpdate ||
+        !messageId
+      )
+        return;
+      draftBusyRef.current = true;
+      if (statusResetRef.current) clearTimeout(statusResetRef.current);
+      setStatus("inserting");
+      try {
+        await draftUpdate.updateDraft(messageId, expectedItemIdentity);
+        if (!operation.signal.aborted) setStatus("idle");
+      } catch (error) {
+        if (!operation.signal.aborted) reportError(error, "updateDraft");
+      } finally {
+        if (!operation.signal.aborted) draftBusyRef.current = false;
+      }
+    };
+    const replace = async (expectedBodyText: string): Promise<void> => {
+      if (operation.signal.aborted || draftBusyRef.current) return;
+      draftBusyRef.current = true;
+      if (statusResetRef.current) clearTimeout(statusResetRef.current);
+      setComposeAction("replaceDraft");
+      setStatus("inserting");
+      try {
+        await replaceComposeDraft(
+          rawContent,
+          expectedBodyText,
+          expectedItemIdentity,
+          operation.signal,
+        );
+        if (operation.signal.aborted) return;
+        setStatus("done");
+        scheduleStatusReset(2000);
+      } catch (error) {
+        if (operation.signal.aborted) return;
+        if (error instanceof DraftChangedError) {
+          setStatus("idle");
+          dismissDraftChoiceRef.current = showDraftChangedToast({
+            dedupeKey: `outlook-draft-changed:${draftChoiceKey}`,
+            onUpdate:
+              messageId && draftUpdate?.canUpdateDraft(messageId)
+                ? () => void update()
+                : undefined,
+            // This authorizes only the text observed at the conflict, never
+            // arbitrary edits made while the choice is open. All guards run again.
+            onReplace: () => void replace(error.currentBodyText),
+          });
+        } else {
+          reportError(error, "replaceDraft");
+        }
+      } finally {
+        if (!operation.signal.aborted) draftBusyRef.current = false;
+      }
+    };
+    await replace(artifact.draftTarget.bodyText);
   }, [
     isStreaming,
     artifact,
@@ -289,6 +375,8 @@ export function OutlookEratoEmailRenderer({
     rawContent,
     scheduleStatusReset,
     showError,
+    draftChoiceKey,
+    draftUpdate,
   ]);
 
   // A click IS the consent: the reply form is the native review surface
@@ -505,11 +593,11 @@ export function OutlookEratoEmailRenderer({
       )}
       {status === "error" && (
         <p role="alert" className="mt-1 text-xs text-theme-error-fg">
-          {errorKind === "draftChanged"
+          {errorKind === "updateDraft"
             ? t({
-                id: "officeAddin.emailRenderer.draftChanged",
+                id: "officeAddin.emailRenderer.updateDraftFailed",
                 message:
-                  "The draft changed after your request. Ask for a new rewrite before replacing it.",
+                  "Couldn't update the draft suggestion. Keep this draft open and try again.",
               })
             : errorKind === "draftPreservation"
               ? t({

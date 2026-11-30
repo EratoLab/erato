@@ -375,6 +375,11 @@ msgstr "Procesando los correos electrónicos soltados…"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.itemChangedDuringSend"
+msgstr "El correo o la cita ha cambiado. Comprueba el contenido y vuelve a enviar."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
 #~ msgid "officeAddin.chatInput.loadingEmailThread"
 #~ msgstr "Cargando conversación de correo electrónico..."
 
@@ -455,6 +460,31 @@ msgstr "La IA no lo leerá"
 #~ msgstr "Responder a todos los destinatarios"
 
 #. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.description"
+msgstr "Actualiza la sugerencia con tu borrador actual o sustituye tus cambios por esta sugerencia."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.replace"
+msgstr "Reemplazar de todos modos"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.replaceDescription"
+msgstr "Al reemplazar se descartarán los cambios de texto realizados desde que se creó esta sugerencia."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.title"
+msgstr "Tu borrador ha cambiado"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/draftChangedToast.ts
+msgid "officeAddin.draftChanged.update"
+msgstr "Actualizar borrador"
+
+#. js-lingui-explicit-id
 #: src/outlook/providers/EntraGraphTokenProvider.tsx
 #: src/outlook/utils/outlookContextChips.ts
 msgid "officeAddin.email.allowAccessToLoad.action"
@@ -517,8 +547,8 @@ msgstr "Listo"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
-msgid "officeAddin.emailRenderer.draftChanged"
-msgstr "El borrador ha cambiado desde tu solicitud. Pide una nueva versión antes de reemplazarlo."
+#~ msgid "officeAddin.emailRenderer.draftChanged"
+#~ msgstr "El borrador ha cambiado desde tu solicitud. Pide una nueva versión antes de reemplazarlo."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
@@ -651,6 +681,11 @@ msgstr "La selección cambió después de tu solicitud. Vuelve a seleccionar el 
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.subjectReplaceFailed"
 msgstr "No se pudo reemplazar el texto seleccionado en el asunto. Usa Copiar y edita el asunto manualmente."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.updateDraftFailed"
+msgstr "No se pudo actualizar la sugerencia del borrador. Mantén este borrador abierto e inténtalo de nuevo."
 
 #. js-lingui-explicit-id
 #: src/components/AddinFileSourceSelector.tsx
