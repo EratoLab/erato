@@ -7,8 +7,8 @@ import type {
   TopBarButtonKind,
   TopBarButtons,
 } from "@/lib/shell/contract/topBarButtons";
-import type { ShellIconName } from "@/lib/shell/icons/shellIcon";
 import type { Named } from "@/lib/shell/icons/namedIcons";
+import type { ShellIconName } from "@/lib/shell/icons/shellIcon";
 
 /** One of the page's round buttons over its top, measured where it stands. */
 export interface TopBarButtonState {

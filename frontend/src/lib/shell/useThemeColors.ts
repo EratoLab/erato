@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 
+import { themeColor } from "./colors";
+
 /**
  * A piece's colours, as `read` takes them from the page's theme (with
  * `themeColor`) for the appearance shown now. Null until read, where not
@@ -25,4 +27,21 @@ export function useThemeColors<Colors>(
     );
   }, [wanted, read, theme, effectiveTheme]);
   return wanted ? colors : null;
+}
+
+/**
+ * The theme's accent and the colour on it, for the appearance the page shows
+ * now: a piece's round button, a badge. Null until read, or where the theme
+ * gives none, and the page's own piece then shows.
+ */
+export function useAccentColors(
+  wanted: boolean,
+): { accent: string; onAccent: string } | null {
+  return useThemeColors(wanted, readAccentColors);
+}
+
+function readAccentColors(): { accent: string; onAccent: string } | null {
+  const accent = themeColor("--theme-action-primary-bg");
+  const onAccent = themeColor("--theme-action-primary-fg");
+  return accent && onAccent ? { accent, onAccent } : null;
 }

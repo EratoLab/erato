@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { hostShellWithCapability } from "@/lib/hostShell";
-import { themeColor } from "@/lib/shell/colors";
 import {
   COMPOSER_BAR_CAPABILITY,
   COMPOSER_BAR_EVENT,
@@ -19,13 +18,11 @@ import {
 } from "@/lib/shell/contract/shellPayload";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
-import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
 
 import type {
   ComposerSelection,
   ShellComposerBar,
-  ShellComposerColors,
 } from "@/lib/shell/contract/composerBar";
 import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
@@ -204,21 +201,4 @@ export function useComposerBar({
   };
 
   return { active: drawn, height: drawn ? height : 0, focus };
-}
-
-/**
- * The theme's accent and the colour on it, for the appearance the page shows
- * now, as the bar's round button draws them; null until read, or where the
- * theme gives none, and the web composer then shows.
- */
-export function useComposerBarColors(
-  wanted: boolean,
-): ShellComposerColors | null {
-  return useThemeColors(wanted, readComposerColors);
-}
-
-function readComposerColors(): ShellComposerColors | null {
-  const accent = themeColor("--theme-action-primary-bg");
-  const onAccent = themeColor("--theme-action-primary-fg");
-  return accent && onAccent ? { accent, onAccent } : null;
 }

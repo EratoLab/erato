@@ -35,9 +35,9 @@ describe("the topBarButtons catalogue's rows", () => {
     expect(fixtures.kitRow).toBeNull();
     expect(fixtures.covered).toBeNull();
     expect(fixtures.noneStanding).toBeNull();
-    expect(buttonsOf(fixtures.conversation)?.buttons.map((b) => b.kind)).toEqual(
-      ["panel", "share"],
-    );
+    expect(
+      buttonsOf(fixtures.conversation)?.buttons.map((b) => b.kind),
+    ).toEqual(["panel", "share"]);
   });
 
   it("counts up to what a badge shows, and marks only what is on", () => {

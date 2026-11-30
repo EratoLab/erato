@@ -47,10 +47,15 @@ import {
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { claimLeftEdge, LEFT_EDGE_SWIPE_CAPABILITY } from "@/lib/hostLeftEdge";
 import { hostShellWithCapability } from "@/lib/hostShell";
+import { TOP_BAR_BUTTON_KIND } from "@/lib/shell/contract/topBarButtons";
 import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
+import {
+  useNativeTopBarButtons,
+  useTopBarButton,
+} from "@/lib/shell/topBar/useTopBarButtons";
 import {
   useAssistantsFeature,
   useScheduledFeature,
@@ -115,6 +120,9 @@ const ASSISTANTS_SECTION_EXPANDED_STORAGE_KEY =
 
 const GENERATION_ANNOUNCE_DEBOUNCE_MS = 1000;
 
+/** A control that is not the floating one: nothing for an app to draw. */
+const NO_ELEMENT: RefObject<HTMLButtonElement | null> = { current: null };
+
 /**
  * The expand control, wherever the sidebar is collapsed. It reads the
  * attention count itself so a count change repaints this button rather than
@@ -127,14 +135,37 @@ const SidebarExpandToggle = ({
   onToggle,
   className,
   children,
+  topBarButton,
 }: {
   ref?: Ref<HTMLButtonElement>;
   surface: SidebarToggleSurface;
   onToggle?: () => void;
   className?: string;
   children?: ReactNode;
+  /**
+   * The floating control as `ref` holds it: a host app may draw it as its
+   * own glass button (topBarButtons) while this one keeps its place unseen.
+   */
+  topBarButton?: RefObject<HTMLButtonElement | null>;
 }) => {
   const attentionCount = useGenerationIndicatorCount();
+  const label =
+    attentionCount > 0
+      ? t({
+          id: "chat.history.generation.expandWithAttention",
+          message: plural(attentionCount, {
+            one: "expand sidebar, # chat needs attention",
+            other: "expand sidebar, # chats need attention",
+          }),
+        })
+      : t`expand sidebar`;
+  const appDraws = useTopBarButton(
+    TOP_BAR_BUTTON_KIND.panel,
+    topBarButton ?? NO_ELEMENT,
+    topBarButton && onToggle
+      ? { label, badge: attentionCount, onTap: onToggle }
+      : null,
+  );
 
   return (
     <SidebarToggle
@@ -142,20 +173,10 @@ const SidebarExpandToggle = ({
       surface={surface}
       expanded={false}
       onClick={onToggle}
-      label={
-        attentionCount > 0
-          ? t({
-              id: "chat.history.generation.expandWithAttention",
-              message: plural(attentionCount, {
-                one: "expand sidebar, # chat needs attention",
-                other: "expand sidebar, # chats need attention",
-              }),
-            })
-          : t`expand sidebar`
-      }
+      label={label}
       attentionCount={attentionCount}
       badgeTestId="sidebar-generation-badge"
-      className={className}
+      className={clsx(className, appDraws && "invisible")}
     >
       {children}
     </SidebarToggle>
@@ -905,6 +926,11 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       [navigate, closeDrawerAfterPick],
     );
 
+    // The round buttons over the page's top, its Share among them: a kit's
+    // own content in that row keeps the whole row the page's.
+    useNativeTopBarButtons({
+      kitRow: componentRegistry.ChatTopLeftAccessory != null,
+    });
     const nativePanel = useNativeChatListPanel({
       enabled:
         isNarrowScreen &&
@@ -1058,6 +1084,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
           {isHiddenMode && (
             <SidebarExpandToggle
               ref={expandToggleRef}
+              topBarButton={expandToggleRef}
               surface="floating"
               onToggle={nativePanel.drawn ? nativePanel.open : onToggleCollapse}
               className="absolute left-2 top-2 z-[43] touch-phone:left-[var(--phone-edge-inset)]"

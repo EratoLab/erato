@@ -146,12 +146,12 @@ import {
 import {
   offersComposerBar,
   useComposerBar,
-  useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
+import { useAccentColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
 import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
@@ -3799,7 +3799,7 @@ export const ChatInput = ({
   // It draws what the web composer would, from the same values; any state it
   // does not cover keeps the web composer, whole.
   const barOffered = oneLineComposer && offersComposerBar();
-  const barColors = useComposerBarColors(barOffered);
+  const barColors = useAccentColors(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
   );
