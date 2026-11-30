@@ -4,7 +4,7 @@ import type { Box, Color, SetResult } from "./shapes.v1.generated";
 import type { Icon, Text } from "./systemMenus.v1.generated";
 
 /**
- * What the page sends to a host app that offers `topBarButtons: 1`, and what the app sends back. A host draws the round buttons that float over the top of the page (the side panel's, a chat's Share) as the system's own glass buttons, each over the page's own button, which keeps its place unseen; what a tap does stays the page's. The page shows its own buttons when the capability is missing or the app answers `unsupported`. The buttons last until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.
+ * What the page sends to a host app that offers `topBarButtons: 1`, and what the app sends back. A host draws the round buttons that float over the top of the page (the side panel's, a chat's Share) as the system's own glass buttons, each over the page's own button, which keeps its place unseen; what a tap does stays the page's. The page shows its own buttons when the capability is missing or the app answers `unsupported`, and hides the app's while it shows something over itself (a dialog, a sheet), which the app's would float on. The buttons last until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.
  */
 export type TopBarButtons1 = Request | AppMessage;
 /**
@@ -29,7 +29,7 @@ export interface SetRequest {
  */
 export interface Buttons {
   /**
-   * Each kind once.
+   * Each kind once; the limit leaves room for kinds a later version adds.
    */
   buttons: Button[];
   colors: Colors;
@@ -50,7 +50,7 @@ export interface Button {
    */
   badge?: number;
   /**
-   * The icon in the accent colour: what the button controls is on (a chat's shared link is live).
+   * The button drawn in the accent colour: what it controls is on (a chat's shared link is live).
    */
   active?: true;
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/topBarButtons.v1.schema.json",
   "title": "topBarButtons 1",
-  "description": "What the page sends to a host app that offers `topBarButtons: 1`, and what the app sends back. A host draws the round buttons that float over the top of the page (the side panel's, a chat's Share) as the system's own glass buttons, each over the page's own button, which keeps its place unseen; what a tap does stays the page's. The page shows its own buttons when the capability is missing or the app answers `unsupported`. The buttons last until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "description": "What the page sends to a host app that offers `topBarButtons: 1`, and what the app sends back. A host draws the round buttons that float over the top of the page (the side panel's, a chat's Share) as the system's own glass buttons, each over the page's own button, which keeps its place unseen; what a tap does stays the page's. The page shows its own buttons when the capability is missing or the app answers `unsupported`, and hides the app's while it shows something over itself (a dialog, a sheet), which the app's would float on. The buttons last until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
   "oneOf": [
     {
       "$ref": "#/$defs/Request"
@@ -91,7 +91,7 @@
       "additionalProperties": false,
       "properties": {
         "buttons": {
-          "description": "Each kind once.",
+          "description": "Each kind once; the limit leaves room for kinds a later version adds.",
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
@@ -130,7 +130,7 @@
           "maximum": 999
         },
         "active": {
-          "description": "The icon in the accent colour: what the button controls is on (a chat's shared link is live).",
+          "description": "The button drawn in the accent colour: what it controls is on (a chat's shared link is live).",
           "const": true
         }
       }
