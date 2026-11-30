@@ -67,6 +67,8 @@ export interface FakeDeck {
   pictureFails?: boolean;
   /** A batch that asks for a slide picture settles only on `host.releaseHang()`. */
   pictureHangs?: boolean;
+  /** What insertSlidesFromBase64 adds, whatever the file; absent: the insert fails its batch. */
+  insertedSlides?: FakeSlide[];
 }
 
 export interface FakeFile {
@@ -100,6 +102,7 @@ export interface FakePowerPointHost {
   openFiles: number;
   slicesRead: number[];
   pictureRequests: { slideId: string; width?: number; height?: number }[];
+  inserts: { base64: string; options?: PowerPoint.InsertSlideOptions }[];
   /** Lets a hung sync go on as if PowerPoint had answered late. */
   releaseHang: () => void;
 }
@@ -213,6 +216,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     openFiles: 0,
     slicesRead: [],
     pictureRequests: [],
+    inserts: [],
     releaseHang: () => {},
   };
   const state: State = { pending: [], poison: null, hang: false };
@@ -401,6 +405,11 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         if (index < 0) fail("ItemNotFound");
         return index >= 0 ? slides[index] : nullSlide();
       },
+      // Into the loaded items too: a collection loaded again after the insert lists the new slides.
+      insert: (at: number, added: FakeSlide[]) => {
+        deck.slides.splice(at, 0, ...added);
+        slides.splice(at, 0, ...added.map(slideProxy));
+      },
     });
   };
 
@@ -436,8 +445,24 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       state.poison = null;
       state.pending = [];
       state.hang = false;
+      const slides = presentation();
       context.presentation = {
-        slides: presentation(),
+        slides,
+        // As documented: after targetSlideId, at the start without one, SlideNotFound for an unknown id.
+        insertSlidesFromBase64: (
+          base64File: string,
+          options?: PowerPoint.InsertSlideOptions,
+        ) => {
+          host.inserts.push({ base64: base64File, options });
+          const target = options?.targetSlideId;
+          const at = target
+            ? deck.slides.findIndex((slide) => slide.id === target) + 1
+            : 0;
+          if (target && at === 0) fail("SlideNotFound");
+          else if (!deck.insertedSlides) fail("insert failed");
+          const added = deck.insertedSlides ?? [];
+          state.pending.push(() => slides.insert(at, added));
+        },
         getSelectedSlides: () => {
           if (deck.selectionFails) fail("no selection in this view");
           const ids = deck.selectedSlideIds ?? [];

@@ -1,5 +1,6 @@
 import { registerClientToolExecutor } from "@erato/frontend/library";
 
+import { insertSlidesTool } from "./powerpointInsertSlides";
 import {
   readPowerPointPresentation,
   readPowerPointSelection,
@@ -19,6 +20,8 @@ export const POWERPOINT_READ_PRESENTATION_TOOL = "powerpoint_read_presentation";
 export const POWERPOINT_READ_SLIDE_TOOL = "powerpoint_read_slide";
 export const POWERPOINT_READ_SELECTION_TOOL = "powerpoint_read_selection";
 export const POWERPOINT_VIEW_SLIDE_TOOL = "powerpoint_view_slide";
+/** ERMAIN-1372 spike only: no approval card, no undo. */
+export const POWERPOINT_INSERT_SLIDES_TOOL = "powerpoint_insert_slides";
 
 const inclusionOff = (): Promise<ClientToolExecutionResult> =>
   Promise.resolve({ ok: false, error: "Presentation inclusion is off." });
@@ -37,6 +40,7 @@ export function registerPowerPointClientTools({
   readEnabled,
   listed,
   view,
+  insertSlides = false,
 }: {
   support: PowerPointReadSupport;
   /** The presentation is included right now. */
@@ -48,6 +52,8 @@ export function registerPowerPointClientTools({
    * that takes pictures and uploads on.
    */
   view?: { listed: () => boolean; limits: () => SlidePictureLimits };
+  /** The host has PowerPointApi 1.2's insertSlidesFromBase64. */
+  insertSlides?: boolean;
 }): () => void {
   const tools: [string, boolean, ClientToolExecutor][] = [
     [
@@ -86,5 +92,16 @@ export function registerPowerPointClientTools({
         view.listed,
       ),
     );
+  if (insertSlides && support.slides) {
+    const insert = insertSlidesTool(support);
+    unregister.push(
+      registerClientToolExecutor(
+        POWERPOINT_INSERT_SLIDES_TOOL,
+        (input, context) =>
+          readEnabled() ? insert(input, context) : inclusionOff(),
+        listed,
+      ),
+    );
+  }
   return () => unregister.forEach((stop) => stop());
 }

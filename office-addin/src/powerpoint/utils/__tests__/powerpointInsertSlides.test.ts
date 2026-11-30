@@ -1,0 +1,258 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  installFakePowerPoint,
+  removeFakePowerPoint,
+  requirementsUpTo,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import {
+  POWERPOINT_INSERT_SLIDES_TOOL,
+  registerPowerPointClientTools,
+} from "../powerpointClientTools";
+import { powerpointReadSupport } from "../powerpointReadSupport";
+
+import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import type {
+  ClientToolCallContext,
+  ClientToolExecutor,
+} from "@erato/frontend/library";
+
+const mocks = vi.hoisted(() => ({
+  registered: [] as {
+    name: string;
+    executor: ClientToolExecutor;
+    isAvailable: () => boolean;
+  }[],
+  fetchGetFile: vi.fn(),
+}));
+vi.mock("@erato/frontend/library", async () => {
+  const mock = await import("../../../test/helpers/eratoLibraryMock");
+  return mock.createEratoLibraryMock({
+    registerClientToolExecutor: (
+      name: string,
+      executor: ClientToolExecutor,
+      isAvailable: () => boolean = () => true,
+    ) => {
+      mocks.registered.push({ name, executor, isAvailable });
+      return () => {};
+    },
+    fetchGetFile: mocks.fetchGetFile,
+    fetchWithAuthRecovery: (send: () => Promise<Response>) => send(),
+  });
+});
+
+const FULL = powerpointReadSupport(requirementsUpTo("1.10"));
+const PPTX = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+const PPTX_BASE64 = btoa(String.fromCharCode(...PPTX));
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  mocks.fetchGetFile.mockResolvedValue({
+    id: "file-1",
+    filename: "concept.pptx",
+    download_url: "https://storage.example/presigned",
+    preview_url: "/api/v1beta/files/file-1/preview",
+  });
+  fetchMock.mockResolvedValue(new Response(PPTX, { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  mocks.registered.length = 0;
+  mocks.fetchGetFile.mockReset();
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  removeFakePowerPoint();
+});
+
+const deck = (overrides: Partial<FakeDeck> = {}): FakeDeck => ({
+  slides: ["256#", "257#", "258#"].map((id) => ({ id, shapes: [] })),
+  selectedSlideIds: ["257#"],
+  insertedSlides: [
+    { id: "300#", layout: "Concept", master: "Erato", shapes: [] },
+  ],
+  ...overrides,
+});
+
+let callCount = 0;
+const context = (): ClientToolCallContext => ({
+  toolCallId: `call-${++callCount}`,
+  messageId: "turn-1",
+  chatId: "chat-1",
+});
+
+function register({
+  insertSlides = true,
+  included = true,
+  listed = () => true,
+}: {
+  insertSlides?: boolean;
+  included?: boolean;
+  listed?: () => boolean;
+} = {}) {
+  registerPowerPointClientTools({
+    support: FULL,
+    readEnabled: () => included,
+    listed,
+    insertSlides,
+  });
+  return mocks.registered.find(
+    (entry) => entry.name === POWERPOINT_INSERT_SLIDES_TOOL,
+  );
+}
+
+describe("powerpoint_insert_slides (spike)", () => {
+  it("inserts the file after the given slide and reports the new slides", async () => {
+    const host = installFakePowerPoint(deck());
+    const result = await register()!.executor(
+      {
+        fileId: "erato-file://file-1",
+        formatting: "UseDestinationTheme",
+        afterSlideId: "257#",
+      },
+      context(),
+    );
+
+    expect(mocks.fetchGetFile).toHaveBeenCalledWith(
+      { pathParams: { fileId: "file-1" } },
+      undefined,
+    );
+    expect(fetchMock.mock.calls[0][0]).toMatch(
+      /\/api\/v1beta\/files\/file-1\/preview$/,
+    );
+    expect(host.inserts).toEqual([
+      {
+        base64: PPTX_BASE64,
+        options: { formatting: "UseDestinationTheme", targetSlideId: "257#" },
+      },
+    ]);
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        file: { id: "file-1", name: "concept.pptx", bytes: PPTX.length },
+        formatting: "UseDestinationTheme",
+        afterSlideId: "257#",
+        selectedSlideIdsBefore: ["257#"],
+        slideCountBefore: 3,
+        slideCountAfter: 4,
+        inserted: [
+          { id: "300#", position: 3, layout: "Concept", master: "Erato" },
+        ],
+        elapsedMs: {
+          download: expect.any(Number),
+          insert: expect.any(Number),
+          total: expect.any(Number),
+        },
+      },
+    });
+  });
+
+  it("leaves the target to PowerPoint without afterSlideId", async () => {
+    const host = installFakePowerPoint(deck());
+    const result = await register()!.executor(
+      {
+        fileId: "file-1",
+        formatting: "KeepSourceFormatting",
+        afterSlideId: null,
+      },
+      context(),
+    );
+    expect(host.inserts[0].options).toEqual({
+      formatting: "KeepSourceFormatting",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      result: { inserted: [{ id: "300#", position: 1 }] },
+    });
+  });
+
+  it("returns PowerPoint's error verbatim and inserts nothing", async () => {
+    installFakePowerPoint(deck({ insertedSlides: undefined }));
+    const result = await register()!.executor(
+      { fileId: "file-1", formatting: "KeepSourceFormatting" },
+      context(),
+    );
+    expect(result).toEqual({
+      ok: false,
+      error: expect.stringMatching(
+        /^PowerPoint failed while insertSlidesFromBase64 \(file "concept\.pptx", 7 bytes, formatting KeepSourceFormatting, afterSlideId null, \d+ ms in total\): code: GeneralException; message: insert failed$/,
+      ),
+    });
+  });
+
+  it("reports an unknown target slide", async () => {
+    installFakePowerPoint(deck());
+    const result = await register()!.executor(
+      {
+        fileId: "file-1",
+        formatting: "UseDestinationTheme",
+        afterSlideId: "999#",
+      },
+      context(),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("message: SlideNotFound"),
+    });
+  });
+
+  it("refuses an unknown formatting without downloading", async () => {
+    const host = installFakePowerPoint(deck());
+    const result = await register()!.executor(
+      { fileId: "file-1", formatting: "Theme" },
+      context(),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      validationErrors: [{ path: "/formatting" }],
+    });
+    expect(mocks.fetchGetFile).not.toHaveBeenCalled();
+    expect(host.runs).toBe(0);
+  });
+
+  it("says when the file cannot be downloaded, without touching PowerPoint", async () => {
+    const host = installFakePowerPoint(deck());
+    fetchMock.mockResolvedValue(new Response("", { status: 404 }));
+    const result = await register()!.executor(
+      { fileId: "file-1", formatting: "UseDestinationTheme" },
+      context(),
+    );
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "The file file-1 could not be downloaded (HTTP 404, not accepted).",
+    });
+    expect(host.runs).toBe(0);
+  });
+
+  it("answers a replayed call with its first result and inserts once", async () => {
+    const host = installFakePowerPoint(deck());
+    const executor = register()!.executor;
+    const call = context();
+    const input = { fileId: "file-1", formatting: "UseDestinationTheme" };
+    const first = await executor(input, call);
+    await expect(executor(input, call)).resolves.toBe(first);
+    expect(host.inserts).toHaveLength(1);
+  });
+
+  it("is registered only on a host that can insert, and listed with the reads", () => {
+    expect(register({ insertSlides: false })).toBeUndefined();
+    let listed = false;
+    const entry = register({ listed: () => listed })!;
+    expect(entry.isAvailable()).toBe(false);
+    listed = true;
+    expect(entry.isAvailable()).toBe(true);
+  });
+
+  it("answers that inclusion is off without downloading", async () => {
+    const host = installFakePowerPoint(deck());
+    await expect(
+      register({ included: false })!.executor(
+        { fileId: "file-1", formatting: "UseDestinationTheme" },
+        context(),
+      ),
+    ).resolves.toEqual({ ok: false, error: "Presentation inclusion is off." });
+    expect(mocks.fetchGetFile).not.toHaveBeenCalled();
+    expect(host.runs).toBe(0);
+  });
+});

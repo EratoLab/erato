@@ -1,0 +1,23 @@
+# ERMAIN-1372 spike only, never shipped. Copy into backend/ next to
+# subscription-erato-action-facets.auto.erato.toml; "zz-" sorts after it, so this
+# file's keys win. Tables merge key by key and arrays are replaced, so only the
+# facet's tool_call_allowlist changes. Restart the backend after copying.
+#
+# The facet text still says "LIMITS: You cannot change the presentation from
+# here." If the model refuses to insert, ask for the tool by name.
+
+[client_tools.tools.powerpoint_insert_slides]
+name = "powerpoint_insert_slides"
+namespace = "powerpoint"
+requires_client_registration = true
+description = "Inserts slides from a PPTX file attached in this chat into the open presentation after the given slide. Use it when the user asks to put a generated slide into the deck."
+parameters = '''{"type":"object","additionalProperties":false,"required":["fileId","formatting","afterSlideId"],"properties":{"fileId":{"type":"string","description":"The Erato file id of a PPTX attached in this chat, e.g. the id in its erato-file:// link."},"formatting":{"type":"string","enum":["KeepSourceFormatting","UseDestinationTheme"],"description":"KeepSourceFormatting keeps the file's own theme and master; UseDestinationTheme gives the slides the open presentation's theme."},"afterSlideId":{"type":["string","null"],"description":"Insert after this slide, by its id exactly as the PowerPoint reads or the selection line gave it; null = at the start of the presentation."}}}'''
+timeout_ms = 60000
+
+[client_tools.tools.powerpoint_insert_slides.replay]
+mode = "receipt"
+keep_input_fields = ["$.fileId", "$.formatting", "$.afterSlideId"]
+keep_output_fields = ["$.status", "$.error", "$.result.inserted", "$.result.slideCountAfter"]
+
+[action_facets.facets.powerpoint_presentation]
+tool_call_allowlist = ["powerpoint/powerpoint_read_presentation", "powerpoint/powerpoint_read_slide", "powerpoint/powerpoint_read_selection", "powerpoint/powerpoint_view_slide", "powerpoint/powerpoint_insert_slides"]

@@ -23,6 +23,7 @@ import {
   readPowerPointSelectionSummary,
   resolvePowerPointFacet,
 } from "../utils/powerpointFacet";
+import { hostCanInsertSlides } from "../utils/powerpointInsertSlides";
 import {
   currentPowerPointReadSupport,
   logPowerPointReadSupport,
@@ -104,6 +105,7 @@ export function PowerPointChatInput({
             (lastSendViewRef.current || viewEnabledRef.current),
           limits: () => uploadLimitsRef.current,
         },
+        insertSlides: hostCanInsertSlides(),
       }),
     [support, rerunRef],
   );
