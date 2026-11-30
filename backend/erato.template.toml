@@ -660,6 +660,8 @@ chat_provider_ids = ["test-token-limit"]
 # [delegation.assistants]
 # # Whether in-chat delegation is enabled. Requires assistants.enabled (default: false)
 # enabled = false
+# # Show assistant search beside the composer tools when mentions are available (default: false)
+# dedicated_picker = false
 # # Maximum number of assistants that can be mentioned in a single message (default: 3)
 # max_mentions_per_message = 3
 #

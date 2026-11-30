@@ -6706,6 +6706,11 @@ impl DelegationConfig {
 /// The @-mention delegation route (`[delegation.assistants]`).
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct DelegationAssistantsConfig {
+    // Show assistant search beside the composer tools when mentions are available.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub dedicated_picker: bool,
+
     // Whether in-chat delegation to @-mentioned assistants is enabled.
     // Requires `assistants.enabled` to also be enabled.
     // Defaults to `false`.
@@ -6721,6 +6726,7 @@ pub struct DelegationAssistantsConfig {
 impl Default for DelegationAssistantsConfig {
     fn default() -> Self {
         Self {
+            dedicated_picker: false,
             enabled: false,
             max_mentions_per_message: default_delegation_max_mentions_per_message(),
         }

@@ -28,7 +28,7 @@ const WELL_CARD_STYLE = {
 
 export interface AssistantBrowserModalProps {
   isOpen: boolean;
-  onClose: () => void;
+  onClose: (reason: "dismiss" | "select") => void;
   assistants: MentionableAssistant[];
   /**
    * The ones the user turns to most, listed first while nothing is searched;
@@ -76,12 +76,13 @@ export function AssistantBrowserModal({
 
   const closeAndReset = useCallback(() => {
     setSearchQuery("");
-    onClose();
+    onClose("dismiss");
   }, [onClose]);
 
   const handleSelect = (assistant: MentionableAssistant) => {
     onSelect(assistant);
-    closeAndReset();
+    setSearchQuery("");
+    onClose("select");
   };
 
   return (

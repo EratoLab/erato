@@ -180,7 +180,7 @@ import { getFileTypeIcon } from "@/utils/fileTypes";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
-import { CloseIcon, EditIcon } from "../icons";
+import { AtSignIcon, CloseIcon, EditIcon } from "../icons";
 import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
@@ -1141,6 +1141,7 @@ export const ChatInput = ({
     startIndex: number;
     text: string;
   } | null>(null);
+  const assistantBrowserOpener = useRef<HTMLButtonElement | null>(null);
   const [isAssistantBrowserOpen, setIsAssistantBrowserOpen] = useState(false);
   const [isMcpToolsBrowserOpen, setIsMcpToolsBrowserOpen] = useState(false);
   const mentionPopoverRef = useRef<AssistantMentionPopoverHandle>(null);
@@ -1176,6 +1177,7 @@ export const ChatInput = ({
   // `allow_background` gate there is no popover at all — offering a choice the
   // server would downgrade to "wait" is worse than not asking.
   const {
+    delegationDedicatedPicker,
     toolsMenuDescriptionDisplay,
     enabled: assistantsFeatureEnabled,
     delegationEnabled,
@@ -2546,9 +2548,16 @@ export const ChatInput = ({
     !isAssistantBrowserOpen &&
     mentionMatches.length > 0;
 
+  const assistantPickerLabel = t({
+    id: "chatInput.mentions.sectionHeader",
+    message: "Assistants",
+  });
+  const showDedicatedPicker = canMentionAssistants && delegationDedicatedPicker;
+  const showAssistantMenuRow =
+    canMentionAssistants && !delegationDedicatedPicker;
   const assistantMentionSection = useMemo(
     () =>
-      canMentionAssistants
+      showAssistantMenuRow
         ? buildAssistantMentionSection({
             suggested: suggestedAssistants,
             suggestedFromUsage,
@@ -2557,7 +2566,7 @@ export const ChatInput = ({
           })
         : undefined,
     [
-      canMentionAssistants,
+      showAssistantMenuRow,
       composeLocked,
       suggestedAssistants,
       suggestedFromUsage,
@@ -2644,7 +2653,8 @@ export const ChatInput = ({
     (canUploadFiles ||
       hasFacets ||
       hasAddMenuExtraContent ||
-      canMentionAssistants ||
+      showAssistantMenuRow ||
+      (showDedicatedPicker && compaction.available) ||
       canBrowseMcpTools);
 
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
@@ -3798,7 +3808,10 @@ export const ChatInput = ({
   // A host app's own bar for the composer, on a phone where it offers one.
   // It draws what the web composer would, from the same values; any state it
   // does not cover keeps the web composer, whole.
-  const barOffered = oneLineComposer && offersComposerBar();
+  // The native bar has no dedicated assistant button. Use the web controls
+  // while that button is offered so it stays reachable.
+  const barOffered =
+    oneLineComposer && !showDedicatedPicker && offersComposerBar();
   const barColors = useComposerBarColors(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
@@ -4298,11 +4311,14 @@ export const ChatInput = ({
         {canMentionAssistants && (
           <AssistantBrowserModal
             isOpen={isAssistantBrowserOpen}
-            onClose={() => {
+            onClose={(reason) => {
               setIsAssistantBrowserOpen(false);
-              // Dismissing the dialog leaves focus nowhere; a pick lands the
-              // caret after the inserted token instead.
-              focusInput();
+              const opener = assistantBrowserOpener.current;
+              assistantBrowserOpener.current = null;
+              if (reason === "dismiss") {
+                if (opener?.isConnected) opener.focus();
+                else focusInput();
+              }
             }}
             assistants={mentionableAssistants}
             suggested={suggestedAssistants}
@@ -4529,7 +4545,7 @@ export const ChatInput = ({
                             writeToolsEnabled: mcpWriteTools.enabled,
                           }
                         : undefined,
-                      assistants: canMentionAssistants
+                      assistants: showAssistantMenuRow
                         ? {
                             suggested: suggestedAssistants,
                             suggestedFromUsage,
@@ -4647,6 +4663,26 @@ export const ChatInput = ({
                     )}
                   </>
                 ))}
+              {showControls && showDedicatedPicker && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={composeLocked}
+                  aria-label={assistantPickerLabel}
+                  title={assistantPickerLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={isAssistantBrowserOpen}
+                  onClick={(event) => {
+                    assistantBrowserOpener.current = event.currentTarget;
+                    setIsAssistantBrowserOpen(true);
+                  }}
+                >
+                  <AtSignIcon className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="assistant-picker-label">
+                    {assistantPickerLabel}
+                  </span>
+                </Button>
+              )}
               {/* Mounted whenever a mode can appear, so the announcement
                   after the last one ends is still read. */}
               {(visibleComposerModes !== undefined || canBrowseMcpTools) && (

@@ -3629,6 +3629,7 @@ msgid "chatInput.mentions.searchPlaceholder"
 msgstr "Rechercher des assistants..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chatInput.mentions.sectionHeader"
 msgstr "Assistants"
