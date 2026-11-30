@@ -757,6 +757,68 @@ async fn turn_instruction_is_last_before_the_user_message_and_never_replays() {
 }
 
 #[test]
+fn outlook_draft_scheduling_guidance_reaches_custom_review_templates_only_when_supported() {
+    let mut config = config();
+    let review = "Current draft: {{full_body}}";
+    let draft = "Hallo Anna, lass uns die Budgetplanung besprechen.";
+    config.action_facets.facets.insert(
+        "outlook_review_draft".into(),
+        ActionFacetConfig {
+            template: review.into(),
+            ..Default::default()
+        },
+    );
+    config.action_facets.facets.insert(
+        "outlook_schedule".into(),
+        ActionFacetConfig {
+            template: "Handle the slot selection.".into(),
+            ..Default::default()
+        },
+    );
+
+    let render = |config: &AppConfig, facet_id: &str| {
+        let marker = crate::models::message::ContentPartActionFacetMarker {
+            facet_id: facet_id.into(),
+            args: HashMap::from([("full_body".into(), draft.into())]),
+        };
+        let messages = GenerationInputMessages {
+            messages: vec![InputMessage {
+                role: MessageRole::User,
+                content: ContentPart::ActionFacetMarker(marker),
+            }],
+        };
+        resolve_directive_markers_with_config(config, messages).messages[0].full_text()
+    };
+
+    let draft_only = format!("Current draft: {draft}");
+    assert_eq!(
+        render(&config, "outlook_review_draft"),
+        reminder(&draft_only)
+    );
+    config
+        .action_facets
+        .facets
+        .get_mut("outlook_schedule")
+        .unwrap()
+        .client_actions
+        .push("outlook.create_appointment".into());
+    let first = render(&config, "outlook_review_draft");
+    for expected in [
+        draft_only.as_str(),
+        "fetch_availability",
+        "numbered options",
+        "prefilled appointment",
+        "only if a tool reports a permission error",
+    ] {
+        assert!(first.contains(expected), "missing {expected} in {first}");
+    }
+    assert_eq!(
+        render(&config, "outlook_schedule"),
+        reminder("Handle the slot selection.")
+    );
+}
+
+#[test]
 fn turn_instruction_renders_its_configured_prompt_or_nothing() {
     let turn = |kind: serde_json::Value| GenerationInputMessages {
         messages: vec![

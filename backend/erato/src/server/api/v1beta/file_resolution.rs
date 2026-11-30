@@ -617,7 +617,25 @@ pub(crate) fn resolve_directive_markers_with_config(
                         );
                         return None;
                     };
-                    render_action_facet_context(&marker.facet_id, &config.template, &marker.args)
+                    let mut context = render_action_facet_context(
+                        &marker.facet_id,
+                        &config.template,
+                        &marker.args,
+                    );
+                    if marker.facet_id == "outlook_review_draft"
+                        && action_facet_configs
+                            .get("outlook_schedule")
+                            .is_some_and(|schedule| {
+                                schedule
+                                    .client_actions
+                                    .iter()
+                                    .any(|id| id == "outlook.create_appointment")
+                            })
+                    {
+                        context.push_str("\n\n");
+                        context.push_str(OUTLOOK_DRAFT_SCHEDULING_GUIDANCE);
+                    }
+                    context
                 }
                 ContentPart::DelegationPreambleMarker(marker) => {
                     crate::services::delegation::render_delegation_preamble(
@@ -718,6 +736,13 @@ mod client_tool_file_tests {
         );
     }
 }
+
+const OUTLOOK_DRAFT_SCHEDULING_GUIDANCE: &str = "When the user explicitly asks to schedule a meeting, \
+    use the email draft as meeting context. Use fetch_availability when available. If the lookup \
+    returns suitable times, list the choices as numbered options directly in chat. Ask the user to \
+    pick one and explain that Outlook can then prepare a prefilled appointment for them to review \
+    and save or send after confirmation. Only write an email containing the times if the user asks \
+    for email wording. Attribute a failure to permissions only if a tool reports a permission error.";
 
 /// Optional context remains independent of deployment-specific facet templates.
 fn render_action_facet_context(
