@@ -13,6 +13,11 @@ export interface AccountMenuState {
   showLogout: boolean;
 }
 
+/**
+ * The account button's menu on a wide screen, and in a phone app's panel that
+ * cannot draw the account as a button. On a phone the button opens Settings,
+ * whose list ends with Sign out.
+ */
 export function describeAccountMenu({
   showLogout,
 }: AccountMenuState): MenuEntry[] {

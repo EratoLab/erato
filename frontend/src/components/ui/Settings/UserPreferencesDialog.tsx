@@ -40,6 +40,7 @@ import {
 } from "./OfficeAppsToolDecisions";
 import { ServersToolsPane } from "./ServersToolsPane";
 import { SettingsPageList, useSettingsPages } from "./SettingsPages";
+import { SettingsSignOut } from "./SettingsSignOut";
 import {
   StartingAssistantSetting,
   type StartingAssistantOption,
@@ -92,6 +93,8 @@ interface UserPreferencesDialogProps {
   onClose: () => void;
   selectedMcpServerId?: string;
   userProfile?: UserProfile;
+  /** Where the person may sign out here: the phone's list ends with it. */
+  onSignOut?: () => void;
 }
 
 export function UserPreferencesDialog({
@@ -100,6 +103,7 @@ export function UserPreferencesDialog({
   onClose,
   selectedMcpServerId,
   userProfile,
+  onSignOut,
 }: UserPreferencesDialogProps) {
   const navigate = useNavigate();
   const { followsSystemTextSize } = useTheme();
@@ -615,7 +619,12 @@ export function UserPreferencesDialog({
           </aside>
         )}
 
-        {pages.showList ? <SettingsPageList {...pages.listProps} /> : null}
+        {pages.showList ? (
+          <div className="flex flex-col gap-4">
+            <SettingsPageList {...pages.listProps} />
+            {onSignOut ? <SettingsSignOut onSignOut={onSignOut} /> : null}
+          </div>
+        ) : null}
 
         <section
           className={

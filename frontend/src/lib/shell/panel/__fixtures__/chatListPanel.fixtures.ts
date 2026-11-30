@@ -283,6 +283,10 @@ export const CHAT_LIST_PANEL_FIXTURES: Record<string, ChatListPanelState> = {
   anHourLater: fixture({ now: new Date(NOW.getTime() + 60 * 60_000) }),
   inGerman: fixture({ dateLocale: de }),
   withoutSignOut: fixture({ account: { ...account, showLogout: false } }),
+  // An app that draws the account as a button: a tap opens Settings.
+  accountOpensSettings: fixture({
+    account: { ...account, opensSettings: true },
+  }),
   plain: fixture({
     assistants: false,
     scheduled: undefined,

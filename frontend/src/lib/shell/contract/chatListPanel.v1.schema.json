@@ -42,6 +42,9 @@
           "$ref": "#/$defs/NewChatEventMessage"
         },
         {
+          "$ref": "#/$defs/AccountEventMessage"
+        },
+        {
           "$ref": "#/$defs/ChosenEventMessage"
         },
         {
@@ -147,6 +150,20 @@
         }
       },
       "description": "The person tapped New Chat; the app closes the panel."
+    },
+    "AccountEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.account"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      },
+      "description": "The person tapped the account, which has no menu; the app closes the panel."
     },
     "ChosenEventMessage": {
       "type": "object",
@@ -555,9 +572,9 @@
       }
     },
     "Account": {
-      "description": "The person, at the panel's foot, with the account menu.",
+      "description": "The person, at the panel's foot: with `items`, a tap opens the account menu; without, a tap sends `chatListPanel.account`. Only an app offering `chatListPanel: 2` draws an account without items.",
       "type": "object",
-      "required": ["label", "items"],
+      "required": ["label"],
       "additionalProperties": false,
       "properties": {
         "label": {

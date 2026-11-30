@@ -7551,6 +7551,11 @@ msgid "profile.menu.preferences"
 msgstr "Einstellungen"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Settings/SettingsSignOut.tsx
+msgid "profile.signOut.confirmMessage"
+msgstr "Möchten Sie sich wirklich abmelden?"
+
+#. js-lingui-explicit-id
 #: src/hooks/scheduled/useScheduledItems.ts
 msgid "scheduled.cancel.failed"
 msgstr "„{name}“ konnte nicht abgebrochen werden"
@@ -13671,6 +13676,7 @@ msgstr "Tool-Aufrufe anzeigen"
 msgid "Showing {resultsCount} recent chats"
 msgstr "Zeigt {resultsCount} aktuelle Chats"
 
+#: src/components/ui/Settings/SettingsSignOut.tsx
 #: src/lib/shell/menus/describeAccountMenu.ts
 msgid "Sign out"
 msgstr "Abmelden"

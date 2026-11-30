@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { memo, useCallback, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
+import { useIsNarrowScreen } from "@/hooks/ui/useSidebar";
 import {
   isDisclaimersSettingsLink,
   settingsClosedLocation,
@@ -17,6 +18,7 @@ import {
   useUserPreferencesFeature,
 } from "@/providers/FeatureConfigProvider";
 
+import { Button } from "./Button";
 import { DropdownMenu } from "./DropdownMenu";
 import { Avatar } from "../Feedback/Avatar";
 import { UserPreferencesDialog } from "../Settings/UserPreferencesDialog";
@@ -49,6 +51,8 @@ export const UserProfileDropdown = memo<UserProfileDropdownProps>(
 
     // Check if logout should be shown
     const { showLogout } = useAuthFeature();
+    // On a phone a tap opens Settings, which ends with Sign out.
+    const opensSettings = useIsNarrowScreen();
     const { mcpServersTabEnabled } = useUserPreferencesFeature();
     // Keep supporting legacy OAuth return URLs.
     const openMcpTab =
@@ -73,34 +77,53 @@ export const UserProfileDropdown = memo<UserProfileDropdownProps>(
     const nativeMenu = useSystemMenu({
       id: "account",
       mode: "attach",
-      entries,
+      entries: opensSettings ? null : entries,
       onChoose: (id) => actions[id]?.(),
     });
+    const avatar = (
+      <Avatar
+        userProfile={userProfile}
+        userOrAssistant={true}
+        size="sm"
+        className="theme-transition cursor-pointer hover:opacity-80"
+      />
+    );
 
     return (
       <div className={clsx("flex items-center", className)}>
-        <DropdownMenu
-          items={dropdownItems}
-          nativeMenu={nativeMenu}
-          align="left"
-          data-testid="user-profile-dropdown"
-          triggerButtonGeometry="icon"
-          triggerButtonClassName="sidebar-icon-col-geometry sidebar-icon-col-geometry-avatar"
-          triggerIcon={
-            <Avatar
-              userProfile={userProfile}
-              userOrAssistant={true}
-              size="sm"
-              className="theme-transition cursor-pointer hover:opacity-80"
-            />
-          }
-        />
+        {opensSettings ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            geometry="icon"
+            className="sidebar-icon-col-geometry sidebar-icon-col-geometry-avatar flex min-w-fit items-center justify-center"
+            aria-label={
+              entries.find((entry) => entry.id === ACCOUNT_MENU_ID.settings)
+                ?.label
+            }
+            data-testid="user-profile-settings"
+            onClick={() => setOpenFromMenu(true)}
+          >
+            {avatar}
+          </Button>
+        ) : (
+          <DropdownMenu
+            items={dropdownItems}
+            nativeMenu={nativeMenu}
+            align="left"
+            data-testid="user-profile-dropdown"
+            triggerButtonGeometry="icon"
+            triggerButtonClassName="sidebar-icon-col-geometry sidebar-icon-col-geometry-avatar"
+            triggerIcon={avatar}
+          />
+        )}
         <UserPreferencesDialog
           isOpen={openFromMenu || openFromUrl}
           onClose={closePreferencesDialog}
           initialTab={initialTab}
           selectedMcpServerId={selectedMcpServerId}
           userProfile={userProfile}
+          onSignOut={showLogout ? onSignOut : undefined}
         />
       </div>
     );

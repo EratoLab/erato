@@ -14,6 +14,8 @@ import type {
  */
 export const CHAT_LIST_PANEL_CAPABILITY = "chatListPanel";
 export const CHAT_LIST_PANEL_VERSION = 1;
+/** From this version the app draws an account without a menu, as a button. */
+export const CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION = 2;
 
 export const CHAT_LIST_PANEL_METHOD = {
   set: "chatListPanel.set",
@@ -25,6 +27,7 @@ export const CHAT_LIST_PANEL_METHOD = {
 export const CHAT_LIST_PANEL_EVENT = {
   selected: "chatListPanel.selected",
   newChat: "chatListPanel.newChat",
+  account: "chatListPanel.account",
   chosen: "chatListPanel.chosen",
   toggled: "chatListPanel.toggled",
   folded: "chatListPanel.folded",

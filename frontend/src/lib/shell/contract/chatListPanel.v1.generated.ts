@@ -39,6 +39,7 @@ export type AppMessage =
   | SetResultMessage
   | SelectedEventMessage
   | NewChatEventMessage
+  | AccountEventMessage
   | ChosenEventMessage
   | ToggledEventMessage
   | FoldedEventMessage
@@ -238,7 +239,7 @@ export interface NewChat {
   icon?: Icon;
 }
 /**
- * The person, at the panel's foot, with the account menu.
+ * The person, at the panel's foot: with `items`, a tap opens the account menu; without, a tap sends `chatListPanel.account`. Only an app offering `chatListPanel: 2` draws an account without items.
  */
 export interface Account {
   /**
@@ -250,7 +251,7 @@ export interface Account {
    */
   initials?: string;
   picture?: Picture;
-  items: Items;
+  items?: Items;
 }
 export interface RowMenu {
   items: Items;
@@ -304,6 +305,13 @@ export interface SelectedEvent {
  */
 export interface NewChatEventMessage {
   event: "chatListPanel.newChat";
+  payload: Empty;
+}
+/**
+ * The person tapped the account, which has no menu; the app closes the panel.
+ */
+export interface AccountEventMessage {
+  event: "chatListPanel.account";
   payload: Empty;
 }
 export interface ChosenEventMessage {
