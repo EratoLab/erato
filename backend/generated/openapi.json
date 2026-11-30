@@ -1018,6 +1018,56 @@
         ]
       }
     },
+    "/api/v1beta/browser-inbox": {
+      "get": {
+        "tags": [
+          "browser_inbox"
+        ],
+        "operationId": "get_browser_inbox",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InboxItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1beta/browser-inbox/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "browser_inbox"
+        ],
+        "operationId": "dismiss_browser_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1beta/chats": {
       "get": {
         "tags": [],
@@ -11295,6 +11345,43 @@
           }
         },
         "additionalProperties": false
+      },
+      "InboxAction": {
+        "type": "string",
+        "enum": [
+          "dismiss"
+        ]
+      },
+      "InboxItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxAction"
+            }
+          },
+          "body": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       },
       "InclusionMode": {
         "type": "string",

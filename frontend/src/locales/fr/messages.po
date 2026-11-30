@@ -4776,6 +4776,26 @@ msgstr "Télécharger des fichiers"
 #~ msgstr "Redirection vers le chat..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.available"
+msgstr "Rappels non lus : {count}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.dismiss"
+msgstr "Ignorer"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.label"
+msgstr "Rappels"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.retry"
+msgstr "Impossible de masquer ce rappel. Réessayez."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Controls/InfoTooltip.tsx
 msgid "infotooltip.aria.label"
 msgstr ""

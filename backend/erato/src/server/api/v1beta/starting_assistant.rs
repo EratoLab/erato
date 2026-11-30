@@ -129,6 +129,19 @@ pub fn subject_matches(subject: &AudienceSubject, identity: AudienceIdentity<'_>
     }
 }
 
+/// Whether an active audience includes the caller, independent of its priority.
+pub fn audience_matches(
+    audience: &ExperienceAudience,
+    identity: AudienceIdentity<'_>,
+    now: DateTime<Utc>,
+) -> bool {
+    audience.is_active_at(now)
+        && audience
+            .subjects
+            .iter()
+            .any(|s| subject_matches(s, identity))
+}
+
 /// The subjects of `audience` that match the caller — usually one, but a person
 /// can be in two of an audience's groups at once, and each match is a separate
 /// reason the pin might still be granted.
@@ -168,13 +181,8 @@ pub fn match_winning_audience<'a>(
     identity: AudienceIdentity<'_>,
     now: DateTime<Utc>,
 ) -> Option<(&'a str, &'a ExperienceAudience)> {
-    resolution_order_for(policy, STARTING_ASSISTANT_SETTING).find(|(_, audience)| {
-        audience.is_active_at(now)
-            && audience
-                .subjects
-                .iter()
-                .any(|subject| subject_matches(subject, identity))
-    })
+    resolution_order_for(policy, STARTING_ASSISTANT_SETTING)
+        .find(|(_, audience)| audience_matches(audience, identity, now))
 }
 
 /// The active audiences in `setting`'s order that match the caller and set
@@ -189,12 +197,7 @@ pub fn matching_blocks<'a, T>(
     resolution_order_for(policy, setting)
         .filter_map(|(name, audience)| {
             let set = block(audience)?;
-            (audience.is_active_at(now)
-                && audience
-                    .subjects
-                    .iter()
-                    .any(|subject| subject_matches(subject, identity)))
-            .then_some((name, set))
+            (audience_matches(audience, identity, now)).then_some((name, set))
         })
         .collect()
 }

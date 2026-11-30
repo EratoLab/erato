@@ -8969,6 +8969,25 @@ The executor that delivers scheduled messages, which Erato owes a user at a due 
 enabled = true
 ```
 
+### `release_notes`
+
+{/* erato_toml_config_key: release_notes.enabled */}
+{/* erato_toml_config_key: release_notes.entries.[].id */}
+{/* erato_toml_config_key: release_notes.entries.[].title */}
+{/* erato_toml_config_key: release_notes.entries.[].body */}
+{/* erato_toml_config_key: release_notes.entries.[].enabled */}
+{/* erato_toml_config_key: release_notes.entries.[].audience_ids.[] */}
+
+Release notes appear in the web app's inbox for users who match an audience in the experience policy. The feature is disabled by default and the list of notes starts empty.
+
+- `release_notes.enabled` enables release notes for the deployment.
+- Each entry in `release_notes.entries` requires these fields:
+  - `id` identifies the note and preserves each user's dismissal when its content changes. Use a unique, stable ID for each note.
+  - `title` is the heading shown in the inbox.
+  - `body` is the note text, which supports Markdown.
+  - `enabled` controls whether the note is visible to matching users.
+  - `audience_ids` lists IDs from the experience policy. A user must match at least one listed audience. An empty list shows the note to nobody.
+
 ### `scheduled`
 
 {/* erato_toml_config_key: scheduled */}

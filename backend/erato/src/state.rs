@@ -259,6 +259,8 @@ impl AppState {
             crate::ms_teams_bot::TeamsBot::from_config(&config.integrations.ms_office.teams)?;
         let mut scheduled_deliveries =
             crate::services::scheduled_deliveries::DeliveryRegistry::new();
+        scheduled_deliveries
+            .register_channel(Arc::new(crate::services::browser_inbox::BrowserChannel));
         if let Some(bot) = &ms_teams_bot {
             crate::ms_teams_bot::nudge::register(
                 &mut scheduled_deliveries,
@@ -452,6 +454,7 @@ impl AppState {
         let reloadable = self.reloadable.read().await;
         reloadable.mcp.config.apply_to(&mut config);
         reloadable.voice_switches.apply_to(&mut config);
+        config.release_notes.clone_from(&reloadable.release_notes);
         config.i18n.language.clone_from(&reloadable.i18n.language);
         config.frontend.translation_po_compilation_mode =
             reloadable.i18n.translation_po_compilation_mode;

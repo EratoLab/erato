@@ -155,6 +155,7 @@ export type Env = {
   msalAuthority: string | null;
   maskReasoningTraceText: boolean;
   desktopSidecarSettingsTabEnabled: boolean;
+  browserInboxEnabled?: boolean;
   scheduledEnabled: boolean;
   /** The deployment's Teams app name, set only when its Teams bot runs. */
   teamsAppName: string | null;
@@ -274,6 +275,7 @@ declare global {
     MSAL_AUTHORITY?: string;
     MASK_REASONING_TRACE_TEXT?: boolean;
     DESKTOP_SIDECAR_SHOW_SETTINGS_TAB?: boolean;
+    BROWSER_INBOX_ENABLED?: boolean;
     SCHEDULED_ENABLED?: boolean;
     TEAMS_APP_NAME?: string;
     __E2E_COMPONENT_VARIANT__?: string;
@@ -820,6 +822,7 @@ export const env = (): Env => {
     msalAuthority,
     maskReasoningTraceText,
     desktopSidecarSettingsTabEnabled,
+    browserInboxEnabled: window.BROWSER_INBOX_ENABLED ?? false,
     scheduledEnabled,
     teamsAppName,
   };
