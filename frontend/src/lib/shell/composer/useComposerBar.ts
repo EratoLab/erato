@@ -6,6 +6,7 @@ import {
   COMPOSER_BAR_EVENT,
   COMPOSER_BAR_MENU,
   COMPOSER_BAR_METHOD,
+  COMPOSER_BAR_MUTE_VERSION,
   COMPOSER_BAR_VERSION,
   requestComposerBar,
 } from "@/lib/shell/contract/composerBar";
@@ -36,6 +37,8 @@ export interface ComposerBarHandlers {
   stop: () => void;
   audio: (on: boolean) => void;
   dictation: (on: boolean) => void;
+  /** The conversation's microphone off (`on`) or on again. */
+  mute: (on: boolean) => void;
   /** An entry of the "+" menu, after the confirmation it asks for. */
   chosen: (itemId: string) => void;
   toggled: (itemId: string, on: boolean) => void;
@@ -74,6 +77,13 @@ export const offersComposerBar = (): boolean =>
   hostShellWithCapability(COMPOSER_BAR_CAPABILITY, COMPOSER_BAR_VERSION) !==
   null;
 
+/** The app's bar draws the conversation's mute button. */
+export const drawsComposerBarMute = (): boolean =>
+  hostShellWithCapability(
+    COMPOSER_BAR_CAPABILITY,
+    COMPOSER_BAR_MUTE_VERSION,
+  ) !== null;
+
 /**
  * The host app's own bar for the composer, where it offers `composerBar`;
  * inactive otherwise, while `bar` is `null`, or once the app could not draw
@@ -108,10 +118,11 @@ export function useComposerBar({
     const id = payloadText(payload, "draftId");
     return id === undefined || id === latestDraft.current;
   };
-  const toggle = (event: "audio" | "dictation") => (payload: unknown) => {
-    const on = payloadFlag(payload, "on");
-    if (on !== undefined) handlers[event](on);
-  };
+  const toggle =
+    (event: "audio" | "dictation" | "mute") => (payload: unknown) => {
+      const on = payloadFlag(payload, "on");
+      if (on !== undefined) handlers[event](on);
+    };
   const idOf =
     (key: string, handle: (id: string) => void) => (payload: unknown) => {
       const id = payloadText(payload, key);
@@ -139,6 +150,7 @@ export function useComposerBar({
       [COMPOSER_BAR_EVENT.stop]: () => handlers.stop(),
       [COMPOSER_BAR_EVENT.audio]: toggle("audio"),
       [COMPOSER_BAR_EVENT.dictation]: toggle("dictation"),
+      [COMPOSER_BAR_EVENT.mute]: toggle("mute"),
       [COMPOSER_BAR_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
         if (pick?.menu !== COMPOSER_BAR_MENU.add || !shell) return;

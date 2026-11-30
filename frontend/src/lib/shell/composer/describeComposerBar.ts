@@ -12,6 +12,7 @@ import { composerControls, selectedToolCount } from "./composerControls";
 import {
   audioModeButtonLabel,
   audioModeStatusText,
+  audioMuteButtonLabel,
   cancelQueuedLabel,
   dictationButtonLabel,
   editQueuedLabel,
@@ -94,6 +95,8 @@ export interface ComposerFileChip {
 
 export interface ComposerBarState extends ComposerControlsState {
   webOnly?: ComposerWebOnly;
+  /** The app draws a mute button (`composerBar` 2). */
+  muteDrawn?: boolean;
   /** As the empty field shows it, a limit's message included. */
   placeholder: string;
   /** Why the draft cannot be sent as it is. */
@@ -105,6 +108,8 @@ export interface ComposerBarState extends ComposerControlsState {
     | { on: false; disabled: boolean }
     | {
         on: true;
+        /** Its microphone is off while it goes on. */
+        muted: boolean;
         /** Its microphone is not delivering audio yet. */
         starting: boolean;
         status: ComposerAudioStatus | { heldHesitation: string };
@@ -168,6 +173,13 @@ const button = (
 ): Named<ShellComposerButton> => {
   const { audioMode, recording, microphone } = state;
   switch (control) {
+    case "mute":
+      return {
+        kind: "mute",
+        label: audioMuteButtonLabel(false),
+        icon: { name: "mute" },
+        on: audioMode?.on === true && audioMode.muted,
+      };
     case "audioWhileReply":
     case "audio": {
       if (audioMode?.on !== true) {
@@ -325,6 +337,9 @@ export function describeComposerBar(
   state: ComposerBarState,
 ): Named<ShellComposerBar> | null {
   if (state.webOnly) return null;
+  // A bar without the mute (composerBar 1) leaves a conversation to the
+  // page's composer, which has it: neither offers a button the other does not.
+  if (state.audioMode?.on === true && state.muteDrawn !== true) return null;
   const notices = [
     ...state.notices.map(notice),
     ...(state.queued ? [queuedNotice(state.queued)] : []),

@@ -147,6 +147,7 @@ import {
   describeComposerBar,
 } from "@/lib/shell/composer/describeComposerBar";
 import {
+  drawsComposerBarMute,
   offersComposerBar,
   useComposerBar,
 } from "@/lib/shell/composer/useComposerBar";
@@ -3095,7 +3096,7 @@ export const ChatInput = ({
   const audioBesideStop = controls.includes("audioWhileReply");
   // Beside the button that ends a conversation: its microphone off and on
   // again while it goes on, filled while off.
-  const muteButton = isAudioMode && audioConversationalEnabled && (
+  const muteButton = controls.includes("mute") && (
     <Button
       type="button"
       variant={audioMuted ? "primary" : "secondary"}
@@ -3953,6 +3954,7 @@ export const ChatInput = ({
   // while that button is offered so it stays reachable.
   const barOffered =
     oneLineComposer && !showDedicatedPicker && offersComposerBar();
+  const barDrawsMute = barOffered && drawsComposerBarMute();
   const barColors = useAccentColors(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
@@ -4130,6 +4132,7 @@ export const ChatInput = ({
     barSlot
       ? describeComposerBar({
           webOnly: barWebOnly,
+          muteDrawn: barDrawsMute,
           placeholder: fieldPlaceholder,
           sendLimit,
           locked: composeLocked ? {} : undefined,
@@ -4142,6 +4145,7 @@ export const ChatInput = ({
               ? isAudioMode
                 ? {
                     on: true,
+                    muted: audioMuted,
                     starting: audioModeStarting,
                     status: shownHesitation
                       ? { heldHesitation: shownHesitation }
@@ -4219,6 +4223,7 @@ export const ChatInput = ({
       sendFromBar();
     },
     stop: stopReply,
+    mute: setConversationMuted,
     audio: (on) => {
       if (controls.includes("recording")) {
         if (!on) stopAudioRecordingByHand();
