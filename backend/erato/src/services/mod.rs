@@ -25,6 +25,7 @@ pub mod tool_labeller;
 pub mod display_text;
 pub(crate) mod embedded_images;
 pub mod entra_group_overage;
+pub(crate) mod file_cleanup;
 pub mod file_context;
 pub mod file_parsing;
 pub mod file_processing_cached;

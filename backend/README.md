@@ -341,3 +341,11 @@ WHERE locktype = 'advisory' AND classid = 1163018580 AND objsubid = 2;
 ```
 
 Job 1 is cleanup and job 2 is scheduled delivery. Logs include startup, leadership changes, expiry, execution and database failures. Skipped ticks are logged at debug level.
+
+### Files from purged chats
+
+Apply Sqitch change `0081_chat_file_cleanup` before rolling out the updated cleanup worker. The migration backfills stored file references and takes write locks on their source tables. Schedule it for a low-traffic window on large databases. The existing `cleanup_enabled` setting controls chat purges and storage deletion retries. Archived chats keep their files until the configured retention cutoff.
+
+The purge transaction removes upload metadata only after the last chat, assistant, or persisted content reference has gone. The worker deletes Erato-managed objects after commit. Give the configured S3 or Azure Blob credentials object-delete permission. The worker uses the provider recorded on the upload. SharePoint and OneDrive picker files require no delete permission because cleanup removes only Erato's metadata.
+
+Check `public.file_storage_deletions` for pending jobs, retry counts and the last error. Failed jobs retry on later ticks. After correcting permissions or restoring a provider's original target, set a job's `due_at` to `now()` to make it eligible on the next tick. Jobs with an unverified path or no recorded storage namespace need the original target and object ownership verified before manual recovery. A surviving upload with the same final path component protects possible aliases across providers and roots. Keep provider identifiers mapped to the same storage targets across replicas and rollouts.

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use crate::actors::cleanup_worker::{CleanupWorker, CleanupWorkerArgs};
 use crate::actors::cron_jobs::{CleanupTickJob, DeliveryTickJob};
 use crate::actors::delivery_worker::{DeliveryWorker, DeliveryWorkerArgs};
 use crate::config::AppConfig;
+use crate::services::file_storage::FileStorage;
 use crate::services::scheduled_deliveries::{DeliveryRegistry, ExecutorSettings};
 
 /// The registry names this supervisor's timed children run under. Derived from
@@ -63,6 +65,7 @@ pub struct WorkerSupervisorArgs {
     pub db: DatabaseConnection,
     pub config: AppConfig,
     pub deliveries: Arc<DeliveryRegistry>,
+    pub file_storage_providers: Arc<HashMap<String, FileStorage>>,
     /// `None` for an unnamed supervisor, which then starts NO timed children.
     pub workers: Option<WorkerNames>,
 }
@@ -99,6 +102,7 @@ impl Actor for WorkerSupervisor {
             db,
             config,
             deliveries,
+            file_storage_providers,
             workers,
         } = args;
 
@@ -150,6 +154,7 @@ impl Actor for WorkerSupervisor {
         let cleanup = if cleanup_needed {
             let args = CleanupWorkerArgs {
                 db: db.clone(),
+                file_storage_providers,
                 cleanup_enabled: config.cleanup_enabled,
                 cleanup_archived_max_age_days: config.cleanup_archived_max_age_days,
                 delegated_run_auto_archive_after_days: config.delegation.auto_archive_after_days,

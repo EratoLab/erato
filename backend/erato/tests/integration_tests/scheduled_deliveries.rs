@@ -784,6 +784,7 @@ async fn supervisor_runs_the_delivery_worker_on_its_own_switch(pool: Pool<Postgr
         db.clone(),
         app_config,
         registry,
+        Default::default(),
         Some(supervisor_name.clone()),
     )
     .await;
