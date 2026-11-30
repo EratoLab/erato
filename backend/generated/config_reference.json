@@ -2352,6 +2352,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "delegation.assistants.discovery_enabled": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "unreleased",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "delegation.assistants.enabled": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

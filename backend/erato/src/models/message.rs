@@ -157,6 +157,8 @@ pub struct InputParameters {
     /// if any. Persisted so edit and regenerate replay the mentions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mentioned_assistant_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_assistant_discovery: bool,
     /// Run mode requested for the delegated runs of this message. Only
     /// `background` is ever written — absence means wait — and it is the
     /// requested mode, not the gate-downgraded one: `allow_background` is
@@ -3076,6 +3078,15 @@ pub fn get_input_action_facet_from_message(
             .map(|id| (id, input_params.action_facet_args.unwrap_or_default())));
     }
     Ok(None)
+}
+
+pub fn message_allows_assistant_discovery(message: &messages::Model) -> bool {
+    message
+        .input_parameters
+        .as_ref()
+        .and_then(|params| params.get("allow_assistant_discovery"))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
 }
 
 /// The assistant mentions stored in a user message's input parameters, if any.

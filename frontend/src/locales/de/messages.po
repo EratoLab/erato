@@ -3594,6 +3594,11 @@ msgid "chatInput.mentions.dialogTitle"
 msgstr "Einen Assistenten fragen"
 
 #. js-lingui-explicit-id
+#: src/hooks/chat/useMentionableAssistants.ts
+msgid "chatInput.mentions.discovery"
+msgstr "Assistenten vom Chat finden lassen."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantBrowserModal.tsx
 msgid "chatInput.mentions.noResults"
 msgstr "Keine passenden Assistenten gefunden"

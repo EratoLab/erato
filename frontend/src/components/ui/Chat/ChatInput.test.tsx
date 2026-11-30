@@ -5841,6 +5841,34 @@ describe("ChatInput", () => {
       expect(mockFacetSelector).not.toHaveBeenCalled();
     });
 
+    it("sends discovery only for the selected @Any token and resets it after sending", async () => {
+      enableDelegation();
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+        discoveryEnabled: true,
+      });
+      mockUseListAssistants.mockReturnValue({
+        data: [{ id: "real-any", name: "Any" }],
+      });
+      const send = vi.fn();
+      const textarea = await renderComposer(send);
+      typeWithCaretAtEnd(textarea, "@Any");
+      fireEvent.click(screen.getByTestId("chat-input-mention-option-real-any"));
+      typeWithCaretAtEnd(textarea, '@"Any" @A');
+      fireEvent.click(
+        screen.getByTestId("chat-input-mention-option-assistant-discovery"),
+      );
+      fireEvent.keyDown(textarea, { key: "Enter" });
+      expect(send.mock.lastCall?.[4]).toEqual([
+        { id: "real-any", name: "Any", token: '@"Any"' },
+        expect.objectContaining({ kind: "discovery" }),
+      ]);
+      typeWithCaretAtEnd(textarea, "pasted @Any text");
+      fireEvent.keyDown(textarea, { key: "Enter" });
+      expect(send.mock.lastCall?.[4]).toEqual([]);
+    });
+
     it("opens the picker on a typed @ and inserts the token on selection", async () => {
       enableDelegation();
       const textarea = await renderComposer(vi.fn());
@@ -6088,6 +6116,11 @@ describe("ChatInput", () => {
 
     it("carries the queued message's mentions through the drain", async () => {
       enableDelegation();
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+        discoveryEnabled: true,
+      });
       const onSendMessage = vi.fn();
       const queryClient = new QueryClient({
         defaultOptions: {
@@ -6119,7 +6152,11 @@ describe("ChatInput", () => {
       fireEvent.click(
         screen.getByTestId("chat-input-mention-option-assistant-research"),
       );
-      typeWithCaretAtEnd(textarea, "@Researcher take over");
+      typeWithCaretAtEnd(textarea, "@Researcher @A");
+      fireEvent.click(
+        screen.getByTestId("chat-input-mention-option-assistant-discovery"),
+      );
+      typeWithCaretAtEnd(textarea, "@Researcher @Any take over");
       fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
       expect(textarea).toHaveValue("");
 
@@ -6129,11 +6166,14 @@ describe("ChatInput", () => {
       });
 
       expect(onSendMessage).toHaveBeenCalledWith(
-        "@Researcher take over",
+        "@Researcher @Any take over",
         undefined,
         undefined,
         [],
-        [{ id: "assistant-research", name: "Researcher" }],
+        [
+          { id: "assistant-research", name: "Researcher" },
+          expect.objectContaining({ kind: "discovery" }),
+        ],
       );
     });
 

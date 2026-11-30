@@ -54,6 +54,26 @@ describe("useMentionableAssistants", () => {
     expect(result.current.isAvailable).toBe(true);
   });
 
+  it.each([
+    [false, false, false],
+    [true, false, false],
+    [false, true, false],
+    [true, true, true],
+  ])(
+    "gates discovery with delegation=%s discovery=%s",
+    (delegationEnabled, discoveryEnabled, offered) => {
+      mocks.features.mockReturnValue({
+        enabled: true,
+        delegationEnabled,
+        discoveryEnabled,
+      });
+      const { result } = renderHook(() => useMentionableAssistants());
+      expect(
+        result.current.suggested.some((row) => row.kind === "discovery"),
+      ).toBe(offered);
+    },
+  );
+
   it("makes browsing available to users with only Hub assistants", () => {
     mocks.list.mockReturnValue({ data: [] });
     const { result } = renderHook(() => useMentionableAssistants());

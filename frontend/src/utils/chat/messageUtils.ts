@@ -42,9 +42,14 @@ export function createOptimisticUserMessage(
     createdAt: new Date(timestamp).toISOString(),
     status: "sending",
     input_files_ids: inputFileIds,
+    allow_assistant_discovery: mentionedAssistants?.some(
+      (mention) => mention.kind === "discovery",
+    )
+      ? true
+      : undefined,
     mentioned_assistants:
       mentionedAssistants && mentionedAssistants.length > 0
-        ? mentionedAssistants
+        ? mentionedAssistants.filter((mention) => !mention.kind)
         : undefined,
   };
 }
@@ -146,6 +151,7 @@ export interface SubmitStreamRequestBody {
   selected_facet_ids?: string[];
   action_facet?: ActionFacetRequest;
   mentioned_assistant_ids?: string[];
+  allow_assistant_discovery?: boolean;
   delegation_run_mode?: DelegationRunMode;
 }
 

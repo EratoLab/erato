@@ -8126,6 +8126,9 @@
             "type": "string",
             "description": "The action facet ID supplied with this user message, if any"
           },
+          "allow_assistant_discovery": {
+            "type": "boolean"
+          },
           "chat_id": {
             "type": "string",
             "description": "The ID of the chat this message belongs to"
@@ -10382,6 +10385,10 @@
               }
             ]
           },
+          "allow_assistant_discovery": {
+            "type": "boolean",
+            "description": "Allow this message to search for assistants to delegate to."
+          },
           "chat_provider_id": {
             "type": "string",
             "description": "The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.",
@@ -12054,6 +12061,10 @@
                 "description": "Optional action facet to apply during this generation."
               }
             ]
+          },
+          "allow_assistant_discovery": {
+            "type": "boolean",
+            "description": "Allow this message to search for assistants to delegate to."
           },
           "assistant_id": {
             "type": "string",
@@ -13841,6 +13852,10 @@
                 "description": "Optional action facet to apply during this generation."
               }
             ]
+          },
+          "allow_assistant_discovery": {
+            "type": "boolean",
+            "description": "Allow this message to search for assistants to delegate to."
           },
           "chat_provider_id": {
             "type": "string",

@@ -1683,6 +1683,9 @@ pub struct MessageSubmitRequest {
     #[serde(default)]
     #[schema(nullable = false)]
     mentioned_assistant_ids: Option<Vec<Uuid>>,
+    /// Allow this message to search for assistants to delegate to.
+    #[schema(nullable = false)]
+    allow_assistant_discovery: Option<bool>,
     /// How delegated runs spawned by this message are awaited. Defaults to
     /// `wait`; `background` requires `delegation.allow_background`
     /// and is downgraded to `wait` server-side when the gate is off.
@@ -2561,6 +2564,9 @@ pub struct RegenerateMessageRequest {
     #[serde(default)]
     #[schema(nullable = false)]
     mentioned_assistant_ids: Option<Vec<Uuid>>,
+    /// Allow this message to search for assistants to delegate to.
+    #[schema(nullable = false)]
+    allow_assistant_discovery: Option<bool>,
     /// How delegated runs spawned by this message are awaited. Defaults to
     /// `wait`; `background` requires `delegation.allow_background`
     /// and is downgraded to `wait` server-side when the gate is off.
@@ -2578,6 +2584,7 @@ impl RegenerateMessageRequest {
             selected_facet_ids: Vec::new(),
             action_facet: None,
             mentioned_assistant_ids: None,
+            allow_assistant_discovery: None,
             delegation_run_mode: None,
         }
     }
@@ -2722,6 +2729,9 @@ pub struct EditMessageRequest {
     #[serde(default)]
     #[schema(nullable = false)]
     mentioned_assistant_ids: Option<Vec<Uuid>>,
+    /// Allow this message to search for assistants to delegate to.
+    #[schema(nullable = false)]
+    allow_assistant_discovery: Option<bool>,
     /// How delegated runs spawned by this message are awaited. Defaults to
     /// `wait`; `background` requires `delegation.allow_background`
     /// and is downgraded to `wait` server-side when the gate is off.
@@ -2745,6 +2755,7 @@ impl EditMessageRequest {
             selected_facet_ids: Vec::new(),
             action_facet: None,
             mentioned_assistant_ids: None,
+            allow_assistant_discovery: None,
             delegation_run_mode: None,
         }
     }
@@ -4425,6 +4436,7 @@ impl MessageSubmitRequest {
             selected_facet_ids: Vec::new(),
             action_facet: None,
             mentioned_assistant_ids: None,
+            allow_assistant_discovery: None,
             delegation_run_mode: None,
             spoken_language: None,
         }
@@ -4462,6 +4474,7 @@ impl MessageSubmitRequest {
             selected_facet_ids: Vec::new(),
             action_facet: None,
             mentioned_assistant_ids: None,
+            allow_assistant_discovery: None,
             delegation_run_mode: None,
             spoken_language: None,
         }
@@ -4489,6 +4502,7 @@ impl MessageSubmitRequest {
             selected_facet_ids,
             action_facet: None,
             mentioned_assistant_ids: None,
+            allow_assistant_discovery: None,
             delegation_run_mode: None,
             spoken_language: None,
         }
@@ -4502,7 +4516,9 @@ pub(crate) struct DelegationDispatchContext<'a> {
     pub request_context: GenerationRequestContext,
     /// The origin user; the child chat and its messages are owned by them.
     pub me_user: &'a MeProfile,
-    /// Targets validated for this turn — the only accepted `assistant_id`s.
+    /// The user opted into the full delegable catalog on this turn.
+    pub allow_assistant_discovery: bool,
+    /// Explicit targets validated for this turn.
     pub targets: &'a [crate::services::delegation::DelegationTarget],
     /// Parent-chat file ids enumerated in the tool offer.
     pub offered_file_ids: &'a [Uuid],
@@ -5696,7 +5712,10 @@ async fn prepare_chat_request_with_adapters_memory_inner(
     // `delegate_task` lets the model plan its own sub-task, scoped by facets.
     // They share one list of attachable files, fetched once below, because
     // the dispatch context validates every requested file against it.
-    let offer_mention_tool = !user_input.delegation_targets.is_empty()
+    let discovery = user_input.allow_assistant_discovery
+        && !is_delegated_run
+        && !mcp_claimed_names.contains(crate::services::delegation::SEARCH_ASSISTANTS);
+    let offer_mention_tool = (discovery || !user_input.delegation_targets.is_empty())
         && !is_delegated_run
         && !mcp_claimed_names
             .contains(crate::services::delegation::DELEGATE_TO_ASSISTANT_TOOL_NAME);
@@ -5737,12 +5756,18 @@ async fn prepare_chat_request_with_adapters_memory_inner(
         .collect::<Vec<_>>();
         delegation_offered_file_ids = offered_files.iter().map(|file| file.id).collect();
 
+        if discovery && offer_mention_tool {
+            chat_request_tools.push(crate::services::delegation::build_search_tool(
+                effective_model_settings.compat_omit_strict,
+            ));
+        }
         if offer_mention_tool {
             chat_request_tools.push(
                 crate::services::delegation::build_delegate_to_assistant_tool(
                     &user_input.delegation_targets,
                     &offered_files,
                     user_input.delegation_run_mode,
+                    discovery,
                     effective_model_settings.compat_omit_strict,
                 ),
             );
@@ -8823,37 +8848,71 @@ async fn stream_generate_chat_completion<'a>(
                 continue;
             }
 
-            if unfinished_tool_call.fn_name == crate::services::file_retrieval::TOOL_NAME
-                && !offered_client_tools.contains_key(crate::services::file_retrieval::TOOL_NAME)
-                && !available_mcp_tools_by_name
-                    .contains_key(crate::services::file_retrieval::TOOL_NAME)
+            let tool_name = unfinished_tool_call.fn_name.as_str();
+            let is_assistant_search = tool_name == crate::services::delegation::SEARCH_ASSISTANTS;
+            if (is_assistant_search || tool_name == crate::services::file_retrieval::TOOL_NAME)
+                && !offered_client_tools.contains_key(tool_name)
+                && !available_mcp_tools_by_name.contains_key(tool_name)
             {
-                let result = crate::services::file_retrieval::retrieve(
-                    app_state,
-                    policy,
-                    subject,
-                    &current_turn_chat_request,
-                    &unfinished_tool_call.fn_arguments,
-                    mcp_auth_context.access_token,
-                )
-                .await;
-                let (status, saved_status, output) = match result {
-                    Ok((output, file)) => {
-                        retrieved_files.push(file);
-                        (
+                let (status, saved_status, output) = if is_assistant_search {
+                    let query = unfinished_tool_call
+                        .fn_arguments
+                        .get("query")
+                        .and_then(JsonValue::as_str);
+                    let result = match (delegation.as_ref(), query) {
+                        (Some(ctx), Some(query))
+                            if ctx.allow_assistant_discovery && !is_delegated_run =>
+                        {
+                            crate::services::delegation::search_assistants(
+                                app_state,
+                                subject,
+                                ctx.origin_chat.assistant_id,
+                                query,
+                            )
+                            .await
+                        }
+                        _ => Err("Assistant search unavailable or missing query".to_string()),
+                    };
+                    match result {
+                        Ok(output) => (
                             ToolCallStatus::Success,
                             MessageToolCallStatus::Success,
                             output,
-                        )
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "Full file retrieval failed");
-                        (
+                        ),
+                        Err(error) => (
                             ToolCallStatus::Error,
                             MessageToolCallStatus::Error,
-                            json!({"file_reference": unfinished_tool_call.fn_arguments["file_reference"],
-                                "extraction_status":"unavailable_or_incomplete", "error":error.to_string()}),
-                        )
+                            json!({"error": error}),
+                        ),
+                    }
+                } else {
+                    let result = crate::services::file_retrieval::retrieve(
+                        app_state,
+                        policy,
+                        subject,
+                        &current_turn_chat_request,
+                        &unfinished_tool_call.fn_arguments,
+                        mcp_auth_context.access_token,
+                    )
+                    .await;
+                    match result {
+                        Ok((output, file)) => {
+                            retrieved_files.push(file);
+                            (
+                                ToolCallStatus::Success,
+                                MessageToolCallStatus::Success,
+                                output,
+                            )
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "Full file retrieval failed");
+                            (
+                                ToolCallStatus::Error,
+                                MessageToolCallStatus::Error,
+                                json!({"file_reference": unfinished_tool_call.fn_arguments["file_reference"],
+                                    "extraction_status":"unavailable_or_incomplete", "error":error.to_string()}),
+                            )
+                        }
                     }
                 };
                 persist_otel_tool_call(
@@ -8892,7 +8951,7 @@ async fn stream_generate_chat_completion<'a>(
                     None,
                     status,
                     None,
-                    None,
+                    is_assistant_search.then_some(&output),
                     streaming_task,
                     &tx,
                 )
@@ -18514,6 +18573,12 @@ pub(crate) async fn start_message_submit(
 
     // Validate assistant mentions before spawning (returns HTTP 400 on failure).
     // The validated targets feed the delegation tool offer.
+    crate::services::delegation::resolve_discovery(
+        &app_state.config.delegation,
+        chat_is_delegated,
+        request.allow_assistant_discovery,
+        false,
+    )?;
     let delegation_targets = crate::services::delegation::validate_mentioned_assistants(
         app_state,
         policy,
@@ -19643,6 +19708,7 @@ pub(crate) async fn save_user_message_for_submit(
     let spoken_language = request.spoken_language();
     let user_input_parameters = if request.action_facet.is_some()
         || mentioned_assistant_ids_for_persistence.is_some()
+        || request.allow_assistant_discovery == Some(true)
         || delegation_run_mode_for_persistence.is_some()
         || spoken_language.is_some()
     {
@@ -19650,6 +19716,7 @@ pub(crate) async fn save_user_message_for_submit(
             action_facet_id: request.action_facet.as_ref().map(|af| af.id.clone()),
             action_facet_args: request.action_facet.as_ref().map(|af| af.args.clone()),
             mentioned_assistant_ids: mentioned_assistant_ids_for_persistence,
+            allow_assistant_discovery: request.allow_assistant_discovery.unwrap_or(false),
             delegation_run_mode: delegation_run_mode_for_persistence,
             task_result: None,
             spoken_language,
@@ -19864,6 +19931,7 @@ async fn run_generation_after_user_message_memory_inner(
             spoken_language.as_deref(),
         ),
         delegation_targets,
+        allow_assistant_discovery: request.allow_assistant_discovery.unwrap_or(false),
         delegation_run_mode: effective_delegation_run_mode,
         // LD-A9: a reaction turn may not plan tasks of its own. The offer is
         // decided inside `prepare_chat_request`, which suppresses it only for a
@@ -20079,6 +20147,7 @@ async fn run_generation_after_user_message_memory_inner(
         Some(DelegationDispatchContext {
             request_context: generation_request_context.clone(),
             me_user,
+            allow_assistant_discovery: request.allow_assistant_discovery.unwrap_or(false),
             targets: &delegation_targets,
             offered_file_ids: &delegation_offered_file_ids,
             origin_chat: chat,
@@ -20513,6 +20582,14 @@ pub(crate) async fn start_regeneration(
     // re-validated softly for replay stability. The resolved targets feed the
     // delegation tool offer.
     let chat_is_delegated = crate::models::chat::chat_is_delegated_run(&chat);
+    let allow_assistant_discovery = crate::services::delegation::resolve_discovery(
+        &app_state.config.delegation,
+        chat_is_delegated,
+        request.allow_assistant_discovery,
+        crate::models::message::message_allows_assistant_discovery(
+            &validation_result.previous_message,
+        ),
+    )?;
     let delegation_targets_for_offer = match request.mentioned_assistant_ids.clone() {
         Some(ids) => {
             crate::services::delegation::validate_mentioned_assistants(
@@ -20669,6 +20746,7 @@ pub(crate) async fn start_regeneration(
                     ),
                 turn_instructions: Default::default(),
                 delegation_targets: delegation_targets_for_offer,
+                allow_assistant_discovery,
                 delegation_run_mode: effective_delegation_run_mode,
                 // A user turn may plan tasks; only a task-result reaction may not.
                 use_reasoning_effort_picker: true,
@@ -20844,6 +20922,7 @@ pub(crate) async fn start_regeneration(
                 Some(DelegationDispatchContext {
                     request_context: generation_request_context.clone(),
                     me_user: &me_user,
+                    allow_assistant_discovery,
                     targets: &delegation_targets,
                     offered_file_ids: &delegation_offered_file_ids,
                     origin_chat: &chat,
@@ -21066,6 +21145,12 @@ pub(crate) async fn start_edit(
     // softly so mentions that no longer validate are dropped rather than
     // failing the edit. The resolved value is persisted onto the new sibling
     // row and feeds the delegation tool offer.
+    let allow_assistant_discovery = crate::services::delegation::resolve_discovery(
+        &app_state.config.delegation,
+        crate::models::chat::chat_is_delegated_run(&chat),
+        request.allow_assistant_discovery,
+        crate::models::message::message_allows_assistant_discovery(&message_to_edit),
+    )?;
     let (resolved_mentioned_assistant_ids, delegation_targets_for_offer): (
         Option<Vec<Uuid>>,
         Vec<crate::services::delegation::DelegationTarget>,
@@ -21183,11 +21268,13 @@ pub(crate) async fn start_edit(
     );
     let edit_input_parameters = if resolved_action_facet.is_some()
         || resolved_mentioned_assistant_ids.is_some()
+        || allow_assistant_discovery
         || resolved_delegation_run_mode.is_some()
     {
         Some(crate::models::message::InputParameters {
             action_facet_id: resolved_action_facet.as_ref().map(|af| af.id.clone()),
             action_facet_args: resolved_action_facet.as_ref().map(|af| af.args.clone()),
+            allow_assistant_discovery,
             mentioned_assistant_ids: resolved_mentioned_assistant_ids
                 .as_ref()
                 .filter(|ids| !ids.is_empty())
@@ -21310,6 +21397,7 @@ pub(crate) async fn start_edit(
                 }),
                 turn_instructions: Default::default(),
                 delegation_targets: delegation_targets_for_offer,
+                allow_assistant_discovery,
                 delegation_run_mode: effective_delegation_run_mode,
                 // A user turn may plan tasks; only a task-result reaction may not.
                 use_reasoning_effort_picker: true,
@@ -21485,6 +21573,7 @@ pub(crate) async fn start_edit(
                 Some(DelegationDispatchContext {
                     request_context: generation_request_context.clone(),
                     me_user: &me_user,
+                    allow_assistant_discovery,
                     targets: &delegation_targets,
                     offered_file_ids: &delegation_offered_file_ids,
                     origin_chat: &chat,
@@ -27129,6 +27218,7 @@ async fn resume_parked_generation(
             // No mention targets: only the task route is re-offered, and a
             // `delegate_to_assistant` call would have nothing to validate
             // against.
+            allow_assistant_discovery: false,
             targets: &[],
             offered_file_ids: &delegation_offered_file_ids,
             origin_chat: &chat,

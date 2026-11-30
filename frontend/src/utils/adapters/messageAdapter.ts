@@ -86,6 +86,7 @@ export function mapApiMessageToUiMessage(
       apiMessage.mcp_tools_disabled_by_user ?? undefined,
     action_facet_id: apiMessage.action_facet_id ?? undefined,
     action_facet_args: apiMessage.action_facet_args ?? undefined,
+    allow_assistant_discovery: apiMessage.allow_assistant_discovery,
     mentioned_assistants: apiMessage.mentioned_assistants ?? undefined,
     // The adapter is an explicit whitelist: a field the server derives is
     // dropped unless it is named here. The `/react` trigger reads both.

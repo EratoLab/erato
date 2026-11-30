@@ -167,9 +167,10 @@ import {
 import { useUIStore } from "@/state/uiStore";
 import {
   applyMentionSelection,
+  selectedMention,
+  moveSelectedMentions,
   detectMentionTrigger,
   pruneTrackedMentions,
-  resolveMentionedAssistantIds,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
 import { appendBlockToDraft } from "@/utils/chat/markdownQuote";
@@ -512,9 +513,12 @@ function mergeComposeDrafts(
     ),
     mentionedAssistants: [
       ...primary.mentionedAssistants,
-      ...secondary.mentionedAssistants.filter(
-        (mention) => !mentionedIds.has(mention.id),
-      ),
+      ...moveSelectedMentions(
+        secondary.message,
+        message,
+        Math.max(0, message.length - secondary.message.length),
+        secondary.mentionedAssistants,
+      ).filter((mention) => !mentionedIds.has(mention.id)),
     ],
   };
 }
@@ -1185,8 +1189,18 @@ export const ChatInput = ({
     toolsMenuDescriptionDisplay,
     enabled: assistantsFeatureEnabled,
     delegationEnabled,
+    discoveryEnabled,
     delegationAllowBackground,
   } = useAssistantsFeature();
+  const resolveTurnMentions = useCallback(
+    (text: string, tracked: AssistantMention[]) =>
+      resolveMentionedAssistants(text, tracked).filter(
+        (mention) =>
+          !mention.kind ||
+          (assistantsFeatureEnabled && delegationEnabled && discoveryEnabled),
+      ),
+    [assistantsFeatureEnabled, delegationEnabled, discoveryEnabled],
+  );
   const canChooseDelegationRunMode = Boolean(
     assistantsFeatureEnabled && delegationEnabled && delegationAllowBackground,
   );
@@ -1204,8 +1218,8 @@ export const ChatInput = ({
   const shouldAskDelegationRunMode = useCallback(
     (candidateMessage: string, tracked: AssistantMention[]) =>
       canChooseDelegationRunMode &&
-      resolveMentionedAssistantIds(candidateMessage, tracked).length > 0,
-    [canChooseDelegationRunMode],
+      resolveTurnMentions(candidateMessage, tracked).length > 0,
+    [canChooseDelegationRunMode, resolveTurnMentions],
   );
 
   // --- Queue-the-next-message (ERMAIN-470) ---------------------------------
@@ -2101,7 +2115,7 @@ export const ChatInput = ({
       if (!isAudioMode) playHaptic("light");
 
       settleDictation(composeSessionId, messageContent);
-      const resolvedMentions = resolveMentionedAssistants(
+      const resolvedMentions = resolveTurnMentions(
         messageContent,
         mentionedAssistants,
       );
@@ -2120,7 +2134,9 @@ export const ChatInput = ({
         files: inputFileIds,
         model: selectedModel?.chat_provider_id,
         selectedFacetIds,
-        mentionedAssistantIds: resolvedMentions.map((mention) => mention.id),
+        mentionedAssistantIds: resolvedMentions
+          .filter((mention) => !mention.kind)
+          .map((mention) => mention.id),
         delegationRunMode,
         mcpWriteToolsSeed,
         disabledMcpServersSeed,
@@ -2335,7 +2351,7 @@ export const ChatInput = ({
         stillQueued.attachedFiles.length > 0
           ? stillQueued.attachedFiles.map((file) => file.id)
           : undefined;
-      const queuedMentionedAssistants = resolveMentionedAssistants(
+      const queuedMentionedAssistants = resolveTurnMentions(
         stillQueued.message,
         stillQueued.mentionedAssistants,
       );
@@ -2361,6 +2377,7 @@ export const ChatInput = ({
     return () => clearTimeout(timer);
   }, [
     isDrainArmed,
+    resolveTurnMentions,
     isPendingResponse,
     messagingError,
     hasPendingConfirmation,
@@ -2513,21 +2530,43 @@ export const ChatInput = ({
         ? (textareaRef.current?.selectionStart ?? text.length)
         : text.length;
       const trigger = mentionTrigger ?? { query: "", startIndex: text.length };
-      const next = applyMentionSelection(text, caret, trigger, assistant.name);
+      // Quote a real assistant named Any to distinguish it from discovery in saved text.
+      const name =
+        assistant.name === "Any" &&
+        !assistant.kind &&
+        mentionableAssistants.some((row) => row.kind === "discovery")
+          ? JSON.stringify(assistant.name)
+          : assistant.name;
+      const next = applyMentionSelection(text, caret, trigger, name);
+      const selection = selectedMention(
+        name === assistant.name
+          ? assistant
+          : { ...assistant, token: `@${name}` },
+        next.text,
+        trigger.startIndex,
+      );
 
       setMessage(next.text);
-      setMentionedAssistants((tracked) =>
-        tracked.some(
+      setMentionedAssistants((previous) => {
+        const tracked = moveSelectedMentions(
+          text,
+          next.text,
+          next.caret,
+          previous,
+        );
+        if (selection.kind === "discovery")
+          return [...tracked.filter((m) => !m.kind), selection];
+        return tracked.some(
           (mention) =>
-            mention.id === assistant.id && mention.name === assistant.name,
+            mention.id === selection.id && mention.name === selection.name,
         )
           ? tracked
-          : [...tracked, { id: assistant.id, name: assistant.name }],
-      );
+          : [...tracked, selection];
+      });
       setMentionTrigger(null);
       placeCaret(next.text, next.caret);
     },
-    [message, mentionTrigger, placeCaret],
+    [message, mentionTrigger, placeCaret, mentionableAssistants],
   );
 
   // A typed query searches everything accessible; an empty one shows the
@@ -3735,7 +3774,11 @@ export const ChatInput = ({
         ref={textareaRef}
         value={message}
         onChange={(e) => {
-          setMessage(e.target.value);
+          const { value, selectionStart } = e.target;
+          setMentionedAssistants((tracked) =>
+            moveSelectedMentions(message, value, selectionStart, tracked),
+          );
+          setMessage(value);
           syncMentionTrigger(e.target);
         }}
         onSelect={(e) => syncMentionTrigger(e.currentTarget)}
