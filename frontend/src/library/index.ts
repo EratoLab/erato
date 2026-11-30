@@ -802,6 +802,7 @@ export type {
   MessageReadAloudFacts,
 } from "@/types/message-controls";
 export type { ChatInputControlsHandle } from "@/components/ui/Chat/ChatInputControlsContext";
+export type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 export type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
 export type { AssistantMention } from "@/utils/chat/assistantMentions";
 export type { DelegationRunMode } from "@/lib/generated/v1betaApi/v1betaApiSchemas";

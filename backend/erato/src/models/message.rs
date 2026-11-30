@@ -21,9 +21,17 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use utoipa::ToSchema;
 
+/// The effort resolved at admission, including a provider-decided default.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TurnReasoningSettings {
+    pub effort: Option<crate::config::ModelReasoningEffort>,
+}
+
 /// Parameters used for generating a message
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerationParameters {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_settings: Option<TurnReasoningSettings>,
     /// The chat provider ID that was used to generate the message
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generation_chat_provider_id: Option<String>,

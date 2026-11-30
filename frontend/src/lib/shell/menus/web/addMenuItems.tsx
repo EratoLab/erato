@@ -1,5 +1,8 @@
 import { ShellIconView } from "@/lib/shell/icons/ShellIconView";
-import { ADD_MENU_SECTION } from "@/lib/shell/menus/describeAddMenu";
+import {
+  ADD_MENU_ID,
+  ADD_MENU_SECTION,
+} from "@/lib/shell/menus/describeAddMenu";
 
 import type {
   AddMenuActionItem,
@@ -81,7 +84,11 @@ export function addMenuItems(
   };
   const row = (entry: MenuEntry, parent: MenuEntry): AddMenuSectionItem =>
     entry.state
-      ? ticked(entry, parent.selection === "single" && !entry.keepOpen)
+      ? ticked(
+          entry,
+          (parent.selection === "single" || parent.id === ADD_MENU_ID.model) &&
+            !entry.keepOpen,
+        )
       : action(entry);
   const section = (entry: MenuEntry): AddMenuSection => {
     const children = entry.children ?? [];
@@ -93,8 +100,21 @@ export function addMenuItems(
         header: only.label,
         // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
         placement: "belowTools",
-        submenu: { summary: only.subtitle },
-        items: only.children.map((child) => row(child, only)),
+        submenu: {
+          summary: only.subtitle,
+          focusChecked: only.id.startsWith("effort-menu:"),
+        },
+        items: only.children.flatMap((child, index, siblings) => {
+          if (child.children) return [];
+          const entry = row(child, only);
+          const submenu = siblings.at(index + 1);
+          if (submenu?.children)
+            entry.choices = {
+              label: submenu.label ?? "",
+              items: submenu.children.map((choice) => ticked(choice, true)),
+            };
+          return [entry];
+        }),
       };
     }
     return {

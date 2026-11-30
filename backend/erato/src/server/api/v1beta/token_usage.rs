@@ -387,6 +387,7 @@ pub async fn token_usage_estimate(
             generation_ended_at: None,
             mcp_write_tools_enabled: true,
             disabled_mcp_server_ids: Vec::new(),
+            reasoning_efforts: serde_json::json!({}),
             disabled_mcp_tools: Vec::new(),
             created_via: crate::models::chat::ChatCreatedVia::Web.as_str().to_owned(),
         };
@@ -552,6 +553,7 @@ pub async fn token_usage_estimate(
             delegation_targets: Vec::new(),
             delegation_run_mode: Default::default(),
             // An estimate mirrors a user turn, which may plan tasks.
+            use_reasoning_effort_picker: false,
             suppress_task_offer: false,
         };
         let me_profile_input = MeProfileChatRequestInput::from_me_profile(&me_user);
