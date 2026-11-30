@@ -1368,7 +1368,8 @@ body:has(.app-viewport) {
 
 /* An on-screen keyboard covers the page instead of resizing it
    (useVirtualKeyboardViewport). The box and the fixed layers over it take
-   what is left visible; the keyboard covers the bottom safe area. */
+   what is left visible; the keyboard covers the bottom safe area. With
+   "covers" only the layers do, and the page under them stays as it is. */
 :root[data-virtual-keyboard="open"] {
   --safe-area-bottom: 0px;
 }
@@ -1379,18 +1380,18 @@ body:has(.app-viewport) {
   height: var(--visual-viewport-height, 100dvh);
 }
 
-:root[data-virtual-keyboard="open"] :is(.modal-overlay-skin, .viewport-layer) {
+:root[data-virtual-keyboard] :is(.modal-overlay-skin, .viewport-layer) {
   top: var(--visual-viewport-offset-top, 0px);
   bottom: auto;
   height: var(--visual-viewport-height, 100dvh);
 }
 
 /* Fixed layers that hug one edge and take their content's height (toasts). */
-:root[data-virtual-keyboard="open"] .viewport-layer-top {
+:root[data-virtual-keyboard] .viewport-layer-top {
   top: var(--visual-viewport-offset-top, 0px);
 }
 
-:root[data-virtual-keyboard="open"] .viewport-layer-bottom {
+:root[data-virtual-keyboard] .viewport-layer-bottom {
   bottom: calc(
     100% - var(--visual-viewport-offset-top, 0px) -
       var(--visual-viewport-height, 100%)

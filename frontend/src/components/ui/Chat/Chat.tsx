@@ -882,6 +882,7 @@ export const Chat = ({
       controlledIsAudioMode={isAudioMode}
       onControlledIsAudioModeChange={setIsAudioMode}
       renderUsageAdvisory={false}
+      centered={centeredEmpty}
     />
   );
 
