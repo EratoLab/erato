@@ -2357,13 +2357,18 @@ not original binary bytes or preservation of every visual element. Use an approp
 MCP tool when original-byte analysis is needed.
 
 Attachment inclusion is independent of tool availability. By default, files passed
-in their native format to the LLM (currently images) are included in full and bypass
+in their native format to the LLM (currently PNG, JPEG, GIF and WebP images, recognized
+by their leading bytes) are included in full and bypass
 all attachment inclusion budgets, including their metadata. They do not consume
 the aggregate budget for other files and remain included when other files fall
 back to previews or references. Their token estimates still count toward overall
 request usage; model context limits still apply. Set
 `native_file_formats_bypass_limit = false` to apply attachment budgets to these
 files as well. Files without available native content do not receive this exemption.
+An image in another format (for example SVG, BMP, TIFF or ICO), or a file that is an
+image only by its name or declared type, is not passed natively and is budgeted like any
+other file: the model gets the text Erato reads from it (an SVG's source), or a reference
+when it has no readable text.
 
 For files subject to budgets, files above the
 per-file full-inclusion limit become previews (or references when no preview is
@@ -7889,7 +7894,7 @@ separate sharing-consent workflow.
 | Index search | Emails, attachment files, and Teams messages; optional kind, source, sender, mailbox, date, and file-type filters, plus `metadata_filters` predicates. Returns metadata and source references, not excerpts or bodies. Only indexed local data is covered. |
 | Outlook conversation read | A search email's `readConversation` reference supplies the mailbox and Message-ID. Bodies are converted to readable text. Attachment metadata is always returned. |
 | Attachment contents | `includeAttachments=true` uploads selected available bytes using the normal authenticated file API. Server authorization and the existing file processor apply before attachment text enters the tool result. `attachmentNames` selects exact names; otherwise inline files are skipped. |
-| Missing or partial content | Explicit statuses for unavailable bytes, disabled uploads, limits, upload failures, unparseable files, and truncated bodies/text. An image attachment has no text in the tool result. When the turn goes straight on to its next request, the image follows the result there as image input. After a pause (an approval or the tool-call limit) and in later turns it replays inside the assistant message, which only Ollama models receive; other providers keep only its file entry. |
+| Missing or partial content | Explicit statuses for unavailable bytes, disabled uploads, limits, upload failures, unparseable files, and truncated bodies/text. An image attachment (PNG, JPEG, GIF or WebP) has no text in the tool result. When the turn goes straight on to its next request, the image follows the result there as image input. After a pause (an approval or the tool-call limit) and in later turns it replays inside the assistant message, which only Ollama models receive; other providers keep only its file entry. |
 
 Each `metadata_filters` entry has `field`, `operator`, and `value`, as defined by
 the pinned `SearchQueryV1Params` contract. Metadata predicates and the existing

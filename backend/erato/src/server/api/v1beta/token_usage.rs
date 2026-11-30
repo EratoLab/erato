@@ -743,13 +743,11 @@ async fn process_virtual_files(
             coverage: Coverage::Unavailable,
             reason: "extraction_input_limit: content was not extracted".into(),
         };
-        if crate::models::message::is_image_file(&vf.filename) || infer::is_image(&bytes) {
+        use crate::services::file_processing_cached::{has_text_prefix, native_image_mime_type};
+        if let Some(mime_type) = native_image_mime_type(&bytes) {
             attachment.image = Some(ContentPart::Image(
                 crate::models::message::ContentPartImage {
-                    content_type: infer::get(&bytes)
-                        .map(|kind| kind.mime_type().to_string())
-                        .or(content_type)
-                        .unwrap_or_else(|| "application/octet-stream".into()),
+                    content_type: mime_type.to_string(),
                     base64_data: vf.base64.clone(),
                 },
             ));
@@ -758,6 +756,19 @@ async fn process_virtual_files(
             converted.push(attachment);
             continue;
         }
+        // As for a stored file: an image of a type no model takes counts as
+        // text if it reads as text, else as a reference only.
+        let content_type =
+            if crate::models::message::is_image_file(&vf.filename) || infer::is_image(&bytes) {
+                if !has_text_prefix(&bytes) {
+                    attachment.reason = "Erato could not extract text from this file.".into();
+                    converted.push(attachment);
+                    continue;
+                }
+                Some("text/plain".to_string())
+            } else {
+                content_type
+            };
         if !crate::services::file_context::prepare_eager_attachment(
             &mut attachment,
             &bytes,
