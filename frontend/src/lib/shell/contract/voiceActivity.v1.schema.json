@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/voiceActivity.v1.schema.json",
+  "title": "voiceActivity 1",
+  "description": "What the page sends to a host app that offers `voiceActivity: 1`, and what the app sends back. While a spoken conversation runs, the app shows it where the system shows ongoing activities (on iOS a Live Activity: the Lock Screen, the Dynamic Island): a picture, a name, the time since it started, a short state word, and buttons to mute and to end it. The page keeps the conversation; the app shows what the page says and passes the buttons' taps back, for the page to act on and describe again, also while the page is not on screen. The page sends one request at a time, each after the answer to the one before. The activity lasts until `end` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/AppMessage"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/StartRequest"
+        },
+        {
+          "$ref": "#/$defs/UpdateRequest"
+        },
+        {
+          "$ref": "#/$defs/EndRequest"
+        }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or an event it sends.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/StartResultMessage"
+        },
+        {
+          "$ref": "#/$defs/MuteEventMessage"
+        },
+        {
+          "$ref": "#/$defs/UnmuteEventMessage"
+        },
+        {
+          "$ref": "#/$defs/EndEventMessage"
+        }
+      ]
+    },
+    "StartRequest": {
+      "description": "A conversation started. Called while the page is on screen, where the system lets an activity start; one already shown is replaced.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "voiceActivity.start"
+        },
+        "params": {
+          "$ref": "#/$defs/Activity"
+        }
+      }
+    },
+    "UpdateRequest": {
+      "description": "What changed while it runs, whole: the state word and whether the microphone is muted. Resolves with null; without a shown activity it changes nothing.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "voiceActivity.update"
+        },
+        "params": {
+          "$ref": "#/$defs/Status"
+        }
+      }
+    },
+    "EndRequest": {
+      "description": "The conversation ended: the activity goes at once. Resolves with null.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "voiceActivity.end"
+        }
+      }
+    },
+    "StartResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "voiceActivity.start"
+        },
+        "value": {
+          "$ref": "#/$defs/StartResult"
+        }
+      }
+    },
+    "MuteEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "voiceActivity.mute"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      }
+    },
+    "UnmuteEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "voiceActivity.unmute"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      }
+    },
+    "EndEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "voiceActivity.end"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      }
+    },
+    "Activity": {
+      "description": "The running conversation, as the app shows it.",
+      "type": "object",
+      "required": ["name", "startedAt", "status", "labels"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Who the person talks to: the assistant's or the organisation's name, as the page shows it.",
+          "$ref": "#/$defs/ShortText"
+        },
+        "picture": {
+          "description": "The organisation's picture for the assistant (its avatar, else its logo on a square). Without it the app shows a neutral one.",
+          "$ref": "shapes.v1.schema.json#/$defs/Picture"
+        },
+        "startedAt": {
+          "description": "When the conversation started, in milliseconds since 1970 (`Date.now()`); the app counts the time from it.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "labels": {
+          "description": "What a screen reader says for each button.",
+          "type": "object",
+          "required": ["mute", "unmute", "end"],
+          "additionalProperties": false,
+          "properties": {
+            "mute": {
+              "$ref": "#/$defs/ShortText"
+            },
+            "unmute": {
+              "$ref": "#/$defs/ShortText"
+            },
+            "end": {
+              "$ref": "#/$defs/ShortText"
+            }
+          }
+        }
+      }
+    },
+    "Status": {
+      "type": "object",
+      "required": ["state", "muted"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "description": "A short word for what happens now (\"Listening\", \"Speaking\", \"Thinking\"), shown under the time.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "muted": {
+          "description": "The microphone is off while the conversation runs: the mute button shows a crossed-out microphone, and a tap on it unmutes.",
+          "type": "boolean"
+        }
+      }
+    },
+    "StartResult": {
+      "oneOf": [
+        {
+          "description": "The app shows the activity.",
+          "type": "object",
+          "required": ["started"],
+          "additionalProperties": false,
+          "properties": {
+            "started": {
+              "const": true
+            }
+          }
+        },
+        {
+          "description": "The app shows nothing: the person turned these activities off, the system refused, or (with `unsupported`) the description has something this app does not draw. The conversation goes on as without the capability.",
+          "type": "object",
+          "required": ["started"],
+          "additionalProperties": false,
+          "properties": {
+            "started": {
+              "const": false
+            },
+            "unsupported": {
+              "$ref": "systemMenus.v1.schema.json#/$defs/UnsupportedPaths"
+            }
+          }
+        }
+      ]
+    },
+    "ShortText": {
+      "description": "Plain text in the person's language, short: the app holds it in little room.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    }
+  }
+}

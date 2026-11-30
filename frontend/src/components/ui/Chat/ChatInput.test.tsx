@@ -633,8 +633,9 @@ describe("ChatInput", () => {
       fireEvent.click(dismiss);
 
       expect(dismiss).not.toBeInTheDocument();
+      // In audio mode the first of its controls: the conversation's mute.
       const target = audioMode
-        ? screen.getByRole("button", { name: "Stop audio mode" })
+        ? screen.getByRole("button", { name: "Mute" })
         : screen.getByPlaceholderText("Type a message...");
       expect(target).toHaveFocus();
     },
@@ -1677,6 +1678,8 @@ describe("ChatInput", () => {
 
     describe("in audio mode", () => {
       const microphone = (open: boolean, completing = false) => {
+        const cancelDictation = vi.fn();
+        const toggleDictation = vi.fn();
         mockUseAudioDictationFeature.mockReturnValue({
           enabled: true,
           maxRecordingDurationSeconds: 1200,
@@ -1693,12 +1696,119 @@ describe("ChatInput", () => {
           dictationError: null,
           setDictationError: vi.fn(),
           dictationBars: [3, 6, 9, 6, 3],
-          toggleDictation: vi.fn(),
+          toggleDictation,
+          cancelDictation,
         });
+        return { cancelDictation, toggleDictation };
       };
 
       afterEach(() => {
         useSpeechPlayback.setState({ playing: false });
+      });
+
+      it("mutes the conversation's microphone with its own button, and says so where the field was", async () => {
+        microphone(false);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+
+        const mute = screen.getByTestId("chat-input-audio-mute");
+        const status = screen.getByTestId("chat-input-audio-mode-status");
+        expect(mute).toHaveAccessibleName("Mute");
+        expect(mute).toHaveAttribute("aria-pressed", "false");
+        fireEvent.click(mute);
+        expect(mute).toHaveAttribute("aria-pressed", "true");
+        expect(status).toHaveTextContent("Muted");
+        fireEvent.click(mute);
+        expect(mute).toHaveAttribute("aria-pressed", "false");
+        expect(status).toHaveTextContent("Audio mode is on");
+      });
+
+      it("drops what it heard of the turn when muted while it listens", async () => {
+        const { cancelDictation } = microphone(true);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        fireEvent.click(screen.getByTestId("chat-input-audio-mute"));
+
+        expect(cancelDictation).toHaveBeenCalledOnce();
+      });
+
+      it("listens again once unmuted", async () => {
+        const { toggleDictation } = microphone(false);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        const mute = screen.getByTestId("chat-input-audio-mute");
+        fireEvent.click(mute);
+        expect(toggleDictation).not.toHaveBeenCalled();
+        fireEvent.click(mute);
+
+        await waitFor(() => {
+          expect(toggleDictation).toHaveBeenCalledOnce();
+        });
+      });
+
+      it("does not listen after the voice while muted, and does once unmuted", async () => {
+        const { toggleDictation } = microphone(false);
+        useSpeechPlayback.setState({ playing: true });
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        const mute = screen.getByTestId("chat-input-audio-mute");
+        // Unmuted while the voice speaks: it would listen after the voice.
+        fireEvent.click(mute);
+        fireEvent.click(mute);
+        // Muted again before the voice ends.
+        fireEvent.click(mute);
+        act(() => {
+          useSpeechPlayback.setState({ playing: false });
+        });
+        expect(toggleDictation).not.toHaveBeenCalled();
+
+        fireEvent.click(mute);
+        await waitFor(() => {
+          expect(toggleDictation).toHaveBeenCalledOnce();
+        });
+      });
+
+      it("shows the conversation in an app that offers voiceActivity, takes its mute, and says once where to find it", async () => {
+        window.localStorage.removeItem("voiceActivity.hintSeen");
+        microphone(false);
+        const request = installHostShell(
+          { voiceActivity: 1 },
+          shellAnswers({
+            "voiceActivity.start": { started: true },
+            "voiceActivity.update": null,
+            "voiceActivity.end": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+
+        await waitFor(() => {
+          expect(request).toHaveBeenCalledWith(
+            "voiceActivity.start",
+            expect.objectContaining({
+              name: "Assistant",
+              // Nothing listens yet in this test: not "Listening".
+              status: { state: "Audio mode is on", muted: false },
+            }),
+          );
+        });
+        expect(screen.getByTestId("voice-activity-hint")).toHaveTextContent(
+          "You can control the conversation from the Lock Screen.",
+        );
+        act(() => {
+          emitHostShellEvent("voiceActivity.mute", {});
+        });
+        expect(screen.getByTestId("chat-input-audio-mute")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        await waitFor(() => {
+          expect(request).toHaveBeenLastCalledWith("voiceActivity.update", {
+            state: "Muted",
+            muted: true,
+          });
+        });
       });
 
       it.each([

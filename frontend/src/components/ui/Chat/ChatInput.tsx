@@ -128,6 +128,7 @@ import {
 import { ComposerNoticesContext } from "@/lib/shell/composer/composerNotices";
 import {
   audioModeStatusText,
+  audioMuteButtonLabel,
   cancelQueuedLabel,
   dictationButtonLabel,
   editQueuedLabel,
@@ -154,6 +155,7 @@ import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { useAccentColors } from "@/lib/shell/useThemeColors";
+import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
 import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
@@ -183,7 +185,7 @@ import { getFileTypeIcon } from "@/utils/fileTypes";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
-import { AtSignIcon, CloseIcon, EditIcon } from "../icons";
+import { AtSignIcon, CloseIcon, EditIcon, MicrophoneMuteIcon } from "../icons";
 import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
@@ -208,6 +210,7 @@ import { DelegationRunModePopover } from "./DelegationRunModePopover";
 import { FacetSelector } from "./FacetSelector";
 import { McpToolsBrowserModal } from "./McpToolsBrowserModal";
 import { ModelSelector } from "./ModelSelector";
+import { VoiceActivityHint } from "./VoiceActivityHint";
 import { WaveformButton } from "./WaveformButton";
 import { buildAssistantMentionSection } from "./assistantMentionSection";
 import { buildMcpToolsSection, describeAllowChanges } from "./mcpToolsSection";
@@ -611,6 +614,14 @@ export const ChatInput = ({
     },
     [onControlledIsAudioModeChange],
   );
+  // The conversation's microphone is off while the conversation goes on:
+  // nothing is heard, and listening waits until it is on again. The recorder
+  // keeps its stream with the tracks off, so a conversation muted with the
+  // phone locked can listen again there.
+  const [audioMuted, setAudioMuted] = useState(false);
+  useEffect(() => {
+    if (!isAudioMode) setAudioMuted(false);
+  }, [isAudioMode]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const composerShellRef = useRef<HTMLDivElement>(null);
@@ -972,6 +983,7 @@ export const ChatInput = ({
   // while a card waits, and its own listening opens once the card is quiet.
   const overVoiceAllowed =
     isAudioMode &&
+    !audioMuted &&
     Boolean(talkOverVoice) &&
     Boolean(speechEnabled) &&
     speech.enabled;
@@ -1104,6 +1116,7 @@ export const ChatInput = ({
     chatId,
     onTurnLanguage: handleTurnLanguage,
     onStoppedByHiddenPage: handleStoppedByHiddenPage,
+    microphoneMuted: audioMuted,
   });
 
   const ownsAudio =
@@ -1299,6 +1312,7 @@ export const ChatInput = ({
   useApprovalCardListening({
     enabled:
       isAudioMode &&
+      !audioMuted &&
       decisionWaiting &&
       audioConversationalEnabled &&
       Boolean(voiceCommandsEnabled) &&
@@ -3079,6 +3093,21 @@ export const ChatInput = ({
   });
   // eslint-disable-next-line lingui/no-unlocalized-strings -- a button's name
   const audioBesideStop = controls.includes("audioWhileReply");
+  // Beside the button that ends a conversation: its microphone off and on
+  // again while it goes on, filled while off.
+  const muteButton = isAudioMode && audioConversationalEnabled && (
+    <Button
+      type="button"
+      variant={audioMuted ? "primary" : "secondary"}
+      size="sm"
+      geometry="icon"
+      icon={<MicrophoneMuteIcon className="size-5" />}
+      onClick={() => setConversationMuted(!audioMuted)}
+      aria-pressed={audioMuted}
+      aria-label={audioMuteButtonLabel(false)}
+      data-testid="chat-input-audio-mute"
+    />
+  );
   const isAudioModeButtonDisabled =
     disabled ||
     isLoading ||
@@ -3131,7 +3160,7 @@ export const ChatInput = ({
       pendingConversationalStartRef.current = false;
       return;
     }
-    if (!isAudioMode) {
+    if (!isAudioMode || audioMuted) {
       return;
     }
     // A card waits: the conversation listens once it is decided and what
@@ -3169,6 +3198,7 @@ export const ChatInput = ({
   }, [
     attachedFiles.length,
     audioConversationalEnabled,
+    audioMuted,
     conversationStartSignal,
     decisionWaiting,
     disabled,
@@ -3314,6 +3344,41 @@ export const ChatInput = ({
     toggleAudioRecording,
     toggleDictationForCurrentTarget,
   ]);
+
+  // Mutes or unmutes the conversation. Muted while it listens, what it heard
+  // of the turn is dropped; unmuted, it listens again once the voice and the
+  // answer let it, as after a reply.
+  const setConversationMuted = useCallback(
+    (muted: boolean) => {
+      if (!isAudioMode) return;
+      playHaptic("light");
+      setAudioMuted(muted);
+      const listening =
+        (isDictating || isDictationStarting) &&
+        !dictationTargetRef.current?.card;
+      if (muted && listening) {
+        cancelDictation();
+        dropTurnAndListenAgain();
+      } else if (
+        !muted &&
+        !isDictating &&
+        !isDictationStarting &&
+        !isDictationCompleting &&
+        !pendingConversationalStartRef.current
+      ) {
+        shouldRestartAudioModeAfterResponseRef.current = true;
+        audioModeRestartSawPendingResponseRef.current = true;
+      }
+    },
+    [
+      cancelDictation,
+      dropTurnAndListenAgain,
+      isAudioMode,
+      isDictating,
+      isDictationCompleting,
+      isDictationStarting,
+    ],
+  );
 
   // Surface any audio error as a "drop the pending auto-send"
   // signal so the user has to consciously retry — otherwise a silent
@@ -3554,6 +3619,7 @@ export const ChatInput = ({
     }
     if (
       !isAudioMode ||
+      audioMuted ||
       disabled ||
       isLoading ||
       isUploading ||
@@ -3576,6 +3642,7 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [
     attachedFiles.length,
+    audioMuted,
     decisionWaiting,
     disabled,
     hasIncompleteAudioTranscription,
@@ -3614,6 +3681,7 @@ export const ChatInput = ({
     // paused voice may go on, and must be heard as the voice when it does.
     if (
       !isAudioMode ||
+      audioMuted ||
       speech.paused ||
       // Once the spoken part is said, the microphone listens while the
       // written answer still streams; the words are sent after it.
@@ -3649,6 +3717,7 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [
     attachedFiles.length,
+    audioMuted,
     cardSpeaking,
     changeAwaited,
     overVoiceAllowed,
@@ -3735,7 +3804,23 @@ export const ChatInput = ({
         ? "listening"
         : isPendingResponse || isDictationCompleting
           ? "thinking"
-          : "on";
+          : audioMuted
+            ? "muted"
+            : "on";
+  // The running conversation where a host app shows it outside the page
+  // (the Lock Screen): its buttons mute, unmute and end it as the page's do.
+  const voiceActivityShown = useVoiceActivity({
+    active: isAudioMode && audioConversationalEnabled,
+    name: t({ id: "branding.assistant_name", message: "Assistant" }),
+    // Only a microphone starting up listens already; otherwise "on" says
+    // nothing listens (a card waits for a tap, words wait in the composer).
+    status:
+      audioStatus === "on" && audioModeStarting ? "listening" : audioStatus,
+    muted: audioMuted,
+    onMute: () => setConversationMuted(true),
+    onUnmute: () => setConversationMuted(false),
+    onEnd: exitAudioMode,
+  });
   // On one line the audio-mode button alone does not say what is happening,
   // so the state is written where the text field was. Hidden from screen
   // readers: the button announces whether it listens, and the voice itself
@@ -4235,6 +4320,7 @@ export const ChatInput = ({
         onSubmit={handleComposerSubmit}
       >
         <ConnectionWarning />
+        <VoiceActivityHint conversation={voiceActivityShown} />
 
         {/* Token usage warnings */}
         <ChatInputTokenUsage
@@ -4874,6 +4960,7 @@ export const ChatInput = ({
                   }
                 />
               )}
+              {audioBesideStop && muteButton}
               {audioBesideStop && (
                 // Beside Stop while the answer comes: it ends audio mode,
                 // whether the microphone listens, starts up or is closed.
@@ -4994,17 +5081,21 @@ export const ChatInput = ({
                 </>
               ) : controls.includes("audio") ? (
                 isAudioMode ? (
-                  // In audio mode this button ends the mode in every state:
-                  // listening, starting up, the voice speaking, a card
-                  // waiting. Never disabled, so the way out is always there.
-                  <ChatInputAudioModeButton
-                    isRecording
-                    recordingBars={dictationBars}
-                    // Spinner until capture is live; waveform once real audio flows.
-                    isStarting={audioModeStarting}
-                    isQuiet={!isConversationalAudioActive && !showsListening}
-                    onToggle={exitAudioMode}
-                  />
+                  <>
+                    {muteButton}
+                    {/* In audio mode this button ends the mode in every
+                        state: listening, starting up, the voice speaking, a
+                        card waiting. Never disabled, so the way out is always
+                        there. */}
+                    <ChatInputAudioModeButton
+                      isRecording
+                      recordingBars={dictationBars}
+                      // Spinner until capture is live; waveform once real audio flows.
+                      isStarting={audioModeStarting}
+                      isQuiet={!isConversationalAudioActive && !showsListening}
+                      onToggle={exitAudioMode}
+                    />
+                  </>
                 ) : (
                   <ChatInputAudioModeButton
                     isRecording={false}

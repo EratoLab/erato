@@ -1602,6 +1602,7 @@ msgid "assistants.workspace.subtitle"
 msgstr "Discover, create, and use custom assistants."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/Chat/ChatMessage.tsx
 #: src/pages/AssistantChatSpacePage.tsx
 msgid "branding.assistant_name"
@@ -1957,8 +1958,28 @@ msgstr "“{heldHesitation}” · Still listening"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.end"
+msgstr "End conversation"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.mute"
+msgstr "Mute"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.muted"
+msgstr "Muted"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.mode.speaking"
 msgstr "Speaking"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.unmute"
+msgstr "Unmute"
 
 #. js-lingui-explicit-id
 #: src/components/ui/FileUpload/audioTranscriptionStatus.ts
@@ -2049,6 +2070,11 @@ msgstr "Uploading · {duration}"
 #: src/components/ui/FileUpload/audioTranscriptionStatus.ts
 msgid "chat.audio.transcriptPlaceholder"
 msgstr "The transcript appears here…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/VoiceActivityHint.tsx
+msgid "chat.audio.voiceActivity.hint"
+msgstr "You can control the conversation from the Lock Screen."
 
 #. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
