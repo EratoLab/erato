@@ -14,7 +14,7 @@ import { isMessageRead, resolveSupportedMailboxItem } from "../sessionPolicy";
 
 // A compose write (setSelectedDataAsync) drops a callback ~never,
 // but on a wedged host it could hang the whole insert forever — bound it.
-const COMPOSE_WRITE_TIMEOUT_MS = 15_000;
+export const COMPOSE_WRITE_TIMEOUT_MS = 15_000;
 
 /**
  * Run a compose-body write with the selection poller paused (so it can't
@@ -22,7 +22,7 @@ const COMPOSE_WRITE_TIMEOUT_MS = 15_000;
  * the poller once on completion so a post-insert re-selection is picked up
  * immediately instead of after the next interval. ERMAIN-431.
  */
-async function withPausedSelectionPolling<T>(
+export async function withPausedSelectionPolling<T>(
   write: () => Promise<T>,
 ): Promise<T> {
   pauseComposeSelectionPolling();
@@ -74,9 +74,10 @@ function htmlDraftWriteAttempts(
   return bodyFormat === "html" ? [html, text] : [text, html];
 }
 
-async function tryReadComposeBody(
+export async function tryReadComposeBody(
   item: Office.MessageCompose | Office.AppointmentCompose,
   coercionType: Office.CoercionType,
+  timeoutMs?: number,
 ): Promise<string | null> {
   const body = item.body as {
     getAsync?: (
@@ -91,8 +92,9 @@ async function tryReadComposeBody(
   }
 
   try {
-    return await callOfficeAsync<string>((callback) =>
-      getAsync(coercionType, callback),
+    return await callOfficeAsync<string>(
+      (callback) => getAsync(coercionType, callback),
+      { timeoutMs },
     );
   } catch {
     return null;
@@ -134,9 +136,10 @@ async function tryComposeWrite(
  * Some Outlook hosts omit `body.getTypeAsync`, so this falls back to
  * inspecting body reads instead of throwing.
  */
-export async function getComposeBodyType(): Promise<BodyFormat> {
-  const item = getActiveComposeItem();
-
+export async function getComposeBodyType(
+  item = getActiveComposeItem(),
+  timeoutMs?: number,
+): Promise<BodyFormat> {
   const body = item.body as {
     getTypeAsync?: (
       callback: (result: Office.AsyncResult<Office.CoercionType>) => void,
@@ -145,16 +148,17 @@ export async function getComposeBodyType(): Promise<BodyFormat> {
   const getTypeAsync = body.getTypeAsync;
 
   if (typeof getTypeAsync === "function") {
-    const bodyType = await callOfficeAsync<Office.CoercionType>((callback) =>
-      getTypeAsync(callback),
+    const bodyType = await callOfficeAsync<Office.CoercionType>(
+      (callback) => getTypeAsync(callback),
+      { timeoutMs },
     );
 
     return bodyType === Office.CoercionType.Html ? "html" : "text";
   }
 
   const [htmlBody, textBody] = await Promise.all([
-    tryReadComposeBody(item, Office.CoercionType.Html),
-    tryReadComposeBody(item, Office.CoercionType.Text),
+    tryReadComposeBody(item, Office.CoercionType.Html, timeoutMs),
+    tryReadComposeBody(item, Office.CoercionType.Text, timeoutMs),
   ]);
 
   if (htmlBody !== null) {
