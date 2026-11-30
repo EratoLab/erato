@@ -4,7 +4,7 @@ use crate::policy::prelude::*;
 use crate::services::file_storage::{FileStorage, SHAREPOINT_PROVIDER_ID, SharepointContext};
 use eyre::{ContextCompat, OptionExt, Report, WrapErr};
 use sea_orm::prelude::*;
-use sea_orm::{ActiveValue, DatabaseConnection, JoinType, QuerySelect};
+use sea_orm::{ActiveValue, DatabaseConnection, JoinType, QuerySelect, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::to_string;
 use sqlx::types::Uuid;
@@ -278,8 +278,9 @@ pub async fn create_file_upload(
     let file_upload_id = Uuid::new_v4();
     let owner_user_id = subject_user_id(subject);
 
-    create_file_upload_record(
-        conn,
+    let txn = conn.begin().await?;
+    let upload = create_file_upload_record(
+        &txn,
         file_upload_id,
         owner_user_id,
         chat_id,
@@ -289,7 +290,9 @@ pub async fn create_file_upload(
         external_id_ews_id,
         outlook_provenance,
     )
-    .await
+    .await?;
+    txn.commit().await?;
+    Ok(upload)
 }
 
 /// Insert authorized metadata and its chat link in the caller's transaction.
@@ -376,8 +379,9 @@ pub async fn create_sharepoint_file_upload(
         ..Default::default()
     };
 
+    let txn = conn.begin().await?;
     let created_file_upload = file_uploads::Entity::insert(new_file_upload)
-        .exec_with_returning(conn)
+        .exec_with_returning(&txn)
         .await?;
 
     // If chat_id provided, create the relation in the join table
@@ -389,9 +393,10 @@ pub async fn create_sharepoint_file_upload(
         };
 
         chat_file_uploads::Entity::insert(new_chat_file_upload)
-            .exec(conn)
+            .exec(&txn)
             .await?;
     }
+    txn.commit().await?;
 
     Ok(created_file_upload)
 }

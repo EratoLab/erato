@@ -802,6 +802,8 @@ pub async fn seed_chat_lineage(
             input_parameters: ActiveValue::Set(message.input_parameters.clone()),
             ..Default::default()
         };
+        // The message write indexes its persisted file references in the
+        // database. Only input attachments below become chat access grants.
         let inserted = messages::Entity::insert(copy)
             .exec_with_returning(conn)
             .await?;

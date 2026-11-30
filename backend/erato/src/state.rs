@@ -279,8 +279,13 @@ impl AppState {
             ),
         ));
         let scheduled_deliveries = Arc::new(scheduled_deliveries);
-        let actor_manager =
-            ActorManager::new(db.clone(), config.clone(), scheduled_deliveries.clone()).await;
+        let actor_manager = ActorManager::new(
+            db.clone(),
+            config.clone(),
+            scheduled_deliveries.clone(),
+            Arc::new(file_storage_providers.clone()),
+        )
+        .await;
         let langfuse_client = LangfuseClient::from_config(
             &config.integrations.langfuse,
             Some(config.environment.clone()),

@@ -9759,6 +9759,7 @@ async fn a_placeholder_a_real_dispatch_wrote_is_settled_by_the_sweep(pool: Pool<
 
     let cleanup_args = erato::actors::cleanup_worker::CleanupWorkerArgs {
         db: app_state.db.clone(),
+        file_storage_providers: Default::default(),
         cleanup_enabled: false,
         cleanup_archived_max_age_days: 30,
         delegated_run_auto_archive_after_days: 0,

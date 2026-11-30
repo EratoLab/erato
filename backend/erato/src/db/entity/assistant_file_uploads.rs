@@ -28,7 +28,7 @@ pub enum Relation {
         from = "Column::FileUploadId",
         to = "super::file_uploads::Column::Id",
         on_update = "NoAction",
-        on_delete = "Cascade"
+        on_delete = "Restrict"
     )]
     FileUploads,
 }

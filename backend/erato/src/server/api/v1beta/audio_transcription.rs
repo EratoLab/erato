@@ -10,6 +10,7 @@ use crate::services::audio_transcription::{
     AudioTranscriber, AudioTranscriptionClient, AudioTranscriptionErrorCode,
     AudioTranscriptionProviderError, AudioTranscriptionRequest, Transcription,
 };
+use crate::services::file_storage::FileStorage;
 use crate::services::spoken_language::{self, Candidates, SpokenLanguageInput};
 use crate::services::template_rendering::contexts::chat_provider_headers::ChatProviderHeadersContext;
 use crate::state::{AppState, ChatProviderConfigWithId};
@@ -21,6 +22,8 @@ use eyre::{OptionExt, Report, WrapErr};
 use futures::{SinkExt, StreamExt};
 use opendal::Writer;
 use sea_orm::prelude::Uuid;
+use sea_orm::sea_query::LockType;
+use sea_orm::{DatabaseTransaction, EntityTrait, QuerySelect, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
@@ -774,7 +777,7 @@ async fn handle_control_frame(
             .await?;
             let metadata = models::file_upload::get_audio_transcription_metadata(&file_upload)
                 .ok_or_eyre("File upload is not an audio transcription upload")?;
-            let provider = app_state.default_file_storage_provider();
+            let provider = audio_storage(app_state, &file_upload)?;
             let stored_offset = provider
                 .stat_object(&file_upload.file_storage_path)
                 .await
@@ -805,8 +808,7 @@ async fn handle_control_frame(
                 .await?;
                 let metadata = models::file_upload::get_audio_transcription_metadata(&file_upload)
                     .ok_or_eyre("File upload is not an audio transcription upload")?;
-                let stored_offset = app_state
-                    .default_file_storage_provider()
+                let stored_offset = audio_storage(app_state, &file_upload)?
                     .stat_object(&file_upload.file_storage_path)
                     .await
                     .map(|metadata| metadata.size_bytes)
@@ -899,13 +901,14 @@ async fn handle_control_frame(
             let session = session
                 .as_mut()
                 .ok_or_eyre("Start or resume audio transcription before finishing")?;
+            let upload_lock = lock_audio_upload(app_state, &session.file_upload).await?;
             close_audio_storage_writer(session)
                 .await
                 .wrap_err("Failed to close audio transcription upload writer")?;
-            app_state
-                .default_file_storage_provider()
+            audio_storage(app_state, &session.file_upload)?
                 .finalize_resumable_upload(&session.file_upload.file_storage_path)
                 .await?;
+            upload_lock.commit().await?;
             session.metadata.status = if session
                 .metadata
                 .chunks
@@ -1195,6 +1198,35 @@ async fn persist_session_metadata(
     .await
 }
 
+fn audio_storage<'a>(
+    app_state: &'a AppState,
+    file: &file_uploads::Model,
+) -> Result<&'a FileStorage, Report> {
+    app_state
+        .file_storage_providers
+        .get(&file.file_storage_provider_id)
+        .ok_or_eyre("Audio transcription storage provider is unavailable")
+}
+
+// An open websocket can cache a file across a purge. Recheck and hold the
+// upload row for every operation that can publish bytes, including close.
+async fn lock_audio_upload(
+    app_state: &AppState,
+    file: &file_uploads::Model,
+) -> Result<DatabaseTransaction, Report> {
+    let txn = app_state.db.begin().await?;
+    file_uploads::Entity::find_by_id(file.id)
+        .lock(LockType::KeyShare)
+        .one(&txn)
+        .await?
+        .filter(|current| {
+            current.file_storage_provider_id == file.file_storage_provider_id
+                && current.file_storage_path == file.file_storage_path
+        })
+        .ok_or_eyre("Audio transcription upload is no longer available")?;
+    Ok(txn)
+}
+
 async fn write_audio_storage_bytes(
     app_state: &AppState,
     session: &mut AudioSession,
@@ -1210,10 +1242,11 @@ async fn write_audio_storage_bytes(
         ));
     }
 
+    let upload_lock = lock_audio_upload(app_state, &session.file_upload).await?;
+    let storage = audio_storage(app_state, &session.file_upload)?;
     if session.storage_writer.is_none() {
         let existing_bytes = if expected_offset > 0 {
-            app_state
-                .default_file_storage_provider()
+            storage
                 .read_file_to_bytes(&session.file_upload.file_storage_path)
                 .await
                 .wrap_err("Failed to read committed audio bytes for resumed upload")?
@@ -1229,8 +1262,7 @@ async fn write_audio_storage_bytes(
             ));
         }
 
-        let mut writer = app_state
-            .default_file_storage_provider()
+        let mut writer = storage
             .upload_file_writer(
                 &session.file_upload.file_storage_path,
                 Some(CANONICAL_AUDIO_CONTENT_TYPE),
@@ -1255,6 +1287,7 @@ async fn write_audio_storage_bytes(
         .await
         .wrap_err("Failed to write audio transcription bytes")?;
 
+    upload_lock.commit().await?;
     Ok(())
 }
 
@@ -1819,8 +1852,7 @@ async fn retry_failed_chunks(
         let byte_end = chunk
             .byte_end
             .ok_or_eyre("Cannot retry failed audio chunk without byte_end")?;
-        let bytes = app_state
-            .default_file_storage_provider()
+        let bytes = audio_storage(app_state, &session.file_upload)?
             .read_range(&session.file_upload.file_storage_path, byte_start, byte_end)
             .await?;
         let provider_audio_bytes = if byte_start == 0 {
