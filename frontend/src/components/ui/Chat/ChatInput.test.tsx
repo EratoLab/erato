@@ -8,6 +8,7 @@ import {
 import {
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -47,6 +48,7 @@ import { useMessageQueueStore } from "@/hooks/chat/store/messageQueueStore";
 import { UploadTooLargeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex";
+import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { messages as enMessages } from "@/locales/en/messages.json";
@@ -1351,11 +1353,13 @@ describe("ChatInput", () => {
       enforceTools = false,
       availableModels = models,
       audioMode,
+      centered,
     }: {
       touch: boolean;
       enforceTools?: boolean;
       availableModels?: typeof models;
       audioMode?: boolean;
+      centered?: boolean;
     }) => {
       mockUseIsMobile.mockReturnValue(true);
       mockUseIsNarrowTouchScreen.mockReturnValue(touch);
@@ -1388,6 +1392,7 @@ describe("ChatInput", () => {
               onControlledIsAudioModeChange={
                 inAudioMode === undefined ? undefined : vi.fn()
               }
+              centered={centered}
             />
           </I18nProvider>
         </QueryClientProvider>
@@ -1478,6 +1483,67 @@ describe("ChatInput", () => {
         expect(choose).toHaveBeenCalledWith("upload:computer"),
       );
     });
+
+    it.each([
+      [true, "covers"],
+      [false, "open"],
+    ])(
+      "lets the app's keyboard cover the page while its bar sits on a centered composer (%s)",
+      async (centered, marked) => {
+        installHostShell(
+          { composerBar: 1, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+        const viewport = Object.assign(new EventTarget(), {
+          height: 852,
+          offsetTop: 0,
+          pageTop: 0,
+          scale: 1,
+        });
+        vi.stubGlobal("visualViewport", viewport);
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+        vi.spyOn(
+          document.documentElement,
+          "clientHeight",
+          "get",
+        ).mockReturnValue(852);
+        const page = renderHook(() => useVirtualKeyboardViewport());
+        onTestFinished(() => page.unmount());
+        const { container } = await renderPhoneComposer({
+          touch: true,
+          centered,
+        });
+        const { composerBar } = mockChatInputAddControls.mock.calls.at(
+          -1,
+        )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+        act(() =>
+          composerBar?.onAddMenu({
+            menu: ADD_MENU_FIXTURES.tools,
+            entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+            busy: false,
+            disabled: false,
+            choose: vi.fn(),
+            toggle: vi.fn(),
+          }),
+        );
+        await waitFor(() =>
+          expect(container.querySelector("form")).toHaveAttribute(
+            "aria-hidden",
+            "true",
+          ),
+        );
+
+        viewport.height = 456;
+        act(() => viewport.dispatchEvent(new Event("resize")));
+        expect(document.documentElement.dataset.virtualKeyboard).toBe(marked);
+      },
+    );
 
     it("steps the app's bar aside while a dialog of the page's covers the chat", async () => {
       const request = installHostShell(

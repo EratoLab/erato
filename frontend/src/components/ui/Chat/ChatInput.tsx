@@ -108,6 +108,7 @@ import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
 import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
 import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
+import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { useDocumentHidden } from "@/hooks/useDocumentHidden";
 import {
   useIsMobile,
@@ -446,6 +447,12 @@ interface ChatInputProps {
    */
   renderUsageAdvisory?: boolean;
   /**
+   * The composer sits in the middle of an empty chat. The host app's bar
+   * stays there while its keyboard is up, which then covers the page's
+   * lower part instead of moving the page.
+   */
+  centered?: boolean;
+  /**
    * Whether this host proposes actions of its own that the per-chat write
    * switch pauses too (the Outlook add-in's Reply and Send). Only the
    * toggle's description changes; the switch stays one control.
@@ -565,6 +572,7 @@ export const ChatInput = ({
   controlledIsAudioMode,
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
+  centered = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
 }: ChatInputPropsWithRef) => {
@@ -4142,6 +4150,7 @@ export const ChatInput = ({
   useLayoutEffect(() => {
     barFocusRef.current = composerBar.active ? composerBar.focus : null;
   });
+  useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
     void composerBar.focus();

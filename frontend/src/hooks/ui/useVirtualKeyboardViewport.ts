@@ -1,7 +1,26 @@
 import { useEffect } from "react";
 
+import { createValueStore } from "@/utils/chat/valueStore";
+
 /** A keyboard covers more than this; a scrollbar or a rounding error less. */
 const MIN_KEYBOARD_HEIGHT = 100;
+
+/** How many places want the keyboard to cover the page (useKeyboardCoversPage). */
+const coverClaims = createValueStore(0);
+
+/**
+ * While `covers`, an on-screen keyboard covers the page's lower part instead
+ * of resizing it, so nothing on the page moves; dialogs and toasts still keep
+ * above the keyboard. For a composer that stays visible where it is, such as
+ * the host app's bar over a centered composer.
+ */
+export function useKeyboardCoversPage(covers: boolean): void {
+  useEffect(() => {
+    if (!covers) return;
+    coverClaims.set(coverClaims.get() + 1);
+    return () => coverClaims.set(coverClaims.get() - 1);
+  }, [covers]);
+}
 
 export interface VisibleBox {
   /** From the top of the layout viewport: where a fixed layer starts. */
@@ -35,7 +54,8 @@ export function visibleBoxAboveKeyboard(
 
 /**
  * Reports the box an on-screen keyboard leaves visible to the stylesheet
- * (`data-virtual-keyboard` in globals.css).
+ * (`data-virtual-keyboard` in globals.css): `open` resizes the page to it,
+ * `covers` (useKeyboardCoversPage) only the layers over the page.
  *
  * A phone browser does not resize the page for its keyboard. It slides the
  * page up, which pushes the top of the app off screen and can leave the
@@ -61,7 +81,7 @@ export function useVirtualKeyboardViewport(): void {
         clear();
         return;
       }
-      root.dataset.virtualKeyboard = "open";
+      root.dataset.virtualKeyboard = coverClaims.get() > 0 ? "covers" : "open";
       root.style.setProperty(
         "--visual-viewport-offset-top",
         `${box.offsetTop}px`,
@@ -73,9 +93,11 @@ export function useVirtualKeyboardViewport(): void {
     update();
     viewport.addEventListener("resize", update);
     viewport.addEventListener("scroll", update);
+    const stopClaims = coverClaims.subscribe(update);
     return () => {
       viewport.removeEventListener("resize", update);
       viewport.removeEventListener("scroll", update);
+      stopClaims();
       clear();
     };
   }, []);
