@@ -85,6 +85,19 @@ describe("splitting a draft", () => {
     expect(draftPartsFromText(text)).toEqual({ bodyText, keptTail: text });
   });
 
+  it.each([
+    "From: Max Token <max@example.com>\nSent: Sunday\nTo: Kim <kim@example.com>\nSubject: Test\n\nEarlier",
+    "Von: Max Token <mailto:max@example.com>\nGesendet: Sonntag\nAn: Kim\nBetreff: Test\n",
+  ])(
+    "keeps a classic plain-text reply header without a separator: %j",
+    (header) => {
+      expect(draftPartsFromText(`Hi Max,\nall done.\n\n${header}`)).toEqual({
+        bodyText: "Hi Max,\nall done.\n\n",
+        keptTail: header,
+      });
+    },
+  );
+
   it("keeps a plain-text draft whole without a separator", () => {
     expect(draftPartsFromText("Hi Sam,\nFrom: me")).toEqual({
       bodyText: "Hi Sam,\nFrom: me",
