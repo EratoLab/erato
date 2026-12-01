@@ -27,6 +27,7 @@ import {
   useWithdrawAssistantHubVersion,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 
+import { AssistantHubHistory } from "./AssistantHubHistory";
 import {
   AssistantHubBreadcrumb,
   AssistantHubCurrentPublishedIndicator,
@@ -351,6 +352,10 @@ export default function AssistantHubMyPage() {
 
   const versions = useMemo(() => data?.versions ?? [], [data?.versions]);
   const groups = useMemo(() => groupVersionsByAssistant(versions), [versions]);
+  const historyOnly = (data?.shared_history ?? []).filter(
+    (assistant) =>
+      !groups.some((group) => group.hubAssistantId === assistant.id),
+  );
   const selectedVersion = useMemo(
     () => versions.find((version) => version.version_id === versionId),
     [versionId, versions],
@@ -533,7 +538,7 @@ export default function AssistantHubMyPage() {
             </div>
           )}
 
-          {!isLoading && versions.length === 0 && (
+          {!isLoading && versions.length === 0 && historyOnly.length === 0 && (
             <EmptyAssistantHubState
               title={t({
                 id: "assistantHub.my.empty.title",
@@ -764,6 +769,7 @@ export default function AssistantHubMyPage() {
                       )}
                     </div>
                   </div>
+                  <AssistantHubHistory hubAssistantId={group.hubAssistantId} />
                   <div className="space-y-3">
                     {visibleVersions.map((version) => (
                       <AssistantHubVersionCard
@@ -805,6 +811,16 @@ export default function AssistantHubMyPage() {
                 </Card>
               );
             })}
+          {!isLoading &&
+            !versionId &&
+            historyOnly.map((assistant) => (
+              <Card key={assistant.id} variant="surface" as="section">
+                <h2 className="text-base font-semibold text-theme-fg-primary">
+                  {assistant.name}
+                </h2>
+                <AssistantHubHistory hubAssistantId={assistant.id} />
+              </Card>
+            ))}
         </div>
       </div>
     </div>

@@ -329,6 +329,139 @@ export const useGetAssistantHubAssistant = <
   });
 };
 
+export type ListAssistantHubHistoryPathParams = {
+  /**
+   * @format uuid
+   */
+  hubAssistantId: string;
+};
+
+export type ListAssistantHubHistoryQueryParams = {
+  /**
+   * @format uuid
+   */
+  before?: string;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  limit?: number;
+};
+
+export type ListAssistantHubHistoryError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListAssistantHubHistoryVariables = {
+  pathParams: ListAssistantHubHistoryPathParams;
+  queryParams?: ListAssistantHubHistoryQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchListAssistantHubHistory = (
+  variables: ListAssistantHubHistoryVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantHubHistoryPage,
+    ListAssistantHubHistoryError,
+    undefined,
+    {},
+    ListAssistantHubHistoryQueryParams,
+    ListAssistantHubHistoryPathParams
+  >({
+    url: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/history",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listAssistantHubHistoryQuery(
+  variables: ListAssistantHubHistoryVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.AssistantHubHistoryPage>;
+};
+
+export function listAssistantHubHistoryQuery(
+  variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantHubHistoryPage>)
+    | reactQuery.SkipToken;
+};
+
+export function listAssistantHubHistoryQuery(
+  variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/history",
+      operationId: "listAssistantHubHistory",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListAssistantHubHistory(variables, signal),
+  };
+}
+
+export const useSuspenseListAssistantHubHistory = <
+  TData = Schemas.AssistantHubHistoryPage,
+>(
+  variables: ListAssistantHubHistoryVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantHubHistoryPage,
+      ListAssistantHubHistoryError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantHubHistoryPage,
+    ListAssistantHubHistoryError,
+    TData
+  >({
+    ...listAssistantHubHistoryQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListAssistantHubHistory = <
+  TData = Schemas.AssistantHubHistoryPage,
+>(
+  variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantHubHistoryPage,
+      ListAssistantHubHistoryError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantHubHistoryPage,
+    ListAssistantHubHistoryError,
+    TData
+  >({
+    ...listAssistantHubHistoryQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type SubmitAssistantHubReviewPathParams = {
   hubAssistantId: string;
 };
@@ -730,7 +863,7 @@ export const fetchListMyAssistantHubVersions = (
   signal?: AbortSignal,
 ) =>
   v1betaApiFetch<
-    Schemas.AssistantHubVersionsResponse,
+    Schemas.MyAssistantHubVersionsResponse,
     ListMyAssistantHubVersionsError,
     undefined,
     {},
@@ -749,7 +882,7 @@ export function listMyAssistantHubVersionsQuery(
   queryKey: reactQuery.QueryKey;
   queryFn: (
     options: QueryFnOptions,
-  ) => Promise<Schemas.AssistantHubVersionsResponse>;
+  ) => Promise<Schemas.MyAssistantHubVersionsResponse>;
 };
 
 export function listMyAssistantHubVersionsQuery(
@@ -759,7 +892,7 @@ export function listMyAssistantHubVersionsQuery(
   queryFn:
     | ((
         options: QueryFnOptions,
-      ) => Promise<Schemas.AssistantHubVersionsResponse>)
+      ) => Promise<Schemas.MyAssistantHubVersionsResponse>)
     | reactQuery.SkipToken;
 };
 
@@ -781,12 +914,12 @@ export function listMyAssistantHubVersionsQuery(
 }
 
 export const useSuspenseListMyAssistantHubVersions = <
-  TData = Schemas.AssistantHubVersionsResponse,
+  TData = Schemas.MyAssistantHubVersionsResponse,
 >(
   variables: ListMyAssistantHubVersionsVariables,
   options?: Omit<
     reactQuery.UseQueryOptions<
-      Schemas.AssistantHubVersionsResponse,
+      Schemas.MyAssistantHubVersionsResponse,
       ListMyAssistantHubVersionsError,
       TData
     >,
@@ -795,7 +928,7 @@ export const useSuspenseListMyAssistantHubVersions = <
 ) => {
   const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
   return reactQuery.useSuspenseQuery<
-    Schemas.AssistantHubVersionsResponse,
+    Schemas.MyAssistantHubVersionsResponse,
     ListMyAssistantHubVersionsError,
     TData
   >({
@@ -806,12 +939,12 @@ export const useSuspenseListMyAssistantHubVersions = <
 };
 
 export const useListMyAssistantHubVersions = <
-  TData = Schemas.AssistantHubVersionsResponse,
+  TData = Schemas.MyAssistantHubVersionsResponse,
 >(
   variables: ListMyAssistantHubVersionsVariables | reactQuery.SkipToken,
   options?: Omit<
     reactQuery.UseQueryOptions<
-      Schemas.AssistantHubVersionsResponse,
+      Schemas.MyAssistantHubVersionsResponse,
       ListMyAssistantHubVersionsError,
       TData
     >,
@@ -820,7 +953,7 @@ export const useListMyAssistantHubVersions = <
 ) => {
   const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
   return reactQuery.useQuery<
-    Schemas.AssistantHubVersionsResponse,
+    Schemas.MyAssistantHubVersionsResponse,
     ListMyAssistantHubVersionsError,
     TData
   >({
@@ -10653,6 +10786,11 @@ export type QueryOperation =
       path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}";
       operationId: "getAssistantHubAssistant";
       variables: GetAssistantHubAssistantVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/history";
+      operationId: "listAssistantHubHistory";
+      variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/reviews";

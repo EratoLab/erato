@@ -67,8 +67,8 @@ use crate::server::api::v1beta::assistant_hub::{
     AssistantHubSubmissionRequest, AssistantHubUserReview, AssistantHubUserReviewRequest,
     AssistantHubUserReviewResponse, AssistantHubUserReviewsResponse, AssistantHubVersion,
     AssistantHubVersionResponse, AssistantHubVersionsResponse, assistant_hub_config,
-    get_assistant_hub_assistant, list_assistant_hub_assistants, list_assistant_hub_reviews,
-    list_my_assistant_hub_versions, list_review_assistant_hub_versions,
+    get_assistant_hub_assistant, list_assistant_hub_assistants, list_assistant_hub_history,
+    list_assistant_hub_reviews, list_my_assistant_hub_versions, list_review_assistant_hub_versions,
     preview_assistant_hub_submission_diff, review_assistant_hub_version,
     set_assistant_hub_version_current, set_assistant_hub_version_featured,
     set_assistant_hub_version_published, submit_assistant_hub_review, submit_assistant_hub_version,
@@ -420,6 +420,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             post(submit_assistant_hub_version),
         )
         .route(
+            "/assistant-hub/assistants/{hub_assistant_id}/history",
+            get(list_assistant_hub_history),
+        )
+        .route(
             "/assistant-hub/my/versions",
             get(list_my_assistant_hub_versions),
         )
@@ -628,6 +632,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         assistant_hub::submit_assistant_hub_review,
         assistant_hub::preview_assistant_hub_submission_diff,
         assistant_hub::submit_assistant_hub_version,
+        assistant_hub::list_assistant_hub_history,
         assistant_hub::list_my_assistant_hub_versions,
         assistant_hub::list_review_assistant_hub_versions,
         assistant_hub::review_assistant_hub_version,

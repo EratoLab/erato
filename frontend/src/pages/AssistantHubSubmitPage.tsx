@@ -44,7 +44,7 @@ import {
 import type {
   AssistantHubAudienceGrantInput,
   AssistantHubSubmissionRequest,
-  AssistantHubVersionsResponse,
+  MyAssistantHubVersionsResponse,
   ShareGrant,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -580,7 +580,7 @@ export default function AssistantHubSubmitPage() {
       // Leaving aborts refetches this page observes, so the new version is
       // seeded and the lists refetch when they next mount.
       const myVersionsKey = listMyAssistantHubVersionsQuery({}).queryKey;
-      queryClient.setQueryData<AssistantHubVersionsResponse>(
+      queryClient.setQueryData<MyAssistantHubVersionsResponse>(
         myVersionsKey,
         (current) =>
           current && { ...current, versions: [version, ...current.versions] },

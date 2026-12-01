@@ -85,7 +85,7 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
     const REVIEW_VERSIONS: &str = "/api/v1beta/assistant-hub/review/versions";
     const EDITORS_GROUP: &str = "source-assistant-editors";
 
-    let mut state = test_app_state(assistant_hub_app_config(), pool).await;
+    let mut state = test_app_state(assistant_hub_app_config(), pool.clone()).await;
     let default_server = create_test_server(state.clone());
     let owner = JwtTokenBuilder::new().subject("publication-owner").build();
     let editor = JwtTokenBuilder::new()
@@ -147,6 +147,23 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
     let [first, second, pending] = version_ids.as_slice() else {
         unreachable!()
     };
+    let shared: Value = default_server
+        .get(MY_VERSIONS)
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    assert_eq!(version_count(&shared), 0);
+    let links = shared["shared_history"].as_array().unwrap();
+    assert_eq!(links.len(), 1);
+    let shared_hub = links[0]["id"].as_str().unwrap();
+    let pending_history: Value = default_server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{shared_hub}/history"
+        ))
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    assert_eq!(pending_history["events"][0]["version_id"], *pending);
     let pending_review = format!("/api/v1beta/assistant-hub/versions/{pending}/review");
     for version_id in [first, second] {
         default_server
@@ -224,6 +241,13 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
         make_current: vec![Reviewers],
     };
     let reviewer_only = create_test_server(state.clone());
+    let shared: Value = reviewer_only
+        .get(MY_VERSIONS)
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    assert_eq!(version_count(&shared), 0);
+    assert_eq!(shared["shared_history"][0]["id"], shared_hub);
     for token in [&owner, &editor] {
         set_published(&reviewer_only, token, first, false)
             .await
@@ -294,6 +318,109 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
     set_published(&mixed, &reviewer, first, false)
         .await
         .assert_status_ok();
+    let hub_id = publication["version"]["hub_assistant_id"].as_str().unwrap();
+    let history = format!("/api/v1beta/assistant-hub/assistants/{hub_id}/history");
+    let page: Value = mixed
+        .get(&format!("{history}?limit=2"))
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    let events = page["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["action"], "unpublished");
+    assert_eq!(events[1]["action"], "published");
+    assert_eq!(events[0]["version_id"], *first);
+    assert_ne!(events[0]["actor_user_id"], events[1]["actor_user_id"]);
+    let cursor = page["next_cursor"].as_str().unwrap();
+    let next = format!("{history}?before={cursor}");
+    let rest: Value = mixed.get(&next).with_bearer_token(&owner).await.json();
+    let actions: Vec<_> = rest["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "accepted",
+            "unpublished",
+            "published",
+            "unpublished",
+            "made_current",
+            "made_current",
+            "made_current",
+            "published",
+            "published",
+            "accepted",
+            "accepted",
+            "version_submitted",
+            "version_submitted",
+            "submitted"
+        ]
+    );
+    assert!(rest["next_cursor"].is_null());
+    let former_reviewer = JwtTokenBuilder::new()
+        .subject("publication-reviewer")
+        .build();
+    for path in [&history, &next] {
+        mixed
+            .get(path)
+            .with_bearer_token(&reviewer)
+            .await
+            .assert_status_ok();
+        for token in [&former_reviewer, &other] {
+            mixed
+                .get(path)
+                .with_bearer_token(token)
+                .await
+                .assert_status(StatusCode::FORBIDDEN);
+        }
+    }
+    // Editing one source grants no access to the owner's other assistants.
+    let private_source: Value = mixed
+        .post("/api/v1beta/assistants")
+        .json(&json!({"name":"Private assistant", "prompt":"Help out."}))
+        .with_bearer_token(&owner)
+        .await
+        .json();
+    let private_id = private_source["id"].as_str().unwrap();
+    let private_version: Value = mixed.post(&format!("/api/v1beta/assistant-hub/assistants/{private_id}/versions"))
+        .json(&json!({"long_description":"Private submission", "category_ids":[], "keywords":[], "version_number":"1.0.0"}))
+        .with_bearer_token(&owner).await.json();
+    let private_hub = private_version["version"]["hub_assistant_id"]
+        .as_str()
+        .unwrap();
+    let private_history = format!("/api/v1beta/assistant-hub/assistants/{private_hub}/history");
+    mixed
+        .get(&private_history)
+        .with_bearer_token(&editor)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    mixed
+        .get(&format!("{private_history}?before={cursor}"))
+        .with_bearer_token(&owner)
+        .await
+        .assert_status_bad_request();
+
+    let grant_id: sqlx::types::Uuid = sqlx::query_scalar(
+        "SELECT id FROM share_grants WHERE resource_id = $1 AND subject_id = $2",
+    )
+    .bind(source_id)
+    .bind(EDITORS_GROUP)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    mixed
+        .delete(&format!("/api/v1beta/share-grants/{grant_id}"))
+        .with_bearer_token(&owner)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    mixed
+        .get(&next)
+        .with_bearer_token(&editor)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
 }
 
 fn assert_average_score(value: &Value, expected: f64) {
@@ -637,6 +764,34 @@ async fn test_assistant_hub_strict_version_validation(pool: Pool<Postgres>) {
         .json();
     assert_eq!(version_count(&versions), 5);
     assert_eq!(versions["versions"][4]["version_number"], "v99.0.0");
+    let hub = versions["versions"][0]["hub_assistant_id"]
+        .as_str()
+        .unwrap();
+    let history: Value = server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{hub}/history"
+        ))
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    let actions: Vec<_> = history["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "version_submitted",
+            "withdrawn",
+            "version_submitted",
+            "rejected",
+            "version_submitted",
+            "version_submitted",
+            "submitted"
+        ]
+    );
 }
 
 /// Verifies that featuring is held on the hub assistant, not on an
@@ -648,7 +803,7 @@ async fn test_assistant_hub_strict_version_validation(pool: Pool<Postgres>) {
 /// - `auth-required`
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn test_assistant_hub_featured_status_carries_across_versions(pool: Pool<Postgres>) {
-    let app_state = test_app_state(assistant_hub_app_config(), pool).await;
+    let app_state = test_app_state(assistant_hub_app_config(), pool.clone()).await;
     let server = create_test_server(app_state.clone());
 
     let owner_subject = "assistant-hub-featured-owner";
@@ -819,6 +974,66 @@ async fn test_assistant_hub_featured_status_carries_across_versions(pool: Pool<P
     assert_eq!(versions[0]["version_id"], second_version_id);
     assert_eq!(versions[0]["version_number"], "1.1.0");
     assert_eq!(versions[0]["featured"], true);
+    let feature_path = format!("/api/v1beta/assistant-hub/versions/{first_version_id}/featured");
+    let unfeature = || {
+        server
+            .put(&feature_path)
+            .json(&json!({"featured": false}))
+            .with_bearer_token(&reviewer_token)
+    };
+    let (a, b) = tokio::join!(unfeature(), unfeature());
+    a.assert_status_ok();
+    b.assert_status_ok();
+    let hub = versions[0]["hub_assistant_id"].as_str().unwrap();
+    let history: Value = server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{hub}/history"
+        ))
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    let features: Vec<_> = history["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["version_id"].is_null())
+        .collect();
+    assert_eq!(features.len(), 2);
+    assert_eq!(features[0]["action"], "unfeatured");
+    assert_eq!(features[1]["action"], "featured");
+    // Simulate rollout with a previously published assistant and no event rows.
+    sqlx::query("DELETE FROM assistant_hub_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let history_path = format!("/api/v1beta/assistant-hub/assistants/{hub}/history");
+    let empty: Value = server
+        .get(&history_path)
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    assert_eq!(empty["events"], json!([]));
+    sqlx::query("ALTER TABLE assistant_hub_events ADD CONSTRAINT fail_event CHECK (action <> 'unpublished')")
+        .execute(&pool).await.unwrap();
+    set_published(&server, &owner_token, &first_version_id, false)
+        .await
+        .assert_status(http::StatusCode::INTERNAL_SERVER_ERROR);
+    sqlx::query("ALTER TABLE assistant_hub_events DROP CONSTRAINT fail_event")
+        .execute(&pool)
+        .await
+        .unwrap();
+    set_published(&server, &owner_token, &first_version_id, false)
+        .await
+        .assert_status_ok();
+    let after: Value = server
+        .get(&history_path)
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    let events = after["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["action"], "unpublished");
+    assert_eq!(events[0]["version_id"], first_version_id);
 }
 
 /// Verifies assistant hub user reviews:

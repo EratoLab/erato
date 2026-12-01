@@ -28,6 +28,7 @@ import {
   useSetAssistantHubVersionPublished,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 
+import { AssistantHubHistory } from "./AssistantHubHistory";
 import {
   ASSISTANT_HUB_CATEGORY_IDS_DIFF_FIELD,
   AssistantHubBreadcrumb,
@@ -459,6 +460,9 @@ export default function AssistantHubReviewPage() {
                 </div>
 
                 <div className="space-y-5">
+                  <AssistantHubHistory
+                    hubAssistantId={selectedVersion.hub_assistant_id}
+                  />
                   {selectedVersion.creator_review_comment && (
                     <div>
                       <h3 className="mb-1 text-sm font-semibold text-theme-fg-primary">

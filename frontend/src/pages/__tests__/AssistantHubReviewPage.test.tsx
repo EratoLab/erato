@@ -59,6 +59,7 @@ const makeVersion = (
 let versions: AssistantHubVersion[];
 let listError: Error | null;
 let canReview: boolean;
+const fetchHistory = vi.fn();
 const reviewVersion = vi.fn();
 const setPublished = vi.fn();
 const setCurrent = vi.fn();
@@ -98,6 +99,8 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     isLoading: false,
     error: listError,
   }),
+  listAssistantHubHistoryQuery: () => ({ queryKey: ["history"] }),
+  fetchListAssistantHubHistory: (...args: unknown[]) => fetchHistory(...args),
   useGetAssistant: () => ({ data: undefined }),
   useReviewAssistantHubVersion: () =>
     useMutation({ mutationFn: reviewVersion }),
@@ -211,6 +214,28 @@ describe("AssistantHubReviewPage", () => {
     ]) {
       expect(screen.getByText(label)).toBeVisible();
     }
+  });
+
+  it("opens assistant history from a pending submission in the review queue", async () => {
+    versions = [
+      makeVersion("pending", {
+        status: "submitted",
+        is_submission_owner: false,
+      }),
+    ];
+    fetchHistory.mockResolvedValueOnce({ events: [] });
+    renderPage("/assistant-hub/review");
+    fireEvent.click(screen.getByRole("button", { name: "View details" }));
+    fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    expect(
+      await screen.findByText("No activity recorded yet."),
+    ).toBeInTheDocument();
+    expect(fetchHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pathParams: { hubAssistantId: "pending-hub" },
+      }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("uses independent publication permissions for reviewers in the queue and on a version", () => {

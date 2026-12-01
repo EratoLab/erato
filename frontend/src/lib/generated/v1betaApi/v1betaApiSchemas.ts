@@ -733,6 +733,44 @@ export type AssistantHubCreator = {
   id: string;
 };
 
+export type AssistantHubHistoryEvent = {
+  action: string;
+  actor_display_name: string;
+  /**
+   * @format uuid
+   */
+  actor_user_id: string;
+  /**
+   * @format date-time
+   */
+  created_at: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  /**
+   * @format uuid
+   */
+  version_id?: string;
+  version_number?: string;
+};
+
+export type AssistantHubHistoryLink = {
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
+};
+
+export type AssistantHubHistoryPage = {
+  events: AssistantHubHistoryEvent[];
+  /**
+   * @format uuid
+   */
+  next_cursor?: string;
+};
+
 export type AssistantHubReviewRequest = {
   accepted: boolean;
   reviewer_review_comment?: string | null | undefined;
@@ -3662,6 +3700,11 @@ export type MultipartFormFile = {
    * Files with different origins must be uploaded in separate requests.
    */
   outlook_provenance?: string;
+};
+
+export type MyAssistantHubVersionsResponse = {
+  shared_history: AssistantHubHistoryLink[];
+  versions: AssistantHubVersion[];
 };
 
 /**
