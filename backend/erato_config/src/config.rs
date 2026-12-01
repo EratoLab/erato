@@ -5814,6 +5814,10 @@ pub struct FrontendSharingConfig {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
     pub user_display_mode: SharingUserDisplayMode,
+
+    /// Optional guidance on which groups can receive access to an assistant.
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub assistant_group_sharing_notice: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq, Clone, Copy, Facet, HeapSize)]

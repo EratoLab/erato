@@ -2,6 +2,7 @@ import { t, msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
 import { useState, useCallback, useEffect, useRef } from "react";
 
+import { assistantGroupSharingNotice } from "@/app/env";
 import { Button } from "@/components/ui/Controls/Button";
 import { SegmentedControl } from "@/components/ui/Controls/SegmentedControl";
 import { Alert } from "@/components/ui/Feedback/Alert";
@@ -44,6 +45,7 @@ export function SharingDialog({
   hasSharepointFiles = false,
 }: SharingDialogProps) {
   const { _ } = useLingui();
+  const groupSharingNotice = assistantGroupSharingNotice();
   const { enableEditSharing, enableDirectOrganizationSharing } =
     useAssistantsFeature();
 
@@ -218,6 +220,11 @@ export function SharingDialog({
       )}
     >
       <div className="space-y-5">
+        {groupSharingNotice ? (
+          <p role="note" className="break-words text-sm text-theme-fg-muted">
+            {groupSharingNotice}
+          </p>
+        ) : null}
         {hasSharepointFiles ? (
           <Alert type="warning">
             {t({
