@@ -750,24 +750,62 @@ pub async fn get_assistant(
     // Parse the assistant ID
     let assistant_id = Uuid::parse_str(&assistant_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    // Get the assistant with files
-    // Allow archived assistants to support viewing chats for archived assistants
     let assistant_with_files = assistant::get_assistant_with_files(
         &app_state.db,
         &policy,
         &me_user.to_subject(),
         assistant_id,
-        true, // Allow archived assistants
+        false,
     )
     .await
-    .map_err(|e| {
-        if e.to_string().contains("not found") || e.to_string().contains("Access denied") {
-            StatusCode::NOT_FOUND
-        } else {
-            log_internal_server_error(e)
-        }
-    })?;
+    .map_err(super::chat_write_error_status)?;
+    assistant_detail_response(app_state, policy, me_user, assistant_with_files).await
+}
 
+/// Get the assistant bound to an existing chat, including after archive.
+#[utoipa::path(
+    get,
+    path = "/me/chats/{chat_id}/assistant",
+    tag = "assistants",
+    params(("chat_id" = Uuid, Path, description = "The existing chat ID")),
+    responses(
+        (status = OK, body = AssistantWithFiles),
+        (status = NOT_FOUND, description = "Chat or assistant unavailable"),
+        (status = INTERNAL_SERVER_ERROR, description = "Server error")
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn get_chat_assistant(
+    State(app_state): State<AppState>,
+    Extension(me_user): Extension<MeProfile>,
+    Extension(policy): Extension<PolicyEngine>,
+    Path(chat_id): Path<Uuid>,
+) -> Result<Json<AssistantWithFiles>, StatusCode> {
+    let subject = me_user.to_subject();
+    policy
+        .rebuild_data_if_needed_req(&app_state.db, &app_state.config)
+        .await?;
+    let chat = crate::models::chat::get_readable_chat(&app_state.db, &policy, &subject, &chat_id)
+        .await
+        .map_err(super::chat_write_error_status)?;
+    let assistant = crate::models::chat::get_chat_assistant_configuration(
+        &app_state.db,
+        &policy,
+        &subject,
+        &chat,
+    )
+    .await
+    .map_err(super::chat_write_error_status)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    assistant_detail_response(app_state, policy, me_user, assistant).await
+}
+
+async fn assistant_detail_response(
+    app_state: AppState,
+    policy: PolicyEngine,
+    me_user: MeProfile,
+    assistant_with_files: assistant::AssistantWithFiles,
+) -> Result<Json<AssistantWithFiles>, StatusCode> {
     // Determine if any available model supports image understanding
     let available_models = super::available_models_for_me(&app_state, &policy, &me_user)
         .await

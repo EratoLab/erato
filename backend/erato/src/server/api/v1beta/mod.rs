@@ -384,6 +384,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         )
         .route("/assistants", post(create_assistant))
         .route("/assistants", get(list_assistants))
+        .route(
+            "/me/chats/{chat_id}/assistant",
+            get(assistants::get_chat_assistant),
+        )
         .route("/assistants/{assistant_id}", get(get_assistant))
         .route("/assistants/{assistant_id}", put(update_assistant))
         .route(
@@ -614,6 +618,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         assistants::create_assistant,
         assistants::list_assistants,
         assistants::get_assistant,
+        assistants::get_chat_assistant,
         assistants::update_assistant,
         assistants::archive_assistant,
         assistant_hub::assistant_hub_config,
@@ -4449,23 +4454,6 @@ pub async fn create_chat(
             StatusCode::BAD_REQUEST
         })?;
 
-        // Verify user has access to the assistant
-        models::assistant::get_assistant_by_id(
-            &app_state.db,
-            &policy,
-            &me_user.to_subject(),
-            parsed_id,
-        )
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to get assistant: {}", e);
-            if e.to_string().contains("not found") || e.to_string().contains("Access denied") {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-        })?;
-
         Some(parsed_id)
     } else {
         None
@@ -4486,7 +4474,7 @@ pub async fn create_chat(
         ChatCreatedVia::from_platform(&platform_from_headers(&headers)),
     )
     .await
-    .map_err(log_internal_server_error)?;
+    .map_err(chat_write_error_status)?;
 
     Ok(Json(CreateChatResponse {
         chat_id: chat.id.to_string(),

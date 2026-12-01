@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToastStore } from "@/components/ui/Toast/toastStore";
 import {
   frequentAssistantsQuery,
+  getAssistantQuery,
   listAssistantsQuery,
   startingAssistantQuery,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
@@ -672,6 +673,10 @@ describe("AssistantsPage", () => {
         queryParams: { limit: 5 },
       }).queryKey;
       const startingAssistantKey = startingAssistantQuery({}).queryKey;
+      const detailKey = getAssistantQuery({
+        pathParams: { assistantId: "writer" },
+      }).queryKey;
+      queryClient.setQueryData(detailKey, { id: "writer" });
       queryClient.setQueryData(startingPickerKey, []);
       queryClient.setQueryData(frequentKey, { assistants: [] });
       queryClient.setQueryData(startingAssistantKey, {});
@@ -681,6 +686,7 @@ describe("AssistantsPage", () => {
       confirmArchive();
       await settle();
 
+      expect(queryClient.getQueryState(detailKey)).toBeUndefined();
       for (const queryKey of [
         startingPickerKey,
         frequentKey,

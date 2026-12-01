@@ -32,6 +32,7 @@ import { usePageAlignment } from "@/hooks/ui";
 import { useDateFnsLocale } from "@/hooks/useDateFnsLocale";
 import {
   frequentAssistantsQuery,
+  getAssistantQuery,
   listAssistantsQuery,
   startingAssistantQuery,
   useArchiveAssistant,
@@ -916,6 +917,10 @@ function AssistantListView({
       await archiveAssistantMutation.mutateAsync({
         pathParams: { assistantId },
         body: {},
+      });
+      queryClient.removeQueries({
+        queryKey: getAssistantQuery({ pathParams: { assistantId } }).queryKey,
+        exact: true,
       });
       // Other views cache the assistant too (mention list, start-screen pick,
       // sidebar); the page stays, so only the list refetch is awaited.

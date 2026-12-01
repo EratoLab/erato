@@ -1714,6 +1714,23 @@ async fn test_token_usage_estimate_includes_assistant_file(pool: Pool<Postgres>)
         .as_str()
         .expect("Expected chat_id in response");
 
+    server
+        .post(&format!(
+            "/api/v1beta/assistants/{assistant_with_file_id}/archive"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({}))
+        .await
+        .assert_status_ok();
+    let detail = server
+        .get(&format!(
+            "/api/v1beta/me/chats/{chat_with_file_id}/assistant"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    detail.assert_status_ok();
+    assert_eq!(detail.json::<Value>()["files"][0]["id"], file_id);
+
     let no_file_request = json!({
         "existing_chat_id": chat_no_file_id,
         "user_message": "Hello there"

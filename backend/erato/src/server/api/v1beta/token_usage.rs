@@ -352,13 +352,13 @@ pub async fn token_usage_estimate(
                 &policy,
                 &subject,
                 assistant_id,
-                true,
+                false,
             )
             .await
             .map_err(|err| {
                 (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to load assistant for new_chat: {}", err),
+                    super::chat_write_error_status(err),
+                    "Failed to load assistant for new_chat".to_owned(),
                 )
             })?;
             assistant_config = Some(resolved_assistant_config);

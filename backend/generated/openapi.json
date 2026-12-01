@@ -2065,6 +2065,50 @@
         ]
       }
     },
+    "/api/v1beta/me/chats/{chat_id}/assistant": {
+      "get": {
+        "tags": [
+          "assistants"
+        ],
+        "summary": "Get the assistant bound to an existing chat, including after archive.",
+        "operationId": "get_chat_assistant",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "description": "The existing chat ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantWithFiles"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chat or assistant unavailable"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/v1beta/me/chats/{chat_id}/compact": {
       "post": {
         "tags": [
