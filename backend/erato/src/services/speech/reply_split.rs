@@ -67,12 +67,12 @@ pub const CLOSE: &str = "</spoken>";
 /// opening marker, leading whitespace included.
 const START_HOLD_MAX: usize = 32;
 
-/// A spoken part still open after this many characters is not a spoken part:
-/// a model that never closes it is stopped here. About six minutes of speech,
-/// so a text the user asked to have read out fits. Markdown inside a spoken
-/// part is no reason to stop: the voice reads list items as sentences and
-/// replaces tables and code with a sentence. A part that has closed is
-/// spoken whole, however long.
+/// A spoken part that streams past this many characters before its close is
+/// not a spoken part: a model that never closes it is stopped here. About six
+/// minutes of speech, so a text the user asked to have read out fits. Markdown
+/// inside a spoken part is no reason to stop: the voice reads list items as
+/// sentences and replaces tables and code with a sentence. A part whose close
+/// arrives with the rest of it is not measured.
 pub const SPOKEN_MAX_CHARS: usize = 6000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
