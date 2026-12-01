@@ -74,7 +74,11 @@ import {
 } from "@/hooks/audio/useAudioDictationRecorder";
 import { useAudioTranscriptionRecorder } from "@/hooks/audio/useAudioTranscriptionRecorder";
 import { refreshVoiceTraces } from "@/hooks/audio/voiceTraces";
-import { prepareWaitLines, waitLinesSounding } from "@/hooks/audio/waitLines";
+import {
+  prepareWaitLines,
+  waitLinePlaying,
+  waitLinesSounding,
+} from "@/hooks/audio/waitLines";
 import { useTokenManagement, useActiveModelSelection } from "@/hooks/chat";
 import {
   holdComposeReload,
@@ -1006,6 +1010,8 @@ export const ChatInput = ({
   // reply still coming stops where it is.
   const sendsNowRef = useRef(false);
   const stoppingReplyRef = useRef(false);
+  /** The voice talked over was a wait line, not the reply's own. */
+  const overWaitLineRef = useRef(false);
   const handleSpeechOverVoice = useCallback(() => {
     // A card listens only while its voice is quiet; another voice sounding
     // then falls silent, and the card's own reading is left as it is.
@@ -1015,6 +1021,8 @@ export const ChatInput = ({
     }
     sendsNowRef.current = false;
     stoppingReplyRef.current = false;
+    // Before the pause stops it: whether a wait line was what sounded.
+    overWaitLineRef.current = waitLinePlaying();
     // The reply's voice pauses; a card the reply stops on is still said.
     pauseSpeechPlayback();
     stopApprovalSpeech();
@@ -3448,7 +3456,9 @@ export const ChatInput = ({
       spokeOn: spokeOnAfterVoice(),
       numberWords: deploymentNumberWords(hesitationLanguage),
       waitLines: turnWaitLinesRef.current,
+      overWaitLine: overWaitLineRef.current,
     });
+    overWaitLineRef.current = false;
     if (turn === "message") {
       stopSpeechPlayback();
       // Only words said over the reply's own voice stop the reply, and only

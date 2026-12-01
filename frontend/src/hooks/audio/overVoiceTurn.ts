@@ -131,7 +131,10 @@ export function repeatsWaitLine(
  * voice had paused; an echo ends with the voice, so such a turn is the
  * user's even where it quotes the reply. `waitLines`: the lines sounding
  * when the turn's speech began, or just before; words that only repeat one
- * are its echo either way.
+ * are its echo either way. `overWaitLine`: the voice was talked over while a
+ * wait line played. The line falls silent then, so only speech that went on
+ * afterwards is the person's: an echo, however the recognizer garbled it
+ * ("Es hat. Lieb dich." for "Alles klar, einen Moment."), ends with the line.
  */
 export function classifyOverVoiceTurn(
   text: string,
@@ -140,14 +143,17 @@ export function classifyOverVoiceTurn(
     spokeOn,
     numberWords,
     waitLines = [],
+    overWaitLine = false,
   }: {
     voiceText: string;
     spokeOn: boolean;
     numberWords?: NumberWords;
     waitLines?: readonly string[];
+    overWaitLine?: boolean;
   },
 ): OverVoiceTurn {
   if (foldSpokenWords(text).length === 0) return "empty";
+  if (overWaitLine && !spokeOn) return "echo";
   if (repeatsWaitLine(text, waitLines, numberWords)) return "echo";
   if (
     !spokeOn &&

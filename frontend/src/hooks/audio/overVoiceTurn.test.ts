@@ -164,6 +164,28 @@ describe("a turn that only repeats a wait line", () => {
     expect(repeatsWaitLine("", OPENERS)).toBe(false);
   });
 
+  it("over a wait line, is the person's only if they went on once the line fell silent", () => {
+    // Heard on the locked phone, 2026-12-01: an opener, garbled.
+    const garbled = "Es hat. Lieb dich.";
+    expect(
+      classifyOverVoiceTurn(garbled, {
+        voiceText: "",
+        spokeOn: false,
+        overWaitLine: true,
+      }),
+    ).toBe("echo");
+    expect(
+      classifyOverVoiceTurn("Warte, ich habe noch eine Frage", {
+        voiceText: "",
+        spokeOn: true,
+        overWaitLine: true,
+      }),
+    ).toBe("message");
+    expect(
+      classifyOverVoiceTurn(garbled, { voiceText: "", spokeOn: false }),
+    ).toBe("message");
+  });
+
   it("is echo also over a reply, whatever the reply was saying", () => {
     expect(
       classifyOverVoiceTurn("Alles klar. Nett", {
