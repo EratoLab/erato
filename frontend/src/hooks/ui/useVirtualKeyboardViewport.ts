@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { createValueStore } from "@/utils/chat/valueStore";
 
@@ -12,10 +12,11 @@ const coverClaims = createValueStore(0);
  * While `covers`, an on-screen keyboard covers the page's lower part instead
  * of resizing it, so nothing on the page moves; dialogs and toasts still keep
  * above the keyboard. For a composer that stays visible where it is, such as
- * the host app's bar over a centered composer.
+ * the host app's bar over a centered composer. Claimed with the commit that
+ * shows such a composer: a keyboard opening right then covers the page too.
  */
 export function useKeyboardCoversPage(covers: boolean): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!covers) return;
     coverClaims.set(coverClaims.get() + 1);
     return () => coverClaims.set(coverClaims.get() - 1);
