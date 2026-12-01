@@ -11,6 +11,16 @@ import {
   MESSAGE_EXPLAIN_MAX_SELECTED_TEXT_CHARS,
   useMessageExplainStore,
 } from "@/hooks/chat/store/messageExplainStore";
+import { SELECTION_ACTION_ID } from "@/lib/shell/selection/describeSelectionActions";
+import {
+  explainSelectionLabel,
+  explainTooLongText,
+  quoteSelectionLabel,
+} from "@/lib/shell/selection/selectionTexts";
+import {
+  offersSelectionActions,
+  useSelectionActions,
+} from "@/lib/shell/selection/useSelectionActions";
 import {
   useOptionalFeatureConfig,
   type MessageTextActionsFeatureConfig,
@@ -81,6 +91,10 @@ function EnabledMessageTextActionsToolbar({
 }) {
   const controls = useChatInputControls();
   const [marked, setMarked] = useState<MessageTextSelection | null>(null);
+  // In a host app that puts the actions in its own menu for marked text, the
+  // marking counts only once it rests: the app never offers them for text
+  // marked a moment ago.
+  const [inAppMenu] = useState(offersSelectionActions);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const focusBeforeToolbarRef = useRef<HTMLElement | null>(null);
 
@@ -113,6 +127,7 @@ function EnabledMessageTextActionsToolbar({
       }
     };
     const onSelectionChange = () => {
+      if (inAppMenu) setMarked(null);
       // While the pointer is down the selection is still being dragged.
       if (!pointerIsDown) {
         schedule(KEYBOARD_SETTLE_MS);
@@ -140,7 +155,7 @@ function EnabledMessageTextActionsToolbar({
       window.removeEventListener("scroll", hide, true);
       window.removeEventListener("resize", hide);
     };
-  }, [read]);
+  }, [inAppMenu, read]);
 
   // The small chat belongs to a finished message of this list. It goes when
   // that message is edited away, regenerated or streaming again, and when the
@@ -254,12 +269,47 @@ function EnabledMessageTextActionsToolbar({
     setMarked(null);
   };
 
-  if (!isOpen) {
+  const tooLongToExplain =
+    !!marked && marked.text.length > MESSAGE_EXPLAIN_MAX_SELECTED_TEXT_CHARS;
+  const quote = () => {
+    if (!marked || !canQuote) return;
+    controls.appendToDraft?.(
+      formatMarkdownQuote(
+        marked.text,
+        marked.code
+          ? { code: true, codeLanguage: marked.code.language }
+          : undefined,
+      ),
+    );
+    releaseSelection();
+  };
+  const explain = () => {
+    if (!marked || !canExplain || tooLongToExplain) return;
+    useMessageExplainStore.getState().open({
+      messageId: marked.messageId,
+      passage: marked.text,
+      anchor: marked.anchor,
+    });
+    releaseSelection();
+  };
+
+  const appTakesActions = useSelectionActions(
+    isOpen
+      ? {
+          quote: canQuote,
+          explain: canExplain,
+          explainTooLong: tooLongToExplain,
+        }
+      : null,
+    (id) => {
+      if (id === SELECTION_ACTION_ID.quote) quote();
+      else if (id === SELECTION_ACTION_ID.explain) explain();
+    },
+  );
+
+  if (!isOpen || appTakesActions) {
     return null;
   }
-
-  const tooLongToExplain =
-    marked.text.length > MESSAGE_EXPLAIN_MAX_SELECTED_TEXT_CHARS;
 
   return (
     <AnchoredPopover
@@ -300,19 +350,9 @@ function EnabledMessageTextActionsToolbar({
             variant="ghost"
             size="sm"
             icon={<QuoteIcon className="size-4" />}
-            onClick={() => {
-              controls.appendToDraft?.(
-                formatMarkdownQuote(
-                  marked.text,
-                  marked.code
-                    ? { code: true, codeLanguage: marked.code.language }
-                    : undefined,
-                ),
-              );
-              releaseSelection();
-            }}
+            onClick={quote}
           >
-            {t({ id: "messageTextActions.quote", message: "Quote" })}
+            {quoteSelectionLabel()}
           </Button>
         )}
         {canExplain && (
@@ -321,24 +361,10 @@ function EnabledMessageTextActionsToolbar({
             size="sm"
             icon={<ChatBubbleQuestionIcon className="size-4" />}
             disabled={tooLongToExplain}
-            title={
-              tooLongToExplain
-                ? t({
-                    id: "messageTextActions.explain.tooLong",
-                    message: "Mark a shorter passage to have it explained",
-                  })
-                : undefined
-            }
-            onClick={() => {
-              useMessageExplainStore.getState().open({
-                messageId: marked.messageId,
-                passage: marked.text,
-                anchor: marked.anchor,
-              });
-              releaseSelection();
-            }}
+            title={tooLongToExplain ? explainTooLongText() : undefined}
+            onClick={explain}
           >
-            {t({ id: "messageTextActions.explain.title", message: "Explain" })}
+            {explainSelectionLabel()}
           </Button>
         )}
       </PopoverChrome>
