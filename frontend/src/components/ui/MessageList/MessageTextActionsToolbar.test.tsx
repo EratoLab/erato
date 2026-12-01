@@ -467,6 +467,53 @@ describe("MessageTextActionsToolbar", () => {
       );
     });
 
+    it("explains the marked passage when the app's Explain is tapped, and ignores a tap once nothing is marked", async () => {
+      const appendToDraft = vi.fn();
+      const request = installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: true },
+          "selectionActions.hide": null,
+        }),
+      );
+      render(list({ controls: { ...noopControls, appendToDraft } }));
+      markInAssistantMessage();
+      await waitFor(() => expect(sets(request)).toHaveLength(1));
+
+      act(() => {
+        emitHostShellEvent("selectionActions.chosen", { id: "explain" });
+      });
+      expect(useMessageExplainStore.getState().card).toEqual(
+        expect.objectContaining({
+          passage: expect.stringContaining("Committed-use discounts"),
+        }),
+      );
+
+      // The marking is released: a late tap does nothing.
+      act(() => {
+        emitHostShellEvent("selectionActions.chosen", { id: "quote" });
+      });
+      expect(appendToDraft).not.toHaveBeenCalled();
+    });
+
+    it("keeps the actions when the list scrolls under the app's menu", async () => {
+      const request = installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: true },
+          "selectionActions.hide": null,
+        }),
+      );
+      render(list());
+      markInAssistantMessage();
+      await waitFor(() => expect(sets(request)).toHaveLength(1));
+
+      fireEvent.scroll(window);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(request).not.toHaveBeenCalledWith("selectionActions.hide");
+    });
+
     it("keeps its own toolbar where the app declines the actions", async () => {
       installHostShell(
         { selectionActions: 1 },

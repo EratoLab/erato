@@ -134,6 +134,8 @@ function EnabledMessageTextActionsToolbar({
       }
     };
     const hide = (event: Event) => {
+      // The app's menu hides and comes back with the marking by itself.
+      if (inAppMenu) return;
       if (!insideToolbar(event.target)) {
         window.clearTimeout(timer);
         setMarked(null);
