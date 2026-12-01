@@ -1665,6 +1665,36 @@ msgid "assistants.loading"
 msgstr "Loading assistants..."
 
 #. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.actions"
+msgstr "Actions for {name}"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.pin"
+msgstr "Pin assistant"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.unpin"
+msgstr "Unpin assistant"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.failed"
+msgstr "Could not update the assistant pin. Please try again."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.limit"
+msgstr "You can pin up to {limit} assistants. Unpin one to pin another."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.openFailed"
+msgstr "Could not open this assistant. Check its availability in the Assistant Hub and try again."
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
 msgid "assistants.search.aria"
 msgstr "Search assistants"

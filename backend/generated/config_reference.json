@@ -3755,6 +3755,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.pinned_assistants_limit": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "unreleased",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "frontend.pinned_chats_limit": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

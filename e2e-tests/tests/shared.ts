@@ -32,6 +32,11 @@ export const gotoAppPage = async (page: Page, url: string) => {
   return response;
 };
 
+export const assistantCardButton = (page: Page, assistantName: string) =>
+  page.getByRole("button").filter({
+    has: page.getByRole("heading", { name: assistantName, exact: true }),
+  });
+
 /**
  * Login via Azure Entra ID (Microsoft) authentication
  * This handles the Microsoft login flow which redirects to login.microsoftonline.com

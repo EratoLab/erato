@@ -358,7 +358,7 @@ pub async fn get_resources_shared_with_subject(
 /// - Share grants with `subject_id_type = "id"` are matched against `subject_id`
 /// - Share grants with `subject_id_type = "organization_user_id"` are matched against `organization_user_id`
 pub async fn get_resources_shared_with_subject_and_groups(
-    conn: &DatabaseConnection,
+    conn: &impl ConnectionTrait,
     subject_id: &str,
     organization_user_id: Option<&str>,
     resource_type: &str,
@@ -409,6 +409,25 @@ pub async fn get_resources_shared_with_subject_and_groups(
     let grants = ShareGrants::find().filter(condition).all(conn).await?;
 
     Ok(grants)
+}
+
+/// Assistants the subject can use through an individual, group, or organization grant.
+pub async fn shared_assistant_ids(
+    db: &impl ConnectionTrait,
+    subject: &Subject,
+) -> Result<Vec<Uuid>, Report> {
+    Ok(get_resources_shared_with_subject_and_groups(
+        db,
+        subject.user_id(),
+        subject.organization_user_id(),
+        "assistant",
+        subject.organization_group_ids(),
+    )
+    .await?
+    .into_iter()
+    .filter(|grant| matches!(grant.role.as_str(), "viewer" | "editor"))
+    .filter_map(|grant| grant.resource_id.parse().ok())
+    .collect())
 }
 
 /// A share-grant subject to test a resource against: the

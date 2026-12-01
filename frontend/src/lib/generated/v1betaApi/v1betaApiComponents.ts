@@ -1354,6 +1354,10 @@ export type ListAssistantsQueryParams = {
    * Whether to include archived assistants. Defaults to false.
    */
   include_archived?: boolean;
+  /**
+   * Include current Hub publications in the shared assistant listing.
+   */
+  include_published?: boolean;
 };
 
 export type ListAssistantsError = Fetcher.ErrorWrapper<undefined>;
@@ -3916,6 +3920,156 @@ export const useApprovalSpeechStyle = <
     ),
     ...options,
     ...queryOptions,
+  });
+};
+
+export type AssistantPinsError = Fetcher.ErrorWrapper<undefined>;
+
+export type AssistantPinsVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchAssistantPins = (
+  variables: AssistantPinsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/assistant-pins",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function assistantPinsQuery(variables: AssistantPinsVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.AssistantPinsResponse>;
+};
+
+export function assistantPinsQuery(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantPinsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function assistantPinsQuery(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/assistant-pins",
+      operationId: "assistantPins",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) => fetchAssistantPins(variables, signal),
+  };
+}
+
+export const useSuspenseAssistantPins = <
+  TData = Schemas.AssistantPinsResponse,
+>(
+  variables: AssistantPinsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantPinsResponse,
+      AssistantPinsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    TData
+  >({
+    ...assistantPinsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useAssistantPins = <TData = Schemas.AssistantPinsResponse,>(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantPinsResponse,
+      AssistantPinsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    TData
+  >({
+    ...assistantPinsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type SetAssistantPinError = Fetcher.ErrorWrapper<undefined>;
+
+export type SetAssistantPinVariables = {
+  body: Schemas.SetAssistantPinRequest;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchSetAssistantPin = (
+  variables: SetAssistantPinVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    SetAssistantPinError,
+    Schemas.SetAssistantPinRequest,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/assistant-pins",
+    method: "put",
+    ...variables,
+    signal,
+  });
+
+export const useSetAssistantPin = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      SetAssistantPinError,
+      SetAssistantPinVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    SetAssistantPinError,
+    SetAssistantPinVariables
+  >({
+    mutationFn: (variables: SetAssistantPinVariables) =>
+      fetchSetAssistantPin(deepMerge(fetcherOptions, variables)),
+    ...options,
   });
 };
 
@@ -11139,6 +11293,11 @@ export type QueryOperation =
       path: "/api/v1beta/me/approval-speech-style";
       operationId: "approvalSpeechStyle";
       variables: ApprovalSpeechStyleVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/assistant-pins";
+      operationId: "assistantPins";
+      variables: AssistantPinsVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/me/budget";

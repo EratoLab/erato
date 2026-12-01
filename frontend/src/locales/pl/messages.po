@@ -1665,6 +1665,36 @@ msgid "assistants.loading"
 msgstr "Ładowanie asystentów..."
 
 #. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.actions"
+msgstr "Działania dla {name}"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.pin"
+msgstr "Przypnij asystenta"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.unpin"
+msgstr "Odepnij asystenta"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.failed"
+msgstr "Nie udało się zmienić przypięcia asystenta. Spróbuj ponownie."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.limit"
+msgstr "Możesz przypiąć maksymalnie {limit} asystentów. Odepnij jednego, aby przypiąć kolejnego."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.openFailed"
+msgstr "Nie udało się otworzyć asystenta. Sprawdź jego dostępność w centrum asystentów i spróbuj ponownie."
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
 msgid "assistants.search.aria"
 msgstr "Szukaj asystentów"

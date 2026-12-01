@@ -922,6 +922,15 @@ export type AssistantHubVersionsResponse = {
   versions: AssistantHubVersion[];
 };
 
+export type AssistantPinsResponse = {
+  assistants: PinnedAssistant[];
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  limit: number;
+};
+
 export type AssistantStarterPrompt = {
   name: string;
   prompt: string;
@@ -4049,6 +4058,18 @@ export type PendingToolCall = {
 
 export type PhraseMatchKind = "exact" | "variant";
 
+export type PinnedAssistant = {
+  /**
+   * @format uuid
+   */
+  hub_assistant_id?: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
+};
+
 export type PolicyGuideConfig = {
   /**
    * Describes the false predicate: content is allowed under this policy.
@@ -4717,6 +4738,14 @@ export type SearchFileHit = DriveItem & {
    */
   parent_path?: string;
   site_name?: string;
+};
+
+export type SetAssistantPinRequest = {
+  /**
+   * @format uuid
+   */
+  assistant_id: string;
+  pinned: boolean;
 };
 
 export type SetShareLinkRequest = {

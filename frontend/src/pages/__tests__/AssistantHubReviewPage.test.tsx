@@ -113,6 +113,10 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   assistantHubConfigQuery: () => ({
     queryKey: ["api", "v1beta", "assistant-hub", "config"],
   }),
+  assistantPinsQuery: () => ({
+    queryKey: ["api", "v1beta", "me", "assistant-pins"],
+  }),
+  listAssistantsQuery: () => ({ queryKey: ["api", "v1beta", "assistants"] }),
   startingAssistantQuery: () => ({
     queryKey: ["api", "v1beta", "me", "starting-assistant"],
   }),
@@ -321,6 +325,8 @@ describe("AssistantHubReviewPage", () => {
     expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual([
       { queryKey: ["api", "v1beta", "me", "frequent_assistants"] },
       { queryKey: ["api", "v1beta", "assistant-hub"] },
+      { queryKey: ["api", "v1beta", "me", "assistant-pins"] },
+      { queryKey: ["api", "v1beta", "assistants"] },
       { queryKey: ["api", "v1beta", "me", "starting-assistant"] },
       { queryKey: ["api", "v1beta", "assistants", "first-assistant"] },
     ]);
