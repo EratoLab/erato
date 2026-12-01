@@ -113,6 +113,8 @@ const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS: &str =
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS: &str =
     "AUDIO_CONVERSATIONAL_HESITATION_WORDS";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATIONS: &str = "AUDIO_CONVERSATIONAL_HESITATIONS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_LISTENING_WORDS: &str =
+    "AUDIO_CONVERSATIONAL_LISTENING_WORDS";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE: &str =
     "AUDIO_CONVERSATIONAL_TALK_OVER_VOICE";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS: &str =
@@ -849,6 +851,21 @@ fn build_frontend_environment_with(
             Value::Object(by_language),
         );
     }
+    let listening_words: serde_json::Map<String, Value> = config
+        .audio_conversational
+        .effective_listening_words()
+        .into_iter()
+        .map(|(language, words)| {
+            (
+                language,
+                Value::Array(words.into_iter().map(Value::String).collect()),
+            )
+        })
+        .collect();
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_LISTENING_WORDS.to_string(),
+        Value::Object(listening_words),
+    );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE.to_string(),
         Value::Bool(config.audio_conversational.talk_over_voice),
@@ -1836,6 +1853,29 @@ mod tests {
                     .additional_environment
                     .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS),
                 Some(&serde_json::json!(["erm"]))
+            );
+        }
+    }
+
+    #[test]
+    fn listening_words_reach_web_and_office_addin_a_package_list_replacing_the_base() {
+        let mut config = AppConfig::default();
+        config.audio_conversational.listening_words = std::collections::HashMap::from([
+            ("de".to_string(), vec!["genau".to_string()]),
+            ("fr".to_string(), vec!["d'accord".to_string()]),
+        ]);
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let environment = build_frontend_environment(&config, kind);
+            let listening = environment
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_LISTENING_WORDS)
+                .expect("listening words");
+            assert_eq!(listening["de"], serde_json::json!(["genau"]));
+            assert_eq!(listening["fr"], serde_json::json!(["d'accord"]));
+            assert!(
+                listening["en"]
+                    .as_array()
+                    .is_some_and(|words| words.contains(&serde_json::json!("yeah")))
             );
         }
     }

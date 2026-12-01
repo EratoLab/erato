@@ -14,9 +14,11 @@ export type OverVoiceTurn = "empty" | "echo" | "backchannel" | "message";
 
 /**
  * A word or two said briefly over the voice ("ja", "genau", "mhm, okay")
- * tells it to go on, as between people: no turn of its own. A question is
- * always one. Briefly is at most this much longer than the speech a turn
- * over the voice needs (`talk_over_voice_min_speech_ms`).
+ * tells it to go on, as between people: no turn of its own, when all its
+ * words are the language's listening words. Anything else ("Stopp",
+ * "Nein") and a question are always one. Briefly is at most this much
+ * longer than the speech a turn over the voice needs
+ * (`talk_over_voice_min_speech_ms`).
  */
 export const BACKCHANNEL_MAX_WORDS = 2;
 export const BACKCHANNEL_EXTRA_SPEECH_MS = 700;
@@ -135,7 +137,8 @@ export function echoCoverage(said: string[], voice: string[]): number {
  * voice had paused; an echo ends with the voice, so such a turn is the
  * user's even where it quotes the reply. `speechMs`: all the user said from
  * the speech that paused the voice on; `minSpeechMs`: the deployment's
- * `talk_over_voice_min_speech_ms`; `language`: the turn's.
+ * `talk_over_voice_min_speech_ms`; `language`: the turn's; `isListening`:
+ * whether words are only listening words in that language, none without it.
  */
 export function classifyOverVoiceTurn(
   text: string,
@@ -146,6 +149,7 @@ export function classifyOverVoiceTurn(
     minSpeechMs,
     language,
     numberWords,
+    isListening,
   }: {
     voiceText: string;
     spokeOn: boolean;
@@ -153,6 +157,7 @@ export function classifyOverVoiceTurn(
     minSpeechMs?: number;
     language?: string;
     numberWords?: NumberWords;
+    isListening?: (text: string) => boolean;
   },
 ): OverVoiceTurn {
   if (foldSpokenWords(text).length === 0) return "empty";
@@ -172,7 +177,9 @@ export function classifyOverVoiceTurn(
   )
     return "message";
   const words = wordCount(text, language);
-  return words !== undefined && words <= BACKCHANNEL_MAX_WORDS
+  return words !== undefined &&
+    words <= BACKCHANNEL_MAX_WORDS &&
+    isListening?.(text) === true
     ? "backchannel"
     : "message";
 }

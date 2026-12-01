@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import words from "@/lib/toolCallGist/fixtures/spokenNumberWords.json";
 
+import { hesitationMatcher } from "./hesitations";
+import { listeningMatcher } from "./listeningWords";
 import {
   BACKCHANNEL_EXTRA_SPEECH_MS,
   classifyOverVoiceTurn,
@@ -13,6 +15,11 @@ import { foldSpokenWords } from "./spokenWords";
 import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
 
 const GERMAN = (words as unknown as Record<"de", NumberWords>).de;
+
+const isListening = listeningMatcher(
+  ["ja", "genau", "okay", "mhm", "oui", "d'accord"],
+  hesitationMatcher(undefined),
+);
 
 /** What the voice was saying around the spot it was talked over at. */
 const VOICE =
@@ -27,7 +34,7 @@ const turn = (
   spokeOn = false,
   voiceText = VOICE,
   speechMs = 1500,
-) => classifyOverVoiceTurn(text, { voiceText, spokeOn, speechMs });
+) => classifyOverVoiceTurn(text, { voiceText, spokeOn, speechMs, isListening });
 
 describe("a turn said over a reply's voice", () => {
   it("is nothing when it holds no words", () => {
@@ -48,11 +55,14 @@ describe("a turn said over a reply's voice", () => {
       expect(turn(said, true)).toBe("message");
   });
 
-  it("said briefly, lets the voice go on for a word or two, even 'Stopp' or 'Nein', but not for a question or three words", () => {
+  it("said briefly, lets the voice go on for a listening word or two, but not for 'Stopp', 'Nein', a question or three words", () => {
     const brief = (said: string) => turn(said, true, VOICE, 500);
-    expect(brief("Stopp!")).toBe("backchannel");
-    expect(brief("Nein.")).toBe("backchannel");
     expect(brief("Okay.")).toBe("backchannel");
+    expect(brief("Mhm, genau.")).toBe("backchannel");
+    expect(brief("Stopp!")).toBe("message");
+    expect(brief("Nein.")).toBe("message");
+    expect(brief("Hör auf.")).toBe("message");
+    expect(brief("Okay, stopp.")).toBe("message");
     expect(brief("Warum?")).toBe("message");
     expect(brief("Und dann?")).toBe("message");
     expect(brief("Nein, warte mal")).toBe("message");
@@ -133,6 +143,7 @@ describe("a word or two said briefly over the voice", () => {
       spokeOn: true,
       speechMs,
       minSpeechMs,
+      isListening,
     });
   // The default `talk_over_voice_min_speech_ms`, 300, and 700 ms more.
   const BRIEF_MS = 300 + BACKCHANNEL_EXTRA_SPEECH_MS;
@@ -146,7 +157,19 @@ describe("a word or two said briefly over the voice", () => {
   it("is a message with three words or more, or said for longer", () => {
     expect(said("Ja, mach das.", 700)).toBe("message");
     expect(said("Warte mal kurz", 900)).toBe("message");
-    expect(said("Nein.", BRIEF_MS + 32)).toBe("message");
+    expect(said("Ja.", BRIEF_MS + 32)).toBe("message");
+  });
+
+  it("is a message when its words are not all listening words, or the language has none", () => {
+    expect(said("Stopp.", 400)).toBe("message");
+    expect(said("Halt, warte.", 400)).toBe("message");
+    expect(
+      classifyOverVoiceTurn("Ja.", {
+        voiceText: VOICE,
+        spokeOn: true,
+        speechMs: 400,
+      }),
+    ).toBe("message");
   });
 
   it("is a message when it is a question, however short", () => {

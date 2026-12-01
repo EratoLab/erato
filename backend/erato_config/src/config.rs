@@ -9929,6 +9929,22 @@ pub struct AudioConversationalConfig {
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
     pub hesitations: HashMap<String, Vec<String>>,
+    /// Listening words per language tag, usually from a content package: a
+    /// word or two said briefly over the voice ("genau", "mhm, okay") lets it
+    /// go on only when every word is one of these, so a short command such
+    /// as "Stopp" still stops it. A language's list replaces its built-in
+    /// one; German and English have one built in, and in any other language
+    /// without a list every turn over the voice stops it. An entry may be a
+    /// short phrase ("got it"); one holding a stop, refusal, negation,
+    /// condition or question word of the voice commands is dropped with a
+    /// warning. Defaults to the built-in German and English lists.
+    #[serde(
+        default,
+        deserialize_with = "crate::language_words::deserialize_listening_words"
+    )]
+    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::stability(level = "alpha"))]
+    pub listening_words: HashMap<String, Vec<String>>,
     /// Whether the user can start speaking while the voice still reads a
     /// reply, a wait line or an acknowledgement, and the voice yields. An
     /// approval card is not talked over. Defaults to `false`.
@@ -10015,6 +10031,70 @@ pub const HESITATION_BASE: &[&str] = &[
     "äh", "ähm", "aeh", "aehm", "öh", "öhm", "eh", "ehm", "hm", "mh", "uh", "uhm", "um", "erm",
 ];
 
+/// The listening words of German and English without any setting. "ja" and
+/// "yes" alone over the voice are listening, never an answer: an approval
+/// card is not talked over.
+pub const LISTENING_WORDS_BASE: &[(&str, &[&str])] = &[
+    (
+        "de",
+        &[
+            "ja",
+            "jaja",
+            "jo",
+            "jep",
+            "mhm",
+            "aha",
+            "ah",
+            "ach",
+            "achso",
+            "ach so",
+            "oh",
+            "okay",
+            "ok",
+            "okey",
+            "gut",
+            "genau",
+            "klar",
+            "alles klar",
+            "richtig",
+            "stimmt",
+            "verstehe",
+            "verstanden",
+            "super",
+            "prima",
+            "interessant",
+        ],
+    ),
+    (
+        "en",
+        &[
+            "yes",
+            "yeah",
+            "yep",
+            "yup",
+            "mhm",
+            "uh huh",
+            "mm hmm",
+            "aha",
+            "ah",
+            "oh",
+            "okay",
+            "ok",
+            "right",
+            "alright",
+            "all right",
+            "sure",
+            "got it",
+            "i see",
+            "exactly",
+            "cool",
+            "great",
+            "nice",
+            "interesting",
+        ],
+    ),
+];
+
 pub const TALK_OVER_VOICE_MIN_SPEECH_MS_RANGE: std::ops::RangeInclusive<u32> = 200..=2000;
 
 fn default_talk_over_voice_min_speech_ms() -> u32 {
@@ -10035,6 +10115,7 @@ impl Default for AudioConversationalConfig {
             hesitation_words: Vec::new(),
             hesitation_words_replace_base: false,
             hesitations: HashMap::new(),
+            listening_words: HashMap::new(),
             talk_over_voice: false,
             talk_over_voice_min_speech_ms: default_talk_over_voice_min_speech_ms(),
             wait_lines: Box::default(),
@@ -10076,6 +10157,23 @@ impl AudioConversationalConfig {
             }
         }
         words
+    }
+
+    /// The listening words in use by language: the built-in lists, each
+    /// replaced by the deployment's list of that language, and the
+    /// deployment's other languages.
+    pub fn effective_listening_words(&self) -> HashMap<String, Vec<String>> {
+        let mut by_language: HashMap<String, Vec<String>> = LISTENING_WORDS_BASE
+            .iter()
+            .map(|(language, words)| {
+                let words = words.iter().map(|word| word.to_string()).collect();
+                (language.to_string(), words)
+            })
+            .collect();
+        for (language, words) in &self.listening_words {
+            by_language.insert(language.clone(), words.clone());
+        }
+        by_language
     }
 
     /// Drops hesitation entries that are not one word of letters, saying so:
@@ -10292,7 +10390,7 @@ fn warn_misshaped_approval_speech(schema: &Config) {
 /// Warns for each part of the per-language data a content package brings
 /// that the lenient loaders leave out.
 fn warn_misshaped_language_data(schema: &Config) {
-    let parts: [(&str, Vec<String>); 5] = [
+    let parts: [(&str, Vec<String>); 6] = [
         (
             "Spoken number word",
             crate::spoken::misshaped_number_words(schema),
@@ -10312,6 +10410,10 @@ fn warn_misshaped_language_data(schema: &Config) {
         (
             "Hesitation words",
             crate::language_words::misshaped_hesitations(schema),
+        ),
+        (
+            "Listening words",
+            crate::language_words::misshaped_listening_words(schema),
         ),
     ];
     for (what, dropped) in parts {

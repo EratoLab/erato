@@ -98,6 +98,8 @@ interface AudioConversationalFeatureConfig {
   hesitationWords?: string[];
   /** The whole list of each language that has its own. */
   hesitationsByLanguage?: Partial<Record<string, string[]>>;
+  /** Per language, the words that alone let the voice go on; none when omitted. */
+  listeningWordsByLanguage?: Partial<Record<string, string[]>>;
   /** The user can speak over the voice, and the voice yields. */
   talkOverVoice?: boolean;
   /** Speech over the voice that counts as a turn, in milliseconds; 300 when omitted. */
@@ -508,6 +510,7 @@ function createFeatureConfig(
       voiceStartMaxWaitMs: environment.audioConversationalVoiceStartMaxWaitMs,
       hesitationWords: environment.audioConversationalHesitationWords,
       hesitationsByLanguage: environment.audioConversationalHesitations,
+      listeningWordsByLanguage: environment.audioConversationalListeningWords,
       talkOverVoice: environment.audioConversationalTalkOverVoice ?? false,
       talkOverVoiceMinSpeechMs:
         environment.audioConversationalTalkOverVoiceMinSpeechMs,

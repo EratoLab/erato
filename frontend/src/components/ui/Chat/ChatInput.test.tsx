@@ -10200,6 +10200,8 @@ describe("ChatInput", () => {
           voiceCommandsEnabled: true,
           talkOverVoice,
           talkOverVoiceMinSpeechMs: 500,
+          // The interface language of these tests.
+          listeningWordsByLanguage: { en: ["ja", "genau", "mhm", "好的"] },
           maxRecordingDurationSeconds: 1200,
         });
         mockUseAudioDictationRecorder.mockReturnValue({
@@ -10796,8 +10798,10 @@ describe("ChatInput", () => {
         // The deployment's 500 ms for a turn, and 700 ms more.
         ["Nein.", 1232],
         ["Warum?", 400],
+        ["Stopp.", 400],
+        ["Nein.", 400],
       ])(
-        "words over the voice that are three or more, said at length, or a question (%j in %i ms), are the next message",
+        "words over the voice that are three or more, said at length, a question, or not only listening words (%j in %i ms), are the next message",
         async (transcript, speechMs) => {
           sendingHandlers();
           const toggleDictation = vi.fn();

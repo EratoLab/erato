@@ -128,6 +128,11 @@ export type Env = {
    * user whose interface is in it; any other uses the list above.
    */
   audioConversationalHesitations?: Partial<Record<string, string[]>>;
+  /**
+   * Per language, the words that alone, said briefly over the voice, let it
+   * go on; a language without a list has none.
+   */
+  audioConversationalListeningWords?: Partial<Record<string, string[]>>;
   /** The user can speak over a reply's voice, and the voice yields. */
   audioConversationalTalkOverVoice?: boolean;
   /** Speech over the voice that counts as a turn, in milliseconds. */
@@ -258,6 +263,7 @@ declare global {
     AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS?: number;
     AUDIO_CONVERSATIONAL_HESITATION_WORDS?: string[];
     AUDIO_CONVERSATIONAL_HESITATIONS?: Partial<Record<string, string[]>>;
+    AUDIO_CONVERSATIONAL_LISTENING_WORDS?: Partial<Record<string, string[]>>;
     AUDIO_CONVERSATIONAL_TALK_OVER_VOICE?: boolean;
     AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS?: number;
     /** From frontend.additional_environment; only false turns it off. */
@@ -802,6 +808,8 @@ export const env = (): Env => {
     audioConversationalVoiceStartMaxWaitMs,
     audioConversationalHesitationWords,
     audioConversationalHesitations: window.AUDIO_CONVERSATIONAL_HESITATIONS,
+    audioConversationalListeningWords:
+      window.AUDIO_CONVERSATIONAL_LISTENING_WORDS,
     audioConversationalTalkOverVoice,
     audioConversationalTalkOverVoiceMinSpeechMs,
     audioConversationalVoiceMediaStreamOutput:

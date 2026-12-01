@@ -36,6 +36,7 @@ import {
   hesitationMatcher,
   hesitationWordsFor,
 } from "@/hooks/audio/hesitations";
+import { listeningMatcher } from "@/hooks/audio/listeningWords";
 import { classifyOverVoiceTurn } from "@/hooks/audio/overVoiceTurn";
 import {
   configureVoiceOutput,
@@ -152,7 +153,10 @@ import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { playHaptic } from "@/lib/shellHaptics";
-import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
+import {
+  byLanguageTag,
+  primaryLanguage,
+} from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
 import {
   useUploadFeature,
@@ -723,6 +727,7 @@ export const ChatInput = ({
     voiceStartMaxWaitMs,
     hesitationWords,
     hesitationsByLanguage,
+    listeningWordsByLanguage,
     talkOverVoice,
     talkOverVoiceMinSpeechMs,
     voiceMediaStreamOutput,
@@ -742,6 +747,14 @@ export const ChatInput = ({
         ),
       ),
     [hesitationLanguage, hesitationWords, hesitationsByLanguage],
+  );
+  const isListeningOnly = useMemo(
+    () =>
+      listeningMatcher(
+        byLanguageTag(listeningWordsByLanguage, hesitationLanguage),
+        isHesitationOnly,
+      ),
+    [hesitationLanguage, isHesitationOnly, listeningWordsByLanguage],
   );
   useEffect(() => {
     configureVoiceStart({
@@ -3280,7 +3293,8 @@ export const ChatInput = ({
   // - words are the user's next message, sent at once, whatever they are;
   // - words that only repeat the voice are its echo: dropped, and the voice
   //   goes on from the start of the phrase it was cut in;
-  // - a word or two said briefly ("ja", "genau"): dropped, the voice goes on;
+  // - a word or two said briefly, all listening words ("ja", "genau"):
+  //   dropped, the voice goes on; "Stopp" or "Nein" is a message;
   // - no words (a cough, a noise): the voice goes on.
   // A hesitation alone ("äh") ends no turn: the voice waits for what follows.
   // Words over a reply that has since stopped on a card are left to the
@@ -3307,6 +3321,7 @@ export const ChatInput = ({
       minSpeechMs: talkOverVoiceMinSpeechMs,
       language: hesitationLanguage,
       numberWords: deploymentNumberWords(hesitationLanguage),
+      isListening: isListeningOnly,
     });
     if (turn === "message") {
       stopSpeechPlayback();
@@ -3327,6 +3342,7 @@ export const ChatInput = ({
     isDictating,
     isDictationCompleting,
     isDictationStarting,
+    isListeningOnly,
     message,
     speechOverVoiceMs,
     spokeOnAfterVoice,
