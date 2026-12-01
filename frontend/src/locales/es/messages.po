@@ -799,6 +799,81 @@ msgid "assistantHub.featured.title"
 msgstr "Asistentes destacados"
 
 #. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.accepted"
+msgstr "Aceptada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.current"
+msgstr "Marcada como actual"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.empty"
+msgstr "Aún no se ha registrado ninguna actividad."
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.error"
+msgstr "No se pudo cargar el historial de este asistente."
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.featured"
+msgstr "Asistente destacado"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.loading"
+msgstr "Cargando historial…"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.more"
+msgstr "Cargar más entradas"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.published"
+msgstr "Publicada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.rejected"
+msgstr "Rechazada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.submitted"
+msgstr "Enviado al Hub"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.title"
+msgstr "Historial"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.unfeatured"
+msgstr "Asistente retirado de los destacados"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.unpublished"
+msgstr "Publicación retirada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.versionSubmitted"
+msgstr "Nueva versión enviada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.withdrawn"
+msgstr "Envío retirado"
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
 msgid "assistantHub.loading"
 msgstr "Cargando tienda de asistentes..."
@@ -1415,6 +1490,7 @@ msgstr "Tienda de asistentes"
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubDetailPage.tsx
+#: src/pages/AssistantHubHistory.tsx
 #: src/pages/AssistantHubMyPage.tsx
 #: src/pages/AssistantHubReviewPage.tsx
 #: src/pages/assistantHubUtils.tsx

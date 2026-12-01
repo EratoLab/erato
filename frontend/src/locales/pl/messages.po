@@ -799,6 +799,81 @@ msgid "assistantHub.featured.title"
 msgstr "Wyroznieni asystenci"
 
 #. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.accepted"
+msgstr "Zaakceptowano"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.current"
+msgstr "Ustawiono jako bieżącą"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.empty"
+msgstr "Nie zarejestrowano jeszcze żadnych działań."
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.error"
+msgstr "Nie udało się wczytać historii tego asystenta."
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.featured"
+msgstr "Wyróżniono asystenta"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.loading"
+msgstr "Wczytywanie historii…"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.more"
+msgstr "Wczytaj więcej wpisów"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.published"
+msgstr "Opublikowano"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.rejected"
+msgstr "Odrzucono"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.submitted"
+msgstr "Zgłoszono do centrum asystentów"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.title"
+msgstr "Historia"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.unfeatured"
+msgstr "Usunięto wyróżnienie"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.unpublished"
+msgstr "Cofnięto publikację"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.versionSubmitted"
+msgstr "Zgłoszono nową wersję"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.withdrawn"
+msgstr "Wycofano zgłoszenie"
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
 msgid "assistantHub.loading"
 msgstr "Wczytywanie sklepu asystentow..."
@@ -1415,6 +1490,7 @@ msgstr "Sklep asystentow"
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubDetailPage.tsx
+#: src/pages/AssistantHubHistory.tsx
 #: src/pages/AssistantHubMyPage.tsx
 #: src/pages/AssistantHubReviewPage.tsx
 #: src/pages/assistantHubUtils.tsx

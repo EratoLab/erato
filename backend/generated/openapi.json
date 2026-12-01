@@ -109,6 +109,73 @@
         ]
       }
     },
+    "/api/v1beta/assistant-hub/assistants/{hub_assistant_id}/history": {
+      "get": {
+        "tags": [
+          "assistant_hub"
+        ],
+        "operationId": "list_assistant_hub_history",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "hub_assistant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantHubHistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/v1beta/assistant-hub/assistants/{hub_assistant_id}/review": {
       "put": {
         "tags": [
@@ -378,7 +445,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssistantHubVersionsResponse"
+                  "$ref": "#/components/schemas/MyAssistantHubVersionsResponse"
                 }
               }
             }
@@ -7006,6 +7073,77 @@
           }
         }
       },
+      "AssistantHubHistoryEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "actor_user_id",
+          "actor_display_name",
+          "action",
+          "created_at"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor_display_name": {
+            "type": "string"
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version_number": {
+            "type": "string"
+          }
+        }
+      },
+      "AssistantHubHistoryLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AssistantHubHistoryPage": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantHubHistoryEvent"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AssistantHubReviewRequest": {
         "type": "object",
         "required": [
@@ -12805,6 +12943,27 @@
           "outlook_provenance": {
             "type": "string",
             "description": "Optional version 1 OutlookFileProvenance JSON text (maximum 64 KiB).\nSend exactly once, before all file parts; applies to every file in this request.\nFiles with different origins must be uploaded in separate requests."
+          }
+        }
+      },
+      "MyAssistantHubVersionsResponse": {
+        "type": "object",
+        "required": [
+          "versions",
+          "shared_history"
+        ],
+        "properties": {
+          "shared_history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantHubHistoryLink"
+            }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantHubVersion"
+            }
           }
         }
       },
