@@ -5220,17 +5220,17 @@ msgstr "Envoyer"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MessageExplainCard.tsx
-#: src/components/ui/MessageList/MessageTextActionsToolbar.tsx
+#: src/lib/shell/selection/selectionTexts.ts
 msgid "messageTextActions.explain.title"
 msgstr "Expliquer"
 
 #. js-lingui-explicit-id
-#: src/components/ui/MessageList/MessageTextActionsToolbar.tsx
+#: src/lib/shell/selection/selectionTexts.ts
 msgid "messageTextActions.explain.tooLong"
 msgstr "Sélectionnez un passage plus court pour le faire expliquer"
 
 #. js-lingui-explicit-id
-#: src/components/ui/MessageList/MessageTextActionsToolbar.tsx
+#: src/lib/shell/selection/selectionTexts.ts
 msgid "messageTextActions.quote"
 msgstr "Citer"
 

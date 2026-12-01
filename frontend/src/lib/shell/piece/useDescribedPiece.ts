@@ -35,6 +35,8 @@ export interface DescribedPiece<Described = unknown> {
   drawnAs: Described | null;
   /** The shell, for the piece's other calls, where it offers the piece. */
   shell: HostShell | null;
+  /** The app answered `unsupported`: the page keeps its web piece for good. */
+  refused: boolean;
 }
 
 /**
@@ -52,10 +54,14 @@ export function useDescribedPiece<Described>({
 }: DescribedPieceOptions<Described>): DescribedPiece<Described> {
   const [shell] = useState(() => hostShellWithCapability(capability, version));
   const [drawnAs, setDrawnAs] = useState<Described | null>(null);
+  const [refused, setRefused] = useState(false);
   const [session] = useState(() =>
     shell
-      ? new PieceSession(shell, capability, (drawn) =>
-          setDrawnAs(drawn as Described | null),
+      ? new PieceSession(
+          shell,
+          capability,
+          (drawn) => setDrawnAs(drawn as Described | null),
+          () => setRefused(true),
         )
       : null,
   );
@@ -86,6 +92,7 @@ export function useDescribedPiece<Described>({
     drawn: shell !== null && drawnAs !== null,
     drawnAs: shell ? drawnAs : null,
     shell,
+    refused,
   };
 }
 
@@ -103,6 +110,7 @@ class PieceSession {
     private readonly capability: string,
     /** The description the app draws, or null for none. */
     private readonly setDrawn: (drawn: unknown) => void,
+    private readonly setRefused: () => void,
   ) {}
 
   async describe(described: unknown) {
@@ -147,7 +155,10 @@ class PieceSession {
           this.setDrawn(described);
           return;
         }
-        if (set === false) this.refused = true;
+        if (set === false) {
+          this.refused = true;
+          this.setRefused();
+        }
         this.forget();
       },
       () => {

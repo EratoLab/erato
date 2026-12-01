@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/selectionActions.v1.schema.json",
+  "title": "selectionActions 1",
+  "description": "What the page sends to a host app that offers `selectionActions: 1`, and what the app sends back. While the person has marked text the page can act on (a passage of a finished answer), the app puts the page's actions first in the system's own menu for marked text (on iOS the edit menu, before Copy) and says which one was tapped; the page then acts on the text it still has marked. The page sends `set` once the marking has come to rest and `hide` as soon as it changes or goes; the app shows the actions only for text marked in the page, not in its own fields. The page shows its own toolbar when the capability is missing or the app answers `unsupported`. The actions last until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/AppMessage"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetRequest"
+        },
+        {
+          "$ref": "#/$defs/HideRequest"
+        }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or an event it sends.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetResultMessage"
+        },
+        {
+          "$ref": "#/$defs/ChosenEventMessage"
+        }
+      ]
+    },
+    "SetRequest": {
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "selectionActions.set"
+        },
+        "params": {
+          "$ref": "#/$defs/Actions"
+        }
+      }
+    },
+    "HideRequest": {
+      "description": "The actions go from the menu, also from one that is open. Resolves with null.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "selectionActions.hide"
+        }
+      }
+    },
+    "SetResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "selectionActions.set"
+        },
+        "value": {
+          "$ref": "shapes.v1.schema.json#/$defs/SetResult"
+        }
+      }
+    },
+    "ChosenEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "selectionActions.chosen"
+        },
+        "payload": {
+          "$ref": "#/$defs/ChosenEvent"
+        }
+      }
+    },
+    "Actions": {
+      "description": "The actions for the text marked now, in their order; each `set` replaces the one before, also in a menu that is open.",
+      "type": "object",
+      "required": ["actions"],
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        }
+      }
+    },
+    "Action": {
+      "type": "object",
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Once among the actions.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
+        },
+        "label": {
+          "description": "What the entry says, and what VoiceOver reads.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        },
+        "disabled": {
+          "description": "Shown but not to be tapped (the marked passage is too long to explain). Sent only when true.",
+          "type": "boolean"
+        }
+      }
+    },
+    "ChosenEvent": {
+      "description": "The person tapped an action; the page does it with the text it has marked.",
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/ItemId"
+        }
+      }
+    }
+  }
+}

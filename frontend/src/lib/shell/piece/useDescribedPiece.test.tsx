@@ -69,6 +69,7 @@ describe("useDescribedPiece", () => {
       drawn: false,
       drawnAs: null,
       shell: null,
+      refused: false,
     });
   });
 
@@ -120,6 +121,7 @@ describe("useDescribedPiece", () => {
     rerender(options(piece("B")));
     await act(() => Promise.resolve());
     expect(result.current.drawn).toBe(false);
+    expect(result.current.refused).toBe(true);
     expect(request).toHaveBeenCalledTimes(1);
   });
 
