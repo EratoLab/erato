@@ -408,7 +408,7 @@
       }
     },
     "Button": {
-      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for.",
+      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for. A button with a `menu` (from version 3) opens that menu instead.",
       "type": "object",
       "required": ["kind", "label"],
       "additionalProperties": false,
@@ -431,7 +431,8 @@
           "description": "Starting or finishing: a spinner in place of the icon.",
           "type": "boolean"
         },
-        "disabled": { "type": "boolean" }
+        "disabled": { "type": "boolean" },
+        "menu": { "$ref": "#/$defs/ButtonMenu" }
       },
       "allOf": [
         {
@@ -440,8 +441,27 @@
           },
           "then": { "required": ["on"] },
           "else": { "not": { "required": ["on"] } }
+        },
+        {
+          "if": { "required": ["menu"] },
+          "then": {
+            "properties": {
+              "kind": { "const": "audio" },
+              "on": { "const": false }
+            }
+          }
         }
       ]
+    },
+    "ButtonMenu": {
+      "description": "From version 3, on an `audio` button while audio mode is off: the choice a tap asks for first (which audio mode), drawn as `systemMenus` draws an attached menu and opened from the button. Its entries close it (none is `keepOpen`), and a pick comes back as `chosen` with `menu: \"audio\"`; the button sends no `audio` event then.",
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+        "items": { "$ref": "systemMenus.v1.schema.json#/$defs/Items" }
+      }
     },
     "Colors": {
       "type": "object",
@@ -519,12 +539,12 @@
       "properties": { "on": { "type": "boolean" } }
     },
     "ChosenEvent": {
-      "description": "An entry closed the \"+\" menu.",
+      "description": "An entry closed the \"+\" menu, or (from version 3) the audio button's.",
       "type": "object",
       "required": ["menu", "itemId"],
       "additionalProperties": false,
       "properties": {
-        "menu": { "enum": ["add"] },
+        "menu": { "enum": ["add", "audio"] },
         "itemId": { "$ref": "systemMenus.v1.schema.json#/$defs/ItemId" }
       }
     },

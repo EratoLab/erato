@@ -10,7 +10,11 @@ import { dismissLabel } from "@/utils/dismissLabel";
 
 import { composerControls, selectedToolCount } from "./composerControls";
 import {
+  AUDIO_MODE_CHOICES,
   audioModeButtonLabel,
+  audioModeChoiceLabel,
+  audioModeChoiceSubtitle,
+  audioModeChoiceTitle,
   audioModeStatusText,
   audioMuteButtonLabel,
   cancelQueuedLabel,
@@ -43,6 +47,7 @@ import type { AudioTranscriptionState } from "@/components/ui/FileUpload/audioTr
 import type {
   ShellComposerBar,
   ShellComposerButton,
+  ShellComposerButtonMenu,
   ShellComposerChip,
   ShellComposerColors,
   ShellComposerNotice,
@@ -105,7 +110,16 @@ export interface ComposerBarState extends ComposerControlsState {
   locked?: { reason?: string };
   canSend: boolean;
   audioMode?:
-    | { on: false; disabled: boolean }
+    | {
+        on: false;
+        disabled: boolean;
+        /**
+         * Both modes are on and the app's bar opens a menu from its audio
+         * button (`composerBar` 3): a tap asks which mode first, as the web
+         * composer's card does.
+         */
+        choice?: boolean;
+      }
     | {
         on: true;
         /** Its microphone is off while it goes on. */
@@ -167,6 +181,18 @@ const LIMITS = {
 /** A queued message shows as one short line. */
 const PREVIEW_LENGTH = 120;
 
+/** The audio button's menu: which mode, as the web composer's card asks. */
+const audioModeMenu = (): Named<ShellComposerButtonMenu> => ({
+  title: audioModeChoiceTitle(),
+  items: menuItems(
+    AUDIO_MODE_CHOICES.map((mode) => ({
+      id: mode,
+      label: audioModeChoiceLabel(mode),
+      subtitle: audioModeChoiceSubtitle(mode),
+    })),
+  ),
+});
+
 const button = (
   control: ComposerControl,
   state: ComposerBarState,
@@ -190,6 +216,7 @@ const button = (
           on: false,
           prominent: true,
           ...(audioMode?.disabled ? { disabled: true } : {}),
+          ...(audioMode?.choice ? { menu: audioModeMenu() } : {}),
         };
       }
       return {

@@ -139,6 +139,13 @@ const appMessages = (): CatalogueDocument[] => [
       itemId: ADD_MENU_ID.uploadComputer,
     },
   }),
+  eventDocument(
+    {
+      event: COMPOSER_BAR_EVENT.chosen,
+      payload: { menu: COMPOSER_BAR_MENU.audio, itemId: "transcript" },
+    },
+    "audio",
+  ),
   eventDocument({
     event: COMPOSER_BAR_EVENT.toggled,
     payload: {

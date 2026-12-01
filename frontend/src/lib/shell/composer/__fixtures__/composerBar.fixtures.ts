@@ -222,6 +222,10 @@ export const COMPOSER_BAR_FIXTURES = {
   }),
   addDisabled: fixture({ add: { ...ADD, disabled: true } }),
   audioDisabled: fixture({ audioMode: { on: false, disabled: true } }),
+  // Both modes on, in an app's bar of composerBar 3: a tap asks which.
+  audioChoice: fixture({
+    audioMode: { on: false, disabled: false, choice: true },
+  }),
   audioStarting: fixture({
     audioMode: { on: true, muted: false, starting: true, status: "on" },
     microphone: "starting",

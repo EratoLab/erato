@@ -171,7 +171,7 @@ export interface Notice {
   dismissLabel?: Text;
 }
 /**
- * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for.
+ * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for. A button with a `menu` (from version 3) opens that menu instead.
  */
 export interface Button {
   kind: "send" | "stop" | "audio" | "dictation" | "mute";
@@ -193,6 +193,14 @@ export interface Button {
    */
   busy?: boolean;
   disabled?: boolean;
+  menu?: ButtonMenu;
+}
+/**
+ * From version 3, on an `audio` button while audio mode is off: the choice a tap asks for first (which audio mode), drawn as `systemMenus` draws an attached menu and opened from the button. Its entries close it (none is `keepOpen`), and a pick comes back as `chosen` with `menu: "audio"`; the button sends no `audio` event then.
+ */
+export interface ButtonMenu {
+  title?: Text;
+  items: Items;
 }
 export interface Colors {
   accent: Color;
@@ -309,10 +317,10 @@ export interface ChosenEventMessage {
   payload: ChosenEvent;
 }
 /**
- * An entry closed the "+" menu.
+ * An entry closed the "+" menu, or (from version 3) the audio button's.
  */
 export interface ChosenEvent {
-  menu: "add";
+  menu: "add" | "audio";
   itemId: ItemId;
 }
 export interface ToggledEventMessage {
