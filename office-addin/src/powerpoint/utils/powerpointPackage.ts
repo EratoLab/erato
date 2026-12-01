@@ -843,6 +843,191 @@ export function readSmartArt(doc: Document): {
   return { nodes, cut };
 }
 
+/** OOXML placeholder types in Office.js wording; an absent type is "obj". */
+const PLACEHOLDER_TYPES: Record<string, string> = {
+  title: "Title",
+  ctrTitle: "CenterTitle",
+  subTitle: "Subtitle",
+  body: "Body",
+  obj: "Content",
+  chart: "Chart",
+  tbl: "Table",
+  clipArt: "OnlinePicture",
+  dgm: "SmartArt",
+  media: "Media",
+  pic: "Picture",
+  dt: "Date",
+  ftr: "Footer",
+  sldNum: "SlideNumber",
+  hdr: "Header",
+};
+const VERTICAL_TYPES: Record<string, string> = {
+  Title: "VerticalTitle",
+  Body: "VerticalBody",
+  Content: "VerticalContent",
+};
+export const TITLE_PLACEHOLDER_TYPES = new Set([
+  "Title",
+  "CenterTitle",
+  "VerticalTitle",
+]);
+
+/** "title" for the one title a layout can have, else the placeholder's idx, which slides keep. */
+export function placeholderKey(type: string, idx: number): string {
+  if (TITLE_PLACEHOLDER_TYPES.has(type)) return "title";
+  return idx > 0 ? `idx:${idx}` : type;
+}
+
+export interface PptxLayoutShape {
+  id: string;
+  name: string;
+  /** Office.js shape type wording: Placeholder, Image, Line, Group, GeometricShape… */
+  type: string;
+  placeholder?: { type: string; key: string };
+  /** Points; a placeholder without its own position has its master placeholder's. */
+  box?: { left: number; top: number; width: number; height: number };
+  hidden: boolean;
+  /** A picture, or a group holding one. */
+  picture: boolean;
+}
+
+export interface PptxLayout {
+  name: string;
+  /** False where the layout hides the master's graphics (showMasterSp="0"). */
+  showMasterShapes: boolean;
+  shapes: PptxLayoutShape[];
+  masterShapes: PptxLayoutShape[];
+}
+
+export interface PptxLayouts {
+  /** p:sldSz in points. */
+  slideSize: { width: number; height: number } | null;
+  /** By sldLayoutId, the number before "#" in an Office.js layout id. */
+  layouts: Map<string, PptxLayout>;
+}
+
+const isFalse = (value: string | null) => value === "0" || value === "false";
+
+/** Layout placeholders without a position take the master's of the same kind. */
+const masterFamily = (type: string) =>
+  TITLE_PLACEHOLDER_TYPES.has(type)
+    ? "Title"
+    : ["Date", "Footer", "SlideNumber", "Header"].includes(type)
+      ? type
+      : "Body";
+
+function layoutTreeShapes(
+  root: Element,
+  master: readonly PptxLayoutShape[],
+): PptxLayoutShape[] {
+  const tree = path(root, [P, "cSld"], [P, "spTree"]);
+  const shapes: PptxLayoutShape[] = [];
+  for (const raw of Array.from(tree?.children ?? [])) {
+    if (TREE_PROPERTIES.has(raw.localName)) continue;
+    for (const el of resolveAlternate(raw)) {
+      const nv = Array.from(el.children).find((c) =>
+        c.localName.startsWith("nv"),
+      );
+      const cNvPr = child(nv, P, "cNvPr");
+      if (!cNvPr) continue;
+      const xfrm =
+        el.localName === "grpSp"
+          ? path(el, [P, "grpSpPr"], [A, "xfrm"])
+          : el.localName === "graphicFrame"
+            ? child(el, P, "xfrm")
+            : path(el, [P, "spPr"], [A, "xfrm"]);
+      const ph = path(nv, [P, "nvPr"], [P, "ph"]);
+      const base = PLACEHOLDER_TYPES[ph?.getAttribute("type") ?? "obj"];
+      const type = ph
+        ? ph.getAttribute("orient") === "vert"
+          ? (VERTICAL_TYPES[base] ?? base ?? "Unsupported")
+          : (base ?? "Unsupported")
+        : undefined;
+      const box =
+        xfrmBox(xfrm, IDENTITY) ??
+        (type
+          ? master.find(
+              (shape) =>
+                shape.placeholder &&
+                masterFamily(shape.placeholder.type) === masterFamily(type),
+            )?.box
+          : undefined);
+      shapes.push({
+        id: cNvPr.getAttribute("id") ?? "",
+        name: cNvPr.getAttribute("name") ?? "",
+        type: type
+          ? "Placeholder"
+          : ({ pic: "Image", cxnSp: "Line", grpSp: "Group" }[el.localName] ??
+            "GeometricShape"),
+        ...(type
+          ? {
+              placeholder: {
+                type,
+                key: placeholderKey(type, numberAttribute(ph, "idx") ?? 0),
+              },
+            }
+          : {}),
+        ...(box ? { box } : {}),
+        hidden: ["1", "true"].includes(cNvPr.getAttribute("hidden") ?? ""),
+        picture:
+          el.localName === "pic" ||
+          (el.localName === "grpSp" && descendants(el, P, "pic").length > 0),
+      });
+    }
+  }
+  return shapes;
+}
+
+/** The asked layouts with their master's shapes, and the slide size. */
+export async function readPptxLayouts(
+  zip: OfficeZip,
+  sldLayoutIds: readonly string[],
+): Promise<PptxLayouts> {
+  const { root, rels } = await readPresentationPart(zip);
+  const size = child(root, P, "sldSz");
+  const cx = numberAttribute(size, "cx");
+  const cy = numberAttribute(size, "cy");
+  const points = (emu: number) => Math.round((emu / EMU_PER_POINT) * 10) / 10;
+  const wanted = new Set(sldLayoutIds);
+  const layouts = new Map<string, PptxLayout>();
+  for (const entry of children(
+    child(root, P, "sldMasterIdLst"),
+    P,
+    "sldMasterId",
+  )) {
+    if (layouts.size === wanted.size) break;
+    const rel = rels.get(entry.getAttributeNS(R, "id") ?? "");
+    if (!rel || rel.external || !zip.has(rel.target)) continue;
+    const masterRoot = (await readXml(zip, rel.target)).documentElement;
+    const asked = children(
+      child(masterRoot, P, "sldLayoutIdLst"),
+      P,
+      "sldLayoutId",
+    ).filter((layout) => wanted.has(layout.getAttribute("id") ?? ""));
+    if (asked.length === 0) continue;
+    const masterRels = await readRelationships(zip, rel.target);
+    const masterShapes = layoutTreeShapes(masterRoot, []);
+    for (const layoutEntry of asked) {
+      const layoutRel = masterRels.get(
+        layoutEntry.getAttributeNS(R, "id") ?? "",
+      );
+      if (!layoutRel || layoutRel.external || !zip.has(layoutRel.target))
+        continue;
+      const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
+      layouts.set(layoutEntry.getAttribute("id")!, {
+        name: child(layoutRoot, P, "cSld")?.getAttribute("name") ?? "",
+        showMasterShapes: !isFalse(layoutRoot.getAttribute("showMasterSp")),
+        shapes: layoutTreeShapes(layoutRoot, masterShapes),
+        masterShapes,
+      });
+    }
+  }
+  return {
+    slideSize: cx && cy ? { width: points(cx), height: points(cy) } : null,
+    layouts,
+  };
+}
+
 export async function readPptxSlide(
   zip: OfficeZip,
   part: string,

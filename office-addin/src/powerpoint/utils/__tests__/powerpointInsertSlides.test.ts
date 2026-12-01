@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CONTENT_LAYOUT_ID,
+  corporateDeck,
+} from "../../../test/mocks/powerpoint/corporateMaster";
+import {
   installFakePowerPoint,
   removeFakePowerPoint,
   requirementsUpTo,
@@ -9,9 +13,13 @@ import {
   POWERPOINT_INSERT_SLIDES_TOOL,
   registerPowerPointClientTools,
 } from "../powerpointClientTools";
+import { layoutSupport } from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 
-import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import type {
+  FakeDeck,
+  FakeSlide,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type {
   ClientToolCallContext,
   ClientToolExecutor,
@@ -85,16 +93,24 @@ function register({
   insertSlides = true,
   included = true,
   listed = () => true,
+  layoutVersion,
 }: {
   insertSlides?: boolean;
   included?: boolean;
   listed?: () => boolean;
+  /** Registers the layout tools for a host at this PowerPointApi version. */
+  layoutVersion?: string;
 } = {}) {
   registerPowerPointClientTools({
-    support: FULL,
+    support: layoutVersion
+      ? powerpointReadSupport(requirementsUpTo("1.10"), { fileApi: true })
+      : FULL,
     readEnabled: () => included,
     listed,
     insertSlides,
+    ...(layoutVersion
+      ? { layouts: layoutSupport(requirementsUpTo(layoutVersion)) }
+      : {}),
   });
   return mocks.registered.find(
     (entry) => entry.name === POWERPOINT_INSERT_SLIDES_TOOL,
@@ -175,7 +191,7 @@ describe("powerpoint_insert_slides (spike)", () => {
     expect(result).toEqual({
       ok: false,
       error: expect.stringMatching(
-        /^PowerPoint failed while insertSlidesFromBase64 \(file "concept\.pptx", 7 bytes, formatting KeepSourceFormatting, afterSlideId null, \d+ ms in total\): code: GeneralException; message: insert failed$/,
+        /^PowerPoint failed while insertSlidesFromBase64 \(file "concept\.pptx", 7 bytes, formatting KeepSourceFormatting, afterSlideId null, applyLayoutId null, \d+ ms in total\): code: GeneralException; message: insert failed$/,
       ),
     });
   });
@@ -254,5 +270,147 @@ describe("powerpoint_insert_slides (spike)", () => {
     ).resolves.toEqual({ ok: false, error: "Presentation inclusion is off." });
     expect(mocks.fetchGetFile).not.toHaveBeenCalled();
     expect(host.runs).toBe(0);
+  });
+
+  describe("with applyLayoutId", () => {
+    const generated = (): FakeSlide[] => [
+      {
+        id: "300#",
+        layout: "DEFAULT",
+        master: "Corporate",
+        shapes: [
+          {
+            id: "2",
+            name: "Title 1",
+            type: "Placeholder",
+            role: "Title",
+            left: 30,
+            top: 20,
+            width: 600,
+            height: 40,
+          },
+          {
+            id: "3",
+            name: "Takeaways",
+            type: "GeometricShape",
+            left: 54,
+            top: 470,
+            width: 860,
+            height: 40,
+          },
+          {
+            id: "4",
+            name: "Source",
+            type: "TextBox",
+            left: 54,
+            top: 530,
+            width: 300,
+            height: 20,
+          },
+        ],
+      },
+      { id: "301#", layout: "DEFAULT", master: "Corporate", shapes: [] },
+    ];
+    const input = {
+      fileId: "file-1",
+      formatting: "UseDestinationTheme",
+      afterSlideId: "257#",
+      applyLayoutId: CONTENT_LAYOUT_ID,
+    };
+
+    it("applies the layout to every inserted slide and reports the title placeholder, keep-out collisions and shapes off the slide", async () => {
+      const host = installFakePowerPoint(
+        corporateDeck({ insertedSlides: generated() }),
+      );
+      const result = await register({ layoutVersion: "1.10" })!.executor(
+        input,
+        context(),
+      );
+      expect(host.layoutApplies).toEqual([
+        { slideId: "300#", layoutId: CONTENT_LAYOUT_ID },
+        { slideId: "301#", layoutId: CONTENT_LAYOUT_ID },
+      ]);
+      expect(result).toMatchObject({
+        ok: true,
+        result: {
+          applyLayoutId: CONTENT_LAYOUT_ID,
+          inserted: [
+            {
+              id: "300#",
+              position: 3,
+              layout: "1x Content | white",
+              master: "Corporate",
+            },
+            { id: "301#", position: 4, layout: "1x Content | white" },
+          ],
+          checks: [
+            {
+              slideId: "300#",
+              titlePlaceholder: true,
+              collisions: [
+                { shape: "Takeaways", kind: "slideNumber", areaPt2: 216 },
+                { shape: "Takeaways", kind: "footer", areaPt2: 6984 },
+                { shape: "Takeaways", kind: "picture", areaPt2: 3472 },
+                { shape: "Takeaways", kind: "line", areaPt2: 14 },
+              ],
+              offSlide: [{ shape: "Source", byPt: { bottom: 10 } }],
+            },
+            {
+              slideId: "301#",
+              titlePlaceholder: false,
+              collisions: [],
+              offSlide: [],
+            },
+          ],
+          elapsedMs: { applyLayout: expect.any(Number) },
+        },
+      });
+    });
+
+    it("refuses an unknown layout, or a host without applyLayout, before downloading", async () => {
+      const host = installFakePowerPoint(
+        corporateDeck({ insertedSlides: generated() }),
+      );
+      await expect(
+        register({ layoutVersion: "1.10" })!.executor(
+          { ...input, applyLayoutId: "999#1" },
+          context(),
+        ),
+      ).resolves.toMatchObject({
+        ok: false,
+        validationErrors: [{ path: "/applyLayoutId" }],
+      });
+      mocks.registered.length = 0;
+      await expect(
+        register({ layoutVersion: "1.5" })!.executor(input, context()),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: expect.stringContaining("PowerPointApi 1.8"),
+      });
+      expect(mocks.fetchGetFile).not.toHaveBeenCalled();
+      expect(host.inserts).toEqual([]);
+    });
+
+    it("keeps the inserted slides and says so where PowerPoint refuses the layout", async () => {
+      installFakePowerPoint(
+        corporateDeck({ insertedSlides: generated(), applyLayoutFails: true }),
+      );
+      const result = await register({ layoutVersion: "1.10" })!.executor(
+        input,
+        context(),
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        result: {
+          inserted: [
+            { id: "300#", layout: "DEFAULT" },
+            { id: "301#", layout: "DEFAULT" },
+          ],
+          layoutNotApplied: expect.stringContaining("applyLayout refused"),
+        },
+      });
+      const checks = (result as { result: { checks: object[] } }).result.checks;
+      expect(checks[0]).not.toHaveProperty("collisions");
+    });
   });
 });

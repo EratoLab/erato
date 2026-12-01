@@ -1,15 +1,26 @@
 import { fetchGetFile, fetchWithAuthRecovery } from "@erato/frontend/library";
 
+import { slideChecks } from "./powerpointLayoutFrame";
+import { layoutAnalysis, readShapes } from "./powerpointLayouts";
+import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { invalid, positions } from "./powerpointReads";
 import { runPowerPoint } from "./powerpointRun";
 import { failed, readEach } from "./powerpointShapeRead";
 import { uploadErrorText } from "./powerpointViewSlide";
+import {
+  elapsedSince,
+  officeErrorDetail,
+  oncePerCall,
+} from "./powerpointWriteCall";
 
-import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { Size } from "./powerpointLayoutFrame";
 import type {
-  ClientToolCallContext,
-  ClientToolExecutionResult,
-} from "@erato/frontend/library";
+  LayoutAnalyses,
+  LayoutAnalysis,
+  LayoutSupport,
+} from "./powerpointLayouts";
+import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
 /** Spike probe for ERMAIN-1372; not a product tool. */
 export const INSERT_FORMATTINGS = [
@@ -17,9 +28,6 @@ export const INSERT_FORMATTINGS = [
   "UseDestinationTheme",
 ] as const;
 type Formatting = (typeof INSERT_FORMATTINGS)[number];
-
-const REMEMBERED_CALLS = 20;
-const MAX_DEBUG_CHARACTERS = 1500;
 
 export function hostCanInsertSlides(): boolean {
   try {
@@ -63,28 +71,6 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** Office errors verbatim: code, message and debugInfo, which carries the failing statement. */
-export function officeErrorDetail(error: unknown): string {
-  if (!error || typeof error !== "object") return String(error);
-  const { code, message, debugInfo } = error as Record<string, unknown>;
-  const parts = [
-    `code: ${String(code ?? "none")}`,
-    `message: ${String(message ?? "none")}`,
-  ];
-  if (debugInfo !== undefined) {
-    let debug: string;
-    try {
-      debug = JSON.stringify(debugInfo);
-    } catch {
-      debug = String(debugInfo);
-    }
-    parts.push(`debugInfo: ${debug.slice(0, MAX_DEBUG_CHARACTERS)}`);
-  }
-  return parts.join("; ");
-}
-
-export const elapsedSince = (start: number) => Math.round(Date.now() - start);
-
 function parseInput(rawInput: unknown) {
   const input =
     rawInput && typeof rawInput === "object"
@@ -105,7 +91,7 @@ function parseInput(rawInput: unknown) {
       "/formatting",
       `formatting must be one of ${INSERT_FORMATTINGS.join(", ")}.`,
     );
-  const afterSlideId = input.afterSlideId;
+  const { afterSlideId, applyLayoutId } = input;
   if (
     afterSlideId !== undefined &&
     afterSlideId !== null &&
@@ -115,24 +101,97 @@ function parseInput(rawInput: unknown) {
       "/afterSlideId",
       "afterSlideId must be a slide id from the overview, or null.",
     );
+  if (
+    applyLayoutId !== undefined &&
+    applyLayoutId !== null &&
+    (typeof applyLayoutId !== "string" || applyLayoutId.length === 0)
+  )
+    return invalid(
+      "/applyLayoutId",
+      "applyLayoutId must be a layout id from powerpoint_read_layouts, or null.",
+    );
   return {
     fileId,
     formatting: formatting as Formatting,
     afterSlideId: afterSlideId ?? null,
+    applyLayoutId: applyLayoutId ?? null,
   };
+}
+
+async function checkSlides(
+  context: PowerPoint.RequestContext,
+  slides: readonly PowerPoint.Slide[],
+  layouts: LayoutSupport,
+  applied: LayoutAnalysis | null,
+  slideSize: Size | null,
+) {
+  const lists = await readShapes(
+    context,
+    slides.map((slide) => slide.shapes),
+    layouts,
+    true,
+  );
+  return slides.map((slide, i) => {
+    const shapes = lists[i];
+    if (!shapes)
+      return {
+        slideId: slide.id,
+        unread: "PowerPoint refused to read this slide's shapes.",
+      };
+    const { collisions, offSlide } = slideChecks(
+      shapes,
+      applied?.zones ?? [],
+      slideSize,
+    );
+    return {
+      slideId: slide.id,
+      titlePlaceholder: layouts.placeholderTypes
+        ? shapes.some(
+            (shape) => shape.type && TITLE_PLACEHOLDER_TYPES.has(shape.type),
+          )
+        : null,
+      ...(applied?.frame ? { collisions } : {}),
+      offSlide,
+    };
+  });
 }
 
 async function insertSlides(
   support: PowerPointReadSupport,
+  layouts: LayoutSupport | undefined,
+  cache: LayoutAnalyses,
   rawInput: unknown,
   signal?: AbortSignal,
 ): Promise<ClientToolExecutionResult> {
   const input = parseInput(rawInput);
   if ("ok" in input) return input;
-  const { fileId, formatting, afterSlideId } = input;
+  const { fileId, formatting, afterSlideId, applyLayoutId } = input;
   const started = Date.now();
 
+  let analysis: LayoutAnalysis | null = null;
+  if (applyLayoutId) {
+    if (!layouts?.applyLayout)
+      return invalid(
+        "/applyLayoutId",
+        "This PowerPoint version cannot apply layouts (PowerPointApi 1.8): pass null. Nothing was inserted.",
+      );
+    try {
+      analysis = await layoutAnalysis(layouts, support, applyLayoutId, cache);
+    } catch (error) {
+      return {
+        ok: false,
+        error: `PowerPoint could not read the layout ${applyLayoutId}: ${officeErrorDetail(error)}. Nothing was inserted.`,
+      };
+    }
+    if (!analysis)
+      return invalid(
+        "/applyLayoutId",
+        `No layout has the id ${applyLayoutId}. Call powerpoint_read_layouts for the current ids. Nothing was inserted.`,
+      );
+  }
+
   let file: { name: string; bytes: Uint8Array };
+  const downloadStarted = Date.now();
   try {
     file = await downloadFile(fileId, signal);
   } catch (error) {
@@ -142,11 +201,12 @@ async function insertSlides(
     };
   }
   const base64 = toBase64(file.bytes);
-  const downloadMs = elapsedSince(started);
+  const downloadMs = elapsedSince(downloadStarted);
   const fileFields = { id: fileId, name: file.name, bytes: file.bytes.length };
 
   let phase = "reading the slides before the insert";
   let insertMs: number | undefined;
+  let applyMs: number | undefined;
   try {
     const outcome = await runPowerPoint(async (context) => {
       const { presentation } = context;
@@ -171,25 +231,70 @@ async function insertSlides(
       await context.sync();
       insertMs = elapsedSince(insertStarted);
 
+      let layoutNotApplied: string | undefined;
+      if (analysis) {
+        phase = "finding the inserted slides";
+        const inserted = presentation.slides.load("items/id");
+        await context.sync();
+        phase = "applyLayout";
+        const applyStarted = Date.now();
+        const layout = presentation.slideMasters
+          .getItem(analysis.master.id)
+          .layouts.getItem(analysis.id);
+        for (const slide of inserted.items)
+          if (!beforeIds.has(slide.id)) slide.applyLayout(layout);
+        try {
+          await context.sync();
+        } catch (error) {
+          layoutNotApplied = officeErrorDetail(error);
+        }
+        applyMs = elapsedSince(applyStarted);
+      }
+
       phase = "reading the slides after the insert";
       const after = presentation.slides.load(
         "items/id,items/layout/name,items/slideMaster/name",
       );
       await context.sync();
       const order = positions(after);
+      const added = after.items.filter((slide) => !beforeIds.has(slide.id));
+
+      phase = "checking the inserted slides";
+      const [pageSize] =
+        !analysis?.slideSize && support.slideSize
+          ? await readEach(context, [presentation], (p) => {
+              const setup = p.pageSetup.load("slideWidth,slideHeight");
+              return () => ({
+                width: setup.slideWidth,
+                height: setup.slideHeight,
+              });
+            })
+          : [];
+      const slideSize =
+        analysis?.slideSize ??
+        (pageSize && !failed(pageSize) ? pageSize : null);
+      const checks = layouts?.shapes
+        ? await checkSlides(
+            context,
+            added,
+            layouts,
+            layoutNotApplied ? null : analysis,
+            slideSize,
+          )
+        : null;
       return {
         selectedSlideIdsBefore:
           selected === undefined || failed(selected) ? null : selected,
         slideCountBefore,
         slideCountAfter: after.items.length,
-        inserted: after.items
-          .filter((slide) => !beforeIds.has(slide.id))
-          .map((slide) => ({
-            id: slide.id,
-            position: order.get(slide.id),
-            layout: slide.layout.name,
-            master: slide.slideMaster.name,
-          })),
+        inserted: added.map((slide) => ({
+          id: slide.id,
+          position: order.get(slide.id),
+          layout: slide.layout.name,
+          master: slide.slideMaster.name,
+        })),
+        ...(layoutNotApplied ? { layoutNotApplied } : {}),
+        ...(checks ? { checks } : {}),
       };
     });
     return {
@@ -198,10 +303,12 @@ async function insertSlides(
         file: fileFields,
         formatting,
         afterSlideId,
+        applyLayoutId,
         ...outcome,
         elapsedMs: {
           download: downloadMs,
           insert: insertMs,
+          ...(applyMs !== undefined ? { applyLayout: applyMs } : {}),
           total: elapsedSince(started),
         },
       },
@@ -209,38 +316,18 @@ async function insertSlides(
   } catch (error) {
     return {
       ok: false,
-      error: `PowerPoint failed while ${phase} (file "${file.name}", ${file.bytes.length} bytes, formatting ${formatting}, afterSlideId ${afterSlideId ?? "null"}, ${elapsedSince(started)} ms in total): ${officeErrorDetail(error)}`,
+      error: `PowerPoint failed while ${phase} (file "${file.name}", ${file.bytes.length} bytes, formatting ${formatting}, afterSlideId ${afterSlideId ?? "null"}, applyLayoutId ${applyLayoutId ?? "null"}, ${elapsedSince(started)} ms in total): ${officeErrorDetail(error)}`,
     };
   }
 }
 
-/** A replayed call gets its first answer, so a write runs once per call id. */
-export function oncePerCall(
-  write: (
-    rawInput: unknown,
-    signal?: AbortSignal,
-  ) => Promise<ClientToolExecutionResult>,
-) {
-  const calls = new Map<string, Promise<ClientToolExecutionResult>>();
-  return (
-    rawInput: unknown,
-    context?: ClientToolCallContext,
-  ): Promise<ClientToolExecutionResult> => {
-    if (!context) return write(rawInput);
-    const key = `${context.messageId}:${context.toolCallId}`;
-    const earlier = calls.get(key);
-    if (earlier) return earlier;
-    const call = write(rawInput, context.signal);
-    calls.set(key, call);
-    while (calls.size > REMEMBERED_CALLS)
-      calls.delete(calls.keys().next().value!);
-    return call;
-  };
-}
-
 /** The executor of `powerpoint_insert_slides`. */
-export function insertSlidesTool(support: PowerPointReadSupport) {
+export function insertSlidesTool(
+  support: PowerPointReadSupport,
+  layouts?: LayoutSupport,
+  cache: LayoutAnalyses = new Map(),
+) {
   return oncePerCall((rawInput, signal) =>
-    insertSlides(support, rawInput, signal),
+    insertSlides(support, layouts, cache, rawInput, signal),
   );
 }

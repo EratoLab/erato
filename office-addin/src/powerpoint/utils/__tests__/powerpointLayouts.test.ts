@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AGENDA_LAYOUT_ID,
+  CONTENT_LAYOUT_ID,
+  corporateDeck,
+  WIDE_LAYOUT_ID,
+} from "../../../test/mocks/powerpoint/corporateMaster";
+import {
   installFakePowerPoint,
   removeFakePowerPoint,
   requirementsUpTo,
@@ -66,8 +72,18 @@ const placeholder = (
   ...box,
 });
 const footers = () => [
-  placeholder("Footer", "Footer Placeholder 4"),
-  placeholder("SlideNumber", "Slide Number Placeholder 5"),
+  placeholder("Footer", "Footer Placeholder 4", {
+    left: 92,
+    top: 492,
+    width: 388,
+    height: 22,
+  }),
+  placeholder("SlideNumber", "Slide Number Placeholder 5", {
+    left: 54,
+    top: 492,
+    width: 12,
+    height: 22,
+  }),
 ];
 
 const TITLE_AND_TEXT: FakeLayout = {
@@ -92,8 +108,21 @@ const TITLE_AND_TEXT: FakeLayout = {
       width: 420,
       height: 360,
     }),
-    placeholder("Picture", "Picture Placeholder 6"),
-    { id: String(++shapeCount), name: "Logo", type: "Image" },
+    placeholder("Picture", "Picture Placeholder 6", {
+      left: 700,
+      top: 20,
+      width: 200,
+      height: 80,
+    }),
+    {
+      id: String(++shapeCount),
+      name: "Logo",
+      type: "Image",
+      left: 790,
+      top: 482,
+      width: 124,
+      height: 42,
+    },
     ...footers(),
   ],
 };
@@ -155,12 +184,14 @@ const context = (): ClientToolCallContext => ({
 
 function register({
   version = "1.10",
+  layoutVersion = version,
   included = true,
   listed = () => true,
   layouts = true,
   fileApi = false,
 }: {
   version?: string;
+  layoutVersion?: string;
   included?: boolean;
   listed?: () => boolean;
   layouts?: boolean;
@@ -171,7 +202,9 @@ function register({
     support: powerpointReadSupport(check, { fileApi }),
     readEnabled: () => included,
     listed,
-    ...(layouts ? { layouts: layoutSupport(check) } : {}),
+    ...(layouts
+      ? { layouts: layoutSupport(requirementsUpTo(layoutVersion)) }
+      : {}),
   });
   const find = (name: string) =>
     mocks.registered.find((entry) => entry.name === name);
@@ -225,7 +258,7 @@ describe("powerpoint_read_layouts (spike)", () => {
     ]);
   });
 
-  it("gives each placeholder's name, type and box for the asked layouts", async () => {
+  it("gives each placeholder's key, name, type and box and the layout's frame", async () => {
     installFakePowerPoint(deck());
     const result = await register().read!.executor({
       layoutIds: ["2147483650#3166823547", "nope#1"],
@@ -234,6 +267,7 @@ describe("powerpoint_read_layouts (spike)", () => {
       ok: true,
       result: {
         slideSizePt: { width: 960, height: 540 },
+        frames: expect.stringContaining("Inches."),
         layouts: [
           {
             id: "2147483650#3166823547",
@@ -241,34 +275,42 @@ describe("powerpoint_read_layouts (spike)", () => {
             master: { id: "2147483648#2908289500", name: "Corporate" },
             placeholders: [
               expect.objectContaining({
+                key: "pic:1",
                 name: "Picture Placeholder 6",
                 type: "Picture",
               }),
-              expect.objectContaining({
-                name: "Footer Placeholder 4",
-                type: "Footer",
-              }),
-              expect.objectContaining({
-                name: "Slide Number Placeholder 5",
-                type: "SlideNumber",
-              }),
               {
+                key: "title",
                 name: "Title 1",
                 type: "Title",
-                id: expect.any(String),
                 boxPt: { left: 40, top: 30, width: 880, height: 60 },
               },
               expect.objectContaining({
+                key: "body:2",
                 name: "Text Placeholder 2",
                 boxPt: { left: 40, top: 120, width: 420, height: 360 },
               }),
               expect.objectContaining({
+                key: "body:1",
                 name: "Text Placeholder 3",
                 type: "Body",
               }),
+              expect.objectContaining({ key: "num:1", type: "SlideNumber" }),
+              expect.objectContaining({ key: "ftr:1", type: "Footer" }),
             ],
+            frame: {
+              slide: { w: 13.333, h: 7.5 },
+              title: { x: 0.556, y: 0.417, w: 12.222, h: 0.833 },
+              content: { x: 0.556, y: 1.667, w: 12.222, h: 5 },
+              keepOut: [
+                { x: 1.278, y: 6.833, w: 5.389, h: 0.306, kind: "footer" },
+                { x: 0.75, y: 6.833, w: 0.167, h: 0.306, kind: "slideNumber" },
+                { x: 10.972, y: 6.694, w: 1.722, h: 0.583, kind: "picture" },
+              ],
+            },
           },
         ],
+        notes: [expect.stringContaining("The presentation file was not read")],
         notFound: ["nope#1"],
         hint: expect.any(String),
       },
@@ -363,7 +405,8 @@ describe("powerpoint_read_layouts (spike)", () => {
     expect(host.openFiles).toBe(0);
 
     await read!.executor({ layoutIds: ["2147483651#1802775101"] });
-    expect(host.fileOpens).toBe(1);
+    expect(host.fileOpens).toBe(2);
+    expect(host.openFiles).toBe(0);
   });
 
   it("lists the layouts with theme null and the reason where the file cannot be read", async () => {
@@ -478,8 +521,18 @@ describe("powerpoint_add_slide (spike)", () => {
         slideCount: 4,
         moved: true,
         filled: [
-          { placeholder: "Title 1", type: "Title", paragraphs: 1 },
-          { placeholder: "Text Placeholder 2", type: "Body", paragraphs: 2 },
+          {
+            placeholder: "Title 1",
+            key: "title",
+            type: "Title",
+            paragraphs: 1,
+          },
+          {
+            placeholder: "Text Placeholder 2",
+            key: "body:2",
+            type: "Body",
+            paragraphs: 2,
+          },
         ],
         notFound: ["Subtitle 9"],
         notFilled: [
@@ -489,9 +542,10 @@ describe("powerpoint_add_slide (spike)", () => {
           },
         ],
         emptyPlaceholders: [
-          { name: "Text Placeholder 3", type: "Body" },
-          { name: "Picture Placeholder 6", type: "Picture" },
+          { key: "body:1", name: "Text Placeholder 3", type: "Body" },
+          { key: "pic:1", name: "Picture Placeholder 6", type: "Picture" },
         ],
+        collisions: [],
         hint: expect.any(String),
         elapsedMs: {
           add: expect.any(Number),
@@ -519,7 +573,7 @@ describe("powerpoint_add_slide (spike)", () => {
     });
   });
 
-  it("matches by type and order where the new slide's placeholders are named differently", async () => {
+  it("finds a layout name on a slide whose placeholders are named differently", async () => {
     const host = installFakePowerPoint(deck({ renamesPlaceholders: true }));
     const result = await register().add!.executor(
       {
@@ -536,8 +590,8 @@ describe("powerpoint_add_slide (spike)", () => {
         filled: [
           {
             placeholder: "Text Placeholder 2",
+            key: "body:2",
             type: "Body",
-            matchedBy: "type and order",
             shapeName: "Placeholder 3",
           },
         ],
@@ -647,5 +701,208 @@ describe("powerpoint_add_slide (spike)", () => {
       ),
     ).resolves.toEqual({ ok: false, error: "Presentation inclusion is off." });
     expect(host.runs).toBe(0);
+  });
+});
+
+type Detail = {
+  result: {
+    layouts: {
+      placeholders: { key: string; name: string }[];
+      frame: { keepOut: { kind: string }[] } & Record<string, unknown>;
+    }[];
+    notes?: string[];
+  };
+};
+
+const CONTENT_FRAME = {
+  slide: { w: 13.333, h: 7.5 },
+  title: { x: 0.75, y: 0.667, w: 11.806, h: 0.361 },
+  content: { x: 0.75, y: 1.944, w: 11.806, h: 4.528 },
+  keepOut: [
+    { x: 0.75, y: 6.833, w: 0.167, h: 0.306, kind: "slideNumber" },
+    { x: 1.278, y: 6.833, w: 5.389, h: 0.306, kind: "footer" },
+    { x: 10.972, y: 6.694, w: 1.722, h: 0.583, kind: "picture" },
+    { x: 1, y: 6.972, w: 0.194, h: 0.014, kind: "line" },
+  ],
+};
+
+describe("layout frames and placeholder keys (spike)", () => {
+  it("frames a layout in inches: title, content, footer placeholders and the master's logo and rule", async () => {
+    installFakePowerPoint(corporateDeck());
+    const result = await register({ fileApi: true }).read!.executor({
+      layoutIds: [CONTENT_LAYOUT_ID],
+    });
+    const [layout] = (result as Detail).result.layouts;
+    expect(layout.frame).toEqual(CONTENT_FRAME);
+    expect(layout.placeholders.map(({ key }) => key)).toEqual([
+      "title",
+      "idx:13",
+      "idx:1",
+      "idx:15",
+      "idx:16",
+    ]);
+    expect((result as Detail).result.notes).toBeUndefined();
+  });
+
+  it("leaves out the master's graphics where the layout hides them, and frames the area under the title where every field is small", async () => {
+    installFakePowerPoint(corporateDeck());
+    const result = await register({ fileApi: true }).read!.executor({
+      layoutIds: [AGENDA_LAYOUT_ID],
+    });
+    const [layout] = (result as Detail).result.layouts;
+    expect(layout.frame).toEqual({
+      slide: { w: 13.333, h: 7.5 },
+      title: { x: 0.75, y: 0.667, w: 5.792, h: 0.556 },
+      content: { x: 0.75, y: 1.222, w: 11.833, h: 5.472 },
+      keepOut: [
+        { x: 1.278, y: 6.833, w: 4.528, h: 0.306, kind: "footer" },
+        { x: 10.972, y: 6.694, w: 1.722, h: 0.583, kind: "picture" },
+      ],
+    });
+    expect(layout.placeholders.map(({ key }) => key)).toEqual([
+      "title",
+      "idx:25",
+      "idx:24",
+      "idx:27",
+      "idx:26",
+      "idx:10",
+    ]);
+  });
+
+  it("frames a layout from the file alone where the host cannot read shapes", async () => {
+    installFakePowerPoint(corporateDeck());
+    const result = await register({
+      fileApi: true,
+      layoutVersion: "1.3",
+    }).read!.executor({ layoutIds: [CONTENT_LAYOUT_ID] });
+    expect((result as Detail).result.layouts[0].frame).toEqual(CONTENT_FRAME);
+  });
+
+  it("takes the master's position from the file where the host gives an inherited placeholder no box", async () => {
+    const deck = corporateDeck();
+    Object.assign(deck.masters![0].layouts[0].shapes[0], {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    });
+    installFakePowerPoint(deck);
+    const result = await register({ fileApi: true }).read!.executor({
+      layoutIds: [CONTENT_LAYOUT_ID],
+    });
+    expect((result as Detail).result.layouts[0].frame).toEqual(CONTENT_FRAME);
+  });
+
+  it("keys placeholders by type and rank without the file, and says the master's graphics count everywhere", async () => {
+    installFakePowerPoint(corporateDeck({}, { file: false }));
+    const result = await register({ fileApi: true }).read!.executor({
+      layoutIds: [AGENDA_LAYOUT_ID],
+    });
+    const { layouts, notes } = (result as Detail).result;
+    expect(layouts[0].placeholders.map(({ key }) => key)).toEqual([
+      "title",
+      "body:2",
+      "body:1",
+      "body:4",
+      "body:3",
+      "ftr:1",
+    ]);
+    expect(layouts[0].frame.keepOut.map(({ kind }) => kind)).toEqual([
+      "footer",
+      "group",
+      "line",
+      "shape",
+    ]);
+    expect(notes).toEqual([
+      expect.stringMatching(
+        /^The presentation file was not read \(.*\): placeholder keys go by type and rank, and the master's graphics count even on layouts that hide them\.$/,
+      ),
+    ]);
+  });
+
+  it("fills by key, also placeholders that share one name, from the analysis read_layouts left", async () => {
+    const host = installFakePowerPoint(
+      corporateDeck({ renamesPlaceholders: true }),
+    );
+    const { read, add } = register({ fileApi: true });
+    await read!.executor({ layoutIds: [AGENDA_LAYOUT_ID] });
+    const result = await add!.executor(
+      {
+        layoutId: AGENDA_LAYOUT_ID,
+        afterSlideId: null,
+        fill: [
+          { placeholder: "title", text: ["Agenda"] },
+          { placeholder: "idx:26", text: ["Markets"] },
+          { placeholder: "idx:25", text: ["01"] },
+          { placeholder: "idx:10", text: ["Board, 2026"] },
+        ],
+      },
+      context(),
+    );
+    expect(host.fileOpens).toBe(1);
+    expect(host.textWrites).toEqual([
+      { shapeId: "9000", text: "Agenda" },
+      { shapeId: "9003", text: "Markets" },
+      { shapeId: "9002", text: "01" },
+    ]);
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        filled: [
+          { placeholder: "title", type: "Title", paragraphs: 1 },
+          { placeholder: "idx:26", type: "Body", paragraphs: 1 },
+          { placeholder: "idx:25", type: "Body", paragraphs: 1 },
+        ],
+        notFound: [],
+        notFilled: [
+          {
+            placeholder: "idx:10",
+            reason: "the new slide has no placeholder for this key",
+          },
+        ],
+        emptyPlaceholders: [
+          { key: "idx:24", name: "Placeholder 2", type: "Body" },
+          { key: "idx:27", name: "Placeholder 5", type: "Body" },
+        ],
+        collisions: [],
+      },
+    });
+  });
+
+  it("fills placeholders that share one name in turn", async () => {
+    const host = installFakePowerPoint(corporateDeck());
+    await register({ fileApi: true }).add!.executor(
+      {
+        layoutId: AGENDA_LAYOUT_ID,
+        afterSlideId: null,
+        fill: [
+          { placeholder: "Textplatzhalter 7", text: ["Markets"] },
+          { placeholder: "Textplatzhalter 7", text: ["01"] },
+        ],
+      },
+      context(),
+    );
+    expect(host.textWrites).toEqual([
+      { shapeId: "9001", text: "Markets" },
+      { shapeId: "9002", text: "01" },
+    ]);
+  });
+
+  it("reports the new slide's shapes in the layout's keep-out zones", async () => {
+    installFakePowerPoint(corporateDeck());
+    const result = await register({ fileApi: true }).add!.executor(
+      { layoutId: WIDE_LAYOUT_ID, afterSlideId: "256#", fill: [] },
+      context(),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        slide: { position: 2, layout: "Wide text" },
+        collisions: [
+          { shape: "Body", kind: "picture", areaPt2: 3472 },
+          { shape: "Body", kind: "line", areaPt2: 14 },
+        ],
+      },
+    });
   });
 });

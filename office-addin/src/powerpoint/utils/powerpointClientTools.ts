@@ -9,7 +9,7 @@ import {
 } from "./powerpointReads";
 import { slidePictureTool } from "./powerpointViewSlide";
 
-import type { LayoutSupport } from "./powerpointLayouts";
+import type { LayoutAnalyses, LayoutSupport } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { SlidePictureLimits } from "./powerpointViewSlide";
 import type {
@@ -99,8 +99,9 @@ export function registerPowerPointClientTools({
         view.listed,
       ),
     );
+  const layoutCache: LayoutAnalyses = new Map();
   if (insertSlides && support.slides) {
-    const insert = insertSlidesTool(support);
+    const insert = insertSlidesTool(support, layouts, layoutCache);
     unregister.push(
       registerClientToolExecutor(
         POWERPOINT_INSERT_SLIDES_TOOL,
@@ -116,13 +117,13 @@ export function registerPowerPointClientTools({
         POWERPOINT_READ_LAYOUTS_TOOL,
         (input) =>
           readEnabled()
-            ? readPowerPointLayouts(layouts, support, input)
+            ? readPowerPointLayouts(layouts, support, input, layoutCache)
             : inclusionOff(),
         listed,
       ),
     );
   if (layouts?.shapes) {
-    const add = addSlideTool(layouts);
+    const add = addSlideTool(layouts, support, layoutCache);
     unregister.push(
       registerClientToolExecutor(
         POWERPOINT_ADD_SLIDE_TOOL,
