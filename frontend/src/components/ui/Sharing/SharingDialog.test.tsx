@@ -21,7 +21,13 @@ let grants: ShareGrant[] = [];
 let enableDirectOrganizationSharing: boolean;
 
 const members: OrganizationMember[] = [
-  { id: "ada", display_name: "Ada", type: "user", subject_type_id: "id" },
+  {
+    id: "ada",
+    display_name: "Ada",
+    mail: "ada@example.com",
+    type: "user",
+    subject_type_id: "id",
+  },
   { id: "bob", display_name: "Bob", type: "user", subject_type_id: "id" },
 ];
 const group: OrganizationMember = {
@@ -30,6 +36,10 @@ const group: OrganizationMember = {
   type: "group",
   subject_type_id: "organization_group_id",
 };
+
+const directorySearch = vi.fn(
+  (_query: string): OrganizationMember[] => members,
+);
 
 vi.mock("@/hooks/sharing", () => ({
   useShareGrants: () => ({
@@ -40,11 +50,13 @@ vi.mock("@/hooks/sharing", () => ({
     deleteGrant,
   }),
   useOrganizationMembersSearch: ({
+    query,
     subjectTypeFilter,
   }: {
+    query: string;
     subjectTypeFilter: string;
   }) => ({
-    members: subjectTypeFilter === "group" ? [group] : members,
+    members: subjectTypeFilter === "group" ? [group] : directorySearch(query),
     isLoading: false,
     error: null,
     isSearching: false,
@@ -103,11 +115,74 @@ const addButton = () => screen.getByRole("button", { name: "Add" });
 
 describe("SharingDialog", () => {
   beforeEach(() => {
+    delete window.SHARING_USER_DISPLAY_MODE;
+    directorySearch.mockImplementation(() => members);
     createGrant.mockReset();
     deleteGrant.mockReset();
     grants = [];
     enableDirectOrganizationSharing = true;
     useToastStore.setState({ toasts: [] });
+  });
+
+  it("grants the selected namesake from email search and identifies their grant after reopening", async () => {
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    const directory = ["john.one", "john.two"].map((id) => ({
+      id,
+      display_name: "John Doe",
+      type: "user" as const,
+      subject_type_id: "organization_user_id",
+      mail: `${id}@example.com`,
+    }));
+    directorySearch.mockImplementation((query) =>
+      query
+        ? directory.filter((user) => user.mail.startsWith(query.toLowerCase()))
+        : directory.slice(0, 1),
+    );
+    createGrant.mockImplementation(async ({ subject_id }) => {
+      const profile = directory.find((user) => user.id === subject_id)!;
+      grants.push({
+        id: "stored-grant",
+        subject_id,
+        subject_type: "user",
+        subject_id_type: profile.subject_type_id,
+        user_profile: profile,
+        role: "viewer",
+        resource_id: "assistant-1",
+        resource_type: "assistant",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
+    });
+    const first = renderDialog();
+    const label = "John Doe <john.two@example.com>";
+    expect(screen.queryByText(label)).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "JOHN." },
+    });
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: `Select ${label}` }),
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select John Doe <john.one@example.com>",
+      }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("list", { name: "Selected recipients" }),
+    ).toHaveTextContent(label);
+    fireEvent.click(addButton());
+    await settle();
+    expect(createGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ subject_id: "john.two" }),
+    );
+    first.unmount();
+    renderDialog();
+    expect(screen.getByText(label)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: `Remove access for ${label}` }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(deleteGrant).toHaveBeenCalledWith("stored-grant");
   });
 
   it("offers the full organization in Groups when enabled", async () => {
@@ -133,7 +208,7 @@ describe("SharingDialog", () => {
     createGrant.mockResolvedValue();
     renderDialog();
 
-    fireEvent.click(checkbox("Ada"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Ada" }));
     fireEvent.click(addButton());
     await settle();
     expect(createGrant).toHaveBeenCalledWith(
@@ -227,7 +302,9 @@ describe("SharingDialog", () => {
 
     expect(screen.getByText("Full organization")).toBeInTheDocument();
     const confirmRemoval = () => {
-      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Remove access for/ }),
+      );
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     };
     confirmRemoval();
@@ -264,7 +341,9 @@ describe("SharingDialog", () => {
     renderDialog();
 
     const confirmRemoval = (index: number) => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[index]);
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /^Remove access for/ })[index],
+      );
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     };
     confirmRemoval(0);

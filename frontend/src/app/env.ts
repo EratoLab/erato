@@ -23,7 +23,13 @@ export type FrontendPlatform =
   | "platform-office-addin"
   | "platform-desktop-ui";
 
+export type SharingUserDisplayMode = "name" | "name_and_email";
+
+export const sharingUserDisplayMode = (): SharingUserDisplayMode =>
+  window.SHARING_USER_DISPLAY_MODE ?? "name";
+
 export type Env = {
+  sharingUserDisplayMode?: SharingUserDisplayMode;
   apiRootUrl: string;
   frontendPlatform: FrontendPlatform;
   frontendPublicBasePath: string;
@@ -190,6 +196,7 @@ declare global {
     MAX_FILES_PER_MESSAGE?: number;
     DISABLE_CHAT_INPUT_AUTOFOCUS?: boolean;
     KEEP_TOOLS_DROPDOWN_OPEN?: boolean;
+    SHARING_USER_DISPLAY_MODE?: SharingUserDisplayMode;
     SHOW_USAGE_ADVISORY?: boolean;
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;
@@ -722,6 +729,7 @@ export const env = (): Env => {
     maxFilesPerMessage,
     disableChatInputAutofocus,
     keepToolsDropdownOpen,
+    sharingUserDisplayMode: sharingUserDisplayMode(),
     showUsageAdvisory,
     chatInputEmptyStateLayout,
     disableLogout,

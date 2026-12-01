@@ -8627,6 +8627,11 @@ msgstr "Lädt..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/ShareGrantsList.tsx
+msgid "sharing.remove.ariaLabel"
+msgstr "Zugriff für {displayName} entfernen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/ShareGrantsList.tsx
 msgid "sharing.remove.button"
 msgstr "Entfernen"
 
@@ -8678,6 +8683,11 @@ msgstr "Benutzer und Gruppen suchen..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
+msgid "sharing.searchPlaceholder.allByEmail"
+msgstr "Nach Benutzername, E-Mail-Adresse oder Gruppenname suchen..."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.searchPlaceholder.groups"
 msgstr ""
 
@@ -8685,6 +8695,11 @@ msgstr ""
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.searchPlaceholder.users"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SubjectSelector.tsx
+msgid "sharing.searchPlaceholder.usersByEmail"
+msgstr "Benutzer nach Name oder E-Mail-Adresse suchen..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingDialog.tsx
@@ -8702,6 +8717,11 @@ msgstr "Benutzer"
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.select.ariaLabel"
 msgstr "{name} auswählen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SubjectSelector.tsx
+msgid "sharing.selectedRecipients"
+msgstr "Ausgewählte Empfänger"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/ShareGrantsList.tsx

@@ -377,6 +377,10 @@ chat_provider_ids = ["test-token-limit"]
 # # Whether to omit the frame-ancestors directive entirely (default: false)
 # allow_any_frame_ancestor = false
 #
+# [frontend.sharing]
+# # Show directory email addresses and allow email prefix searches (default: "name").
+# user_display_mode = "name_and_email"
+#
 # # Error report display options.
 # [frontend.error_report]
 # # Whether assistant error alerts should show backend-provided detailed error messages (default: false)

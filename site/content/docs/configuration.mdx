@@ -312,6 +312,20 @@ The menu can still be dismissed with Escape, a click outside, or the trigger but
 keep_tools_dropdown_open = true
 ```
 
+#### `frontend.sharing.user_display_mode`
+
+{/* erato_toml_config_key: frontend.sharing.user_display_mode */}
+
+Assistant sharing and Assistant Hub show recipients by display name by default (`name`).
+Set `name_and_email` to show directory users as `John Doe <john.doe@example.com>`
+and enable case-insensitive search by email address or prefix. Users without
+a directory email appear by name.
+
+```toml
+[frontend.sharing]
+user_display_mode = "name_and_email"
+```
+
 #### `frontend.show_usage_advisory`
 
 {/* erato_toml_config_key: frontend.show_usage_advisory */}

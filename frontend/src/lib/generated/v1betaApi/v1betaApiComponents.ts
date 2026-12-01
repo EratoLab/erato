@@ -7467,7 +7467,7 @@ export type ListOrganizationUsersQueryParams = {
    */
   is_involved?: boolean;
   /**
-   * Optional search query to filter users by displayName.
+   * Search users by display name and, in name_and_email sharing mode, by email prefix.
    * Uses Microsoft Graph $search parameter with fuzzy, tokenized matching.
    * When provided (even if empty), only the first page of results is returned for performance.
    * This optimizes search field implementations where typing starts with an empty query.
