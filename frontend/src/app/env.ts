@@ -28,6 +28,9 @@ export type SharingUserDisplayMode = "name" | "name_and_email";
 export const sharingUserDisplayMode = (): SharingUserDisplayMode =>
   window.SHARING_USER_DISPLAY_MODE ?? "name";
 
+export const assistantGroupSharingNotice = () =>
+  window.ASSISTANT_GROUP_SHARING_NOTICE?.trim();
+
 export type Env = {
   sharingUserDisplayMode?: SharingUserDisplayMode;
   apiRootUrl: string;
@@ -197,6 +200,7 @@ declare global {
     DISABLE_CHAT_INPUT_AUTOFOCUS?: boolean;
     KEEP_TOOLS_DROPDOWN_OPEN?: boolean;
     SHARING_USER_DISPLAY_MODE?: SharingUserDisplayMode;
+    ASSISTANT_GROUP_SHARING_NOTICE?: string;
     SHOW_USAGE_ADVISORY?: boolean;
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;

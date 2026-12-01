@@ -326,6 +326,20 @@ a directory email appear by name.
 user_display_mode = "name_and_email"
 ```
 
+#### `frontend.sharing.assistant_group_sharing_notice`
+
+{/* erato_toml_config_key: frontend.sharing.assistant_group_sharing_notice */}
+
+Use this optional text to tell people which groups they can share an assistant
+with under your deployment’s policy. It appears below the sharing dialog title
+before recipient selection. An omitted, empty, or whitespace-only value hides
+the notice.
+
+```toml
+[frontend.sharing]
+assistant_group_sharing_notice = "You can only share assistants with Teams groups that you’re a member of."
+```
+
 #### `frontend.show_usage_advisory`
 
 {/* erato_toml_config_key: frontend.show_usage_advisory */}

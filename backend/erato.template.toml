@@ -380,6 +380,8 @@ chat_provider_ids = ["test-token-limit"]
 # [frontend.sharing]
 # # Show directory email addresses and allow email prefix searches (default: "name").
 # user_display_mode = "name_and_email"
+# # Optional guidance on which groups people can share assistants with.
+# assistant_group_sharing_notice = "You can only share assistants with Teams groups that you’re a member of."
 #
 # # Error report display options.
 # [frontend.error_report]

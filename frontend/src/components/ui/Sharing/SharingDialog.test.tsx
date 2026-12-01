@@ -89,7 +89,7 @@ const toastTitles = (variant: string) =>
     .toasts.filter((toast) => toast.variant === variant)
     .map((toast) => toast.title);
 
-function renderDialog() {
+function renderDialog(hasSharepointFiles = false) {
   return render(
     <I18nProvider i18n={i18n}>
       <ThemeProvider
@@ -103,6 +103,7 @@ function renderDialog() {
           resourceType="assistant"
           resourceId="assistant-1"
           resourceName="Helper"
+          hasSharepointFiles={hasSharepointFiles}
         />
       </ThemeProvider>
     </I18nProvider>,
@@ -115,6 +116,7 @@ const addButton = () => screen.getByRole("button", { name: "Add" });
 
 describe("SharingDialog", () => {
   beforeEach(() => {
+    delete window.ASSISTANT_GROUP_SHARING_NOTICE;
     delete window.SHARING_USER_DISPLAY_MODE;
     directorySearch.mockImplementation(() => members);
     createGrant.mockReset();
@@ -123,6 +125,27 @@ describe("SharingDialog", () => {
     enableDirectOrganizationSharing = true;
     useToastStore.setState({ toasts: [] });
   });
+
+  it("shows the group sharing notice before the SharePoint warning and recipient controls", () => {
+    window.ASSISTANT_GROUP_SHARING_NOTICE = "  Select a group you belong to.  ";
+    renderDialog(true);
+
+    const notice = screen.getByRole("note");
+    const warning = screen.getByText(/This assistant has Sharepoint files/);
+    expect(notice).toBeVisible();
+    expect(notice).toHaveTextContent("Select a group you belong to.");
+    expect(notice).toAppearBefore(warning);
+    expect(warning).toAppearBefore(screen.getByRole("searchbox"));
+  });
+
+  it.each([undefined, "", "  \t "])(
+    "hides a blank group sharing notice (%s)",
+    (value) => {
+      window.ASSISTANT_GROUP_SHARING_NOTICE = value;
+      renderDialog();
+      expect(screen.queryByRole("note")).toBeNull();
+    },
+  );
 
   it("grants the selected namesake from email search and identifies their grant after reopening", async () => {
     window.SHARING_USER_DISPLAY_MODE = "name_and_email";

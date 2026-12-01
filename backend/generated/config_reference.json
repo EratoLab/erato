@@ -3755,6 +3755,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.sharing.assistant_group_sharing_notice": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "unreleased",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "frontend.sharing.user_display_mode": {
     "default_value_security": "unreviewed",
     "introduced_in": "unreleased",
