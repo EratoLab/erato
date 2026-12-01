@@ -4116,9 +4116,10 @@ describe("ChatInput", () => {
       expect(
         screen.getByTestId("chat-input-audio-mode-recording-waveform"),
       ).toBeInTheDocument();
+      // Ending the conversation is the ×, not the square that stops an answer.
       expect(
         screen.getByTestId("chat-input-audio-mode-stop-icon"),
-      ).toBeInTheDocument();
+      ).toHaveTextContent("close");
     });
 
     it("shows the cancel-generation button (not audio-mode) while a response is pending", async () => {

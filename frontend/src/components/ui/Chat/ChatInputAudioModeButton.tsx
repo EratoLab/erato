@@ -10,6 +10,7 @@ import {
 } from "./Waveform";
 import { WaveformButton } from "./WaveformButton";
 import { Button } from "../Controls/Button";
+import { CloseIcon } from "../icons";
 
 type ChatInputAudioModeButtonCommonProps = {
   /** Starts audio mode when idle; ends it in every other state. */
@@ -88,6 +89,8 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
     return (
       <WaveformButton
         onClick={props.onToggle}
+        // Ends the conversation: the ×, not the square that stops an answer.
+        hoverIcon={<CloseIcon className="size-4" />}
         bars={
           props.isQuiet ? AUDIO_MODE_STATIC_BAR_PATTERN : props.recordingBars
         }

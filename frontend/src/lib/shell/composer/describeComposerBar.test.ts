@@ -194,6 +194,29 @@ describe("describeComposerBar", () => {
     expect(audio("empty")?.menu).toBeUndefined();
   });
 
+  it("ends a conversation with the × and stops an answer with the square", () => {
+    const buttons = describeComposerBar(named("audioWithStagedFile"))?.buttons;
+    expect(buttons?.map((button) => [button.kind, button.icon])).toEqual([
+      ["mute", { name: "mute" }],
+      ["audio", { name: "end" }],
+      ["stop", { name: "stop" }],
+    ]);
+  });
+
+  it("keeps the square for what stops a recording or dictation", () => {
+    const audio = (state: ComposerBarState) =>
+      describeComposerBar(state)?.buttons.find(
+        (button) => button.kind === "audio",
+      );
+    expect(audio(named("recordingDisabled"))?.icon).toEqual({ name: "stop" });
+    expect(
+      describeComposerBar({
+        ...named("empty"),
+        microphone: "capturing",
+      })?.buttons.find((button) => button.kind === "dictation")?.icon,
+    ).toEqual({ name: "stop" });
+  });
+
   it("keeps the page's own composer, which has the mute, for a conversation where the app's bar draws none", () => {
     expect(describeComposerBar(named("audioWithoutMute"))).toBeNull();
   });
