@@ -1723,6 +1723,94 @@ describe("ChatInput", () => {
         expect(status).toHaveTextContent("Audio mode is on");
       });
 
+      const offerBarMenu = () => {
+        const { composerBar } = mockChatInputAddControls.mock.calls.at(
+          -1,
+        )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+        act(() =>
+          composerBar?.onAddMenu({
+            menu: ADD_MENU_FIXTURES.tools,
+            entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+            busy: false,
+            disabled: false,
+            choose: vi.fn(),
+            toggle: vi.fn(),
+          }),
+        );
+      };
+      const lastBar = (request: ReturnType<typeof shellAnswers>) =>
+        request.mock.calls
+          .filter(([method]) => method === "composerBar.set")
+          .at(-1)?.[1] as
+          | { buttons: { kind: string; on?: boolean }[] }
+          | undefined;
+
+      it("puts the conversation's mute in an app's bar of composerBar 2, and takes the bar's taps", async () => {
+        microphone(false);
+        const request = installHostShell(
+          { composerBar: 2, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.setText": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(lastBar(request)?.buttons[0]).toEqual(
+            expect.objectContaining({ kind: "mute", on: false }),
+          );
+        });
+        act(() => {
+          emitHostShellEvent("composerBar.mute", { on: true });
+        });
+        await waitFor(() => {
+          expect(lastBar(request)?.buttons[0]).toEqual(
+            expect.objectContaining({ kind: "mute", on: true }),
+          );
+        });
+        act(() => {
+          emitHostShellEvent("composerBar.mute", { on: false });
+        });
+        await waitFor(() => {
+          expect(lastBar(request)?.buttons[0]).toEqual(
+            expect.objectContaining({ kind: "mute", on: false }),
+          );
+        });
+      });
+
+      it("keeps the page's composer, with its mute, for a conversation in an app's bar of composerBar 1", async () => {
+        microphone(false);
+        const request = installHostShell(
+          { composerBar: 1, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.setText": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+
+        const { container } = await renderPhoneComposer({
+          touch: true,
+          audioMode: true,
+        });
+        offerBarMenu();
+        await act(async () => {
+          await Promise.resolve();
+        });
+
+        expect(lastBar(request)).toBeUndefined();
+        expect(container.querySelector("form")).not.toHaveAttribute(
+          "aria-hidden",
+        );
+        expect(screen.getByTestId("chat-input-audio-mute")).toBeVisible();
+      });
+
       it("drops what it heard of the turn when muted while it listens", async () => {
         const { cancelDictation } = microphone(true);
 

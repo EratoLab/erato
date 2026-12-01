@@ -33,6 +33,7 @@ const handlers = (): ComposerBarHandlers => ({
   stop: vi.fn(),
   audio: vi.fn(),
   dictation: vi.fn(),
+  mute: vi.fn(),
   chosen: vi.fn(),
   toggled: vi.fn(),
   chipRemoved: vi.fn(),
@@ -158,6 +159,7 @@ describe("useComposerBar", () => {
       emitHostShellEvent("composerBar.stop", {});
       emitHostShellEvent("composerBar.audio", { on: true });
       emitHostShellEvent("composerBar.dictation", { on: false });
+      emitHostShellEvent("composerBar.mute", { on: true });
       emitHostShellEvent("composerBar.chosen", {
         menu: "add",
         itemId: "upload:computer",
@@ -180,6 +182,7 @@ describe("useComposerBar", () => {
     expect(heard.stop).toHaveBeenCalled();
     expect(heard.audio).toHaveBeenCalledWith(true);
     expect(heard.dictation).toHaveBeenCalledWith(false);
+    expect(heard.mute).toHaveBeenCalledWith(true);
     await waitFor(() =>
       expect(heard.chosen).toHaveBeenCalledWith("upload:computer"),
     );

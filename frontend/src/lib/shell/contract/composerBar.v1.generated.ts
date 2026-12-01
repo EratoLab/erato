@@ -11,7 +11,7 @@ import type {
 import type { Icon, ItemId, Items, Text } from "./systemMenus.v1.generated";
 
 /**
- * What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.
+ * What the page sends to a host app that offers `composerBar: 1` (what needs a later version says so), and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.
  */
 export type ComposerBar1 = Request | AppMessage;
 /**
@@ -34,6 +34,7 @@ export type AppMessage =
   | StopEventMessage
   | AudioEventMessage
   | DictationEventMessage
+  | MuteEventMessage
   | ChosenEventMessage
   | ToggledEventMessage
   | ChipRemovedEventMessage
@@ -170,17 +171,17 @@ export interface Notice {
   dismissLabel?: Text;
 }
 /**
- * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts) or `dictation`, with the state asked for.
+ * A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for.
  */
 export interface Button {
-  kind: "send" | "stop" | "audio" | "dictation";
+  kind: "send" | "stop" | "audio" | "dictation" | "mute";
   /**
    * What VoiceOver reads ("Send message", "Stop dictation").
    */
   label: Text;
   icon?: Icon;
   /**
-   * `audio` and `dictation`: it runs now, so a tap ends it.
+   * `audio` and `dictation`: it runs now, so a tap ends it. `mute`: the microphone is off, so a tap turns it on.
    */
   on?: boolean;
   /**
@@ -294,6 +295,13 @@ export interface SwitchEvent {
 }
 export interface DictationEventMessage {
   event: "composerBar.dictation";
+  payload: SwitchEvent;
+}
+/**
+ * The person tapped the mute button (from version 2): `on` is the mute asked for.
+ */
+export interface MuteEventMessage {
+  event: "composerBar.mute";
   payload: SwitchEvent;
 }
 export interface ChosenEventMessage {

@@ -8,12 +8,20 @@ import type {
 } from "./composerBar.v1.generated";
 
 /**
- * `composerBar: 1`: its names here, its shapes typed from
+ * `composerBar`: its names here, its shapes typed from
  * `composerBar.v1.schema.json` next to this file (`pnpm shell:types`).
  * Normative is the schema; the catalogue tests check documents against it.
+ * Version 2 only adds (the conversation's mute), marked "from version 2"
+ * there; the page checks it with its own constant below.
  */
 export const COMPOSER_BAR_CAPABILITY = "composerBar";
+/**
+ * The lowest version the page draws with, and the schema's and catalogue's
+ * (`composerBar.v1`): it stays 1 while later versions only add.
+ */
 export const COMPOSER_BAR_VERSION = 1;
+/** From this version the app draws the conversation's mute button. */
+export const COMPOSER_BAR_MUTE_VERSION = 2;
 
 export const COMPOSER_BAR_METHOD = {
   set: "composerBar.set",
@@ -28,6 +36,7 @@ export const COMPOSER_BAR_EVENT = {
   stop: "composerBar.stop",
   audio: "composerBar.audio",
   dictation: "composerBar.dictation",
+  mute: "composerBar.mute",
   chosen: "composerBar.chosen",
   toggled: "composerBar.toggled",
   chipRemoved: "composerBar.chipRemoved",

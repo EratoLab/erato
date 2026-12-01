@@ -3,6 +3,7 @@ import {
   ArrowUpIcon,
   AttachmentIcon,
   CalendarIcon,
+  MicrophoneMuteIcon,
   ChatBubbleIcon,
   ChatLinesIcon,
   EditIcon,
@@ -56,4 +57,5 @@ export const COMPOSER_ICONS = {
   stop: StopIcon,
   audioMode: AudioModeGlyph,
   dictation: VoiceIcon,
+  mute: MicrophoneMuteIcon,
 } satisfies Record<string, IconDrawing>;

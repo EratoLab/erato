@@ -81,6 +81,8 @@ export interface ComposerControlsState {
 
 /**
  * One round button, in the order they stand:
+ * - `mute`: in audio mode, before the button that ends it: the
+ *   conversation's microphone off and on again;
  * - `audioWhileReply`: audio mode runs while the reply comes; ends it;
  * - `recording`: a transcript recording runs; stops it;
  * - `dictation`: starts or stops dictation;
@@ -91,6 +93,7 @@ export interface ComposerControlsState {
  * - `send`.
  */
 export type ComposerControl =
+  | "mute"
   | "audioWhileReply"
   | "recording"
   | "dictation"
@@ -111,6 +114,8 @@ export function composerControls(
   const recording = state.recording?.phase ?? "off";
   const controls: ComposerControl[] = [];
 
+  // Beside the button that ends a conversation, before it.
+  if (audioOn) controls.push("mute");
   if (audioOn && replyPending) controls.push("audioWhileReply");
   if (state.recording && !audioOn && recording !== "off") {
     controls.push("recording");
@@ -128,7 +133,8 @@ export function composerControls(
   }
 
   if (replyPending) {
-    if (state.canQueue) controls.push("queue");
+    // In audio mode the mute takes queue's place: nobody types there.
+    if (state.canQueue && !audioOn) controls.push("queue");
     controls.push("stop");
     return controls;
   }

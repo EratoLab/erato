@@ -59,11 +59,16 @@ describe("composerControls", () => {
       ["dictation", "stop"],
     ],
     ["dictation starting", { microphone: "starting" }, ["dictation", "send"]],
-    ["audio mode on", { audioMode: { on: true } }, ["audio"]],
+    ["audio mode on", { audioMode: { on: true } }, ["mute", "audio"]],
     [
       "audio mode while a reply comes",
       { audioMode: { on: true }, replyPending: true },
-      ["audioWhileReply", "stop"],
+      ["mute", "audioWhileReply", "stop"],
+    ],
+    [
+      "audio mode while a reply comes, with a draft that could be queued",
+      { audioMode: { on: true }, replyPending: true, canQueue: true },
+      ["mute", "audioWhileReply", "stop"],
     ],
     [
       "a transcript recording",
@@ -149,12 +154,20 @@ const named = (name: string): ComposerBarState => {
 };
 
 describe("describeComposerBar", () => {
-  it("lets the person end audio mode where the field was", () => {
+  it("lets the person mute and end audio mode where the field was", () => {
     const bar = describeComposerBar(named("audio-listening"));
     expect(bar?.status).toBe("Listening");
     expect(bar?.buttons).toEqual([
+      expect.objectContaining({ kind: "mute", label: "Mute", on: false }),
       expect.objectContaining({ kind: "audio", on: true }),
     ]);
+    expect(describeComposerBar(named("audio-muted"))?.buttons[0]).toEqual(
+      expect.objectContaining({ kind: "mute", on: true }),
+    );
+  });
+
+  it("keeps the page's own composer, which has the mute, for a conversation where the app's bar draws none", () => {
+    expect(describeComposerBar(named("audioWithoutMute"))).toBeNull();
   });
 
   it("keeps the queued message with its edit and its cancel", () => {

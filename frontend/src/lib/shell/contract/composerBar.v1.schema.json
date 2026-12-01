@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/composerBar.v1.schema.json",
   "title": "composerBar 1",
-  "description": "What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "description": "What the page sends to a host app that offers `composerBar: 1` (what needs a later version says so), and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
   "oneOf": [{ "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/AppMessage" }],
   "$defs": {
     "Request": {
@@ -25,6 +25,7 @@
         { "$ref": "#/$defs/StopEventMessage" },
         { "$ref": "#/$defs/AudioEventMessage" },
         { "$ref": "#/$defs/DictationEventMessage" },
+        { "$ref": "#/$defs/MuteEventMessage" },
         { "$ref": "#/$defs/ChosenEventMessage" },
         { "$ref": "#/$defs/ToggledEventMessage" },
         { "$ref": "#/$defs/ChipRemovedEventMessage" },
@@ -137,6 +138,16 @@
       "additionalProperties": false,
       "properties": {
         "event": { "const": "composerBar.dictation" },
+        "payload": { "$ref": "#/$defs/SwitchEvent" }
+      }
+    },
+    "MuteEventMessage": {
+      "description": "The person tapped the mute button (from version 2): `on` is the mute asked for.",
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.mute" },
         "payload": { "$ref": "#/$defs/SwitchEvent" }
       }
     },
@@ -397,19 +408,19 @@
       }
     },
     "Button": {
-      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts) or `dictation`, with the state asked for.",
+      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for.",
       "type": "object",
       "required": ["kind", "label"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["send", "stop", "audio", "dictation"] },
+        "kind": { "enum": ["send", "stop", "audio", "dictation", "mute"] },
         "label": {
           "description": "What VoiceOver reads (\"Send message\", \"Stop dictation\").",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "icon": { "$ref": "systemMenus.v1.schema.json#/$defs/Icon" },
         "on": {
-          "description": "`audio` and `dictation`: it runs now, so a tap ends it.",
+          "description": "`audio` and `dictation`: it runs now, so a tap ends it. `mute`: the microphone is off, so a tap turns it on.",
           "type": "boolean"
         },
         "prominent": {
@@ -425,7 +436,7 @@
       "allOf": [
         {
           "if": {
-            "properties": { "kind": { "enum": ["audio", "dictation"] } }
+            "properties": { "kind": { "enum": ["audio", "dictation", "mute"] } }
           },
           "then": { "required": ["on"] },
           "else": { "not": { "required": ["on"] } }

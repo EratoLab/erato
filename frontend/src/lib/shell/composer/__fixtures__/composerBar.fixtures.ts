@@ -60,8 +60,9 @@ const audioOn = (
   more: Partial<ComposerBarState> = {},
 ) =>
   fixture({
-    audioMode: { on: true, starting: false, status },
+    audioMode: { on: true, muted: status === "muted", starting: false, status },
     microphone: status === "listening" ? "capturing" : "off",
+    muteDrawn: true,
     ...more,
   });
 
@@ -222,13 +223,18 @@ export const COMPOSER_BAR_FIXTURES = {
   addDisabled: fixture({ add: { ...ADD, disabled: true } }),
   audioDisabled: fixture({ audioMode: { on: false, disabled: true } }),
   audioStarting: fixture({
-    audioMode: { on: true, starting: true, status: "on" },
+    audioMode: { on: true, muted: false, starting: true, status: "on" },
     microphone: "starting",
+    muteDrawn: true,
   }),
+  // An app's bar of composerBar 1, which draws no mute: the page's composer
+  // stays for the conversation.
+  audioWithoutMute: audioOn("listening", { muteDrawn: false }),
   audioHesitation: audioOn({ heldHesitation: "Uhm" }),
   ...audioFixtures,
-  // Audio mode on, a file staged and the reply coming: three buttons.
-  audioWithQueue: audioOn("thinking", {
+  // Audio mode on, a file staged and the reply coming: mute, end and stop,
+  // the mute in queue's place.
+  audioWithStagedFile: audioOn("thinking", {
     replyPending: true,
     hasContent: true,
     canQueue: true,
@@ -369,6 +375,7 @@ export const COMPOSER_BAR_FIXTURES = {
 /** Each part of the state, so the matrix gains a fixture when one is added. */
 export const COMPOSER_BAR_STATE_KEYS = everyValue<keyof ComposerBarState>()(
   "webOnly",
+  "muteDrawn",
   "placeholder",
   "sendLimit",
   "locked",
