@@ -20,7 +20,10 @@ import {
   POWERPOINT_READ_LAYOUTS_TOOL,
   registerPowerPointClientTools,
 } from "../powerpointClientTools";
+import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
 import { powerpointReadSupport } from "../powerpointReadSupport";
+import { POWERPOINT_READ_MAX_BYTES } from "../powerpointReads";
+import { jsonBytes } from "../powerpointShapeRead";
 
 import type {
   FakeDeck,
@@ -53,6 +56,7 @@ vi.mock("@erato/frontend/library", async () => {
 afterEach(() => {
   mocks.registered.length = 0;
   removeFakePowerPoint();
+  vi.restoreAllMocks();
 });
 
 let shapeCount = 0;
@@ -317,7 +321,7 @@ describe("powerpoint_read_layouts", () => {
     });
   });
 
-  const AURELIS_THEME = themeXml({
+  const AURELIS_SPEC = {
     name: "Aurelis 2026",
     colors: [
       "1B3A4B",
@@ -337,7 +341,8 @@ describe("powerpoint_read_layouts", () => {
       "Signal coral": "E4572E",
       "A custom colour name longer than forty characters": "0A0A0A",
     },
-  });
+  };
+  const AURELIS_THEME = themeXml(AURELIS_SPEC);
 
   it("gives each master's theme colours and fonts from the presentation file", async () => {
     const host = installFakePowerPoint(
@@ -460,6 +465,172 @@ describe("powerpoint_read_layouts", () => {
         ],
       },
     });
+  });
+
+  it("pages a deck of many masters with full themes under the read cap, every layout once", async () => {
+    const fullTheme = themeXml({
+      name: "Imported theme",
+      colors: Array<string>(10).fill("2E7D6B"),
+      major: "Georgia",
+      minor: "Segoe UI",
+      custom: Object.fromEntries(
+        Array.from({ length: 12 }, (_, i) => [
+          `Imported custom colour ${i + 1}`.padEnd(40, "."),
+          "E4572E",
+        ]),
+      ),
+    });
+    const masters = Array.from({ length: 30 }, (_, m) => ({
+      id: `${2147483648 + m * 20}#${900000 + m}`,
+      name: `Imported master ${m + 1}`,
+      layouts: Array.from({ length: 11 }, (_, l) => ({
+        id: `${2147483649 + m * 20 + l}#${700000 + m * 100 + l}`,
+        name: `Layout ${l + 1} of imported master ${m + 1}`,
+        shapes: [
+          placeholder("Title", "Title 1"),
+          placeholder("Body", "Text Placeholder 2"),
+          ...footers(),
+        ],
+      })),
+    }));
+    installFakePowerPoint(
+      deck({
+        masters,
+        file: {
+          bytes: buildPptx([], {
+            masters: masters.map(({ id }) => ({
+              sldMasterId: Number(id.split("#")[0]),
+              theme: fullTheme,
+            })),
+          }),
+        },
+      }),
+    );
+    const read = register({ fileApi: true })!;
+    const seen: string[] = [];
+    let pages = 0;
+    for (let start: number | undefined = 0; start !== undefined; pages++) {
+      const { result } = (await read.executor({
+        layoutIds: null,
+        startLayout: start,
+      })) as {
+        result: {
+          layoutCount: number;
+          masters: { theme: unknown; layouts: string[][] }[];
+          nextStartLayout?: number;
+        };
+      };
+      expect(jsonBytes(result)).toBeLessThanOrEqual(POWERPOINT_READ_MAX_BYTES);
+      expect(result.layoutCount).toBe(330);
+      for (const master of result.masters) {
+        expect(master.layouts.length).toBeGreaterThan(0);
+        expect(master.theme).toMatchObject({ name: "Imported theme" });
+        seen.push(...master.layouts.map(([id]) => id));
+      }
+      start = result.nextStartLayout;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(seen).toEqual(
+      masters.flatMap(({ layouts }) => layouts.map(({ id }) => id)),
+    );
+  });
+
+  it("refuses a startLayout that is not an integer from 0", async () => {
+    const host = installFakePowerPoint(deck());
+    const result = await register()!.executor({ startLayout: -1 });
+    expect(result).toMatchObject({
+      ok: false,
+      validationErrors: [{ path: "/startLayout" }],
+    });
+    expect(host.runs).toBe(0);
+  });
+
+  it("caps master, layout, placeholder and typeface names", async () => {
+    const long = "N".repeat(30_000);
+    const named = aurelisDeck({
+      file: {
+        bytes: buildPptx([], {
+          masters: [
+            {
+              sldMasterId: Number(MASTER_ID.split("#")[0]),
+              theme: themeXml({ ...AURELIS_SPEC, major: long, minor: long }),
+            },
+          ],
+        }),
+      },
+    });
+    const [master] = named.masters!;
+    master.name = long;
+    master.layouts[0].name = long;
+    master.layouts[0].shapes[0].name = long;
+    installFakePowerPoint(named);
+    const read = register({ fileApi: true })!;
+    const list = (await read.executor({ layoutIds: null })) as {
+      result: {
+        masters: {
+          name: string;
+          theme: { fonts: { major: string } };
+          layouts: string[][];
+        }[];
+      };
+    };
+    expect(jsonBytes(list)).toBeLessThan(2000);
+    const [listed] = list.result.masters;
+    expect(listed.name).toHaveLength(61);
+    expect(listed.layouts[0][1]).toHaveLength(61);
+    expect(listed.theme.fonts.major).toHaveLength(60);
+
+    const detailRead = (await read.executor({
+      layoutIds: [CONTENT_LAYOUT_ID],
+    })) as {
+      result: {
+        layouts: {
+          name: string;
+          master: { name: string };
+          placeholders: { name: string }[];
+        }[];
+      };
+    };
+    expect(jsonBytes(detailRead)).toBeLessThan(4000);
+    const [layout] = detailRead.result.layouts;
+    expect(layout.name).toHaveLength(61);
+    expect(layout.master.name).toHaveLength(61);
+    expect(layout.placeholders.map(({ name }) => name.length)).toContain(61);
+  });
+
+  it("spends one file deadline from the call's arrival, the live read included", async () => {
+    installFakePowerPoint(aurelisDeck());
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const host = globalThis as unknown as {
+      PowerPoint: { run: (batch: unknown) => Promise<unknown> };
+    };
+    const run = host.PowerPoint.run;
+    host.PowerPoint.run = (batch) => {
+      now += POWERPOINT_FILE_LIMITS.fileDeadlineMs;
+      return run(batch);
+    };
+    const read = register({ fileApi: true })!;
+    expect(await read.executor({ layoutIds: null })).toMatchObject({
+      ok: true,
+      result: {
+        masters: [
+          {
+            theme: null,
+            themeUnread:
+              "PowerPoint did not hand over the presentation file in time",
+          },
+        ],
+      },
+    });
+    const detailRead = (await read.executor({
+      layoutIds: [CONTENT_LAYOUT_ID],
+    })) as Detail;
+    expect(detailRead.result.notes).toEqual([
+      expect.stringContaining(
+        "PowerPoint did not hand over the presentation file in time",
+      ),
+    ]);
   });
 
   it("is registered with the slide reads, listed with them, and answers inclusion off", async () => {
@@ -613,5 +784,108 @@ describe("layout frames and placeholder keys", () => {
   it("reads the file's placeholders and slide size on the basic tier", async () => {
     const { layouts } = await detail(aurelisDeck(), [CONTENT_LAYOUT_ID], "1.5");
     expect(layouts[0].frame).toEqual(CONTENT_FRAME);
+  });
+
+  type Page = {
+    result: {
+      layouts: {
+        id: string;
+        placeholders: { key: string }[];
+        placeholdersLeftOut?: string;
+      }[];
+      nextLayoutIds?: string[];
+    };
+  };
+  const withLayouts = (layouts: FakeLayout[]) =>
+    deck({ masters: [{ id: MASTER_ID, name: "Aurelis", layouts }] });
+  const fields = (count: number, perRow: number) =>
+    Array.from({ length: count }, (_, i) =>
+      placeholder("Body", `Agenda item ${i + 1}`, {
+        left: 60 + (i % perRow) * 80,
+        top: 90 + Math.floor(i / perRow) * 13,
+        width: 70,
+        height: 12,
+      }),
+    );
+  const title = () =>
+    placeholder("Title", "Title 1", {
+      left: 60,
+      top: 30,
+      width: 780,
+      height: 44,
+    });
+
+  it("fits the layouts asked for under the read cap and names the rest for the next call", async () => {
+    const layouts = Array.from(
+      { length: 8 },
+      (_, n): FakeLayout => ({
+        id: `${2147483700 + n}#${600000 + n}`,
+        name: `Agenda ${n + 1}`,
+        shapes: [title(), ...fields(30, 1), ...footers()],
+      }),
+    );
+    const ids = layouts.map(({ id }) => id);
+    installFakePowerPoint(withLayouts(layouts));
+    const read = register()!;
+    const first = (await read.executor({ layoutIds: ids })) as Page;
+    expect(jsonBytes(first.result)).toBeLessThanOrEqual(
+      POWERPOINT_READ_MAX_BYTES,
+    );
+    const taken = first.result.layouts.length;
+    expect(taken).toBeGreaterThan(0);
+    expect(first.result.nextLayoutIds).toEqual(ids.slice(taken));
+
+    const rest = (await read.executor({
+      layoutIds: first.result.nextLayoutIds,
+    })) as Page;
+    expect(rest.result.layouts.map(({ id }) => id)).toEqual(ids.slice(taken));
+    expect(rest.result.nextLayoutIds).toBeUndefined();
+  });
+
+  it("leaves out a crowded layout's lower placeholders past its share of the page", async () => {
+    const crowded: FakeLayout = {
+      id: "2147483800#1",
+      name: "Crowded",
+      shapes: [title(), ...fields(250, 10)],
+    };
+    installFakePowerPoint(withLayouts([crowded]));
+    const page = (await register()!.executor({
+      layoutIds: [crowded.id],
+    })) as Page;
+    expect(jsonBytes(page.result)).toBeLessThanOrEqual(
+      POWERPOINT_READ_MAX_BYTES,
+    );
+    const [layout] = page.result.layouts;
+    expect(layout.placeholders[0].key).toBe("title");
+    expect(layout.placeholdersLeftOut).toMatch(
+      /^\d+ lower placeholders were left out/,
+    );
+  });
+
+  it("gives no frame where a title or text placeholder has no box and the file was not read", async () => {
+    const none = { left: 0, top: 0, width: 0, height: 0 };
+    const unplaced: FakeLayout = {
+      id: "2147483801#2",
+      name: "Unplaced",
+      shapes: [
+        placeholder("Title", "Title 1", none),
+        placeholder("Content", "Content Placeholder 2", none),
+        ...footers(),
+      ],
+    };
+    installFakePowerPoint(withLayouts([unplaced]));
+    expect(
+      await register()!.executor({ layoutIds: [unplaced.id] }),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        layouts: [{ frame: null }],
+        notes: expect.arrayContaining([
+          expect.stringContaining(
+            "No frame: PowerPoint gave a title or text placeholder no position",
+          ),
+        ]),
+      },
+    });
   });
 });

@@ -27,10 +27,21 @@ const TITLE: FramePlaceholder = {
   box: box(60, 30, 780, 44),
 };
 const LOGO = zone(box(836, 498, 92, 30), "picture", "Logo");
+const FOOTER: FramePlaceholder = {
+  name: "Footer",
+  type: "Footer",
+  box: box(130, 506, 300, 18),
+};
+
+function frameOf(...args: Parameters<typeof layoutFrame>) {
+  const { frame } = layoutFrame(...args);
+  if (!frame) throw new Error("no frame");
+  return frame;
+}
 
 describe("layoutFrame", () => {
   it("names the small text placeholder right under the title as the subtitle and frames the area below it", () => {
-    const { frame } = layoutFrame(
+    const frame = frameOf(
       SLIDE,
       [
         TITLE,
@@ -46,7 +57,7 @@ describe("layoutFrame", () => {
   });
 
   it("takes a small Subtitle placeholder as the subtitle, and keeps a content placeholder as the content", () => {
-    const { frame } = layoutFrame(
+    const frame = frameOf(
       SLIDE,
       [
         TITLE,
@@ -71,25 +82,25 @@ describe("layoutFrame", () => {
   });
 
   it("has no subtitle where the first field starts more than half an inch under the title, or holds no text", () => {
-    const far = layoutFrame(
+    const far = frameOf(
       SLIDE,
       [
         TITLE,
         { name: "Note", type: "Body", box: box(60, 114, 600, 24), idx: 12 },
       ],
       [LOGO],
-    ).frame;
+    );
     expect(far.subtitle).toBeNull();
     expect(far.content.y).toBe(1.028);
 
-    const chart = layoutFrame(
+    const chart = frameOf(
       SLIDE,
       [
         TITLE,
         { name: "Spark", type: "Chart", box: box(60, 80, 300, 40), idx: 5 },
       ],
       [LOGO],
-    ).frame;
+    );
     expect(chart.subtitle).toBeNull();
     expect(chart.content.y).toBe(1.667);
   });
@@ -100,17 +111,117 @@ describe("layoutFrame", () => {
       type: "Body",
       box: box(60, 80, 600, 24),
     };
-    const noIdx = layoutFrame(SLIDE, [TITLE, subline], [LOGO]).frame;
+    const noIdx = frameOf(SLIDE, [TITLE, subline], [LOGO]);
     expect(noIdx.subtitle).toBeNull();
     expect(noIdx.content.y).toBe(1.444);
 
+    expect(frameOf(SLIDE, [{ ...subline, idx: 12 }], [LOGO])).toMatchObject({
+      title: null,
+      subtitle: null,
+    });
+  });
+
+  it("frames the area below a rule under the title, not the whole slide", () => {
+    const frame = frameOf(
+      SLIDE,
+      [TITLE, FOOTER],
+      [zone(box(60, 84, 840, 0), "line", "Title rule")],
+    );
+    expect(frame.title).toEqual({ x: 0.833, y: 0.417, w: 10.833, h: 0.611 });
+    expect(frame.content).toEqual({ x: 0.833, y: 1.181, w: 11.667, h: 5.847 });
+  });
+
+  it("lets a zone beside the title's column not end the area", () => {
+    const frame = frameOf(
+      SLIDE,
+      [TITLE, FOOTER],
+      [zone(box(900, 110, 30, 30), "shape", "Marker")],
+    );
+    expect(frame.content).toEqual({ x: 0.833, y: 1.028, w: 11.667, h: 6 });
+  });
+
+  it("frames the larger side of a title that leaves no inch, never over it", () => {
+    const frame = frameOf(
+      SLIDE,
+      [{ name: "Title", type: "Title", box: box(60, 30, 840, 440) }],
+      [],
+    );
+    expect(frame.content).toEqual({ x: 0.667, y: 6.528, w: 12, h: 0.597 });
+  });
+
+  it("names no subtitle for column headings side by side or a field off to the title's side", () => {
+    const emu = (...values: number[]) =>
+      box(
+        ...(values.map((v) => v / 12700) as [number, number, number, number]),
+      );
+    const comparison = frameOf(
+      { width: 720, height: 540 },
+      [
+        {
+          name: "Title",
+          type: "Title",
+          box: emu(457200, 274638, 8229600, 1143000),
+        },
+        {
+          name: "Left heading",
+          type: "Body",
+          box: emu(457200, 1535113, 4040188, 639762),
+          idx: 1,
+        },
+        {
+          name: "Left content",
+          type: "Content",
+          box: emu(457200, 2174875, 4040188, 3951288),
+          idx: 2,
+        },
+        {
+          name: "Right heading",
+          type: "Body",
+          box: emu(4645025, 1535113, 4041775, 639762),
+          idx: 3,
+        },
+        {
+          name: "Right content",
+          type: "Content",
+          box: emu(4645025, 2174875, 4041775, 3951288),
+          idx: 4,
+        },
+      ],
+      [],
+    );
+    expect(comparison.subtitle).toBeNull();
+    expect(comparison.content).toEqual({ x: 0.5, y: 2.378, w: 9, h: 4.321 });
+
+    const aside = frameOf(
+      SLIDE,
+      [
+        { name: "Title", type: "Title", box: box(60, 30, 400, 44) },
+        { name: "Tag", type: "Body", box: box(600, 80, 300, 24), idx: 5 },
+      ],
+      [LOGO],
+    );
+    expect(aside.subtitle).toBeNull();
+  });
+
+  it("gives no frame where the title or a text placeholder has no box, and skips an unplaced footer", () => {
+    const none = box(0, 0, 0, 0);
     expect(
-      layoutFrame(SLIDE, [{ ...subline, idx: 12 }], [LOGO]).frame,
-    ).toMatchObject({ title: null, subtitle: null });
+      layoutFrame(SLIDE, [{ ...TITLE, box: none }, FOOTER], []).frame,
+    ).toBeNull();
+    expect(
+      layoutFrame(
+        SLIDE,
+        [TITLE, { name: "Body", type: "Content", box: none, idx: 1 }],
+        [],
+      ).frame,
+    ).toBeNull();
+    expect(
+      frameOf(SLIDE, [TITLE, { ...FOOTER, box: none }], []).keepOut,
+    ).toEqual([]);
   });
 
   it("frames the area above a title that sits at the bottom", () => {
-    const { frame } = layoutFrame(
+    const frame = frameOf(
       SLIDE,
       [{ name: "Title", type: "Title", box: box(100, 440, 430, 64) }],
       [],
@@ -119,7 +230,7 @@ describe("layoutFrame", () => {
   });
 
   it("keeps no backdrop: a shape over half the slide, a panel behind a content placeholder, or one off the slide", () => {
-    const { frame } = layoutFrame(
+    const frame = frameOf(
       SLIDE,
       [
         { name: "Title", type: "Title", box: box(60, 30, 500, 44) },
@@ -139,7 +250,7 @@ describe("layoutFrame", () => {
   });
 
   it("clips a zone to the slide and gives a line a thickness", () => {
-    const { frame } = layoutFrame(
+    const frame = frameOf(
       SLIDE,
       [{ name: "Body", type: "Body", box: box(60, 130, 840, 320) }],
       [
@@ -163,7 +274,7 @@ describe("layoutFrame", () => {
       zones,
     );
     expect(zonesLeftOut).toBe(2);
-    expect(frame.keepOut.map(({ kind }) => kind)).toEqual(
+    expect(frame?.keepOut.map(({ kind }) => kind)).toEqual(
       zones.slice(2).map(({ kind }) => kind),
     );
   });

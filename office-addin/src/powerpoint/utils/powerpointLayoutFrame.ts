@@ -77,12 +77,20 @@ const MIN_FREE_PT = 72;
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
 const area = (box: Box) => box.width * box.height;
+const widthOverlap = (a: Box, b: Box) =>
+  Math.min(right(a), right(b)) - Math.max(a.left, b.left);
+const heightOverlap = (a: Box, b: Box) =>
+  Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top);
+const taller = (a: Box, b: Box) => (b.height > a.height ? b : a);
 
 function overlapArea(a: Box, b: Box): number {
-  const w = Math.min(right(a), right(b)) - Math.max(a.left, b.left);
-  const h = Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top);
+  const w = widthOverlap(a, b);
+  const h = heightOverlap(a, b);
   return w > 0 && h > 0 ? w * h : 0;
 }
+
+/** Hosts may give a placeholder that takes the master's position no box. */
+const isPlaced = (box: Box) => box.width > 0 && box.height > 0;
 
 /** A line has no height; it still keeps text off itself. */
 function clip(box: Box, slide: Size): Box | null {
@@ -134,8 +142,9 @@ function titleBand(start: number, fields: Placed[]) {
 }
 
 /**
- * Between the title band and the highest zone below it, inside the title's side margins; above the
- * title where it sits too low for that, else the slide inside its margins.
+ * Inside the title's side margins: the tallest stretch below the title band that no zone in that
+ * column crosses; else above the title where it sits low; else below the band with the zones as
+ * keep-outs inside. Never over the title.
  */
 function freeArea(
   slide: Size,
@@ -145,24 +154,42 @@ function freeArea(
 ): Box {
   const marginX = MARGIN_SHARE * slide.width;
   const marginY = MARGIN_SHARE * slide.height;
+  const limit = slide.height - marginY;
   const side = title
     ? Math.max(0, Math.min(title.left, slide.width - right(title)))
     : marginX;
-  const below = zones
-    .map(({ box }) => box.top)
-    .filter((zoneTop) => zoneTop > top);
-  const end = below.length ? Math.min(...below) : slide.height - marginY;
-  const width = slide.width - 2 * side;
-  if (width > MIN_FREE_PT && end - top > MIN_FREE_PT)
-    return { left: side, top, width, height: end - top };
-  if (title && width > MIN_FREE_PT && title.top - marginY > MIN_FREE_PT)
-    return { left: side, top: marginY, width, height: title.top - marginY };
-  return {
-    left: marginX,
-    top: marginY,
-    width: slide.width - 2 * marginX,
-    height: slide.height - 2 * marginY,
-  };
+  const strip = (from: number, to: number, inset = side): Box => ({
+    left: inset,
+    top: from,
+    width: slide.width - 2 * inset,
+    height: to - from,
+  });
+  const column = strip(0, slide.height);
+  const crossing = zones
+    .map(({ box }) => box)
+    .filter(
+      (box) =>
+        widthOverlap(box, column) > 0 && bottom(box) > top && box.top < limit,
+    )
+    .sort((a, b) => a.top - b.top);
+  const gaps: Box[] = [];
+  let from = top;
+  for (const box of crossing) {
+    if (box.top > from) gaps.push(strip(from, box.top));
+    from = Math.max(from, bottom(box));
+  }
+  gaps.push(strip(from, limit));
+  const found = [
+    gaps.reduce(taller),
+    ...(title ? [strip(marginY, title.top)] : []),
+    strip(top, limit),
+  ].find((box) => box.width > MIN_FREE_PT && box.height > MIN_FREE_PT);
+  if (found) return found;
+  const room = [
+    strip(top, limit, marginX),
+    ...(title ? [strip(marginY, title.top, marginX)] : []),
+  ].reduce(taller);
+  return room.height > 0 ? room : strip(marginY, limit, marginX);
 }
 
 const inches = (pt: number) => Math.round((pt / 72) * 1000) / 1000;
@@ -180,17 +207,43 @@ function inchBox(box: Box, slide: { w: number; h: number }): InchBox {
   };
 }
 
+/** A field beside the candidate makes it one of a row of headings (Comparison), not a subline. */
+function isSubtitle(field: Placed, title: Box, fields: Placed[]): boolean {
+  const { box, placeholder } = field;
+  return (
+    placeholder.idx !== undefined &&
+    SUBTITLE_TYPES.has(placeholder.type ?? "") &&
+    widthOverlap(box, title) >= Math.min(box.width, title.width) / 2 &&
+    !fields.some(
+      (other) =>
+        other !== field &&
+        heightOverlap(other.box, box) > 0 &&
+        widthOverlap(other.box, box) <= 0,
+    )
+  );
+}
+
 /**
  * The title placeholder; the field directly under it as the subtitle; the union of the content
  * placeholders that are not small fields, else the free area under the title band; and the zones:
  * footer, date and slide-number placeholders plus the graphics slides of this layout show, clipped
- * to the slide.
+ * to the slide. No frame where the title or a text placeholder has no box.
  */
 export function layoutFrame(
   slide: Size,
-  placeholders: readonly FramePlaceholder[],
+  allPlaceholders: readonly FramePlaceholder[],
   graphics: readonly Zone[],
-): { frame: LayoutFrame; zonesLeftOut: number } {
+): { frame: LayoutFrame | null; zonesLeftOut: number } {
+  if (
+    allPlaceholders.some(
+      (p) =>
+        !isPlaced(p.box) &&
+        p.type &&
+        (TITLE_PLACEHOLDER_TYPES.has(p.type) || FIELD_TYPES.has(p.type)),
+    )
+  )
+    return { frame: null, zonesLeftOut: 0 };
+  const placeholders = allPlaceholders.filter((p) => isPlaced(p.box));
   const slideArea = area({ left: 0, top: 0, ...slide });
   const titleRead = placeholders.find(
     (p) => p.type && TITLE_PLACEHOLDER_TYPES.has(p.type),
@@ -213,12 +266,10 @@ export function layoutFrame(
     title ? bottom(title) : MARGIN_SHARE * slide.height,
     fields,
   );
-  const underTitle = title ? band.joined[0] : undefined;
+  const underTitle = band.joined.at(0);
   const subtitle =
-    underTitle &&
-    underTitle.placeholder.idx !== undefined &&
-    SUBTITLE_TYPES.has(underTitle.placeholder.type ?? "")
-      ? { box: underTitle.box, idx: underTitle.placeholder.idx }
+    title && underTitle && isSubtitle(underTitle, title, fields)
+      ? { box: underTitle.box, idx: underTitle.placeholder.idx! }
       : null;
   let zones = [
     ...placeholders.flatMap((p) =>

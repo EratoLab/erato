@@ -245,7 +245,9 @@ function readTheme(doc: Document): PptxTheme {
   const scheme = child(elements, A, "clrScheme");
   const fontScheme = child(elements, A, "fontScheme");
   const typeface = (font: string) =>
-    path(fontScheme, [A, font], [A, "latin"])?.getAttribute("typeface") || null;
+    path(fontScheme, [A, font], [A, "latin"])
+      ?.getAttribute("typeface")
+      ?.slice(0, MAX_THEME_NAME_CHARACTERS) || null;
   const custom = children(child(theme, A, "custClrLst"), A, "custClr")
     .flatMap((entry, i) => {
       const hex = hexColor(entry);

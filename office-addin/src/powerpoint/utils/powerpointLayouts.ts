@@ -9,9 +9,19 @@ import {
   readPptxMasterThemes,
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
-import { invalid } from "./powerpointReads";
+import {
+  fitItems,
+  invalid,
+  POWERPOINT_READ_MAX_BYTES,
+} from "./powerpointReads";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
-import { failed, readEach, readingOrder } from "./powerpointShapeRead";
+import {
+  capText,
+  failed,
+  jsonBytes,
+  readEach,
+  readingOrder,
+} from "./powerpointShapeRead";
 
 import type { Box, LayoutFrame, Size, Zone } from "./powerpointLayoutFrame";
 import type {
@@ -26,8 +36,11 @@ import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
 const MAX_DETAIL_LAYOUTS = 8;
 const MAX_NAME_CHARACTERS = 60;
-/** The compact list's cap; a master of about 100 layouts takes about 8k. */
-const MAX_LIST_CHARACTERS = 20_000;
+const MAX_REASON_CHARACTERS = 200;
+/** Room the continuation fields take beside a full page. */
+const CONTINUATION_BYTES = 400;
+/** One layout's share of a detail page. */
+const MAX_LAYOUT_BYTES = POWERPOINT_READ_MAX_BYTES - 4 * 1024;
 
 /** In this order in a summary; the last four are on almost every layout and left out there. */
 const TYPE_ABBREVIATIONS: Record<string, string> = {
@@ -175,14 +188,12 @@ const NO_FILE = "this PowerPoint does not hand over the presentation file";
 
 async function readMasterThemes(
   support: PowerPointReadSupport,
+  deadline: number,
 ): Promise<MasterThemes> {
   if (!support.presentationFile) return { reason: NO_FILE };
   try {
     return {
-      themes: await withPresentationFile(
-        Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
-        readPptxMasterThemes,
-      ),
+      themes: await withPresentationFile(deadline, readPptxMasterThemes),
     };
   } catch (error) {
     return { reason: powerpointFileFailure(error) };
@@ -199,7 +210,11 @@ function themeFields(
   masterCount: number,
   read: MasterThemes,
 ): { theme: PptxTheme | null; themeUnread?: string } {
-  if ("reason" in read) return { theme: null, themeUnread: read.reason };
+  if ("reason" in read)
+    return {
+      theme: null,
+      themeUnread: capText(read.reason, MAX_REASON_CHARACTERS),
+    };
   const sldMasterId = fileId(masterId);
   const found = sldMasterId
     ? read.themes.find((entry) => entry.sldMasterId === sldMasterId)
@@ -214,13 +229,23 @@ function themeFields(
     };
   return found.theme
     ? { theme: found.theme }
-    : { theme: null, themeUnread: found.reason };
+    : {
+        theme: null,
+        themeUnread: capText(found.reason ?? "", MAX_REASON_CHARACTERS),
+      };
 }
 
-async function compactList(
+interface ListedMaster {
+  id: string;
+  name: string;
+  /** [id, name, placeholder summary] per layout. */
+  rows: string[][];
+}
+
+async function readLayoutList(
   context: PowerPoint.RequestContext,
   support: PowerPointReadSupport,
-) {
+): Promise<ListedMaster[]> {
   const { masters, layouts } = await readAllLayouts(context);
   const typed = support.placeholderRole;
   const placeholders = (
@@ -231,38 +256,84 @@ async function compactList(
       false,
     )
   ).map((list) => list && placeholdersOf(list));
-  const rows = layouts.map(({ layout }, i) => [
-    layout.id,
-    capName(layout.name),
-    summary(placeholders[i], typed),
-  ]);
-  let characters = 0;
-  let listed = 0;
-  for (const row of rows) {
-    characters += JSON.stringify(row).length + 1;
-    if (characters > MAX_LIST_CHARACTERS) break;
-    listed += 1;
-  }
-  return {
-    layoutCount: layouts.length,
+  return masters.map((master) => ({
+    id: master.id,
+    name: capName(master.name),
+    rows: layouts.flatMap(({ master: owner, layout }, i) =>
+      owner === master
+        ? [[layout.id, capName(layout.name), summary(placeholders[i], typed)]]
+        : [],
+    ),
+  }));
+}
+
+/**
+ * The layouts from `start` on, in master order, while the page stays under the read cap; a master
+ * is listed with its theme on every page that has its layouts. A master without layouts sits at
+ * the position of the next master's first layout.
+ */
+function listPage(
+  masters: readonly ListedMaster[],
+  themes: MasterThemes,
+  typed: boolean,
+  start: number,
+): Record<string, unknown> {
+  const layoutCount = masters.reduce((n, { rows }) => n + rows.length, 0);
+  const listed: Record<string, unknown>[] = [];
+  const result: Record<string, unknown> = {
+    layoutCount,
+    ...(start > 0 ? { startLayout: start } : {}),
     layoutFields: ["id", "name", "placeholders"],
     placeholderTypes: typed
       ? TYPE_KEY
       : "This PowerPoint version does not tell placeholder types: counts only.",
-    masters: masters.map((master) => ({
-      id: master.id,
-      name: master.name,
-      layouts: rows.filter(
-        (_, i) => i < listed && layouts[i].master === master,
-      ),
-    })),
-    ...(listed < rows.length
-      ? {
-          truncated: `${rows.length - listed} layouts were left out to keep this result small.`,
-        }
-      : {}),
+    masters: listed,
     next: `For each placeholder's key, name, type and box, and each layout's frame for the design tools, call again with up to ${MAX_DETAIL_LAYOUTS} layoutIds.`,
   };
+  let index = 0;
+  const items = masters.flatMap(
+    (master, m): { m: number; index: number; row: string[] | null }[] => {
+      const first = index;
+      index += master.rows.length;
+      return master.rows.length === 0
+        ? [{ m, index: first, row: null }]
+        : master.rows.map((row, i) => ({ m, index: first + i, row }));
+    },
+  );
+  let bytes = jsonBytes(result) + CONTINUATION_BYTES;
+  let taken = 0;
+  let openMaster = -1;
+  let openLayouts: string[][] = [];
+  for (const { m, index: at, row } of items) {
+    if (at < start) continue;
+    const entry =
+      openMaster !== m
+        ? {
+            id: masters[m].id,
+            name: masters[m].name,
+            ...themeFields(masters[m].id, m, masters.length, themes),
+            layouts: [] as string[][],
+          }
+        : null;
+    const cost =
+      (entry ? jsonBytes(entry) + 1 : 0) + (row ? jsonBytes(row) + 1 : 0);
+    if (taken > 0 && bytes + cost > POWERPOINT_READ_MAX_BYTES) {
+      result.nextStartLayout = at;
+      result.truncated = `Layouts ${at + 1}-${layoutCount} of ${layoutCount} were left out to keep this result small. Call again with startLayout=${at} to list them.`;
+      break;
+    }
+    if (entry) {
+      listed.push(entry);
+      openMaster = m;
+      openLayouts = entry.layouts;
+    }
+    if (row) {
+      openLayouts.push(row);
+      taken += 1;
+    }
+    bytes += cost;
+  }
+  return result;
 }
 
 type LiveShape = Omit<ShapeRead, "proxy">;
@@ -353,14 +424,14 @@ type FileLayouts = { read: PptxLayouts } | { reason: string };
 async function readFileLayouts(
   support: PowerPointReadSupport,
   layoutIds: readonly string[],
+  deadline: number,
 ): Promise<FileLayouts> {
   if (!support.presentationFile) return { reason: NO_FILE };
   const ids = layoutIds.flatMap((id) => fileId(id) ?? []);
   try {
     return {
-      read: await withPresentationFile(
-        Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
-        (zip) => readPptxLayouts(zip, ids),
+      read: await withPresentationFile(deadline, (zip) =>
+        readPptxLayouts(zip, ids),
       ),
     };
   } catch (error) {
@@ -526,6 +597,10 @@ function analyse(
     return { ...base, frame: null, notes };
   }
   const computed = layoutFrame(slideSize, placeholders, zones);
+  if (!computed.frame)
+    notes.push(
+      "No frame: PowerPoint gave a title or text placeholder no position, and the presentation file did not supply it.",
+    );
   if (computed.zonesLeftOut > 0)
     notes.push(
       `${computed.zonesLeftOut} smaller keep-out areas were left out; the design tools take 16.`,
@@ -533,9 +608,44 @@ function analyse(
   return { ...base, frame: computed.frame, notes };
 }
 
+/** Lower placeholders are left out where one layout would take more than its share of the page. */
+function layoutOut(analysis: LayoutAnalysis): Record<string, unknown> {
+  const placeholders = analysis.placeholders
+    ? readingOrder(analysis.placeholders).map(({ key, name, type, box }) => ({
+        key,
+        name: capName(name),
+        type: type ?? "unknown",
+        boxPt: box,
+      }))
+    : null;
+  const out = {
+    id: analysis.id,
+    name: capName(analysis.name),
+    master: { id: analysis.master.id, name: capName(analysis.master.name) },
+    ...(placeholders
+      ? { placeholders }
+      : { unread: "PowerPoint refused to read this layout's shapes." }),
+    frame: analysis.frame,
+  };
+  if (!placeholders || jsonBytes(out) <= MAX_LAYOUT_BYTES) return out;
+  const kept: typeof placeholders = [];
+  let bytes = jsonBytes({ ...out, placeholders: [] }) + CONTINUATION_BYTES;
+  for (const placeholder of placeholders) {
+    bytes += jsonBytes(placeholder) + 1;
+    if (bytes > MAX_LAYOUT_BYTES) break;
+    kept.push(placeholder);
+  }
+  return {
+    ...out,
+    placeholders: kept,
+    placeholdersLeftOut: `${placeholders.length - kept.length} lower placeholders were left out to keep this result small; the frame counts them.`,
+  };
+}
+
 async function layoutDetail(
   support: PowerPointReadSupport,
   layoutIds: string[],
+  deadline: number,
 ): Promise<Record<string, unknown>> {
   const live = await runPowerPoint((context) =>
     readLiveLayouts(context, support, layoutIds),
@@ -545,6 +655,7 @@ async function layoutDetail(
       ? await readFileLayouts(
           support,
           live.layouts.map(({ id }) => id),
+          deadline,
         )
       : { reason: "no layout asked for" };
   const analyses = live.layouts.map((layout) =>
@@ -552,7 +663,7 @@ async function layoutDetail(
   );
   const notes = [...new Set(analyses.flatMap((analysis) => analysis.notes))];
   const size = analyses.find((analysis) => analysis.slideSize)?.slideSize;
-  return {
+  const result: Record<string, unknown> = {
     ...(size ? { slideSizePt: size } : {}),
     ...(!support.placeholderRole
       ? {
@@ -561,24 +672,7 @@ async function layoutDetail(
         }
       : {}),
     frames: FRAME_NOTE,
-    layouts: analyses.map((analysis) => ({
-      id: analysis.id,
-      name: analysis.name,
-      master: analysis.master,
-      ...(analysis.placeholders
-        ? {
-            placeholders: readingOrder(analysis.placeholders).map(
-              ({ key, name, type, box }) => ({
-                key,
-                name,
-                type: type ?? "unknown",
-                boxPt: box,
-              }),
-            ),
-          }
-        : { unread: "PowerPoint refused to read this layout's shapes." }),
-      frame: analysis.frame,
-    })),
+    layouts: [],
     ...(notes.length > 0 ? { notes } : {}),
     ...(live.notFound.length > 0
       ? {
@@ -587,63 +681,93 @@ async function layoutDetail(
         }
       : {}),
   };
+  const { taken } = fitItems(
+    result,
+    "layouts",
+    analyses.map(layoutOut),
+    POWERPOINT_READ_MAX_BYTES - CONTINUATION_BYTES,
+  );
+  if (taken < analyses.length) {
+    result.nextLayoutIds = analyses.slice(taken).map(({ id }) => id);
+    result.truncated = `${analyses.length - taken} layouts were left out to keep this result small. Call again with layoutIds set to nextLayoutIds.`;
+  }
+  return result;
 }
 
-function parseLayoutIds(
+interface LayoutsInput {
+  layoutIds: string[] | null;
+  startLayout: number;
+}
+
+function parseInput(
   rawInput: unknown,
-): string[] | null | ClientToolExecutionResult {
-  const value =
+): LayoutsInput | { error: ClientToolExecutionResult } {
+  const input =
     rawInput && typeof rawInput === "object"
-      ? (rawInput as Record<string, unknown>).layoutIds
-      : undefined;
-  if (value === undefined || value === null) return null;
+      ? (rawInput as Record<string, unknown>)
+      : {};
+  const start = input.startLayout ?? 0;
+  if (typeof start !== "number" || !Number.isInteger(start) || start < 0)
+    return {
+      error: invalid(
+        "/startLayout",
+        "startLayout must be an integer from 0: nextStartLayout from the previous list, or null.",
+      ),
+    };
+  const value = input.layoutIds;
+  if (value === undefined || value === null)
+    return { layoutIds: null, startLayout: start };
   if (
     !Array.isArray(value) ||
     value.some((id) => typeof id !== "string" || id.length === 0)
   )
-    return invalid(
-      "/layoutIds",
-      "layoutIds must be layout ids from powerpoint_read_layouts, or null.",
-    );
+    return {
+      error: invalid(
+        "/layoutIds",
+        "layoutIds must be layout ids from powerpoint_read_layouts, or null.",
+      ),
+    };
   const ids = [...new Set(value as string[])];
-  if (ids.length === 0) return null;
   if (ids.length > MAX_DETAIL_LAYOUTS)
-    return invalid(
-      "/layoutIds",
-      `At most ${MAX_DETAIL_LAYOUTS} layoutIds per call; ask for the rest in another call.`,
-    );
-  return ids;
+    return {
+      error: invalid(
+        "/layoutIds",
+        `At most ${MAX_DETAIL_LAYOUTS} layoutIds per call; ask for the rest in another call.`,
+      ),
+    };
+  return { layoutIds: ids.length > 0 ? ids : null, startLayout: start };
 }
 
 /**
- * The executor of `powerpoint_read_layouts`. Without layoutIds: every master's layouts as compact
- * rows, plus each master's theme from the presentation file. With layoutIds: each layout's
- * placeholders with keys and its frame for the design tools.
+ * The executor of `powerpoint_read_layouts`. Without layoutIds: the masters' layouts as compact
+ * rows from startLayout on, plus each listed master's theme from the presentation file. With
+ * layoutIds: each layout's placeholders with keys and its frame for the design tools.
  */
 export async function readPowerPointLayouts(
   support: PowerPointReadSupport,
   rawInput: unknown,
 ): Promise<ClientToolExecutionResult> {
-  const layoutIds = parseLayoutIds(rawInput);
-  if (layoutIds && !Array.isArray(layoutIds)) return layoutIds;
+  const input = parseInput(rawInput);
+  if ("error" in input) return input.error;
+  const deadline = Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs;
   try {
-    if (layoutIds)
-      return { ok: true, result: await layoutDetail(support, layoutIds) };
-    const list = await runPowerPoint((context) =>
-      compactList(context, support),
+    if (input.layoutIds)
+      return {
+        ok: true,
+        result: await layoutDetail(support, input.layoutIds, deadline),
+      };
+    const masters = await runPowerPoint((context) =>
+      readLayoutList(context, support),
     );
-    const themes = await readMasterThemes(support);
+    const themes = await readMasterThemes(support, deadline);
     return {
       ok: true,
-      result: {
-        ...list,
-        masters: list.masters.map(({ id, name, layouts }, i) => ({
-          id,
-          name,
-          ...themeFields(id, i, list.masters.length, themes),
-          layouts,
-        })),
-      },
+      result: listPage(
+        masters,
+        themes,
+        support.placeholderRole,
+        input.startLayout,
+      ),
     };
   } catch (error) {
     return {
