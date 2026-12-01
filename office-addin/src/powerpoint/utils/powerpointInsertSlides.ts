@@ -64,7 +64,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /** Office errors verbatim: code, message and debugInfo, which carries the failing statement. */
-function officeErrorDetail(error: unknown): string {
+export function officeErrorDetail(error: unknown): string {
   if (!error || typeof error !== "object") return String(error);
   const { code, message, debugInfo } = error as Record<string, unknown>;
   const parts = [
@@ -83,7 +83,7 @@ function officeErrorDetail(error: unknown): string {
   return parts.join("; ");
 }
 
-const elapsedSince = (start: number) => Math.round(Date.now() - start);
+export const elapsedSince = (start: number) => Math.round(Date.now() - start);
 
 function parseInput(rawInput: unknown) {
   const input =
@@ -214,21 +214,33 @@ async function insertSlides(
   }
 }
 
-/** The executor of `powerpoint_insert_slides`. A replayed call gets its first answer, so it inserts once. */
-export function insertSlidesTool(support: PowerPointReadSupport) {
+/** A replayed call gets its first answer, so a write runs once per call id. */
+export function oncePerCall(
+  write: (
+    rawInput: unknown,
+    signal?: AbortSignal,
+  ) => Promise<ClientToolExecutionResult>,
+) {
   const calls = new Map<string, Promise<ClientToolExecutionResult>>();
   return (
     rawInput: unknown,
     context?: ClientToolCallContext,
   ): Promise<ClientToolExecutionResult> => {
-    if (!context) return insertSlides(support, rawInput);
+    if (!context) return write(rawInput);
     const key = `${context.messageId}:${context.toolCallId}`;
     const earlier = calls.get(key);
     if (earlier) return earlier;
-    const call = insertSlides(support, rawInput, context.signal);
+    const call = write(rawInput, context.signal);
     calls.set(key, call);
     while (calls.size > REMEMBERED_CALLS)
       calls.delete(calls.keys().next().value!);
     return call;
   };
+}
+
+/** The executor of `powerpoint_insert_slides`. */
+export function insertSlidesTool(support: PowerPointReadSupport) {
+  return oncePerCall((rawInput, signal) =>
+    insertSlides(support, rawInput, signal),
+  );
 }

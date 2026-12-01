@@ -4,7 +4,7 @@
 # facet's tool_call_allowlist changes. Restart the backend after copying.
 #
 # The facet text still says "LIMITS: You cannot change the presentation from
-# here." If the model refuses to insert, ask for the tool by name.
+# here." If the model refuses to insert or add a slide, ask for the tool by name.
 
 [client_tools.tools.powerpoint_insert_slides]
 name = "powerpoint_insert_slides"
@@ -19,5 +19,31 @@ mode = "receipt"
 keep_input_fields = ["$.fileId", "$.formatting", "$.afterSlideId"]
 keep_output_fields = ["$.status", "$.error", "$.result.inserted", "$.result.slideCountAfter"]
 
+[client_tools.tools.powerpoint_read_layouts]
+name = "powerpoint_read_layouts"
+namespace = "powerpoint"
+requires_client_registration = true
+description = "Lists the open presentation's slide masters and layouts. Without layoutIds a compact list; with up to 8 layoutIds the placeholders of those layouts (name, type, box). Use it before adding slides so you pick layouts that fit the content."
+parameters = '''{"type":"object","additionalProperties":false,"required":["layoutIds"],"properties":{"layoutIds":{"type":["array","null"],"items":{"type":"string"},"description":"Up to 8 layout ids exactly as the compact list gave them, for each placeholder's name, type and box in points; null = the compact list of all masters and layouts."}}}'''
+timeout_ms = 60000
+
+[client_tools.tools.powerpoint_read_layouts.replay]
+mode = "receipt"
+keep_input_fields = ["$.layoutIds"]
+keep_output_fields = ["$.status", "$.error", "$.result.layoutCount", "$.result.notFound"]
+
+[client_tools.tools.powerpoint_add_slide]
+name = "powerpoint_add_slide"
+namespace = "powerpoint"
+requires_client_registration = true
+description = "Adds a slide to the open presentation from one of its own layouts, after the given slide, and fills placeholders with text (one string per paragraph). Use the presentation's layouts for title, agenda, chapter, text, quote and closing slides; for charts and diagrams create a slide with the design tools and insert it with powerpoint_insert_slides."
+parameters = '''{"type":"object","additionalProperties":false,"required":["layoutId","afterSlideId","fill"],"properties":{"layoutId":{"type":"string","description":"A layout id exactly as powerpoint_read_layouts gave it."},"afterSlideId":{"type":["string","null"],"description":"Add the slide right after this slide, by its id exactly as the PowerPoint reads or the selection line gave it; null = at the end of the presentation."},"fill":{"type":"array","description":"Text for the new slide's placeholders; [] leaves them all empty.","items":{"type":"object","additionalProperties":false,"required":["placeholder","text"],"properties":{"placeholder":{"type":"string","description":"The placeholder's name exactly as powerpoint_read_layouts listed it for this layout."},"text":{"type":"array","items":{"type":"string"},"description":"One string per paragraph."}}}}}}'''
+timeout_ms = 60000
+
+[client_tools.tools.powerpoint_add_slide.replay]
+mode = "receipt"
+keep_input_fields = ["$.layoutId", "$.afterSlideId", "$.fill"]
+keep_output_fields = ["$.status", "$.error", "$.result.slide", "$.result.filled", "$.result.notFound", "$.result.notFilled", "$.result.emptyPlaceholders"]
+
 [action_facets.facets.powerpoint_presentation]
-tool_call_allowlist = ["powerpoint/powerpoint_read_presentation", "powerpoint/powerpoint_read_slide", "powerpoint/powerpoint_read_selection", "powerpoint/powerpoint_view_slide", "powerpoint/powerpoint_insert_slides"]
+tool_call_allowlist = ["powerpoint/powerpoint_read_presentation", "powerpoint/powerpoint_read_slide", "powerpoint/powerpoint_read_selection", "powerpoint/powerpoint_view_slide", "powerpoint/powerpoint_insert_slides", "powerpoint/powerpoint_read_layouts", "powerpoint/powerpoint_add_slide"]

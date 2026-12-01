@@ -24,6 +24,7 @@ import {
   resolvePowerPointFacet,
 } from "../utils/powerpointFacet";
 import { hostCanInsertSlides } from "../utils/powerpointInsertSlides";
+import { currentLayoutSupport } from "../utils/powerpointLayouts";
 import {
   currentPowerPointReadSupport,
   logPowerPointReadSupport,
@@ -106,6 +107,7 @@ export function PowerPointChatInput({
           limits: () => uploadLimitsRef.current,
         },
         insertSlides: hostCanInsertSlides(),
+        layouts: currentLayoutSupport(),
       }),
     [support, rerunRef],
   );

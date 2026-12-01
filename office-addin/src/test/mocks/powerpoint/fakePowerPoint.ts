@@ -29,6 +29,21 @@ export interface FakeShape {
   altTextTitle?: string;
   altTextDescription?: string;
   isDecorative?: boolean;
+  /** Setting its text fails the batch. */
+  writeFails?: boolean;
+}
+
+/** A layout's placeholders are what slides.add puts on a new slide, footers and slide numbers left out. */
+export interface FakeLayout {
+  id: string;
+  name: string;
+  shapes: FakeShape[];
+}
+
+export interface FakeMaster {
+  id: string;
+  name: string;
+  layouts: FakeLayout[];
 }
 
 export interface FakeSlide {
@@ -69,6 +84,9 @@ export interface FakeDeck {
   pictureHangs?: boolean;
   /** What insertSlidesFromBase64 adds, whatever the file; absent: the insert fails its batch. */
   insertedSlides?: FakeSlide[];
+  masters?: FakeMaster[];
+  /** slides.add names the new slide's placeholders "Placeholder N", not as on the layout. */
+  renamesPlaceholders?: boolean;
 }
 
 export interface FakeFile {
@@ -103,6 +121,9 @@ export interface FakePowerPointHost {
   slicesRead: number[];
   pictureRequests: { slideId: string; width?: number; height?: number }[];
   inserts: { base64: string; options?: PowerPoint.InsertSlideOptions }[];
+  adds: PowerPoint.AddSlideOptions[];
+  moves: { slideId: string; index: number }[];
+  textWrites: { shapeId: string; text: string }[];
   /** Lets a hung sync go on as if PowerPoint had answered late. */
   releaseHang: () => void;
 }
@@ -136,6 +157,8 @@ function fake(
   state: State,
   scalars: Record<string, () => unknown>,
   navigation: object = {},
+  /** Called on assignment; a setter queues its write for the next sync. */
+  setters: Record<string, (value: unknown) => void> = {},
 ): Fake {
   const loaded = new Set<string>();
   const obj = {} as Fake;
@@ -152,6 +175,11 @@ function fake(
           ? (scalars.isNullObject?.() ?? false)
           : scalars[key]();
       },
+      ...(setters[key]
+        ? {
+            set: setters[key],
+          }
+        : {}),
     });
   obj.queue = (path) => {
     state.pending.push(() => loaded.add("isNullObject"));
@@ -217,6 +245,9 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     slicesRead: [],
     pictureRequests: [],
     inserts: [],
+    adds: [],
+    moves: [],
+    textWrites: [],
     releaseHang: () => {},
   };
   const state: State = { pending: [], poison: null, hang: false };
@@ -235,6 +266,14 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       raw.slice(0, start).split(/\r\n|\r|\n/).length - 1;
     const range = (start: number, length: number): Fake => {
       const format = spec.paragraphs?.[paragraphAt(start)] ?? { level: 1 };
+      const write = (value: unknown) => {
+        if (spec.writeFails) fail("text write refused");
+        else
+          state.pending.push(() => {
+            host.textWrites.push({ shapeId: spec.id, text: String(value) });
+            spec.text = String(value);
+          });
+      };
       return fake(
         state,
         { text: () => raw.slice(start, start + length) },
@@ -256,6 +295,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             },
           ),
         },
+        start === 0 && length === raw.length ? { text: write } : {},
       );
     };
     const frame = () =>
@@ -339,6 +379,11 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           name: () => slide.master ?? "Office Theme",
         }),
         shapes,
+        moveTo: (index: number) => {
+          host.moves.push({ slideId: slide.id, index });
+          if (index < 0 || index >= deck.slides.length) fail("InvalidArgument");
+          else state.pending.push(() => move(slide.id, index));
+        },
         exportAsBase64: () => {
           host.exports += 1;
           const exported = deck.slideExports?.[slide.id];
@@ -392,9 +437,90 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         .map((shape) => [shape.id, shape]),
     );
 
+  let loadedSlides: Fake[] = [];
+  const move = (slideId: string, index: number) => {
+    const from = deck.slides.findIndex((slide) => slide.id === slideId);
+    const [moved] = deck.slides.splice(from, 1);
+    deck.slides.splice(index, 0, moved);
+    const [proxy] = loadedSlides.splice(from, 1);
+    loadedSlides.splice(index, 0, proxy);
+  };
+  let nextSlideId = 400;
+  let nextShapeId = 9000;
+  // As documented: at the end, the first layout of the master without layoutId, the previous slide's master without slideMasterId.
+  const newSlide = (options: PowerPoint.AddSlideOptions = {}) => {
+    const masters = deck.masters ?? [];
+    const master = options.slideMasterId
+      ? masters.find((item) => item.id === options.slideMasterId)
+      : masters.find((item) =>
+          item.layouts.some((layout) => layout.id === options.layoutId),
+        );
+    const layout = options.layoutId
+      ? master?.layouts.find((item) => item.id === options.layoutId)
+      : master?.layouts[0];
+    if (!master || !layout) return null;
+    const left = new Set(["Footer", "Date", "SlideNumber"]);
+    const slide: FakeSlide = {
+      id: `${nextSlideId++}#`,
+      layout: layout.name,
+      master: master.name,
+      shapes: layout.shapes
+        .filter(
+          (shape) =>
+            shape.type === "Placeholder" && !left.has(shape.role ?? ""),
+        )
+        .map((shape, i) => ({
+          ...shape,
+          id: String(nextShapeId++),
+          name: deck.renamesPlaceholders ? `Placeholder ${i + 1}` : shape.name,
+          text: "",
+        })),
+    };
+    return slide;
+  };
+
+  const layoutProxy = (layout: FakeLayout): Fake =>
+    fake(
+      state,
+      { id: () => layout.id, name: () => layout.name },
+      { shapes: collection(state, layout.shapes.map(shapeProxy)) },
+    );
+  const masterProxy = (master: FakeMaster): Fake => {
+    const layouts = master.layouts.map(layoutProxy);
+    return fake(
+      state,
+      { id: () => master.id, name: () => master.name },
+      {
+        layouts: Object.assign(collection(state, layouts), {
+          getItemOrNullObject: (id: string) => {
+            const index = master.layouts.findIndex((item) => item.id === id);
+            return index >= 0
+              ? layouts[index]
+              : fake(
+                  state,
+                  { id: () => "", name: () => "", isNullObject: () => true },
+                  {
+                    get shapes() {
+                      fail("null layout");
+                      return collection(state, []);
+                    },
+                  },
+                );
+          },
+        }),
+      },
+    );
+  };
+
   const presentation = () => {
     const slides = deck.slides.map(slideProxy);
+    loadedSlides = slides;
     const slideCollection = collection(state, slides);
+    // Into the loaded items too: a collection loaded again after the insert lists the new slides.
+    const insert = (at: number, added: FakeSlide[]) => {
+      deck.slides.splice(at, 0, ...added);
+      slides.splice(at, 0, ...added.map(slideProxy));
+    };
     return Object.assign(slideCollection, {
       getItemOrNullObject: (id: string) => {
         const index = deck.slides.findIndex((slide) => slide.id === id);
@@ -405,10 +531,12 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         if (index < 0) fail("ItemNotFound");
         return index >= 0 ? slides[index] : nullSlide();
       },
-      // Into the loaded items too: a collection loaded again after the insert lists the new slides.
-      insert: (at: number, added: FakeSlide[]) => {
-        deck.slides.splice(at, 0, ...added);
-        slides.splice(at, 0, ...added.map(slideProxy));
+      insert,
+      add: (options?: PowerPoint.AddSlideOptions) => {
+        host.adds.push(options ?? {});
+        const slide = newSlide(options);
+        if (!slide) fail("InvalidArgument");
+        else state.pending.push(() => insert(deck.slides.length, [slide]));
       },
     });
   };
@@ -448,6 +576,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       const slides = presentation();
       context.presentation = {
         slides,
+        slideMasters: collection(state, (deck.masters ?? []).map(masterProxy)),
         // As documented: after targetSlideId, at the start without one, SlideNotFound for an unknown id.
         insertSlidesFromBase64: (
           base64File: string,

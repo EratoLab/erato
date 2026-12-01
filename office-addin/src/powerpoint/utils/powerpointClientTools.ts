@@ -1,6 +1,7 @@
 import { registerClientToolExecutor } from "@erato/frontend/library";
 
 import { insertSlidesTool } from "./powerpointInsertSlides";
+import { addSlideTool, readPowerPointLayouts } from "./powerpointLayouts";
 import {
   readPowerPointPresentation,
   readPowerPointSelection,
@@ -8,6 +9,7 @@ import {
 } from "./powerpointReads";
 import { slidePictureTool } from "./powerpointViewSlide";
 
+import type { LayoutSupport } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { SlidePictureLimits } from "./powerpointViewSlide";
 import type {
@@ -22,6 +24,8 @@ export const POWERPOINT_READ_SELECTION_TOOL = "powerpoint_read_selection";
 export const POWERPOINT_VIEW_SLIDE_TOOL = "powerpoint_view_slide";
 /** ERMAIN-1372 spike only: no approval card, no undo. */
 export const POWERPOINT_INSERT_SLIDES_TOOL = "powerpoint_insert_slides";
+export const POWERPOINT_READ_LAYOUTS_TOOL = "powerpoint_read_layouts";
+export const POWERPOINT_ADD_SLIDE_TOOL = "powerpoint_add_slide";
 
 const inclusionOff = (): Promise<ClientToolExecutionResult> =>
   Promise.resolve({ ok: false, error: "Presentation inclusion is off." });
@@ -41,6 +45,7 @@ export function registerPowerPointClientTools({
   listed,
   view,
   insertSlides = false,
+  layouts,
 }: {
   support: PowerPointReadSupport;
   /** The presentation is included right now. */
@@ -54,6 +59,8 @@ export function registerPowerPointClientTools({
   view?: { listed: () => boolean; limits: () => SlidePictureLimits };
   /** The host has PowerPointApi 1.2's insertSlidesFromBase64. */
   insertSlides?: boolean;
+  /** ERMAIN-1372 spike: the host's masters and layouts API. */
+  layouts?: LayoutSupport;
 }): () => void {
   const tools: [string, boolean, ClientToolExecutor][] = [
     [
@@ -99,6 +106,28 @@ export function registerPowerPointClientTools({
         POWERPOINT_INSERT_SLIDES_TOOL,
         (input, context) =>
           readEnabled() ? insert(input, context) : inclusionOff(),
+        listed,
+      ),
+    );
+  }
+  if (layouts?.layouts)
+    unregister.push(
+      registerClientToolExecutor(
+        POWERPOINT_READ_LAYOUTS_TOOL,
+        (input) =>
+          readEnabled()
+            ? readPowerPointLayouts(layouts, support, input)
+            : inclusionOff(),
+        listed,
+      ),
+    );
+  if (layouts?.shapes) {
+    const add = addSlideTool(layouts);
+    unregister.push(
+      registerClientToolExecutor(
+        POWERPOINT_ADD_SLIDE_TOOL,
+        (input, context) =>
+          readEnabled() ? add(input, context) : inclusionOff(),
         listed,
       ),
     );
