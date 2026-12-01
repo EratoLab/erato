@@ -505,7 +505,7 @@ fn record_to_response(
         can_publish,
         can_unpublish,
         can_make_current,
-        is_submission_owner: me_user.id == creator_id,
+        is_submission_owner: me_user.id == record.hub_assistant.owner_user_id.to_string(),
         featured: record.hub_assistant.featured,
         version_number: record.version.version_number,
         version_comment: record.version.version_comment,

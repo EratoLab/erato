@@ -265,6 +265,19 @@ pub(crate) async fn fetch_profiles_for_grants(
     (user_profiles, group_profiles)
 }
 
+fn grant_error_to_status(error: eyre::Report) -> StatusCode {
+    let message = error.to_string();
+    if message.starts_with("Access denied") {
+        StatusCode::FORBIDDEN
+    } else if message.contains("not found") {
+        StatusCode::NOT_FOUND
+    } else if message.starts_with("Invalid") || message.starts_with("Unsupported") {
+        StatusCode::BAD_REQUEST
+    } else {
+        log_internal_server_error(error)
+    }
+}
+
 /// Create a new share grant
 #[utoipa::path(
     post,
@@ -274,7 +287,7 @@ pub(crate) async fn fetch_profiles_for_grants(
     responses(
         (status = CREATED, body = CreateShareGrantResponse, description = "Successfully created the share grant"),
         (status = BAD_REQUEST, description = "Invalid request data"),
-        (status = FORBIDDEN, description = "User does not own the resource"),
+        (status = FORBIDDEN, description = "User cannot manage sharing for this resource"),
         (status = UNAUTHORIZED, description = "When no valid JWT token is provided"),
         (status = INTERNAL_SERVER_ERROR, description = "Server error")
     ),
@@ -302,32 +315,7 @@ pub async fn create_share_grant(
         request.role,
     )
     .await
-    .map_err(|e| {
-        if e.to_string().contains("Access denied") || e.to_string().contains("does not own") {
-            tracing::warn!(
-                "User {} attempted to share a resource they don't own: {}",
-                me_user.id,
-                e
-            );
-            StatusCode::FORBIDDEN
-        } else if e.to_string().contains("not found") {
-            tracing::warn!(
-                "User {} attempted to share a non-existent resource: {}",
-                me_user.id,
-                e
-            );
-            StatusCode::NOT_FOUND
-        } else if e.to_string().contains("Invalid") || e.to_string().contains("Unsupported") {
-            tracing::warn!(
-                "Invalid share grant request from user {}: {}",
-                me_user.id,
-                e
-            );
-            StatusCode::BAD_REQUEST
-        } else {
-            log_internal_server_error(e)
-        }
-    })?;
+    .map_err(grant_error_to_status)?;
 
     tracing::info!(
         "User {} created share grant {} for resource {}:{}",
@@ -386,7 +374,7 @@ pub async fn create_share_grant(
     responses(
         (status = OK, body = ListShareGrantsResponse, description = "Successfully retrieved share grants"),
         (status = BAD_REQUEST, description = "Invalid query parameters"),
-        (status = FORBIDDEN, description = "User does not own the resource"),
+        (status = FORBIDDEN, description = "User cannot manage sharing for this resource"),
         (status = UNAUTHORIZED, description = "When no valid JWT token is provided"),
         (status = INTERNAL_SERVER_ERROR, description = "Server error")
     ),
@@ -404,25 +392,13 @@ pub async fn list_share_grants(
     let grants = share_grant::list_share_grants_for_resource(
         &app_state.db,
         &policy,
+        &app_state.config,
         &me_user.to_subject(),
         query.resource_type,
         query.resource_id,
     )
     .await
-    .map_err(|e| {
-        if e.to_string().contains("Access denied") || e.to_string().contains("does not own") {
-            tracing::warn!(
-                "User {} attempted to list share grants for a resource they don't own: {}",
-                me_user.id,
-                e
-            );
-            StatusCode::FORBIDDEN
-        } else if e.to_string().contains("not found") {
-            StatusCode::NOT_FOUND
-        } else {
-            log_internal_server_error(e)
-        }
-    })?;
+    .map_err(grant_error_to_status)?;
 
     let (user_profiles, group_profiles) =
         fetch_profiles_for_grants(&app_state, &me_user, &grants).await;
@@ -475,7 +451,7 @@ pub async fn list_share_grants(
         (status = NO_CONTENT, description = "Successfully deleted the share grant"),
         (status = BAD_REQUEST, description = "Invalid grant ID format"),
         (status = NOT_FOUND, description = "Share grant not found"),
-        (status = FORBIDDEN, description = "User does not own the resource"),
+        (status = FORBIDDEN, description = "User cannot manage sharing for this resource"),
         (status = UNAUTHORIZED, description = "When no valid JWT token is provided"),
         (status = INTERNAL_SERVER_ERROR, description = "Server error")
     ),
@@ -493,24 +469,46 @@ pub async fn delete_share_grant(
     let grant_id = Uuid::parse_str(&grant_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
     // Delete the share grant
-    share_grant::delete_share_grant(&app_state.db, &policy, &me_user.to_subject(), grant_id)
-        .await
-        .map_err(|e| {
-            if e.to_string().contains("Access denied") || e.to_string().contains("does not own") {
-                tracing::warn!(
-                    "User {} attempted to delete a share grant for a resource they don't own: {}",
-                    me_user.id,
-                    e
-                );
-                StatusCode::FORBIDDEN
-            } else if e.to_string().contains("not found") {
-                StatusCode::NOT_FOUND
-            } else {
-                log_internal_server_error(e)
-            }
-        })?;
+    share_grant::delete_share_grant(
+        &app_state.db,
+        &policy,
+        &app_state.config,
+        &me_user.to_subject(),
+        grant_id,
+    )
+    .await
+    .map_err(grant_error_to_status)?;
 
     tracing::info!("User {} deleted share grant {}", me_user.id, grant_id);
 
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChangeShareGrantRoleRequest {
+    pub role: String,
+}
+
+#[utoipa::path(put, path = "/share-grants/{grant_id}", tag = "share_grants",
+    params(("grant_id" = Uuid, Path)), request_body = ChangeShareGrantRoleRequest,
+    responses((status = NO_CONTENT, description = "Role updated"), (status = FORBIDDEN), (status = BAD_REQUEST), (status = NOT_FOUND)),
+    security(("bearer_auth" = [])))]
+pub async fn change_share_grant_role(
+    State(state): State<AppState>,
+    Extension(me): Extension<MeProfile>,
+    Extension(policy): Extension<PolicyEngine>,
+    Path(id): Path<Uuid>,
+    Json(request): Json<ChangeShareGrantRoleRequest>,
+) -> Result<StatusCode, StatusCode> {
+    share_grant::change_share_grant_role(
+        &state.db,
+        &policy,
+        &state.config,
+        &me.to_subject(),
+        id,
+        request.role,
+    )
+    .await
+    .map_err(grant_error_to_status)?;
     Ok(StatusCode::NO_CONTENT)
 }

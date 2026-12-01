@@ -56,6 +56,8 @@ describe("AssistantWelcomeUpper custom header", () => {
     enforce_facet_settings: false,
     mcp_server_ids: [],
     can_edit: true,
+    can_share: true,
+    can_transfer_ownership: true,
     owner_email: "owner@example.com",
     files: [
       {
@@ -129,6 +131,8 @@ describe("AssistantWelcomeUpper custom header", () => {
       ...assistant,
       name: " ",
       can_edit: false,
+      can_share: false,
+      can_transfer_ownership: false,
       owner_email: undefined,
       files: [],
     });
@@ -174,6 +178,8 @@ describe("AssistantWelcomeScreen", () => {
     updated_at: "2026-03-23T09:00:00.000Z",
     files: [],
     can_edit: false,
+    can_share: false,
+    can_transfer_ownership: false,
   };
 
   const renderWelcome = (value = assistant) =>
@@ -255,6 +261,8 @@ describe("AssistantWelcomeScreen", () => {
       updated_at: "2026-03-23T09:00:00.000Z",
       files: [],
       can_edit: true,
+      can_share: true,
+      can_transfer_ownership: true,
     };
 
     render(
@@ -295,6 +303,8 @@ describe("AssistantWelcomeScreen", () => {
       updated_at: "2026-03-23T09:00:00.000Z",
       files: [],
       can_edit: false,
+      can_share: false,
+      can_transfer_ownership: false,
     };
 
     render(
@@ -327,6 +337,8 @@ describe("AssistantWelcomeScreen", () => {
       updated_at: "2026-03-23T09:00:00.000Z",
       owner_email: "owner@example.com",
       can_edit: false,
+      can_share: false,
+      can_transfer_ownership: false,
       files: [
         {
           id: "file-1",
@@ -376,6 +388,8 @@ describe("AssistantWelcomeScreen", () => {
       updated_at: "2026-03-23T09:00:00.000Z",
       files: [],
       can_edit: false,
+      can_share: false,
+      can_transfer_ownership: false,
     };
     const pastChats: ChatSession[] = [
       {
@@ -478,6 +492,8 @@ describe("AssistantWelcomeScreen", () => {
       updated_at: "2026-03-23T09:00:00.000Z",
       files: [],
       can_edit: false,
+      can_share: false,
+      can_transfer_ownership: false,
     };
 
     render(
@@ -522,6 +538,8 @@ describe("AssistantWelcomeScreen", () => {
       updated_at: "2026-03-23T09:00:00.000Z",
       files: [],
       can_edit: false,
+      can_share: false,
+      can_transfer_ownership: false,
     };
 
     const session = (overrides: Partial<ChatSession> & { id: string }) => ({

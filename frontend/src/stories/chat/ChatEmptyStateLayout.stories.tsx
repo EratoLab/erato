@@ -95,6 +95,8 @@ const assistant: AssistantWithFiles = {
   mcp_server_ids: [],
   files: [],
   can_edit: true,
+  can_share: true,
+  can_transfer_ownership: true,
 };
 
 const session = (

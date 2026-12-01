@@ -5,6 +5,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 
+import { TransferOwnershipDialog } from "@/components/ui/Assistant/TransferOwnershipDialog";
 import { Card } from "@/components/ui/Container/Card";
 import { PageHeader } from "@/components/ui/Container/PageHeader";
 import { Button } from "@/components/ui/Controls/Button";
@@ -667,6 +668,7 @@ function AssistantListCard({
   hubStatus,
   hubEnabled,
   isArchiving,
+  onTransfer,
   onArchive,
   onEdit,
   onShare,
@@ -677,6 +679,7 @@ function AssistantListCard({
   hubStatus?: OwnedAssistantStatus;
   hubEnabled: boolean;
   isArchiving: boolean;
+  onTransfer: () => void;
   onArchive: () => void;
   onEdit: () => void;
   onShare: () => void;
@@ -747,7 +750,9 @@ function AssistantListCard({
       )}
       {!isArchived && !isArchiving && (
         <div className="flex shrink-0 flex-wrap gap-2">
-          {assistant.can_edit && (
+          {(assistant.can_edit ||
+            assistant.can_share ||
+            assistant.can_transfer_ownership) && (
             <DropdownMenu
               items={[
                 ...(enabled && usageViewEnabled
@@ -762,23 +767,31 @@ function AssistantListCard({
                       },
                     ]
                   : []),
-                {
-                  label: t({
-                    id: "sharing.action.share",
-                    message: "Share",
-                  }),
-                  icon: <ShareIcon className="size-4" />,
-                  onClick: onShare,
-                },
-                {
-                  label: t({
-                    id: "assistants.action.edit",
-                    message: "Edit",
-                  }),
-                  icon: <EditIcon className="size-4" />,
-                  onClick: onEdit,
-                },
-                ...(hubEnabled
+                ...(assistant.can_share
+                  ? [
+                      {
+                        label: t({
+                          id: "sharing.action.share",
+                          message: "Share",
+                        }),
+                        icon: <ShareIcon className="size-4" />,
+                        onClick: onShare,
+                      },
+                    ]
+                  : []),
+                ...(assistant.can_edit
+                  ? [
+                      {
+                        label: t({
+                          id: "assistants.action.edit",
+                          message: "Edit",
+                        }),
+                        icon: <EditIcon className="size-4" />,
+                        onClick: onEdit,
+                      },
+                    ]
+                  : []),
+                ...(assistant.can_transfer_ownership && hubEnabled
                   ? [
                       {
                         label: t({
@@ -790,23 +803,35 @@ function AssistantListCard({
                       },
                     ]
                   : []),
-                {
-                  label: t({
-                    id: "assistants.action.archive",
-                    message: "Archive",
-                  }),
-                  icon: <LogOutIcon className="size-4" />,
-                  onClick: onArchive,
-                  confirmAction: true,
-                  confirmTitle: t({
-                    id: "assistants.archive.confirmTitle",
-                    message: "Confirm Archive",
-                  }),
-                  confirmMessage: t({
-                    id: "assistants.archive.confirmMessage",
-                    message: "Are you sure you want to archive this assistant?",
-                  }),
-                },
+                ...(assistant.can_transfer_ownership
+                  ? [
+                      {
+                        label: t({
+                          id: "assistant.transfer.action",
+                          message: "Transfer ownership",
+                        }),
+                        onClick: onTransfer,
+                      },
+                      {
+                        label: t({
+                          id: "assistants.action.archive",
+                          message: "Archive",
+                        }),
+                        icon: <LogOutIcon className="size-4" />,
+                        onClick: onArchive,
+                        confirmAction: true,
+                        confirmTitle: t({
+                          id: "assistants.archive.confirmTitle",
+                          message: "Confirm Archive",
+                        }),
+                        confirmMessage: t({
+                          id: "assistants.archive.confirmMessage",
+                          message:
+                            "Are you sure you want to archive this assistant?",
+                        }),
+                      },
+                    ]
+                  : []),
               ]}
             />
           )}
@@ -836,10 +861,8 @@ function AssistantListView({
   const isCreatedView = view === "owned_by_user";
   const [statusFilter, setStatusFilter] =
     useState<OwnedAssistantStatusFilter>("all");
-  const [sharingAssistant, setSharingAssistant] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
+  const [transferId, setTransferId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const [archivingIds, setArchivingIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -859,6 +882,12 @@ function AssistantListView({
   );
   const archiveAssistantMutation = useArchiveAssistant();
   const assistants = useMemo(() => data ?? [], [data]);
+  const transferAssistant = assistants.find(
+    (a) => a.id === transferId && a.can_transfer_ownership,
+  );
+  const sharingAssistant = assistants.find(
+    (a) => a.id === sharingId && a.can_share,
+  );
   const hubVersions = useMemo(
     () => hubVersionsData?.versions ?? [],
     [hubVersionsData?.versions],
@@ -1083,12 +1112,8 @@ function AssistantListView({
                   isArchiving={archivingIds.has(assistant.id)}
                   onStartChat={() => navigate(`/a/${assistant.id}`)}
                   onEdit={() => navigate(`/assistants/${assistant.id}/edit`)}
-                  onShare={() =>
-                    setSharingAssistant({
-                      id: assistant.id,
-                      name: assistant.name,
-                    })
-                  }
+                  onTransfer={() => setTransferId(assistant.id)}
+                  onShare={() => setSharingId(assistant.id)}
                   onSubmitToHub={() =>
                     navigate(`/assistant-hub/submit/${assistant.id}`)
                   }
@@ -1101,11 +1126,17 @@ function AssistantListView({
           </section>
         )}
 
+      {transferAssistant && (
+        <TransferOwnershipDialog
+          assistant={transferAssistant}
+          onClose={() => setTransferId(null)}
+        />
+      )}
       {sharingAssistant && (
-        <SharingErrorBoundary onReset={() => setSharingAssistant(null)}>
+        <SharingErrorBoundary onReset={() => setSharingId(null)}>
           <SharingDialog
             isOpen={true}
-            onClose={() => setSharingAssistant(null)}
+            onClose={() => setSharingId(null)}
             resourceType="assistant"
             resourceId={sharingAssistant.id}
             resourceName={sharingAssistant.name}

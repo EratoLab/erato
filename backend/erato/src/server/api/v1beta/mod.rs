@@ -3,6 +3,7 @@ pub(crate) mod approval_access;
 pub mod approval_speech_style;
 pub mod approval_voice_commands;
 pub mod assistant_hub;
+pub mod assistant_ownership;
 pub mod assistant_usage;
 pub mod assistants;
 pub mod audio_transcription;
@@ -59,7 +60,7 @@ use crate::models::message::{
 use crate::models::permissions;
 use crate::policy::engine::PolicyEngine;
 use crate::policy::engine::authorize;
-use crate::policy::types::{Action, Resource, Subject};
+use crate::policy::types::{Action, Resource, ResourceKind, Subject};
 use crate::server::api::v1beta::assistant_hub::{
     AssistantHubAssistantSnapshot, AssistantHubCategory, AssistantHubConfigResponse,
     AssistantHubReviewRequest, AssistantHubReviewUser, AssistantHubSetFeaturedRequest,
@@ -382,6 +383,14 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             "/assistants/{assistant_id}/usage",
             get(assistant_usage::get_assistant_usage),
         )
+        .route(
+            "/assistants/{assistant_id}/transfer-recipients",
+            get(assistant_ownership::list_transfer_recipients),
+        )
+        .route(
+            "/assistants/{assistant_id}/transfer-ownership",
+            post(assistant_ownership::transfer_assistant_ownership),
+        )
         .route("/assistants", post(create_assistant))
         .route("/assistants", get(list_assistants))
         .route(
@@ -456,7 +465,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         .route("/share-grants", get(list_share_grants))
         .route(
             "/share-grants/{grant_id}",
-            axum::routing::delete(delete_share_grant),
+            axum::routing::delete(delete_share_grant).put(share_grants::change_share_grant_role),
         )
         .route("/share-links", get(get_share_link_for_resource))
         .route("/share-links", put(set_share_link))
@@ -625,6 +634,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         assistants::get_chat_assistant,
         assistants::update_assistant,
         assistants::archive_assistant,
+        assistant_ownership::list_transfer_recipients,
+        assistant_ownership::transfer_assistant_ownership,
         assistant_hub::assistant_hub_config,
         assistant_hub::list_assistant_hub_assistants,
         assistant_hub::get_assistant_hub_assistant,
@@ -643,6 +654,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         share_grants::create_share_grant,
         share_grants::list_share_grants,
         share_grants::delete_share_grant,
+        share_grants::change_share_grant_role,
         share_links::get_share_link_for_resource,
         share_links::set_share_link,
         share_links::resolve_share_link,
@@ -4270,68 +4282,80 @@ pub async fn frequent_assistants(
 
     // Convert from model FrequentAssistant to API FrequentAssistantItem
     let subject = me_user.to_subject();
-    let editable_assistants = futures::future::join_all(frequent.iter().map(|fa| {
-        models::assistant::can_subject_edit_assistant(&policy, &subject, fa.assistant.id)
-    }))
-    .await;
-    let api_assistants: Vec<FrequentAssistantItem> = frequent
-        .into_iter()
-        .zip(editable_assistants)
-        .map(|(fa, can_edit)| {
-            // Convert files to API format with download URLs
-            let api_files = fa
-                .assistant
-                .files
-                .into_iter()
-                .map(|file| {
-                    let file_capability =
-                        find_file_capability_by_filename(&all_capabilities, &file.filename);
-                    AssistantFile {
-                        id: file.id.to_string(),
-                        external_id_ews_id: file.external_id_ews_id,
-                        outlook_provenance: file.outlook_provenance,
-                        filename: file.filename,
-                        download_url: Some(format!("/api/v1beta/files/{}", file.id)),
-                        preview_url: Some(proxied_preview_url_for_file(&file.id)),
-                        file_contents_unavailable_missing_permissions: false,
-                        is_sharepoint_file: file.file_storage_provider_id == SHAREPOINT_PROVIDER_ID,
-                        file_capability,
-                    }
-                })
-                .collect();
+    let assistant_ids: Vec<_> = frequent.iter().map(|fa| fa.assistant.id).collect();
+    let allowed = |action| {
+        policy.filter_authorized_ids(&subject, ResourceKind::Assistant, &assistant_ids, action)
+    };
+    let editable = allowed(Action::Update)
+        .await
+        .map_err(log_internal_server_error)?;
+    let shareable = allowed(Action::Share)
+        .await
+        .map_err(log_internal_server_error)?;
+    let mut api_assistants = Vec::with_capacity(frequent.len());
+    for fa in frequent {
+        let can_edit = editable.contains(&fa.assistant.id);
+        let can_share = shareable.contains(&fa.assistant.id);
+        let can_transfer_ownership = app_state.config.assistants.enabled
+            && fa.assistant.owner_user_id.to_string() == user_id
+            && !models::assistant_hub::is_hub_version_assistant(&app_state.db, fa.assistant.id)
+                .await
+                .map_err(log_internal_server_error)?;
+        // Convert files to API format with download URLs
+        let api_files = fa
+            .assistant
+            .files
+            .into_iter()
+            .map(|file| {
+                let file_capability =
+                    find_file_capability_by_filename(&all_capabilities, &file.filename);
+                AssistantFile {
+                    id: file.id.to_string(),
+                    external_id_ews_id: file.external_id_ews_id,
+                    outlook_provenance: file.outlook_provenance,
+                    filename: file.filename,
+                    download_url: Some(format!("/api/v1beta/files/{}", file.id)),
+                    preview_url: Some(proxied_preview_url_for_file(&file.id)),
+                    file_contents_unavailable_missing_permissions: false,
+                    is_sharepoint_file: file.file_storage_provider_id == SHAREPOINT_PROVIDER_ID,
+                    file_capability,
+                }
+            })
+            .collect();
 
-            // Convert the model assistant to the API AssistantWithFiles format
-            let api_assistant = AssistantWithFiles {
-                assistant: Assistant {
-                    id: fa.assistant.id.to_string(),
-                    name: fa.assistant.name,
-                    description: fa.assistant.description,
-                    welcome_message: fa.assistant.welcome_message,
-                    starter_prompts: serde_json::from_value(fa.assistant.starter_prompts)
-                        .unwrap_or_default(),
-                    owner_email: None,
-                    prompt: fa.assistant.prompt,
-                    mcp_server_ids: fa.assistant.mcp_server_ids,
-                    facet_ids: fa.assistant.facet_ids,
-                    default_chat_provider: app_state.effective_saved_model_id(
-                        fa.assistant.default_chat_provider.as_deref(),
-                        &available_models,
-                    ),
-                    enforce_facet_settings: fa.assistant.enforce_facet_settings,
-                    created_at: fa.assistant.created_at,
-                    updated_at: fa.assistant.updated_at,
-                    archived_at: fa.assistant.archived_at,
-                    can_edit,
-                },
-                files: api_files,
-            };
+        // Convert the model assistant to the API AssistantWithFiles format
+        let api_assistant = AssistantWithFiles {
+            assistant: Assistant {
+                id: fa.assistant.id.to_string(),
+                name: fa.assistant.name,
+                description: fa.assistant.description,
+                welcome_message: fa.assistant.welcome_message,
+                starter_prompts: serde_json::from_value(fa.assistant.starter_prompts)
+                    .unwrap_or_default(),
+                owner_email: None,
+                prompt: fa.assistant.prompt,
+                mcp_server_ids: fa.assistant.mcp_server_ids,
+                facet_ids: fa.assistant.facet_ids,
+                default_chat_provider: app_state.effective_saved_model_id(
+                    fa.assistant.default_chat_provider.as_deref(),
+                    &available_models,
+                ),
+                enforce_facet_settings: fa.assistant.enforce_facet_settings,
+                created_at: fa.assistant.created_at,
+                updated_at: fa.assistant.updated_at,
+                archived_at: fa.assistant.archived_at,
+                can_edit,
+                can_share,
+                can_transfer_ownership,
+            },
+            files: api_files,
+        };
 
-            FrequentAssistantItem {
-                assistant: api_assistant,
-                usage_count: fa.usage_count,
-            }
-        })
-        .collect();
+        api_assistants.push(FrequentAssistantItem {
+            assistant: api_assistant,
+            usage_count: fa.usage_count,
+        });
+    }
 
     let response = FrequentAssistantsResponse {
         assistants: api_assistants,

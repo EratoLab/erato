@@ -71,6 +71,7 @@ export function SharingDialog({
     error: grantsError,
     createGrant,
     deleteGrant,
+    changeRole,
   } = useShareGrants({
     resourceType,
     resourceId,
@@ -334,6 +335,20 @@ export function SharingDialog({
             </h3>
             <ShareGrantsList
               grants={grants ?? []}
+              onChangeRole={
+                enableEditSharing
+                  ? (id, role) => {
+                      void changeRole(id, role).catch(() =>
+                        toast.error({
+                          title: t({
+                            id: "sharing.role.error",
+                            message: "Could not change the access role.",
+                          }),
+                        }),
+                      );
+                    }
+                  : undefined
+              }
               onRemove={(grantId: string) => {
                 void handleRemove(grantId);
               }}
