@@ -2828,6 +2828,11 @@ msgstr "No enviado: hay una confirmación pendiente"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.input.pasteAttachmentFailed"
+msgstr "No se pudieron añadir algunos archivos adjuntos al pegar."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.input.sendLimit.chipMeta"
 msgstr "Supera el límite de {limit}"
 
