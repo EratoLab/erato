@@ -24,12 +24,12 @@ use crate::test_utils::{
     JwtTokenBuilder, TEST_USER_ISSUER, TestRequestAuthExt, create_test_server, hermetic_app_config,
 };
 
-const REVIEWER_GROUP_ID: &str = "starting-assistant-reviewers";
-const AUDIENCE_GROUP_ID: &str = "starting-assistant-audience";
+pub(super) const REVIEWER_GROUP_ID: &str = "starting-assistant-reviewers";
+pub(super) const AUDIENCE_GROUP_ID: &str = "starting-assistant-audience";
 const SECOND_AUDIENCE_GROUP_ID: &str = "starting-assistant-second-audience";
 const STORE_CATEGORY_ID: &str = "productivity";
 
-fn starting_assistant_app_config() -> erato::config::AppConfig {
+pub(super) fn starting_assistant_app_config() -> erato::config::AppConfig {
     let mut app_config = hermetic_app_config(None, None);
     app_config.assistant_hub.enabled = true;
     app_config.assistant_hub.reviewers = AssistantHubReviewerPermissionsConfig {
@@ -136,7 +136,7 @@ async fn install_policy_with_ids(
     app_state.reloadable.write().await.experience_policy = Some(document);
 }
 
-async fn create_source_assistant(
+pub(super) async fn create_source_assistant(
     app_state: &AppState,
     owner_id: &str,
     name: &str,
@@ -183,7 +183,7 @@ fn organization_grant() -> Value {
 /// given source assistant, granting the audience group viewer access. Returns
 /// the submitted version JSON (including `hub_assistant_id` and the clone
 /// `assistant_id`).
-async fn publish_hub_version(
+pub(super) async fn publish_hub_version(
     server: &TestServer,
     owner_token: &str,
     reviewer_token: &str,

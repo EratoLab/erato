@@ -1199,10 +1199,9 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
               />
 
               {/* Optional recent assistants section */}
-              {assistantsEnabled &&
-                assistantsShowRecent &&
+              {showAssistantsNavigation &&
                 !collapsed &&
-                (assistantsShowRecentCollapsible ? (
+                (assistantsShowRecent && assistantsShowRecentCollapsible ? (
                   <CollapsibleSection
                     title={panelTexts.assistants()}
                     defaultExpanded={true}
@@ -1215,6 +1214,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     )}
                   >
                     <FrequentAssistantsList
+                      showRecent={assistantsEnabled && assistantsShowRecent}
                       limit={FREQUENT_ASSISTANTS_LIMIT}
                       showBottomDivider={true}
                       onAssistantSelect={handleRecentAssistantPick}
@@ -1230,6 +1230,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     )}
                   >
                     <FrequentAssistantsList
+                      showRecent={assistantsEnabled && assistantsShowRecent}
                       limit={FREQUENT_ASSISTANTS_LIMIT}
                       showBottomDivider={true}
                       onAssistantSelect={handleRecentAssistantPick}

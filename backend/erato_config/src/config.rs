@@ -6015,6 +6015,10 @@ pub struct FrontendConfig {
     #[serde(default = "default_pinned_chats_limit")]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub pinned_chats_limit: u64,
+    /// Maximum number of accessible assistants each user can pin.
+    #[serde(default = "default_pinned_chats_limit")]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub pinned_assistants_limit: u64,
 
     // Whether to mask model-generated reasoning trace text in the chat UI.
     // When enabled, the visible reasoning title and body are replaced with a
@@ -6072,6 +6076,7 @@ impl Default for FrontendConfig {
             sidebar_chat_history_show_metadata: default_sidebar_chat_history_show_metadata(),
             enable_pinned_chats: false,
             pinned_chats_limit: default_pinned_chats_limit(),
+            pinned_assistants_limit: default_pinned_chats_limit(),
             mask_reasoning_trace_text: false,
             extra_frame_ancestors: Vec::new(),
             allow_any_frame_ancestor: false,

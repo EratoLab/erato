@@ -17,6 +17,7 @@ import { useChatsAskingForDecision } from "@/hooks/chat/useChatAsksForDecision";
 import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
 import { useScheduledFailureAlertShown } from "@/hooks/scheduled/useScheduledItems";
 import { themedIconId } from "@/hooks/ui/useThemedIcon";
+import { sidebarAssistants, useAssistantPins } from "@/hooks/useAssistantPins";
 import { useDateFnsLocale } from "@/hooks/useDateFnsLocale";
 import { useFrequentAssistants } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { hostShellWithCapability } from "@/lib/hostShell";
@@ -210,9 +211,14 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     enabled && navigation.scheduled,
   );
   const recentShown = enabled && navigation.recentAssistants.shown;
+  const assistantPins = useAssistantPins(enabled && navigation.assistants);
   const frequent = useFrequentAssistants(
     recentShown
-      ? { queryParams: { limit: FREQUENT_ASSISTANTS_LIMIT } }
+      ? {
+          queryParams: {
+            limit: FREQUENT_ASSISTANTS_LIMIT + assistantPins.pins.length,
+          },
+        }
       : skipToken,
   );
   const dateLocale = useDateFnsLocale() ?? enUS;
@@ -306,18 +312,21 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       ...(navigation.scheduled
         ? { scheduled: { failed: scheduledFailed } }
         : {}),
-      ...(navigation.recentAssistants.shown
+      ...(navigation.assistants
         ? {
             recentAssistants: {
               collapsible: navigation.recentAssistants.collapsible,
               folded: folds.assistants,
               loading: frequent.isLoading,
-              assistants: frequent.error
-                ? []
-                : (frequent.data?.assistants ?? []).map(({ id, name }) => ({
-                    id,
-                    name,
-                  })),
+              assistants: sidebarAssistants(
+                assistantPins.pins,
+                recentShown ? (frequent.data?.assistants ?? []) : [],
+                FREQUENT_ASSISTANTS_LIMIT,
+              ).map(({ id, name }) => ({
+                id,
+                name,
+                pinAction: assistantPins.menu(id).entry,
+              })),
             },
           }
         : {}),
@@ -362,11 +371,11 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     navigation.activePage,
     navigation.assistants,
     navigation.scheduled,
-    navigation.recentAssistants.shown,
     navigation.recentAssistants.collapsible,
     scheduledFailed,
     frequent.isLoading,
-    frequent.error,
+    assistantPins,
+    recentShown,
     frequent.data,
     now,
     dateLocale,
@@ -403,7 +412,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           ).find((key) => PANEL_ROW_ID[key] === id);
           if (header) input.on.header[header]();
         } else if (section === PANEL_SECTION_ID.recentAssistants) {
-          input.on.assistant(id);
+          void assistantPins.open(id, input.on.assistant);
         } else {
           input.on.selectSession(id);
         }
@@ -436,6 +445,15 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           });
         } else if (pick.menu === CHAT_LIST_PANEL_MENU.row) {
           const rowId = payloadText(payload, "row");
+          if (
+            rowId &&
+            payloadText(payload, "section") ===
+              PANEL_SECTION_ID.recentAssistants
+          ) {
+            const action = assistantPins.menu(rowId);
+            if (pick.itemId === action.entry.id) action.choose();
+            return;
+          }
           const session = rowId
             ? sessionIn(payloadText(payload, "section"), rowId)
             : undefined;

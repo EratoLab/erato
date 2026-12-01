@@ -16,6 +16,8 @@ import { ArrowLeftIcon } from "@/components/ui/icons";
 import { usePageAlignment } from "@/hooks/ui";
 import {
   assistantHubConfigQuery,
+  assistantPinsQuery,
+  listAssistantsQuery,
   frequentAssistantsQuery,
   getAssistantQuery,
   startingAssistantQuery,
@@ -61,6 +63,12 @@ const refreshAfterVersionChange = (
   return Promise.all([
     queryClient.invalidateQueries({
       queryKey: assistantHubConfigQuery({}).queryKey.slice(0, -1),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: assistantPinsQuery({}).queryKey,
+    }),
+    queryClient.invalidateQueries({
+      queryKey: listAssistantsQuery({}).queryKey,
     }),
     queryClient.invalidateQueries({
       queryKey: startingAssistantQuery({}).queryKey,

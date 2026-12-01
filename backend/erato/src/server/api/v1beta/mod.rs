@@ -4,6 +4,7 @@ pub mod approval_speech_style;
 pub mod approval_voice_commands;
 pub mod assistant_hub;
 pub mod assistant_ownership;
+pub mod assistant_pins;
 pub mod assistant_usage;
 pub mod assistants;
 pub mod audio_transcription;
@@ -172,6 +173,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
 
     // build our application with a route
     let me_routes = Router::new()
+        .route(
+            "/assistant-pins",
+            get(assistant_pins::assistant_pins).put(assistant_pins::set_assistant_pin),
+        )
         .route("/profile", get(profile))
         .route("/profile/preferences", put(update_profile_preferences))
         .route("/facets", get(facets))
@@ -667,6 +672,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         sharepoint::get_drive_item_children,
         entra_id::list_organization_users,
         entra_id::list_organization_groups,
+        assistant_pins::assistant_pins,
+        assistant_pins::set_assistant_pin,
         starting_assistant::starting_assistant
     ),
     components(schemas(
@@ -4257,6 +4264,7 @@ pub async fn frequent_assistants(
         &user_id,
         limit,
         days,
+        app_state.config.assistant_hub.enabled,
     )
     .await
     .map_err(log_internal_server_error)?;

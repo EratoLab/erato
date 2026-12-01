@@ -401,6 +401,19 @@ CREATE TABLE public.assistant_hub_reviews (
 
 
 --
+-- Name: assistant_pins; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assistant_pins (
+    user_id uuid NOT NULL,
+    assistant_id uuid,
+    hub_assistant_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT assistant_pins_check CHECK ((num_nonnulls(assistant_id, hub_assistant_id) = 1))
+);
+
+
+--
 -- Name: assistants; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1197,6 +1210,22 @@ ALTER TABLE ONLY public.assistant_hub_reviews
 
 ALTER TABLE ONLY public.assistant_hub_reviews
     ADD CONSTRAINT assistant_hub_reviews_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assistant_pins assistant_pins_user_id_assistant_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_user_id_assistant_id_key UNIQUE (user_id, assistant_id);
+
+
+--
+-- Name: assistant_pins assistant_pins_user_id_hub_assistant_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_user_id_hub_assistant_id_key UNIQUE (user_id, hub_assistant_id);
 
 
 --
@@ -2472,6 +2501,30 @@ ALTER TABLE ONLY public.assistant_hub_reviews
 
 ALTER TABLE ONLY public.assistant_hub_reviews
     ADD CONSTRAINT assistant_hub_reviews_version_id_fkey FOREIGN KEY (assistant_hub_assistant_version_id) REFERENCES public.assistant_hub_assistant_versions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_pins assistant_pins_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_assistant_id_fkey FOREIGN KEY (assistant_id) REFERENCES public.assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_pins assistant_pins_hub_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_hub_assistant_id_fkey FOREIGN KEY (hub_assistant_id) REFERENCES public.assistant_hub_assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_pins assistant_pins_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
 --

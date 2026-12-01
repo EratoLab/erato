@@ -788,6 +788,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "include_published",
+            "in": "query",
+            "description": "Include current Hub publications in the shared assistant listing.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2000,6 +2009,63 @@
           },
           "401": {
             "description": "When no valid JWT token is provided"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1beta/me/assistant-pins": {
+      "get": {
+        "tags": [
+          "assistant_pins"
+        ],
+        "operationId": "assistant_pins",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantPinsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "assistant_pins"
+        ],
+        "operationId": "set_assistant_pin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssistantPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Pin state saved"
+          },
+          "404": {
+            "description": "Assistant unavailable"
+          },
+          "409": {
+            "description": "Assistant pin limit reached"
           }
         },
         "security": [
@@ -7753,6 +7819,26 @@
             "items": {
               "$ref": "#/components/schemas/AssistantHubVersion"
             }
+          }
+        }
+      },
+      "AssistantPinsResponse": {
+        "type": "object",
+        "required": [
+          "assistants",
+          "limit"
+        ],
+        "properties": {
+          "assistants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedAssistant"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -13761,6 +13847,26 @@
           "variant"
         ]
       },
+      "PinnedAssistant": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "hub_assistant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "PolicyGuideConfig": {
         "type": "object",
         "required": [
@@ -14986,6 +15092,22 @@
             }
           }
         ]
+      },
+      "SetAssistantPinRequest": {
+        "type": "object",
+        "required": [
+          "assistant_id",
+          "pinned"
+        ],
+        "properties": {
+          "assistant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        }
       },
       "SetShareLinkRequest": {
         "type": "object",

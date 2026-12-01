@@ -80,6 +80,10 @@ export const WEB_MENUS: Record<string, WebMenuReason> = {
     stays: "for now",
     why: "pin on a past chat's card",
   },
+  "components/ui/Chat/FrequentAssistantsList.tsx": {
+    stays: "for now",
+    why: "the native chat list panel supplies its own menu for pinning and unpinning assistants",
+  },
   "components/ui/Scheduled/ScheduledItemRow.tsx": {
     stays: "for now",
     why: "a scheduled item's actions, two of them confirmed",

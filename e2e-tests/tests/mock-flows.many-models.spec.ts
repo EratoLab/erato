@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   abortActiveStreamingRequest,
+  assistantCardButton,
   chatIsReadyToChat,
   ensureOpenSidebar,
   setupStreamingRequestAbortHook,
@@ -1148,9 +1149,7 @@ test(
     );
     await page.waitForURL("/assistants/created", { timeout: 10000 });
 
-    const assistantButton = page.getByRole("button", {
-      name: new RegExp(assistantName),
-    });
+    const assistantButton = assistantCardButton(page, assistantName);
     await expect(assistantButton).toBeVisible();
     await assistantButton.click();
 

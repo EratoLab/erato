@@ -231,6 +231,9 @@ pub struct ListAssistantsQuery {
     /// Whether to include archived assistants. Defaults to false.
     #[serde(default)]
     pub include_archived: bool,
+    /// Include current Hub publications in the shared assistant listing.
+    #[serde(default)]
+    pub include_published: bool,
 }
 
 fn default_sharing_relation() -> String {
@@ -700,12 +703,12 @@ pub async fn list_assistants(
     }
 
     // Get all assistants for the user with the specified filter
-    let assistants = assistant::get_user_assistants(
+    let (assistants, publications) = assistant::list_user_assistants(
         &app_state.db,
-        &policy,
         &me_user.to_subject(),
         &query.sharing_relation,
         query.include_archived,
+        query.include_published && app_state.config.assistant_hub.enabled,
     )
     .await
     .map_err(log_internal_server_error)?;
@@ -762,8 +765,9 @@ pub async fn list_assistants(
             archived_at: assistant.archived_at,
             can_transfer_ownership: app_state.config.assistants.enabled
                 && assistant.owner_user_id.to_string() == me_user.id,
-            can_share: shareable_ids.contains(&assistant.id),
-            can_edit: editable_ids.contains(&assistant.id),
+            can_share: !publications.contains(&assistant.id)
+                && shareable_ids.contains(&assistant.id),
+            can_edit: !publications.contains(&assistant.id) && editable_ids.contains(&assistant.id),
         });
     }
 
