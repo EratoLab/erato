@@ -3999,6 +3999,122 @@ export const useUpdateChat = (
   });
 };
 
+export type GetChatAssistantPathParams = {
+  /**
+   * The existing chat ID
+   *
+   * @format uuid
+   */
+  chatId: string;
+};
+
+export type GetChatAssistantError = Fetcher.ErrorWrapper<undefined>;
+
+export type GetChatAssistantVariables = {
+  pathParams: GetChatAssistantPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchGetChatAssistant = (
+  variables: GetChatAssistantVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantWithFiles,
+    GetChatAssistantError,
+    undefined,
+    {},
+    {},
+    GetChatAssistantPathParams
+  >({
+    url: "/api/v1beta/me/chats/{chatId}/assistant",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function getChatAssistantQuery(variables: GetChatAssistantVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.AssistantWithFiles>;
+};
+
+export function getChatAssistantQuery(
+  variables: GetChatAssistantVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantWithFiles>)
+    | reactQuery.SkipToken;
+};
+
+export function getChatAssistantQuery(
+  variables: GetChatAssistantVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/chats/{chatId}/assistant",
+      operationId: "getChatAssistant",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetChatAssistant(variables, signal),
+  };
+}
+
+export const useSuspenseGetChatAssistant = <
+  TData = Schemas.AssistantWithFiles,
+>(
+  variables: GetChatAssistantVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantWithFiles,
+      GetChatAssistantError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantWithFiles,
+    GetChatAssistantError,
+    TData
+  >({
+    ...getChatAssistantQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetChatAssistant = <TData = Schemas.AssistantWithFiles,>(
+  variables: GetChatAssistantVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantWithFiles,
+      GetChatAssistantError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantWithFiles,
+    GetChatAssistantError,
+    TData
+  >({
+    ...getChatAssistantQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type CompactChatPathParams = {
   /**
    * Chat ID
@@ -10657,6 +10773,11 @@ export type QueryOperation =
       path: "/api/v1beta/me/chats/{chatId}";
       operationId: "chatDetail";
       variables: ChatDetailVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/chats/{chatId}/assistant";
+      operationId: "getChatAssistant";
+      variables: GetChatAssistantVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/me/client-operations";

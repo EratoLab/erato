@@ -82,6 +82,7 @@ import {
   chatMessagesQuery as buildChatMessagesQuery,
   fetchAbortMessageStream,
   fetchChatMessages,
+  getAssistantQuery,
   listMcpServerToolsQuery,
   listUserToolApprovalSettingsQuery,
   profileQuery,
@@ -2603,6 +2604,19 @@ export function useChatMessaging(
               errorEvent,
               "SSE connection error",
             );
+            if (
+              assistantId &&
+              !previousMessageId &&
+              !effectiveChatIdForRequest &&
+              connectionError instanceof FrontendRequestError &&
+              connectionError.response?.status === 404
+            ) {
+              void queryClient.invalidateQueries({
+                queryKey: getAssistantQuery({ pathParams: { assistantId } })
+                  .queryKey,
+                exact: true,
+              });
+            }
             logger.error(
               "[DEBUG_STREAMING] SSE connection error in useChatMessaging:",
               connectionError,
@@ -2865,6 +2879,7 @@ export function useChatMessaging(
       isSubmittingForKey,
       setSubmittingForKey,
       updateChatForSeed,
+      queryClient,
     ],
   );
 

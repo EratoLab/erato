@@ -19,7 +19,7 @@ use sea_orm::TransactionTrait;
 use sea_orm::prelude::*;
 use sea_orm::{
     ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, FromQueryResult, QueryFilter,
-    QueryOrder,
+    QueryOrder, QuerySelect,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::types::chrono::Utc;
@@ -553,6 +553,7 @@ async fn create_seeded_chat(
     // never an empty envelope `{}` — the generated `assistant_id` column
     // reads the same either way, but only one of the two shapes is written.
     let assistant_configuration = if let Some(aid) = assistant_id {
+        crate::models::assistant::get_assistant_by_id(conn, policy, subject, *aid).await?;
         Some(ChatConfiguration::new(*aid).to_json()?)
     } else {
         None
@@ -583,6 +584,15 @@ async fn create_seeded_chat(
     }
     let observation = policy.observe_facts().await?;
     let txn = conn.begin().await?;
+    if let Some(id) = assistant_id {
+        // Serialize creation with an archive racing the access check.
+        Assistants::find_by_id(*id)
+            .filter(crate::db::entity::assistants::Column::ArchivedAt.is_null())
+            .lock_shared()
+            .one(&txn)
+            .await?
+            .ok_or_else(|| eyre!("Assistant not found or archived"))?;
+    }
     let created_chat = chats::Entity::insert(new_chat)
         .exec_with_returning(&txn)
         .await?;
@@ -1707,6 +1717,25 @@ pub struct ChatDetail {
     pub created_via: ChatCreatedVia,
 }
 
+pub async fn get_readable_chat(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    chat_id: &Uuid,
+) -> Result<chats::Model, Report> {
+    authorize!(
+        policy,
+        subject,
+        &Resource::Chat(chat_id.as_hyphenated().to_string()),
+        Action::Read
+    )?;
+
+    policy
+        .load_chat_model(conn, *chat_id)
+        .await?
+        .ok_or_else(|| eyre!("Chat with ID {} not found", chat_id))
+}
+
 /// Load one chat, authorized the same way its message history is.
 ///
 /// The origin title is resolved under the same owner filter the listing uses:
@@ -1719,17 +1748,7 @@ pub async fn get_chat_detail(
     subject: &Subject,
     chat_id: &Uuid,
 ) -> Result<ChatDetail, Report> {
-    authorize!(
-        policy,
-        subject,
-        &Resource::Chat(chat_id.as_hyphenated().to_string()),
-        Action::Read
-    )?;
-
-    let chat = policy
-        .load_chat_model(conn, *chat_id)
-        .await?
-        .ok_or_else(|| eyre!("Chat with ID {} not found", chat_id))?;
+    let chat = get_readable_chat(conn, policy, subject, chat_id).await?;
 
     let assistant_name = match chat.assistant_id {
         Some(assistant_id) => Assistants::find_by_id(assistant_id)

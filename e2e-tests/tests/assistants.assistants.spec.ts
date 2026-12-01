@@ -367,9 +367,8 @@ test.describe("Assistant Management", () => {
 });
 
 test.describe.serial("Pirate Assistant Lifecycle", () => {
-  let assistantId: string;
+  let startUrl: string;
   let chatUrl: string;
-  let chatId: string;
   let assistantName: string;
 
   test(
@@ -435,6 +434,8 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       // Verify we're in the assistant's chat context (URL should contain assistant ID)
       expect(page.url()).toContain("/a/");
 
+      startUrl = page.url();
+
       // Send a message to the assistant
       const textbox = page.getByRole("textbox", { name: /type a message/i });
       await textbox.fill("Hello!");
@@ -446,9 +447,8 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       // Verify that a response was received
       await expect(page.getByTestId("message-assistant")).toBeVisible();
 
-      // Store the chat URL and ID for later tests
+      // Reopen this conversation after archive.
       chatUrl = page.url();
-      chatId = chatUrl.split("/").pop()!;
     },
   );
 
@@ -456,6 +456,13 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
     "should archive the Pirate assistant via the assistants page",
     { tag: TAG_CI },
     async ({ page }) => {
+      const startTab = await page.context().newPage();
+      await startTab.goto(startUrl);
+      const composer = startTab.getByRole("textbox", {
+        name: /type a message/i,
+      });
+      await expect(composer).toBeVisible();
+
       // Navigate to the assistants page
       await page.goto("/assistants/created");
 
@@ -491,6 +498,15 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       await expect(
         page.getByRole("heading", { name: assistantName }),
       ).toHaveCount(0, { timeout: 5000 });
+
+      await composer.fill("Start after archive");
+      await composer.press("Enter");
+      await expect(startTab.getByText("Assistant unavailable")).toBeVisible();
+      await expect(composer).toHaveCount(0);
+      await startTab.reload();
+      await expect(startTab.getByText("Assistant unavailable")).toBeVisible();
+      await expect(composer).toHaveCount(0);
+      await startTab.close();
     },
   );
 
@@ -512,6 +528,11 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       // Verify the previous messages are still there
       await expect(page.getByTestId("message-user")).toBeVisible();
       await expect(page.getByTestId("message-assistant")).toBeVisible();
+      const composer = page.getByRole("textbox", { name: /type a message/i });
+      await composer.fill("Hello again!");
+      await composer.press("Enter");
+      await expect(page.getByTestId("message-assistant")).toHaveCount(2);
+      await chatIsReadyToChat(page);
     },
   );
 });

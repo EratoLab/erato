@@ -395,6 +395,11 @@ msgid "assistant.loading"
 msgstr "Loading assistant..."
 
 #. js-lingui-explicit-id
+#: src/pages/AssistantChatSpacePage.tsx
+msgid "assistant.unavailable"
+msgstr "Assistant unavailable"
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantUsagePage.tsx
 msgid "assistant.usage.back"
 msgstr "Back to assistants"
