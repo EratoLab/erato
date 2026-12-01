@@ -219,10 +219,11 @@ const button = (
           ...(audioMode?.choice ? { menu: audioModeMenu() } : {}),
         };
       }
+      // The ×, so it is not taken for the square that stops an answer.
       return {
         kind: "audio",
         label: audioModeButtonLabel(true),
-        icon: { name: "stop" },
+        icon: { name: "end" },
         on: true,
         ...(audioMode.starting ? { busy: true } : {}),
       };

@@ -29,20 +29,28 @@ const markSeen = () => {
 /**
  * Once, at the first spoken conversation a host app shows outside the page
  * (`voiceActivity`), while the system asks whether to allow it: where to
- * find it, so the person does not turn it off unawares. It goes with the
- * conversation, or when dismissed.
+ * find it, so the person does not turn it off unawares. It goes once the
+ * voice first speaks, with the conversation, or when dismissed.
  */
-export function VoiceActivityHint({ conversation }: { conversation: boolean }) {
+export function VoiceActivityHint({
+  conversation,
+  speaking = false,
+}: {
+  conversation: boolean;
+  /** The voice speaks: the conversation is under way. */
+  speaking?: boolean;
+}) {
   const [shown, setShown] = useState(false);
   useEffect(() => {
-    if (!conversation) {
+    // Not while the voice speaks: then the conversation is already under way.
+    if (!conversation || speaking) {
       setShown(false);
       return;
     }
     if (seen()) return;
     markSeen();
     setShown(true);
-  }, [conversation]);
+  }, [conversation, speaking]);
   const text = t({
     id: "chat.audio.voiceActivity.hint",
     message: "You can control the conversation from the Lock Screen.",

@@ -4337,7 +4337,10 @@ export const ChatInput = ({
         onSubmit={handleComposerSubmit}
       >
         <ConnectionWarning />
-        <VoiceActivityHint conversation={voiceActivityShown} />
+        <VoiceActivityHint
+          conversation={voiceActivityShown}
+          speaking={audioStatus === "speaking"}
+        />
 
         {/* Token usage warnings */}
         <ChatInputTokenUsage
