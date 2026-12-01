@@ -730,6 +730,13 @@ pub async fn resolve_sequence(
                                 // Receipts from before ERMAIN-1274 become real
                                 // calls again.
                                 let input_msg = normalize_historical_input_message(input_msg);
+                                let Some(input_msg) = (if asks_for_spoken_part {
+                                    Some(input_msg)
+                                } else {
+                                    without_spoken_parts(input_msg)
+                                }) else {
+                                    continue;
+                                };
                                 if include_system || !matches!(input_msg.role, MessageRole::System)
                                 {
                                     input_messages.push(input_msg);
@@ -820,6 +827,30 @@ pub async fn resolve_sequence(
     let resolved = ResolvedChatSequence::new(input_messages);
 
     Ok((resolved, unresolved))
+}
+
+/// An earlier reply from a saved prompt, for a turn that does not ask for a
+/// spoken part: a spoken turn saved its history with the spoken parts, and
+/// this turn would copy them. `None` when nothing but a spoken part is left.
+fn without_spoken_parts(message: InputMessage) -> Option<InputMessage> {
+    if message.role != MessageRole::Assistant {
+        return Some(message);
+    }
+    match message.content {
+        ContentPart::Spoken(_) => None,
+        ContentPart::Text(ContentPartText { text }) => {
+            crate::services::speech::reply_split::without_spoken_markup(&text).map(|text| {
+                InputMessage {
+                    role: message.role,
+                    content: ContentPart::Text(ContentPartText { text }),
+                }
+            })
+        }
+        content => Some(InputMessage {
+            role: message.role,
+            content,
+        }),
+    }
 }
 
 /// Shared with the approval continuation, which rebuilds the model context of a

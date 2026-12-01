@@ -286,7 +286,7 @@ pub fn report_chat_provider_generation_error(chat_provider_id: &str, error: &Gen
 }
 
 /// A reply asked to be split into a spoken and a written part that did not
-/// keep the format: `no_open`, `unclosed`, `too_long` or `formatted`.
+/// keep the format: `no_open`, `unclosed` or `too_long`.
 pub fn report_reply_split_fallback(reason: &'static str) {
     counter!(REPLY_SPLIT_FALLBACK_METRIC, "reason" => reason).increment(1);
 }
