@@ -3061,10 +3061,13 @@ describe("useAudioDictationRecorder in a conversation the app shell's voice audi
       await act(async () => {
         hook.result.current.toggleDictation();
       });
+      // The recording starts on the closed shell; its watchdog then finds
+      // the shell gone, says so and stops it, a moment later. Starting ends
+      // before that, so it is the error and the stop that are waited for.
       await waitFor(() =>
-        expect(hook.result.current.isDictationStarting).toBe(false),
+        expect(hook.result.current.dictationError).toMatch(/disconnected/),
       );
-      expect(hook.result.current.dictationError).toMatch(/disconnected/);
+      await waitFor(() => expect(hook.result.current.isDictating).toBe(false));
       expect(
         request.mock.calls.filter(([method]) => method === "voiceAudio.open"),
       ).toHaveLength(1);
