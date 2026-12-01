@@ -204,12 +204,13 @@ enum DictationServerControlFrame {
 #[derive(Default)]
 struct ConversationalTurn {
     conversational: bool,
-    chat_id: Option<Uuid>,
     /// Each piece's words and the language the recognizer heard in it.
     pieces: BTreeMap<usize, (String, Option<String>)>,
     /// The languages the voice may speak to the user, resolved when the turn
     /// starts, so a changed setting applies from the next turn.
     languages: Option<SpokenLanguageResponse>,
+    /// The chat's spoken language when the turn starts, where still allowed.
+    chat_language: Option<String>,
 }
 
 impl ConversationalTurn {
@@ -222,14 +223,23 @@ impl ConversationalTurn {
             .join(" ")
     }
 
-    /// The languages to tell the recognizer to expect; none outside
-    /// conversation mode or where any language may come.
+    /// The languages to tell the recognizer to expect, the chat's first: a
+    /// short answer ("ja, bitte") carries too little sound for the recognizer
+    /// to tell the language on its own. None outside conversation mode, or
+    /// where any language may come and the chat has none yet.
     fn expected_languages(&self) -> Vec<String> {
-        self.languages
+        let mut expected: Vec<String> = self.chat_language.iter().cloned().collect();
+        let allowed = self
+            .languages
             .as_ref()
             .and_then(SpokenLanguageResponse::recognizer_hint)
-            .map(<[String]>::to_vec)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for language in allowed {
+            if !expected.contains(language) {
+                expected.push(language.clone());
+            }
+        }
+        expected
     }
 
     /// The language the recognizer heard in most of the turn's words; none
@@ -262,15 +272,6 @@ async fn decide_spoken_language(
     if text.is_empty() {
         return None;
     }
-    let chat_language = match turn.chat_id {
-        Some(chat_id) => spoken_language::of_chat(&app_state.db, chat_id, &me_user.id)
-            .await
-            .unwrap_or_else(|error| {
-                warn!(%error, "Cannot read the chat's spoken language");
-                None
-            }),
-        None => None,
-    };
     let languages = match &turn.languages {
         Some(languages) => languages.clone(),
         None => spoken_language_settings::resolve_for(app_state, me_user).await,
@@ -279,20 +280,34 @@ async fn decide_spoken_language(
         [] => Candidates::Any,
         list => Candidates::Only(list),
     };
-    // A chat begun in a language that is no longer allowed does not keep it.
-    let chat_language = chat_language
-        .filter(|code| languages.candidates.is_empty() || languages.candidates.contains(code));
     let recognizer_language = turn.recognizer_language();
     let decision = spoken_language::decide(SpokenLanguageInput {
         text: &text,
         recognizer_language: recognizer_language.as_deref(),
         candidates,
-        chat_language: chat_language.as_deref(),
+        chat_language: turn.chat_language.as_deref(),
         main_language: &languages.main,
         follow_speaker: languages.follow_speaker,
     });
     decision.log();
     Some(decision.language)
+}
+
+/// The chat's spoken language, unless the chat began in one that is no
+/// longer allowed.
+async fn allowed_chat_language(
+    app_state: &AppState,
+    me_user: &MeProfile,
+    chat_id: Uuid,
+    languages: &SpokenLanguageResponse,
+) -> Option<String> {
+    spoken_language::of_chat(&app_state.db, chat_id, &me_user.id)
+        .await
+        .unwrap_or_else(|error| {
+            warn!(%error, "Cannot read the chat's spoken language");
+            None
+        })
+        .filter(|code| languages.candidates.is_empty() || languages.candidates.contains(code))
 }
 
 /// Maps any transcription failure to a protocol code and a short message.
@@ -543,16 +558,23 @@ async fn handle_dictation_control_frame(
             });
             *audio_feature = Some(selected_audio_feature);
             let conversational = matches!(mode, DictationMode::Conversational);
+            let chat_id = chat_id.as_deref().and_then(|id| Uuid::parse_str(id).ok());
             let languages = if conversational {
                 Some(spoken_language_settings::resolve_for_turn(app_state, me_user).await)
             } else {
                 None
             };
+            let chat_language = match (chat_id, &languages) {
+                (Some(chat_id), Some(languages)) => {
+                    allowed_chat_language(app_state, me_user, chat_id, languages).await
+                }
+                _ => None,
+            };
             *turn = ConversationalTurn {
                 conversational,
-                chat_id: chat_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
                 pieces: BTreeMap::new(),
                 languages,
+                chat_language,
             };
             *chunk_duration_ms = Some(resolved_chunk_duration_ms);
             *next_chunk_index = 0;
@@ -2130,8 +2152,8 @@ mod tests {
     fn a_turn_takes_the_recognizer_language_of_most_of_its_words() {
         let turn = |pieces: &[(&str, Option<&str>)]| ConversationalTurn {
             conversational: true,
-            chat_id: None,
             languages: None,
+            chat_language: None,
             pieces: pieces
                 .iter()
                 .enumerate()
@@ -2151,6 +2173,39 @@ mod tests {
         assert_eq!(
             turn(&[("abc", Some("de")), ("xyz", Some("en"))]).recognizer_language(),
             None
+        );
+    }
+
+    #[test]
+    fn the_recognizer_expects_the_chats_language_first() {
+        let languages = |candidates: &[&str]| SpokenLanguageResponse {
+            follow_speaker: true,
+            candidates: candidates.iter().map(|code| code.to_string()).collect(),
+            main: candidates.first().unwrap_or(&"en").to_string(),
+            allowed: Vec::new(),
+            own: Vec::new(),
+            app_language: "en".into(),
+            source: spoken_language_settings::SpokenLanguageSource::Deployment,
+            audience: None,
+            user_choice: true,
+        };
+        let turn = |candidates: &[&str], chat: Option<&str>| ConversationalTurn {
+            conversational: true,
+            languages: Some(languages(candidates)),
+            chat_language: chat.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(turn(&[], Some("de")).expected_languages(), ["de"]);
+        assert_eq!(
+            turn(&["en", "de", "fr"], Some("de")).expected_languages(),
+            ["de", "en", "fr"]
+        );
+        assert_eq!(turn(&["en", "de"], None).expected_languages(), ["en", "de"]);
+        assert!(turn(&[], None).expected_languages().is_empty());
+        assert!(
+            ConversationalTurn::default()
+                .expected_languages()
+                .is_empty()
         );
     }
 
