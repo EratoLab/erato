@@ -43,6 +43,35 @@ export const recordingButtonLabel = (phase: ComposerCapturePhase): string =>
 export const audioModeButtonLabel = (on: boolean): string =>
   on ? t`Stop audio mode` : t`Start audio mode`;
 
+/** The audio modes a person chooses between where both are on. */
+export type AudioModeChoice = "conversation" | "transcript";
+
+export const AUDIO_MODE_CHOICES: readonly AudioModeChoice[] = [
+  "conversation",
+  "transcript",
+];
+
+export const isAudioModeChoice = (id: string): id is AudioModeChoice =>
+  (AUDIO_MODE_CHOICES as readonly string[]).includes(id);
+
+/** The choice's title, on the web composer's card and the app's menu. */
+export const audioModeChoiceTitle = (): string => t`Choose audio mode`;
+
+export const audioModeChoiceLabel = (mode: AudioModeChoice): string =>
+  mode === "conversation" ? t`Conversational` : t`Transcript`;
+
+/** What a mode does, under its name in the app's menu: the card's explanation, split. */
+export const audioModeChoiceSubtitle = (mode: AudioModeChoice): string =>
+  mode === "conversation"
+    ? t({
+        id: "chat.audio.mode.choice.conversation",
+        message: "Auto-send after a pause",
+      })
+    : t({
+        id: "chat.audio.mode.choice.transcript",
+        message: "Manual audio attachment",
+      });
+
 /** What audio mode is doing, where the field was. */
 export type ComposerAudioStatus =
   | "speaking"

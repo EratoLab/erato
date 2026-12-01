@@ -1958,6 +1958,16 @@ msgstr "„{heldHesitation}“ · Ich höre weiter zu"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.conversation"
+msgstr "Nach einer Pause automatisch senden"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.transcript"
+msgstr "Aufnahme selbst als Audioanhang hinzufügen"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.mode.end"
 msgstr "Gespräch beenden"
 
@@ -12748,7 +12758,7 @@ msgstr "Chatmodell"
 msgid "chat_models.<chat-provider-id>.description"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Choose audio mode"
 msgstr "Audiomodus wählen"
 
@@ -12830,7 +12840,7 @@ msgstr "Die Kontextnutzung überschreitet die Modellkapazität. Der Assistent ka
 #~ msgid "Continuing the original task"
 #~ msgstr "Die ursprüngliche Aufgabe wird fortgesetzt"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Conversational"
 msgstr "Gespräch"
 
@@ -14097,8 +14107,8 @@ msgstr ""
 #~ msgid "Transcribing"
 #~ msgstr "Transkribieren"
 
-#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/FileUpload/AudioTranscriptExcerpt.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Transcript"
 msgstr "Transkript"
 

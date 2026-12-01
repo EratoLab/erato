@@ -1958,6 +1958,16 @@ msgstr "“{heldHesitation}” · Still listening"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.conversation"
+msgstr "Auto-send after a pause"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.transcript"
+msgstr "Manual audio attachment"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.mode.end"
 msgstr "End conversation"
 
@@ -12748,7 +12758,7 @@ msgstr "Chat model"
 msgid "chat_models.<chat-provider-id>.description"
 msgstr "chat_models.<chat-provider-id>.description"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Choose audio mode"
 msgstr "Choose audio mode"
 
@@ -12830,7 +12840,7 @@ msgstr "Context usage exceeds model capacity. The assistant can't be created lik
 #~ msgid "Continuing the original task"
 #~ msgstr "Continuing the original task"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Conversational"
 msgstr "Conversational"
 
@@ -14097,8 +14107,8 @@ msgstr "Tools"
 #~ msgid "Transcribing"
 #~ msgstr "Transcribing"
 
-#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/FileUpload/AudioTranscriptExcerpt.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Transcript"
 msgstr "Transcript"
 

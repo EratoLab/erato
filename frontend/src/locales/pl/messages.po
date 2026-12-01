@@ -1958,6 +1958,16 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.conversation"
+msgstr "Automatyczne wysyłanie po pauzie"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.transcript"
+msgstr "Ręczny załącznik audio"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.mode.end"
 msgstr "Zakończ rozmowę"
 
@@ -12748,9 +12758,9 @@ msgstr "Model czatu"
 msgid "chat_models.<chat-provider-id>.description"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Choose audio mode"
-msgstr ""
+msgstr "Wybierz tryb audio"
 
 #: src/components/ui/FileUpload/FileUpload.tsx
 #~ msgid "Clear All"
@@ -12830,9 +12840,9 @@ msgstr "Wykorzystanie kontekstu przekracza pojemność modelu. Asystent nie moż
 #~ msgid "Continuing the original task"
 #~ msgstr "Kontynuowanie pierwotnego zadania"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Conversational"
-msgstr ""
+msgstr "Rozmowa"
 
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copied"
@@ -14097,8 +14107,8 @@ msgstr ""
 #~ msgid "Transcribing"
 #~ msgstr "Transkrybowanie"
 
-#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/FileUpload/AudioTranscriptExcerpt.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Transcript"
 msgstr "Transkrypcja"
 
@@ -14156,7 +14166,7 @@ msgstr "Przesyłanie pliku"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Use conversational mode for auto-send after a pause, or transcript mode for a manual audio attachment."
-msgstr ""
+msgstr "Użyj trybu rozmowy, aby wysyłać automatycznie po pauzie, lub trybu transkrypcji, aby ręcznie dodać załącznik audio."
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "Used context: {usedContextPercentage}%"

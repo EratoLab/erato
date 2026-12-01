@@ -1676,6 +1676,200 @@ describe("ChatInput", () => {
       });
     });
 
+    // An app's bar is drawn once the "+" menu's entries are known.
+    const offerBarMenu = () => {
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+    };
+    const lastBar = (request: ReturnType<typeof shellAnswers>) =>
+      request.mock.calls
+        .filter(([method]) => method === "composerBar.set")
+        .at(-1)?.[1] as
+        | { buttons: { kind: string; on?: boolean; menu?: unknown }[] }
+        | undefined;
+    const barAnswers = () =>
+      shellAnswers({
+        "composerBar.set": { set: true },
+        "composerBar.setText": { set: true },
+        "composerBar.hide": null,
+      });
+
+    describe("choosing the audio mode in an app's bar", () => {
+      const bothModes = () => {
+        const toggleDictation = vi.fn();
+        const toggleAudioRecording = vi.fn();
+        mockUseAudioTranscriptionFeature.mockReturnValue({
+          enabled: true,
+          maxRecordingDurationSeconds: 1200,
+          showModelSelectorInAudioMode: false,
+        });
+        mockUseAudioDictationFeature.mockReturnValue({
+          enabled: true,
+          maxRecordingDurationSeconds: 1200,
+        });
+        mockUseAudioConversationalFeature.mockReturnValue({
+          enabled: true,
+          maxRecordingDurationSeconds: 1200,
+        });
+        mockUseAudioDictationRecorder.mockReturnValue({
+          isDictating: false,
+          isDictationStarting: false,
+          isDictationCompleting: false,
+          isCapturingAudio: false,
+          dictationError: null,
+          setDictationError: vi.fn(),
+          dictationBars: [2, 2, 2, 2, 2],
+          toggleDictation,
+        });
+        mockUseAudioTranscriptionRecorder.mockReturnValue({
+          isRecording: false,
+          isRecordingUpload: false,
+          recordedDurationsMs: {},
+          recordingError: null,
+          setRecordingError: vi.fn(),
+          recordingBars: [2, 2, 2, 2, 2],
+          retryingAudioFileId: null,
+          retryAudioTranscription: vi.fn(),
+          removeRecordedAudioFile: vi.fn(),
+          clearRecordedAudioFiles: vi.fn(),
+          hasRecordedAudioFile: () => false,
+          toggleAudioRecording,
+        });
+        return { toggleDictation, toggleAudioRecording };
+      };
+      const audioButton = (request: ReturnType<typeof shellAnswers>) =>
+        lastBar(request)?.buttons.find((button) => button.kind === "audio");
+      const choiceCard = () =>
+        useToastStore
+          .getState()
+          .toasts.find(
+            (toast) => toast.id === "chat-input-audio-mode-selector-toast",
+          );
+
+      it("asks in a menu from the bar's audio button of composerBar 3, keeping the bar, and starts the mode picked", async () => {
+        const { toggleAudioRecording, toggleDictation } = bothModes();
+        const request = installHostShell(
+          { composerBar: 3, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        const { container } = await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(audioButton(request)?.menu).toEqual({
+            title: "Choose audio mode",
+            items: [
+              {
+                id: "conversation",
+                label: "Conversational",
+                subtitle: "Auto-send after a pause",
+              },
+              {
+                id: "transcript",
+                label: "Transcript",
+                subtitle: "Manual audio attachment",
+              },
+            ],
+          });
+        });
+        act(() => {
+          emitHostShellEvent("composerBar.chosen", {
+            menu: "audio",
+            itemId: "transcript",
+          });
+        });
+
+        await waitFor(() => {
+          expect(toggleAudioRecording).toHaveBeenCalledTimes(1);
+        });
+        expect(toggleDictation).not.toHaveBeenCalled();
+        expect(choiceCard()).toBeUndefined();
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        );
+      });
+
+      it("starts a conversation picked in the bar's menu", async () => {
+        const { toggleAudioRecording, toggleDictation } = bothModes();
+        const request = installHostShell(
+          { composerBar: 3, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+        await waitFor(() => {
+          expect(audioButton(request)?.menu).toBeDefined();
+        });
+
+        act(() => {
+          emitHostShellEvent("composerBar.chosen", {
+            menu: "audio",
+            itemId: "conversation",
+          });
+        });
+
+        await waitFor(() => {
+          expect(toggleDictation).toHaveBeenCalledTimes(1);
+        });
+        expect(toggleAudioRecording).not.toHaveBeenCalled();
+      });
+
+      it("sends no menu where only one audio mode is on", async () => {
+        bothModes();
+        mockUseAudioTranscriptionFeature.mockReturnValue({
+          enabled: false,
+          maxRecordingDurationSeconds: 1200,
+          showModelSelectorInAudioMode: false,
+        });
+        const request = installHostShell(
+          { composerBar: 3, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(audioButton(request)).toBeDefined();
+        });
+        expect(audioButton(request)?.menu).toBeUndefined();
+      });
+
+      it("keeps the page's card for an app's bar of composerBar 2", async () => {
+        bothModes();
+        const request = installHostShell(
+          { composerBar: 2, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(audioButton(request)).toBeDefined();
+        });
+        expect(audioButton(request)?.menu).toBeUndefined();
+        act(() => {
+          emitHostShellEvent("composerBar.audio", { on: true });
+        });
+        expect(choiceCard()?.title).toBe("Choose audio mode");
+      });
+    });
+
     describe("in audio mode", () => {
       const microphone = (open: boolean, completing = false) => {
         const cancelDictation = vi.fn();
@@ -1722,28 +1916,6 @@ describe("ChatInput", () => {
         expect(mute).toHaveAttribute("aria-pressed", "false");
         expect(status).toHaveTextContent("Audio mode is on");
       });
-
-      const offerBarMenu = () => {
-        const { composerBar } = mockChatInputAddControls.mock.calls.at(
-          -1,
-        )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
-        act(() =>
-          composerBar?.onAddMenu({
-            menu: ADD_MENU_FIXTURES.tools,
-            entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
-            busy: false,
-            disabled: false,
-            choose: vi.fn(),
-            toggle: vi.fn(),
-          }),
-        );
-      };
-      const lastBar = (request: ReturnType<typeof shellAnswers>) =>
-        request.mock.calls
-          .filter(([method]) => method === "composerBar.set")
-          .at(-1)?.[1] as
-          | { buttons: { kind: string; on?: boolean }[] }
-          | undefined;
 
       it("puts the conversation's mute in an app's bar of composerBar 2, and takes the bar's taps", async () => {
         microphone(false);

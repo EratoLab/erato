@@ -166,6 +166,34 @@ describe("describeComposerBar", () => {
     );
   });
 
+  it("asks which audio mode in a menu from the audio button, only where the app's bar opens one", () => {
+    const audio = (name: string) =>
+      describeComposerBar(named(name))?.buttons.find(
+        (button) => button.kind === "audio",
+      );
+    expect(audio("audioChoice")).toEqual(
+      expect.objectContaining({
+        on: false,
+        menu: {
+          title: "Choose audio mode",
+          items: [
+            {
+              id: "conversation",
+              label: "Conversational",
+              subtitle: "Auto-send after a pause",
+            },
+            {
+              id: "transcript",
+              label: "Transcript",
+              subtitle: "Manual audio attachment",
+            },
+          ],
+        },
+      }),
+    );
+    expect(audio("empty")?.menu).toBeUndefined();
+  });
+
   it("keeps the page's own composer, which has the mute, for a conversation where the app's bar draws none", () => {
     expect(describeComposerBar(named("audioWithoutMute"))).toBeNull();
   });

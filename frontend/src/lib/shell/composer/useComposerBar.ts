@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { hostShellWithCapability } from "@/lib/hostShell";
 import {
+  COMPOSER_BAR_AUDIO_MENU_VERSION,
   COMPOSER_BAR_CAPABILITY,
   COMPOSER_BAR_EVENT,
   COMPOSER_BAR_MENU,
@@ -21,6 +22,9 @@ import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
 import { playHaptic } from "@/lib/shellHaptics";
 
+import { isAudioModeChoice } from "./composerTexts";
+
+import type { AudioModeChoice } from "./composerTexts";
 import type {
   ComposerSelection,
   ShellComposerBar,
@@ -41,6 +45,8 @@ export interface ComposerBarHandlers {
   mute: (on: boolean) => void;
   /** An entry of the "+" menu, after the confirmation it asks for. */
   chosen: (itemId: string) => void;
+  /** The mode picked in the audio button's menu. */
+  audioModeChosen: (mode: AudioModeChoice) => void;
   toggled: (itemId: string, on: boolean) => void;
   chipRemoved: (chipId: string) => void;
   chipAction: (chipId: string) => void;
@@ -82,6 +88,13 @@ export const drawsComposerBarMute = (): boolean =>
   hostShellWithCapability(
     COMPOSER_BAR_CAPABILITY,
     COMPOSER_BAR_MUTE_VERSION,
+  ) !== null;
+
+/** The app's bar opens a menu from its audio button. */
+export const drawsComposerBarAudioMenu = (): boolean =>
+  hostShellWithCapability(
+    COMPOSER_BAR_CAPABILITY,
+    COMPOSER_BAR_AUDIO_MENU_VERSION,
   ) !== null;
 
 /**
@@ -153,6 +166,12 @@ export function useComposerBar({
       [COMPOSER_BAR_EVENT.mute]: toggle("mute"),
       [COMPOSER_BAR_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
+        if (pick?.menu === COMPOSER_BAR_MENU.audio) {
+          if (isAudioModeChoice(pick.itemId)) {
+            handlers.audioModeChosen(pick.itemId);
+          }
+          return;
+        }
         if (pick?.menu !== COMPOSER_BAR_MENU.add || !shell) return;
         void chooseMenuEntry(shell, addEntries, pick.itemId).then((entry) => {
           if (entry) handlers.chosen(entry.id);

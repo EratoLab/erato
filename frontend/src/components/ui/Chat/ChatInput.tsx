@@ -127,6 +127,8 @@ import {
 } from "@/lib/shell/composer/composerControls";
 import { ComposerNoticesContext } from "@/lib/shell/composer/composerNotices";
 import {
+  audioModeChoiceLabel,
+  audioModeChoiceTitle,
   audioModeStatusText,
   audioMuteButtonLabel,
   cancelQueuedLabel,
@@ -147,6 +149,7 @@ import {
   describeComposerBar,
 } from "@/lib/shell/composer/describeComposerBar";
 import {
+  drawsComposerBarAudioMenu,
   drawsComposerBarMute,
   offersComposerBar,
   useComposerBar,
@@ -3246,7 +3249,7 @@ export const ChatInput = ({
     if (audioConversationalEnabled) {
       actions.push({
         id: "conversation",
-        label: t`Conversational`,
+        label: audioModeChoiceLabel("conversation"),
         variant: "primary",
         onClick: startConversationalAudioMode,
       });
@@ -3255,7 +3258,7 @@ export const ChatInput = ({
     if (audioTranscriptionEnabled) {
       actions.push({
         id: "transcript",
-        label: t`Transcript`,
+        label: audioModeChoiceLabel("transcript"),
         variant: audioConversationalEnabled ? "secondary" : "primary",
         onClick: startTranscriptAudioMode,
       });
@@ -3270,7 +3273,7 @@ export const ChatInput = ({
       variant: "info",
       hideIcon: true,
       dedupeKey: AUDIO_MODE_SELECTOR_DEDUPE_KEY,
-      title: t`Choose audio mode`,
+      title: audioModeChoiceTitle(),
       description: t`Use conversational mode for auto-send after a pause, or transcript mode for a manual audio attachment.`,
       actions,
     });
@@ -3955,6 +3958,7 @@ export const ChatInput = ({
   const barOffered =
     oneLineComposer && !showDedicatedPicker && offersComposerBar();
   const barDrawsMute = barOffered && drawsComposerBarMute();
+  const barDrawsAudioMenu = barOffered && drawsComposerBarAudioMenu();
   const barColors = useAccentColors(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
@@ -4151,7 +4155,11 @@ export const ChatInput = ({
                       ? { heldHesitation: shownHesitation }
                       : audioStatus,
                   }
-                : { on: false, disabled: isAudioModeButtonDisabled }
+                : {
+                    on: false,
+                    disabled: isAudioModeButtonDisabled,
+                    choice: barDrawsAudioMenu && shouldShowAudioModeSelector,
+                  }
               : undefined,
           recording: audioTranscriptionEnabled
             ? { phase: recordingPhase, disabled: recordingStopDisabled }
@@ -4237,6 +4245,10 @@ export const ChatInput = ({
       if (on !== (microphonePhase !== "off")) toggleDictationByHand();
     },
     chosen: (itemId) => barAddMenu?.choose(itemId),
+    audioModeChosen: (mode) => {
+      if (mode === "conversation") startConversationalAudioMode();
+      else startTranscriptAudioMode();
+    },
     toggled: (itemId, on) => barAddMenu?.toggle(itemId, on),
     chipRemoved: (chipId) => {
       const choice = chipChoice(chipId);
