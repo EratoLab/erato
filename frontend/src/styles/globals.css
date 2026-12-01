@@ -2609,6 +2609,28 @@ body:has(.app-viewport) {
   background: var(--theme-bg-secondary);
 }
 
+/* The viewer fits the slide to the viewport's padding box, so side padding
+   pushes the fitted slide past the right edge. */
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-viewport {
+  padding-inline: 0;
+}
+
+/* The narrow preview is as tall as its slide; until the slide is there, this
+   keeps room for the loading state. */
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-stage {
+  min-height: 12rem;
+}
+
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-toolbar {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding-inline: 8px;
+}
+
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-toolbar__count {
+  min-width: 48px;
+}
+
 /* Footnote reference styling - add square brackets and remove underline */
 a[data-footnote-ref="true"] {
   text-decoration: none;
