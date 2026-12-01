@@ -4195,7 +4195,7 @@
           {
             "name": "query",
             "in": "query",
-            "description": "Optional search query to filter users by displayName.\nUses Microsoft Graph $search parameter with fuzzy, tokenized matching.\nWhen provided (even if empty), only the first page of results is returned for performance.\nThis optimizes search field implementations where typing starts with an empty query.",
+            "description": "Search users by display name and, in name_and_email sharing mode, by email prefix.\nUses Microsoft Graph $search parameter with fuzzy, tokenized matching.\nWhen provided (even if empty), only the first page of results is returned for performance.\nThis optimizes search field implementations where typing starts with an empty query.",
             "required": false,
             "schema": {
               "type": "string"

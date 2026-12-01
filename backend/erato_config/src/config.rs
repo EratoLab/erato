@@ -5808,8 +5808,28 @@ pub enum McpToolApprovalPreset {
     Restrictive,
 }
 
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
+pub struct FrontendSharingConfig {
+    /// Display name, optionally followed by the user's directory email address.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub user_display_mode: SharingUserDisplayMode,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq, Clone, Copy, Facet, HeapSize)]
+#[serde(rename_all = "snake_case")]
+#[repr(C)]
+pub enum SharingUserDisplayMode {
+    #[default]
+    Name,
+    NameAndEmail,
+}
+
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct FrontendConfig {
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub sharing: FrontendSharingConfig,
     /// Offer per-chat reasoning effort choices for reasoning-capable models.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
@@ -6032,6 +6052,7 @@ impl Default for FrontendConfig {
             max_files: default_max_files_per_message(),
             disable_chat_input_autofocus: false,
             keep_tools_dropdown_open: false,
+            sharing: FrontendSharingConfig::default(),
             show_usage_advisory: false,
             chat_input_empty_state_layout: default_chat_input_empty_state_layout(),
             disable_logout: false,
@@ -6056,7 +6077,26 @@ impl Default for FrontendConfig {
 
 #[cfg(test)]
 mod frontend_config_tests {
-    use super::FrontendConfig;
+    use super::{FrontendConfig, SharingUserDisplayMode};
+
+    #[test]
+    fn sharing_user_display_mode_defaults_to_name() {
+        for config in [
+            FrontendConfig::default(),
+            serde_json::from_str("{}").unwrap(),
+        ] {
+            assert_eq!(
+                config.sharing.user_display_mode,
+                SharingUserDisplayMode::Name
+            );
+        }
+        let config: FrontendConfig =
+            serde_json::from_str(r#"{"sharing":{"user_display_mode":"name_and_email"}}"#).unwrap();
+        assert_eq!(
+            config.sharing.user_display_mode,
+            SharingUserDisplayMode::NameAndEmail
+        );
+    }
 
     #[test]
     fn tools_dropdown_defaults_to_closing_and_can_stay_open() {

@@ -37,6 +37,7 @@ const FRONTEND_ENV_KEY_DISABLE_UPLOAD: &str = "DISABLE_UPLOAD";
 const FRONTEND_ENV_KEY_MAX_FILES_PER_MESSAGE: &str = "MAX_FILES_PER_MESSAGE";
 const FRONTEND_ENV_KEY_DISABLE_CHAT_INPUT_AUTOFOCUS: &str = "DISABLE_CHAT_INPUT_AUTOFOCUS";
 const FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN: &str = "KEEP_TOOLS_DROPDOWN_OPEN";
+const FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE: &str = "SHARING_USER_DISPLAY_MODE";
 const FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY: &str = "SHOW_USAGE_ADVISORY";
 const FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT: &str = "CHAT_INPUT_EMPTY_STATE_LAYOUT";
 const FRONTEND_ENV_KEY_DISABLE_LOGOUT: &str = "DISABLE_LOGOUT";
@@ -541,6 +542,10 @@ fn build_frontend_environment_with(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN.to_string(),
         Value::Bool(config.frontend.keep_tools_dropdown_open),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE.to_string(),
+        serde_json::json!(config.frontend.sharing.user_display_mode),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY.to_string(),

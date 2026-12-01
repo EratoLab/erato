@@ -3923,7 +3923,7 @@ export type OrganizationUser = {
   /**
    * The email address of the user
    */
-  mail?: null | undefined;
+  mail?: string | null | undefined;
   /**
    * The subject type ID to use when creating a share grant (always "organization_user_id")
    */

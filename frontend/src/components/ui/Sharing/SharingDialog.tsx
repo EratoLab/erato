@@ -1,6 +1,6 @@
 import { t, msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/Controls/Button";
 import { SegmentedControl } from "@/components/ui/Controls/SegmentedControl";
@@ -73,12 +73,6 @@ export function SharingDialog({
     resourceType,
     resourceId,
   });
-
-  // Selected IDs for checkbox state
-  const selectedIds = useMemo(
-    () => selectedSubjects.map((s) => s.id),
-    [selectedSubjects],
-  );
 
   // Clear selections when filter changes to avoid confusion
   // (user wouldn't see what's selected if it's from the other type)
@@ -302,7 +296,7 @@ export function SharingDialog({
           ) : null}
 
           <SubjectSelector
-            selectedIds={selectedIds}
+            selectedSubjects={selectedSubjects}
             onToggleSubject={handleToggleSubject}
             existingGrants={grants ?? []}
             subjectTypeFilter={subjectTypeFilter}

@@ -100,6 +100,7 @@ const toAudienceSubject = (grant: ShareGrant): AudienceSubject => {
 
   return {
     id: grant.subject_id,
+    mail: grant.user_profile?.mail,
     display_name: grant.user_profile?.display_name ?? grant.subject_id,
     subject_type_id: grant.subject_id_type,
     type: "user",
@@ -891,7 +892,7 @@ export default function AssistantHubSubmitPage() {
                     })}
                   </p>
                   <SubjectSelector
-                    selectedIds={selectedAudience.map((subject) => subject.id)}
+                    selectedSubjects={selectedAudience}
                     onToggleSubject={toggleAudienceSubject}
                   />
                 </Card>

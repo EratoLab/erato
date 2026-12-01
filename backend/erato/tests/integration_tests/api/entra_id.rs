@@ -73,7 +73,9 @@ async fn test_entra_id_list_users(pool: Pool<Postgres>) {
     };
 
     // Set up the test environment with Entra ID enabled
-    let (app_config, _server) = setup_mock_llm_server(None).await;
+    let (mut app_config, _server) = setup_mock_llm_server(None).await;
+    app_config.frontend.sharing.user_display_mode =
+        erato::config::SharingUserDisplayMode::NameAndEmail;
     let app_state = test_app_state_with_entra_id(app_config, pool).await;
 
     let app: Router = router(app_state.clone())
@@ -120,6 +122,32 @@ async fn test_entra_id_list_users(pool: Pool<Postgres>) {
         first_user["display_name"].is_string(),
         "Expected display_name to be a string"
     );
+
+    // Exercise Graph's handling of an actual directory address, including the
+    // punctuation crossing the local-part/domain boundary in a prefix search.
+    if let Some((id, mail)) = users.iter().find_map(|user| {
+        let mail = user["mail"].as_str()?;
+        mail.contains('@').then_some((&user["id"], mail))
+    }) {
+        let (local, domain) = mail.split_once('@').unwrap();
+        let prefix = format!("{local}@{}", domain.chars().take(1).collect::<String>());
+        for query in [mail.to_uppercase(), prefix.to_uppercase()] {
+            let response = server
+                .get("/api/v1beta/me/organization/users")
+                .add_query_param("query", query)
+                .with_bearer_token(TEST_JWT_TOKEN)
+                .with_ms_graph_token(&ms_graph_token)
+                .await;
+            response.assert_status_ok();
+            let results = response.json::<Value>();
+            let matches = results["users"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|user| &user["id"] == id);
+            assert_eq!(matches.count(), 1);
+        }
+    }
 }
 
 /// Test listing organization groups.

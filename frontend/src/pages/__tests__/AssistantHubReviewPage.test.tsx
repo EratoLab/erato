@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -75,10 +77,6 @@ vi.mock("@/components/ui/Feedback/Alert", () => ({
   ),
 }));
 
-vi.mock("@/components/ui/Sharing/ShareGrantsList", () => ({
-  ShareGrantsList: () => null,
-}));
-
 vi.mock("../assistantHubUtils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../assistantHubUtils")>()),
   AssistantHubVersionOverviewSection: () => null,
@@ -127,20 +125,22 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
 
 function renderPage(path: string, queryClient = new QueryClient()) {
   return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route
-            path="/assistant-hub/review"
-            element={<AssistantHubReviewPage />}
-          />
-          <Route
-            path="/assistant-hub/review/:versionId"
-            element={<AssistantHubReviewPage />}
-          />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <I18nProvider i18n={i18n}>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route
+              path="/assistant-hub/review"
+              element={<AssistantHubReviewPage />}
+            />
+            <Route
+              path="/assistant-hub/review/:versionId"
+              element={<AssistantHubReviewPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 
@@ -173,7 +173,44 @@ describe("AssistantHubReviewPage", () => {
   });
 
   afterEach(() => {
+    delete window.SHARING_USER_DISPLAY_MODE;
     vi.restoreAllMocks();
+  });
+
+  it("shows each audience member's directory label or their unresolved subject ID", () => {
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    const grants = ["one@example.com", "two@example.com", "  ", null].map(
+      (mail, index) => ({
+        id: `grant-${index}`,
+        resource_type: "assistant",
+        resource_id: "first-assistant",
+        role: "viewer",
+        subject_id: `user-${index}`,
+        subject_type: "user",
+        subject_id_type: "organization_user_id",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        user_profile:
+          mail === null
+            ? null
+            : {
+                id: `user-${index}`,
+                display_name: "John Doe",
+                subject_type_id: "organization_user_id",
+                mail,
+              },
+      }),
+    );
+    versions = [makeVersion("first", { audience_grants: grants })];
+    renderPage("/assistant-hub/review/first");
+    for (const label of [
+      "John Doe <one@example.com>",
+      "John Doe <two@example.com>",
+      "John Doe",
+      "user-3",
+    ]) {
+      expect(screen.getByText(label)).toBeVisible();
+    }
   });
 
   it("uses independent publication permissions for reviewers in the queue and on a version", () => {
