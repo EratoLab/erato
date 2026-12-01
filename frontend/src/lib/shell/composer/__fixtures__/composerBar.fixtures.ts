@@ -92,6 +92,7 @@ const audioStatuses = everyValue<ComposerAudioStatus>()(
   "speaking",
   "listening",
   "thinking",
+  "muted",
   "on",
 );
 

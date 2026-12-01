@@ -247,6 +247,12 @@ type UseAudioDictationRecorderOptions = {
    * a conversational turn's words are dropped.
    */
   onStoppedByHiddenPage?: () => void;
+  /**
+   * The conversation is muted: the microphone it keeps between turns hears
+   * nothing (its tracks are off), and stays kept also on a hidden page, so it
+   * can listen again there once unmuted.
+   */
+  microphoneMuted?: boolean;
 };
 
 /**
@@ -313,6 +319,7 @@ export function useAudioDictationRecorder({
   chatId,
   onTurnLanguage,
   onStoppedByHiddenPage,
+  microphoneMuted = false,
 }: UseAudioDictationRecorderOptions) {
   const [sessionStatus, dispatchSession] = useReducer(
     dictationSessionReducer,
@@ -668,8 +675,10 @@ export function useAudioDictationRecorder({
    * turn may listen. A conversation that does not listen again by itself (a
    * paused voice, words left in the composer, an error) gives it back then.
    */
+  const mutedRef = useRef(microphoneMuted);
   const releaseIdleMicrophoneLater = useCallback(() => {
     clearIdleRelease();
+    if (mutedRef.current) return;
     idleReleaseTimerRef.current = window.setTimeout(() => {
       idleReleaseTimerRef.current = null;
       if (document.visibilityState === "hidden") closeIdleMicrophone();
@@ -701,6 +710,17 @@ export function useAudioDictationRecorder({
     stopVadEngine,
     unwatchCaptureTrack,
   ]);
+
+  useEffect(() => {
+    mutedRef.current = microphoneMuted;
+    for (const track of mediaStreamRef.current?.getAudioTracks() ?? []) {
+      track.enabled = !microphoneMuted;
+    }
+    if (microphoneMuted) clearIdleRelease();
+    else if (mediaStreamRef.current && document.visibilityState === "hidden") {
+      releaseIdleMicrophoneLater();
+    }
+  }, [clearIdleRelease, microphoneMuted, releaseIdleMicrophoneLater]);
 
   const conversing = enabled && mode === "conversational" && vadAutoStopEnabled;
   useEffect(() => {

@@ -322,6 +322,7 @@ export { MediaImageIcon } from "@/components/ui/icons/index";
 export { MediaVideo } from "@/components/ui/icons/index";
 export { MediaVideoIcon } from "@/components/ui/icons/index";
 export { MenuScaleIcon } from "@/components/ui/icons/index";
+export { MicrophoneMuteIcon } from "@/components/ui/icons/index";
 export { MoonIcon } from "@/components/ui/icons/index";
 export { MoreVert } from "@/components/ui/icons/index";
 export { MoreVertical } from "@/components/ui/icons/index";
