@@ -105,4 +105,44 @@ describe("PptxPreview", () => {
     expect(viewer).toHaveAttribute("data-show-thumbnails", "true");
     expect(viewer).not.toHaveAttribute("data-width");
   });
+
+  it("keeps the narrower width when the scrollbar it brought in goes away", () => {
+    containerWidth = 384;
+    render(<PptxPreview url={PREVIEW_URL} />);
+    const viewer = screen.getByTestId("mock-react-pptx-viewer");
+
+    resizeContainer(373);
+    resizeContainer(384);
+    expect(viewer).toHaveAttribute("data-width", "373");
+
+    resizeContainer(373);
+    resizeContainer(384);
+    expect(viewer).toHaveAttribute("data-width", "373");
+
+    resizeContainer(390);
+    expect(viewer).toHaveAttribute("data-width", "390");
+  });
+
+  it("does not flip between the layouts when a scrollbar toggles at the breakpoint", () => {
+    containerWidth = 646;
+    render(<PptxPreview url={PREVIEW_URL} />);
+    const preview = screen.getByTestId("file-preview-pptx");
+    const viewer = screen.getByTestId("mock-react-pptx-viewer");
+    expect(preview).toHaveAttribute("data-pptx-layout", "wide");
+
+    resizeContainer(635);
+    resizeContainer(646);
+    expect(preview).toHaveAttribute("data-pptx-layout", "narrow");
+    expect(viewer).toHaveAttribute("data-width", "635");
+  });
+
+  it("follows a resize back to the earlier width when it is more than a scrollbar", () => {
+    containerWidth = 400;
+    render(<PptxPreview url={PREVIEW_URL} />);
+    const viewer = screen.getByTestId("mock-react-pptx-viewer");
+
+    resizeContainer(360);
+    resizeContainer(400);
+    expect(viewer).toHaveAttribute("data-width", "400");
+  });
 });

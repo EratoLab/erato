@@ -19,13 +19,29 @@ setWasmSource(pptxWasmUrl);
 // Below this the thumbnail strip leaves the slide too little room, as in an
 // Office task pane.
 const NARROW_PREVIEW_WIDTH = 640;
+// Wider than any classic scrollbar.
+const SCROLLBAR_ALLOWANCE = 24;
 
+// The preview's height follows its width, so a scrollbar it adds to a
+// scrolling ancestor narrows it, and the shorter preview then drops that
+// scrollbar. Widening back to where that shrink started would loop forever.
 function useContainerWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const measure = () => setWidth(element.clientWidth);
+    let current = 0;
+    let widthBeforeShrink = 0;
+    const measure = () => {
+      const next = element.clientWidth;
+      if (next === current) return;
+      if (next === widthBeforeShrink && next - current <= SCROLLBAR_ALLOWANCE) {
+        return;
+      }
+      widthBeforeShrink = next < current ? current : 0;
+      current = next;
+      setWidth(next);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
