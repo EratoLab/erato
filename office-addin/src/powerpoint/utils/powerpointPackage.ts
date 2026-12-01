@@ -160,10 +160,7 @@ const relOfType = (rels: Map<string, Relationship>, suffix: string) =>
     (rel) => !rel.external && rel.type.endsWith(`/${suffix}`),
   );
 
-/** The slides in presentation order. */
-export async function readPptxSlideList(
-  zip: OfficeZip,
-): Promise<PptxSlideEntry[]> {
+async function readPresentationPart(zip: OfficeZip) {
   const rootRels = await readRelationships(zip, "");
   const main = relOfType(rootRels, "officeDocument")?.target;
   if (!main || !zip.has(main))
@@ -173,12 +170,137 @@ export async function readPptxSlideList(
     throw new Error(
       "The presentation is saved as Strict Open XML, which is not read.",
     );
-  const rels = await readRelationships(zip, main);
+  return { root, rels: await readRelationships(zip, main) };
+}
+
+/** The slides in presentation order. */
+export async function readPptxSlideList(
+  zip: OfficeZip,
+): Promise<PptxSlideEntry[]> {
+  const { root, rels } = await readPresentationPart(zip);
   return children(child(root, P, "sldIdLst"), P, "sldId").flatMap((entry) => {
     const rel = rels.get(entry.getAttributeNS(R, "id") ?? "");
     const sldId = entry.getAttribute("id");
     return rel && sldId && !rel.external ? [{ sldId, part: rel.target }] : [];
   });
+}
+
+const SCHEME_COLORS = [
+  "dk1",
+  "lt1",
+  "dk2",
+  "lt2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hlink",
+  "folHlink",
+] as const;
+/** What PowerPoint shows for a system colour saved without lastClr. */
+const SYSTEM_COLORS: Record<string, string> = {
+  windowText: "000000",
+  window: "FFFFFF",
+};
+const MAX_CUSTOM_COLORS = 12;
+const MAX_THEME_NAME_CHARACTERS = 60;
+
+export interface PptxTheme {
+  name: string;
+  /** "#RRGGBB"; null for a colour saved in a form this reader does not convert. */
+  colors: Record<(typeof SCHEME_COLORS)[number], string | null>;
+  /** The latin typefaces of the heading (major) and body (minor) fonts. */
+  fonts: { major: string | null; minor: string | null };
+  /** The theme's custom colours by name, as the colour picker lists them. */
+  customColors?: Record<string, string>;
+}
+
+export interface PptxMasterTheme {
+  /** p:sldMasterId/@id, the number before "#" in an Office.js master id. */
+  sldMasterId: string;
+  theme: PptxTheme | null;
+  /** Why `theme` is null. */
+  reason?: string;
+}
+
+function hexColor(holder: Element | null): string | null {
+  const srgb = child(holder, A, "srgbClr")?.getAttribute("val");
+  const sys = child(holder, A, "sysClr");
+  const hex =
+    srgb ??
+    sys?.getAttribute("lastClr") ??
+    SYSTEM_COLORS[sys?.getAttribute("val") ?? ""];
+  return hex && /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : null;
+}
+
+export function readTheme(doc: Document): PptxTheme {
+  const theme = doc.documentElement;
+  if (theme.namespaceURI !== A || theme.localName !== "theme")
+    throw new Error("the theme part is not a theme");
+  const elements = child(theme, A, "themeElements");
+  const scheme = child(elements, A, "clrScheme");
+  const fontScheme = child(elements, A, "fontScheme");
+  const typeface = (font: string) =>
+    path(fontScheme, [A, font], [A, "latin"])?.getAttribute("typeface") || null;
+  const custom = children(child(theme, A, "custClrLst"), A, "custClr")
+    .flatMap((entry, i) => {
+      const hex = hexColor(entry);
+      const name = capText(
+        entry.getAttribute("name") || `custom ${i + 1}`,
+        MAX_THEME_NAME_CHARACTERS,
+      );
+      return hex ? [[name, hex] as const] : [];
+    })
+    .slice(0, MAX_CUSTOM_COLORS);
+  return {
+    name: capText(theme.getAttribute("name") ?? "", MAX_THEME_NAME_CHARACTERS),
+    colors: Object.fromEntries(
+      SCHEME_COLORS.map((key) => [key, hexColor(child(scheme, A, key))]),
+    ) as PptxTheme["colors"],
+    fonts: { major: typeface("majorFont"), minor: typeface("minorFont") },
+    ...(custom.length > 0 ? { customColors: Object.fromEntries(custom) } : {}),
+  };
+}
+
+/** Each slide master's theme, in the presentation's master order. */
+export async function readPptxMasterThemes(
+  zip: OfficeZip,
+): Promise<PptxMasterTheme[]> {
+  const { root, rels } = await readPresentationPart(zip);
+  const masters: PptxMasterTheme[] = [];
+  for (const entry of children(
+    child(root, P, "sldMasterIdLst"),
+    P,
+    "sldMasterId",
+  )) {
+    const sldMasterId = entry.getAttribute("id") ?? "";
+    const rel = rels.get(entry.getAttributeNS(R, "id") ?? "");
+    const unread = (reason: string) =>
+      masters.push({ sldMasterId, theme: null, reason });
+    if (!rel || rel.external || !zip.has(rel.target)) {
+      unread("the master is missing from the file");
+      continue;
+    }
+    const themePart = relOfType(
+      await readRelationships(zip, rel.target),
+      "theme",
+    );
+    if (!themePart || !zip.has(themePart.target)) {
+      unread("the master names no theme in the file");
+      continue;
+    }
+    try {
+      masters.push({
+        sldMasterId,
+        theme: readTheme(await readXml(zip, themePart.target)),
+      });
+    } catch (error) {
+      unread(errorText(error));
+    }
+  }
+  return masters;
 }
 
 /** Paragraph text with line breaks as "\n", the way the live reads normalise it. */

@@ -6,6 +6,10 @@ import {
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import {
+  buildPptx,
+  themeXml,
+} from "../../../test/mocks/powerpoint/pptxFixture";
+import {
   POWERPOINT_ADD_SLIDE_TOOL,
   POWERPOINT_READ_LAYOUTS_TOOL,
   registerPowerPointClientTools,
@@ -154,15 +158,17 @@ function register({
   included = true,
   listed = () => true,
   layouts = true,
+  fileApi = false,
 }: {
   version?: string;
   included?: boolean;
   listed?: () => boolean;
   layouts?: boolean;
+  fileApi?: boolean;
 } = {}) {
   const check = requirementsUpTo(version);
   registerPowerPointClientTools({
-    support: powerpointReadSupport(check),
+    support: powerpointReadSupport(check, { fileApi }),
     readEnabled: () => included,
     listed,
     ...(layouts ? { layouts: layoutSupport(check) } : {}),
@@ -188,6 +194,8 @@ describe("powerpoint_read_layouts (spike)", () => {
           {
             id: "2147483648#2908289500",
             name: "Corporate",
+            theme: null,
+            themeUnread: expect.any(String),
             layouts: [
               [
                 "2147483650#3166823547",
@@ -292,6 +300,137 @@ describe("powerpoint_read_layouts (spike)", () => {
               ["2147483650#3166823547", "Title and two texts", "placeholder×6"],
               ["2147483651#1802775101", "Chapter", "placeholder×3"],
             ],
+          },
+        ],
+      },
+    });
+  });
+
+  const CORPORATE_THEME = themeXml({
+    name: "Corporate 2026",
+    colors: [
+      "1F2A44",
+      "E7E6E6",
+      "4097db",
+      "072D78",
+      "494A48",
+      "919390",
+      "C80A46",
+      "F6F6F6",
+      "0563C1",
+      "954F72",
+    ],
+    major: "Georgia",
+    minor: "Segoe UI",
+    custom: { Pink: "C80A46" },
+  });
+
+  it("gives each master's theme colours and fonts from the presentation file", async () => {
+    const host = installFakePowerPoint(
+      deck({
+        file: {
+          bytes: buildPptx([], {
+            masters: [{ sldMasterId: 2147483648, theme: CORPORATE_THEME }],
+          }),
+        },
+      }),
+    );
+    const { read } = register({ fileApi: true });
+    const result = await read!.executor({ layoutIds: null });
+    const [master] = (
+      result as { result: { masters: Record<string, unknown>[] } }
+    ).result.masters;
+    expect(master.theme).toEqual({
+      name: "Corporate 2026",
+      colors: {
+        dk1: "#000000",
+        lt1: "#FFFFFF",
+        dk2: "#1F2A44",
+        lt2: "#E7E6E6",
+        accent1: "#4097DB",
+        accent2: "#072D78",
+        accent3: "#494A48",
+        accent4: "#919390",
+        accent5: "#C80A46",
+        accent6: "#F6F6F6",
+        hlink: "#0563C1",
+        folHlink: "#954F72",
+      },
+      fonts: { major: "Georgia", minor: "Segoe UI" },
+      customColors: { Pink: "#C80A46" },
+    });
+    expect(JSON.stringify(master.theme).length).toBeLessThan(400);
+    expect(host.openFiles).toBe(0);
+
+    await read!.executor({ layoutIds: ["2147483651#1802775101"] });
+    expect(host.fileOpens).toBe(1);
+  });
+
+  it("lists the layouts with theme null and the reason where the file cannot be read", async () => {
+    installFakePowerPoint(deck());
+    const noFileApi = await register().read!.executor({ layoutIds: null });
+    expect(noFileApi).toMatchObject({
+      ok: true,
+      result: {
+        layoutCount: 2,
+        masters: [
+          {
+            theme: null,
+            themeUnread:
+              "this PowerPoint does not hand over the presentation file",
+          },
+        ],
+      },
+    });
+
+    mocks.registered.length = 0;
+    const refused = await register({ fileApi: true }).read!.executor({
+      layoutIds: null,
+    });
+    expect(refused).toMatchObject({
+      ok: true,
+      result: {
+        layoutCount: 2,
+        masters: [
+          {
+            theme: null,
+            themeUnread: expect.stringContaining(
+              "refused to hand over the presentation file",
+            ),
+          },
+        ],
+      },
+    });
+  });
+
+  it("says per master why its theme is missing from the file", async () => {
+    installFakePowerPoint(
+      deck({
+        masters: [
+          { id: "2147483648#2908289500", name: "Corporate", layouts: [] },
+          { id: "2147483700#11", name: "Added later", layouts: [] },
+        ],
+        file: {
+          bytes: buildPptx([], { masters: [{ sldMasterId: 2147483648 }] }),
+        },
+      }),
+    );
+    const result = await register({ fileApi: true }).read!.executor({
+      layoutIds: null,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        masters: [
+          {
+            theme: null,
+            themeUnread: "the master names no theme in the file",
+          },
+          {
+            theme: null,
+            themeUnread: expect.stringContaining(
+              "not in the presentation file",
+            ),
           },
         ],
       },

@@ -231,10 +231,53 @@ export interface FixtureSlide {
   dropParts?: string[];
 }
 
+export interface ThemeSpec {
+  name: string;
+  /** Hex without "#" for dk2, lt2, accent1–6, hlink, folHlink; dk1 and lt1 are system colours, as PowerPoint writes them. */
+  colors: string[];
+  major: string;
+  minor: string;
+  custom?: Record<string, string>;
+}
+
+export function themeXml(spec: ThemeSpec) {
+  const keys = [
+    "dk2",
+    "lt2",
+    ...[1, 2, 3, 4, 5, 6].map((n) => `accent${n}`),
+    "hlink",
+    "folHlink",
+  ];
+  const scheme = keys
+    .map(
+      (key, i) => `<a:${key}><a:srgbClr val="${spec.colors[i]}"/></a:${key}>`,
+    )
+    .join("");
+  const font = (tag: string, typeface: string) =>
+    `<a:${tag}><a:latin typeface="${typeface}"/><a:ea typeface=""/><a:cs typeface=""/></a:${tag}>`;
+  const custom = Object.entries(spec.custom ?? {})
+    .map(
+      ([name, hex]) =>
+        `<a:custClr name="${name}"><a:srgbClr val="${hex}"/></a:custClr>`,
+    )
+    .join("");
+  return `<a:theme xmlns:a="${NS.a}" name="${escape(spec.name)}"><a:themeElements><a:clrScheme name="Scheme"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window"/></a:lt1>${scheme}</a:clrScheme><a:fontScheme name="Fonts">${font("majorFont", spec.major)}${font("minorFont", spec.minor)}</a:fontScheme><a:fmtScheme name="Office"/></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/>${custom ? `<a:custClrLst>${custom}</a:custClrLst>` : ""}</a:theme>`;
+}
+
+export interface FixtureMaster {
+  /** p:sldMasterId/@id; Office.js reports it as "<sldMasterId>#…". */
+  sldMasterId: number;
+  /** Theme XML; absent: the master names no theme. */
+  theme?: string;
+}
+
 /** `mediaBytes` adds an incompressible picture before the slides, as a deck's media would be. */
 export function buildPptx(
   slides: FixtureSlide[],
-  { mediaBytes = 0 }: { mediaBytes?: number } = {},
+  {
+    mediaBytes = 0,
+    masters = [],
+  }: { mediaBytes?: number; masters?: FixtureMaster[] } = {},
 ): Uint8Array {
   const zip = CFB.utils.cfb_new();
   if (mediaBytes > 0) {
@@ -272,22 +315,51 @@ export function buildPptx(
       { id: "rId1", type: "officeDocument", target: "ppt/presentation.xml" },
     ]),
   );
+  const masterList = masters.length
+    ? `<p:sldMasterIdLst>${masters
+        .map(
+          (master, i) =>
+            `<p:sldMasterId id="${master.sldMasterId}" r:id="rIdM${i + 1}"/>`,
+        )
+        .join("")}</p:sldMasterIdLst>`
+    : "";
   add(
     "ppt/presentation.xml",
-    `<p:presentation ${ROOT_NS}><p:sldIdLst>${slides
+    `<p:presentation ${ROOT_NS}>${masterList}<p:sldIdLst>${slides
       .map((slide, i) => `<p:sldId id="${slide.sldId}" r:id="rId${i + 1}"/>`)
       .join("")}</p:sldIdLst></p:presentation>`,
   );
   add(
     "ppt/_rels/presentation.xml.rels",
-    rels(
-      slides.map((_, i) => ({
+    rels([
+      ...slides.map((_, i) => ({
         id: `rId${i + 1}`,
         type: "slide",
         target: `slides/slide${i + 1}.xml`,
       })),
-    ),
+      ...masters.map((_, i) => ({
+        id: `rIdM${i + 1}`,
+        type: "slideMaster",
+        target: `slideMasters/slideMaster${i + 1}.xml`,
+      })),
+    ]),
   );
+  masters.forEach((master, i) => {
+    const n = i + 1;
+    add(
+      `ppt/slideMasters/slideMaster${n}.xml`,
+      `<p:sldMaster ${ROOT_NS}><p:cSld><p:spTree/></p:cSld></p:sldMaster>`,
+    );
+    add(
+      `ppt/slideMasters/_rels/slideMaster${n}.xml.rels`,
+      rels(
+        master.theme
+          ? [{ id: "rId1", type: "theme", target: `../theme/theme${n}.xml` }]
+          : [],
+      ),
+    );
+    if (master.theme) add(`ppt/theme/theme${n}.xml`, master.theme);
+  });
   let chartCount = 0;
   let dataCount = 0;
   slides.forEach((slide, i) => {

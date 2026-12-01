@@ -1,12 +1,19 @@
 import {
+  POWERPOINT_FILE_LIMITS,
+  powerpointFileFailure,
+  withPresentationFile,
+} from "./powerpointFile";
+import {
   elapsedSince,
   officeErrorDetail,
   oncePerCall,
 } from "./powerpointInsertSlides";
+import { readPptxMasterThemes } from "./powerpointPackage";
 import { invalid, positions } from "./powerpointReads";
 import { runPowerPoint } from "./powerpointRun";
 import { failed, readEach, readingOrder } from "./powerpointShapeRead";
 
+import type { PptxMasterTheme, PptxTheme } from "./powerpointPackage";
 import type {
   PowerPointReadSupport,
   PowerPointRequirementCheck,
@@ -209,10 +216,63 @@ async function readAllLayouts(context: PowerPoint.RequestContext) {
   return { masters: masters.items, layouts };
 }
 
+type MasterThemes = { themes: PptxMasterTheme[] } | { reason: string };
+
+async function readMasterThemes(
+  readSupport: PowerPointReadSupport,
+): Promise<MasterThemes> {
+  if (!readSupport.presentationFile)
+    return {
+      reason: "this PowerPoint does not hand over the presentation file",
+    };
+  try {
+    return {
+      themes: await withPresentationFile(
+        Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
+        readPptxMasterThemes,
+      ),
+    };
+  } catch (error) {
+    return { reason: powerpointFileFailure(error) };
+  }
+}
+
+/**
+ * By the number before "#", which is the file's sldMasterId; by position only where the id does
+ * not have that form.
+ */
+function themeFields(
+  masterId: string,
+  index: number,
+  masterCount: number,
+  read: MasterThemes,
+): { theme: PptxTheme | null; themeUnread?: string } {
+  if ("reason" in read) return { theme: null, themeUnread: read.reason };
+  const sldMasterId = /^(\d+)(?:#|$)/.exec(masterId)?.[1];
+  const found = sldMasterId
+    ? read.themes.find((entry) => entry.sldMasterId === sldMasterId)
+    : read.themes.length === masterCount
+      ? read.themes[index]
+      : undefined;
+  if (!found)
+    return {
+      theme: null,
+      themeUnread:
+        "this master is not in the presentation file as PowerPoint handed it over (added since the last save?)",
+    };
+  return found.theme
+    ? { theme: found.theme }
+    : { theme: null, themeUnread: found.reason };
+}
+
 async function compactList(
   context: PowerPoint.RequestContext,
   support: LayoutSupport,
-): Promise<Record<string, unknown>> {
+): Promise<
+  Record<string, unknown> & {
+    masters: { id: string; name: string; layouts: string[][] }[];
+  }
+> {
   const { masters, layouts } = await readAllLayouts(context);
   const placeholders = support.shapes
     ? await readPlaceholders(
@@ -373,12 +433,29 @@ export async function readPowerPointLayouts(
   const layoutIds = parseLayoutIds(rawInput);
   if (layoutIds && !Array.isArray(layoutIds)) return layoutIds;
   try {
-    const result = await runPowerPoint((context) =>
-      layoutIds
-        ? layoutDetail(context, support, readSupport, layoutIds)
-        : compactList(context, support),
+    if (layoutIds)
+      return {
+        ok: true,
+        result: await runPowerPoint((context) =>
+          layoutDetail(context, support, readSupport, layoutIds),
+        ),
+      };
+    const list = await runPowerPoint((context) =>
+      compactList(context, support),
     );
-    return { ok: true, result };
+    const themes = await readMasterThemes(readSupport);
+    return {
+      ok: true,
+      result: {
+        ...list,
+        masters: list.masters.map(({ id, name, layouts }, i) => ({
+          id,
+          name,
+          ...themeFields(id, i, list.masters.length, themes),
+          layouts,
+        })),
+      },
+    };
   } catch (error) {
     return {
       ok: false,

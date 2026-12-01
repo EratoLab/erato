@@ -23,8 +23,8 @@ keep_output_fields = ["$.status", "$.error", "$.result.inserted", "$.result.slid
 name = "powerpoint_read_layouts"
 namespace = "powerpoint"
 requires_client_registration = true
-description = "Lists the open presentation's slide masters and layouts. Without layoutIds a compact list; with up to 8 layoutIds the placeholders of those layouts (name, type, box). Use it before adding slides so you pick layouts that fit the content."
-parameters = '''{"type":"object","additionalProperties":false,"required":["layoutIds"],"properties":{"layoutIds":{"type":["array","null"],"items":{"type":"string"},"description":"Up to 8 layout ids exactly as the compact list gave them, for each placeholder's name, type and box in points; null = the compact list of all masters and layouts."}}}'''
+description = "Lists the open presentation's slide masters and layouts. Without layoutIds a compact list with each master's theme colours and fonts; with up to 8 layoutIds the placeholders of those layouts (name, type, box). Use it before adding slides so you pick layouts that fit the content. Use the theme's accent colours and fonts for charts and graphics you create with the design tools, so they match the deck."
+parameters = '''{"type":"object","additionalProperties":false,"required":["layoutIds"],"properties":{"layoutIds":{"type":["array","null"],"items":{"type":"string"},"description":"Up to 8 layout ids exactly as the compact list gave them, for each placeholder's name, type and box in points; null = the compact list of all masters and layouts, with each master's theme colours and fonts."}}}'''
 timeout_ms = 60000
 
 [client_tools.tools.powerpoint_read_layouts.replay]
