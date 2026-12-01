@@ -74,13 +74,18 @@ import {
 } from "./shellVoiceAudio";
 import { markSpeechEnded, microphoneOpened } from "./speechEnd";
 import {
-  overVoiceGate,
-  overVoiceStep,
+  echoCeiling,
+  echoLevel,
+  echoLevelStep,
+  frameLevelDb,
+  overVoiceListen,
+  overVoiceListenStep,
   resolveOverVoiceMinSpeechMs,
   spokeOn,
   spokeOnStart,
   spokeOnStep,
-  type OverVoiceGate,
+  type EchoLevel,
+  type OverVoiceListen,
   type SpokeOn,
 } from "./talkOverVoice";
 import { useAudioContextInterruptionRecovery } from "./useAudioContextInterruptionRecovery";
@@ -109,10 +114,16 @@ const MAX_END_OF_TURN_SILENCE_MS = 5000;
 const HELD_AUDIO_MS = 1500;
 /** Kept before speech the detector was sure of: its first sounds are softer. */
 const SPEECH_LEAD_IN_MS = 500;
+/**
+ * The voice's output delay in steps this coarse names its route: a change of
+ * a step is another route (the loudspeaker, earphones, a car), whose echo is
+ * learned anew.
+ */
+const ECHO_ROUTE_DELAY_STEP_MS = 20;
 
 type OverVoiceHold = {
   released: "speech" | "voice_ended" | null;
-  gate: OverVoiceGate;
+  listen: OverVoiceListen;
   lowered: boolean;
   waiter?: (reason: "speech" | "voice_ended") => void;
 };
@@ -488,6 +499,18 @@ export function useAudioDictationRecorder({
   const holdRef = useRef<OverVoiceHold | null>(null);
   /** Speech after the voice paused for the current recording, once it has. */
   const spokeOnRef = useRef<SpokeOn | null>(null);
+  /**
+   * The voice's own echo as the microphone hears it, across recordings, for
+   * the route and microphone it was heard on (`echoRouteRef`): it changes
+   * with them, the volume and where the phone lies.
+   */
+  const echoLevelRef = useRef<EchoLevel>(echoLevel());
+  const echoRouteRef = useRef("");
+  /**
+   * The current recording's speech over the voice was no louder than the
+   * voice's echo, and its level fell part way when the voice was lowered.
+   */
+  const overVoiceDoubtRef = useRef(false);
   const recordingSignalsRef = useRef<RecordingSignals | null>(null);
   /**
    * `react-use`'s `useMountedState` returns a getter that's `true` while
@@ -1263,6 +1286,16 @@ export function useAudioDictationRecorder({
   );
 
   /**
+   * The current recording's speech over the voice may have been the voice's
+   * own echo: no louder than it, and its level fell part way when the voice
+   * was lowered. Its words must show they are a person's.
+   */
+  const doubtOverVoice = useCallback(
+    (): boolean => overVoiceDoubtRef.current,
+    [],
+  );
+
+  /**
    * Ends the recording and drops what it heard: nothing more is sent for
    * transcription and no words arrive. For a recording whose words are no
    * longer wanted, such as one for a card that was decided.
@@ -1315,10 +1348,11 @@ export function useAudioDictationRecorder({
       sessionAbortRef.current = sessionAbort;
       const hold: OverVoiceHold | null =
         vadAutoStopEnabled && voiceSpeakingRef.current
-          ? { released: null, gate: overVoiceGate(), lowered: false }
+          ? { released: null, listen: overVoiceListen(), lowered: false }
           : null;
       holdRef.current = hold;
       spokeOnRef.current = null;
+      overVoiceDoubtRef.current = false;
       // Frames are timed from the microphone's first sample once it comes.
       recordingSignalsRef.current = recordingSignals(Date.now(), hold !== null);
       if (hold === null) microphoneOpened();
@@ -1811,14 +1845,34 @@ export function useAudioDictationRecorder({
                   );
                 const current = holdRef.current;
                 if (current?.released !== null) return;
-                const step = overVoiceStep(
-                  current.gate,
-                  event.probabilities.isSpeech,
+                const outputDelayMs = playbackOutputDelayMs();
+                // Another route or microphone hears another echo.
+                const route = `${shell ? "app" : "page"}|${
+                  trackSettings.deviceId ?? ""
+                }|${Math.round(outputDelayMs / ECHO_ROUTE_DELAY_STEP_MS)}`;
+                if (route !== echoRouteRef.current) {
+                  echoRouteRef.current = route;
+                  echoLevelRef.current = echoLevel();
+                }
+                const now = Date.now();
+                const step = overVoiceListenStep(current.listen, {
+                  probability: event.probabilities.isSpeech,
+                  level: frameLevelDb(event.frame.samples),
                   frameMs,
-                  overVoiceMinSpeechMsRef.current,
-                );
-                current.gate = step.gate;
+                  minSpeechMs: overVoiceMinSpeechMsRef.current,
+                  ceiling: echoCeiling(echoLevelRef.current, now),
+                  outputDelayMs,
+                  inputDelayMs: inputDelayMs(),
+                });
+                current.listen = step.listen;
+                for (const level of step.heardEcho)
+                  echoLevelRef.current = echoLevelStep(
+                    echoLevelRef.current,
+                    level,
+                    now,
+                  );
                 if (step.confirmed) {
+                  overVoiceDoubtRef.current = step.doubtful;
                   spokeOnRef.current = spokeOnStart(playbackOutputDelayMs());
                   onSpeechOverVoiceRef.current?.();
                   releaseHold("speech");
@@ -1992,10 +2046,12 @@ export function useAudioDictationRecorder({
           const keepMs =
             reason === "speech"
               ? HELD_AUDIO_MS
-              : hold.gate.speechMs > 0
+              : hold.listen.gate.speechMs > 0
                 ? Math.min(
                     HELD_AUDIO_MS,
-                    hold.gate.speechMs + hold.gate.dipMs + SPEECH_LEAD_IN_MS,
+                    hold.listen.gate.speechMs +
+                      hold.listen.gate.dipMs +
+                      SPEECH_LEAD_IN_MS,
                   )
                 : 0;
           const gate = gateRef.current;
@@ -2254,6 +2310,7 @@ export function useAudioDictationRecorder({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    doubtOverVoice,
   };
 }
 

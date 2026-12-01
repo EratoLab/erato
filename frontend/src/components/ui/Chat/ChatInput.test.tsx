@@ -11055,6 +11055,7 @@ describe("ChatInput", () => {
           waiting?: boolean;
           error?: string | null;
           spokeOn?: boolean;
+          doubtful?: boolean;
         } = {},
         talkOverVoice = true,
       ) => {
@@ -11078,6 +11079,7 @@ describe("ChatInput", () => {
           dictationBars: [2, 2, 2, 2, 2],
           toggleDictation,
           spokeOnAfterVoice: () => recorder.spokeOn ?? true,
+          doubtOverVoice: () => recorder.doubtful ?? false,
         });
       };
       const recorderOptions = () =>
@@ -11428,7 +11430,7 @@ describe("ChatInput", () => {
         toggleDictation: () => void,
         rerender: (ui: ReactElement) => void,
         ui: (isAudioMode: boolean) => ReactElement,
-        recorder: { spokeOn?: boolean } = {},
+        recorder: { spokeOn?: boolean; doubtful?: boolean } = {},
       ) => {
         await act(async () => {
           recorderOptions().onTranscriptChunk({ chunkIndex: 0, transcript });
@@ -11580,6 +11582,66 @@ describe("ChatInput", () => {
           vi.unstubAllGlobals();
         }
       });
+
+      it("words in doubt that did not go on are the voice's echo: dropped, and the voice goes on", async () => {
+        sendingHandlers();
+        const onSendMessage = vi.fn();
+        const toggleDictation = vi.fn();
+        const cancel = vi.fn();
+        const { ui, rerender } = await talkedOverReply(
+          toggleDictation,
+          onSendMessage,
+        );
+        try {
+          pendingWithStop(true, cancel);
+          // The recognizer's reading of the reply's own voice.
+          await endTurn("Es hat. Lieb dich.", toggleDictation, rerender, ui, {
+            spokeOn: false,
+            doubtful: true,
+          });
+          expect(useSpeechPlayback.getState()).toMatchObject({
+            playing: true,
+            paused: false,
+          });
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          });
+          expect(cancel).not.toHaveBeenCalled();
+          expect(onSendMessage).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it.each([
+        ["a stop in doubt, cut short", "Stopp!", true],
+        ["a short question beyond doubt", "Und Berlin?", false],
+      ])(
+        "%s stops the reply though it did not go on",
+        async (_case, said, doubtful) => {
+          sendingHandlers();
+          const onSendMessage = vi.fn();
+          const toggleDictation = vi.fn();
+          const cancel = vi.fn();
+          const { ui, rerender } = await talkedOverReply(
+            toggleDictation,
+            onSendMessage,
+          );
+          try {
+            pendingWithStop(true, cancel);
+            await endTurn(said, toggleDictation, rerender, ui, {
+              spokeOn: false,
+              doubtful,
+            });
+            expect(useSpeechPlayback.getState()).toMatchObject({
+              playing: false,
+            });
+            await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
+      );
 
       it("shows the open microphone while it waits over the voice, not a spinner", async () => {
         const ui = await composer();

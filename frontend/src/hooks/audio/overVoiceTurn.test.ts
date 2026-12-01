@@ -5,6 +5,7 @@ import words from "@/lib/toolCallGist/fixtures/spokenNumberWords.json";
 import {
   classifyOverVoiceTurn,
   echoCoverage,
+  isStopTurn,
   repeatsWaitLine,
 } from "./overVoiceTurn";
 import { foldSpokenWords } from "./spokenWords";
@@ -200,5 +201,68 @@ describe("a turn that only repeats a wait line", () => {
         spokeOn: false,
       }),
     ).toBe("message");
+  });
+});
+
+describe("a turn over a reply that may have been the voice's own echo", () => {
+  // No louder than the echo, and its level fell part way when the voice was
+  // lowered for it.
+  const doubtful = (text: string, spokeOn = false, voiceText = VOICE) =>
+    classifyOverVoiceTurn(text, { voiceText, spokeOn, doubtful: true });
+
+  it("is the echo where it did not go on once the voice paused, however it was written", () => {
+    // The recognizer's garbling of the reply's voice shares no words with it.
+    expect(doubtful("Es hat. Lieb dich.")).toBe("echo");
+    expect(doubtful("Und Berlin?")).toBe("echo");
+  });
+
+  it("is the person's where it went on", () => {
+    expect(doubtful("Und Berlin?", true)).toBe("message");
+  });
+
+  it("is the person's where it only says stop, cut short as that is", () => {
+    for (const said of [
+      "Stopp!",
+      "Halt.",
+      "Warte mal.",
+      "Moment mal.",
+      "Hör auf!",
+      "Okay, stopp.",
+      "Stopp, stopp, stopp, stopp!",
+      "Nein, stopp.",
+      "Stop, please.",
+      "Wait.",
+      "Hold on.",
+    ])
+      expect(doubtful(said), said).toBe("message");
+    expect(doubtful("Stopp die Fertigungsstraße")).toBe("echo");
+  });
+
+  it("is the person's where no reply was sounding", () => {
+    expect(doubtful("Und Berlin?", false, "")).toBe("message");
+  });
+});
+
+describe("a short turn over a reply beyond doubt", () => {
+  it("is the person's though it ended before the voice paused: louder than the echo, or its level held", () => {
+    // Said at the echo's own level, the phone on the desk: the level held
+    // when the voice was lowered, so it is no echo.
+    expect(
+      classifyOverVoiceTurn("Okay, nächste Frage", {
+        voiceText: VOICE,
+        spokeOn: false,
+      }),
+    ).toBe("message");
+  });
+});
+
+describe("a turn that only says stop", () => {
+  it("is a few stop words and fillers, nothing else", () => {
+    expect(isStopTurn("Stopp!")).toBe(true);
+    expect(isStopTurn("Moment, warte bitte")).toBe(true);
+    expect(isStopTurn("Warte mal kurz jetzt bitte")).toBe(false);
+    expect(isStopTurn("Moment, Berlin")).toBe(false);
+    expect(isStopTurn("bitte")).toBe(false);
+    expect(isStopTurn("")).toBe(false);
   });
 });

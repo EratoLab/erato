@@ -1031,6 +1031,80 @@ describe("useAudioDictationRecorder over the voice", () => {
     expect(hook.result.current.isListeningOverVoice).toBe(true);
   });
 
+  /** `count` detector frames of a sound at `amplitude` (0.008: -42 dBFS). */
+  function emitLevelFrames(
+    probability: number,
+    amplitude: number,
+    count: number,
+  ) {
+    for (let at = 0; at < count; at += 1)
+      vadMock.engines[0].emit({
+        type: "frame",
+        frame: {
+          samples: Float32Array.from({ length: 512 }, (_, sample) =>
+            sample % 2 === 0 ? amplitude : -amplitude,
+          ),
+          sampleRate: 16000,
+        },
+        probabilities: { isSpeech: probability, notSpeech: 1 - probability },
+      });
+  }
+
+  it("takes speech whose level follows the lowered voice for its echo: the voice comes back, nothing is sent", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+
+    act(() => {
+      // The voice's echo, then a stretch of it the detector is sure of:
+      // at full voice for the microphone's delay (150 ms in a browser), then
+      // 10 dB quieter.
+      emitLevelFrames(0.3, 0.008, 40);
+      emitLevelFrames(0.95, 0.008, 5);
+    });
+    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(true);
+    act(() => {
+      emitLevelFrames(0.95, 0.0025, 6);
+    });
+    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(false);
+    act(() => {
+      // The voice back up, its echo as before.
+      emitLevelFrames(0.3, 0.008, 20);
+    });
+
+    expect(hook.onVoiceLowered).toHaveBeenCalledTimes(2);
+    expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(hook.result.current.isListeningOverVoice).toBe(true);
+  });
+
+  it("makes the voice yield to speech far louder than its echo, beyond doubt", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+
+    act(() => {
+      emitLevelFrames(0.3, 0.008, 40);
+      emitLevelFrames(0.95, 0.05, 18);
+    });
+
+    expect(hook.onSpeechOverVoice).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.doubtOverVoice()).toBe(false);
+  });
+
+  it("makes the voice yield to speech whose level fell part way, in doubt", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+
+    act(() => {
+      emitLevelFrames(0.3, 0.008, 40);
+      // 4.6 dB quieter once the lowering is heard: less than echo would be.
+      emitLevelFrames(0.95, 0.008, 8);
+      emitLevelFrames(0.95, 0.0047, 10);
+    });
+
+    expect(hook.onSpeechOverVoice).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.doubtOverVoice()).toBe(true);
+  });
+
   it("ignores speech the detector is unsure of, as the voice's own echo", async () => {
     const hook = renderOverVoice();
     await startHeld(hook);

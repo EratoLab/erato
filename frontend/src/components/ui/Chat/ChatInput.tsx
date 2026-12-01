@@ -1112,6 +1112,7 @@ export const ChatInput = ({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    doubtOverVoice,
   } = useAudioDictationRecorder({
     enabled: audioDictationEnabled || audioConversationalEnabled,
     mode: isAudioMode ? "conversational" : "dictation",
@@ -3454,6 +3455,7 @@ export const ChatInput = ({
     const turn = classifyOverVoiceTurn(message, {
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
+      doubtful: doubtOverVoice(),
       numberWords: deploymentNumberWords(hesitationLanguage),
       waitLines: turnWaitLinesRef.current,
       overWaitLine: overWaitLineRef.current,
@@ -3478,6 +3480,7 @@ export const ChatInput = ({
     isDictating,
     isDictationCompleting,
     isDictationStarting,
+    doubtOverVoice,
     message,
     spokeOnAfterVoice,
   ]);

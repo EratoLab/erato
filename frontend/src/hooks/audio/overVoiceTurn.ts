@@ -129,7 +129,11 @@ export function repeatsWaitLine(
  * `voiceText`: what the voice was saying when the user talked over it, empty
  * when nothing was sounding. `spokeOn`: the user's speech went on once the
  * voice had paused; an echo ends with the voice, so such a turn is the
- * user's even where it quotes the reply. `waitLines`: the lines sounding
+ * user's even where it quotes the reply. `doubtful`: the speech that
+ * stopped the voice was no louder than the voice's own echo, and its level
+ * fell part way when the voice was lowered for it; if it did not go on once
+ * the voice paused, it is the echo, however the recognizer wrote it, unless
+ * it only says stop. `waitLines`: the lines sounding
  * when the turn's speech began, or just before; words that only repeat one
  * are its echo either way. `overWaitLine`: the voice was talked over while a
  * wait line played. The line falls silent then, so only speech that went on
@@ -141,12 +145,14 @@ export function classifyOverVoiceTurn(
   {
     voiceText,
     spokeOn,
+    doubtful = false,
     numberWords,
     waitLines = [],
     overWaitLine = false,
   }: {
     voiceText: string;
     spokeOn: boolean;
+    doubtful?: boolean;
     numberWords?: NumberWords;
     waitLines?: readonly string[];
     overWaitLine?: boolean;
@@ -163,5 +169,55 @@ export function classifyOverVoiceTurn(
     ) >= ECHO_COVERAGE
   )
     return "echo";
+  if (doubtful && !spokeOn && voiceText.trim() !== "" && !isStopTurn(text))
+    return "echo";
   return "message";
+}
+
+/**
+ * Words a person says to stop or hold the voice. Short, so they end before
+ * the voice has paused; a turn of only these, with a filler word or two
+ * ("Warte mal", "Okay, stopp", "Hör auf"), is the person's even then.
+ */
+const STOP_WORDS = new Set([
+  "stopp",
+  "stop",
+  "halt",
+  "warte",
+  "wart",
+  "warten",
+  "moment",
+  "hoer",
+  "aufhoeren",
+  "pause",
+  "nein",
+  "no",
+  "wait",
+  "hold",
+]);
+const FILLER_WORDS = new Set([
+  "auf",
+  "okay",
+  "ok",
+  "mal",
+  "bitte",
+  "doch",
+  "kurz",
+  "jetzt",
+  "please",
+  "on",
+  "a",
+  "sec",
+  "second",
+  "now",
+]);
+
+export function isStopTurn(text: string): boolean {
+  const words = foldSpokenWords(text);
+  return (
+    words.length > 0 &&
+    words.length <= 4 &&
+    words.some((word) => STOP_WORDS.has(word)) &&
+    words.every((word) => STOP_WORDS.has(word) || FILLER_WORDS.has(word))
+  );
 }
