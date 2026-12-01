@@ -1,0 +1,617 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  AGENDA_LAYOUT_ID,
+  aurelisDeck,
+  CONTENT_LAYOUT_ID,
+  MASTER_ID,
+  WIDE_LAYOUT_ID,
+} from "../../../test/mocks/powerpoint/aurelisMaster";
+import {
+  installFakePowerPoint,
+  removeFakePowerPoint,
+  requirementsUpTo,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import {
+  buildPptx,
+  themeXml,
+} from "../../../test/mocks/powerpoint/pptxFixture";
+import {
+  POWERPOINT_READ_LAYOUTS_TOOL,
+  registerPowerPointClientTools,
+} from "../powerpointClientTools";
+import { powerpointReadSupport } from "../powerpointReadSupport";
+
+import type {
+  FakeDeck,
+  FakeLayout,
+  FakeShape,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import type { ClientToolExecutor } from "@erato/frontend/library";
+
+const mocks = vi.hoisted(() => ({
+  registered: [] as {
+    name: string;
+    executor: ClientToolExecutor;
+    isAvailable: () => boolean;
+  }[],
+}));
+vi.mock("@erato/frontend/library", async () => {
+  const mock = await import("../../../test/helpers/eratoLibraryMock");
+  return mock.createEratoLibraryMock({
+    registerClientToolExecutor: (
+      name: string,
+      executor: ClientToolExecutor,
+      isAvailable: () => boolean = () => true,
+    ) => {
+      mocks.registered.push({ name, executor, isAvailable });
+      return () => {};
+    },
+  });
+});
+
+afterEach(() => {
+  mocks.registered.length = 0;
+  removeFakePowerPoint();
+});
+
+let shapeCount = 0;
+const placeholder = (
+  role: string,
+  name: string,
+  box: Partial<FakeShape> = {},
+): FakeShape => ({
+  id: String(++shapeCount),
+  name,
+  type: "Placeholder",
+  role,
+  ...box,
+});
+const footers = () => [
+  placeholder("Footer", "Footer Placeholder 4", {
+    left: 130,
+    top: 506,
+    width: 300,
+    height: 18,
+  }),
+  placeholder("SlideNumber", "Slide Number Placeholder 5", {
+    left: 60,
+    top: 506,
+    width: 40,
+    height: 18,
+  }),
+];
+
+const TWO_TEXTS_ID = "2147483650#1100220033";
+const CHAPTER_ID = "2147483651#2200330044";
+const TWO_TEXTS: FakeLayout = {
+  id: TWO_TEXTS_ID,
+  name: "Title and two texts",
+  shapes: [
+    placeholder("Body", "Text Placeholder 3", {
+      left: 480,
+      top: 120,
+      width: 440,
+      height: 360,
+    }),
+    placeholder("Title", "Title 1", {
+      left: 40,
+      top: 30,
+      width: 880,
+      height: 60,
+    }),
+    placeholder("Body", "Text Placeholder 2", {
+      left: 40,
+      top: 120,
+      width: 420,
+      height: 360,
+    }),
+    placeholder("Picture", "Picture Placeholder 6", {
+      left: 700,
+      top: 20,
+      width: 200,
+      height: 80,
+    }),
+    {
+      id: String(++shapeCount),
+      name: "Logo",
+      type: "Image",
+      left: 836,
+      top: 498,
+      width: 92,
+      height: 30,
+    },
+    ...footers(),
+  ],
+};
+const CHAPTER: FakeLayout = {
+  id: CHAPTER_ID,
+  name: "Chapter",
+  shapes: [placeholder("CenterTitle", "Title 1"), ...footers()],
+};
+
+const deck = (overrides: Partial<FakeDeck> = {}): FakeDeck => ({
+  slides: ["256#", "257#", "258#"].map((id) => ({ id, shapes: [] })),
+  masters: [{ id: MASTER_ID, name: "Aurelis", layouts: [TWO_TEXTS, CHAPTER] }],
+  ...overrides,
+});
+
+/** Placeholder mixes in the spread of a large corporate master: 7 to 8 per layout on average. */
+const MIXES: string[][] = [
+  ["Title", "Body"],
+  ["Title", "Body", "Body", "Body", "Picture"],
+  ["Title", "Body", "Body", "Body", "Body", "Picture", "Picture"],
+  ["Title", "Content", "Content"],
+  ["Title", "Body", "Chart", "Chart"],
+  ["CenterTitle", "Subtitle", "Picture"],
+  [
+    "Title",
+    ...Array<string>(8).fill("Body"),
+    ...Array<string>(4).fill("Picture"),
+  ],
+];
+
+function bigMaster(count: number): FakeDeck {
+  const layouts: FakeLayout[] = Array.from({ length: count }, (_, i) => ({
+    id: `${2147483649 + i}#${1500000000 - i * 7919}`,
+    name: `Content layout variant ${String(i + 1).padStart(2, "0")}`,
+    shapes: [
+      ...MIXES[i % MIXES.length].map((role, k) =>
+        placeholder(role, `${role} Placeholder ${k + 1}`),
+      ),
+      ...footers(),
+    ],
+  }));
+  return deck({ masters: [{ id: MASTER_ID, name: "Aurelis", layouts }] });
+}
+
+function register({
+  version = "1.10",
+  included = true,
+  listed = () => true,
+  fileApi = false,
+}: {
+  version?: string;
+  included?: boolean;
+  listed?: () => boolean;
+  fileApi?: boolean;
+} = {}) {
+  registerPowerPointClientTools({
+    support: powerpointReadSupport(requirementsUpTo(version), { fileApi }),
+    readEnabled: () => included,
+    listed,
+  });
+  return mocks.registered.find(
+    (entry) => entry.name === POWERPOINT_READ_LAYOUTS_TOOL,
+  );
+}
+
+describe("powerpoint_read_layouts", () => {
+  it("lists masters and layouts compactly, footers left out of the summary", async () => {
+    installFakePowerPoint(deck());
+    const result = await register()!.executor({ layoutIds: null });
+    expect(result).toEqual({
+      ok: true,
+      result: expect.objectContaining({
+        layoutCount: 2,
+        layoutFields: ["id", "name", "placeholders"],
+        masters: [
+          {
+            id: MASTER_ID,
+            name: "Aurelis",
+            theme: null,
+            themeUnread: expect.any(String),
+            layouts: [
+              [TWO_TEXTS_ID, "Title and two texts", "title, body×2, pic"],
+              [CHAPTER_ID, "Chapter", "ctrTitle"],
+            ],
+          },
+        ],
+      }),
+    });
+  });
+
+  it("keeps a master of 100 layouts under 8200 characters", async () => {
+    installFakePowerPoint(bigMaster(100));
+    const result = await register()!.executor({ layoutIds: null });
+    const masters = (
+      result as { result: { masters: { layouts: unknown[] }[] } }
+    ).result.masters;
+    expect(masters[0].layouts).toHaveLength(100);
+    expect(JSON.stringify(result).length).toBeLessThan(8200);
+    expect(masters[0].layouts[6]).toEqual([
+      "2147483655#1499952486",
+      "Content layout variant 07",
+      "title, body×8, pic×4",
+    ]);
+  });
+
+  it("gives each placeholder's key, name, type and box and the layout's frame", async () => {
+    installFakePowerPoint(deck());
+    const result = await register()!.executor({
+      layoutIds: [TWO_TEXTS_ID, "nope#1"],
+    });
+    expect(result).toEqual({
+      ok: true,
+      result: {
+        slideSizePt: { width: 960, height: 540 },
+        frames: expect.stringContaining("Inches."),
+        layouts: [
+          {
+            id: TWO_TEXTS_ID,
+            name: "Title and two texts",
+            master: { id: MASTER_ID, name: "Aurelis" },
+            placeholders: [
+              expect.objectContaining({
+                key: "pic:1",
+                name: "Picture Placeholder 6",
+                type: "Picture",
+              }),
+              {
+                key: "title",
+                name: "Title 1",
+                type: "Title",
+                boxPt: { left: 40, top: 30, width: 880, height: 60 },
+              },
+              expect.objectContaining({
+                key: "body:2",
+                name: "Text Placeholder 2",
+                boxPt: { left: 40, top: 120, width: 420, height: 360 },
+              }),
+              expect.objectContaining({
+                key: "body:1",
+                name: "Text Placeholder 3",
+                type: "Body",
+              }),
+              expect.objectContaining({ key: "num:1", type: "SlideNumber" }),
+              expect.objectContaining({ key: "ftr:1", type: "Footer" }),
+            ],
+            frame: {
+              slide: { w: 13.333, h: 7.5 },
+              title: { x: 0.556, y: 0.417, w: 12.222, h: 0.833 },
+              subtitle: null,
+              content: { x: 0.556, y: 1.667, w: 12.222, h: 5 },
+              keepOut: [
+                { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer" },
+                { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
+                { x: 11.611, y: 6.917, w: 1.278, h: 0.417, kind: "picture" },
+              ],
+            },
+          },
+        ],
+        notes: [expect.stringContaining("The presentation file was not read")],
+        notFound: ["nope#1"],
+        hint: expect.any(String),
+      },
+    });
+  });
+
+  it("refuses more than 8 layouts per call", async () => {
+    const host = installFakePowerPoint(deck());
+    const result = await register()!.executor({
+      layoutIds: Array.from({ length: 9 }, (_, i) => `${i}#`),
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      validationErrors: [{ path: "/layoutIds" }],
+    });
+    expect(host.runs).toBe(0);
+  });
+
+  it("counts placeholders without types on the basic tier", async () => {
+    installFakePowerPoint(deck());
+    const result = await register({ version: "1.5" })!.executor({});
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        placeholderTypes: expect.stringContaining("counts only"),
+        masters: [
+          {
+            layouts: [
+              [TWO_TEXTS_ID, "Title and two texts", "placeholder×6"],
+              [CHAPTER_ID, "Chapter", "placeholder×3"],
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  const AURELIS_THEME = themeXml({
+    name: "Aurelis 2026",
+    colors: [
+      "1B3A4B",
+      "EEF1F3",
+      "2e7d6b",
+      "D98E04",
+      "5B6C8F",
+      "A3B18A",
+      "B5446E",
+      "F2F2F2",
+      "1F6FB2",
+      "7A4E9C",
+    ],
+    major: "Georgia",
+    minor: "Segoe UI",
+    custom: {
+      "Signal coral": "E4572E",
+      "A custom colour name longer than forty characters": "0A0A0A",
+    },
+  });
+
+  it("gives each master's theme colours and fonts from the presentation file", async () => {
+    const host = installFakePowerPoint(
+      deck({
+        file: {
+          bytes: buildPptx([], {
+            masters: [
+              {
+                sldMasterId: Number(MASTER_ID.split("#")[0]),
+                theme: AURELIS_THEME,
+              },
+            ],
+          }),
+        },
+      }),
+    );
+    const read = register({ fileApi: true })!;
+    const result = await read.executor({ layoutIds: null });
+    const [master] = (
+      result as { result: { masters: Record<string, unknown>[] } }
+    ).result.masters;
+    expect(master.theme).toEqual({
+      name: "Aurelis 2026",
+      colors: {
+        dk1: "#000000",
+        lt1: "#FFFFFF",
+        dk2: "#1B3A4B",
+        lt2: "#EEF1F3",
+        accent1: "#2E7D6B",
+        accent2: "#D98E04",
+        accent3: "#5B6C8F",
+        accent4: "#A3B18A",
+        accent5: "#B5446E",
+        accent6: "#F2F2F2",
+        hlink: "#1F6FB2",
+        folHlink: "#7A4E9C",
+      },
+      fonts: { major: "Georgia", minor: "Segoe UI" },
+      custom: {
+        "Signal coral": "#E4572E",
+        "A custom colour name longer than forty c": "#0A0A0A",
+      },
+    });
+    expect(JSON.stringify(master.theme).length).toBeLessThan(450);
+    expect(host.openFiles).toBe(0);
+
+    await read.executor({ layoutIds: [CHAPTER_ID] });
+    expect(host.fileOpens).toBe(2);
+    expect(host.openFiles).toBe(0);
+  });
+
+  it("lists the layouts with theme null and the reason where the file cannot be read", async () => {
+    installFakePowerPoint(deck());
+    const noFileApi = await register()!.executor({ layoutIds: null });
+    expect(noFileApi).toMatchObject({
+      ok: true,
+      result: {
+        layoutCount: 2,
+        masters: [
+          {
+            theme: null,
+            themeUnread:
+              "this PowerPoint does not hand over the presentation file",
+          },
+        ],
+      },
+    });
+
+    mocks.registered.length = 0;
+    const refused = await register({ fileApi: true })!.executor({
+      layoutIds: null,
+    });
+    expect(refused).toMatchObject({
+      ok: true,
+      result: {
+        layoutCount: 2,
+        masters: [
+          {
+            theme: null,
+            themeUnread: expect.stringContaining(
+              "refused to hand over the presentation file",
+            ),
+          },
+        ],
+      },
+    });
+  });
+
+  it("says per master why its theme is missing from the file", async () => {
+    installFakePowerPoint(
+      deck({
+        masters: [
+          { id: MASTER_ID, name: "Aurelis", layouts: [] },
+          { id: "2147483700#11", name: "Added later", layouts: [] },
+        ],
+        file: {
+          bytes: buildPptx([], {
+            masters: [{ sldMasterId: Number(MASTER_ID.split("#")[0]) }],
+          }),
+        },
+      }),
+    );
+    const result = await register({ fileApi: true })!.executor({
+      layoutIds: null,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        masters: [
+          {
+            theme: null,
+            themeUnread: "the master names no theme in the file",
+          },
+          {
+            theme: null,
+            themeUnread: expect.stringContaining(
+              "not in the presentation file",
+            ),
+          },
+        ],
+      },
+    });
+  });
+
+  it("is registered with the slide reads, listed with them, and answers inclusion off", async () => {
+    expect(register({ version: "1.3" })).toBeUndefined();
+
+    mocks.registered.length = 0;
+    let listed = false;
+    const read = register({ listed: () => listed })!;
+    expect(read.isAvailable()).toBe(false);
+    listed = true;
+    expect(read.isAvailable()).toBe(true);
+
+    mocks.registered.length = 0;
+    const host = installFakePowerPoint(deck());
+    await expect(
+      register({ included: false })!.executor({ layoutIds: null }),
+    ).resolves.toEqual({ ok: false, error: "Presentation inclusion is off." });
+    expect(host.runs).toBe(0);
+  });
+});
+
+type Detail = {
+  result: {
+    layouts: {
+      placeholders: { key: string; name: string }[];
+      frame: { keepOut: { kind: string }[] } & Record<string, unknown>;
+    }[];
+    notes?: string[];
+  };
+};
+
+const detail = async (
+  deckToRead: FakeDeck,
+  layoutIds: string[],
+  version = "1.10",
+) => {
+  installFakePowerPoint(deckToRead);
+  const result = await register({ version, fileApi: true })!.executor({
+    layoutIds,
+  });
+  return (result as Detail).result;
+};
+
+const CONTENT_FRAME = {
+  slide: { w: 13.333, h: 7.5 },
+  title: { x: 0.833, y: 0.417, w: 10.833, h: 0.611 },
+  subtitle: { x: 0.833, y: 1.111, w: 8.333, h: 0.333, idx: 12 },
+  content: { x: 0.833, y: 1.806, w: 11.667, h: 4.444 },
+  keepOut: [
+    { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
+    { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer" },
+    { x: 11.611, y: 6.917, w: 1.278, h: 0.417, kind: "picture" },
+    { x: 0.833, y: 6.917, w: 0.667, h: 0.014, kind: "line" },
+  ],
+};
+
+describe("layout frames and placeholder keys", () => {
+  it("frames a layout in inches: title, subtitle, content, footer placeholders and the master's logo and rule", async () => {
+    const { layouts, notes } = await detail(aurelisDeck(), [CONTENT_LAYOUT_ID]);
+    expect(layouts[0].frame).toEqual(CONTENT_FRAME);
+    expect(layouts[0].placeholders.map(({ key }) => key)).toEqual([
+      "title",
+      "idx:12",
+      "idx:1",
+      "idx:14",
+      "idx:15",
+    ]);
+    expect(notes).toBeUndefined();
+  });
+
+  it("gives a layout without a subline no subtitle", async () => {
+    const { layouts } = await detail(aurelisDeck(), [WIDE_LAYOUT_ID]);
+    expect(layouts[0].frame).toMatchObject({
+      title: { x: 0.833, y: 0.417, w: 10.833, h: 0.611 },
+      subtitle: null,
+      content: { x: 0.833, y: 1.806, w: 12.083, h: 5.278 },
+    });
+  });
+
+  it("leaves out the master's graphics where the layout hides them, and frames the area under the title where every field is small", async () => {
+    const { layouts } = await detail(aurelisDeck(), [AGENDA_LAYOUT_ID]);
+    expect(layouts[0].frame).toEqual({
+      slide: { w: 13.333, h: 7.5 },
+      title: { x: 0.833, y: 0.417, w: 5.556, h: 0.694 },
+      subtitle: null,
+      content: { x: 0.833, y: 1.111, w: 11.667, h: 5.806 },
+      keepOut: [
+        { x: 1.806, y: 7.028, w: 3.611, h: 0.25, kind: "footer" },
+        { x: 11.611, y: 6.917, w: 1.278, h: 0.417, kind: "picture" },
+      ],
+    });
+    expect(layouts[0].placeholders.map(({ key }) => key)).toEqual([
+      "title",
+      "idx:21",
+      "idx:20",
+      "idx:23",
+      "idx:22",
+      "idx:10",
+    ]);
+  });
+
+  it("frames a layout from the file alone where PowerPoint refuses its shapes", async () => {
+    const refusing = aurelisDeck();
+    refusing.masters![0].layouts[0].shapesRefused = true;
+    const { layouts } = await detail(refusing, [CONTENT_LAYOUT_ID]);
+    expect(layouts[0].frame).toEqual(CONTENT_FRAME);
+  });
+
+  it("takes the master's position from the file where the host gives an inherited placeholder no box", async () => {
+    const unplaced = aurelisDeck();
+    Object.assign(unplaced.masters![0].layouts[0].shapes[0], {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    });
+    const { layouts } = await detail(unplaced, [CONTENT_LAYOUT_ID]);
+    expect(layouts[0].frame).toEqual(CONTENT_FRAME);
+  });
+
+  it("keys placeholders by type and rank without the file, names no subtitle, and says the master's graphics count everywhere", async () => {
+    const { layouts, notes } = await detail(aurelisDeck({}, { file: false }), [
+      AGENDA_LAYOUT_ID,
+      CONTENT_LAYOUT_ID,
+    ]);
+    expect(layouts[0].placeholders.map(({ key }) => key)).toEqual([
+      "title",
+      "body:2",
+      "body:1",
+      "body:4",
+      "body:3",
+      "ftr:1",
+    ]);
+    expect(layouts[0].frame.keepOut.map(({ kind }) => kind)).toEqual([
+      "footer",
+      "group",
+      "line",
+      "shape",
+    ]);
+    expect(layouts[1].frame).toMatchObject({
+      subtitle: null,
+      content: CONTENT_FRAME.content,
+    });
+    expect(notes).toEqual([
+      expect.stringMatching(
+        /^The presentation file was not read \(.*\): placeholder keys go by type and rank, the frame names no subtitle, and the master's graphics count even on layouts that hide them\.$/,
+      ),
+    ]);
+  });
+
+  it("reads the file's placeholders and slide size on the basic tier", async () => {
+    const { layouts } = await detail(aurelisDeck(), [CONTENT_LAYOUT_ID], "1.5");
+    expect(layouts[0].frame).toEqual(CONTENT_FRAME);
+  });
+});
