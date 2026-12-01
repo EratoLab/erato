@@ -42,6 +42,7 @@ import {
   playSpeechChunk,
   useSpeechPlayback,
 } from "@/hooks/audio/speechPlayback";
+import { waitLinesSounding } from "@/hooks/audio/waitLines";
 import { useComposeSessionStore } from "@/hooks/chat/store/composeSessionStore";
 import { useConfirmationRegistryStore } from "@/hooks/chat/store/confirmationRegistryStore";
 import { useMessageQueueStore } from "@/hooks/chat/store/messageQueueStore";
@@ -129,6 +130,12 @@ const mockUseIsMobile = vi.fn();
 const mockUseIsNarrowTouchScreen = vi.fn();
 const mockUseIsTouchPointer = vi.fn();
 const mockChatInputAddControls = vi.fn();
+
+// The wait lines sounding at a moment; none unless a test says otherwise.
+vi.mock("@/hooks/audio/waitLines", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/audio/waitLines")>()),
+  waitLinesSounding: vi.fn(() => []),
+}));
 
 vi.mock("@/providers/ChatProvider", async () =>
   (await import("@/test/chatProviderMock")).createChatProviderMock(() =>
@@ -4693,6 +4700,212 @@ describe("ChatInput", () => {
       expect(shellRequest).not.toHaveBeenCalledWith(
         "haptics.play",
         expect.anything(),
+      );
+      requestSubmitSpy.mockRestore();
+    });
+
+    it("drops a turn that only repeats the voice's wait line, and listens again", async () => {
+      // The phone heard the voice's own opener, sounding as the turn began;
+      // sent, it would be answered.
+      vi.mocked(waitLinesSounding).mockReturnValue(["Einen Moment."]);
+      onTestFinished(() => {
+        vi.mocked(waitLinesSounding).mockReturnValue([]);
+      });
+      const speechAt = Date.now();
+      mockUseAudioDictationRecorder.mockReturnValue({
+        isDictating: false,
+        isDictationStarting: false,
+        isDictationCompleting: false,
+        dictationError: null,
+        setDictationError: vi.fn(),
+        dictationBars: [2, 2, 2, 2, 2],
+        toggleDictation: vi.fn(),
+        readRecordingSignals: () => ({ firstSpeechAt: speechAt }),
+      });
+      // A host shell, as in the app.
+      installHostShell({ haptics: 1 });
+      onTestFinished(removeHostShell);
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      });
+      const onSendMessage = vi.fn();
+      const requestSubmitSpy = vi.spyOn(
+        HTMLFormElement.prototype,
+        "requestSubmit",
+      );
+      const createSubmitHandler = createSubmitHandlerThatSends;
+      mockUseAudioDictationFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseAudioConversationalFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler,
+      });
+
+      const { i18n } = await import("@lingui/core");
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={onSendMessage} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "Einen Moment" } });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const dictationOptions =
+        mockUseAudioDictationRecorder.mock.calls.at(-1)?.[0];
+
+      await act(async () => {
+        dictationOptions.onVadAutoStop();
+      });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      // The turn was weighed against the lines sounding as it began.
+      await waitFor(() =>
+        expect(waitLinesSounding).toHaveBeenCalledWith(speechAt),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(requestSubmitSpy).not.toHaveBeenCalled();
+      expect(onSendMessage).not.toHaveBeenCalled();
+      requestSubmitSpy.mockRestore();
+    });
+
+    it("sends the same words when no wait line sounded as the turn began", async () => {
+      // "Einen Moment" said by the person, with no line sounding then.
+      vi.mocked(waitLinesSounding).mockReturnValue([]);
+      onTestFinished(() => {
+        vi.mocked(waitLinesSounding).mockReturnValue([]);
+      });
+      const speechAt = Date.now();
+      mockUseAudioDictationRecorder.mockReturnValue({
+        isDictating: false,
+        isDictationStarting: false,
+        isDictationCompleting: false,
+        dictationError: null,
+        setDictationError: vi.fn(),
+        dictationBars: [2, 2, 2, 2, 2],
+        toggleDictation: vi.fn(),
+        readRecordingSignals: () => ({ firstSpeechAt: speechAt }),
+      });
+      // A host shell, as in the app.
+      installHostShell({ haptics: 1 });
+      onTestFinished(removeHostShell);
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      });
+      const onSendMessage = vi.fn();
+      const requestSubmitSpy = vi.spyOn(
+        HTMLFormElement.prototype,
+        "requestSubmit",
+      );
+      const createSubmitHandler = createSubmitHandlerThatSends;
+      mockUseAudioDictationFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseAudioConversationalFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler,
+      });
+
+      const { i18n } = await import("@lingui/core");
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={onSendMessage} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "Einen Moment" } });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const dictationOptions =
+        mockUseAudioDictationRecorder.mock.calls.at(-1)?.[0];
+
+      await act(async () => {
+        dictationOptions.onVadAutoStop();
+      });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => expect(requestSubmitSpy).toHaveBeenCalledTimes(1));
+      expect(onSendMessage).toHaveBeenCalledWith(
+        "Einen Moment",
+        undefined,
+        undefined,
+        [],
+        [],
       );
       requestSubmitSpy.mockRestore();
     });
