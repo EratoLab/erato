@@ -584,6 +584,8 @@ export type Assistant = {
    * This is true for the owner and users with an editor share grant.
    */
   can_edit: boolean;
+  can_share: boolean;
+  can_transfer_ownership: boolean;
   /**
    * When this assistant was created
    *
@@ -1262,6 +1264,10 @@ export type ChainedApprovalRef = {
    * `whole_document`.
    */
   reason?: string;
+};
+
+export type ChangeShareGrantRoleRequest = {
+  role: string;
 };
 
 /**
@@ -6360,6 +6366,21 @@ export type ToolUse = {
    * @default null
    */
   total?: number;
+};
+
+export type TransferOwnershipRequest = {
+  /**
+   * @format uuid
+   */
+  recipient_user_id: string;
+};
+
+export type TransferRecipient = {
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
 };
 
 /**

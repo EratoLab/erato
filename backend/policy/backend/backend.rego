@@ -421,6 +421,15 @@ allow if {
 	facts.resource_attributes[resource_kind_assistant][input.resource_id].owner_id == input.subject_id
 }
 
+allow if {
+	input.subject_kind == subject_kind_user
+	input.subject_id != not_logged_in
+	input.resource_kind == resource_kind_assistant
+	input.action == action_share
+	data.config.assistants.allow_editors_to_manage_sharing
+	can_edit_assistant(input.resource_id)
+}
+
 # An editor share grant allows updating an ordinary assistant when edit sharing
 # is enabled. Assistant Hub version assistants are immutable and are excluded
 # by can_edit_assistant.

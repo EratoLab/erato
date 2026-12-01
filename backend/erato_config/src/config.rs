@@ -6349,6 +6349,11 @@ pub struct AssistantsConfig {
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub enable_edit_sharing: bool,
 
+    /// Allow effective editors to manage direct assistant sharing.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    pub allow_editors_to_manage_sharing: bool,
+
     /// Whether the direct assistant Share dialog offers the organization target.
     /// Defaults to `true`.
     #[serde(default = "default_assistants_enable_direct_organization_sharing")]
@@ -6409,6 +6414,7 @@ impl Default for AssistantsConfig {
         Self {
             enabled: false,
             tools_menu_description_display: AssistantToolsMenuDescriptionDisplay::default(),
+            allow_editors_to_manage_sharing: false,
             enable_edit_sharing: default_assistants_enable_edit_sharing(),
             enable_direct_organization_sharing:
                 default_assistants_enable_direct_organization_sharing(),

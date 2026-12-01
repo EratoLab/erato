@@ -509,6 +509,12 @@
     "security_relevance": "unreviewed",
     "stability": "stable"
   },
+  "assistants.allow_editors_to_manage_sharing": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "unreleased",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "assistants.context_file_contributor_threshold": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.2",

@@ -479,6 +479,29 @@ impl PolicyFactsLoader {
         if keys.is_empty() {
             return context_json(BTreeMap::new());
         }
+        // Observe committed ownership changes and editor revocations before granting
+        // write access, even if PostgreSQL's notification has yet to reach this worker.
+        if kind == ResourceKind::Assistant && matches!(action, Action::Share | Action::Update) {
+            let keys = keys.into_iter().collect::<Vec<_>>();
+            let mut facts = BTreeMap::new();
+            let txn = self
+                .db
+                .begin_with_config(
+                    Some(IsolationLevel::RepeatableRead),
+                    Some(AccessMode::ReadOnly),
+                )
+                .await?;
+            for batch in keys.chunks(BATCH_SIZE) {
+                facts.extend(
+                    fetch_facts(&txn, batch)
+                        .await?
+                        .into_iter()
+                        .map(|(key, fact)| (key, Arc::new(fact))),
+                );
+            }
+            txn.commit().await?;
+            return context_json(facts);
+        }
         self.shared.ensure_listener(&self.db).await?;
         for _ in 0..3 {
             let mut entries = BTreeMap::new();

@@ -81,7 +81,8 @@
     "deploy/0079_add_chat_reasoning_efforts.sql",
     "deploy/0080_worker_instances.sql",
     "deploy/0081_chat_file_cleanup.sql",
-    "deploy/0082_assistant_hub_events.sql"
+    "deploy/0082_assistant_hub_events.sql",
+    "deploy/0083_assistant_hub_version_submitter.sql"
   ],
-  "latest_change": "c2a70fea7b84887a0e0bf6d461b7a946c6fbac62"
+  "latest_change": "07ecdd92483ffd380b9834f88ca199fed7366ba9"
 }

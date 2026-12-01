@@ -83,3 +83,4 @@
 0080_worker_instances [0079_add_chat_reasoning_efforts] 2026-11-30T10:00:00Z Erato <dev@erato.chat> # Coordinate deployment workers
 0081_chat_file_cleanup [0080_worker_instances] 2026-11-30T11:15:00Z Erato <dev@erato.chat> # Track file references and retry chat file deletion
 0082_assistant_hub_events [0081_chat_file_cleanup] 2026-12-01T14:10:00Z Erato <dev@erato.chat> # Record Assistant Hub history
+0083_assistant_hub_version_submitter [0082_assistant_hub_events] 2026-12-01T14:30:00Z Erato <dev@erato.chat> # Preserve the submitter of each Hub version across ownership transfers

@@ -17,6 +17,8 @@ import type { OrganizationMember } from "@/types/sharing";
 
 const createGrant = vi.fn<(input: { subject_id: string }) => Promise<void>>();
 const deleteGrant = vi.fn<(grantId: string) => Promise<void>>();
+const changeRole = vi.fn<(id: string, role: string) => Promise<void>>();
+let enableEditSharing: boolean;
 let grants: ShareGrant[] = [];
 let enableDirectOrganizationSharing: boolean;
 
@@ -48,6 +50,7 @@ vi.mock("@/hooks/sharing", () => ({
     error: null,
     createGrant,
     deleteGrant,
+    changeRole,
   }),
   useOrganizationMembersSearch: ({
     query,
@@ -65,7 +68,7 @@ vi.mock("@/hooks/sharing", () => ({
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
   useAssistantsFeature: () => ({
-    enableEditSharing: false,
+    enableEditSharing,
     enableDirectOrganizationSharing,
   }),
 }));
@@ -121,6 +124,8 @@ describe("SharingDialog", () => {
     directorySearch.mockImplementation(() => members);
     createGrant.mockReset();
     deleteGrant.mockReset();
+    changeRole.mockReset();
+    enableEditSharing = false;
     grants = [];
     enableDirectOrganizationSharing = true;
     useToastStore.setState({ toasts: [] });
@@ -302,6 +307,30 @@ describe("SharingDialog", () => {
     );
     expect(toastTitles("error")).toEqual([]);
     expect(toastTitles("success")).toEqual(["Access granted successfully"]);
+  });
+
+  it("changes an existing viewer grant to editor", () => {
+    enableEditSharing = true;
+    grants = [
+      {
+        id: "grant-1",
+        resource_type: "assistant",
+        resource_id: "assistant-1",
+        subject_type: "user",
+        subject_id_type: "id",
+        subject_id: "ada",
+        role: "viewer",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    changeRole.mockResolvedValue(undefined);
+    renderDialog();
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Access role for ada" }),
+      { target: { value: "editor" } },
+    );
+    expect(changeRole).toHaveBeenCalledWith("grant-1", "editor");
   });
 
   it("lists and removes an existing organization grant when the target is disabled", async () => {

@@ -159,6 +159,8 @@ const createAssistant = (
   description: `${name} description`,
   prompt: `${name} prompt`,
   can_edit: true,
+  can_share: true,
+  can_transfer_ownership: true,
   starter_prompts: [],
   enforce_facet_settings: false,
   archived_at: archivedAt,
@@ -603,6 +605,28 @@ describe("AssistantsPage", () => {
     ).toHaveClass("line-clamp-2");
     expect(card.queryByRole("link")).not.toBeInTheDocument();
   });
+
+  it.each([true, false])(
+    "uses the editor's server sharing permission (%s)",
+    (canShare) => {
+      assistants = [
+        {
+          ...createAssistant("writer", "Writer"),
+          can_share: canShare,
+          can_transfer_ownership: false,
+        },
+      ];
+      renderRoutes("/assistants");
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      expect(screen.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+      expect(Boolean(screen.queryByRole("menuitem", { name: "Share" }))).toBe(
+        canShare,
+      );
+      for (const action of ["Archive", "Transfer ownership", "Submit to Hub"]) {
+        expect(screen.queryByRole("menuitem", { name: action })).toBeNull();
+      }
+    },
+  );
 
   describe("archiving an assistant", () => {
     const settle = () =>

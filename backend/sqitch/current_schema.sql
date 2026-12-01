@@ -346,6 +346,7 @@ CREATE TABLE public.assistant_hub_assistant_versions (
     published_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    submitted_by_user_id uuid,
     CONSTRAINT assistant_hub_assistant_versions_current_published_check CHECK (((NOT is_current_published_version) OR (is_published AND (status = 'review_accepted'::text)))),
     CONSTRAINT assistant_hub_assistant_versions_published_status_check CHECK (((NOT is_published) OR (status = 'review_accepted'::text))),
     CONSTRAINT assistant_hub_assistant_versions_status_check CHECK ((status = ANY (ARRAY['submitted'::text, 'review_accepted'::text, 'review_declined'::text, 'withdrawn'::text])))
@@ -363,6 +364,22 @@ CREATE TABLE public.assistant_hub_assistants (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     featured boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: assistant_hub_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assistant_hub_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    assistant_hub_assistant_id uuid NOT NULL,
+    version_id uuid,
+    action text NOT NULL,
+    actor_user_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT assistant_hub_events_action_check CHECK ((action = ANY (ARRAY['submitted'::text, 'version_submitted'::text, 'accepted'::text, 'rejected'::text, 'withdrawn'::text, 'published'::text, 'unpublished'::text, 'made_current'::text, 'featured'::text, 'unfeatured'::text]))),
+    CONSTRAINT assistant_hub_events_check CHECK (((version_id IS NULL) = (action = ANY (ARRAY['featured'::text, 'unfeatured'::text]))))
 );
 
 
@@ -1159,6 +1176,14 @@ ALTER TABLE ONLY public.assistant_hub_assistants
 
 
 --
+-- Name: assistant_hub_events assistant_hub_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_events
+    ADD CONSTRAINT assistant_hub_events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: assistant_hub_reviews assistant_hub_reviews_assistant_reviewer_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1532,6 +1557,13 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.voice_decision_receipts
     ADD CONSTRAINT voice_decision_receipts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assistant_hub_events_history_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX assistant_hub_events_history_idx ON public.assistant_hub_events USING btree (assistant_hub_assistant_id, created_at DESC, id DESC);
 
 
 --
@@ -2379,6 +2411,14 @@ ALTER TABLE ONLY public.assistant_hub_assistant_versions
 
 
 --
+-- Name: assistant_hub_assistant_versions assistant_hub_assistant_versions_submitted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_assistant_versions
+    ADD CONSTRAINT assistant_hub_assistant_versions_submitted_by_user_id_fkey FOREIGN KEY (submitted_by_user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: assistant_hub_assistants assistant_hub_assistants_owner_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2392,6 +2432,22 @@ ALTER TABLE ONLY public.assistant_hub_assistants
 
 ALTER TABLE ONLY public.assistant_hub_assistants
     ADD CONSTRAINT assistant_hub_assistants_source_assistant_id_fkey FOREIGN KEY (source_assistant_id) REFERENCES public.assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_hub_events assistant_hub_events_assistant_hub_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_events
+    ADD CONSTRAINT assistant_hub_events_assistant_hub_assistant_id_fkey FOREIGN KEY (assistant_hub_assistant_id) REFERENCES public.assistant_hub_assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_hub_events assistant_hub_events_version_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_events
+    ADD CONSTRAINT assistant_hub_events_version_id_fkey FOREIGN KEY (version_id) REFERENCES public.assistant_hub_assistant_versions(id);
 
 
 --

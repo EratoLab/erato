@@ -1029,6 +1029,101 @@
         ]
       }
     },
+    "/api/v1beta/assistants/{assistant_id}/transfer-ownership": {
+      "post": {
+        "tags": [
+          "assistants"
+        ],
+        "operationId": "transfer_assistant_ownership",
+        "parameters": [
+          {
+            "name": "assistant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOwnershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ownership transferred"
+          },
+          "400": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1beta/assistants/{assistant_id}/transfer-recipients": {
+      "get": {
+        "tags": [
+          "assistants"
+        ],
+        "operationId": "list_transfer_recipients",
+        "parameters": [
+          {
+            "name": "assistant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransferRecipient"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/v1beta/assistants/{assistant_id}/usage": {
       "get": {
         "tags": [
@@ -5336,7 +5431,7 @@
             "description": "When no valid JWT token is provided"
           },
           "403": {
-            "description": "User does not own the resource"
+            "description": "User cannot manage sharing for this resource"
           },
           "500": {
             "description": "Server error"
@@ -5382,7 +5477,7 @@
             "description": "When no valid JWT token is provided"
           },
           "403": {
-            "description": "User does not own the resource"
+            "description": "User cannot manage sharing for this resource"
           },
           "500": {
             "description": "Server error"
@@ -5396,6 +5491,52 @@
       }
     },
     "/api/v1beta/share-grants/{grant_id}": {
+      "put": {
+        "tags": [
+          "share_grants"
+        ],
+        "operationId": "change_share_grant_role",
+        "parameters": [
+          {
+            "name": "grant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeShareGrantRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Role updated"
+          },
+          "400": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
       "delete": {
         "tags": [
           "share_grants"
@@ -5424,7 +5565,7 @@
             "description": "When no valid JWT token is provided"
           },
           "403": {
-            "description": "User does not own the resource"
+            "description": "User cannot manage sharing for this resource"
           },
           "404": {
             "description": "Share grant not found"
@@ -6800,7 +6941,9 @@
           "enforce_facet_settings",
           "created_at",
           "updated_at",
-          "can_edit"
+          "can_edit",
+          "can_share",
+          "can_transfer_ownership"
         ],
         "properties": {
           "archived_at": {
@@ -6811,6 +6954,12 @@
           "can_edit": {
             "type": "boolean",
             "description": "Whether the current user can edit this assistant\n\nThis is true for the owner and users with an editor share grant."
+          },
+          "can_share": {
+            "type": "boolean"
+          },
+          "can_transfer_ownership": {
+            "type": "boolean"
           },
           "created_at": {
             "type": "string",
@@ -8126,6 +8275,17 @@
           "reason": {
             "type": "string",
             "description": "The host's short code for why it asks again after it found, while\nwriting, that the user must confirm something, such as\n`whole_document`."
+          }
+        }
+      },
+      "ChangeShareGrantRoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
           }
         }
       },
@@ -17181,6 +17341,35 @@
             "type": "number",
             "format": "double",
             "default": null
+          }
+        }
+      },
+      "TransferOwnershipRequest": {
+        "type": "object",
+        "required": [
+          "recipient_user_id"
+        ],
+        "properties": {
+          "recipient_user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferRecipient": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
