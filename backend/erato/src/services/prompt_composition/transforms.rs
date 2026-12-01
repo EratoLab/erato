@@ -515,6 +515,16 @@ pub async fn resolve_sequence(
     // Composition runs at the start of a user turn, so every tool call it
     // replays belongs to an earlier one — see `replay_policy`.
     let replay_policy = abstract_seq.replay_policy;
+    let asks_for_spoken_part = abstract_seq.parts.iter().any(|part| {
+        matches!(
+            part,
+            AbstractChatSequencePart::TurnInstruction {
+                kind: super::types::TurnInstruction::Builtin(
+                    crate::models::message::BuiltinTurnInstruction::SpokenAndWritten
+                ),
+            }
+        )
+    });
 
     for part in abstract_seq.parts {
         match part {
@@ -749,13 +759,14 @@ pub async fn resolve_sequence(
                 let offered = OfferedClientTools::from_generation_parameters(
                     message.generation_parameters.as_ref(),
                 );
-                // An earlier reply's written text stands on its own; its
-                // spoken part shown here would be copied on a later turn
-                // that did not ask for the format.
+                // A turn that asks for a spoken part sees what the user heard
+                // before, so a request to hear more is not taken as already
+                // answered by the longer written text. A turn that does not
+                // ask gets the written text alone, or it would copy the format.
                 let content = parsed
                     .content
                     .into_iter()
-                    .filter(|part| !matches!(part, ContentPart::Spoken(_)))
+                    .filter(|part| asks_for_spoken_part || !matches!(part, ContentPart::Spoken(_)))
                     .collect();
                 input_messages.extend(
                     replay_assistant_content(&parsed.role, content)

@@ -13,6 +13,8 @@
 pub const SPOKEN_AND_WRITTEN_PROTOCOL: &str = "This reply is spoken aloud and also kept in the chat for reading later. \
 Begin your reply with <spoken> and close that part with </spoken>: what the voice says, in plain sentences with no formatting. \
 Instructions about how this reply is spoken apply to the spoken part only. \
+The user may only be listening, for example while driving, so the spoken part is all they hear. \
+When they ask to hear more, or to have something told or read out, everything they asked to hear goes inside <spoken> and </spoken>, in several paragraphs if needed, and the written part after it may then be short. \
 After </spoken>, write the complete answer for the chat as you would for a typed message, in the normal chat style, with lists, tables and code where they help. \
 It must stand on its own for a reader and contain any question you asked aloud. \
 Write the written part whenever the reply holds a fact, number, date, name, source, list or step. \
@@ -26,7 +28,8 @@ After a change has run, the spoken part says briefly that it is done and repeats
 
 /// How long the spoken part is, for a deployment without a
 /// `turn_instructions.spoken_reply` text of its own.
-pub const SPOKEN_STYLE_FALLBACK: &str = "Keep the spoken part to one to three short sentences.";
+pub const SPOKEN_STYLE_FALLBACK: &str =
+    "Keep the spoken part to one to three short sentences, unless the user asks to hear more.";
 
 /// The protocol's text as the model gets it.
 pub fn protocol_text(spoken_style_configured: bool) -> String {
@@ -49,9 +52,26 @@ pub const CLOSE: &str = "</spoken>";
 /// opening marker, leading whitespace included.
 const START_HOLD_MAX: usize = 32;
 
-/// A spoken part longer than this without its close is not a spoken part: a
-/// model that reads a whole markdown answer into the voice is stopped here.
-pub const SPOKEN_MAX_CHARS: usize = 1200;
+/// A spoken part longer than this without its close is not a spoken part.
+/// About three minutes of speech: room for a story the user asked to hear,
+/// while a model that never closes the part is still stopped. One that reads a
+/// markdown answer into the voice is stopped earlier, at its first block (see
+/// [`starts_a_block`]).
+pub const SPOKEN_MAX_CHARS: usize = 3000;
+
+/// Whether a line of a spoken part is markdown block structure: a heading, a
+/// list item, a table row or a code fence. The spoken part is plain sentences,
+/// so such a line means the model is writing the chat answer into the voice.
+/// Numbered items are left out: a line may start with a date ("3. Oktober").
+fn starts_a_block(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with('#')
+        || line.starts_with('|')
+        || line.starts_with("```")
+        || ["- ", "* ", "+ "]
+            .iter()
+            .any(|marker| line.starts_with(marker))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
@@ -74,6 +94,7 @@ pub enum Fallback {
     NoOpen,
     Unclosed,
     TooLong,
+    Formatted,
 }
 
 impl Fallback {
@@ -82,6 +103,7 @@ impl Fallback {
             Self::NoOpen => "no_open",
             Self::Unclosed => "unclosed",
             Self::TooLong => "too_long",
+            Self::Formatted => "formatted",
         }
     }
 }
@@ -143,6 +165,17 @@ impl ReplySplit {
         out.push(Piece::Spoken(text.to_string()));
     }
 
+    /// Why the spoken part, with `next` added, is not a spoken part.
+    fn breaks_format(&self, next: &str) -> Option<Fallback> {
+        if self.spoken_chars + next.chars().count() > SPOKEN_MAX_CHARS {
+            Some(Fallback::TooLong)
+        } else if format!("{}{next}", self.spoken).lines().any(starts_a_block) {
+            Some(Fallback::Formatted)
+        } else {
+            None
+        }
+    }
+
     fn demote(&mut self, out: &mut Vec<Piece>) {
         if !self.spoken.is_empty() {
             out.push(Piece::SpokenIsWritten);
@@ -201,6 +234,13 @@ impl ReplySplit {
                     if let Some(at) = self.held.find(CLOSE) {
                         let rest = self.held.split_off(at + CLOSE.len());
                         let part = self.held[..at].to_string();
+                        if let Some(fallback) = self.breaks_format(&part) {
+                            self.fallback = Some(fallback);
+                            self.held = format!("{part}\n\n{}", rest.trim_start());
+                            self.demote(out);
+                            self.state = State::Written;
+                            continue;
+                        }
                         self.held = rest;
                         self.say(&part, out);
                         out.push(Piece::SpokenEnd);
@@ -217,8 +257,9 @@ impl ReplySplit {
                         return;
                     }
                     let ready = self.held.len() - partial_suffix_len(&self.held, CLOSE);
-                    if self.spoken_chars + self.held[..ready].chars().count() > SPOKEN_MAX_CHARS {
-                        self.fallback = Some(Fallback::TooLong);
+                    let next = self.held[..ready].to_string();
+                    if let Some(fallback) = self.breaks_format(&next) {
+                        self.fallback = Some(fallback);
                         self.demote(out);
                         self.state = State::Written;
                         continue;
@@ -370,6 +411,52 @@ mod tests {
         assert_eq!(out[1], Piece::SpokenIsWritten);
         assert_eq!(out[2], written(&format!("{long}Rest")));
         assert_eq!(out.len(), 3);
+    }
+
+    #[test]
+    fn a_long_told_story_stays_spoken() {
+        let story = "Der See entstand in der letzten Eiszeit. ".repeat(40);
+        assert!(story.chars().count() > 1200);
+        assert_eq!(
+            run(&["<spoken>", &story, "</spoken>Kurz gefasst."]),
+            vec![spoken(&story), Piece::SpokenEnd, written("Kurz gefasst.")]
+        );
+    }
+
+    #[test]
+    fn a_markdown_block_in_the_spoken_part_makes_it_written() {
+        for block in [
+            "## Geschichte",
+            "- erster Punkt",
+            "* erster Punkt",
+            "| Jahr | Ereignis |",
+            "```",
+        ] {
+            let mut split = ReplySplit::new();
+            let mut out = split.push("<spoken>Hier die Übersicht.\n");
+            out.extend(split.push(block));
+            out.extend(split.push("\nmehr</spoken>"));
+            assert_eq!(split.take_fallback(), Some(Fallback::Formatted), "{block}");
+            out.extend(split.finish());
+            let out = merge(out);
+            assert_eq!(out[0], spoken("Hier die Übersicht.\n"), "{block}");
+            assert_eq!(out[1], Piece::SpokenIsWritten, "{block}");
+        }
+        assert_eq!(
+            run(&["<spoken>Übersicht:\n- a\n- b</spoken>\nRest"]),
+            vec![written("Übersicht:\n- a\n- b\n\nRest")]
+        );
+        for sentence in [
+            "3. Oktober 1990 war der Tag der Einheit.",
+            "**Wichtig** ist nur eins.",
+            "Minus zwei Grad - draußen ist es kalt.",
+        ] {
+            let text = format!("<spoken>Erstens.\n{sentence}</spoken>");
+            let mut split = ReplySplit::new();
+            split.push(&text);
+            split.finish();
+            assert_eq!(split.take_fallback(), None, "{sentence}");
+        }
     }
 
     #[test]
