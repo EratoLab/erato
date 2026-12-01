@@ -36,7 +36,10 @@ import {
   hesitationMatcher,
   hesitationWordsFor,
 } from "@/hooks/audio/hesitations";
-import { classifyOverVoiceTurn } from "@/hooks/audio/overVoiceTurn";
+import {
+  classifyOverVoiceTurn,
+  repeatsWaitLine,
+} from "@/hooks/audio/overVoiceTurn";
 import {
   configureVoiceOutput,
   configureVoiceStart,
@@ -71,7 +74,11 @@ import {
 } from "@/hooks/audio/useAudioDictationRecorder";
 import { useAudioTranscriptionRecorder } from "@/hooks/audio/useAudioTranscriptionRecorder";
 import { refreshVoiceTraces } from "@/hooks/audio/voiceTraces";
-import { prepareWaitLines } from "@/hooks/audio/waitLines";
+import {
+  prepareWaitLines,
+  waitLinePlaying,
+  waitLinesSounding,
+} from "@/hooks/audio/waitLines";
 import { useTokenManagement, useActiveModelSelection } from "@/hooks/chat";
 import {
   holdComposeReload,
@@ -1003,6 +1010,8 @@ export const ChatInput = ({
   // reply still coming stops where it is.
   const sendsNowRef = useRef(false);
   const stoppingReplyRef = useRef(false);
+  /** The voice talked over was a wait line, not the reply's own. */
+  const overWaitLineRef = useRef(false);
   const handleSpeechOverVoice = useCallback(() => {
     // A card listens only while its voice is quiet; another voice sounding
     // then falls silent, and the card's own reading is left as it is.
@@ -1012,6 +1021,8 @@ export const ChatInput = ({
     }
     sendsNowRef.current = false;
     stoppingReplyRef.current = false;
+    // Before the pause stops it: whether a wait line was what sounded.
+    overWaitLineRef.current = waitLinePlaying();
     // The reply's voice pauses; a card the reply stops on is still said.
     pauseSpeechPlayback();
     stopApprovalSpeech();
@@ -3407,6 +3418,16 @@ export const ChatInput = ({
     };
   }, [clearPendingAutoSendTimeout]);
 
+  // When a turn ends: the wait lines sounding as its speech began, or just
+  // before, taken now while its recording is still the last one. The turn is
+  // judged against these, whatever the voice says while it waits to be sent.
+  const turnWaitLinesRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    if (!pendingAutoSendRef.current) return;
+    const onset = readRecordingSignals()?.firstSpeechAt ?? null;
+    turnWaitLinesRef.current = onset === null ? [] : waitLinesSounding(onset);
+  }, [conversationAutoSendSignal, readRecordingSignals]);
+
   // The recording over a reply has ended. Before the auto-send looks at it:
   // - words are the user's next message, sent at once, whatever they are;
   // - words that only repeat the voice are its echo: dropped, and the voice
@@ -3434,7 +3455,10 @@ export const ChatInput = ({
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
       numberWords: deploymentNumberWords(hesitationLanguage),
+      waitLines: turnWaitLinesRef.current,
+      overWaitLine: overWaitLineRef.current,
     });
+    overWaitLineRef.current = false;
     if (turn === "message") {
       stopSpeechPlayback();
       // Only words said over the reply's own voice stop the reply, and only
@@ -3476,6 +3500,24 @@ export const ChatInput = ({
       isDictationCompleting ||
       hasIncompleteAudioTranscription
     ) {
+      return;
+    }
+    // The voice's own wait line heard back ("Einen Moment"): a turn that
+    // began over the line or just after it, made only of its words, is no
+    // turn of the person's. Sent, it would be answered, and
+    // that answer's wait line heard back in turn.
+    if (
+      message.trim() &&
+      repeatsWaitLine(
+        message,
+        turnWaitLinesRef.current,
+        deploymentNumberWords(hesitationLanguage),
+      )
+    ) {
+      turnWaitLinesRef.current = [];
+      sendsNowRef.current = false;
+      stoppingReplyRef.current = false;
+      dropTurnAndListenAgain();
       return;
     }
     if (isPendingResponse) {
@@ -3573,6 +3615,8 @@ export const ChatInput = ({
     overVoiceAllowed,
     cancelMessage,
     speech.actionRunning,
+    dropTurnAndListenAgain,
+    hesitationLanguage,
   ]);
 
   useEffect(() => {
