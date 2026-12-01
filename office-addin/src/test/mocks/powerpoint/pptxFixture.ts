@@ -56,16 +56,38 @@ export function sp(
   id: string,
   text: string,
   box: Box,
-  options: { name?: string; placeholder?: string; textBox?: boolean } = {},
+  options: {
+    name?: string;
+    placeholder?: string;
+    textBox?: boolean;
+    hidden?: boolean;
+  } = {},
 ) {
   const ph = options.placeholder
     ? `<p:nvPr><p:ph type="${options.placeholder}"/></p:nvPr>`
     : "<p:nvPr/>";
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${options.name ?? `Shape ${id}`}"/><p:cNvSpPr${options.textBox ? ' txBox="1"' : ""}/>${ph}</p:nvSpPr><p:spPr>${xfrm(box)}</p:spPr>${text ? txBody(text) : ""}</p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${options.name ?? `Shape ${id}`}"${options.hidden ? ' hidden="1"' : ""}/><p:cNvSpPr${options.textBox ? ' txBox="1"' : ""}/>${ph}</p:nvSpPr><p:spPr>${xfrm(box)}</p:spPr>${text ? txBody(text) : ""}</p:sp>`;
 }
 
-export function pic(id: string, box: Box) {
-  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill/><p:spPr>${xfrm(box)}</p:spPr></p:pic>`;
+export function pic(id: string, box: Box, name = `Picture ${id}`) {
+  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill/><p:spPr>${xfrm(box)}</p:spPr></p:pic>`;
+}
+
+/** A placeholder as layouts write it: type and idx, and no position where it takes the master's. */
+export function ph(
+  id: string,
+  name: string,
+  type: string | null,
+  idx?: number,
+  box?: Box,
+  hidden = false,
+) {
+  const attributes = `${type ? ` type="${type}"` : ""}${idx === undefined ? "" : ` idx="${idx}"`}`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"${hidden ? ' hidden="1"' : ""}/><p:cNvSpPr/><p:nvPr><p:ph${attributes}/></p:nvPr></p:nvSpPr><p:spPr>${box ? xfrm(box) : ""}</p:spPr></p:sp>`;
+}
+
+export function line(id: string, box: Box, name = `Connector ${id}`) {
+  return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm(box)}</p:spPr></p:cxnSp>`;
 }
 
 function frame(
@@ -149,10 +171,16 @@ export function smartArtFrame(id: string, relId: string, box: Box) {
 }
 
 /** A group whose child space is scaled by `scale` against its own box. */
-export function group(id: string, box: Box, members: string[], scale = 1) {
+export function group(
+  id: string,
+  box: Box,
+  members: string[],
+  scale = 1,
+  name = `Group ${id}`,
+) {
   const width = box.width ?? 100;
   const height = box.height ?? 50;
-  return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="${box.left * EMU}" y="${box.top * EMU}"/><a:ext cx="${width * EMU}" cy="${height * EMU}"/><a:chOff x="0" y="0"/><a:chExt cx="${(width / scale) * EMU}" cy="${(height / scale) * EMU}"/></a:xfrm></p:grpSpPr>${members.join("")}</p:grpSp>`;
+  return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="${box.left * EMU}" y="${box.top * EMU}"/><a:ext cx="${width * EMU}" cy="${height * EMU}"/><a:chOff x="0" y="0"/><a:chExt cx="${(width / scale) * EMU}" cy="${(height / scale) * EMU}"/></a:xfrm></p:grpSpPr>${members.join("")}</p:grpSp>`;
 }
 
 export interface ChartSpec {
@@ -231,10 +259,72 @@ export interface FixtureSlide {
   dropParts?: string[];
 }
 
+export interface ThemeSpec {
+  name: string;
+  /** Hex without "#" for dk2, lt2, accent1–6, hlink, folHlink; dk1 and lt1 are system colours, as PowerPoint writes them. */
+  colors: string[];
+  major: string;
+  minor: string;
+  custom?: Record<string, string>;
+}
+
+export function themeXml(spec: ThemeSpec) {
+  const keys = [
+    "dk2",
+    "lt2",
+    ...[1, 2, 3, 4, 5, 6].map((n) => `accent${n}`),
+    "hlink",
+    "folHlink",
+  ];
+  const scheme = keys
+    .map(
+      (key, i) => `<a:${key}><a:srgbClr val="${spec.colors[i]}"/></a:${key}>`,
+    )
+    .join("");
+  const font = (tag: string, typeface: string) =>
+    `<a:${tag}><a:latin typeface="${typeface}"/><a:ea typeface=""/><a:cs typeface=""/></a:${tag}>`;
+  const custom = Object.entries(spec.custom ?? {})
+    .map(
+      ([name, hex]) =>
+        `<a:custClr name="${name}"><a:srgbClr val="${hex}"/></a:custClr>`,
+    )
+    .join("");
+  return `<a:theme xmlns:a="${NS.a}" name="${escape(spec.name)}"><a:themeElements><a:clrScheme name="Scheme"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window"/></a:lt1>${scheme}</a:clrScheme><a:fontScheme name="Fonts">${font("majorFont", spec.major)}${font("minorFont", spec.minor)}</a:fontScheme><a:fmtScheme name="Office"/></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/>${custom ? `<a:custClrLst>${custom}</a:custClrLst>` : ""}</a:theme>`;
+}
+
+export interface FixtureLayout {
+  /** p:sldLayoutId/@id; Office.js reports it as "<sldLayoutId>#…". */
+  sldLayoutId: number;
+  name: string;
+  /** p:spTree members. */
+  shapes: string[];
+  /** False writes showMasterSp="0": the master's graphics do not show. */
+  showMasterShapes?: boolean;
+}
+
+export interface FixtureMaster {
+  /** p:sldMasterId/@id; Office.js reports it as "<sldMasterId>#…". */
+  sldMasterId: number;
+  /** Theme XML; absent: the master names no theme. */
+  theme?: string;
+  /** p:spTree members. */
+  shapes?: string[];
+  layouts?: FixtureLayout[];
+}
+
 /** `mediaBytes` adds an incompressible picture before the slides, as a deck's media would be. */
 export function buildPptx(
   slides: FixtureSlide[],
-  { mediaBytes = 0 }: { mediaBytes?: number } = {},
+  {
+    mediaBytes = 0,
+    masters = [],
+    slideSize,
+  }: {
+    mediaBytes?: number;
+    masters?: FixtureMaster[];
+    /** Points. */
+    slideSize?: { width: number; height: number };
+  } = {},
 ): Uint8Array {
   const zip = CFB.utils.cfb_new();
   if (mediaBytes > 0) {
@@ -272,22 +362,75 @@ export function buildPptx(
       { id: "rId1", type: "officeDocument", target: "ppt/presentation.xml" },
     ]),
   );
+  const masterList = masters.length
+    ? `<p:sldMasterIdLst>${masters
+        .map(
+          (master, i) =>
+            `<p:sldMasterId id="${master.sldMasterId}" r:id="rIdM${i + 1}"/>`,
+        )
+        .join("")}</p:sldMasterIdLst>`
+    : "";
   add(
     "ppt/presentation.xml",
-    `<p:presentation ${ROOT_NS}><p:sldIdLst>${slides
+    `<p:presentation ${ROOT_NS}>${masterList}<p:sldIdLst>${slides
       .map((slide, i) => `<p:sldId id="${slide.sldId}" r:id="rId${i + 1}"/>`)
-      .join("")}</p:sldIdLst></p:presentation>`,
+      .join(
+        "",
+      )}</p:sldIdLst>${slideSize ? `<p:sldSz cx="${slideSize.width * EMU}" cy="${slideSize.height * EMU}"/>` : ""}</p:presentation>`,
   );
   add(
     "ppt/_rels/presentation.xml.rels",
-    rels(
-      slides.map((_, i) => ({
+    rels([
+      ...slides.map((_, i) => ({
         id: `rId${i + 1}`,
         type: "slide",
         target: `slides/slide${i + 1}.xml`,
       })),
-    ),
+      ...masters.map((_, i) => ({
+        id: `rIdM${i + 1}`,
+        type: "slideMaster",
+        target: `slideMasters/slideMaster${i + 1}.xml`,
+      })),
+    ]),
   );
+  const spTree = (shapes: string[] = []) =>
+    `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes.join("")}</p:spTree>`;
+  let layoutCount = 0;
+  masters.forEach((master, i) => {
+    const n = i + 1;
+    const layouts = (master.layouts ?? []).map((layout) => ({
+      ...layout,
+      part: `slideLayout${++layoutCount}.xml`,
+    }));
+    add(
+      `ppt/slideMasters/slideMaster${n}.xml`,
+      `<p:sldMaster ${ROOT_NS}><p:cSld>${spTree(master.shapes)}</p:cSld><p:sldLayoutIdLst>${layouts
+        .map(
+          (layout, k) =>
+            `<p:sldLayoutId id="${layout.sldLayoutId}" r:id="rIdL${k + 1}"/>`,
+        )
+        .join("")}</p:sldLayoutIdLst></p:sldMaster>`,
+    );
+    add(
+      `ppt/slideMasters/_rels/slideMaster${n}.xml.rels`,
+      rels([
+        ...(master.theme
+          ? [{ id: "rId1", type: "theme", target: `../theme/theme${n}.xml` }]
+          : []),
+        ...layouts.map((layout, k) => ({
+          id: `rIdL${k + 1}`,
+          type: "slideLayout",
+          target: `../slideLayouts/${layout.part}`,
+        })),
+      ]),
+    );
+    if (master.theme) add(`ppt/theme/theme${n}.xml`, master.theme);
+    for (const layout of layouts)
+      add(
+        `ppt/slideLayouts/${layout.part}`,
+        `<p:sldLayout ${ROOT_NS}${layout.showMasterShapes === false ? ' showMasterSp="0"' : ""}><p:cSld name="${escape(layout.name)}">${spTree(layout.shapes)}</p:cSld></p:sldLayout>`,
+      );
+  });
   let chartCount = 0;
   let dataCount = 0;
   slides.forEach((slide, i) => {

@@ -320,6 +320,7 @@ describe("PowerPoint composer", () => {
     expect([...mocks.available.keys()]).toEqual([
       "powerpoint_read_presentation",
       "powerpoint_read_slide",
+      "powerpoint_read_layouts",
     ]);
   });
 });
