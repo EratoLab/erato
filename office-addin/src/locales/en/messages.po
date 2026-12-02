@@ -1820,6 +1820,11 @@ msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Lets Erato see the layout, charts and pictures"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.powerpoint.settings.serverChanges"
+msgstr "Changes"
+
+#. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.powerpoint.setup.chooseDistribution"
 msgstr "Choose how to distribute the PowerPoint add-in to generate its manifest and installation instructions."
@@ -2293,6 +2298,16 @@ msgstr "Outlook actions"
 #: src/outlook/components/AddinSettingsDialog.tsx
 msgid "officeAddin.settings.serversTools.outlookActions.everyDevice"
 msgstr "Built into Outlook · every device"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions"
+msgstr "PowerPoint actions"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions.everyDevice"
+msgstr "Built into PowerPoint · every device"
 
 #. js-lingui-explicit-id
 #: src/word/components/WordSettingsDialog.tsx

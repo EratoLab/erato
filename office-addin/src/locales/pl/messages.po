@@ -1820,6 +1820,11 @@ msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Pozwala Erato zobaczyć układ, wykresy i obrazy"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.powerpoint.settings.serverChanges"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.powerpoint.setup.chooseDistribution"
 msgstr "Wybierz sposób dystrybucji dodatku do programu PowerPoint, aby uzyskać jego manifest i instrukcje instalacji."
@@ -2293,6 +2298,16 @@ msgstr "Akcje programu Outlook"
 #: src/outlook/components/AddinSettingsDialog.tsx
 msgid "officeAddin.settings.serversTools.outlookActions.everyDevice"
 msgstr "Wbudowane w Outlooka · wszystkie urządzenia"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions"
+msgstr "Czynności w PowerPoincie"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions.everyDevice"
+msgstr "Wbudowane w PowerPointa · wszystkie urządzenia"
 
 #. js-lingui-explicit-id
 #: src/word/components/WordSettingsDialog.tsx
