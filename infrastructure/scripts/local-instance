@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Operate on an existing named erato-local environment."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+from k3d_instance import Instance, ROOT, add_port, add_selection
+from k3d_native import connect, detach, native
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["urls", "test", "kubectl", "diagnostics", "psql",
+                                           "native", "connect", "detach", "down"])
+    add_selection(parser)
+    for port in ("local", "database"):
+        add_port(parser, port)
+    parser.add_argument("--json", action="store_true", help="Print URLs and state directory as JSON")
+    args, extra = parser.parse_known_args()
+    if extra[:1] == ["--"]:
+        extra = extra[1:]
+    if extra and args.action not in ("test", "kubectl", "psql"):
+        parser.error(f"unexpected arguments: {extra}")
+    if not args.instance:
+        parser.error("select an instance with --instance or E2E_INSTANCE")
+    instance = Instance(args.scenario, args.instance)
+    instance.activate()
+    kube = ["kubectl", "--context", f"k3d-{instance.name}", "-n", instance.name]
+
+    if args.action == "down":
+        detach(instance)
+        clusters = json.loads(subprocess.check_output(["k3d", "cluster", "list", "-o", "json"]))
+        if any(c["name"] == instance.name for c in clusters or []):
+            subprocess.run(["k3d", "cluster", "delete", instance.name], check=True)
+        shutil.rmtree(instance.state)
+        return
+    if not instance.kubeconfig.is_file():
+        parser.error(f"Run setup-dev --instance {args.instance} --scenario {args.scenario} first")
+    if args.action == "urls":
+        urls = instance.endpoints()
+        if args.json:
+            print(json.dumps({**urls, "state": str(instance.state)}))
+        else:
+            for service, url in urls.items():
+                print(f"{service}: {url}")
+            print(f"KUBECONFIG={instance.kubeconfig}")
+    elif args.action == "test":
+        os.environ.update(E2E_INSTANCE=args.instance, E2E_SCENARIO=args.scenario)
+        os.chdir(ROOT / "e2e-tests")
+        os.execvp("pnpm", ["pnpm", "exec", "playwright", "test", *extra])
+    elif args.action == "diagnostics":
+        subprocess.run([*kube, "get", "pods,deployments,services,ingress,pvc", "-o", "wide"], check=True)
+        subprocess.run([*kube, "get", "events", "--sort-by=.lastTimestamp"], check=True)
+    elif args.action == "psql":
+        pod = subprocess.check_output([*kube, "get", "cluster.postgresql.cnpg.io", "erato-local-postgres",
+                                       "-o", "jsonpath={.status.currentPrimary}"], text=True)
+        os.execvp("kubectl", [*kube, "exec", "-i", pod, "-c", "postgres", "--",
+                              "psql", "-X", "-v", "ON_ERROR_STOP=1", "-d", "app", *extra])
+    elif args.action == "kubectl":
+        os.execvp("kubectl", [*kube, *extra])
+    elif args.action == "connect":
+        connect(instance)
+    elif args.action == "detach":
+        detach(instance)
+    elif args.action == "native":
+        native(instance, kube, args.local_port, args.database_port)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

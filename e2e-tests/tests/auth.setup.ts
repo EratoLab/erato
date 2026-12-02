@@ -1,7 +1,7 @@
 import { test as setup, expect } from "@playwright/test";
 import { login } from "./shared";
 
-const authFile = "playwright/.auth/user.json";
+const authFile = `${process.env.E2E_AUTH_DIR ?? "playwright/.auth"}/user.json`;
 
 setup("authenticate", async ({ page }) => {
   // Perform authentication steps with increased timeout for CI

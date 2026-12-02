@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 
 import { loginWithEntraId, getScenarioData } from "./shared";
 
-const authFile = "playwright/.auth/entra-id.json";
+const authFile = `${process.env.E2E_AUTH_DIR ?? "playwright/.auth"}/entra-id.json`;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 

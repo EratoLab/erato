@@ -13,8 +13,7 @@ import { TAG_CI } from "./tags";
 // The scenario's `mock_mcp_apps` server enables MCP Apps for the group of
 // mcp-apps@example.com and mcp-apps-approval@example.com; `mock_mcp_apps_off`
 // serves the same tools without it for mcp-apps-off@example.com.
-const SANDBOX_PAGE =
-  "https://mcp-apps.erato.internal:8443/public/common/mcp-apps-sandbox.html";
+const SANDBOX_PAGE = `${process.env.E2E_SANDBOX_URL ?? "https://mcp-apps.erato.internal:8443"}/public/common/mcp-apps-sandbox.html`;
 
 const selectMockModel = async (page: Page) => {
   const modelSelectorButton = page.locator(

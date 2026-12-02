@@ -34,8 +34,14 @@ generate-long-bloated-files count='20' subdir='long-bloated-files' words='10000'
     ./scripts/generate_long_bloated_pdfs.py --count {{count}} --subdir {{subdir}} --words {{words}} --size-mb {{size_mb}}
 
 # Run tests (checks prerequisites first)
-test: check
-    pnpm exec playwright test
+[positional-arguments]
+test *args: check
+    pnpm exec playwright test "$@"
+
+# Select a worktree cluster with --instance and pass Playwright options after --.
+[positional-arguments]
+test-instance *args:
+    ../infrastructure/scripts/local-instance test "$@"
 
 # Opens the Playwright test runner UI
 test_interactive: check

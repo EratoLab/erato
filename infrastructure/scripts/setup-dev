@@ -8,13 +8,18 @@
 # ///
 
 import argparse
+import os
 import subprocess
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
+
+import yaml
 from pydantic import BaseModel, Field
+from k3d_instance import Instance, add_selection, add_port
 
 # Import shared k3d utilities
 from k3d_common import get_helm_scenario_args, validate_scenario, VALID_SCENARIOS
@@ -37,6 +42,7 @@ class ScriptConfig(BaseModel):
 
 class ClusterConfig(BaseModel):
     """Configuration for the k3d cluster."""
+    namespace: str = "erato-local-ns"
     cluster_name: str = "erato-dev"
     erato_chart_path: Path = Path("./charts/erato")
     chart_path: Path = Path("./k3d/erato-local")
@@ -198,16 +204,31 @@ def get_cluster_status(cluster_name: str) -> ClusterStatus:
         return ClusterStatus(exists=False, running=False)
 
 
-def create_or_use_cluster(cluster_config: ClusterConfig):
+def create_or_use_cluster(cluster_config: ClusterConfig, instance=None, args=None):
     """Create k3d cluster if it doesn't exist, start it if stopped, otherwise use existing."""
     status = get_cluster_status(cluster_config.cluster_name)
     
     if not status.exists:
         print(f"Creating k3d cluster '{cluster_config.cluster_name}'...")
+        config_path = Path("k3d/cluster-config.yaml")
+        flags = []
+        if instance:
+            # Docker assigns the ingress ports while binding them. Named clusters
+            # import local images directly and don't need a shared registry.
+            spec = yaml.safe_load(config_path.read_text())
+            spec["metadata"]["name"] = instance.name
+            spec.pop("registries")
+            for mapping, port, target in zip(spec["ports"], [args.dex_port, args.ingress_port], [80, 443]):
+                mapping["port"] = f"127.0.0.1:{port or ''}:{target}"
+            spec["kubeAPI"] = {"host": "127.0.0.1", "hostIP": "127.0.0.1",
+                               "hostPort": str(args.api_port or "")}
+            config_path = instance.state / "cluster.yaml"
+            config_path.write_text(yaml.safe_dump(spec))
+            flags = ["--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"]
         run_command([
             "k3d", "cluster", "create",
             cluster_config.cluster_name,
-            "--config", "k3d/cluster-config.yaml"
+            "--config", str(config_path), *flags
         ])
     elif not status.running:
         print(f"Starting existing cluster '{cluster_config.cluster_name}'...")
@@ -351,11 +372,12 @@ def configure_mock_mcp_server_helm_args(config: ScriptConfig) -> list[str]:
     return helm_args
 
 
-def perform_local_build(config: ScriptConfig) -> list[str]:
+def perform_local_build(config: ScriptConfig, instance=None) -> list[str]:
     """Perform local build and return Helm arguments."""
     project_root = Path(__file__).resolve().parent.parent.parent
     build_tag = str(int(datetime.now().timestamp()))
     
+    registry = f"erato-build-{instance.name}" if instance else "k3d-registry.localhost:5000"
     repo_base = config.erato_image_repository or "registry.eratolabs.com/erato/app"
     tag_base = config.erato_image_tag or "latest"
     
@@ -371,6 +393,7 @@ def perform_local_build(config: ScriptConfig) -> list[str]:
     
     build_config = BuildConfig(
         project_root=project_root,
+        local_registry=registry,
         build_tag=build_tag,
         repo_base=repo_base,
         tag_base=tag_base,
@@ -378,11 +401,11 @@ def perform_local_build(config: ScriptConfig) -> list[str]:
         base_backend_image=base_backend_image,
         combined_image_path=combined_image_path,
         sqitch_migrator_image_path=sqitch_migrator_image_path,
-        local_frontend_image=f"k3d-registry.localhost:5000/erato/frontend:{build_tag}",
-        local_backend_image=f"k3d-registry.localhost:5000/{backend_image_path}:{build_tag}",
-        local_combined_image=f"k3d-registry.localhost:5000/{combined_image_path}:{build_tag}",
+        local_frontend_image=f"{registry}/erato/frontend:{build_tag}",
+        local_backend_image=f"{registry}/{backend_image_path}:{build_tag}",
+        local_combined_image=f"{registry}/{combined_image_path}:{build_tag}",
         local_sqitch_migrator_image=(
-            f"k3d-registry.localhost:5000/{sqitch_migrator_image_path}:{build_tag}"
+            f"{registry}/{sqitch_migrator_image_path}:{build_tag}"
         ),
         backend_image_for_build_arg=f"{backend_image_path}:{build_tag}"
     )
@@ -397,7 +420,8 @@ def perform_local_build(config: ScriptConfig) -> list[str]:
         "-f", str(build_config.project_root / "backend" / "Dockerfile"),
         str(build_config.project_root / "backend"),
     ])
-    run_command(["docker", "push", build_config.local_backend_image])
+    if not instance:
+        run_command(["docker", "push", build_config.local_backend_image])
 
     print(f"Building frontend image: {build_config.local_frontend_image}")
     run_command([
@@ -409,7 +433,8 @@ def perform_local_build(config: ScriptConfig) -> list[str]:
         # is the context CI builds it with.
         str(build_config.project_root),
     ])
-    run_command(["docker", "push", build_config.local_frontend_image])
+    if not instance:
+        run_command(["docker", "push", build_config.local_frontend_image])
     
     print(f"Building combined image: {build_config.local_combined_image}")
     run_command([
@@ -421,7 +446,8 @@ def perform_local_build(config: ScriptConfig) -> list[str]:
         "-f", str(build_config.project_root / "Dockerfile.combined"),
         str(build_config.project_root),
     ])
-    run_command(["docker", "push", build_config.local_combined_image])
+    if not instance:
+        run_command(["docker", "push", build_config.local_combined_image])
 
     print(f"Building Sqitch migrator image: {build_config.local_sqitch_migrator_image}")
     run_command([
@@ -430,18 +456,25 @@ def perform_local_build(config: ScriptConfig) -> list[str]:
         "-f", str(build_config.project_root / "backend" / "Dockerfile.sqitch-migrator"),
         str(build_config.project_root / "backend"),
     ])
-    run_command(["docker", "push", build_config.local_sqitch_migrator_image])
+    if not instance:
+        run_command(["docker", "push", build_config.local_sqitch_migrator_image])
     
     # The tags go in with --set-string for the reason given in
     # configure_helm_args: this build tag is a bare unix timestamp, and a
     # numeric value does not survive a later --reuse-values upgrade.
+    pull_policy = []
+    if instance:
+        run_command(["k3d", "image", "import", "-c", instance.name, build_config.local_combined_image,
+                     build_config.local_sqitch_migrator_image])
+        pull_policy = ["--set", "erato.backend.image.pullPolicy=IfNotPresent",
+                       "--set", "erato.backend.migrations.image.pullPolicy=IfNotPresent"]
     return [
-        "--set", f"erato.backend.image.repository=k3d-registry.localhost:5000/{build_config.combined_image_path}",
+        *pull_policy,
+        "--set", f"erato.backend.image.repository={registry}/{build_config.combined_image_path}",
         "--set-string", f"erato.backend.image.tag={build_config.build_tag}",
         "--set",
         (
-            "erato.backend.migrations.image.repository="
-            f"k3d-registry.localhost:5000/{build_config.sqitch_migrator_image_path}"
+            f"erato.backend.migrations.image.repository={registry}/{build_config.sqitch_migrator_image_path}"
         ),
         "--set-string", f"erato.backend.migrations.image.tag={build_config.build_tag}"
     ]
@@ -482,12 +515,18 @@ def install_nginx_ingress():
         print("nginx ingress controller already installed, skipping...")
 
 
-def install_telepresence(config: ScriptConfig):
+def install_telepresence(config: ScriptConfig, instance=None):
     """Install Telepresence if requested."""
     if config.with_telepresence:
         if not helm_release_exists("ambassador", "traffic-manager"):
             print("Installing Telepresence...")
-            run_command(["telepresence", "helm", "install"])
+            flags = []
+            if instance:
+                # A cold traffic-manager image pull can exceed the CLI's 30s default.
+                path = instance.state / "telepresence.yml"
+                path.write_text("timeouts:\n  helm: 3m\n")
+                flags = ["--config", str(path)]
+            run_command(["telepresence", *flags, "helm", "install"])
         else:
             print("Telepresence already installed, skipping...")
     else:
@@ -669,7 +708,7 @@ def install_erato_chart(config: ScriptConfig, cluster_config: ClusterConfig, hel
     cmd = [
         "helm", "upgrade", "--install", "erato-local",
         str(cluster_config.chart_path),
-        "--namespace", "erato-local-ns", "--create-namespace"
+        "--namespace", cluster_config.namespace, "--create-namespace"
     ]
     
     if config.wait_flag:
@@ -678,15 +717,15 @@ def install_erato_chart(config: ScriptConfig, cluster_config: ClusterConfig, hel
     cmd.extend(helm_args)
     
     print(f"Running: {' '.join(cmd)}")
-    ensure_kubernetes_namespace("erato-local-ns")
-    event_stream = start_kubernetes_event_stream("erato-local-ns")
+    ensure_kubernetes_namespace(cluster_config.namespace)
+    event_stream = start_kubernetes_event_stream(cluster_config.namespace)
     try:
         result = run_command(cmd, check=False)
     finally:
         stop_kubernetes_event_stream(event_stream)
 
     if result.returncode != 0:
-        print_kubernetes_diagnostics("erato-local-ns")
+        print_kubernetes_diagnostics(cluster_config.namespace)
         sys.exit(result.returncode)
 
 
@@ -738,6 +777,28 @@ def print_completion_message(cluster_config: ClusterConfig, config: ScriptConfig
         print("📱 Nginx-Auth Scenario Enabled:")
         print("  Access embedded test page at: https://embedded-host.erato.internal")
         print("  (This URL is only available in the nginx-auth scenario)")
+
+
+def named_chart_values(chart_path, namespace, urls):
+    """Apply the published browser origins to the local chart's auth and ingress config."""
+    values = yaml.safe_load((chart_path / "values.yaml").read_text())
+    oauth_config = values["erato"]["oauth2Proxy"]["config"]
+    oauth_config = (oauth_config.replace("erato-local-ns.svc", f"{namespace}.svc")
+                    .replace("http://dex.erato.internal:8080", urls["dex"])
+                    .replace("https://app.erato.internal:8443", urls["app"]))
+    dex_config = yaml.safe_load(values["dex"]["config"])
+    dex_config["issuer"] = urls["dex"]
+    dex_config["staticClients"][0]["redirectURIs"] = [urls["app"] + "/oauth2/callback"]
+    hosts = {key: urlsplit(url).hostname for key, url in urls.items()}
+    overrides = {
+        "localUrls": urls,
+        "erato": {"ingress": {"host": hosts["app"]}, "oauth2Proxy": {"config": oauth_config}},
+        "dex": {"ingress": {"host": hosts["dex"]}, "config": yaml.safe_dump(dex_config)},
+        "mcpAppsSandbox": {"host": hosts["sandbox"]},
+        "nginxAuth": {"ingress": {"host": hosts["app"]},
+                      "embeddedHost": {"ingress": {"host": hosts["embedded"]}}},
+    }
+    return overrides
 
 
 def main():
@@ -797,13 +858,10 @@ def main():
         dest="file_storage_config_source",
         help="Source file for file storage config (e.g., 'config/erato.file-storage.toml')"
     )
-    parser.add_argument(
-        "--scenario",
-        default="basic",
-        choices=VALID_SCENARIOS,
-        help=f"Test scenario to deploy (default: basic). Choices: {', '.join(VALID_SCENARIOS)}"
-    )
-    
+    add_selection(parser)
+    for port in ("ingress", "dex", "api"):
+        add_port(parser, port)
+
     args = parser.parse_args()
     
     # Validate scenario
@@ -834,14 +892,19 @@ def main():
     if config.mock_mcp_server_image_tag == "fetch-latest-main":
         config.mock_mcp_server_image_tag = fetch_latest_main_commit()
 
+    instance = Instance(args.scenario, args.instance) if args.instance else None
     cluster_config = ClusterConfig()
+    if instance:
+        instance.activate()
+        cluster_config.cluster_name = cluster_config.namespace = instance.name
+    elif any((args.ingress_port, args.dex_port, args.api_port)):
+        parser.error("port overrides require --instance or E2E_INSTANCE")
 
     # Change to infrastructure directory
     script_dir = Path(__file__).resolve().parent
     infrastructure_dir = script_dir.parent
     
     try:
-        import os
         os.chdir(infrastructure_dir)
     except Exception as e:
         print(f"Error: Could not change to infrastructure directory: {e}", file=sys.stderr)
@@ -857,10 +920,14 @@ def main():
         print("   See: infrastructure/k3d/erato-local/config/e2e-secrets.template.toml")
         print()
 
-    create_or_use_cluster(cluster_config)
+    create_or_use_cluster(cluster_config, instance, args)
     
     # Switch kubectl context
-    run_command(["kubectl", "config", "use-context", f"k3d-{cluster_config.cluster_name}"])
+    if instance:
+        instance.refresh_kubeconfig()
+        urls = instance.endpoints(args.ingress_port, args.dex_port, args.api_port)
+    else:
+        run_command(["kubectl", "config", "use-context", f"k3d-{cluster_config.cluster_name}"])
     
     wait_for_cluster()
     wait_for_coredns()
@@ -874,7 +941,7 @@ def main():
     # Handle local build if requested
     if config.build_local:
         print("Performing local build...")
-        build_helm_args = perform_local_build(config)
+        build_helm_args = perform_local_build(config, instance)
         helm_args = build_helm_args  # Override with build-specific args
 
     # Handle E2E scenario secrets
@@ -931,6 +998,12 @@ def main():
         ]
         helm_args.extend(["--set-json", f"erato.backend.extraConfigFiles={json.dumps(extra_config_files)}"])
 
+    if instance:
+        overrides = named_chart_values(cluster_config.chart_path, instance.name, urls)
+        values_file = instance.state / "values.yaml"
+        values_file.write_text(yaml.safe_dump(overrides))
+        helm_args.extend(["-f", str(values_file)])
+
     # Handle OAuth2-Proxy configuration for entra_id scenario
     oauth2_values_file = None
     if secrets_exist and config.test_scenario == "entra_id":
@@ -939,7 +1012,6 @@ def main():
         if secrets_file.exists():
             try:
                 import tomllib
-                import yaml
                 import tempfile
 
                 # Load secrets
@@ -951,6 +1023,9 @@ def main():
                 with open(values_file, "r") as f:
                     values_data = yaml.safe_load(f)
                 base_config = values_data.get("erato", {}).get("oauth2Proxy", {}).get("config", "")
+
+                if instance:
+                    base_config = overrides["erato"]["oauth2Proxy"]["config"]
 
                 # Parse base config into a dictionary
                 config_dict = {}
@@ -1024,7 +1099,7 @@ def main():
 
     # Install components
     install_nginx_ingress()
-    install_telepresence(config)
+    install_telepresence(config, instance)
     install_cnpg()
     install_reloader()
     
@@ -1043,6 +1118,11 @@ def main():
             pass  # Ignore cleanup errors
 
     # Ensure DNS entries
+    if instance:
+        for service, url in urls.items():
+            print(f"{service}: {url}")
+        print(f"KUBECONFIG={instance.kubeconfig}")
+        return
     ensure_hosts_entries(cluster_config)
 
     # Print completion message

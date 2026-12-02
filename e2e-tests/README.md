@@ -243,3 +243,7 @@ pnpm exec playwright show-report
 - [Playwright Documentation](https://playwright.dev/)
 - [Erato Scenarios Documentation](../infrastructure/k3d/erato-local/Scenarios.md)
 - [Erato Configuration Documentation](../site/content/docs/configuration.mdx)
+
+For simultaneous clusters, set `E2E_INSTANCE` and `E2E_SCENARIO` in each
+worktree. Playwright discovers that cluster's URL and keeps its login state
+under the instance directory. See the [two-worktree walkthrough](../infrastructure/README.md#concurrent-worktree-e2e-environments).

@@ -112,9 +112,28 @@ format:
     cargo fmt --all
 
 # Connect to the erato-dev k3d cluster via Telepresence to prepare injection into the cluster
-k3d_connect:
-    telepresence connect --context k3d-erato-dev --namespace erato-local-ns
+[positional-arguments]
+k3d_connect *args:
+    #!/usr/bin/env sh
+    if [ -n "${E2E_INSTANCE:-}" ] || [ "$#" -gt 0 ]; then
+        exec ../infrastructure/scripts/local-instance connect "$@"
+    fi
+    exec telepresence connect --context k3d-erato-dev --namespace erato-local-ns
 
 # Reroute the the traffic for the backend in the k3d cluster to local ports; e.g. for auth handling testing
-k3d_replace:
-    telepresence replace erato-local-erato-app --env-file k3d_mnt/.env
+[positional-arguments]
+k3d_replace *args:
+    #!/usr/bin/env sh
+    if [ -n "${E2E_INSTANCE:-}" ] || [ "$#" -gt 0 ]; then
+        exec ../infrastructure/scripts/local-instance native "$@"
+    fi
+    exec telepresence replace erato-local-erato-app --env-file k3d_mnt/.env
+
+# Run this checkout's backend in a named k3d cluster until Ctrl-C or detach.
+[positional-arguments]
+k3d_native *args:
+    ../infrastructure/scripts/local-instance native "$@"
+
+[positional-arguments]
+k3d_detach *args:
+    ../infrastructure/scripts/local-instance detach "$@"
