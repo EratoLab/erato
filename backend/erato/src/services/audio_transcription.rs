@@ -3,6 +3,7 @@
 
 use crate::config::ChatProviderConfig;
 use crate::services::genai::GenAIClient;
+use crate::services::spoken_language::{english_name, language_code};
 use crate::services::template_rendering::contexts::chat_provider_headers::ChatProviderHeadersContext;
 use crate::state::AppState;
 use async_trait::async_trait;
@@ -26,8 +27,9 @@ pub(crate) struct AudioTranscriptionRequest {
     pub(crate) audio_bytes: Vec<u8>,
     pub(crate) filename: String,
     pub(crate) max_output_tokens: u32,
-    /// The languages the speaker is expected to use, main first; empty when
-    /// any may come. Only sent to a model that takes them.
+    /// The languages the speaker is expected to use, most likely first; empty
+    /// when any may come. A transcription model gets them only if it takes
+    /// them; a chat model gets them as a line of its instruction.
     pub(crate) expected_languages: Vec<String>,
 }
 
@@ -112,7 +114,7 @@ impl AudioTranscriber for GenAiAudioTranscriptionClient {
     ) -> Result<Transcription, Report> {
         let b64_audio = STANDARD.encode(request.audio_bytes);
         let user_content = MessageContent::from_parts(vec![
-            GenAiContentPart::Text(TRANSCRIPTION_PROMPT.to_string()),
+            GenAiContentPart::Text(transcription_prompt(&request.expected_languages)),
             GenAiContentPart::from_binary_base64(
                 "audio/wav",
                 Arc::from(b64_audio.as_str()),
@@ -170,6 +172,33 @@ impl AudioTranscriber for GenAiAudioTranscriptionClient {
             language: None,
         })
     }
+}
+
+/// The instruction for a chat model, with the expected languages when known.
+/// Without them a model hearing a short German answer in a noisy car may
+/// write a similar-sounding English word.
+fn transcription_prompt(expected_languages: &[String]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for code in expected_languages
+        .iter()
+        .filter_map(|tag| language_code(tag))
+    {
+        let name = english_name(&code);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let Some((likely, others)) = names.split_first() else {
+        return TRANSCRIPTION_PROMPT.to_string();
+    };
+    let otherwise = if others.is_empty() {
+        String::new()
+    } else {
+        format!(", otherwise {}", others.join(" or "))
+    };
+    format!(
+        "{TRANSCRIPTION_PROMPT} The speaker most likely speaks {likely}{otherwise}, so read short or unclear words in {likely}. Write any other language you clearly hear as spoken. Never translate."
+    )
 }
 
 /// Why a chunk could not be transcribed, in a form the client can translate and the
@@ -550,6 +579,34 @@ mod tests {
         ));
         assert_eq!(options.capture_content, Some(true));
         assert_eq!(options.capture_raw_body, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_chat_model_hears_which_languages_to_expect() {
+        let recording = Arc::new(RecordingGenAiClient::default());
+        let client =
+            GenAiAudioTranscriptionClient::new(recording.clone(), &ChatProviderConfig::default());
+        let mut hinted = request(vec![0], "chunk.wav");
+        hinted.expected_languages = vec!["de".into(), "en".into(), "de-AT".into()];
+        client.transcribe(hinted).await.unwrap();
+        let (request, _) = recording.request.lock().unwrap().take().unwrap();
+        let GenAiContentPart::Text(prompt) = &request.messages[0].content.parts()[0] else {
+            panic!("Expected the instruction first")
+        };
+        assert!(prompt.starts_with(TRANSCRIPTION_PROMPT));
+        assert!(prompt.contains("most likely speaks German, otherwise English,"));
+        assert!(prompt.contains("short or unclear words in German"));
+        assert!(prompt.contains("Never translate"));
+
+        assert_eq!(transcription_prompt(&[]), TRANSCRIPTION_PROMPT);
+        assert_eq!(
+            transcription_prompt(&["not a language!".into()]),
+            TRANSCRIPTION_PROMPT
+        );
+        assert!(
+            transcription_prompt(&["de".into()])
+                .contains("most likely speaks German, so read short")
+        );
     }
 
     #[tokio::test]

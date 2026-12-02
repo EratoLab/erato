@@ -756,6 +756,150 @@ async fn turn_instruction_is_last_before_the_user_message_and_never_replays() {
     );
 }
 
+#[tokio::test]
+async fn only_a_turn_that_asks_for_a_spoken_part_sees_what_was_said_before() {
+    let mut repo = MockMessageRepository::new();
+    let u1 = Uuid::new_v4();
+    repo.add_message(u1, None, MessageRole::User, "U1");
+    let r1 = Uuid::new_v4();
+    repo.add_message_with_content(
+        r1,
+        Some(u1),
+        MessageRole::Assistant,
+        vec![
+            ContentPart::Spoken(crate::models::message::ContentPartSpoken {
+                text: "Kurz gesagt.".into(),
+            }),
+            ContentPart::Text(ContentPartText {
+                text: "Die lange Fassung.".into(),
+            }),
+        ],
+    );
+    let u2 = Uuid::new_v4();
+    repo.add_message(u2, Some(r1), MessageRole::User, "U2");
+
+    let natural = [
+        TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten),
+        TurnInstruction::Configured(TurnInstructionKind::SpokenReply),
+    ];
+    let (_, spoken) = compose_turn(&repo, u2, &[], None, &[], &natural).await;
+    assert!(
+        labels(&spoken).contains(&"<spoken>Kurz gesagt.</spoken>\n\nDie lange Fassung.".into())
+    );
+
+    let precise = [TurnInstruction::Configured(
+        TurnInstructionKind::SpokenReply,
+    )];
+    for instructions in [&precise[..], &[]] {
+        let (_, other) = compose_turn(&repo, u2, &[], None, &[], instructions).await;
+        let labels = labels(&other);
+        assert!(labels.contains(&"Die lange Fassung.".into()));
+        assert!(!labels.iter().any(|label| label.contains("Kurz gesagt")));
+    }
+
+    // A later turn reads the older reply from the spoken turn's saved prompt.
+    let r2 = Uuid::new_v4();
+    repo.add_message(r2, Some(u2), MessageRole::Assistant, "R2");
+    repo.update_generation_input_messages(r2, &spoken);
+    let u3 = Uuid::new_v4();
+    repo.add_message(u3, Some(r2), MessageRole::User, "U3");
+    let (_, spoken_later) = compose_turn(&repo, u3, &[], None, &[], &natural).await;
+    assert!(
+        labels(&spoken_later)
+            .contains(&"<spoken>Kurz gesagt.</spoken>\n\nDie lange Fassung.".into())
+    );
+    for instructions in [&precise[..], &[]] {
+        let (_, other) = compose_turn(&repo, u3, &[], None, &[], instructions).await;
+        let labels = labels(&other);
+        assert!(labels.contains(&"Die lange Fassung.".into()), "{labels:?}");
+        assert!(labels.contains(&"R2".into()));
+        assert!(!labels.iter().any(|label| label.contains("<spoken>")));
+    }
+}
+
+#[test]
+fn spoken_markup_is_taken_off_the_start_only() {
+    use crate::services::speech::reply_split::without_spoken_markup;
+    assert_eq!(
+        without_spoken_markup("<spoken>Ja.</spoken>\n\nDer Termin ist am 3. März.").as_deref(),
+        Some("Der Termin ist am 3. März.")
+    );
+    assert_eq!(
+        without_spoken_markup("<spoken>Ich schaue nach.</spoken>"),
+        None
+    );
+    assert_eq!(
+        without_spoken_markup("Zitat: <spoken>bleibt</spoken>").as_deref(),
+        Some("Zitat: <spoken>bleibt</spoken>")
+    );
+    assert_eq!(
+        without_spoken_markup("<spoken>offen").as_deref(),
+        Some("<spoken>offen")
+    );
+}
+
+#[test]
+fn outlook_draft_scheduling_guidance_reaches_custom_review_templates_only_when_supported() {
+    let mut config = config();
+    let review = "Current draft: {{full_body}}";
+    let draft = "Hallo Anna, lass uns die Budgetplanung besprechen.";
+    config.action_facets.facets.insert(
+        "outlook_review_draft".into(),
+        ActionFacetConfig {
+            template: review.into(),
+            ..Default::default()
+        },
+    );
+    config.action_facets.facets.insert(
+        "outlook_schedule".into(),
+        ActionFacetConfig {
+            template: "Handle the slot selection.".into(),
+            ..Default::default()
+        },
+    );
+
+    let render = |config: &AppConfig, facet_id: &str| {
+        let marker = crate::models::message::ContentPartActionFacetMarker {
+            facet_id: facet_id.into(),
+            args: HashMap::from([("full_body".into(), draft.into())]),
+        };
+        let messages = GenerationInputMessages {
+            messages: vec![InputMessage {
+                role: MessageRole::User,
+                content: ContentPart::ActionFacetMarker(marker),
+            }],
+        };
+        resolve_directive_markers_with_config(config, messages).messages[0].full_text()
+    };
+
+    let draft_only = format!("Current draft: {draft}");
+    assert_eq!(
+        render(&config, "outlook_review_draft"),
+        reminder(&draft_only)
+    );
+    config
+        .action_facets
+        .facets
+        .get_mut("outlook_schedule")
+        .unwrap()
+        .client_actions
+        .push("outlook.create_appointment".into());
+    let first = render(&config, "outlook_review_draft");
+    for expected in [
+        draft_only.as_str(),
+        "fetch_availability",
+        "numbered options",
+        "prefilled appointment",
+        "only if a tool reports a permission error",
+    ] {
+        assert!(first.contains(expected), "missing {expected} in {first}");
+    }
+    assert_eq!(
+        render(&config, "outlook_schedule"),
+        reminder("Handle the slot selection.")
+    );
+}
+
 #[test]
 fn turn_instruction_renders_its_configured_prompt_or_nothing() {
     let turn = |kind: serde_json::Value| GenerationInputMessages {
@@ -902,56 +1046,10 @@ fn answering_cut_off(repo: &mut MockMessageRepository, id: Uuid, reply: Uuid, sp
     }));
 }
 
-fn spoken_labels(messages: &GenerationInputMessages) -> Vec<String> {
-    messages
-        .messages
-        .iter()
-        .map(|m| match &m.content {
-            ContentPart::Spoken(spoken) => format!("spoken:{}", spoken.text),
-            _ => labels(&GenerationInputMessages {
-                messages: vec![m.clone()],
-            })
-            .remove(0),
-        })
-        .collect()
-}
+const NATURAL: TurnInstruction = TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten);
 
-#[tokio::test]
-async fn an_earlier_spoken_part_reads_before_its_written_answer_in_the_form_of_the_turn() {
-    let mut repo = MockMessageRepository::new();
-    let u1 = Uuid::new_v4();
-    repo.add_message(u1, None, MessageRole::User, "U1");
-    let (_, first) = compose(&repo, u1, &[], None).await;
-    let r1 = Uuid::new_v4();
-    spoken_reply(&mut repo, r1, u1);
-    repo.update_generation_input_messages(r1, &first);
-    let u2 = Uuid::new_v4();
-    repo.add_message(u2, Some(r1), MessageRole::User, "U2");
-    let said = "Morgen um zwei. Soll ich ihn eintragen?";
-    let (_, typed) = compose(&repo, u2, &[], None).await;
-    assert_eq!(
-        spoken_labels(&typed)[baseline().len()..],
-        [
-            "U1".to_string(),
-            format!("spoken:{said}"),
-            "| Mo | 14:00 |".into(),
-            "U2".into()
-        ]
-    );
-    assert_eq!(
-        labels(&resolve_directive_markers_with_config(&config(), typed))[baseline().len()..],
-        [
-            "U1".to_string(),
-            format!("{said}\n\n| Mo | 14:00 |"),
-            "U2".into()
-        ]
-    );
-    let protocol = TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten);
-    let (_, spoken) = compose_turn(&repo, u2, &[], None, &[], &[protocol]).await;
-    assert_eq!(
-        labels(&resolve_directive_markers_with_config(&config(), spoken))[baseline().len() + 1],
-        format!("<spoken>{said}</spoken>\n\n| Mo | 14:00 |")
-    );
+fn replayed(said: &str) -> String {
+    format!("<spoken>{said}</spoken>\n\n| Mo | 14:00 |")
 }
 
 #[tokio::test]
@@ -966,47 +1064,37 @@ async fn a_reply_cut_off_keeps_its_spoken_part_as_heard_and_only_the_next_turn_s
     let u2 = Uuid::new_v4();
     answering_cut_off(&mut repo, u2, r1, &["Morgen um zwei."]);
     let note = TurnInstruction::InterruptedReply("Morgen um zwei.".into());
-    let (_, next) = compose_turn(&repo, u2, &[], None, &[], &[note]).await;
-    assert_eq!(
-        spoken_labels(&next)[baseline().len()..],
-        [
-            "U1",
-            "spoken:Morgen um zwei.",
-            "| Mo | 14:00 |",
-            "turn:\"interrupted_reply\"",
-            "U2"
-        ]
+    let (_, next) = compose_turn(&repo, u2, &[], None, &[], &[NATURAL, note.clone()]).await;
+    let resolved = labels(&resolve_directive_markers_with_config(
+        &config(),
+        next.clone(),
+    ));
+    assert!(
+        resolved.contains(&replayed("Morgen um zwei.")),
+        "{resolved:?}"
     );
-    let resolved = resolve_directive_markers_with_config(&config(), next.clone());
-    assert_eq!(
-        labels(&resolved)[baseline().len()..],
-        [
-            "U1".to_string(),
-            "Morgen um zwei.\n\n| Mo | 14:00 |".into(),
-            reminder(
-                "Your previous spoken reply was cut off by the user after: “Morgen um zwei.” They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters."
-            ),
-            "U2".into()
-        ]
-    );
+    assert!(!resolved.iter().any(|label| label.contains("Soll ich")));
+    assert!(resolved.contains(&reminder(
+        "Your previous spoken reply was cut off by the user after: “Morgen um zwei.” They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters."
+    )));
+
+    // A typed answer sees the written text alone, and the note.
+    let (_, typed) = compose_turn(&repo, u2, &[], None, &[], &[note]).await;
+    let typed = labels(&typed);
+    assert!(typed.contains(&"| Mo | 14:00 |".into()), "{typed:?}");
+    assert!(typed.contains(&"turn:\"interrupted_reply\"".into()));
+    assert!(!typed.iter().any(|label| label.contains("Morgen")));
 
     let r2 = Uuid::new_v4();
     repo.add_message(r2, Some(u2), MessageRole::Assistant, "R2");
     repo.update_generation_input_messages(r2, &next);
     let u3 = Uuid::new_v4();
     repo.add_message(u3, Some(r2), MessageRole::User, "U3");
-    let (_, later) = compose(&repo, u3, &[], None).await;
-    assert_eq!(
-        spoken_labels(&later)[baseline().len()..],
-        [
-            "U1",
-            "spoken:Morgen um zwei.",
-            "| Mo | 14:00 |",
-            "U2",
-            "R2",
-            "U3"
-        ]
-    );
+    let (_, later) = compose_turn(&repo, u3, &[], None, &[], &[NATURAL]).await;
+    let later = labels(&later);
+    assert!(later.contains(&replayed("Morgen um zwei.")), "{later:?}");
+    assert!(!later.iter().any(|label| label.contains("Soll ich")));
+    assert!(!later.contains(&"turn:\"interrupted_reply\"".into()));
 }
 
 #[tokio::test]
@@ -1027,16 +1115,16 @@ async fn what_was_heard_applies_only_to_the_reply_the_server_checked() {
     repo.messages.get_mut(&u2).unwrap().input_parameters = Some(serde_json::json!({
         "interrupted_reply": { "reply_id": r1, "heard": "Morgen um zwei.", "spoken": ["Morgen um zwei."] }
     }));
-    let (_, next) = compose(&repo, u2, &[], None).await;
-    let said = "spoken:Morgen um zwei. Soll ich ihn eintragen?";
+    let (_, next) = compose_turn(&repo, u2, &[], None, &[], &[NATURAL]).await;
+    let replies: Vec<String> = labels(&next)
+        .into_iter()
+        .filter(|label| label.starts_with("<spoken>"))
+        .collect();
     assert_eq!(
-        spoken_labels(&next)[baseline().len()..],
+        replies,
         [
-            "spoken:Morgen um zwei.",
-            "| Mo | 14:00 |",
-            said,
-            "| Mo | 14:00 |",
-            "U2"
+            replayed("Morgen um zwei."),
+            replayed("Morgen um zwei. Soll ich ihn eintragen?")
         ]
     );
 }

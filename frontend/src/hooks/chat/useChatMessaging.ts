@@ -86,6 +86,7 @@ import {
   chatMessagesQuery as buildChatMessagesQuery,
   fetchAbortMessageStream,
   fetchChatMessages,
+  getAssistantQuery,
   listMcpServerToolsQuery,
   listUserToolApprovalSettingsQuery,
   profileQuery,
@@ -153,6 +154,7 @@ import { useResumeSettledWaitingStop } from "./useResumeSettledWaitingStop";
 
 import type { SeedableApprovalItem, SettledApproval } from "./approvalSeeding";
 import type { SendMessagePreparation } from "./sendMessagePreparation";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
   ContentPart,
@@ -2330,6 +2332,7 @@ export function useChatMessaging(
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
       prepare?: SendMessagePreparation,
+      reasoningEfforts?: ReasoningEfforts,
     ): Promise<string | undefined> => {
       stopReadAloud();
       if (chatId && useCompactionStore.getState().pending[chatId]) {
@@ -2541,13 +2544,20 @@ export function useChatMessaging(
           assistantId,
           selectedFacetIds,
           effectiveActionFacet,
-          mentionedAssistants?.map((mention) => mention.id),
+          mentionedAssistants
+            ?.filter((mention) => !mention.kind)
+            .map((mention) => mention.id),
           delegationRunMode,
           effectiveChatIdForRequest ? undefined : mcpWriteToolsEnabled,
           effectiveChatIdForRequest ? undefined : disabledMcpServerIds,
           effectiveChatIdForRequest ? undefined : disabledMcpTools,
         );
 
+        if (reasoningEfforts) requestBody.reasoning_efforts = reasoningEfforts;
+        if (
+          mentionedAssistants?.some((mention) => mention.kind === "discovery")
+        )
+          requestBody.allow_assistant_discovery = true;
         const speech = useSpeechPlayback.getState();
         requestBody.conversational_audio_back =
           speech.conversational && speech.enabled;
@@ -2602,6 +2612,19 @@ export function useChatMessaging(
               errorEvent,
               "SSE connection error",
             );
+            if (
+              assistantId &&
+              !previousMessageId &&
+              !effectiveChatIdForRequest &&
+              connectionError instanceof FrontendRequestError &&
+              connectionError.response?.status === 404
+            ) {
+              void queryClient.invalidateQueries({
+                queryKey: getAssistantQuery({ pathParams: { assistantId } })
+                  .queryKey,
+                exact: true,
+              });
+            }
             logger.error(
               "[DEBUG_STREAMING] SSE connection error in useChatMessaging:",
               connectionError,
@@ -2868,6 +2891,7 @@ export function useChatMessaging(
       isSubmittingForKey,
       setSubmittingForKey,
       updateChatForSeed,
+      queryClient,
     ],
   );
 
@@ -2913,6 +2937,7 @@ export function useChatMessaging(
         const requestBody = {
           message_id: messageId,
           replace_user_message: newContent,
+          allow_assistant_discovery: false,
           ...(replaceInputFileIds && replaceInputFileIds.length > 0
             ? { replace_input_files_ids: replaceInputFileIds }
             : {}),

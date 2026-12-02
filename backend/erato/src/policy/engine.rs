@@ -368,7 +368,7 @@ fn configuration_data(config: &AppConfig) -> JsonValue {
         },
         "config": {
             "chat_sharing": { "enabled": config.chat_sharing.enabled },
-            "assistants": { "enable_edit_sharing": config.assistants.enable_edit_sharing },
+            "assistants": { "enable_edit_sharing": config.assistants.enable_edit_sharing, "allow_editors_to_manage_sharing": config.assistants.allow_editors_to_manage_sharing },
         },
         "config_permissions": build_config_permissions_policy_data(config),
     })

@@ -13,6 +13,7 @@ import { useChatHeader } from "@/hooks/chat/useChatHeader";
 import {
   useAvailableModels,
   useGetAssistant,
+  useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useChatSession } from "@/providers/ChatProvider";
@@ -79,16 +80,23 @@ export default function AssistantChatSpacePage() {
     assistantId: string;
     chatId?: string;
   }>();
-  const shouldFetchAssistant = !chatId;
-
-  // Fetch assistant data
+  const startAssistant = useGetAssistant(
+    assistantId && !chatId
+      ? { pathParams: { assistantId } }
+      : reactQuery.skipToken,
+    {
+      retry: (count, error) => error?.status !== 404 && count < 2,
+      refetchOnMount: "always",
+    },
+  );
+  const chatAssistant = useGetChatAssistant(
+    chatId ? { pathParams: { chatId } } : reactQuery.skipToken,
+  );
   const {
     data: assistant,
     isLoading: isLoadingAssistant,
     error: assistantError,
-  } = useGetAssistant(
-    assistantId ? { pathParams: { assistantId } } : reactQuery.skipToken,
-  );
+  } = chatId ? chatAssistant : startAssistant;
 
   // Fetch available models to find the assistant's default model
   const { data: availableModels = [] } = useAvailableModels({});
@@ -198,7 +206,12 @@ export default function AssistantChatSpacePage() {
   const { header: chatHeader, composerLocked } = useChatHeader(effectiveChatId);
 
   // Loading state
-  if (shouldFetchAssistant && isLoadingAssistant) {
+  if (
+    isLoadingAssistant ||
+    (!chatId &&
+      startAssistant.isFetching &&
+      !startAssistant.isFetchedAfterMount)
+  ) {
     return (
       <div className="flex size-full flex-col">
         <div className="flex flex-1 items-center justify-center">
@@ -217,46 +230,48 @@ export default function AssistantChatSpacePage() {
   }
 
   // Error state
-  if (shouldFetchAssistant && (assistantError || !assistant)) {
+  if (assistantError || !assistant) {
     return (
       <div className="flex size-full flex-col">
         <div className="flex flex-1 items-center justify-center p-6">
           <Alert type="error">
-            {t({
-              id: "assistant.error.load",
-              message: "Failed to load assistant. Please try again.",
-            })}
+            {assistantError?.status === 404
+              ? t({
+                  id: "assistant.unavailable",
+                  message: "Assistant unavailable",
+                })
+              : t({
+                  id: "assistant.error.load",
+                  message: "Failed to load assistant. Please try again.",
+                })}
           </Alert>
         </div>
       </div>
     );
   }
 
-  const emptyStateFor = (part: "upper" | "lower") =>
-    assistant ? (
-      <ChatEmptyState
-        variant="assistant"
-        part={part}
-        assistant={assistant}
-        pastChats={assistantChats}
-        delegatedRuns={delegatedRuns}
-        delegationEnabled={delegationEnabled}
-        isLoadingChats={isLoadingChats}
-        onChatPin={
-          pinnedChatsEnabled
-            ? (chatId, isPinned) => {
-                void runChatAction(isPinned ? "pin" : "unpin", chatId, () =>
-                  pinChat(chatId, isPinned),
-                );
-              }
-            : undefined
-        }
-        pinnedChatsCount={pinnedChats.length}
-        pinnedChatsLimit={pinnedChatsLimit}
-      />
-    ) : (
-      <ChatEmptyState variant="chat" part={part} />
-    );
+  const emptyStateFor = (part: "upper" | "lower") => (
+    <ChatEmptyState
+      variant="assistant"
+      part={part}
+      assistant={assistant}
+      pastChats={assistantChats}
+      delegatedRuns={delegatedRuns}
+      delegationEnabled={delegationEnabled}
+      isLoadingChats={isLoadingChats}
+      onChatPin={
+        pinnedChatsEnabled
+          ? (chatId, isPinned) => {
+              void runChatAction(isPinned ? "pin" : "unpin", chatId, () =>
+                pinChat(chatId, isPinned),
+              );
+            }
+          : undefined
+      }
+      pinnedChatsCount={pinnedChats.length}
+      pinnedChatsLimit={pinnedChatsLimit}
+    />
+  );
 
   // Render chat interface with assistant welcome screen
   return (
@@ -281,11 +296,9 @@ export default function AssistantChatSpacePage() {
         // For existing chats, the assistant context is already stored in the chat
         assistantId={chatId ? undefined : assistantId}
         initialModelOverride={assistantDefaultModel}
-        assistantFiles={toFileUploadItems(assistant?.files ?? [])}
-        assistantConfiguredFacetIds={assistant?.facet_ids ?? []}
-        assistantFacetSettingsEnforced={
-          assistant?.enforce_facet_settings ?? false
-        }
+        assistantFiles={toFileUploadItems(assistant.files)}
+        assistantConfiguredFacetIds={assistant.facet_ids ?? []}
+        assistantFacetSettingsEnforced={assistant.enforce_facet_settings}
       />
     </div>
   );

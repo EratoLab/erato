@@ -98,6 +98,7 @@ mod tests {
             temperature: Some(0.2),
             top_p: None,
             reasoning_effort: None,
+            reasoning_effort_options: None,
             verbosity: None,
         };
         let config = FacetsConfig::default();

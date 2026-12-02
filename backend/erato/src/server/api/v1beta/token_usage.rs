@@ -352,13 +352,13 @@ pub async fn token_usage_estimate(
                 &policy,
                 &subject,
                 assistant_id,
-                true,
+                false,
             )
             .await
             .map_err(|err| {
                 (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to load assistant for new_chat: {}", err),
+                    super::chat_write_error_status(err),
+                    "Failed to load assistant for new_chat".to_owned(),
                 )
             })?;
             assistant_config = Some(resolved_assistant_config);
@@ -387,6 +387,7 @@ pub async fn token_usage_estimate(
             generation_ended_at: None,
             mcp_write_tools_enabled: true,
             disabled_mcp_server_ids: Vec::new(),
+            reasoning_efforts: serde_json::json!({}),
             disabled_mcp_tools: Vec::new(),
             created_via: crate::models::chat::ChatCreatedVia::Web.as_str().to_owned(),
         };
@@ -550,8 +551,10 @@ pub async fn token_usage_estimate(
             }),
             turn_instructions: Default::default(),
             delegation_targets: Vec::new(),
+            allow_assistant_discovery: false,
             delegation_run_mode: Default::default(),
             // An estimate mirrors a user turn, which may plan tasks.
+            use_reasoning_effort_picker: false,
             suppress_task_offer: false,
         };
         let me_profile_input = MeProfileChatRequestInput::from_me_profile(&me_user);
@@ -740,13 +743,11 @@ async fn process_virtual_files(
             coverage: Coverage::Unavailable,
             reason: "extraction_input_limit: content was not extracted".into(),
         };
-        if crate::models::message::is_image_file(&vf.filename) || infer::is_image(&bytes) {
+        use crate::services::file_processing_cached::{has_text_prefix, native_image_mime_type};
+        if let Some(mime_type) = native_image_mime_type(&bytes) {
             attachment.image = Some(ContentPart::Image(
                 crate::models::message::ContentPartImage {
-                    content_type: infer::get(&bytes)
-                        .map(|kind| kind.mime_type().to_string())
-                        .or(content_type)
-                        .unwrap_or_else(|| "application/octet-stream".into()),
+                    content_type: mime_type.to_string(),
                     base64_data: vf.base64.clone(),
                 },
             ));
@@ -755,6 +756,19 @@ async fn process_virtual_files(
             converted.push(attachment);
             continue;
         }
+        // As for a stored file: an image of a type no model takes counts as
+        // text if it reads as text, else as a reference only.
+        let content_type =
+            if crate::models::message::is_image_file(&vf.filename) || infer::is_image(&bytes) {
+                if !has_text_prefix(&bytes) {
+                    attachment.reason = "Erato could not extract text from this file.".into();
+                    converted.push(attachment);
+                    continue;
+                }
+                Some("text/plain".to_string())
+            } else {
+                content_type
+            };
         if !crate::services::file_context::prepare_eager_attachment(
             &mut attachment,
             &bytes,

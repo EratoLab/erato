@@ -1,6 +1,70 @@
 export interface AssistantMention {
   id: string;
   name: string;
+  kind?: "discovery";
+  token?: string;
+  /** Occurrence of the selected token, counting identical text before it. */
+  occurrence?: number;
+}
+
+export const discoveryMention: AssistantMention = {
+  kind: "discovery",
+  id: "assistant-discovery",
+  name: "Any",
+};
+
+function tokenOccurrence(text: string, token: string, start: number): number {
+  return text.slice(0, start).split(token).length - 1;
+}
+
+/** Keep the selected occurrence attached to its text when the textarea changes. */
+export function moveSelectedMentions(
+  previous: string,
+  next: string,
+  caret: number,
+  tracked: AssistantMention[],
+): AssistantMention[] {
+  if (!tracked.some((mention) => mention.occurrence !== undefined))
+    return tracked;
+  const suffixLength = Math.min(previous.length, next.length - caret);
+  let start = 0;
+  while (
+    start < previous.length - suffixLength &&
+    start < caret &&
+    previous[start] === next[start]
+  )
+    start++;
+  const oldEnd = previous.length - suffixLength;
+  const ranges = findMentionRanges(previous, tracked);
+  return tracked.flatMap((mention) => {
+    if (mention.occurrence === undefined) return [mention];
+    const range = ranges.find((r) => r.id === mention.id);
+    if (!range || (start < range.end && oldEnd > range.start)) return [];
+    const position =
+      range.start < start
+        ? range.start
+        : range.start + next.length - previous.length;
+    const token = mentionToken(mention.name);
+    if (next.slice(position, position + token.length) !== token) return [];
+    return [{ ...mention, occurrence: tokenOccurrence(next, token, position) }];
+  });
+}
+
+export function selectedMention(
+  assistant: AssistantMention,
+  text: string,
+  start: number,
+): AssistantMention {
+  const mention: AssistantMention = { id: assistant.id, name: assistant.name };
+  if (assistant.token) mention.token = assistant.token;
+  if (assistant.kind === "discovery") {
+    return {
+      ...mention,
+      kind: assistant.kind,
+      occurrence: tokenOccurrence(text, "@Any", start),
+    };
+  }
+  return mention;
 }
 
 export interface MentionTrigger {
@@ -91,7 +155,11 @@ export function findMentionRanges(
   );
 
   for (const mention of byNameLength) {
-    const token = mentionToken(mention.name);
+    const token =
+      mention.token ??
+      (mention.name === "Any" && !mention.kind && text.includes('@"Any"')
+        ? '@"Any"'
+        : mentionToken(mention.name));
     let searchFrom = 0;
     for (;;) {
       const start = text.indexOf(token, searchFrom);
@@ -104,6 +172,8 @@ export function findMentionRanges(
         (range) => start < range.end && end > range.start,
       );
       if (
+        (mention.occurrence === undefined ||
+          tokenOccurrence(text, token, start) === mention.occurrence) &&
         !overlapsClaimed &&
         isAtWordStart(text, start) &&
         isAtWordEnd(text, end)
@@ -141,7 +211,9 @@ export function resolveMentionedAssistantIds(
   text: string,
   tracked: AssistantMention[],
 ): string[] {
-  return resolveMentionedAssistants(text, tracked).map((mention) => mention.id);
+  return resolveMentionedAssistants(text, tracked)
+    .filter((mention) => !mention.kind)
+    .map((mention) => mention.id);
 }
 
 /**

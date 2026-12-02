@@ -26,14 +26,14 @@ export interface OutlookActionFacetInput {
   draftContextIncluded: boolean;
   /** Plain-text coercion of the draft body. */
   draftBody: string;
+  /** The draft split for whole-draft replacement; only for a facet that accepts `kept_tail`. */
+  draftParts?: { bodyText: string; keptTail: string };
   /**
    * The draft-context fingerprint last sent in this chat, or `null` if none
    * yet: body plus supported recipient context for message drafts, the JSON
-   * metadata+description fingerprint for appointments. Encodes
-   * change #4 — client-side de-dup. (The backend is intentionally
-   * action-facet toggle-stateless and strips prior-turn facet directives on
-   * replay, so the "did we already send this?" memory must live on the
-   * client.)
+   * metadata+description fingerprint for appointments. Appointments use this
+   * for client-side de-duplication; message drafts are sent on every included
+   * turn so their replacement contract and current body remain available.
    */
   lastSentDraftFingerprint: string | null;
   /** Explicit de-dup key for appointment metadata + description. */
@@ -115,10 +115,9 @@ export interface OutlookActionFacetResult {
   facet: ActionFacetRequest | undefined;
   draft: OutlookDraftDisposition;
   /**
-   * When a review facet was produced, the fingerprint to remember so the next
-   * unchanged send de-dupes (body and recipients for message drafts, metadata fingerprint
-   * for appointments). `null` means "leave the dedup marker untouched" — i.e.
-   * selection sends and skipped/unchanged drafts.
+   * When a review facet was produced, the fingerprint to remember for the
+   * next preview and appointment de-duplication. Message drafts are re-sent
+   * even when unchanged. `null` leaves the previous fingerprint untouched.
    */
   sentDraftFingerprint: string | null;
 }
@@ -191,11 +190,9 @@ export function outlookAppointmentFingerprint(
  * Decide which action facet a compose-mode send should carry.
  *
  * Priority mirrors the facet design: an active selection is a *rewrite* action
- * and wins; otherwise an included, **changed** draft is sent for review. A
- * draft whose body is identical to the one we last sent is skipped — the
- * builtin template already tells the model to "respond normally" on a follow-up
- * without a new draft, and the backend strips prior-turn facet directives, so
- * re-sending the same body only burns tokens.
+ * and wins. An included message draft is sent on every turn: the backend
+ * strips prior-turn facet directives, and each replacement needs the current
+ * body and output contract. Unchanged appointment context is still skipped.
  */
 export function resolveOutlookActionFacet(
   input: OutlookActionFacetInput,
@@ -213,11 +210,13 @@ export function resolveOutlookActionFacet(
   const draftEligible =
     input.draftContextIncluded &&
     (itemKind === "appointment" || input.draftBody.length > 0);
-  const draftUnchanged =
-    draftEligible && draftFingerprint === input.lastSentDraftFingerprint;
+  const skipUnchangedDraft =
+    itemKind !== "message" &&
+    draftEligible &&
+    draftFingerprint === input.lastSentDraftFingerprint;
   // Every branch past the review one leaves the draft out: either it was
   // already sent unchanged, or it was never in play.
-  const passedOver: OutlookDraftDisposition = draftUnchanged
+  const passedOver: OutlookDraftDisposition = skipUnchangedDraft
     ? "unchanged"
     : "none";
   const scheduleReady = input.scheduleFacetAvailable && input.calendarAvailable;
@@ -250,9 +249,9 @@ export function resolveOutlookActionFacet(
           ...(input.bodyFormat ? { body_format: input.bodyFormat } : {}),
         },
       },
-      // A draft already sent unchanged would not go without the selection
-      // either, so the selection replaces nothing.
-      draft: draftUnchanged
+      // Only deduplicated context would stay out without the selection;
+      // a message draft is otherwise sent again, so the selection replaces it.
+      draft: skipUnchangedDraft
         ? "unchanged"
         : draftEligible
           ? "selection"
@@ -287,11 +286,11 @@ export function resolveOutlookActionFacet(
     itemKind !== "appointment"
   ) {
     return scheduleFacet(
-      draftUnchanged ? "unchanged" : draftEligible ? "scheduling" : "none",
+      skipUnchangedDraft ? "unchanged" : draftEligible ? "scheduling" : "none",
     );
   }
 
-  if (draftEligible && !draftUnchanged) {
+  if (draftEligible && !skipUnchangedDraft) {
     if (itemKind === "appointment") {
       if (!input.appointmentContextAvailable) {
         return { facet: undefined, draft: "none", sentDraftFingerprint: null };
@@ -320,7 +319,12 @@ export function resolveOutlookActionFacet(
         id: "outlook_review_draft",
         args: {
           ...reviewRecipientArgs,
-          full_body: input.draftBody,
+          ...(input.draftParts
+            ? {
+                full_body: input.draftParts.bodyText,
+                kept_tail: input.draftParts.keptTail,
+              }
+            : { full_body: input.draftBody }),
           body_format: "text",
         },
       },
@@ -379,8 +383,7 @@ export function resolveOutlookActionFacet(
   // excluded: their email facets own those turns, and the fetch tool is
   // reachable there via the `tool_call_allowlist` on `outlook_reply_from_read`
   // (read mode), `compose_email` (empty compose) and `outlook_review_draft`
-  // (draft review). Not covered: a selection-rewrite turn, and an
-  // unchanged-deduped-draft compose turn, which attaches no facet at all.
+  // (draft review). Selection-rewrite turns remain outside that allowlist.
   if (scheduleReady && !input.isComposeMode && !input.isReadMode) {
     return scheduleFacet(passedOver);
   }

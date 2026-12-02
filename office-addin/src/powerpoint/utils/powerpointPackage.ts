@@ -160,10 +160,7 @@ const relOfType = (rels: Map<string, Relationship>, suffix: string) =>
     (rel) => !rel.external && rel.type.endsWith(`/${suffix}`),
   );
 
-/** The slides in presentation order. */
-export async function readPptxSlideList(
-  zip: OfficeZip,
-): Promise<PptxSlideEntry[]> {
+async function readPresentationPart(zip: OfficeZip) {
   const rootRels = await readRelationships(zip, "");
   const main = relOfType(rootRels, "officeDocument")?.target;
   if (!main || !zip.has(main))
@@ -173,12 +170,141 @@ export async function readPptxSlideList(
     throw new Error(
       "The presentation is saved as Strict Open XML, which is not read.",
     );
-  const rels = await readRelationships(zip, main);
+  return { root, rels: await readRelationships(zip, main) };
+}
+
+/** The slides in presentation order. */
+export async function readPptxSlideList(
+  zip: OfficeZip,
+): Promise<PptxSlideEntry[]> {
+  const { root, rels } = await readPresentationPart(zip);
   return children(child(root, P, "sldIdLst"), P, "sldId").flatMap((entry) => {
     const rel = rels.get(entry.getAttributeNS(R, "id") ?? "");
     const sldId = entry.getAttribute("id");
     return rel && sldId && !rel.external ? [{ sldId, part: rel.target }] : [];
   });
+}
+
+const SCHEME_COLORS = [
+  "dk1",
+  "lt1",
+  "dk2",
+  "lt2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hlink",
+  "folHlink",
+] as const;
+/** What PowerPoint shows for a system colour saved without lastClr. */
+const SYSTEM_COLORS: Record<string, string> = {
+  windowText: "000000",
+  window: "FFFFFF",
+};
+const MAX_CUSTOM_COLORS = 12;
+const MAX_THEME_NAME_CHARACTERS = 60;
+/** The design tools take custom colour names of 1 to 40 characters. */
+const MAX_CUSTOM_NAME_CHARACTERS = 40;
+
+export interface PptxTheme {
+  name: string;
+  /** "#RRGGBB"; null for a colour saved in a form this reader does not convert. */
+  colors: Record<(typeof SCHEME_COLORS)[number], string | null>;
+  /** The latin typefaces of the heading (major) and body (minor) fonts. */
+  fonts: { major: string | null; minor: string | null };
+  /** The theme's custom colours by name, as the colour picker lists them. */
+  custom?: Record<string, string>;
+}
+
+export interface PptxMasterTheme {
+  /** p:sldMasterId/@id, the number before "#" in an Office.js master id. */
+  sldMasterId: string;
+  theme: PptxTheme | null;
+  /** Why `theme` is null. */
+  reason?: string;
+}
+
+function hexColor(holder: Element | null): string | null {
+  const srgb = child(holder, A, "srgbClr")?.getAttribute("val");
+  const sys = child(holder, A, "sysClr");
+  const hex =
+    srgb ??
+    sys?.getAttribute("lastClr") ??
+    SYSTEM_COLORS[sys?.getAttribute("val") ?? ""];
+  return hex && /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : null;
+}
+
+function readTheme(doc: Document): PptxTheme {
+  const theme = doc.documentElement;
+  if (theme.namespaceURI !== A || theme.localName !== "theme")
+    throw new Error("the theme part is not a theme");
+  const elements = child(theme, A, "themeElements");
+  const scheme = child(elements, A, "clrScheme");
+  const fontScheme = child(elements, A, "fontScheme");
+  const typeface = (font: string) =>
+    path(fontScheme, [A, font], [A, "latin"])
+      ?.getAttribute("typeface")
+      ?.slice(0, MAX_THEME_NAME_CHARACTERS) || null;
+  const custom = children(child(theme, A, "custClrLst"), A, "custClr")
+    .flatMap((entry, i) => {
+      const hex = hexColor(entry);
+      const name = (entry.getAttribute("name") || `custom ${i + 1}`).slice(
+        0,
+        MAX_CUSTOM_NAME_CHARACTERS,
+      );
+      return hex ? [[name, hex] as const] : [];
+    })
+    .slice(0, MAX_CUSTOM_COLORS);
+  return {
+    name: capText(theme.getAttribute("name") ?? "", MAX_THEME_NAME_CHARACTERS),
+    colors: Object.fromEntries(
+      SCHEME_COLORS.map((key) => [key, hexColor(child(scheme, A, key))]),
+    ) as PptxTheme["colors"],
+    fonts: { major: typeface("majorFont"), minor: typeface("minorFont") },
+    ...(custom.length > 0 ? { custom: Object.fromEntries(custom) } : {}),
+  };
+}
+
+/** Each slide master's theme, in the presentation's master order. */
+export async function readPptxMasterThemes(
+  zip: OfficeZip,
+): Promise<PptxMasterTheme[]> {
+  const { root, rels } = await readPresentationPart(zip);
+  const masters: PptxMasterTheme[] = [];
+  for (const entry of children(
+    child(root, P, "sldMasterIdLst"),
+    P,
+    "sldMasterId",
+  )) {
+    const sldMasterId = entry.getAttribute("id") ?? "";
+    const rel = rels.get(entry.getAttributeNS(R, "id") ?? "");
+    const unread = (reason: string) =>
+      masters.push({ sldMasterId, theme: null, reason });
+    if (!rel || rel.external || !zip.has(rel.target)) {
+      unread("the master is missing from the file");
+      continue;
+    }
+    const themePart = relOfType(
+      await readRelationships(zip, rel.target),
+      "theme",
+    );
+    if (!themePart || !zip.has(themePart.target)) {
+      unread("the master names no theme in the file");
+      continue;
+    }
+    try {
+      masters.push({
+        sldMasterId,
+        theme: readTheme(await readXml(zip, themePart.target)),
+      });
+    } catch (error) {
+      unread(errorText(error));
+    }
+  }
+  return masters;
 }
 
 /** Paragraph text with line breaks as "\n", the way the live reads normalise it. */
@@ -719,6 +845,190 @@ export function readSmartArt(doc: Document): {
   for (const pt of points)
     if (NODE_TYPES.has(typeOf(pt))) visit(pt.getAttribute("modelId") ?? "", 1);
   return { nodes, cut };
+}
+
+/** OOXML placeholder types in Office.js wording; an absent type is "obj". */
+const PLACEHOLDER_TYPES: Record<string, string> = {
+  title: "Title",
+  ctrTitle: "CenterTitle",
+  subTitle: "Subtitle",
+  body: "Body",
+  obj: "Content",
+  chart: "Chart",
+  tbl: "Table",
+  clipArt: "OnlinePicture",
+  dgm: "SmartArt",
+  media: "Media",
+  pic: "Picture",
+  dt: "Date",
+  ftr: "Footer",
+  sldNum: "SlideNumber",
+  hdr: "Header",
+};
+const VERTICAL_TYPES: Record<string, string> = {
+  Title: "VerticalTitle",
+  Body: "VerticalBody",
+  Content: "VerticalContent",
+};
+export const TITLE_PLACEHOLDER_TYPES = new Set([
+  "Title",
+  "CenterTitle",
+  "VerticalTitle",
+]);
+
+/** "title" for the one title a layout can have, else the placeholder's idx, which slides keep. */
+function placeholderKey(type: string, idx: number): string {
+  if (TITLE_PLACEHOLDER_TYPES.has(type)) return "title";
+  return idx > 0 ? `idx:${idx}` : type;
+}
+
+export interface PptxLayoutShape {
+  id: string;
+  name: string;
+  /** Office.js shape type wording: Placeholder, Image, Line, Group, GeometricShape… */
+  type: string;
+  /** `idx` is <p:ph idx>, 0 where absent as OOXML defaults it. */
+  placeholder?: { type: string; key: string; idx: number };
+  /** Points; a placeholder without its own position has its master placeholder's. */
+  box?: { left: number; top: number; width: number; height: number };
+  hidden: boolean;
+  /** A picture, or a group holding one. */
+  picture: boolean;
+}
+
+export interface PptxLayout {
+  name: string;
+  /** False where the layout hides the master's graphics (showMasterSp="0"). */
+  showMasterShapes: boolean;
+  shapes: PptxLayoutShape[];
+  masterShapes: PptxLayoutShape[];
+}
+
+export interface PptxLayouts {
+  /** p:sldSz in points. */
+  slideSize: { width: number; height: number } | null;
+  /** By sldLayoutId, the number before "#" in an Office.js layout id. */
+  layouts: Map<string, PptxLayout>;
+}
+
+const isFalse = (value: string | null) => value === "0" || value === "false";
+
+/** Layout placeholders without a position take the master's of the same kind. */
+const masterFamily = (type: string) =>
+  TITLE_PLACEHOLDER_TYPES.has(type)
+    ? "Title"
+    : ["Date", "Footer", "SlideNumber", "Header"].includes(type)
+      ? type
+      : "Body";
+
+function layoutTreeShapes(
+  root: Element,
+  master: readonly PptxLayoutShape[],
+): PptxLayoutShape[] {
+  const tree = path(root, [P, "cSld"], [P, "spTree"]);
+  const shapes: PptxLayoutShape[] = [];
+  for (const raw of Array.from(tree?.children ?? [])) {
+    if (TREE_PROPERTIES.has(raw.localName)) continue;
+    for (const el of resolveAlternate(raw)) {
+      const nv = Array.from(el.children).find((c) =>
+        c.localName.startsWith("nv"),
+      );
+      const cNvPr = child(nv, P, "cNvPr");
+      if (!cNvPr) continue;
+      const xfrm =
+        el.localName === "grpSp"
+          ? path(el, [P, "grpSpPr"], [A, "xfrm"])
+          : el.localName === "graphicFrame"
+            ? child(el, P, "xfrm")
+            : path(el, [P, "spPr"], [A, "xfrm"]);
+      const ph = path(nv, [P, "nvPr"], [P, "ph"]);
+      const idx = numberAttribute(ph, "idx") ?? 0;
+      const base = PLACEHOLDER_TYPES[ph?.getAttribute("type") ?? "obj"];
+      const type = ph
+        ? ph.getAttribute("orient") === "vert"
+          ? (VERTICAL_TYPES[base] ?? base ?? "Unsupported")
+          : (base ?? "Unsupported")
+        : undefined;
+      const box =
+        xfrmBox(xfrm, IDENTITY) ??
+        (type
+          ? master.find(
+              (shape) =>
+                shape.placeholder &&
+                masterFamily(shape.placeholder.type) === masterFamily(type),
+            )?.box
+          : undefined);
+      shapes.push({
+        id: cNvPr.getAttribute("id") ?? "",
+        name: cNvPr.getAttribute("name") ?? "",
+        type: type
+          ? "Placeholder"
+          : ({ pic: "Image", cxnSp: "Line", grpSp: "Group" }[el.localName] ??
+            "GeometricShape"),
+        ...(type
+          ? {
+              placeholder: { type, key: placeholderKey(type, idx), idx },
+            }
+          : {}),
+        ...(box ? { box } : {}),
+        hidden: ["1", "true"].includes(cNvPr.getAttribute("hidden") ?? ""),
+        picture:
+          el.localName === "pic" ||
+          (el.localName === "grpSp" && descendants(el, P, "pic").length > 0),
+      });
+    }
+  }
+  return shapes;
+}
+
+/** The asked layouts with their master's shapes, and the slide size. */
+export async function readPptxLayouts(
+  zip: OfficeZip,
+  sldLayoutIds: readonly string[],
+): Promise<PptxLayouts> {
+  const { root, rels } = await readPresentationPart(zip);
+  const size = child(root, P, "sldSz");
+  const cx = numberAttribute(size, "cx");
+  const cy = numberAttribute(size, "cy");
+  const points = (emu: number) => Math.round((emu / EMU_PER_POINT) * 10) / 10;
+  const wanted = new Set(sldLayoutIds);
+  const layouts = new Map<string, PptxLayout>();
+  for (const entry of children(
+    child(root, P, "sldMasterIdLst"),
+    P,
+    "sldMasterId",
+  )) {
+    if (layouts.size === wanted.size) break;
+    const rel = rels.get(entry.getAttributeNS(R, "id") ?? "");
+    if (!rel || rel.external || !zip.has(rel.target)) continue;
+    const masterRoot = (await readXml(zip, rel.target)).documentElement;
+    const asked = children(
+      child(masterRoot, P, "sldLayoutIdLst"),
+      P,
+      "sldLayoutId",
+    ).filter((layout) => wanted.has(layout.getAttribute("id") ?? ""));
+    if (asked.length === 0) continue;
+    const masterRels = await readRelationships(zip, rel.target);
+    const masterShapes = layoutTreeShapes(masterRoot, []);
+    for (const layoutEntry of asked) {
+      const layoutRel = masterRels.get(
+        layoutEntry.getAttributeNS(R, "id") ?? "",
+      );
+      if (!layoutRel || layoutRel.external || !zip.has(layoutRel.target))
+        continue;
+      const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
+      layouts.set(layoutEntry.getAttribute("id")!, {
+        name: child(layoutRoot, P, "cSld")?.getAttribute("name") ?? "",
+        showMasterShapes: !isFalse(layoutRoot.getAttribute("showMasterSp")),
+        shapes: layoutTreeShapes(layoutRoot, masterShapes),
+        masterShapes,
+      });
+    }
+  }
+  return {
+    slideSize: cx && cy ? { width: points(cx), height: points(cy) } : null,
+    layouts,
+  };
 }
 
 export async function readPptxSlide(

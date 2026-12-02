@@ -15,6 +15,23 @@ import { useNativeChatListPanel } from "./useNativeChatListPanel";
 import type { NativeChatListPanelInput } from "./useNativeChatListPanel";
 import type { ChatSession } from "@/types/chat";
 
+const chooseAssistantPin = vi.fn();
+vi.mock("@/hooks/useAssistantPins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAssistantPins")>()),
+  useAssistantPins: () => ({
+    pins: [{ id: "pinned-assistant", name: "Never opened" }],
+    open: (id: string, select: (id: string) => void) => select(id),
+    menu: (id: string) => ({
+      items: [],
+      entry: {
+        id: id === "pinned-assistant" ? "unpin" : "pin",
+        label: "Assistant action",
+      },
+      choose: () => chooseAssistantPin(id),
+    }),
+  }),
+}));
+
 vi.mock("@/components/providers/ThemeProvider", () => ({
   useTheme: () => ({ iconMappings: {}, effectiveTheme: "light" }),
   useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
@@ -170,6 +187,31 @@ describe("useNativeChatListPanel", () => {
     expect(options.on.loadMore).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the app while a dialog of the page's covers it", async () => {
+    // jsdom lays nothing out; a dialog in the document counts as shown.
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
+      new DOMRect(),
+    ] as unknown as DOMRectList);
+    const request = offered();
+    await drawn(input());
+    const lastSet = () =>
+      request.mock.calls
+        .filter(([method]) => method === "chatListPanel.set")
+        .at(-1)?.[1] as { covered?: true } | undefined;
+    expect(lastSet()?.covered).toBeUndefined();
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    try {
+      await waitFor(() => expect(lastSet()?.covered).toBe(true));
+    } finally {
+      dialog.remove();
+    }
+    await waitFor(() => expect(lastSet()?.covered).toBeUndefined());
+    expect(request).not.toHaveBeenCalledWith("chatListPanel.close");
+  });
+
   it("asks for no page while one is loading", async () => {
     offered();
     const options = input({
@@ -211,6 +253,28 @@ describe("useNativeChatListPanel", () => {
     );
     rowPick("recent", "gone", "archive");
     expect(options.rows.onSessionArchive).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps assistant pins actionable when recent suggestions are hidden", async () => {
+    const request = offered();
+    const options = input();
+    options.navigation.recentAssistants.shown = false;
+    await drawn(options);
+    const [, panel] = request.mock.calls.find(
+      ([method]) => method === "chatListPanel.set",
+    ) as [
+      string,
+      { recentAssistants: { rows: { id: string; menuKey: string }[] } },
+    ];
+    expect(panel.recentAssistants.rows).toEqual([
+      expect.objectContaining({
+        id: "pinned-assistant",
+        menuKey: expect.any(String),
+      }),
+    ]);
+    rowPick("recentAssistants", "pinned-assistant", "unpin");
+    expect(chooseAssistantPin).toHaveBeenCalledWith("pinned-assistant");
+    expect(options.on.assistant).not.toHaveBeenCalled();
   });
 
   it("reads a pinned row from the pinned section", async () => {
@@ -270,5 +334,35 @@ describe("useNativeChatListPanel", () => {
     await waitFor(() => expect(pick).toHaveBeenCalledWith("groupBy:date"));
     await waitFor(() => expect(options.on.settings).toHaveBeenCalled());
     await waitFor(() => expect(options.on.signOut).toHaveBeenCalled());
+  });
+
+  it.each([
+    [1, true],
+    [2, false],
+  ])(
+    "gives the account its menu only where the app cannot draw it as a button (version %i)",
+    async (version, menu) => {
+      const request = installHostShell(
+        { chatListPanel: version, systemMenus: 1 },
+        shellAnswers({ "chatListPanel.set": { set: true } }),
+      );
+      await drawn(input());
+      const [, panel] = request.mock.calls.find(
+        ([method]) => method === "chatListPanel.set",
+      ) as [string, { account: Record<string, unknown> }];
+      expect("items" in panel.account).toBe(menu);
+      expect(panel.account.label).toBe(menu ? "Robin Example" : "Settings");
+    },
+  );
+
+  it("opens Settings for a tap on the account drawn as a button", async () => {
+    installHostShell(
+      { chatListPanel: 2, systemMenus: 1 },
+      shellAnswers({ "chatListPanel.set": { set: true } }),
+    );
+    const options = input();
+    await drawn(options);
+    emitHostShellEvent("chatListPanel.account", {});
+    expect(options.on.settings).toHaveBeenCalled();
   });
 });

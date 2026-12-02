@@ -124,6 +124,14 @@ const appMessages = (): CatalogueDocument[] => [
     { event: COMPOSER_BAR_EVENT.dictation, payload: { on: true } },
     "on",
   ),
+  eventDocument(
+    { event: COMPOSER_BAR_EVENT.mute, payload: { on: true } },
+    "on",
+  ),
+  eventDocument(
+    { event: COMPOSER_BAR_EVENT.mute, payload: { on: false } },
+    "off",
+  ),
   eventDocument({
     event: COMPOSER_BAR_EVENT.chosen,
     payload: {
@@ -131,6 +139,13 @@ const appMessages = (): CatalogueDocument[] => [
       itemId: ADD_MENU_ID.uploadComputer,
     },
   }),
+  eventDocument(
+    {
+      event: COMPOSER_BAR_EVENT.chosen,
+      payload: { menu: COMPOSER_BAR_MENU.audio, itemId: "transcript" },
+    },
+    "audio",
+  ),
   eventDocument({
     event: COMPOSER_BAR_EVENT.toggled,
     payload: {

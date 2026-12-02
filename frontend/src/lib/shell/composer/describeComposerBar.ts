@@ -10,8 +10,13 @@ import { dismissLabel } from "@/utils/dismissLabel";
 
 import { composerControls, selectedToolCount } from "./composerControls";
 import {
+  AUDIO_MODE_CHOICES,
   audioModeButtonLabel,
+  audioModeChoiceLabel,
+  audioModeChoiceSubtitle,
+  audioModeChoiceTitle,
   audioModeStatusText,
+  audioMuteButtonLabel,
   cancelQueuedLabel,
   dictationButtonLabel,
   editQueuedLabel,
@@ -42,6 +47,7 @@ import type { AudioTranscriptionState } from "@/components/ui/FileUpload/audioTr
 import type {
   ShellComposerBar,
   ShellComposerButton,
+  ShellComposerButtonMenu,
   ShellComposerChip,
   ShellComposerColors,
   ShellComposerNotice,
@@ -94,6 +100,8 @@ export interface ComposerFileChip {
 
 export interface ComposerBarState extends ComposerControlsState {
   webOnly?: ComposerWebOnly;
+  /** The app draws a mute button (`composerBar` 2). */
+  muteDrawn?: boolean;
   /** As the empty field shows it, a limit's message included. */
   placeholder: string;
   /** Why the draft cannot be sent as it is. */
@@ -102,9 +110,20 @@ export interface ComposerBarState extends ComposerControlsState {
   locked?: { reason?: string };
   canSend: boolean;
   audioMode?:
-    | { on: false; disabled: boolean }
+    | {
+        on: false;
+        disabled: boolean;
+        /**
+         * Both modes are on and the app's bar opens a menu from its audio
+         * button (`composerBar` 3): a tap asks which mode first, as the web
+         * composer's card does.
+         */
+        choice?: boolean;
+      }
     | {
         on: true;
+        /** Its microphone is off while it goes on. */
+        muted: boolean;
         /** Its microphone is not delivering audio yet. */
         starting: boolean;
         status: ComposerAudioStatus | { heldHesitation: string };
@@ -162,12 +181,31 @@ const LIMITS = {
 /** A queued message shows as one short line. */
 const PREVIEW_LENGTH = 120;
 
+/** The audio button's menu: which mode, as the web composer's card asks. */
+const audioModeMenu = (): Named<ShellComposerButtonMenu> => ({
+  title: audioModeChoiceTitle(),
+  items: menuItems(
+    AUDIO_MODE_CHOICES.map((mode) => ({
+      id: mode,
+      label: audioModeChoiceLabel(mode),
+      subtitle: audioModeChoiceSubtitle(mode),
+    })),
+  ),
+});
+
 const button = (
   control: ComposerControl,
   state: ComposerBarState,
 ): Named<ShellComposerButton> => {
   const { audioMode, recording, microphone } = state;
   switch (control) {
+    case "mute":
+      return {
+        kind: "mute",
+        label: audioMuteButtonLabel(false),
+        icon: { name: "mute" },
+        on: audioMode?.on === true && audioMode.muted,
+      };
     case "audioWhileReply":
     case "audio": {
       if (audioMode?.on !== true) {
@@ -178,12 +216,14 @@ const button = (
           on: false,
           prominent: true,
           ...(audioMode?.disabled ? { disabled: true } : {}),
+          ...(audioMode?.choice ? { menu: audioModeMenu() } : {}),
         };
       }
+      // The ×, so it is not taken for the square that stops an answer.
       return {
         kind: "audio",
         label: audioModeButtonLabel(true),
-        icon: { name: "stop" },
+        icon: { name: "end" },
         on: true,
         ...(audioMode.starting ? { busy: true } : {}),
       };
@@ -325,6 +365,9 @@ export function describeComposerBar(
   state: ComposerBarState,
 ): Named<ShellComposerBar> | null {
   if (state.webOnly) return null;
+  // A bar without the mute (composerBar 1) leaves a conversation to the
+  // page's composer, which has it: neither offers a button the other does not.
+  if (state.audioMode?.on === true && state.muteDrawn !== true) return null;
   const notices = [
     ...state.notices.map(notice),
     ...(state.queued ? [queuedNotice(state.queued)] : []),

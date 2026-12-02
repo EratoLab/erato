@@ -64,6 +64,7 @@ import { ChatShareDialog } from "./ChatShareDialog";
 import { ChatUsageAdvisory } from "./ChatUsageAdvisory";
 import { DelegatedRunsSection } from "./DelegatedRunsSection";
 import { EditChatTitleDialog } from "./EditChatTitleDialog";
+import { FloatingShareButton } from "./FloatingShareButton";
 import { dismissChatActionFailure, runChatAction } from "./chatActionFeedback";
 import { useSidebarPage } from "./sidebarPage";
 import { Button } from "../Controls/Button";
@@ -76,6 +77,7 @@ import { MessageList } from "../MessageList/MessageList";
 import { DocumentIcon, ShareIcon } from "../icons";
 
 import type { ChatMessage, MessageListProps } from "../MessageList/MessageList";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -455,6 +457,7 @@ export const Chat = ({
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
+      reasoningEfforts?: ReasoningEfforts,
     ) => {
       logger.log("[CHAT_FLOW] Chat - handleSendMessage called", {
         files: inputFileIds,
@@ -479,6 +482,7 @@ export const Chat = ({
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        ...(reasoningEfforts ? [reasoningEfforts] : []),
       ).catch((error) => {
         logger.log("[CHAT_FLOW] Error sending message:", error);
       });
@@ -882,6 +886,7 @@ export const Chat = ({
       controlledIsAudioMode={isAudioMode}
       onControlledIsAudioModeChange={setIsAudioMode}
       renderUsageAdvisory={false}
+      centered={centeredEmpty}
     />
   );
 
@@ -1080,25 +1085,10 @@ export const Chat = ({
                     )}
                   >
                     {floatsTopBar ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        geometry="icon"
-                        className="floating-control-skin relative border"
-                        // A shared chat's link is live: the glyph takes the
-                        // accent, as the word "Shared" did.
-                        iconClassName={
-                          currentChatShareLink?.enabled
-                            ? "text-theme-fg-accent"
-                            : undefined
-                        }
-                        icon={<ShareIcon />}
-                        aria-label={currentShareButtonLabel}
-                        title={currentShareButtonLabel}
-                        data-ui="chat-share-button"
-                        onClick={() => {
-                          handleOpenShareDialog(currentChatId);
-                        }}
+                      <FloatingShareButton
+                        label={currentShareButtonLabel}
+                        shared={currentChatShareLink?.enabled === true}
+                        onShare={() => handleOpenShareDialog(currentChatId)}
                       />
                     ) : (
                       <Button

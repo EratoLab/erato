@@ -337,6 +337,7 @@ mod test_cases {
             generation_ended_at: None,
             mcp_write_tools_enabled: true,
             disabled_mcp_server_ids: Vec::new(),
+            reasoning_efforts: serde_json::json!({}),
             disabled_mcp_tools: Vec::new(),
             created_via: "legacy".to_string(),
         }

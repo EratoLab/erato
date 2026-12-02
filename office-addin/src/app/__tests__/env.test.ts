@@ -6,6 +6,7 @@ const FLAG_WINDOW_KEYS = [
   "ASSISTANTS_ENABLED",
   "ASSISTANTS_DELEGATION_ENABLED",
   "ASSISTANTS_DELEGATION_ALLOW_BACKGROUND",
+  "ASSISTANTS_DELEGATION_DEDICATED_PICKER",
   "DELEGATION_TASKS_ENABLED",
   "DELEGATION_TASKS_ALLOW_ASYNC",
 ] as const;
@@ -22,6 +23,7 @@ describe("injectFrontendEnv assistants flags", () => {
     vi.stubEnv("VITE_ASSISTANTS_ENABLED", "true");
     vi.stubEnv("VITE_ASSISTANTS_DELEGATION_ENABLED", "true");
     vi.stubEnv("VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND", "true");
+    vi.stubEnv("VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER", "true");
     vi.stubEnv("VITE_DELEGATION_TASKS_ENABLED", "true");
     vi.stubEnv("VITE_DELEGATION_TASKS_ALLOW_ASYNC", "true");
 
@@ -30,6 +32,7 @@ describe("injectFrontendEnv assistants flags", () => {
     expect(window.ASSISTANTS_ENABLED).toBe(true);
     expect(window.ASSISTANTS_DELEGATION_ENABLED).toBe(true);
     expect(window.ASSISTANTS_DELEGATION_ALLOW_BACKGROUND).toBe(true);
+    expect(window.ASSISTANTS_DELEGATION_DEDICATED_PICKER).toBe(true);
     expect(window.DELEGATION_TASKS_ENABLED).toBe(true);
     expect(window.DELEGATION_TASKS_ALLOW_ASYNC).toBe(true);
   });
@@ -40,6 +43,7 @@ describe("injectFrontendEnv assistants flags", () => {
     vi.stubEnv("VITE_ASSISTANTS_ENABLED", "");
     vi.stubEnv("VITE_ASSISTANTS_DELEGATION_ENABLED", "");
     vi.stubEnv("VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND", "");
+    vi.stubEnv("VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER", "");
     vi.stubEnv("VITE_DELEGATION_TASKS_ENABLED", "");
     vi.stubEnv("VITE_DELEGATION_TASKS_ALLOW_ASYNC", "");
 

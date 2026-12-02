@@ -28,6 +28,7 @@ pub struct Model {
     pub keywords: Option<Vec<String>>,
     #[sea_orm(column_type = "JsonBinary")]
     pub diff_summary: Json,
+    pub submitted_by_user_id: Option<Uuid>,
     pub submitted_at: DateTimeWithTimeZone,
     pub reviewed_at: Option<DateTimeWithTimeZone>,
     pub withdrawn_at: Option<DateTimeWithTimeZone>,

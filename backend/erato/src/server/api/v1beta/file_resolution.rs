@@ -459,8 +459,9 @@ async fn load_attachment_mode(
                     bytes.len(),
                     bytes.capacity(),
                 );
-                if !crate::models::message::is_image_file(&file.filename)
-                    && !infer::is_image(&bytes)
+                // Only a native image is exempt: a file merely named or typed as an
+                // image goes the way of any other file.
+                if crate::services::file_processing_cached::native_image_mime_type(&bytes).is_none()
                     && crate::services::file_context::prepare_eager_attachment(
                         &mut attachment,
                         &bytes,
@@ -604,7 +605,6 @@ pub(crate) fn resolve_directive_markers_with_config(
     generation_input_messages: GenerationInputMessages,
 ) -> GenerationInputMessages {
     let action_facet_configs = &config.action_facets.facets;
-    let protocol = super::message_streaming::splits_reply(&generation_input_messages);
     let resolved_messages = generation_input_messages
         .messages
         .into_iter()
@@ -618,7 +618,25 @@ pub(crate) fn resolve_directive_markers_with_config(
                         );
                         return None;
                     };
-                    render_action_facet_context(&marker.facet_id, &config.template, &marker.args)
+                    let mut context = render_action_facet_context(
+                        &marker.facet_id,
+                        &config.template,
+                        &marker.args,
+                    );
+                    if marker.facet_id == "outlook_review_draft"
+                        && action_facet_configs
+                            .get("outlook_schedule")
+                            .is_some_and(|schedule| {
+                                schedule
+                                    .client_actions
+                                    .iter()
+                                    .any(|id| id == "outlook.create_appointment")
+                            })
+                    {
+                        context.push_str("\n\n");
+                        context.push_str(OUTLOOK_DRAFT_SCHEDULING_GUIDANCE);
+                    }
+                    context
                 }
                 ContentPart::DelegationPreambleMarker(marker) => {
                     crate::services::delegation::render_delegation_preamble(
@@ -699,46 +717,8 @@ pub(crate) fn resolve_directive_markers_with_config(
         })
         .collect();
     GenerationInputMessages {
-        messages: render_spoken_parts(resolved_messages, protocol),
+        messages: resolved_messages,
     }
-}
-
-/// An earlier reply's spoken part, before the written text that follows it:
-/// in the protocol's markers on a turn that asks for that format, which the
-/// model writes anyway, and as plain text on any other, which would copy the
-/// markers into a reply nobody parses.
-fn render_spoken_parts(messages: Vec<InputMessage>, protocol: bool) -> Vec<InputMessage> {
-    let mut rendered: Vec<InputMessage> = Vec::with_capacity(messages.len());
-    let mut spoken_at: Option<usize> = None;
-    for message in messages {
-        let joins = spoken_at
-            .take()
-            .filter(|&at| rendered[at].role == message.role);
-        match (message.content, joins) {
-            (ContentPart::Spoken(spoken), _) => {
-                let text = if protocol {
-                    crate::services::speech::reply_split::spoken_markup(&spoken.text)
-                } else {
-                    spoken.text.trim().to_string()
-                };
-                spoken_at = Some(rendered.len());
-                rendered.push(InputMessage {
-                    role: message.role,
-                    content: ContentPart::Text(ContentPartText { text }),
-                });
-            }
-            (ContentPart::Text(ContentPartText { text }), Some(at)) => {
-                if let ContentPart::Text(said) = &mut rendered[at].content {
-                    said.text = format!("{}\n\n{text}", said.text);
-                }
-            }
-            (content, _) => rendered.push(InputMessage {
-                role: message.role,
-                content,
-            }),
-        }
-    }
-    rendered
 }
 
 #[cfg(test)]
@@ -762,6 +742,13 @@ mod client_tool_file_tests {
         );
     }
 }
+
+const OUTLOOK_DRAFT_SCHEDULING_GUIDANCE: &str = "When the user explicitly asks to schedule a meeting, \
+    use the email draft as meeting context. Use fetch_availability when available. If the lookup \
+    returns suitable times, list the choices as numbered options directly in chat. Ask the user to \
+    pick one and explain that Outlook can then prepare a prefilled appointment for them to review \
+    and save or send after confirmation. Only write an email containing the times if the user asks \
+    for email wording. Attribute a failure to permissions only if a tool reports a permission error.";
 
 /// Optional context remains independent of deployment-specific facet templates.
 fn render_action_facet_context(

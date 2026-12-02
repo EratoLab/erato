@@ -249,6 +249,7 @@ export interface Message {
    * from the composer's tracked mentions so the highlight needs no
    * round-trip.
    */
+  allow_assistant_discovery?: boolean;
   mentioned_assistants?: MentionedAssistant[];
   /** Who started the generation this message belongs to. Server-derived, so
    *  absent on optimistic rows and on anything written before delegated task

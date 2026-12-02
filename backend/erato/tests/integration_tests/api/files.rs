@@ -1912,3 +1912,178 @@ async fn test_admitted_unsupported_files_use_mime_and_text_fallback(pool: Pool<P
         }
     }
 }
+
+/// Uploads named or typed as images are image input only when their bytes
+/// are a PNG, JPEG, GIF or WebP. The others are read as text or kept as a
+/// reference, on the turn they are sent with and on a later one.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_only_native_image_uploads_are_image_input(pool: Pool<Postgres>) {
+    use crate::test_utils::{
+        RequestBodyRecorder, build_openai_text_streaming_response, parse_sse_events,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let recorder = RequestBodyRecorder::new();
+    let request_recorder = recorder.clone();
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(request_recorder);
+        then.status(StatusCode::OK)
+            .headers([("Content-Type", "text/event-stream")])
+            .bytes_stream_with_delays(build_openai_text_streaming_response(&["Seen."]));
+    });
+    let (mut config, _mock_server) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.file_uploads.upload_allowed_if_supports =
+        vec![erato::config::FileUploadOperationSelector::Any];
+    // One message carries every case.
+    config.frontend.max_files = 11;
+    let state = test_app_state(config, pool).await;
+    let app = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+
+    let png = STANDARD
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        )
+        .unwrap();
+    let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xd9".to_vec();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><title>SVG-UPLOAD-MARKER</title><rect width="10" height="10"/></svg>"#.to_vec();
+    let mut bmp = b"BM".to_vec();
+    bmp.extend([58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0]);
+    bmp.extend([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0]);
+    bmp.extend([0; 24]);
+    bmp.extend([0xff, 0xff, 0xff, 0]);
+    let tiff = b"II*\0\x08\0\0\0\0\0\0\0\0\0".to_vec();
+    let ico = b"\0\0\x01\0\x01\0\x01\x01\0\0\x01\0\x18\0\0\0\0\0\x16\0\0\0".to_vec();
+    // The name, the declared type, the bytes, and what the model is to get:
+    // an image of this type, this text, or neither.
+    let cases = [
+        ("photo.png", "image/png", png, Some("png"), None),
+        (
+            "anim.gif",
+            "image/gif",
+            b"GIF89a\x01\0\x01\0\0\0\0;".to_vec(),
+            Some("gif"),
+            None,
+        ),
+        (
+            "photo.webp",
+            "image/webp",
+            b"RIFF\x0c\0\0\0WEBPVP8 \0\0\0\0".to_vec(),
+            Some("webp"),
+            None,
+        ),
+        // The bytes decide the type, not the name.
+        ("jpeg-inside.png", "image/png", jpeg, Some("jpeg"), None),
+        (
+            "diagram.svg",
+            "image/svg+xml",
+            svg.clone(),
+            None,
+            Some("SVG-UPLOAD-MARKER"),
+        ),
+        (
+            "drawing",
+            "image/svg+xml",
+            svg,
+            None,
+            Some("SVG-UPLOAD-MARKER"),
+        ),
+        (
+            "misnamed.png",
+            "image/png",
+            b"MISNAMED-UPLOAD-MARKER".to_vec(),
+            None,
+            Some("MISNAMED-UPLOAD-MARKER"),
+        ),
+        ("pixel.bmp", "image/bmp", bmp, None, None),
+        ("scan.tiff", "image/tiff", tiff, None, None),
+        ("favicon.ico", "image/x-icon", ico, None, None),
+        ("empty.png", "image/png", Vec::new(), None, None),
+    ];
+
+    let chat_id = create_chat(&server).await;
+    let mut ids = Vec::new();
+    for (filename, mime, bytes, _, _) in &cases {
+        let uploaded = upload_file_to_chat(&server, &chat_id, bytes.clone(), filename, mime).await;
+        ids.push(uploaded["files"][0]["id"].as_str().unwrap().to_string());
+    }
+    let first = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(
+            &json!({"existing_chat_id": chat_id, "user_message": "Look at these files",
+                      "input_files_ids": ids}),
+        )
+        .await;
+    first.assert_status_ok();
+    let assistant_message_id = parse_sse_events(&first)
+        .iter()
+        .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
+        .find(|event| event["message_type"] == "assistant_message_completed")
+        .and_then(|event| event["message_id"].as_str().map(str::to_string))
+        .expect("the turn must end with an answer");
+    server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(
+            &json!({"existing_chat_id": chat_id, "previous_message_id": assistant_message_id,
+                      "user_message": "Look at them again"}),
+        )
+        .await
+        .assert_status_ok();
+
+    // The chat's title is asked for too; that request names no file.
+    let bodies: Vec<String> = recorder
+        .bodies()
+        .into_iter()
+        .filter(|body| body.contains("file name: photo.png"))
+        .collect();
+    assert_eq!(bodies.len(), 2, "the first turn and the later one");
+    let mut expected_images: Vec<String> = cases
+        .iter()
+        .filter_map(|(_, _, bytes, image, _)| {
+            image.map(|format| format!("data:image/{format};base64,{}", STANDARD.encode(bytes)))
+        })
+        .collect();
+    expected_images.sort();
+    for body in &bodies {
+        let request: Value = serde_json::from_str(body).unwrap();
+        let mut images: Vec<String> = request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|message| message["content"].as_array().into_iter().flatten())
+            .filter(|part| part["type"] == "image_url")
+            .map(|part| part["image_url"]["url"].as_str().unwrap().to_string())
+            .collect();
+        images.sort();
+        assert_eq!(images, expected_images, "{body}");
+        for ((filename, _, bytes, image, text), id) in cases.iter().zip(&ids) {
+            // Each file is named to the model, whatever it gets of it.
+            assert!(body.contains(&format!("file name: {filename}")), "{body}");
+            assert!(body.contains(id), "{filename}: {body}");
+            if let Some(text) = text {
+                assert!(body.contains(text), "{filename}: {body}");
+            }
+            if image.is_none() && !bytes.is_empty() {
+                assert!(
+                    !body.contains(&STANDARD.encode(bytes)),
+                    "{filename}: {body}"
+                );
+            }
+        }
+        // A raster of another format has no text: it is a reference only.
+        assert_eq!(
+            body.matches("Reference only. Erato could not extract text from this file.")
+                .count(),
+            3,
+            "{body}"
+        );
+    }
+}

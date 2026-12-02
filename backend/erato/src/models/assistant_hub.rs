@@ -4,7 +4,7 @@ use crate::config::{
 use crate::db::entity::prelude::*;
 use crate::db::entity::{
     assistant_file_uploads, assistant_hub_assistant_versions, assistant_hub_assistants,
-    assistant_hub_reviews, assistants, users,
+    assistant_hub_events, assistant_hub_reviews, assistants, users,
 };
 use crate::models::{assistant, share_grant};
 use crate::policy::engine::PolicyEngine;
@@ -247,7 +247,7 @@ fn ensure_reviewer(config: &AssistantHubConfig, groups: &[String]) -> Result<(),
     Ok(())
 }
 
-async fn validate_source_assistant(
+pub(crate) async fn validate_source_assistant(
     conn: &impl ConnectionTrait,
     subject: &Subject,
     source_assistant_id: Uuid,
@@ -278,17 +278,141 @@ async fn validate_source_assistant(
     Ok(source_assistant)
 }
 
+async fn record_event(
+    txn: &sea_orm::DatabaseTransaction,
+    hub_id: Uuid,
+    version_id: Option<Uuid>,
+    action: &str,
+    subject: &Subject,
+) -> Result<(), Report> {
+    assistant_hub_events::Entity::insert(assistant_hub_events::ActiveModel {
+        assistant_hub_assistant_id: Set(hub_id),
+        version_id: Set(version_id),
+        action: Set(action.to_owned()),
+        actor_user_id: Set(user_uuid(subject)?),
+        ..Default::default()
+    })
+    .exec(txn)
+    .await?;
+    Ok(())
+}
+
+pub async fn transfer_ownership(
+    conn: &DatabaseConnection,
+    subject: &Subject,
+    source_id: Uuid,
+    recipient_id: Uuid,
+    enable_edit_sharing: bool,
+) -> Result<(), Report> {
+    use crate::db::entity::share_grants;
+    use sea_orm::sea_query::Expr;
+
+    let tx = conn
+        .begin_with_config(Some(IsolationLevel::ReadCommitted), None)
+        .await?;
+    let source = validate_source_assistant(&tx, subject, source_id, true).await?;
+    if source.owner_user_id == recipient_id {
+        return Err(eyre!("Invalid recipient: already the owner"));
+    }
+    Users::find_by_id(recipient_id)
+        .one(&tx)
+        .await?
+        .wrap_err("Recipient not found")?;
+
+    if let Some(hub) = AssistantHubAssistants::find()
+        .filter(assistant_hub_assistants::Column::SourceAssistantId.eq(source_id))
+        .lock_exclusive()
+        .one(&tx)
+        .await?
+    {
+        let snapshots = AssistantHubAssistantVersions::find()
+            .select_only()
+            .column(assistant_hub_assistant_versions::Column::AssistantId)
+            .filter(assistant_hub_assistant_versions::Column::AssistantHubAssistantId.eq(hub.id));
+        Assistants::update_many()
+            .col_expr(assistants::Column::OwnerUserId, Expr::value(recipient_id))
+            .filter(assistants::Column::Id.in_subquery(snapshots.into_query()))
+            .exec(&tx)
+            .await?;
+        // Older versions have no recorded submitter. Capture it before changing owners.
+        AssistantHubAssistantVersions::update_many()
+            .col_expr(
+                assistant_hub_assistant_versions::Column::SubmittedByUserId,
+                Expr::value(source.owner_user_id),
+            )
+            .filter(assistant_hub_assistant_versions::Column::AssistantHubAssistantId.eq(hub.id))
+            .filter(assistant_hub_assistant_versions::Column::SubmittedByUserId.is_null())
+            .exec(&tx)
+            .await?;
+        let mut hub = hub.into_active_model();
+        hub.owner_user_id = Set(recipient_id);
+        hub.update(&tx).await?;
+    }
+
+    let outgoing_id = source.owner_user_id;
+    let mut source = source.into_active_model();
+    source.owner_user_id = Set(recipient_id);
+    source.update(&tx).await?;
+
+    let mut outgoing = Condition::any().add(
+        Condition::all()
+            .add(share_grants::Column::SubjectIdType.eq("id"))
+            .add(share_grants::Column::SubjectId.eq(outgoing_id.to_string())),
+    );
+    let account = Users::find_by_id(outgoing_id)
+        .one(&tx)
+        .await?
+        .wrap_err("Owner not found")?;
+    for directory_id in account
+        .entra_object_id
+        .as_deref()
+        .into_iter()
+        .chain(subject.organization_user_id())
+    {
+        outgoing = outgoing.add(
+            Condition::all()
+                .add(share_grants::Column::SubjectIdType.eq("organization_user_id"))
+                .add(share_grants::Column::SubjectId.eq(directory_id)),
+        );
+    }
+    ShareGrants::delete_many()
+        .filter(share_grants::Column::ResourceType.eq("assistant"))
+        .filter(share_grants::Column::ResourceId.eq(source_id.to_string()))
+        .filter(share_grants::Column::SubjectType.eq("user"))
+        .filter(outgoing)
+        .exec(&tx)
+        .await?;
+    share_grant::insert_share_grant(
+        &tx,
+        enable_edit_sharing,
+        "assistant".into(),
+        source_id.to_string(),
+        "user".into(),
+        "id".into(),
+        outgoing_id.to_string(),
+        if enable_edit_sharing {
+            "editor"
+        } else {
+            "viewer"
+        }
+        .into(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn get_or_create_hub_assistant(
     conn: &impl ConnectionTrait,
     source_assistant: &assistants::Model,
-) -> Result<assistant_hub_assistants::Model, Report> {
+) -> Result<(assistant_hub_assistants::Model, bool), Report> {
     let source_assistant_id = source_assistant.id;
     if let Some(existing) = AssistantHubAssistants::find()
         .filter(assistant_hub_assistants::Column::SourceAssistantId.eq(source_assistant_id))
         .one(conn)
         .await?
     {
-        return Ok(existing);
+        return Ok((existing, false));
     }
 
     let now = Utc::now().into();
@@ -301,9 +425,12 @@ async fn get_or_create_hub_assistant(
         updated_at: Set(now),
     };
 
-    Ok(AssistantHubAssistants::insert(hub_assistant)
-        .exec_with_returning(conn)
-        .await?)
+    Ok((
+        AssistantHubAssistants::insert(hub_assistant)
+            .exec_with_returning(conn)
+            .await?,
+        true,
+    ))
 }
 
 async fn ensure_unique_version_number(
@@ -480,10 +607,14 @@ async fn previous_accepted_version(
         .one(conn)
         .await?
         .wrap_err("Version assistant not found")?;
-    let creator = Users::find_by_id(hub_assistant.owner_user_id)
-        .one(conn)
-        .await?
-        .wrap_err("Assistant hub creator not found")?;
+    let creator = Users::find_by_id(
+        version
+            .submitted_by_user_id
+            .unwrap_or(hub_assistant.owner_user_id),
+    )
+    .one(conn)
+    .await?
+    .wrap_err("Assistant hub creator not found")?;
 
     Ok(Some(HubVersionRecord {
         hub_assistant,
@@ -608,7 +739,8 @@ pub async fn submit_version(
     // commit so the next submitter sees the version saved by this transaction.
     let source =
         validate_source_assistant(&transaction, subject, source_assistant_id, true).await?;
-    let hub_assistant = get_or_create_hub_assistant(&transaction, &source).await?;
+    let (hub_assistant, first_submission) =
+        get_or_create_hub_assistant(&transaction, &source).await?;
     if let Some(requested_version) = requested_version {
         ensure_increasing_version_number(&transaction, hub_assistant.id, requested_version).await?;
     }
@@ -634,6 +766,7 @@ pub async fn submit_version(
         category_ids: Set(normalize_text_vec(profile.category_ids)),
         keywords: Set(normalize_text_vec(profile.keywords)),
         diff_summary: Set(diff_summary),
+        submitted_by_user_id: Set(Some(hub_assistant.owner_user_id)),
         submitted_at: Set(now),
         reviewed_at: Set(None),
         withdrawn_at: Set(None),
@@ -645,10 +778,14 @@ pub async fn submit_version(
     let version = AssistantHubAssistantVersions::insert(version)
         .exec_with_returning(&transaction)
         .await?;
-    let creator = Users::find_by_id(hub_assistant.owner_user_id)
-        .one(&transaction)
-        .await?
-        .wrap_err("Assistant hub creator not found")?;
+    let creator = Users::find_by_id(
+        version
+            .submitted_by_user_id
+            .unwrap_or(hub_assistant.owner_user_id),
+    )
+    .one(&transaction)
+    .await?
+    .wrap_err("Assistant hub creator not found")?;
 
     for grant in audience_grants {
         share_grant::insert_share_grant(
@@ -663,6 +800,18 @@ pub async fn submit_version(
         )
         .await?;
     }
+    record_event(
+        &transaction,
+        hub_assistant.id,
+        Some(version.id),
+        if first_submission {
+            "submitted"
+        } else {
+            "version_submitted"
+        },
+        subject,
+    )
+    .await?;
     transaction.commit().await?;
 
     Ok(HubVersionRecord {
@@ -678,26 +827,34 @@ pub async fn list_my_hub_versions(
     policy: &PolicyEngine,
     config: &AssistantHubConfig,
     subject: &Subject,
-) -> Result<Vec<HubVersionRecord>, Report> {
+) -> Result<(Vec<HubVersionRecord>, Vec<(Uuid, String)>), Report> {
     ensure_enabled(config)?;
     let user_id = user_uuid(subject)?;
     let mut visible_hubs =
         Condition::any().add(assistant_hub_assistants::Column::OwnerUserId.eq(user_id));
+    let shared_sources =
+        assistant::get_user_assistants(conn, policy, subject, "shared_with_user", true)
+            .await?
+            .into_iter()
+            .map(|assistant| assistant.id)
+            .collect::<Vec<_>>();
+    let editable_sources = editable_source_ids(policy, subject, &shared_sources).await?;
+    let shared_history = AssistantHubAssistants::find()
+        .inner_join(Assistants)
+        .filter(assistant_hub_assistants::Column::SourceAssistantId.is_in(editable_sources.clone()))
+        .select_only()
+        .column(assistant_hub_assistants::Column::Id)
+        .column(assistants::Column::Name)
+        .order_by_asc(assistants::Column::Name)
+        .into_tuple::<(Uuid, String)>()
+        .all(conn)
+        .await?;
     if config
         .action_permissions
         .includes_role(AssistantHubActionRole::Editors)
     {
-        let shared_sources: Vec<_> =
-            assistant::get_user_assistants(conn, policy, subject, "shared_with_user", true)
-                .await?
-                .into_iter()
-                .map(|assistant| assistant.id)
-                .collect();
-        let editable_sources = editable_source_ids(policy, subject, &shared_sources).await?;
-        if !editable_sources.is_empty() {
-            visible_hubs = visible_hubs
-                .add(assistant_hub_assistants::Column::SourceAssistantId.is_in(editable_sources));
-        }
+        visible_hubs = visible_hubs
+            .add(assistant_hub_assistants::Column::SourceAssistantId.is_in(editable_sources));
     }
 
     let versions = AssistantHubAssistantVersions::find()
@@ -712,7 +869,62 @@ pub async fn list_my_hub_versions(
         .all(conn)
         .await?;
 
-    records_for_versions(conn, versions).await
+    Ok((records_for_versions(conn, versions).await?, shared_history))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn history_page(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    config: &AssistantHubConfig,
+    subject: &Subject,
+    groups: &[String],
+    hub_id: Uuid,
+    before: Option<Uuid>,
+    limit: u64,
+) -> Result<Vec<(assistant_hub_events::Model, Option<String>)>, Report> {
+    use assistant_hub_events::{Column, Entity};
+    ensure_enabled(config)?;
+    let hub = AssistantHubAssistants::find_by_id(hub_id)
+        .one(conn)
+        .await?
+        .wrap_err("Assistant hub assistant not found")?;
+    if hub.owner_user_id != user_uuid(subject)?
+        && !config.can_review(groups)
+        && editable_source_ids(policy, subject, &[hub.source_assistant_id])
+            .await?
+            .is_empty()
+    {
+        return Err(eyre!("Access denied: Assistant hub history"));
+    }
+    let scoped = Entity::find().filter(Column::AssistantHubAssistantId.eq(hub_id));
+    let mut query = scoped.clone();
+    if let Some(before) = before {
+        let cursor = scoped
+            .filter(Column::Id.eq(before))
+            .one(conn)
+            .await?
+            .wrap_err("Invalid history cursor")?;
+        query = query.filter(
+            Condition::any()
+                .add(Column::CreatedAt.lt(cursor.created_at))
+                .add(
+                    Condition::all()
+                        .add(Column::CreatedAt.eq(cursor.created_at))
+                        .add(Column::Id.lt(cursor.id)),
+                ),
+        );
+    }
+    Ok(query
+        .find_also_related(AssistantHubAssistantVersions)
+        .order_by_desc(Column::CreatedAt)
+        .order_by_desc(Column::Id)
+        .limit(limit)
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(|(event, version)| (event, version.map(|v| v.version_number)))
+        .collect())
 }
 
 pub async fn list_review_versions(
@@ -753,10 +965,14 @@ async fn records_for_versions(
             .one(conn)
             .await?
             .wrap_err("Version assistant not found")?;
-        let creator = Users::find_by_id(hub_assistant.owner_user_id)
-            .one(conn)
-            .await?
-            .wrap_err("Assistant hub creator not found")?;
+        let creator = Users::find_by_id(
+            version
+                .submitted_by_user_id
+                .unwrap_or(hub_assistant.owner_user_id),
+        )
+        .one(conn)
+        .await?
+        .wrap_err("Assistant hub creator not found")?;
         records.push(HubVersionRecord {
             hub_assistant,
             version,
@@ -977,6 +1193,7 @@ pub async fn review_version(
     conn: &DatabaseConnection,
     config: &AssistantHubConfig,
     groups: &[String],
+    subject: &Subject,
     version_id: Uuid,
     accepted: bool,
     reviewer_review_comment: Option<String>,
@@ -984,8 +1201,10 @@ pub async fn review_version(
     ensure_enabled(config)?;
     ensure_reviewer(config, groups)?;
 
+    let txn = conn.begin().await?;
     let version = AssistantHubAssistantVersions::find_by_id(version_id)
-        .one(conn)
+        .lock_exclusive()
+        .one(&txn)
         .await?
         .wrap_err("Assistant hub version not found")?;
 
@@ -1008,13 +1227,23 @@ pub async fn review_version(
     }
     active.reviewer_review_comment = Set(reviewer_review_comment);
     active.reviewed_at = Set(Some(Utc::now().into()));
-    let version = active.update(conn).await?;
+    let version = active.update(&txn).await?;
+    record_event(
+        &txn,
+        version.assistant_hub_assistant_id,
+        Some(version.id),
+        if accepted { "accepted" } else { "rejected" },
+        subject,
+    )
+    .await?;
 
-    records_for_versions(conn, vec![version])
+    let record = records_for_versions(&txn, vec![version])
         .await?
         .into_iter()
         .next()
-        .wrap_err("Updated assistant hub version not found")
+        .wrap_err("Updated assistant hub version not found")?;
+    txn.commit().await?;
+    Ok(record)
 }
 
 pub async fn withdraw_version(
@@ -1024,12 +1253,14 @@ pub async fn withdraw_version(
     version_id: Uuid,
 ) -> Result<HubVersionRecord, Report> {
     ensure_enabled(config)?;
+    let txn = conn.begin().await?;
     let version = AssistantHubAssistantVersions::find_by_id(version_id)
-        .one(conn)
+        .lock_exclusive()
+        .one(&txn)
         .await?
         .wrap_err("Assistant hub version not found")?;
     let hub_assistant = AssistantHubAssistants::find_by_id(version.assistant_hub_assistant_id)
-        .one(conn)
+        .one(&txn)
         .await?
         .wrap_err("Assistant hub assistant not found")?;
 
@@ -1046,13 +1277,23 @@ pub async fn withdraw_version(
     let mut active = version.into_active_model();
     active.status = Set(STATUS_WITHDRAWN.to_string());
     active.withdrawn_at = Set(Some(Utc::now().into()));
-    let version = active.update(conn).await?;
+    let version = active.update(&txn).await?;
+    record_event(
+        &txn,
+        version.assistant_hub_assistant_id,
+        Some(version.id),
+        "withdrawn",
+        subject,
+    )
+    .await?;
 
-    records_for_versions(conn, vec![version])
+    let record = records_for_versions(&txn, vec![version])
         .await?
         .into_iter()
         .next()
-        .wrap_err("Updated assistant hub version not found")
+        .wrap_err("Updated assistant hub version not found")?;
+    txn.commit().await?;
+    Ok(record)
 }
 
 pub async fn update_version_publication(
@@ -1088,7 +1329,7 @@ pub async fn update_version_publication(
     // Serialize publication changes across versions of the same Hub assistant.
     let txn = conn.begin().await?;
     AssistantHubAssistants::find_by_id(hub_assistant.id)
-        .lock_exclusive()
+        .lock(sea_orm::sea_query::LockType::NoKeyUpdate)
         .one(&txn)
         .await?
         .wrap_err("Assistant hub assistant not found")?;
@@ -1140,6 +1381,12 @@ pub async fn update_version_publication(
             }
             HubPublicationAction::MakeCurrent => {}
         }
+        let event = match action {
+            HubPublicationAction::Publish => "published",
+            HubPublicationAction::Unpublish => "unpublished",
+            HubPublicationAction::MakeCurrent => "made_current",
+        };
+        record_event(&txn, hub_assistant.id, Some(version_id), event, subject).await?;
         active.update(&txn).await?
     } else {
         version
@@ -1158,14 +1405,16 @@ pub async fn set_featured(
     conn: &DatabaseConnection,
     config: &AssistantHubConfig,
     groups: &[String],
+    subject: &Subject,
     version_id: Uuid,
     featured: bool,
 ) -> Result<HubVersionRecord, Report> {
     ensure_enabled(config)?;
     ensure_reviewer(config, groups)?;
 
+    let txn = conn.begin().await?;
     let version = AssistantHubAssistantVersions::find_by_id(version_id)
-        .one(conn)
+        .one(&txn)
         .await?
         .wrap_err("Assistant hub version not found")?;
 
@@ -1174,19 +1423,32 @@ pub async fn set_featured(
     }
 
     let hub_assistant = AssistantHubAssistants::find_by_id(version.assistant_hub_assistant_id)
-        .one(conn)
+        .lock_exclusive()
+        .one(&txn)
         .await?
         .wrap_err("Assistant hub assistant not found")?;
 
-    let mut active_hub_assistant = hub_assistant.into_active_model();
-    active_hub_assistant.featured = Set(featured);
-    active_hub_assistant.update(conn).await?;
+    if hub_assistant.featured != featured {
+        record_event(
+            &txn,
+            hub_assistant.id,
+            None,
+            if featured { "featured" } else { "unfeatured" },
+            subject,
+        )
+        .await?;
+        let mut active = hub_assistant.into_active_model();
+        active.featured = Set(featured);
+        active.update(&txn).await?;
+    }
 
-    records_for_versions(conn, vec![version])
+    let record = records_for_versions(&txn, vec![version])
         .await?
         .into_iter()
         .next()
-        .wrap_err("Updated assistant hub version not found")
+        .wrap_err("Updated assistant hub version not found")?;
+    txn.commit().await?;
+    Ok(record)
 }
 
 pub async fn is_hub_version_assistant(

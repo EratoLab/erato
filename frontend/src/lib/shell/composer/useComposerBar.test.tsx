@@ -33,7 +33,9 @@ const handlers = (): ComposerBarHandlers => ({
   stop: vi.fn(),
   audio: vi.fn(),
   dictation: vi.fn(),
+  mute: vi.fn(),
   chosen: vi.fn(),
+  audioModeChosen: vi.fn(),
   toggled: vi.fn(),
   chipRemoved: vi.fn(),
   chipAction: vi.fn(),
@@ -158,6 +160,7 @@ describe("useComposerBar", () => {
       emitHostShellEvent("composerBar.stop", {});
       emitHostShellEvent("composerBar.audio", { on: true });
       emitHostShellEvent("composerBar.dictation", { on: false });
+      emitHostShellEvent("composerBar.mute", { on: true });
       emitHostShellEvent("composerBar.chosen", {
         menu: "add",
         itemId: "upload:computer",
@@ -166,6 +169,15 @@ describe("useComposerBar", () => {
         menu: "add",
         itemId: "tool:web_search",
         on: true,
+      });
+      emitHostShellEvent("composerBar.chosen", {
+        menu: "audio",
+        itemId: "transcript",
+      });
+      // Not a mode: the audio menu's picks are only these.
+      emitHostShellEvent("composerBar.chosen", {
+        menu: "audio",
+        itemId: "upload:computer",
       });
       emitHostShellEvent("composerBar.chipRemoved", { chipId: "file:f-1" });
       emitHostShellEvent("composerBar.chipAction", { chipId: "file:f-3" });
@@ -180,10 +192,14 @@ describe("useComposerBar", () => {
     expect(heard.stop).toHaveBeenCalled();
     expect(heard.audio).toHaveBeenCalledWith(true);
     expect(heard.dictation).toHaveBeenCalledWith(false);
+    expect(heard.mute).toHaveBeenCalledWith(true);
     await waitFor(() =>
       expect(heard.chosen).toHaveBeenCalledWith("upload:computer"),
     );
     expect(heard.toggled).toHaveBeenCalledWith("tool:web_search", true);
+    expect(heard.audioModeChosen).toHaveBeenCalledTimes(1);
+    expect(heard.audioModeChosen).toHaveBeenCalledWith("transcript");
+    expect(heard.chosen).toHaveBeenCalledTimes(1);
     expect(heard.chipRemoved).toHaveBeenCalledWith("file:f-1");
     expect(heard.chipAction).toHaveBeenCalledWith("file:f-3");
     expect(heard.noticeAction).toHaveBeenCalledWith("queued", "edit");

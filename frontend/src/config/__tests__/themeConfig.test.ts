@@ -51,6 +51,7 @@ describe("themeConfig", () => {
     assistantsEnabled: false,
     assistantsDelegationEnabled: false,
     assistantsDelegationAllowBackground: false,
+    assistantsDelegationDedicatedPicker: false,
     delegationTasksEnabled: false,
     delegationTasksAllowAsync: false,
     assistantsShowRecentItems: false,

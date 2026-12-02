@@ -1,5 +1,6 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import { userEvent } from "@storybook/test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -748,6 +749,129 @@ describe("MessageContent", () => {
     expect(
       screen.queryByRole("button", { name: /Thought for 30s/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])(
+    "preserves compact disclosure across live updates and resets on finish (stopped %s)",
+    async (hasError) => {
+      localStorage.setItem("activity-while-responding", '"compact"');
+      const client = new QueryClient();
+      const view = (content: ContentPart[], isStreaming = true) => (
+        <ThemeProvider enableCustomTheme={false}>
+          <QueryClientProvider client={client}>
+            <StaticFeatureConfigProvider
+              config={{ trace: { maskReasoningText: true } }}
+            >
+              <MessageContent
+                content={content}
+                isStreaming={isStreaming}
+                hasError={hasError && !isStreaming}
+                createdAt="2026-05-07T12:00:00Z"
+                updatedAt="2026-05-07T12:00:12Z"
+              />
+            </StaticFeatureConfigProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      );
+      const reasoning = reasoningContent("Private reasoning");
+      const { rerender } = render(view([reasoning]));
+      const header = screen.getByRole("button", {
+        name: "Thinking…",
+        expanded: false,
+      });
+      header.focus();
+      await act(() => userEvent.keyboard("{Enter}"));
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      rerender(view([reasoningContent("Private reasoning continued")]));
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(screen.queryByText(/Private reasoning/)).toBeNull();
+
+      const calls = Array.from(
+        { length: 12 },
+        (_, index) =>
+          ({
+            ...toolUseContent({}),
+            tool_call_id: String(index),
+            status: index === 10 ? "in_progress" : "success",
+          }) as ContentPart,
+      );
+      rerender(view([reasoning, ...calls]));
+      expect(header).toHaveAccessibleName("Using search…");
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      await act(() => userEvent.keyboard(" "));
+      expect(
+        screen
+          .getAllByRole("button")
+          .filter((button) => !button.closest("[inert]")),
+      ).toEqual([header]);
+      rerender(
+        view([
+          reasoning,
+          ...calls,
+          {
+            content_type: "client_tool_pending",
+            tool_call_id: "10",
+            attempt_id: "attempt",
+            pending_tool_calls: [],
+          },
+        ]),
+      );
+      expect(header).toHaveAccessibleName(/Waiting/);
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      const answer: ContentPart = { content_type: "text", text: "The answer" };
+      rerender(
+        view([
+          reasoning,
+          ...calls,
+          answer,
+          reasoningContent("More private reasoning"),
+        ]),
+      );
+      expect(header).toHaveAccessibleName("Thought");
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      const next = screen.getByRole("button", {
+        name: "Thinking…",
+        expanded: false,
+      });
+      expect(
+        header.compareDocumentPosition(screen.getByText("The answer")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        screen.getByText("The answer").compareDocumentPosition(next) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      fireEvent.click(header);
+      rerender(view([reasoning, ...calls, answer], false));
+      expect(
+        screen.getByRole("button", {
+          name: hasError ? "Stopped after 12s" : "Thought for 12s",
+          expanded: false,
+        }),
+      ).toBeVisible();
+    },
+  );
+
+  it("allows a pending approval with its compact trace closed", () => {
+    localStorage.setItem("activity-while-responding", '"compact"');
+    renderWithQueryClient(
+      <MessageContent
+        messageId="message-1"
+        isStreaming
+        content={[reasoningContent("Planning"), planApprovalRequest()]}
+      />,
+    );
+    const header = screen.getByRole("button", {
+      name: "Thought",
+      expanded: false,
+    });
+    const actions = screen.getAllByRole("button", { name: "Allow once" });
+    expect(actions[0].closest("[inert]")).toBeNull();
+    fireEvent.click(actions[0]);
+    expect(screen.getAllByRole("button", { name: "Allow once" })).toHaveLength(
+      actions.length - 1,
+    );
+    expect(header).toHaveAttribute("aria-expanded", "false");
   });
 
   it("streams reasoning expanded and collapses it once answer text arrives", () => {

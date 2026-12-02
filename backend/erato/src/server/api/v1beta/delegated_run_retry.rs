@@ -695,6 +695,7 @@ pub async fn retry_delegated_run(
         },
         me_user: &me_user,
         // Empty: targets are the mention route's, and a task run names none.
+        allow_assistant_discovery: false,
         targets: &[],
         offered_file_ids: &offered_file_ids,
         origin_chat: &origin_chat,

@@ -17,7 +17,7 @@ cached explicitly. Database errors are never cached as absence.
 
 Generations and publication sequence numbers exist **only in application memory**.
 There is no database revision table, revision write or revision query. Once the
-listener is established, a warm authorization check executes zero SQL statements
+listener is established, a warm cached authorization check executes zero SQL statements
 and does not check out a database connection. Cache hits do not extend expiry.
 Facts expire five seconds after the start of their database operation, including
 trusted model loads; excessively delayed results cannot be published.
@@ -42,7 +42,10 @@ a notification is missed or a disconnect has not yet been detected.
 
 ## Consistency contract
 
-Invalidation is asynchronous across replicas, including the writing replica.
+Assistant Share and Update decisions read current ownership, grants, and Hub facts in a
+read-only repeatable-read transaction so the next request observes revocation.
+
+For cached decisions, invalidation is asynchronous across replicas, including the writing replica.
 A check can use pre-write facts until its notification is processed or those facts
 expire. Thus a committed permission revocation is **not immediately consistent**;
 stale reuse is bounded by the five-second absolute fact lifetime. This bound is

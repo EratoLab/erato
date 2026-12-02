@@ -36,7 +36,10 @@ import {
   hesitationMatcher,
   hesitationWordsFor,
 } from "@/hooks/audio/hesitations";
-import { classifyOverVoiceTurn } from "@/hooks/audio/overVoiceTurn";
+import {
+  classifyOverVoiceTurn,
+  repeatsWaitLine,
+} from "@/hooks/audio/overVoiceTurn";
 import {
   configureVoiceOutput,
   configureVoiceStart,
@@ -72,7 +75,11 @@ import {
 } from "@/hooks/audio/useAudioDictationRecorder";
 import { useAudioTranscriptionRecorder } from "@/hooks/audio/useAudioTranscriptionRecorder";
 import { refreshVoiceTraces } from "@/hooks/audio/voiceTraces";
-import { prepareWaitLines } from "@/hooks/audio/waitLines";
+import {
+  prepareWaitLines,
+  waitLinePlaying,
+  waitLinesSounding,
+} from "@/hooks/audio/waitLines";
 import { useTokenManagement, useActiveModelSelection } from "@/hooks/chat";
 import {
   holdComposeReload,
@@ -103,11 +110,13 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
+import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import { UnsupportedFileTypeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
 import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
 import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
+import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { useDocumentHidden } from "@/hooks/useDocumentHidden";
 import {
   useIsMobile,
@@ -126,7 +135,10 @@ import {
 } from "@/lib/shell/composer/composerControls";
 import { ComposerNoticesContext } from "@/lib/shell/composer/composerNotices";
 import {
+  audioModeChoiceLabel,
+  audioModeChoiceTitle,
   audioModeStatusText,
+  audioMuteButtonLabel,
   cancelQueuedLabel,
   dictationButtonLabel,
   editQueuedLabel,
@@ -145,13 +157,17 @@ import {
   describeComposerBar,
 } from "@/lib/shell/composer/describeComposerBar";
 import {
+  drawsComposerBarAudioMenu,
+  drawsComposerBarMute,
   offersComposerBar,
   useComposerBar,
-  useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
+import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
+import { useAccentColors } from "@/lib/shell/useThemeColors";
+import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
 import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
@@ -166,13 +182,15 @@ import {
 import { useUIStore } from "@/state/uiStore";
 import {
   applyMentionSelection,
+  selectedMention,
+  moveSelectedMentions,
   detectMentionTrigger,
   pruneTrackedMentions,
-  resolveMentionedAssistantIds,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
 import { appendBlockToDraft } from "@/utils/chat/markdownQuote";
 import { resolveChatSendErrorMessage } from "@/utils/chatSendErrorMessage";
+import { readClipboardSelection } from "@/utils/clipboardSelection";
 import { createLogger } from "@/utils/debugLogger";
 import { disambiguatePastedImageFileNames } from "@/utils/file/disambiguatePastedImageFileNames";
 import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
@@ -180,7 +198,7 @@ import { getFileTypeIcon } from "@/utils/fileTypes";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 import { isImeComposing } from "@/utils/isImeComposing";
 
-import { CloseIcon, EditIcon } from "../icons";
+import { AtSignIcon, CloseIcon, EditIcon, MicrophoneMuteIcon } from "../icons";
 import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
@@ -205,6 +223,7 @@ import { DelegationRunModePopover } from "./DelegationRunModePopover";
 import { FacetSelector } from "./FacetSelector";
 import { McpToolsBrowserModal } from "./McpToolsBrowserModal";
 import { ModelSelector } from "./ModelSelector";
+import { VoiceActivityHint } from "./VoiceActivityHint";
 import { WaveformButton } from "./WaveformButton";
 import { buildAssistantMentionSection } from "./assistantMentionSection";
 import { buildMcpToolsSection, describeAllowChanges } from "./mcpToolsSection";
@@ -235,6 +254,7 @@ import type {
 import type { ToastAction } from "../Toast/types";
 import type { AudioDictationTranscriptChunk } from "@/hooks/audio/useAudioDictationRecorder";
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -341,6 +361,7 @@ interface ChatInputProps {
      * before the chat existed; absent when none were.
      */
     disabledMcpTools?: string[],
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onRegenerate?: () => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
@@ -443,6 +464,12 @@ interface ChatInputProps {
    */
   renderUsageAdvisory?: boolean;
   /**
+   * The composer sits in the middle of an empty chat. The host app's bar
+   * stays there while its keyboard is up, which then covers the page's
+   * lower part instead of moving the page.
+   */
+  centered?: boolean;
+  /**
    * Whether this host proposes actions of its own that the per-chat write
    * switch pauses too (the Outlook add-in's Reply and Send). Only the
    * toggle's description changes; the switch stays one control.
@@ -509,9 +536,12 @@ function mergeComposeDrafts(
     ),
     mentionedAssistants: [
       ...primary.mentionedAssistants,
-      ...secondary.mentionedAssistants.filter(
-        (mention) => !mentionedIds.has(mention.id),
-      ),
+      ...moveSelectedMentions(
+        secondary.message,
+        message,
+        Math.max(0, message.length - secondary.message.length),
+        secondary.mentionedAssistants,
+      ).filter((mention) => !mentionedIds.has(mention.id)),
     ],
   };
 }
@@ -562,6 +592,7 @@ export const ChatInput = ({
   controlledIsAudioMode,
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
+  centered = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
 }: ChatInputPropsWithRef) => {
@@ -596,6 +627,14 @@ export const ChatInput = ({
     },
     [onControlledIsAudioModeChange],
   );
+  // The conversation's microphone is off while the conversation goes on:
+  // nothing is heard, and listening waits until it is on again. The recorder
+  // keeps its stream with the tracks off, so a conversation muted with the
+  // phone locked can listen again there.
+  const [audioMuted, setAudioMuted] = useState(false);
+  useEffect(() => {
+    if (!isAudioMode) setAudioMuted(false);
+  }, [isAudioMode]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const composerShellRef = useRef<HTMLDivElement>(null);
@@ -612,6 +651,7 @@ export const ChatInput = ({
   const dictationTargetRef = useRef<DictationTarget | null>(null);
   const scrollTextareaToEndRef = useRef(false);
   // Add state for file button processing
+  const [isPastingFiles, setIsPastingFiles] = useState(false);
   const [isFileButtonProcessing, setIsFileButtonProcessing] = useState(false);
   const pendingSelectedFacetIdsRef = useRef<string[] | null>(null);
   // Compose session for which the user interactively chose facets. Once set,
@@ -797,6 +837,7 @@ export const ChatInput = ({
   });
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
+  const efforts = useReasoningEfforts(chatId, availableModels);
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
   const isSelectionReady =
     controlledIsModelSelectionReady ?? internalIsSelectionReady;
@@ -870,7 +911,10 @@ export const ChatInput = ({
   );
   const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
   const isComposerBlocked =
-    isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
+    isPastingFiles ||
+    efforts.saving ||
+    isAnyTokenLimitExceeded ||
+    effectiveSizeLimit !== null;
   const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
     ? "tokens"
     : effectiveSizeLimit?.kind;
@@ -956,6 +1000,7 @@ export const ChatInput = ({
   // while a card waits, and its own listening opens once the card is quiet.
   const overVoiceAllowed =
     isAudioMode &&
+    !audioMuted &&
     Boolean(talkOverVoice) &&
     Boolean(speechEnabled) &&
     speech.enabled;
@@ -971,6 +1016,8 @@ export const ChatInput = ({
   // reply still coming stops where it is.
   const sendsNowRef = useRef(false);
   const stoppingReplyRef = useRef(false);
+  /** The voice talked over was a wait line, not the reply's own. */
+  const overWaitLineRef = useRef(false);
   const handleSpeechOverVoice = useCallback(() => {
     // A card listens only while its voice is quiet; another voice sounding
     // then falls silent, and the card's own reading is left as it is.
@@ -980,6 +1027,8 @@ export const ChatInput = ({
     }
     sendsNowRef.current = false;
     stoppingReplyRef.current = false;
+    // Before the pause stops it: whether a wait line was what sounded.
+    overWaitLineRef.current = waitLinePlaying();
     // The reply's voice pauses; a card the reply stops on is still said.
     pauseSpeechPlayback();
     stopApprovalSpeech();
@@ -1088,6 +1137,7 @@ export const ChatInput = ({
     chatId,
     onTurnLanguage: handleTurnLanguage,
     onStoppedByHiddenPage: handleStoppedByHiddenPage,
+    microphoneMuted: audioMuted,
   });
 
   const ownsAudio =
@@ -1141,6 +1191,7 @@ export const ChatInput = ({
     startIndex: number;
     text: string;
   } | null>(null);
+  const assistantBrowserOpener = useRef<HTMLButtonElement | null>(null);
   const [isAssistantBrowserOpen, setIsAssistantBrowserOpen] = useState(false);
   const [isMcpToolsBrowserOpen, setIsMcpToolsBrowserOpen] = useState(false);
   const mentionPopoverRef = useRef<AssistantMentionPopoverHandle>(null);
@@ -1176,11 +1227,22 @@ export const ChatInput = ({
   // `allow_background` gate there is no popover at all — offering a choice the
   // server would downgrade to "wait" is worse than not asking.
   const {
+    delegationDedicatedPicker,
     toolsMenuDescriptionDisplay,
     enabled: assistantsFeatureEnabled,
     delegationEnabled,
+    discoveryEnabled,
     delegationAllowBackground,
   } = useAssistantsFeature();
+  const resolveTurnMentions = useCallback(
+    (text: string, tracked: AssistantMention[]) =>
+      resolveMentionedAssistants(text, tracked).filter(
+        (mention) =>
+          !mention.kind ||
+          (assistantsFeatureEnabled && delegationEnabled && discoveryEnabled),
+      ),
+    [assistantsFeatureEnabled, delegationEnabled, discoveryEnabled],
+  );
   const canChooseDelegationRunMode = Boolean(
     assistantsFeatureEnabled && delegationEnabled && delegationAllowBackground,
   );
@@ -1198,8 +1260,8 @@ export const ChatInput = ({
   const shouldAskDelegationRunMode = useCallback(
     (candidateMessage: string, tracked: AssistantMention[]) =>
       canChooseDelegationRunMode &&
-      resolveMentionedAssistantIds(candidateMessage, tracked).length > 0,
-    [canChooseDelegationRunMode],
+      resolveTurnMentions(candidateMessage, tracked).length > 0,
+    [canChooseDelegationRunMode, resolveTurnMentions],
   );
 
   // --- Queue-the-next-message (ERMAIN-470) ---------------------------------
@@ -1271,6 +1333,7 @@ export const ChatInput = ({
   useApprovalCardListening({
     enabled:
       isAudioMode &&
+      !audioMuted &&
       decisionWaiting &&
       audioConversationalEnabled &&
       Boolean(voiceCommandsEnabled) &&
@@ -2095,7 +2158,7 @@ export const ChatInput = ({
       if (!isAudioMode) playHaptic("light");
 
       settleDictation(composeSessionId, messageContent);
-      const resolvedMentions = resolveMentionedAssistants(
+      const resolvedMentions = resolveTurnMentions(
         messageContent,
         mentionedAssistants,
       );
@@ -2114,7 +2177,9 @@ export const ChatInput = ({
         files: inputFileIds,
         model: selectedModel?.chat_provider_id,
         selectedFacetIds,
-        mentionedAssistantIds: resolvedMentions.map((mention) => mention.id),
+        mentionedAssistantIds: resolvedMentions
+          .filter((mention) => !mention.kind)
+          .map((mention) => mention.id),
         delegationRunMode,
         mcpWriteToolsSeed,
         disabledMcpServersSeed,
@@ -2122,7 +2187,7 @@ export const ChatInput = ({
       });
       // The trailing arguments are only passed when set: hosts compare the
       // call shape, and a chat that takes the defaults must look unchanged.
-      if (disabledMcpToolsSeed !== undefined) {
+      if (efforts.seed || disabledMcpToolsSeed !== undefined) {
         onSendMessage(
           messageContent,
           inputFileIds,
@@ -2133,6 +2198,7 @@ export const ChatInput = ({
           mcpWriteToolsSeed,
           disabledMcpServersSeed,
           disabledMcpToolsSeed,
+          ...(efforts.seed ? [efforts.seed] : []),
         );
       } else if (disabledMcpServersSeed !== undefined) {
         onSendMessage(
@@ -2328,7 +2394,7 @@ export const ChatInput = ({
         stillQueued.attachedFiles.length > 0
           ? stillQueued.attachedFiles.map((file) => file.id)
           : undefined;
-      const queuedMentionedAssistants = resolveMentionedAssistants(
+      const queuedMentionedAssistants = resolveTurnMentions(
         stillQueued.message,
         stillQueued.mentionedAssistants,
       );
@@ -2354,6 +2420,7 @@ export const ChatInput = ({
     return () => clearTimeout(timer);
   }, [
     isDrainArmed,
+    resolveTurnMentions,
     isPendingResponse,
     messagingError,
     hasPendingConfirmation,
@@ -2393,6 +2460,7 @@ export const ChatInput = ({
     disabled ||
     isUploading ||
     isFileButtonProcessing ||
+    isPastingFiles ||
     isRecording ||
     isRecordingUpload;
   const isDisabled = composeLocked || sendLocked;
@@ -2421,41 +2489,87 @@ export const ChatInput = ({
     attachedFiles.some(isAudioTranscriptionAttachment);
 
   const handleTextareaPaste = useCallback(
-    (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
-      if (composeLocked || !externalUploadFiles) {
-        return;
-      }
-
-      const imageFiles = Array.from(event.clipboardData.items)
-        .filter(
-          (item) =>
-            item.kind === "file" &&
-            // eslint-disable-next-line lingui/no-unlocalized-strings
-            item.type.startsWith("image/"),
-        )
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-
-      if (imageFiles.length === 0) {
-        return;
-      }
-
-      // Image paste should attach files, not insert text/HTML into the input.
+    async (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+      if (composeLocked) return;
+      const selection = readClipboardSelection(event.clipboardData);
+      if (!selection) return;
       event.preventDefault();
-      const existingFileNames = [
-        ...uploadedFiles.map((file) => file.filename),
-        ...attachedFiles.map((file) => file.filename),
-      ];
-      void uploadFiles(
-        disambiguatePastedImageFileNames(imageFiles, existingFileNames),
+
+      const field = event.currentTarget;
+      const { selectionStart, selectionEnd, value } = field;
+      const resources = selection.resources.flatMap(({ file }) =>
+        file ? [file] : [],
       );
+      const availableSlots = Math.max(0, maxFiles - attachedFiles.length);
+      const files = disambiguatePastedImageFileNames(
+        resources.slice(0, availableSlots),
+        [
+          ...uploadedFiles.map((file) => file.filename),
+          ...attachedFiles.map((file) => file.filename),
+        ],
+      );
+      const references = new Map<File, FileUploadItem>();
+      let uploaded: FileUploadItem[] | undefined;
+      if (externalUploadFiles && files.length) {
+        setIsPastingFiles(true);
+        try {
+          uploaded = await externalUploadFiles(files);
+        } catch (error) {
+          logger.error("Clipboard upload failed", error);
+        } finally {
+          setIsPastingFiles(false);
+        }
+      }
+      if (
+        field !== textareaRef.current ||
+        activeComposeSessionIdRef.current !== composeSessionId
+      )
+        return;
+      if (uploaded?.length) {
+        handleFilesUploaded(uploaded);
+        const remaining = [...uploaded];
+        files.forEach((file, index) => {
+          const match = remaining.findIndex(
+            (item) => item.filename === file.name,
+          );
+          if (match >= 0)
+            references.set(resources[index], remaining.splice(match, 1)[0]);
+        });
+      }
+      if (
+        selection.resources.some(({ file }) => !file || !references.has(file))
+      ) {
+        setFileError(
+          t({
+            id: "chat.input.pasteAttachmentFailed",
+            message: "Some pasted attachments could not be added.",
+          }),
+        );
+      }
+      const text = selection.markdown(references);
+      if (!text) return;
+      const start =
+        field.value === value ? selectionStart : field.selectionStart;
+      const end = field.value === value ? selectionEnd : field.selectionEnd;
+      const next = field.value.slice(0, start) + text + field.value.slice(end);
+      const caret = start + text.length;
+      const previous = field.value;
+      setMentionedAssistants((tracked) =>
+        moveSelectedMentions(previous, next, caret, tracked),
+      );
+      setMessage(next);
+      placeCaret(next, caret);
     },
     [
       attachedFiles,
       composeLocked,
+      composeSessionId,
       externalUploadFiles,
+      handleFilesUploaded,
+      maxFiles,
+      placeCaret,
+      setFileError,
       uploadedFiles,
-      uploadFiles,
     ],
   );
 
@@ -2506,21 +2620,43 @@ export const ChatInput = ({
         ? (textareaRef.current?.selectionStart ?? text.length)
         : text.length;
       const trigger = mentionTrigger ?? { query: "", startIndex: text.length };
-      const next = applyMentionSelection(text, caret, trigger, assistant.name);
+      // Quote a real assistant named Any to distinguish it from discovery in saved text.
+      const name =
+        assistant.name === "Any" &&
+        !assistant.kind &&
+        mentionableAssistants.some((row) => row.kind === "discovery")
+          ? JSON.stringify(assistant.name)
+          : assistant.name;
+      const next = applyMentionSelection(text, caret, trigger, name);
+      const selection = selectedMention(
+        name === assistant.name
+          ? assistant
+          : { ...assistant, token: `@${name}` },
+        next.text,
+        trigger.startIndex,
+      );
 
       setMessage(next.text);
-      setMentionedAssistants((tracked) =>
-        tracked.some(
+      setMentionedAssistants((previous) => {
+        const tracked = moveSelectedMentions(
+          text,
+          next.text,
+          next.caret,
+          previous,
+        );
+        if (selection.kind === "discovery")
+          return [...tracked.filter((m) => !m.kind), selection];
+        return tracked.some(
           (mention) =>
-            mention.id === assistant.id && mention.name === assistant.name,
+            mention.id === selection.id && mention.name === selection.name,
         )
           ? tracked
-          : [...tracked, { id: assistant.id, name: assistant.name }],
-      );
+          : [...tracked, selection];
+      });
       setMentionTrigger(null);
       placeCaret(next.text, next.caret);
     },
-    [message, mentionTrigger, placeCaret],
+    [message, mentionTrigger, placeCaret, mentionableAssistants],
   );
 
   // A typed query searches everything accessible; an empty one shows the
@@ -2546,9 +2682,16 @@ export const ChatInput = ({
     !isAssistantBrowserOpen &&
     mentionMatches.length > 0;
 
+  const assistantPickerLabel = t({
+    id: "chatInput.mentions.sectionHeader",
+    message: "Assistants",
+  });
+  const showDedicatedPicker = canMentionAssistants && delegationDedicatedPicker;
+  const showAssistantMenuRow =
+    canMentionAssistants && !delegationDedicatedPicker;
   const assistantMentionSection = useMemo(
     () =>
-      canMentionAssistants
+      showAssistantMenuRow
         ? buildAssistantMentionSection({
             suggested: suggestedAssistants,
             suggestedFromUsage,
@@ -2557,7 +2700,7 @@ export const ChatInput = ({
           })
         : undefined,
     [
-      canMentionAssistants,
+      showAssistantMenuRow,
       composeLocked,
       suggestedAssistants,
       suggestedFromUsage,
@@ -2644,7 +2787,8 @@ export const ChatInput = ({
     (canUploadFiles ||
       hasFacets ||
       hasAddMenuExtraContent ||
-      canMentionAssistants ||
+      showAssistantMenuRow ||
+      (showDedicatedPicker && compaction.available) ||
       canBrowseMcpTools);
 
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
@@ -3017,6 +3161,21 @@ export const ChatInput = ({
   });
   // eslint-disable-next-line lingui/no-unlocalized-strings -- a button's name
   const audioBesideStop = controls.includes("audioWhileReply");
+  // Beside the button that ends a conversation: its microphone off and on
+  // again while it goes on, filled while off.
+  const muteButton = controls.includes("mute") && (
+    <Button
+      type="button"
+      variant={audioMuted ? "primary" : "secondary"}
+      size="sm"
+      geometry="icon"
+      icon={<MicrophoneMuteIcon className="size-5" />}
+      onClick={() => setConversationMuted(!audioMuted)}
+      aria-pressed={audioMuted}
+      aria-label={audioMuteButtonLabel(false)}
+      data-testid="chat-input-audio-mute"
+    />
+  );
   const isAudioModeButtonDisabled =
     disabled ||
     isLoading ||
@@ -3069,7 +3228,7 @@ export const ChatInput = ({
       pendingConversationalStartRef.current = false;
       return;
     }
-    if (!isAudioMode) {
+    if (!isAudioMode || audioMuted) {
       return;
     }
     // A card waits: the conversation listens once it is decided and what
@@ -3107,6 +3266,7 @@ export const ChatInput = ({
   }, [
     attachedFiles.length,
     audioConversationalEnabled,
+    audioMuted,
     conversationStartSignal,
     decisionWaiting,
     disabled,
@@ -3153,7 +3313,7 @@ export const ChatInput = ({
     if (audioConversationalEnabled) {
       actions.push({
         id: "conversation",
-        label: t`Conversational`,
+        label: audioModeChoiceLabel("conversation"),
         variant: "primary",
         onClick: startConversationalAudioMode,
       });
@@ -3162,7 +3322,7 @@ export const ChatInput = ({
     if (audioTranscriptionEnabled) {
       actions.push({
         id: "transcript",
-        label: t`Transcript`,
+        label: audioModeChoiceLabel("transcript"),
         variant: audioConversationalEnabled ? "secondary" : "primary",
         onClick: startTranscriptAudioMode,
       });
@@ -3177,7 +3337,7 @@ export const ChatInput = ({
       variant: "info",
       hideIcon: true,
       dedupeKey: AUDIO_MODE_SELECTOR_DEDUPE_KEY,
-      title: t`Choose audio mode`,
+      title: audioModeChoiceTitle(),
       description: t`Use conversational mode for auto-send after a pause, or transcript mode for a manual audio attachment.`,
       actions,
     });
@@ -3253,6 +3413,41 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget,
   ]);
 
+  // Mutes or unmutes the conversation. Muted while it listens, what it heard
+  // of the turn is dropped; unmuted, it listens again once the voice and the
+  // answer let it, as after a reply.
+  const setConversationMuted = useCallback(
+    (muted: boolean) => {
+      if (!isAudioMode) return;
+      playHaptic("light");
+      setAudioMuted(muted);
+      const listening =
+        (isDictating || isDictationStarting) &&
+        !dictationTargetRef.current?.card;
+      if (muted && listening) {
+        cancelDictation();
+        dropTurnAndListenAgain();
+      } else if (
+        !muted &&
+        !isDictating &&
+        !isDictationStarting &&
+        !isDictationCompleting &&
+        !pendingConversationalStartRef.current
+      ) {
+        shouldRestartAudioModeAfterResponseRef.current = true;
+        audioModeRestartSawPendingResponseRef.current = true;
+      }
+    },
+    [
+      cancelDictation,
+      dropTurnAndListenAgain,
+      isAudioMode,
+      isDictating,
+      isDictationCompleting,
+      isDictationStarting,
+    ],
+  );
+
   // Surface any audio error as a "drop the pending auto-send"
   // signal so the user has to consciously retry — otherwise a silent
   // failure would still trigger a stale submit when the next transcript
@@ -3275,6 +3470,16 @@ export const ChatInput = ({
       clearPendingAutoSendTimeout();
     };
   }, [clearPendingAutoSendTimeout]);
+
+  // When a turn ends: the wait lines sounding as its speech began, or just
+  // before, taken now while its recording is still the last one. The turn is
+  // judged against these, whatever the voice says while it waits to be sent.
+  const turnWaitLinesRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    if (!pendingAutoSendRef.current) return;
+    const onset = readRecordingSignals()?.firstSpeechAt ?? null;
+    turnWaitLinesRef.current = onset === null ? [] : waitLinesSounding(onset);
+  }, [conversationAutoSendSignal, readRecordingSignals]);
 
   // The recording over a reply has ended. Before the auto-send looks at it:
   // - words are the user's next message, sent at once, whatever they are;
@@ -3303,7 +3508,10 @@ export const ChatInput = ({
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
       numberWords: deploymentNumberWords(hesitationLanguage),
+      waitLines: turnWaitLinesRef.current,
+      overWaitLine: overWaitLineRef.current,
     });
+    overWaitLineRef.current = false;
     if (turn === "message") {
       stopSpeechPlaybackByUser();
       // Only words said over the reply's own voice stop the reply, and only
@@ -3345,6 +3553,24 @@ export const ChatInput = ({
       isDictationCompleting ||
       hasIncompleteAudioTranscription
     ) {
+      return;
+    }
+    // The voice's own wait line heard back ("Einen Moment"): a turn that
+    // began over the line or just after it, made only of its words, is no
+    // turn of the person's. Sent, it would be answered, and
+    // that answer's wait line heard back in turn.
+    if (
+      message.trim() &&
+      repeatsWaitLine(
+        message,
+        turnWaitLinesRef.current,
+        deploymentNumberWords(hesitationLanguage),
+      )
+    ) {
+      turnWaitLinesRef.current = [];
+      sendsNowRef.current = false;
+      stoppingReplyRef.current = false;
+      dropTurnAndListenAgain();
       return;
     }
     if (isPendingResponse) {
@@ -3442,6 +3668,8 @@ export const ChatInput = ({
     overVoiceAllowed,
     cancelMessage,
     speech.actionRunning,
+    dropTurnAndListenAgain,
+    hesitationLanguage,
   ]);
 
   useEffect(() => {
@@ -3492,6 +3720,7 @@ export const ChatInput = ({
     }
     if (
       !isAudioMode ||
+      audioMuted ||
       disabled ||
       isLoading ||
       isUploading ||
@@ -3514,6 +3743,7 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [
     attachedFiles.length,
+    audioMuted,
     decisionWaiting,
     disabled,
     hasIncompleteAudioTranscription,
@@ -3552,6 +3782,7 @@ export const ChatInput = ({
     // paused voice may go on, and must be heard as the voice when it does.
     if (
       !isAudioMode ||
+      audioMuted ||
       speech.paused ||
       // Once the spoken part is said, the microphone listens while the
       // written answer still streams; the words are sent after it.
@@ -3587,6 +3818,7 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [
     attachedFiles.length,
+    audioMuted,
     cardSpeaking,
     changeAwaited,
     overVoiceAllowed,
@@ -3673,7 +3905,23 @@ export const ChatInput = ({
         ? "listening"
         : isPendingResponse || isDictationCompleting
           ? "thinking"
-          : "on";
+          : audioMuted
+            ? "muted"
+            : "on";
+  // The running conversation where a host app shows it outside the page
+  // (the Lock Screen): its buttons mute, unmute and end it as the page's do.
+  const voiceActivityShown = useVoiceActivity({
+    active: isAudioMode && audioConversationalEnabled,
+    name: t({ id: "branding.assistant_name", message: "Assistant" }),
+    // Only a microphone starting up listens already; otherwise "on" says
+    // nothing listens (a card waits for a tap, words wait in the composer).
+    status:
+      audioStatus === "on" && audioModeStarting ? "listening" : audioStatus,
+    muted: audioMuted,
+    onMute: () => setConversationMuted(true),
+    onUnmute: () => setConversationMuted(false),
+    onEnd: exitAudioMode,
+  });
   // On one line the audio-mode button alone does not say what is happening,
   // so the state is written where the text field was. Hidden from screen
   // readers: the button announces whether it listens, and the voice itself
@@ -3702,6 +3950,7 @@ export const ChatInput = ({
     <div
       className={clsx(
         "relative isolate flex",
+        /^\|(?: *:?-{3,}:? *\|)+$/m.test(message) && "font-mono",
         oneLineComposer ? "min-w-[50%] flex-1" : "w-full",
       )}
     >
@@ -3720,13 +3969,17 @@ export const ChatInput = ({
         ref={textareaRef}
         value={message}
         onChange={(e) => {
-          setMessage(e.target.value);
+          const { value, selectionStart } = e.target;
+          setMentionedAssistants((tracked) =>
+            moveSelectedMentions(message, value, selectionStart, tracked),
+          );
+          setMessage(value);
           syncMentionTrigger(e.target);
         }}
         onSelect={(e) => syncMentionTrigger(e.currentTarget)}
         onClick={(e) => syncMentionTrigger(e.currentTarget)}
         onKeyUp={(e) => syncMentionTrigger(e.currentTarget)}
-        onPaste={handleTextareaPaste}
+        onPaste={(event) => void handleTextareaPaste(event)}
         onKeyDown={(e) => {
           if (isImeComposing(e)) {
             return;
@@ -3798,8 +4051,13 @@ export const ChatInput = ({
   // A host app's own bar for the composer, on a phone where it offers one.
   // It draws what the web composer would, from the same values; any state it
   // does not cover keeps the web composer, whole.
-  const barOffered = oneLineComposer && offersComposerBar();
-  const barColors = useComposerBarColors(barOffered);
+  // The native bar has no dedicated assistant button. Use the web controls
+  // while that button is offered so it stays reachable.
+  const barOffered =
+    oneLineComposer && !showDedicatedPicker && offersComposerBar();
+  const barDrawsMute = barOffered && drawsComposerBarMute();
+  const barDrawsAudioMenu = barOffered && drawsComposerBarAudioMenu();
+  const barColors = useAccentColors(barOffered);
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
   );
@@ -3827,6 +4085,8 @@ export const ChatInput = ({
     barOffered && !webDrawerOpen,
     composerShellRef,
   );
+  // A dialog or settings page over the chat: the bar would float on top.
+  const pageCovered = usePageCovered(barOffered, composerShellRef);
   const audioModeChoiceOpen = useToastStore((state) =>
     state.toasts.some((entry) => entry.id === AUDIO_MODE_SELECTOR_TOAST_ID),
   );
@@ -3966,9 +4226,15 @@ export const ChatInput = ({
                   : undefined;
   /* eslint-enable lingui/no-unlocalized-strings */
   const barDescription =
-    barOffered && barColors && barAddMenu && !webDrawerOpen && barSlot
+    barOffered &&
+    barColors &&
+    barAddMenu &&
+    !webDrawerOpen &&
+    !pageCovered &&
+    barSlot
       ? describeComposerBar({
           webOnly: barWebOnly,
+          muteDrawn: barDrawsMute,
           placeholder: fieldPlaceholder,
           sendLimit,
           locked: composeLocked ? {} : undefined,
@@ -3981,12 +4247,17 @@ export const ChatInput = ({
               ? isAudioMode
                 ? {
                     on: true,
+                    muted: audioMuted,
                     starting: audioModeStarting,
                     status: shownHesitation
                       ? { heldHesitation: shownHesitation }
                       : audioStatus,
                   }
-                : { on: false, disabled: isAudioModeButtonDisabled }
+                : {
+                    on: false,
+                    disabled: isAudioModeButtonDisabled,
+                    choice: barDrawsAudioMenu && shouldShowAudioModeSelector,
+                  }
               : undefined,
           recording: audioTranscriptionEnabled
             ? { phase: recordingPhase, disabled: recordingStopDisabled }
@@ -4058,6 +4329,7 @@ export const ChatInput = ({
       sendFromBar();
     },
     stop: stopReply,
+    mute: setConversationMuted,
     audio: (on) => {
       if (controls.includes("recording")) {
         if (!on) stopAudioRecordingByHand();
@@ -4071,6 +4343,10 @@ export const ChatInput = ({
       if (on !== (microphonePhase !== "off")) toggleDictationByHand();
     },
     chosen: (itemId) => barAddMenu?.choose(itemId),
+    audioModeChosen: (mode) => {
+      if (mode === "conversation") startConversationalAudioMode();
+      else startTranscriptAudioMode();
+    },
     toggled: (itemId, on) => barAddMenu?.toggle(itemId, on),
     chipRemoved: (chipId) => {
       const choice = chipChoice(chipId);
@@ -4117,6 +4393,7 @@ export const ChatInput = ({
   useLayoutEffect(() => {
     barFocusRef.current = composerBar.active ? composerBar.focus : null;
   });
+  useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
     void composerBar.focus();
@@ -4158,6 +4435,10 @@ export const ChatInput = ({
         onSubmit={handleComposerSubmit}
       >
         <ConnectionWarning />
+        <VoiceActivityHint
+          conversation={voiceActivityShown}
+          speaking={audioStatus === "speaking"}
+        />
 
         {/* Token usage warnings */}
         <ChatInputTokenUsage
@@ -4291,11 +4572,14 @@ export const ChatInput = ({
         {canMentionAssistants && (
           <AssistantBrowserModal
             isOpen={isAssistantBrowserOpen}
-            onClose={() => {
+            onClose={(reason) => {
               setIsAssistantBrowserOpen(false);
-              // Dismissing the dialog leaves focus nowhere; a pick lands the
-              // caret after the inserted token instead.
-              focusInput();
+              const opener = assistantBrowserOpener.current;
+              assistantBrowserOpener.current = null;
+              if (reason === "dismiss") {
+                if (opener?.isConnected) opener.focus();
+                else focusInput();
+              }
             }}
             assistants={mentionableAssistants}
             suggested={suggestedAssistants}
@@ -4482,6 +4766,9 @@ export const ChatInput = ({
                     : "min-w-0 flex-wrap items-center",
               )}
             >
+              {efforts.error && (
+                <span role="alert">{t`Could not save reasoning effort.`}</span>
+              )}
               {showControls &&
                 (useUnifiedMobileMenu ? (
                   <ChatInputAddControls
@@ -4522,7 +4809,7 @@ export const ChatInput = ({
                             writeToolsEnabled: mcpWriteTools.enabled,
                           }
                         : undefined,
-                      assistants: canMentionAssistants
+                      assistants: showAssistantMenuRow
                         ? {
                             suggested: suggestedAssistants,
                             suggestedFromUsage,
@@ -4534,6 +4821,9 @@ export const ChatInput = ({
                             pending: compaction.isPending,
                           }
                         : undefined,
+                      reasoningEfforts: efforts.enabled
+                        ? efforts.values
+                        : undefined,
                       // The composer's own model picker shows unless on one line.
                       model:
                         oneLineComposer &&
@@ -4543,7 +4833,10 @@ export const ChatInput = ({
                               models: availableModels,
                               selectedId:
                                 selectedModel?.chat_provider_id ?? null,
-                              ready: isSelectionReady,
+                              ready:
+                                isSelectionReady &&
+                                (!efforts.enabled ||
+                                  (efforts.ready && !efforts.saving)),
                             }
                           : undefined,
                     }}
@@ -4551,6 +4844,10 @@ export const ChatInput = ({
                       openConnectors: () => setIsMcpToolsBrowserOpen(true),
                       openAssistants: () => setIsAssistantBrowserOpen(true),
                       compact: compaction.compact,
+                      selectEffort: (model, effort) => {
+                        efforts.choose(model, effort);
+                        setSelectedModel(model);
+                      },
                       selectModel: (chatProviderId) => {
                         const model = availableModels.find(
                           (candidate) =>
@@ -4640,6 +4937,26 @@ export const ChatInput = ({
                     )}
                   </>
                 ))}
+              {showControls && showDedicatedPicker && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={composeLocked}
+                  aria-label={assistantPickerLabel}
+                  title={assistantPickerLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={isAssistantBrowserOpen}
+                  onClick={(event) => {
+                    assistantBrowserOpener.current = event.currentTarget;
+                    setIsAssistantBrowserOpen(true);
+                  }}
+                >
+                  <AtSignIcon className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="assistant-picker-label">
+                    {assistantPickerLabel}
+                  </span>
+                </Button>
+              )}
               {/* Mounted whenever a mode can appear, so the announcement
                   after the last one ends is still read. */}
               {(visibleComposerModes !== undefined || canBrowseMcpTools) && (
@@ -4673,10 +4990,22 @@ export const ChatInput = ({
                 !oneLineComposer &&
                 showModelSelector && (
                   <ModelSelector
+                    effortControls={
+                      efforts.enabled
+                        ? {
+                            values: efforts.values,
+                            choose: efforts.choose,
+                            facets: selectedFacets,
+                          }
+                        : undefined
+                    }
                     availableModels={availableModels}
                     selectedModel={selectedModel}
                     onModelChange={setSelectedModel}
-                    disabled={!isSelectionReady}
+                    disabled={
+                      !isSelectionReady ||
+                      (efforts.enabled && (!efforts.ready || efforts.saving))
+                    }
                     align="left"
                     // Beside wrapped tool rows it lines up with Send, not +.
                     className="ms-[var(--theme-spacing-control-gap)] min-h-9 self-end"
@@ -4731,12 +5060,25 @@ export const ChatInput = ({
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
                 <ModelSelector
+                  effortControls={
+                    efforts.enabled
+                      ? {
+                          values: efforts.values,
+                          choose: efforts.choose,
+                          facets: selectedFacets,
+                        }
+                      : undefined
+                  }
                   availableModels={availableModels}
                   selectedModel={selectedModel}
                   onModelChange={setSelectedModel}
-                  disabled={!isSelectionReady}
+                  disabled={
+                    !isSelectionReady ||
+                    (efforts.enabled && (!efforts.ready || efforts.saving))
+                  }
                 />
               )}
+              {audioBesideStop && muteButton}
               {audioBesideStop && (
                 // Beside Stop while the answer comes: it ends audio mode,
                 // whether the microphone listens, starts up or is closed.
@@ -4857,17 +5199,21 @@ export const ChatInput = ({
                 </>
               ) : controls.includes("audio") ? (
                 isAudioMode ? (
-                  // In audio mode this button ends the mode in every state:
-                  // listening, starting up, the voice speaking, a card
-                  // waiting. Never disabled, so the way out is always there.
-                  <ChatInputAudioModeButton
-                    isRecording
-                    recordingBars={dictationBars}
-                    // Spinner until capture is live; waveform once real audio flows.
-                    isStarting={audioModeStarting}
-                    isQuiet={!isConversationalAudioActive && !showsListening}
-                    onToggle={exitAudioMode}
-                  />
+                  <>
+                    {muteButton}
+                    {/* In audio mode this button ends the mode in every
+                        state: listening, starting up, the voice speaking, a
+                        card waiting. Never disabled, so the way out is always
+                        there. */}
+                    <ChatInputAudioModeButton
+                      isRecording
+                      recordingBars={dictationBars}
+                      // Spinner until capture is live; waveform once real audio flows.
+                      isStarting={audioModeStarting}
+                      isQuiet={!isConversationalAudioActive && !showsListening}
+                      onToggle={exitAudioMode}
+                    />
+                  </>
                 ) : (
                   <ChatInputAudioModeButton
                     isRecording={false}

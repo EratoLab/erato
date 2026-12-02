@@ -32,6 +32,15 @@ const mockUseChatDetail = vi.fn();
 let mockedScheduledLists: Record<string, { data?: unknown; error?: unknown }> =
   {};
 
+vi.mock("@/hooks/useAssistantPins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAssistantPins")>()),
+  useAssistantPins: () => ({
+    pins: [],
+    open: (id: string, select: (id: string) => void) => select(id),
+    menu: () => ({ items: [], entry: { id: "pin", label: "Pin assistant" } }),
+  }),
+}));
+
 vi.mock("@/components/providers/ThemeProvider", () => ({
   useTheme: () => ({
     effectiveTheme: "light",
@@ -124,6 +133,7 @@ vi.mock("./ChatHistoryList", async (importOriginal) => ({
 }));
 
 vi.mock("./FrequentAssistantsList", () => ({
+  FREQUENT_ASSISTANTS_LIMIT: 5,
   FrequentAssistantsList: () => null,
 }));
 

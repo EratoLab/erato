@@ -47,6 +47,8 @@ const assistant: AssistantWithFiles = {
   updated_at: "2026-03-23T09:00:00.000Z",
   files: [],
   can_edit: false,
+  can_share: false,
+  can_transfer_ownership: false,
 };
 
 const pastChats: ChatSession[] = [

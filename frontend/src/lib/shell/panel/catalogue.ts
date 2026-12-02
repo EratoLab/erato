@@ -56,6 +56,7 @@ const appMessages = (): CatalogueDocument[] => [
     "header",
   ),
   eventDocument({ event: CHAT_LIST_PANEL_EVENT.newChat, payload: {} }),
+  eventDocument({ event: CHAT_LIST_PANEL_EVENT.account, payload: {} }),
   eventDocument(
     {
       event: CHAT_LIST_PANEL_EVENT.chosen,

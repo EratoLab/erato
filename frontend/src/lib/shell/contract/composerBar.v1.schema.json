@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/composerBar.v1.schema.json",
   "title": "composerBar 1",
-  "description": "What the page sends to a host app that offers `composerBar: 1`, and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "description": "What the page sends to a host app that offers `composerBar: 1` (what needs a later version says so), and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
   "oneOf": [{ "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/AppMessage" }],
   "$defs": {
     "Request": {
@@ -25,6 +25,7 @@
         { "$ref": "#/$defs/StopEventMessage" },
         { "$ref": "#/$defs/AudioEventMessage" },
         { "$ref": "#/$defs/DictationEventMessage" },
+        { "$ref": "#/$defs/MuteEventMessage" },
         { "$ref": "#/$defs/ChosenEventMessage" },
         { "$ref": "#/$defs/ToggledEventMessage" },
         { "$ref": "#/$defs/ChipRemovedEventMessage" },
@@ -137,6 +138,16 @@
       "additionalProperties": false,
       "properties": {
         "event": { "const": "composerBar.dictation" },
+        "payload": { "$ref": "#/$defs/SwitchEvent" }
+      }
+    },
+    "MuteEventMessage": {
+      "description": "The person tapped the mute button (from version 2): `on` is the mute asked for.",
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.mute" },
         "payload": { "$ref": "#/$defs/SwitchEvent" }
       }
     },
@@ -397,19 +408,19 @@
       }
     },
     "Button": {
-      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts) or `dictation`, with the state asked for.",
+      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for. A button with a `menu` (from version 3) opens that menu instead.",
       "type": "object",
       "required": ["kind", "label"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["send", "stop", "audio", "dictation"] },
+        "kind": { "enum": ["send", "stop", "audio", "dictation", "mute"] },
         "label": {
           "description": "What VoiceOver reads (\"Send message\", \"Stop dictation\").",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "icon": { "$ref": "systemMenus.v1.schema.json#/$defs/Icon" },
         "on": {
-          "description": "`audio` and `dictation`: it runs now, so a tap ends it.",
+          "description": "`audio` and `dictation`: it runs now, so a tap ends it. `mute`: the microphone is off, so a tap turns it on.",
           "type": "boolean"
         },
         "prominent": {
@@ -420,17 +431,37 @@
           "description": "Starting or finishing: a spinner in place of the icon.",
           "type": "boolean"
         },
-        "disabled": { "type": "boolean" }
+        "disabled": { "type": "boolean" },
+        "menu": { "$ref": "#/$defs/ButtonMenu" }
       },
       "allOf": [
         {
           "if": {
-            "properties": { "kind": { "enum": ["audio", "dictation"] } }
+            "properties": { "kind": { "enum": ["audio", "dictation", "mute"] } }
           },
           "then": { "required": ["on"] },
           "else": { "not": { "required": ["on"] } }
+        },
+        {
+          "if": { "required": ["menu"] },
+          "then": {
+            "properties": {
+              "kind": { "const": "audio" },
+              "on": { "const": false }
+            }
+          }
         }
       ]
+    },
+    "ButtonMenu": {
+      "description": "From version 3, on an `audio` button while audio mode is off: the choice a tap asks for first (which audio mode), drawn as `systemMenus` draws an attached menu and opened from the button. Its entries close it (none is `keepOpen`), and a pick comes back as `chosen` with `menu: \"audio\"`; the button sends no `audio` event then.",
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+        "items": { "$ref": "systemMenus.v1.schema.json#/$defs/Items" }
+      }
     },
     "Colors": {
       "type": "object",
@@ -508,12 +539,12 @@
       "properties": { "on": { "type": "boolean" } }
     },
     "ChosenEvent": {
-      "description": "An entry closed the \"+\" menu.",
+      "description": "An entry closed the \"+\" menu, or (from version 3) the audio button's.",
       "type": "object",
       "required": ["menu", "itemId"],
       "additionalProperties": false,
       "properties": {
-        "menu": { "enum": ["add"] },
+        "menu": { "enum": ["add", "audio"] },
         "itemId": { "$ref": "systemMenus.v1.schema.json#/$defs/ItemId" }
       }
     },

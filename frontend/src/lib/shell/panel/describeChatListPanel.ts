@@ -4,7 +4,10 @@ import {
   hasActiveFilters,
   sanitizeChatHistoryFilters,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
-import { describeAccountMenu } from "@/lib/shell/menus/describeAccountMenu";
+import {
+  describeAccountMenu,
+  settingsLabel,
+} from "@/lib/shell/menus/describeAccountMenu";
 import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { describeRowMenu } from "@/lib/shell/menus/describeRowMenu";
 import { menuItems } from "@/lib/shell/menus/menuEntry";
@@ -34,6 +37,7 @@ import type { ShellMenuItem } from "@/lib/shell/contract/systemMenus";
 import type { ChatListIconName } from "@/lib/shell/icons/chatListIcons";
 import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { RowMenuGates } from "@/lib/shell/menus/describeRowMenu";
+import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
 import type { ChatSession } from "@/types/chat";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 import type { Locale } from "date-fns";
@@ -115,7 +119,7 @@ export interface ChatListPanelState {
     collapsible: boolean;
     folded: boolean;
     loading: boolean;
-    assistants: { id: string; name: string }[];
+    assistants: { id: string; name: string; pinAction?: MenuEntry }[];
   };
   chats: { loading: true } | { error: string } | ListedChats;
   currentChatId: string | null;
@@ -128,8 +132,15 @@ export interface ChatListPanelState {
     /** Drawn by the page, a square PNG in base64. */
     picture?: string;
     showLogout: boolean;
+    /**
+     * A button, not a menu (`chatListPanel: 2`): a tap opens Settings, where
+     * Sign out is.
+     */
+    asButton?: boolean;
   };
   generation: Readonly<Record<string, ChatGenerationStatus | undefined>>;
+  /** A dialog, a sheet or a settings page of the page's is over it. */
+  covered?: boolean;
 }
 
 const STATUS_KIND = {
@@ -190,27 +201,36 @@ export function describeChatListPanel(
   };
   const chatItem = state.themeIcons.chatItem;
   if (chatItem) panel.rowIcon = { iconId: chatItem };
-  const assistants = recentAssistantsOf(state);
+  const assistants = recentAssistantsOf(state, menus);
   if (assistants) panel.recentAssistants = assistants;
   if (state.account) {
-    const { name, picture, showLogout } = state.account;
+    const { name, picture, showLogout, asButton } = state.account;
     const initials = personInitials(name);
     panel.account = {
-      label: name?.trim() ? shellText(name.trim()) : panelTexts.account(),
+      // A button says what a tap opens, as the web's does.
+      label: asButton
+        ? settingsLabel()
+        : name?.trim()
+          ? shellText(name.trim())
+          : panelTexts.account(),
       ...(initials ? { initials } : {}),
       ...(picture ? { picture: { png: picture } } : {}),
-      items: menuItems(describeAccountMenu({ showLogout })),
+      ...(asButton
+        ? {}
+        : { items: menuItems(describeAccountMenu({ showLogout })) }),
     };
   }
   if (menus.size > 0) panel.menus = menus.table();
   const announcement = generationSummary(state.generation, state.currentChatId);
   if (announcement) panel.announcement = announcement;
+  if (state.covered) panel.covered = true;
   return panel;
 }
 
-function recentAssistantsOf({
-  recentAssistants,
-}: ChatListPanelState): Named<PanelSection> | undefined {
+function recentAssistantsOf(
+  { recentAssistants }: ChatListPanelState,
+  menus: RowMenus,
+): Named<PanelSection> | undefined {
   if (
     !recentAssistants ||
     (!recentAssistants.loading && recentAssistants.assistants.length === 0)
@@ -226,7 +246,8 @@ function recentAssistantsOf({
           folded: recentAssistants.folded,
         }
       : {}),
-    rows: recentAssistants.assistants.map(({ id, name }) => ({
+    rows: recentAssistants.assistants.map(({ id, name, pinAction }) => ({
+      ...(pinAction ? { menuKey: menus.key(menuItems([pinAction])) } : {}),
       id,
       title: shellText(name),
     })),

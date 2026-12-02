@@ -2,6 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { env } from "@/app/env";
 
+describe("sharing user display mode", () => {
+  afterEach(() => {
+    delete window.SHARING_USER_DISPLAY_MODE;
+  });
+
+  it("defaults to name and reads the backend's name-and-email setting", () => {
+    expect(env().sharingUserDisplayMode).toBe("name");
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    expect(env().sharingUserDisplayMode).toBe("name_and_email");
+  });
+});
+
 describe("env assistantsEnableDirectOrganizationSharing", () => {
   afterEach(() => {
     delete window.ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING;

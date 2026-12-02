@@ -471,7 +471,19 @@ async fn test_update_assistant_empty_mcp_servers_clears_restriction(pool: Pool<P
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     // Create app state with the database connection
-    let app_state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let requests = crate::test_utils::RequestBodyRecorder::new();
+    let recorder = requests.clone();
+    let mut mocks = mocktail::MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(recorder);
+        then.status(http::StatusCode::OK)
+            .headers([("Content-Type", "text/event-stream")])
+            .bytes_stream_with_delays(crate::test_utils::build_openai_text_streaming_response(&[
+                "Reply",
+            ]));
+    });
+    let (config, _llm) = crate::test_utils::setup_mock_llm_server_with_mocks(mocks).await;
+    let app_state = test_app_state(config, pool.clone()).await;
 
     // Create a test user - use TEST_USER_SUBJECT to match TEST_JWT_TOKEN
     let issuer = TEST_USER_ISSUER;
@@ -499,6 +511,25 @@ async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     .await
     .expect("Failed to create assistant");
 
+    let viewer =
+        erato::models::user::get_or_create_user(&app_state.db, issuer, "shared-viewer", None)
+            .await
+            .unwrap();
+    let viewer_token = JwtTokenBuilder::new().subject("shared-viewer").build();
+    erato::models::share_grant::create_share_grant(
+        &app_state.db,
+        &PolicyEngine::new(),
+        &erato::policy::types::Subject::User(user.id.to_string()),
+        "assistant".into(),
+        assistant.id.to_string(),
+        "user".into(),
+        "id".into(),
+        viewer.id.to_string(),
+        "viewer".into(),
+    )
+    .await
+    .unwrap();
+
     let app: Router = router(app_state.clone())
         .split_for_parts()
         .0
@@ -516,6 +547,26 @@ async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     assert_eq!(list_response.status_code(), http::StatusCode::OK);
     let list_before: Value = list_response.json();
     assert_eq!(list_before.as_array().unwrap().len(), 1);
+
+    let detail_url = format!("/api/v1beta/assistants/{}", assistant.id);
+    let submit_url = "/api/v1beta/me/messages/submitstream";
+    let mut conversations = Vec::new();
+    for token in [TEST_JWT_TOKEN, viewer_token.as_str()] {
+        server
+            .get(&detail_url)
+            .with_bearer_token(token)
+            .await
+            .assert_status_ok();
+        let response = server
+            .post(submit_url)
+            .with_bearer_token(token)
+            .json(&json!({"assistant_id": assistant.id, "user_message": "Opening turn"}))
+            .await;
+        response.assert_status_ok();
+        let events = crate::test_utils::parse_sse_events(&response);
+        let chat_id = crate::test_utils::extract_chat_id(&events).unwrap();
+        conversations.push((token, chat_id));
+    }
 
     // Test archiving the assistant
     let response = server
@@ -541,6 +592,89 @@ async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     assert_eq!(list_response.status_code(), http::StatusCode::OK);
     let list_after: Value = list_response.json();
     assert_eq!(list_after.as_array().unwrap().len(), 0);
+    let counts = || {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM chats), (SELECT count(*) FROM messages)",
+        )
+        .fetch_one(&pool)
+    };
+    let before = counts().await.unwrap();
+    for (token, _) in &conversations {
+        server
+            .get(&detail_url)
+            .with_bearer_token(token)
+            .await
+            .assert_status_not_found();
+        for (url, body) in [
+            (
+                "/api/v1beta/me/chats",
+                json!({"assistant_id": assistant.id}),
+            ),
+            (
+                submit_url,
+                json!({"assistant_id": assistant.id, "user_message": "Rejected turn"}),
+            ),
+            (
+                "/api/v1beta/token_usage/estimate",
+                json!({"new_chat": {"assistant_id": assistant.id}, "user_message": "Rejected turn"}),
+            ),
+        ] {
+            server
+                .post(url)
+                .with_bearer_token(token)
+                .json(&body)
+                .await
+                .assert_status_not_found();
+        }
+    }
+    assert_eq!(counts().await.unwrap(), before);
+    assert!(
+        requests
+            .bodies()
+            .iter()
+            .all(|body| !body.contains("Rejected turn"))
+    );
+
+    for (token, chat_id) in conversations {
+        let scoped_url = format!("/api/v1beta/me/chats/{chat_id}/assistant");
+        let other_user = if token == TEST_JWT_TOKEN {
+            viewer_token.as_str()
+        } else {
+            TEST_JWT_TOKEN
+        };
+        server
+            .get(&scoped_url)
+            .with_bearer_token(other_user)
+            .await
+            .assert_status_not_found();
+        let scoped = server.get(&scoped_url).with_bearer_token(token).await;
+        scoped.assert_status_ok();
+        let detail: Value = scoped.json();
+        assert_eq!(detail["prompt"], assistant.prompt);
+        assert!(detail["archived_at"].is_string());
+        let history = server
+            .get(&format!("/api/v1beta/chats/{chat_id}/messages"))
+            .with_bearer_token(token)
+            .await;
+        history.assert_status_ok();
+        assert!(history.text().contains("Opening turn"));
+        let followup = server
+            .post(submit_url)
+            .with_bearer_token(token)
+            .json(&json!({"existing_chat_id": chat_id, "user_message": "Follow-up turn"}))
+            .await;
+        followup.assert_status_ok();
+        assert!(crate::test_utils::has_event_type(
+            &crate::test_utils::parse_sse_events(&followup),
+            "assistant_message_completed"
+        ));
+        assert!(
+            requests
+                .bodies()
+                .iter()
+                .any(|body| body.contains(&assistant.prompt) && body.contains("Follow-up turn"))
+        );
+    }
 }
 
 /// Test assistant authorization (users can only access their own assistants).

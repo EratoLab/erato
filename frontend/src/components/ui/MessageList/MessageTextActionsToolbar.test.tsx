@@ -16,6 +16,12 @@ import { MessageContent } from "@/components/ui/Message/MessageContent";
 import { useMessageExplainStore } from "@/hooks/chat/store/messageExplainStore";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
+import {
+  emitHostShellEvent,
+  installHostShell,
+  removeHostShell,
+  shellAnswers,
+} from "@/test/hostShellStub";
 
 import { MessageList } from "./MessageList";
 
@@ -403,5 +409,123 @@ describe("MessageTextActionsToolbar", () => {
     unmount();
 
     expect(useMessageExplainStore.getState().card).toBeNull();
+  });
+
+  describe("in a host app that puts the actions in its own menu", () => {
+    afterEach(removeHostShell);
+
+    const sets = (request: ReturnType<typeof installHostShell>) =>
+      request.mock.calls.filter(
+        ([method]) => method === "selectionActions.set",
+      );
+
+    it("hands Quote and Explain to the app's menu for marked text, and draws no toolbar", async () => {
+      const request = installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: true },
+          "selectionActions.hide": null,
+        }),
+      );
+      render(list());
+
+      markInAssistantMessage();
+
+      await waitFor(() => expect(sets(request)).toHaveLength(1));
+      expect(sets(request)[0][1]).toEqual({
+        actions: [
+          expect.objectContaining({ id: "quote", label: "Quote" }),
+          expect.objectContaining({ id: "explain", label: "Explain" }),
+        ],
+      });
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    });
+
+    it("quotes the marked text when the app's Quote is tapped", async () => {
+      const appendToDraft = vi.fn();
+      const request = installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: true },
+          "selectionActions.hide": null,
+        }),
+      );
+      render(list({ controls: { ...noopControls, appendToDraft } }));
+      markInAssistantMessage();
+      await waitFor(() => expect(sets(request)).toHaveLength(1));
+
+      act(() => {
+        emitHostShellEvent("selectionActions.chosen", { id: "quote" });
+      });
+
+      expect(appendToDraft).toHaveBeenCalledWith(
+        expect.stringMatching(/^> Committed-use discounts/),
+      );
+      expect(document.getSelection()?.isCollapsed).toBe(true);
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("selectionActions.hide"),
+      );
+    });
+
+    it("explains the marked passage when the app's Explain is tapped, and ignores a tap once nothing is marked", async () => {
+      const appendToDraft = vi.fn();
+      const request = installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: true },
+          "selectionActions.hide": null,
+        }),
+      );
+      render(list({ controls: { ...noopControls, appendToDraft } }));
+      markInAssistantMessage();
+      await waitFor(() => expect(sets(request)).toHaveLength(1));
+
+      act(() => {
+        emitHostShellEvent("selectionActions.chosen", { id: "explain" });
+      });
+      expect(useMessageExplainStore.getState().card).toEqual(
+        expect.objectContaining({
+          passage: expect.stringContaining("Committed-use discounts"),
+        }),
+      );
+
+      // The marking is released: a late tap does nothing.
+      act(() => {
+        emitHostShellEvent("selectionActions.chosen", { id: "quote" });
+      });
+      expect(appendToDraft).not.toHaveBeenCalled();
+    });
+
+    it("keeps the actions when the list scrolls under the app's menu", async () => {
+      const request = installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: true },
+          "selectionActions.hide": null,
+        }),
+      );
+      render(list());
+      markInAssistantMessage();
+      await waitFor(() => expect(sets(request)).toHaveLength(1));
+
+      fireEvent.scroll(window);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(request).not.toHaveBeenCalledWith("selectionActions.hide");
+    });
+
+    it("keeps its own toolbar where the app declines the actions", async () => {
+      installHostShell(
+        { selectionActions: 1 },
+        shellAnswers({
+          "selectionActions.set": { set: false, unsupported: ["actions"] },
+        }),
+      );
+      render(list());
+
+      markInAssistantMessage();
+
+      expect(await actionNames()).toEqual(["Quote", "Explain"]);
+    });
   });
 });

@@ -6,6 +6,8 @@
  * and should be imported directly from there.
  */
 
+import { sharingUserDisplayMode } from "@/app/env";
+
 import type {
   OrganizationUser,
   OrganizationGroup,
@@ -31,3 +33,13 @@ export type OrganizationMember =
       subject_type_id: typeof ORGANIZATION_SUBJECT_ID_TYPE;
       type: "organization";
     };
+
+export function recipientLabel(subject: {
+  display_name: string;
+  mail?: string | null;
+}) {
+  const mail = subject.mail?.trim();
+  return sharingUserDisplayMode() === "name_and_email" && mail
+    ? `${subject.display_name} <${mail}>`
+    : subject.display_name;
+}

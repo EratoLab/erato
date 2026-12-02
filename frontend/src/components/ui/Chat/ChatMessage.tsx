@@ -7,6 +7,7 @@ import { useVoiceTracesShown } from "@/hooks/audio/voiceTraces";
 import { useImageLightbox } from "@/hooks/ui/useImageLightbox";
 import { useMessageFeedbackFeature } from "@/providers/FeatureConfigProvider";
 import { hasToolCalls as messageHasToolCalls } from "@/utils/adapters/toolCallAdapter";
+import { discoveryMention } from "@/utils/chat/assistantMentions";
 import { sentWithChipsFor } from "@/utils/chat/sentWith";
 
 import { McpNotices } from "./McpNotices";
@@ -254,7 +255,11 @@ export const useChatMessageRenderer = ({
       hostArtifact: message.hostArtifact ?? message.outlookArtifact,
       // Mentions are a user-message affordance; an assistant echoing
       // "@Name" is quoting, not addressing, so it never highlights.
-      mentionedAssistants: isUser ? message.mentioned_assistants : undefined,
+      mentionedAssistants: isUser
+        ? message.allow_assistant_discovery
+          ? [discoveryMention, ...(message.mentioned_assistants ?? [])]
+          : message.mentioned_assistants
+        : undefined,
       taskResult,
       readOnly: !!controlsContext.isSharedDialog,
     },

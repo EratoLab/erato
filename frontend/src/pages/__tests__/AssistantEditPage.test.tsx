@@ -120,6 +120,8 @@ describe("AssistantEditPage", () => {
       files: [],
       mcp_server_ids: null,
       can_edit: true,
+      can_share: true,
+      can_transfer_ownership: true,
     } as unknown as Assistant;
   });
 
