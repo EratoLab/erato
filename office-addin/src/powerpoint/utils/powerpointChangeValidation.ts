@@ -1,0 +1,740 @@
+import { END, START } from "./powerpointChanges";
+import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
+import {
+  placeholdersOf,
+  rankKey,
+  readAllLayouts,
+  readShapes,
+} from "./powerpointLayouts";
+import {
+  readPptxLayouts,
+  readPptxSlide,
+  readPptxSlideList,
+  TITLE_PLACEHOLDER_TYPES,
+} from "./powerpointPackage";
+import { runPowerPoint } from "./powerpointRun";
+import {
+  isShapeChange,
+  NO_TEXT_TYPES,
+  shapeConflicts,
+  validateShapeChange,
+} from "./powerpointShapeChanges";
+import {
+  failed,
+  normalizePowerPointText,
+  readEach,
+} from "./powerpointShapeRead";
+import { intendedOrder } from "./powerpointSlideOrder";
+import { bytesSource, openOfficeZip } from "../../utils/officeZipReader";
+
+import type {
+  PowerPointChange,
+  PowerPointChangeCode,
+  PowerPointChangeIssue,
+} from "./powerpointChanges";
+import type { FileDownloader } from "./powerpointGeneratedFile";
+import type { Size } from "./powerpointLayoutFrame";
+import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
+import type {
+  EditedSlide,
+  EditTargets,
+  ShapeDraftOp,
+} from "./powerpointShapeChanges";
+import type { SlidePlacement } from "./powerpointSlideOrder";
+
+/** Pane limits for an inserted file; 5 MB of PPTX is about 6.7 MB of base64 in one request. */
+export const POWERPOINT_INSERT_LIMITS = {
+  maxFileBytes: 5 * 1024 * 1024,
+  maxSlides: 20,
+};
+const SAME_SIZE_PT = 1;
+const MAX_TITLE_CHARACTERS = 120;
+
+/** Placeholder types PowerPoint leaves off a new slide. */
+export const NOT_ON_NEW_SLIDES = new Set([
+  "Footer",
+  "Date",
+  "SlideNumber",
+  "Header",
+]);
+
+export interface DeckSlide {
+  id: string;
+  layoutId: string;
+  masterId: string;
+  /** The title placeholder's text, read only for the slides the card names by title. */
+  title: string | null;
+}
+
+export interface DeckLayout {
+  id: string;
+  name: string;
+  masterId: string;
+}
+
+export interface DeckState {
+  slides: DeckSlide[];
+  layouts: Map<string, DeckLayout>;
+  /** Layouts per master id. */
+  layoutCounts: Map<string, number>;
+  slideSize: Size | null;
+}
+
+const points = (value: number) => Math.round(value * 10) / 10;
+
+const firstLine = (text: string) => {
+  const line = normalizePowerPointText(text).replace(/\n+/g, " ").trim();
+  return line.length > MAX_TITLE_CHARACTERS
+    ? `${line.slice(0, MAX_TITLE_CHARACTERS)}…`
+    : line;
+};
+
+/** Title placeholder texts of `slides`; null where a slide has none or PowerPoint refused. */
+export async function readSlideTitles(
+  context: PowerPoint.RequestContext,
+  slides: readonly PowerPoint.Slide[],
+): Promise<(string | null)[]> {
+  const lists = await readShapes(
+    context,
+    slides.map((slide) => slide.shapes),
+    true,
+    false,
+  );
+  const titles = lists.map((list) =>
+    list
+      ? placeholdersOf(list).find(
+          (shape) => shape.type && TITLE_PLACEHOLDER_TYPES.has(shape.type),
+        )
+      : undefined,
+  );
+  const present = titles.flatMap((shape) => (shape ? [shape] : []));
+  const texts = await readEach(context, present, (shape) => {
+    const range = shape.proxy.getTextFrameOrNullObject().textRange.load("text");
+    return () => range.text;
+  });
+  return titles.map((shape) => {
+    if (!shape) return null;
+    const text = texts[present.indexOf(shape)];
+    return failed(text) ? null : firstLine(text) || null;
+  });
+}
+
+/** The live slide list, layouts per master and slide size, in one run. */
+export async function readDeckState(
+  titlesOf: ReadonlySet<string>,
+): Promise<DeckState> {
+  return runPowerPoint(async (context) => {
+    const { presentation } = context;
+    const slides = presentation.slides.load(
+      "items/id,items/layout/id,items/slideMaster/id",
+    );
+    await context.sync();
+    const { layouts } = await readAllLayouts(context);
+    const [size] = await readEach(context, [presentation], (p) => {
+      const setup = p.pageSetup.load("slideWidth,slideHeight");
+      return () => ({
+        width: points(setup.slideWidth),
+        height: points(setup.slideHeight),
+      });
+    });
+    const titled = slides.items.filter((slide) => titlesOf.has(slide.id));
+    const titles = await readSlideTitles(context, titled);
+    const layoutCounts = new Map<string, number>();
+    for (const { master } of layouts)
+      layoutCounts.set(master.id, (layoutCounts.get(master.id) ?? 0) + 1);
+    return {
+      slides: slides.items.map((slide) => ({
+        id: slide.id,
+        layoutId: slide.layout.id,
+        masterId: slide.slideMaster.id,
+        title: titles[titled.indexOf(slide)] ?? null,
+      })),
+      layouts: new Map(
+        layouts.map(({ master, layout }) => [
+          layout.id,
+          { id: layout.id, name: layout.name, masterId: master.id },
+        ]),
+      ),
+      layoutCounts,
+      slideSize: size && !failed(size) ? size : null,
+    };
+  });
+}
+
+export interface DraftFile {
+  fileId: string;
+  name: string;
+  base64: string;
+  bytes: number;
+  slideCount: number;
+  titles: string[];
+  slideSize: Size | null;
+}
+
+export type FileCheck =
+  | { ok: true; file: DraftFile }
+  | { ok: false; code: PowerPointChangeCode; message: string };
+
+/** Downloads a generated file once and reads what the checks and the card need from it. */
+export async function checkGeneratedFile(
+  fileId: string,
+  download: FileDownloader,
+  signal?: AbortSignal,
+): Promise<FileCheck> {
+  const { maxFileBytes } = POWERPOINT_INSERT_LIMITS;
+  const got = await download(fileId, maxFileBytes, signal);
+  if (!got.ok)
+    return got.tooLarge
+      ? {
+          ok: false,
+          code: "file_too_large",
+          message: `The file is over ${maxFileBytes / 1024 / 1024} MB: make fewer slides per file, or fewer pictures.`,
+        }
+      : {
+          ok: false,
+          code: "file_not_found",
+          message: `The file could not be downloaded (${got.reason}). Use the id of a PPTX file of this chat.`,
+        };
+  const { bytes, name } = got.file;
+  const notPptx = {
+    ok: false as const,
+    code: "file_not_pptx" as const,
+    message: "The file is not a PowerPoint presentation (PPTX) with slides.",
+  };
+  try {
+    const zip = await openOfficeZip(bytesSource(bytes));
+    const list = await readPptxSlideList(zip);
+    if (list.length === 0) return notPptx;
+    const { slideSize } = await readPptxLayouts(zip, []);
+    const titles: string[] = [];
+    for (const entry of list.slice(0, POWERPOINT_INSERT_LIMITS.maxSlides)) {
+      const slide = await readPptxSlide(zip, entry.part).catch(() => null);
+      const title = slide?.shapes.find(
+        (shape) =>
+          shape.placeholder === "title" || shape.placeholder === "ctrTitle",
+      )?.text;
+      titles.push(title ? firstLine(title) : "");
+    }
+    return {
+      ok: true,
+      file: {
+        fileId,
+        name,
+        base64: bytesToBase64(bytes),
+        bytes: bytes.length,
+        slideCount: list.length,
+        titles,
+        slideSize,
+      },
+    };
+  } catch {
+    return notPptx;
+  }
+}
+
+export interface LayoutRef {
+  id: string;
+  name: string;
+  masterId: string;
+}
+
+export interface DraftFill {
+  key: string;
+  text: string;
+  placeholder: LayoutPlaceholder;
+}
+
+/** An accepted operation with what its write and its card need. */
+export type DraftOp =
+  | {
+      op: "add_slide";
+      index: number;
+      anchor: string;
+      layout: LayoutRef;
+      fill: DraftFill[];
+      title: string | null;
+    }
+  | {
+      op: "insert_slides";
+      index: number;
+      anchor: string;
+      layout: LayoutRef;
+      file: DraftFile;
+    }
+  | {
+      op: "replace_slide";
+      index: number;
+      slideId: string;
+      layout: LayoutRef;
+      file: DraftFile;
+    }
+  | { op: "delete_slide"; index: number; slideId: string }
+  | { op: "move_slide"; index: number; slideId: string; anchor: string }
+  | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef }
+  | ShapeDraftOp;
+
+export function placementOf(op: DraftOp): SlidePlacement | null {
+  switch (op.op) {
+    case "insert_slides":
+      return {
+        kind: "insert",
+        index: op.index,
+        anchor: op.anchor,
+        count: op.file.slideCount,
+      };
+    case "add_slide":
+      return { kind: "add", index: op.index, anchor: op.anchor };
+    case "replace_slide":
+      return { kind: "replace", index: op.index, slideId: op.slideId };
+    case "move_slide":
+      return {
+        kind: "move",
+        index: op.index,
+        slideId: op.slideId,
+        anchor: op.anchor,
+      };
+    case "delete_slide":
+      return { kind: "delete", index: op.index, slideId: op.slideId };
+    case "change_layout":
+    case "replace_text":
+    case "set_paragraph":
+    case "fill_placeholder":
+    case "place_shape":
+    case "edit_table":
+      return null;
+  }
+}
+
+export const placementsOf = (ops: readonly DraftOp[]) =>
+  ops.flatMap((op) => placementOf(op) ?? []);
+
+export type ValidationWarning =
+  | { kind: "replace_losses"; slideId: string }
+  | { kind: "layout_leaves_text"; slideId: string }
+  | {
+      kind:
+        | "mixed_format"
+        | "link_removed"
+        | "line_break_goes"
+        | "height_from_text";
+      slideId: string;
+      shape: string;
+    }
+  /** `key`: "<shapeId>|<otherId>" or "<shapeId>|zone:<kind>", as the checks after the write name it. */
+  | {
+      kind: "overlap";
+      slideId: string;
+      shape: string;
+      other: string;
+      key: string;
+    }
+  | {
+      kind: "keep_out";
+      slideId: string;
+      shape: string;
+      zone: string;
+      key: string;
+    };
+
+export type ValidationResult =
+  | {
+      ok: true;
+      ops: DraftOp[];
+      warnings: ValidationWarning[];
+      /** The top-level shapes of every slide a shape operation edits, as checked. */
+      editedSlides: Map<string, EditedSlide>;
+    }
+  | { ok: false; issues: PowerPointChangeIssue[] };
+
+const READ_OVERVIEW =
+  "Read the presentation overview for the current slide ids.";
+const READ_LAYOUTS = "Call powerpoint_read_layouts for the current layout ids.";
+
+/** Every placeholder's keys: its own, and its type and rank among the layout's placeholders. */
+function keyedPlaceholders(placeholders: readonly LayoutPlaceholder[]) {
+  const ranks = new Map<string | null, number>();
+  return placeholders.map((placeholder) => {
+    const rank = (ranks.get(placeholder.type) ?? 0) + 1;
+    ranks.set(placeholder.type, rank);
+    return {
+      placeholder,
+      keys: new Set([placeholder.key, rankKey(placeholder.type, rank)]),
+    };
+  });
+}
+
+/**
+ * Checks the parsed operations against the live deck, its layouts and the downloaded files, and
+ * reports every error it finds (at most 16). Every slide reference means the deck before the change.
+ */
+export function validatePowerPointChanges({
+  changes,
+  deck,
+  analyses,
+  files,
+  targets = { slides: new Map(), ranges: new Map() },
+}: {
+  changes: readonly PowerPointChange[];
+  deck: DeckState;
+  analyses: ReadonlyMap<string, LayoutAnalysis>;
+  files: ReadonlyMap<string, FileCheck>;
+  targets?: EditTargets;
+}): ValidationResult {
+  const issues: PowerPointChangeIssue[] = [];
+  const add = (path: string, code: PowerPointChangeCode, message: string) => {
+    if (issues.length < 16) issues.push({ path, code, message });
+  };
+  const slides = new Map(
+    deck.slides.map((slide, i) => [slide.id, { slide, position: i + 1 }]),
+  );
+  const named = new Map<string, number[]>();
+  changes.forEach((change, i) => {
+    if ("slideId" in change)
+      named.set(change.slideId, [...(named.get(change.slideId) ?? []), i]);
+  });
+  const leaving = new Set<string>();
+  const moved = new Set<string>();
+  for (const change of changes)
+    if (change.op === "delete_slide" || change.op === "replace_slide")
+      leaving.add(change.slideId);
+    else if (change.op === "move_slide") moved.add(change.slideId);
+
+  const slideExists = (slideId: string, path: string) => {
+    if (slides.has(slideId)) return true;
+    add(path, "slide_not_found", `No slide has this id. ${READ_OVERVIEW}`);
+    return false;
+  };
+  const layoutOf = (layoutId: string, path: string) => {
+    const layout = deck.layouts.get(layoutId);
+    if (!layout)
+      add(path, "layout_not_found", `No layout has this id. ${READ_LAYOUTS}`);
+    return layout;
+  };
+  const anchorOk = (anchor: string, path: string) => {
+    if (anchor === START || anchor === END) return true;
+    if (!slideExists(anchor, path)) return false;
+    if (leaving.has(anchor) || moved.has(anchor)) {
+      add(
+        path,
+        "conflict",
+        `This slide is moved, deleted or replaced in the same change, so nothing can be placed after it: use a slide that stays, "${START}" or "${END}".`,
+      );
+      return false;
+    }
+    return true;
+  };
+  const anchorMaster = (anchor: string) =>
+    anchor === START
+      ? deck.slides[0]?.masterId
+      : anchor === END
+        ? deck.slides.at(-1)?.masterId
+        : slides.get(anchor)?.slide.masterId;
+  const sameMaster = (
+    layout: DeckLayout | undefined,
+    masterId: string | undefined,
+    path: string,
+    whose: string,
+  ) => {
+    if (!layout || layout.masterId === masterId) return true;
+    add(
+      path,
+      "other_master",
+      `This layout belongs to another slide master than ${whose}: pick a layout of that master. ${READ_LAYOUTS}`,
+    );
+    return false;
+  };
+  const fileOf = (fileId: string, path: string, oneSlide: boolean) => {
+    const check = files.get(plainFileId(fileId));
+    if (!check) {
+      add(path, "file_not_found", "The file could not be read.");
+      return undefined;
+    }
+    if (!check.ok) {
+      add(path, check.code, check.message);
+      return undefined;
+    }
+    const { file } = check;
+    const { maxSlides } = POWERPOINT_INSERT_LIMITS;
+    if (oneSlide ? file.slideCount !== 1 : file.slideCount > maxSlides) {
+      add(
+        path,
+        "too_many_slides",
+        oneSlide
+          ? `A replacement file holds exactly one slide; this one holds ${file.slideCount}.`
+          : `A file holds at most ${maxSlides} slides; this one holds ${file.slideCount}. Split it into several insert_slides.`,
+      );
+      return undefined;
+    }
+    const size = deck.slideSize;
+    if (
+      size &&
+      file.slideSize &&
+      (Math.abs(size.width - file.slideSize.width) > SAME_SIZE_PT ||
+        Math.abs(size.height - file.slideSize.height) > SAME_SIZE_PT)
+    ) {
+      add(
+        path,
+        "slide_size_differs",
+        `The file's slides are ${file.slideSize.width}×${file.slideSize.height} pt, the presentation's ${size.width}×${size.height} pt: make the slides again in the presentation's size.`,
+      );
+      return undefined;
+    }
+    return file;
+  };
+
+  // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved twice.
+  for (const [slideId, indices] of named) {
+    if (indices.length < 2) continue;
+    const ops = indices.map((i) => changes[i].op);
+    const exclusive =
+      leaving.has(slideId) ||
+      ops.includes("change_layout") ||
+      ops.filter((op) => op === "move_slide").length > 1;
+    if (!exclusive) continue;
+    for (const i of indices.slice(1))
+      add(
+        `/changes/${i}`,
+        "conflict",
+        "Another operation of this change already deletes, replaces, moves or re-lays-out this slide. A slide takes either change_layout or other operations, and a deleted or replaced slide takes none.",
+      );
+  }
+
+  const ops: DraftOp[] = [];
+  const warnings: ValidationWarning[] = [];
+  const shapeContext = {
+    deck,
+    targets,
+    analyses,
+    slideExists,
+    add,
+    warn: (warning: ValidationWarning) => warnings.push(warning),
+  };
+  changes.forEach((change, index) => {
+    const path = `/changes/${index}`;
+    if (isShapeChange(change)) {
+      const op = validateShapeChange(change, index, shapeContext);
+      if (op) ops.push(op);
+      return;
+    }
+    switch (change.op) {
+      case "add_slide": {
+        const anchored = anchorOk(change.afterSlideId, `${path}/afterSlideId`);
+        const layout = layoutOf(change.layoutId, `${path}/layoutId`);
+        const analysis = analyses.get(change.layoutId);
+        if (!layout || !anchored) return;
+        if (!analysis?.placeholders && change.fill.length > 0) {
+          add(
+            `${path}/fill`,
+            "placeholder_not_found",
+            "PowerPoint did not hand over this layout's placeholders: leave fill empty and fill the new slide in the next step.",
+          );
+          return;
+        }
+        const keyed = keyedPlaceholders(analysis?.placeholders ?? []);
+        const fill: DraftFill[] = [];
+        const used = new Set<LayoutPlaceholder>();
+        change.fill.forEach((entry, j) => {
+          const keyPath = `${path}/fill/${j}/key`;
+          const found = keyed.find(({ keys }) => keys.has(entry.key));
+          if (!found) {
+            add(
+              keyPath,
+              "placeholder_not_found",
+              "This layout has no placeholder with this key. Call powerpoint_read_layouts with this layout id for its keys.",
+            );
+            return;
+          }
+          const { placeholder } = found;
+          if (used.has(placeholder)) {
+            add(keyPath, "invalid", "Each placeholder is filled once.");
+            return;
+          }
+          if (placeholder.type && NOT_ON_NEW_SLIDES.has(placeholder.type)) {
+            add(
+              keyPath,
+              "takes_no_text",
+              "PowerPoint does not put footer, date and slide-number placeholders on a new slide: leave this key out.",
+            );
+            return;
+          }
+          if (placeholder.type && NO_TEXT_TYPES.has(placeholder.type)) {
+            add(
+              keyPath,
+              "takes_no_text",
+              "This placeholder takes no text (picture, chart, table or media): leave it out.",
+            );
+            return;
+          }
+          used.add(placeholder);
+          fill.push({
+            key: entry.key,
+            text: entry.paragraphs.join("\n"),
+            placeholder,
+          });
+        });
+        const title = fill.find(
+          ({ placeholder }) =>
+            placeholder.type && TITLE_PLACEHOLDER_TYPES.has(placeholder.type),
+        );
+        ops.push({
+          op: "add_slide",
+          index,
+          anchor: change.afterSlideId,
+          layout,
+          fill,
+          title: title ? firstLine(title.text) : null,
+        });
+        return;
+      }
+      case "insert_slides": {
+        const anchored = anchorOk(change.afterSlideId, `${path}/afterSlideId`);
+        const layout = layoutOf(change.applyLayoutId, `${path}/applyLayoutId`);
+        const masterOk =
+          anchored &&
+          sameMaster(
+            layout,
+            anchorMaster(change.afterSlideId),
+            `${path}/applyLayoutId`,
+            "the slide the new slides follow",
+          );
+        const file = fileOf(change.fileId, `${path}/fileId`, false);
+        if (layout && masterOk && file)
+          ops.push({
+            op: "insert_slides",
+            index,
+            anchor: change.afterSlideId,
+            layout,
+            file,
+          });
+        return;
+      }
+      case "replace_slide": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        const old = slides.get(change.slideId)!.slide;
+        const layoutId = change.applyLayoutId ?? old.layoutId;
+        const layout = change.applyLayoutId
+          ? layoutOf(change.applyLayoutId, `${path}/applyLayoutId`)
+          : deck.layouts.get(old.layoutId);
+        if (!change.applyLayoutId && !layout)
+          add(
+            `${path}/applyLayoutId`,
+            "layout_not_found",
+            `PowerPoint did not tell this slide's layout: give applyLayoutId. ${READ_LAYOUTS}`,
+          );
+        const masterOk = sameMaster(
+          layout,
+          old.masterId,
+          `${path}/applyLayoutId`,
+          "the replaced slide",
+        );
+        const file = fileOf(change.fileId, `${path}/fileId`, true);
+        if (layout && masterOk && file && layoutId) {
+          ops.push({
+            op: "replace_slide",
+            index,
+            slideId: change.slideId,
+            layout,
+            file,
+          });
+          warnings.push({ kind: "replace_losses", slideId: change.slideId });
+        }
+        return;
+      }
+      case "delete_slide":
+        if (slideExists(change.slideId, `${path}/slideId`))
+          ops.push({ op: "delete_slide", index, slideId: change.slideId });
+        return;
+      case "move_slide": {
+        const exists = slideExists(change.slideId, `${path}/slideId`);
+        if (change.slideId === change.afterSlideId) {
+          add(
+            `${path}/afterSlideId`,
+            "invalid",
+            "A slide cannot be placed after itself.",
+          );
+          return;
+        }
+        if (exists && anchorOk(change.afterSlideId, `${path}/afterSlideId`))
+          ops.push({
+            op: "move_slide",
+            index,
+            slideId: change.slideId,
+            anchor: change.afterSlideId,
+          });
+        return;
+      }
+      case "change_layout": {
+        const exists = slideExists(change.slideId, `${path}/slideId`);
+        const layout = layoutOf(change.layoutId, `${path}/layoutId`);
+        if (!exists || !layout) return;
+        if (
+          sameMaster(
+            layout,
+            slides.get(change.slideId)!.slide.masterId,
+            `${path}/layoutId`,
+            "this slide",
+          )
+        ) {
+          ops.push({
+            op: "change_layout",
+            index,
+            slideId: change.slideId,
+            layout,
+          });
+          warnings.push({
+            kind: "layout_leaves_text",
+            slideId: change.slideId,
+          });
+        }
+        return;
+      }
+    }
+  });
+
+  shapeConflicts(
+    ops.flatMap((op) => ("shape" in op ? [op] : [])),
+    add,
+  );
+
+  const placements = placementsOf(ops);
+  const beforeIds = deck.slides.map((slide) => slide.id);
+  const intended = intendedOrder(beforeIds, placements);
+  const same = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((id, i) => b[i] === id);
+  for (const placement of placements)
+    if (
+      placement.kind === "move" &&
+      same(
+        intended,
+        intendedOrder(
+          beforeIds,
+          placements.filter((other) => other !== placement),
+        ),
+      )
+    )
+      add(
+        `/changes/${placement.index}/afterSlideId`,
+        "invalid",
+        "With the rest of this change this slide already ends up there, so the move changes nothing: leave this operation out.",
+      );
+  const remaining = intended.length;
+  if (issues.length === 0 && remaining < 1)
+    changes.forEach((change, i) => {
+      if (change.op === "delete_slide")
+        add(
+          `/changes/${i}`,
+          "last_slide",
+          "The presentation must keep at least one slide.",
+        );
+    });
+  if (issues.length > 0) return { ok: false, issues };
+  const editedSlides = new Map<string, EditedSlide>();
+  for (const op of ops) {
+    if (!("shape" in op) || editedSlides.has(op.slideId)) continue;
+    editedSlides.set(op.slideId, {
+      layoutId: slides.get(op.slideId)?.slide.layoutId ?? "",
+      shapes: targets.slides.get(op.slideId)?.shapes ?? [],
+    });
+  }
+  return { ok: true, ops, warnings, editedSlides };
+}

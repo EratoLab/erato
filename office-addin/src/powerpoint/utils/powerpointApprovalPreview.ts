@@ -1,0 +1,450 @@
+import { plural, t } from "@lingui/core/macro";
+
+import { END, START } from "./powerpointChanges";
+
+import type {
+  DeckState,
+  DraftOp,
+  ValidationWarning,
+} from "./powerpointChangeValidation";
+
+/** What the decision place shows for a change, and the kinds of operation it uses. */
+export interface PowerPointApprovalPreview {
+  title: string;
+  summary: string;
+  actions: string[];
+  decide_on_screen: boolean;
+}
+
+const MAX_TITLE_CHARACTERS = 200;
+const MAX_SUMMARY_CHARACTERS = 500;
+const MAX_INTENT_CHARACTERS = 150;
+const MAX_QUOTE_CHARACTERS = 40;
+
+const cap = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+const quote = (text: string) => cap(text, MAX_QUOTE_CHARACTERS);
+
+export function powerpointIsMac(): boolean {
+  return String(globalThis.Office?.context?.diagnostics?.platform) === "Mac";
+}
+
+export function powerpointChangeTitle(presentationName: string): string {
+  const name = cap(presentationName, MAX_TITLE_CHARACTERS - 10);
+  return name
+    ? t({
+        id: "officeAddin.powerpoint.changes.title",
+        message: `Change “${name}”`,
+      })
+    : t({
+        id: "officeAddin.powerpoint.changes.titleUnnamed",
+        message: "Change the presentation",
+      });
+}
+
+export function powerpointUndoText(steps: number, mac: boolean): string {
+  const key = mac ? "⌘Z" : "Ctrl+Z";
+  return t({
+    id: "officeAddin.powerpoint.changes.undo",
+    message: plural(steps, {
+      one: `To undo: click on the slide, then press ${key} once.`,
+      other: `To undo: click on the slide, then press ${key} # times.`,
+    }),
+  });
+}
+
+export function powerpointWarningText(
+  warning: ValidationWarning,
+  position: number,
+): string {
+  switch (warning.kind) {
+    case "replace_losses":
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.replaceLosses",
+        message: `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`,
+      });
+    case "layout_leaves_text":
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.layoutLeavesText",
+        message: `Slide ${position}: text in placeholders the new layout lacks stays where it is.`,
+      });
+    case "mixed_format": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.mixedFormat",
+        message: `Slide ${position}: the mixed formatting in the changed text of “${shape}” becomes one style.`,
+      });
+    }
+    case "link_removed": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.linkRemoved",
+        message: `Slide ${position}: the link on the changed text of “${shape}” is removed.`,
+      });
+    }
+    case "line_break_goes": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.lineBreakGoes",
+        message: `Slide ${position}: the line break in the rewritten paragraph of “${shape}” goes.`,
+      });
+    }
+    case "height_from_text": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.heightFromText",
+        message: `Slide ${position}: PowerPoint sets the height of “${shape}” from its text.`,
+      });
+    }
+    case "overlap": {
+      const shape = quote(warning.shape);
+      const other = quote(warning.other);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.overlap",
+        message: `Slide ${position}: “${shape}” will overlap “${other}”.`,
+      });
+    }
+    case "keep_out": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.keepOut",
+        message: `Slide ${position}: “${shape}” will reach into an area the layout keeps clear.`,
+      });
+    }
+  }
+}
+
+function where(anchor: string, positions: ReadonlyMap<string, number>) {
+  if (anchor === START)
+    return t({
+      id: "officeAddin.powerpoint.changes.atStart",
+      message: "at the start",
+    });
+  if (anchor === END)
+    return t({
+      id: "officeAddin.powerpoint.changes.atEnd",
+      message: "at the end",
+    });
+  const position = positions.get(anchor) ?? 0;
+  return t({
+    id: "officeAddin.powerpoint.changes.afterSlide",
+    message: `after slide ${position}`,
+  });
+}
+
+/** `short` leaves the titles out of the phrases for slides that go. */
+function phrase(
+  op: DraftOp,
+  positions: ReadonlyMap<string, number>,
+  titles: ReadonlyMap<string, string | null>,
+  short = false,
+): string {
+  switch (op.op) {
+    case "insert_slides": {
+      const place = where(op.anchor, positions);
+      const layout = op.layout.name;
+      const title = op.file.titles.find(Boolean);
+      const count = op.file.slideCount;
+      if (count === 1)
+        return title
+          ? t({
+              id: "officeAddin.powerpoint.changes.insertOne",
+              message: `insert “${quote(title)}” ${place} (layout ${layout})`,
+            })
+          : t({
+              id: "officeAddin.powerpoint.changes.insertOneUntitled",
+              message: `insert a slide ${place} (layout ${layout})`,
+            });
+      return title
+        ? t({
+            id: "officeAddin.powerpoint.changes.insertMany",
+            message: `insert ${count} slides (“${quote(title)}”, …) ${place}`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.insertManyUntitled",
+            message: `insert ${count} slides ${place}`,
+          });
+    }
+    case "add_slide": {
+      const place = where(op.anchor, positions);
+      const layout = op.layout.name;
+      return op.title
+        ? t({
+            id: "officeAddin.powerpoint.changes.add",
+            message: `add “${quote(op.title)}” ${place} (layout ${layout})`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.addUntitled",
+            message: `add a slide ${place} (layout ${layout})`,
+          });
+    }
+    case "replace_slide": {
+      const position = positions.get(op.slideId) ?? 0;
+      const title = short ? undefined : op.file.titles.find(Boolean);
+      return title
+        ? t({
+            id: "officeAddin.powerpoint.changes.replace",
+            message: `replace slide ${position} with “${quote(title)}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.replaceUntitled",
+            message: `replace slide ${position} with a new slide`,
+          });
+    }
+    case "delete_slide": {
+      const position = positions.get(op.slideId) ?? 0;
+      const title = short ? null : titles.get(op.slideId);
+      return title
+        ? t({
+            id: "officeAddin.powerpoint.changes.delete",
+            message: `delete slide ${position} (“${quote(title)}”)`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.deleteUntitled",
+            message: `delete slide ${position}`,
+          });
+    }
+    case "move_slide": {
+      const position = positions.get(op.slideId) ?? 0;
+      if (op.anchor === START)
+        return t({
+          id: "officeAddin.powerpoint.changes.moveToStart",
+          message: `move slide ${position} to the start`,
+        });
+      if (op.anchor === END)
+        return t({
+          id: "officeAddin.powerpoint.changes.moveToEnd",
+          message: `move slide ${position} to the end`,
+        });
+      const place = where(op.anchor, positions);
+      return t({
+        id: "officeAddin.powerpoint.changes.move",
+        message: `move slide ${position} ${place}`,
+      });
+    }
+    case "change_layout": {
+      const position = positions.get(op.slideId) ?? 0;
+      const layout = op.layout.name;
+      return t({
+        id: "officeAddin.powerpoint.changes.layout",
+        message: `give slide ${position} the layout ${layout}`,
+      });
+    }
+    case "replace_text": {
+      const position = positions.get(op.slideId) ?? 0;
+      const from = quote(op.old);
+      const to = quote(op.text);
+      return op.text
+        ? t({
+            id: "officeAddin.powerpoint.changes.replaceText",
+            message: `on slide ${position} change “${from}” to “${to}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.removeText",
+            message: `on slide ${position} remove “${from}”`,
+          });
+    }
+    case "set_paragraph": {
+      const position = positions.get(op.slideId) ?? 0;
+      const from = quote(op.old.replace(/[\r\n\v]+/g, " "));
+      const to = quote(op.text.replace(/\n+/g, " "));
+      return op.text
+        ? t({
+            id: "officeAddin.powerpoint.changes.rewriteParagraph",
+            message: `on slide ${position} rewrite “${from}” as “${to}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.emptyParagraph",
+            message: `on slide ${position} empty the paragraph “${from}”`,
+          });
+    }
+    case "fill_placeholder": {
+      const position = positions.get(op.slideId) ?? 0;
+      const role = op.shape.placeholderType;
+      if (role === "Title" || role === "CenterTitle")
+        return t({
+          id: "officeAddin.powerpoint.changes.fillTitle",
+          message: `fill the title on slide ${position}`,
+        });
+      if (role === "Subtitle")
+        return t({
+          id: "officeAddin.powerpoint.changes.fillSubtitle",
+          message: `fill the subtitle on slide ${position}`,
+        });
+      const name = quote(op.shape.name);
+      return t({
+        id: "officeAddin.powerpoint.changes.fillNamed",
+        message: `fill “${name}” on slide ${position}`,
+      });
+    }
+    case "place_shape": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.shape.name);
+      const moves = "left" in op.write || "top" in op.write;
+      const sizes = "width" in op.write || "height" in op.write;
+      if (moves && sizes)
+        return t({
+          id: "officeAddin.powerpoint.changes.moveAndResizeShape",
+          message: `move and resize “${name}” on slide ${position}`,
+        });
+      return moves
+        ? t({
+            id: "officeAddin.powerpoint.changes.moveShape",
+            message: `move “${name}” on slide ${position}`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.resizeShape",
+            message: `resize “${name}” on slide ${position}`,
+          });
+    }
+    case "edit_table": {
+      const position = positions.get(op.slideId) ?? 0;
+      return t({
+        id: "officeAddin.powerpoint.changes.tableCells",
+        message: plural(op.cells.length, {
+          one: `change # table cell on slide ${position}`,
+          other: `change # table cells on slide ${position}`,
+        }),
+      });
+    }
+  }
+}
+
+/** Existing slides the change names, and the new slides it makes. */
+function changedSlideCount(ops: readonly DraftOp[]): number {
+  const existing = new Set(
+    ops.flatMap((op) => ("slideId" in op ? [op.slideId] : [])),
+  );
+  const made = ops.reduce(
+    (n, op) =>
+      n +
+      (op.op === "insert_slides"
+        ? op.file.slideCount
+        : op.op === "add_slide"
+          ? 1
+          : 0),
+    0,
+  );
+  return existing.size + made;
+}
+
+const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
+const GOES = new Set(["delete_slide", "replace_slide"]);
+const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
+  replace_losses: 0,
+  overlap: 1,
+  keep_out: 1,
+  link_removed: 2,
+  mixed_format: 2,
+  line_break_goes: 2,
+  layout_leaves_text: 3,
+  height_from_text: 3,
+};
+
+/**
+ * Title and plain-words summary of a change in the pane's language: the intent, one phrase per
+ * operation in list order with slide numbers as before the change, warnings, and how to undo it.
+ * At most 500 characters. Deletes and replacements and the first warning always stay; other
+ * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
+ * the warnings the summary names.
+ */
+export function powerpointApprovalPreview({
+  intent,
+  ops,
+  deck,
+  warnings,
+  undoSteps,
+  actions,
+  presentationName,
+  mac,
+}: {
+  intent: string;
+  ops: readonly DraftOp[];
+  deck: DeckState;
+  warnings: readonly ValidationWarning[];
+  undoSteps: number;
+  actions: string[];
+  presentationName: string;
+  mac: boolean;
+}): { preview: PowerPointApprovalPreview; shown: ValidationWarning[] } {
+  const positions = new Map(deck.slides.map((slide, i) => [slide.id, i + 1]));
+  const titles = new Map(deck.slides.map((slide) => [slide.id, slide.title]));
+  const head = `${sentence(cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS))} ${t(
+    {
+      id: "officeAddin.powerpoint.changes.count",
+      message: plural(changedSlideCount(ops), {
+        one: "Change # slide:",
+        other: "Change # slides:",
+      }),
+    },
+  )}`;
+  const ranked = [...warnings].sort(
+    (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
+  );
+  const warningTexts = ranked.map((warning) =>
+    powerpointWarningText(warning, positions.get(warning.slideId) ?? 0),
+  );
+  const undo = powerpointUndoText(undoSteps, mac);
+  const full = ops.map((op) => phrase(op, positions, titles));
+  const short = ops.map((op) => phrase(op, positions, titles, true));
+  const compose = (
+    phrases: readonly string[],
+    kept: ReadonlySet<number>,
+    shown: number,
+  ) => {
+    const left = phrases.length - kept.size;
+    const listed = phrases.filter((_, i) => kept.has(i)).join("; ");
+    const more =
+      left > 0
+        ? `${listed ? "; " : ""}${t({
+            id: "officeAddin.powerpoint.changes.more",
+            message: `and ${left} more`,
+          })}`
+        : "";
+    const unshown = ranked.length - shown;
+    const tail = [
+      ...warningTexts.slice(0, shown),
+      unshown > 0
+        ? t({
+            id: "officeAddin.powerpoint.changes.moreWarnings",
+            message: plural(unshown, {
+              one: "There is # more warning.",
+              other: "There are # more warnings.",
+            }),
+          })
+        : "",
+      undo,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return `${head} ${listed}${more}. ${tail}`;
+  };
+  const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;
+  const goes = ops.flatMap((op, i) => (GOES.has(op.op) ? [i] : []));
+  let kept = new Set(goes);
+  let shown = Math.min(1, ranked.length);
+  const phrases = fits(compose(full, kept, shown)) ? full : short;
+  while (!fits(compose(phrases, kept, shown)) && goes.length > 0)
+    kept.delete(goes.pop()!);
+  for (let i = 0; i < ops.length; i++) {
+    if (kept.has(i) || GOES.has(ops[i].op)) continue;
+    const next = new Set([...kept, i]);
+    if (!fits(compose(phrases, next, shown))) break;
+    kept = next;
+  }
+  while (shown < ranked.length && fits(compose(phrases, kept, shown + 1)))
+    shown += 1;
+  const summary = cap(compose(phrases, kept, shown), MAX_SUMMARY_CHARACTERS);
+  return {
+    preview: {
+      title: powerpointChangeTitle(presentationName),
+      summary,
+      actions,
+      decide_on_screen: false,
+    },
+    shown: ranked
+      .slice(0, shown)
+      .filter((_, i) => summary.includes(warningTexts[i])),
+  };
+}

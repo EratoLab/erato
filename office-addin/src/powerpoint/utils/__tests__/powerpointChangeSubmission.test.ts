@@ -1,0 +1,689 @@
+import { i18n } from "@lingui/core";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import {
+  AGENDA_LAYOUT_ID,
+  CONTENT_LAYOUT_ID,
+  WIDE_LAYOUT_ID,
+} from "../../../test/mocks/powerpoint/aurelisMaster";
+import {
+  BOARD,
+  boardDeck,
+  chatFiles,
+  generatedFile,
+  PLAIN_LAYOUT_ID,
+} from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  installFakePowerPoint,
+  removeFakePowerPoint,
+  requirementsUpTo,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import {
+  powerpointAcceptedChange,
+  forgetPowerPointChangesForTests,
+} from "../powerpointAcceptedChanges";
+import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import {
+  POWERPOINT_CHANGE_ACTIONS,
+  POWERPOINT_CHANGE_OPS,
+  powerpointRecovery,
+} from "../powerpointChanges";
+import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
+import { powerpointReadSupport } from "../powerpointReadSupport";
+
+import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import type { PowerPointChangeIssue } from "../powerpointChanges";
+import type { FileDownloader } from "../powerpointGeneratedFile";
+import type { ClientToolExecutionResult } from "@erato/frontend/library";
+
+vi.mock("@erato/frontend/library", async () => {
+  const mock = await import("../../../test/helpers/eratoLibraryMock");
+  return mock.createEratoLibraryMock({});
+});
+
+const MAC = powerpointReadSupport(requirementsUpTo("1.10"), {
+  platform: "Mac",
+  fileApi: true,
+});
+const [S1, S2, S3, S4] = BOARD;
+const context = (toolCallId = "call-1") => ({
+  toolCallId,
+  messageId: "m1",
+  chatId: "c1",
+});
+
+beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
+beforeEach(() => {
+  forgetPowerPointChangesForTests();
+  forgetLayoutAnalysesForTests();
+});
+afterEach(() => removeFakePowerPoint());
+
+function setup(
+  deck: FakeDeck = boardDeck(),
+  {
+    download = chatFiles({}).download,
+    readEnabled = true,
+    support = MAC,
+    mac = true,
+    name = "Board review Q3",
+  }: {
+    download?: FileDownloader;
+    readEnabled?: boolean;
+    support?: typeof MAC;
+    mac?: boolean;
+    name?: string;
+  } = {},
+) {
+  const host = installFakePowerPoint(deck);
+  const submit = createPowerPointSubmissionExecutor({
+    support,
+    readEnabled: () => readEnabled,
+    download,
+    presentationName: () => name,
+    identity: () => "https://files.example/board.pptx",
+    mac: () => mac,
+  });
+  return { host, submit };
+}
+
+const call = (changes: unknown[], intent = "Tidy the board deck") => ({
+  intent,
+  changes,
+  more_changes: null,
+});
+
+type Receipt = {
+  draft_id: string;
+  status: string;
+  changes: number;
+  undo_steps: number;
+  warnings: string[];
+  approval_preview: {
+    title: string;
+    summary: string;
+    actions: string[];
+    decide_on_screen: boolean;
+  };
+};
+const receipt = (answer: ClientToolExecutionResult) => {
+  expect(answer).toMatchObject({ ok: true });
+  return (answer as { result: Receipt }).result;
+};
+const issues = (answer: ClientToolExecutionResult) => {
+  expect(answer.ok).toBe(false);
+  return (answer as { validationErrors: PowerPointChangeIssue[] })
+    .validationErrors;
+};
+const codes = (answer: ClientToolExecutionResult) =>
+  issues(answer).map(({ path, code }) => [path, code]);
+const feedback = (answer: ClientToolExecutionResult) =>
+  (answer as { submissionFeedback: unknown }).submissionFeedback;
+
+describe("powerpoint_submit_changes", () => {
+  it("accepts a slide change on the Aurelis deck and stages it with the card's preview", async () => {
+    const files = chatFiles({
+      "file-1": { titles: ["Order intake by region"] },
+    });
+    const { submit, host } = setup(boardDeck(), { download: files.download });
+    const result = receipt(
+      await submit(
+        call([
+          {
+            op: "insert_slides",
+            fileId: "erato-file://file-1",
+            afterSlideId: S2,
+            applyLayoutId: CONTENT_LAYOUT_ID,
+          },
+          {
+            op: "add_slide",
+            layoutId: WIDE_LAYOUT_ID,
+            afterSlideId: S3,
+            fill: [{ key: "title", paragraphs: ["Next steps"] }],
+          },
+          { op: "move_slide", slideId: S4, afterSlideId: "start" },
+        ]),
+        context(),
+      ),
+    );
+    expect(result).toMatchObject({
+      draft_id: "call-1",
+      status: "awaiting_user",
+      changes: 3,
+      // insert + layout, the add, and the final batch with the fill and the moves.
+      undo_steps: 4,
+      warnings: [],
+      approval_preview: {
+        title: "Change “Board review Q3”",
+        actions: [POWERPOINT_CHANGE_ACTIONS.change],
+        decide_on_screen: false,
+      },
+    });
+    expect(result.approval_preview.summary).toBe(
+      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. To undo: click on the slide, then press ⌘Z 4 times.",
+    );
+    expect(files.calls).toEqual(["file-1"]);
+    expect(host.writeSyncs).toEqual([]);
+    expect(powerpointAcceptedChange("call-1")).toMatchObject({
+      messageId: "m1",
+      identity: "https://files.example/board.pptx",
+      before: BOARD,
+      undoSteps: 4,
+    });
+  });
+
+  it("refuses unknown fields with their path at every level and ignores more_changes", async () => {
+    const { submit } = setup();
+    const answer = await submit(
+      {
+        intent: "Add a slide",
+        more_changes: true,
+        colour: "red",
+        changes: [
+          {
+            op: "add_slide",
+            layoutId: WIDE_LAYOUT_ID,
+            afterSlideId: S1,
+            fill: [{ key: "title", paragraphs: ["A"], style: "bold" }],
+            position: 2,
+          },
+        ],
+      },
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/colour", "unknown_field"],
+      ["/changes/0/position", "unknown_field"],
+      ["/changes/0/fill/0/style", "unknown_field"],
+    ]);
+    expect(feedback(answer)).toEqual({
+      terminal: false,
+      recovery: "repair_arguments",
+    });
+  });
+
+  it("refuses 31 changes, new text with a line break and an empty intent", async () => {
+    const { submit } = setup();
+    const many = Array.from({ length: 31 }, () => ({
+      op: "delete_slide",
+      slideId: S1,
+    }));
+    expect(codes(await submit(call(many), context()))).toEqual([
+      ["/changes", "too_many_changes"],
+    ]);
+    const broken = await submit(
+      call(
+        [
+          {
+            op: "add_slide",
+            layoutId: WIDE_LAYOUT_ID,
+            afterSlideId: S1,
+            fill: [{ key: "title", paragraphs: ["One\nTwo"] }],
+          },
+        ],
+        " ",
+      ),
+      context("call-2"),
+    );
+    expect(codes(broken)).toEqual([
+      ["/intent", "invalid"],
+      ["/changes/0/fill/0/paragraphs/0", "line_break"],
+    ]);
+  });
+
+  it("refuses unknown and trimmed ids with codes that ask for a read", async () => {
+    const { submit } = setup();
+    const answer = await submit(
+      call([
+        { op: "delete_slide", slideId: ` ${S1}` },
+        { op: "change_layout", slideId: S2, layoutId: "2147483649" },
+        { op: "move_slide", slideId: S3, afterSlideId: "999#1" },
+      ]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/0/slideId", "slide_not_found"],
+      ["/changes/1/layoutId", "layout_not_found"],
+      ["/changes/2/afterSlideId", "slide_not_found"],
+    ]);
+    expect(feedback(answer)).toEqual({
+      terminal: false,
+      recovery: "read_current_context",
+    });
+  });
+
+  it("fills the Agenda layout by key although its fields share one name", async () => {
+    const { submit } = setup();
+    const accepted = receipt(
+      await submit(
+        call([
+          {
+            op: "add_slide",
+            layoutId: AGENDA_LAYOUT_ID,
+            afterSlideId: S1,
+            fill: [
+              { key: "title", paragraphs: ["Agenda"] },
+              { key: "idx:20", paragraphs: ["Results"] },
+              { key: "body:4", paragraphs: ["Outlook"] },
+            ],
+          },
+        ]),
+        context(),
+      ),
+    );
+    expect(accepted.approval_preview.summary).toContain(
+      "add “Agenda” after slide 1 (layout Agenda)",
+    );
+    const fill = powerpointAcceptedChange("call-1")!.ops[0];
+    expect(fill).toMatchObject({
+      op: "add_slide",
+      fill: [
+        { key: "title", text: "Agenda", placeholder: { key: "title" } },
+        {
+          key: "idx:20",
+          text: "Results",
+          placeholder: { key: "idx:20", box: { left: 96, top: 120 } },
+        },
+        {
+          key: "body:4",
+          text: "Outlook",
+          placeholder: { key: "idx:23", box: { left: 60, top: 168 } },
+        },
+      ],
+    });
+    const refused = await submit(
+      call([
+        {
+          op: "add_slide",
+          layoutId: AGENDA_LAYOUT_ID,
+          afterSlideId: S1,
+          fill: [
+            { key: "idx:99", paragraphs: ["x"] },
+            { key: "idx:10", paragraphs: ["Footer"] },
+            { key: "title", paragraphs: ["A"] },
+            { key: "title", paragraphs: ["B"] },
+          ],
+        },
+      ]),
+      context("call-2"),
+    );
+    expect(codes(refused)).toEqual([
+      ["/changes/0/fill/0/key", "placeholder_not_found"],
+      ["/changes/0/fill/1/key", "takes_no_text"],
+      ["/changes/0/fill/3/key", "invalid"],
+    ]);
+  });
+
+  it("downloads each inserted file once and refuses files it cannot insert", async () => {
+    const big = new Uint8Array(5 * 1024 * 1024 + 1);
+    const files = chatFiles({
+      ok: { titles: ["Order intake", "Backlog", "Margins"] },
+      doc: { titles: [], bytes: new TextEncoder().encode("not a zip") },
+      big: { titles: [], bytes: big },
+      many: { titles: Array.from({ length: 21 }, (_, i) => `Slide ${i + 1}`) },
+      wide: {
+        titles: ["Wide"],
+        bytes: generatedFile(["Wide"], { width: 720, height: 540 }),
+      },
+    });
+    const { submit } = setup(boardDeck({}, { plain: true }), {
+      download: files.download,
+    });
+    const answer = await submit(
+      call([
+        {
+          op: "insert_slides",
+          fileId: "doc",
+          afterSlideId: S1,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+        {
+          op: "insert_slides",
+          fileId: "big",
+          afterSlideId: S1,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+        {
+          op: "insert_slides",
+          fileId: "many",
+          afterSlideId: S1,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+        {
+          op: "insert_slides",
+          fileId: "wide",
+          afterSlideId: S1,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+        {
+          op: "insert_slides",
+          fileId: "ok",
+          afterSlideId: S1,
+          applyLayoutId: PLAIN_LAYOUT_ID,
+        },
+        {
+          op: "insert_slides",
+          fileId: "ok",
+          afterSlideId: S2,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+        {
+          op: "insert_slides",
+          fileId: "gone",
+          afterSlideId: S2,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/0/fileId", "file_not_pptx"],
+      ["/changes/1/fileId", "file_too_large"],
+      ["/changes/2/fileId", "too_many_slides"],
+      ["/changes/3/fileId", "slide_size_differs"],
+      ["/changes/4/applyLayoutId", "other_master"],
+      ["/changes/6/fileId", "file_not_found"],
+    ]);
+    expect(files.calls).toEqual(["doc", "big", "many", "wide", "ok", "gone"]);
+
+    const accepted = receipt(
+      await submit(
+        call([
+          {
+            op: "insert_slides",
+            fileId: "ok",
+            afterSlideId: S2,
+            applyLayoutId: CONTENT_LAYOUT_ID,
+          },
+        ]),
+        context("call-2"),
+      ),
+    );
+    expect(accepted.approval_preview.summary).toContain(
+      "insert 3 slides (“Order intake”, …) after slide 2",
+    );
+    expect(accepted.undo_steps).toBe(2);
+  });
+
+  it("replaces a slide from a one-slide file, keeping the old slide's layout when none is given", async () => {
+    const files = chatFiles({
+      chart: { titles: ["Margins by quarter"] },
+      two: { titles: ["A", "B"] },
+    });
+    const { submit } = setup(undefined, { download: files.download });
+    const result = receipt(
+      await submit(
+        call([
+          {
+            op: "replace_slide",
+            slideId: S3,
+            fileId: "chart",
+            applyLayoutId: null,
+          },
+        ]),
+        context(),
+      ),
+    );
+    expect(result.approval_preview.actions).toEqual([
+      POWERPOINT_CHANGE_ACTIONS.replace,
+    ]);
+    expect(result.undo_steps).toBe(3);
+    expect(result.warnings).toEqual([
+      "Slide 3: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.",
+    ]);
+    expect(result.approval_preview.summary).toContain(
+      "replace slide 3 with “Margins by quarter”",
+    );
+    expect(powerpointAcceptedChange("call-1")!.ops[0]).toMatchObject({
+      op: "replace_slide",
+      layout: { id: CONTENT_LAYOUT_ID },
+    });
+    expect(
+      codes(
+        await submit(
+          call([
+            {
+              op: "replace_slide",
+              slideId: S3,
+              fileId: "two",
+              applyLayoutId: null,
+            },
+          ]),
+          context("call-2"),
+        ),
+      ),
+    ).toEqual([["/changes/0/fileId", "too_many_slides"]]);
+  });
+
+  it("names a deleted slide by its title and keeps at least one slide", async () => {
+    const { submit } = setup();
+    const result = receipt(
+      await submit(call([{ op: "delete_slide", slideId: S2 }]), context()),
+    );
+    expect(result.approval_preview.actions).toEqual([
+      POWERPOINT_CHANGE_ACTIONS.delete,
+    ]);
+    expect(result.approval_preview.summary).toContain(
+      "delete slide 2 (“Revenue”)",
+    );
+    expect(result.undo_steps).toBe(1);
+    const all = await submit(
+      call(BOARD.map((slideId) => ({ op: "delete_slide", slideId }))),
+      context("call-2"),
+    );
+    expect(codes(all).map(([, code]) => code)).toEqual([
+      "last_slide",
+      "last_slide",
+      "last_slide",
+      "last_slide",
+    ]);
+  });
+
+  it("refuses conflicts: a deleted slide that is also moved, and anchors that move or go", async () => {
+    const files = chatFiles({ f: { titles: ["New"] } });
+    const { submit } = setup(undefined, { download: files.download });
+    const answer = await submit(
+      call([
+        { op: "delete_slide", slideId: S1 },
+        { op: "move_slide", slideId: S1, afterSlideId: S3 },
+        { op: "move_slide", slideId: S2, afterSlideId: "end" },
+        {
+          op: "add_slide",
+          layoutId: WIDE_LAYOUT_ID,
+          afterSlideId: S2,
+          fill: [],
+        },
+        { op: "replace_slide", slideId: S4, fileId: "f", applyLayoutId: null },
+        {
+          op: "insert_slides",
+          fileId: "f",
+          afterSlideId: S4,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/1", "conflict"],
+      ["/changes/3/afterSlideId", "conflict"],
+      ["/changes/5/afterSlideId", "conflict"],
+    ]);
+  });
+
+  it("refuses a move that leaves the slide where the rest of the change puts it", async () => {
+    const { submit } = setup();
+    const answer = await submit(
+      call([
+        { op: "delete_slide", slideId: S3 },
+        { op: "move_slide", slideId: S4, afterSlideId: S2 },
+        { op: "move_slide", slideId: S1, afterSlideId: "start" },
+      ]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/1/afterSlideId", "invalid"],
+      ["/changes/2/afterSlideId", "invalid"],
+    ]);
+    expect(issues(answer)[0].message).toContain("leave this operation out");
+    const moved = receipt(
+      await submit(
+        call([{ op: "move_slide", slideId: S2, afterSlideId: S3 }]),
+        context("call-2"),
+      ),
+    );
+    expect(moved.undo_steps).toBe(1);
+  });
+
+  it("refuses a layout of another master and a layout change with another operation on the slide", async () => {
+    const { submit } = setup(boardDeck({}, { plain: true }));
+    const answer = await submit(
+      call([
+        { op: "change_layout", slideId: S1, layoutId: PLAIN_LAYOUT_ID },
+        { op: "change_layout", slideId: S2, layoutId: WIDE_LAYOUT_ID },
+        { op: "move_slide", slideId: S2, afterSlideId: S4 },
+      ]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/2", "conflict"],
+      ["/changes/0/layoutId", "other_master"],
+    ]);
+    const accepted = receipt(
+      await submit(
+        call([{ op: "change_layout", slideId: S2, layoutId: WIDE_LAYOUT_ID }]),
+        context("call-2"),
+      ),
+    );
+    expect(accepted.approval_preview.summary).toBe(
+      "Tidy the board deck. Change 1 slide: give slide 2 the layout Title and wide text. Slide 2: text in placeholders the new layout lacks stays where it is. To undo: click on the slide, then press ⌘Z once.",
+    );
+  });
+
+  it("keeps the summary within 500 characters and says Ctrl+Z on Windows", async () => {
+    const { submit } = setup(undefined, { mac: false });
+    const answer = receipt(
+      await submit(
+        call(
+          Array.from({ length: 30 }, (_, i) => ({
+            op: "add_slide",
+            layoutId: WIDE_LAYOUT_ID,
+            afterSlideId: "end",
+            fill: [
+              {
+                key: "title",
+                paragraphs: [
+                  `Appendix ${i + 1}: regional detail for the quarter`,
+                ],
+              },
+            ],
+          })),
+          "Add the appendix",
+        ),
+        context(),
+      ),
+    );
+    const { summary } = answer.approval_preview;
+    expect(summary.length).toBeLessThanOrEqual(500);
+    expect(summary).toMatch(
+      /; and \d+ more\. To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
+    );
+  });
+
+  it("ends the step when the presentation is off or the host cannot write", async () => {
+    const off = setup(undefined, { readEnabled: false });
+    const answer = await off.submit(
+      call([{ op: "delete_slide", slideId: S1 }]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([["", "inclusion_off"]]);
+    expect(feedback(answer)).toEqual({
+      terminal: true,
+      recovery: "cannot_continue",
+    });
+    removeFakePowerPoint();
+    const web = setup(undefined, {
+      support: powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform: "OfficeOnline",
+      }),
+    });
+    expect(
+      codes(
+        await web.submit(
+          call([{ op: "delete_slide", slideId: S1 }]),
+          context(),
+        ),
+      ),
+    ).toEqual([["", "host_cannot_write"]]);
+  });
+
+  it("answers a redelivered call with its first answer", async () => {
+    const files = chatFiles({ f: { titles: ["New"] } });
+    const { submit } = setup(undefined, { download: files.download });
+    const input = call([
+      {
+        op: "insert_slides",
+        fileId: "f",
+        afterSlideId: S1,
+        applyLayoutId: CONTENT_LAYOUT_ID,
+      },
+    ]);
+    const first = await submit(input, context());
+    expect(await submit(input, context())).toBe(first);
+    expect(files.calls).toEqual(["f"]);
+  });
+});
+
+describe("powerpoint change parsing", () => {
+  it("pins the operation list the configuration package's schema lists", () => {
+    expect(POWERPOINT_CHANGE_OPS).toEqual([
+      "replace_text",
+      "set_paragraph",
+      "fill_placeholder",
+      "place_shape",
+      "edit_table",
+      "add_slide",
+      "insert_slides",
+      "replace_slide",
+      "delete_slide",
+      "move_slide",
+      "change_layout",
+    ]);
+    expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
+      "powerpoint.change_slides",
+      "powerpoint.delete_slides",
+      "powerpoint.replace_slides",
+    ]);
+  });
+
+  it("gives one recovery for mixed codes", () => {
+    const issue = (code: PowerPointChangeIssue["code"]) => ({
+      path: "",
+      code,
+      message: "",
+    });
+    expect(
+      powerpointRecovery([issue("slide_not_found"), issue("inclusion_off")]),
+    ).toEqual({
+      terminal: true,
+      recovery: "cannot_continue",
+    });
+    expect(
+      powerpointRecovery([issue("conflict"), issue("layout_not_found")]),
+    ).toEqual({
+      terminal: false,
+      recovery: "read_current_context",
+    });
+    expect(powerpointRecovery([issue("conflict")])).toEqual({
+      terminal: false,
+      recovery: "repair_arguments",
+    });
+  });
+});

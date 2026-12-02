@@ -1503,6 +1503,223 @@ msgid "officeAddin.pinHint.title"
 msgstr "Anheften, um deinen E-Mails zu folgen"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(op.title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.add"
+msgstr "„{0}“ {place} hinzufügen (Layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addUntitled"
+msgstr "eine Folie {place} hinzufügen (Layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.afterSlide"
+msgstr "nach Folie {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.atEnd"
+msgstr "am Ende"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.atStart"
+msgstr "am Anfang"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: changedSlideCount(ops)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.count"
+msgstr "{0, plural, one {# Folie ändern:} other {# Folien ändern:}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.delete"
+msgstr "Folie {position} löschen („{0}“)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteUntitled"
+msgstr "Folie {position} löschen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyParagraph"
+msgstr "auf Folie {position} den Absatz „{from}“ leeren"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillNamed"
+msgstr "„{name}“ auf Folie {position} ausfüllen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillSubtitle"
+msgstr "den Untertitel auf Folie {position} ausfüllen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillTitle"
+msgstr "den Titel auf Folie {position} ausfüllen"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertMany"
+msgstr "{count} Folien („{0}“, …) {place} einfügen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyUntitled"
+msgstr "{count} Folien {place} einfügen"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertOne"
+msgstr "„{0}“ {place} einfügen (Layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertOneUntitled"
+msgstr "eine Folie {place} einfügen (Layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layout"
+msgstr "Folie {position} das Layout {layout} geben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.more"
+msgstr "und {left} weitere"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moreWarnings"
+msgstr "{unshown, plural, one {Es gibt # weiteren Hinweis.} other {Es gibt # weitere Hinweise.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.move"
+msgstr "Folie {position} {place} verschieben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveAndResizeShape"
+msgstr "„{name}“ auf Folie {position} verschieben und in der Größe ändern"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveShape"
+msgstr "„{name}“ auf Folie {position} verschieben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveToEnd"
+msgstr "Folie {position} ans Ende verschieben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveToStart"
+msgstr "Folie {position} an den Anfang verschieben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeText"
+msgstr "auf Folie {position} „{from}“ entfernen"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replace"
+msgstr "Folie {position} durch „{0}“ ersetzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceText"
+msgstr "auf Folie {position} „{from}“ durch „{to}“ ersetzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceUntitled"
+msgstr "Folie {position} durch eine neue Folie ersetzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.resizeShape"
+msgstr "die Größe von „{name}“ auf Folie {position} ändern"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.rewriteParagraph"
+msgstr "auf Folie {position} „{from}“ zu „{to}“ umschreiben"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: op.cells.length
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCells"
+msgstr "{0, plural, one {# Tabellenzelle auf Folie {position} ändern} other {# Tabellenzellen auf Folie {position} ändern}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.title"
+msgstr "„{name}“ ändern"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.titleUnnamed"
+msgstr "Die Präsentation ändern"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.undo"
+msgstr "{steps, plural, one {Zum Rückgängigmachen: auf die Folie klicken, dann einmal {key} drücken.} other {Zum Rückgängigmachen: auf die Folie klicken, dann #-mal {key} drücken.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.heightFromText"
+msgstr "Folie {position}: PowerPoint bestimmt die Höhe von „{shape}“ aus seinem Text."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.keepOut"
+msgstr "Folie {position}: „{shape}“ reicht in einen Bereich, den das Layout frei hält."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.layoutLeavesText"
+msgstr "Folie {position}: Text in Platzhaltern, die das neue Layout nicht hat, bleibt, wo er ist."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.lineBreakGoes"
+msgstr "Folie {position}: Der Zeilenumbruch im neu geschriebenen Absatz von „{shape}“ entfällt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
+msgstr "Folie {position}: Der Link auf dem geänderten Text von „{shape}“ wird entfernt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
+msgstr "Folie {position}: Die gemischte Formatierung im geänderten Text von „{shape}“ wird zu einem Format."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.overlap"
+msgstr "Folie {position}: „{shape}“ wird „{other}“ überlappen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
+msgstr "Folie {position}: Sprechernotizen, Kommentare, Animationen, Übergänge und der Ausgeblendet-Status der alten Folie können verloren gehen."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/powerpointPresentationChip.tsx
 msgid "officeAddin.powerpoint.chip.attachSlidePicture"
 msgstr "Bild der ausgewählten Folie anhängen"
