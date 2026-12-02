@@ -50,6 +50,7 @@ let calls = 0;
 async function submit(
   changes: unknown[],
   deck: FakeDeck = editDeck(),
+  intent = "Fix the revenue slide",
 ): Promise<ClientToolExecutionResult> {
   installFakePowerPoint(deck);
   const executor = createPowerPointSubmissionExecutor({
@@ -61,7 +62,7 @@ async function submit(
   });
   calls += 1;
   return executor(
-    { intent: "Fix the revenue slide", changes, more_changes: null },
+    { intent, changes, more_changes: null },
     { toolCallId: `call-${calls}`, messageId: "m1", chatId: "c1" },
   );
 }
@@ -153,7 +154,7 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       POWERPOINT_CHANGE_ACTIONS.change,
     ]);
     expect(result.approval_preview.summary).toBe(
-      "Fix the revenue slide. Change 1 slide: on slide 2 change “Revnue” to “Revenue”; rewrite a paragraph on slide 2; fill “Subline 2” on slide 2; move “Callout” on slide 2; change 1 table cell on slide 2. To undo: click on the slide, then press Ctrl+Z once.",
+      "Fix the revenue slide. Change 1 slide: on slide 2 change “Revnue” to “Revenue”; on slide 2 rewrite “Asia flat” as “Asia up 2 %”; fill “Subline 2” on slide 2; move “Callout” on slide 2; change 1 table cell on slide 2. To undo: click on the slide, then press Ctrl+Z once.",
     );
     const draft = powerpointAcceptedChange(`call-${calls}`)!;
     expect(draft.ops.map((op) => op.op)).toEqual([
@@ -288,6 +289,65 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       "has 3 paragraphs, counted from 0. It is paragraph 2.",
     );
     expect(messages[3]).toContain("leave this operation out");
+  });
+
+  it("names every paragraph and line that holds old, never just the first", async () => {
+    const deck = editDeck();
+    deck.slides[1].shapes.push(
+      {
+        id: "20",
+        name: "Status",
+        type: "TextBox",
+        text: "Owner: Kim\rTBD\rBudget\rTBD",
+      },
+      {
+        id: "21",
+        name: "Plan",
+        type: "TextBox",
+        text: "Budget\vTBD\rTimeline\rTBD",
+      },
+    );
+    const answer = await submit(
+      [paragraph("20", 4, "TBD", "Done"), paragraph("21", 1, "TBD", "Done")],
+      deck,
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/0/paragraph", "paragraph_out_of_range"],
+      ["/changes/1/old", "paragraph_mismatch"],
+    ]);
+    const [outOfRange, mismatch] = issues(answer).map(({ message }) => message);
+    expect(outOfRange).toContain(
+      "This text is in several places (paragraph 1, paragraph 3, counted from 0)",
+    );
+    expect(mismatch).toContain(
+      "(paragraph 2, a line of paragraph 0, counted from 0)",
+    );
+    expect(outOfRange).not.toContain("It is paragraph");
+  });
+
+  it("keeps a deleted slide and the first warning on the card when other phrases are cut", async () => {
+    const long = "a much longer wording that runs on and on";
+    const result = receipt(
+      await submit(
+        [
+          replace("2", "Revnue by region", long),
+          replace("6", "Margins stable", long),
+          replace("4", "Asia flat", long),
+          replace("4", "all regions", long),
+          place("11", { relativeTo: "7", x: "left", y: "top" }),
+          { op: "delete_slide", slideId: BOARD[3] },
+        ],
+        editDeck(),
+        "Tighten the wording on the revenue slide, move the picture next to the table and drop the outlook slide, which the board no longer needs at all",
+      ),
+    );
+    const { summary } = result.approval_preview;
+    expect(summary.length).toBeLessThanOrEqual(500);
+    expect(summary).toContain("delete slide 4 (“Outlook”)");
+    expect(summary).toMatch(/and \d more\./);
+    expect(summary).toContain(
+      "Slide 2: “Picture Placeholder 4” will overlap “Region table”.",
+    );
   });
 
   it("fills only an empty placeholder that takes text", async () => {

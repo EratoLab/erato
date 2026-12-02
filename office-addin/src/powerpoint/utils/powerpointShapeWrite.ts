@@ -129,17 +129,24 @@ export async function recheckShapes(
     if (failed(text) || text !== edit.old) changed(item);
   });
 
+  const boxOf = (proxy: PowerPoint.Shape): Box => ({
+    left: proxy.left,
+    top: proxy.top,
+    width: proxy.width,
+    height: proxy.height,
+  });
   for (const op of ops) {
     const proxy = targets.proxies.get(opKey(op));
     if (op.op !== "place_shape" || !proxy) continue;
-    const box = {
-      left: proxy.left,
-      top: proxy.top,
-      width: proxy.width,
-      height: proxy.height,
-    };
-    if (!near(box, op.shape.box, op.shape.autoSize !== GROW_TO_FIT))
+    if (!near(boxOf(proxy), op.shape.box, op.shape.autoSize !== GROW_TO_FIT))
       changed(op);
+    const { reference } = op;
+    const list = lists[slideIds.indexOf(op.slideId)];
+    if (!reference || failed(list)) continue;
+    const now = list.find((item) => item.id === reference.id);
+    if (!now) leftOut.add(`${where(op.slideId)}: “${reference.name}” is gone`);
+    else if (!near(boxOf(now), reference.box, true))
+      changed({ slideId: op.slideId, shape: reference });
   }
 
   const cells = ops.flatMap((op) =>
@@ -392,11 +399,7 @@ function editedChecks(
   const ops = shapeOps(draft).filter((op) => op.slideId === slideId);
   const before = new Map(beforeShapes.map((shape) => [shape.id, shape.box]));
   const announced = new Set(
-    ops.flatMap((op) =>
-      op.op === "place_shape"
-        ? op.announced.map((id) => `${op.shape.id}|${id}`)
-        : [],
-    ),
+    ops.flatMap((op) => (op.op === "place_shape" ? op.announced : [])),
   );
   const written = [...new Set(ops.map((op) => op.shape.id))];
   const placeholders = shapes.filter(
@@ -476,10 +479,11 @@ function editedChecks(
         (TITLE_PLACEHOLDER_TYPES.has(shape.type) || shape.type === "Subtitle");
     }
     const raw = ops.find((op) => op.shape.id === id)?.shape.raw ?? "";
-    if (
-      targets.autoSize.get(key) !== GROW_TO_FIT &&
-      text.length > normalizePowerPointText(raw).length
-    )
+    // A grow-to-fit box counts as fitted only once it measurably grew: the re-set is unmeasured on Mac.
+    const grew =
+      targets.autoSize.get(key) === GROW_TO_FIT &&
+      shape.box.height > was.height + GROWN_PT;
+    if (!grew && text.length > normalizePowerPointText(raw).length)
       checks.fitUnchecked.push(shape.name);
   }
   for (const list of [

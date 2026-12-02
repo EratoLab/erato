@@ -112,7 +112,10 @@ export interface FakeDeck {
   applyLayoutAddsNothing?: boolean;
   /** Several slides.add in one sync put the new slides at the end in reverse order. */
   addsReversed?: boolean;
-  /** A sync that carries a write of this kind fails, and nothing in it is applied. */
+  /**
+   * A sync that carries a write of this kind fails there: as in Office.js, which does not roll a
+   * batch back, the writes queued before it stay applied.
+   */
   failWrite?: FakeWriteKind;
   /** A slide's shapes.getItemOrNullObject also finds shapes inside groups (unmeasured either way). */
   nestedLookup?: boolean;
@@ -169,7 +172,7 @@ export interface FakePowerPointHost {
   autoSizeSets: { shapeId: string; value: string }[];
   boxWrites: { shapeId: string; side: string; value: number }[];
   cellWrites: { shapeId: string; row: number; column: number; text: string }[];
-  /** The kinds of write each committed sync carried: one entry per undo step. */
+  /** The kinds of write each sync applied, a failed one's included: one entry per undo step. */
   writeSyncs: FakeWriteKind[][];
   /** Lets a hung sync go on as if PowerPoint had answered late. */
   releaseHang: () => void;
@@ -177,8 +180,10 @@ export interface FakePowerPointHost {
 
 interface State {
   pending: (() => void)[];
-  writes: FakeWriteKind[];
+  writes: { kind: FakeWriteKind; apply: () => void }[];
   poison: Error | null;
+  /** How many writes were queued when the batch was poisoned. */
+  poisonAt: number;
   hang: boolean;
 }
 
@@ -304,14 +309,16 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     pending: [],
     writes: [],
     poison: null,
+    poisonAt: 0,
     hang: false,
   };
   const fail = (message: string) => {
-    state.poison ??= hostError(message);
+    if (state.poison) return;
+    state.poison = hostError(message);
+    state.poisonAt = state.writes.length;
   };
   const queueWrite = (kind: FakeWriteKind, apply: () => void) => {
-    state.writes.push(kind);
-    state.pending.push(apply);
+    state.writes.push({ kind, apply });
   };
 
   const allShapes = (shapes: FakeShape[]): FakeShape[] =>
@@ -838,22 +845,27 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         });
       }
       const writes = state.writes;
-      const poison =
-        state.poison ??
-        (deck.failWrite && writes.includes(deck.failWrite)
-          ? hostError(`${deck.failWrite} refused`)
-          : null);
+      const refused = writes.findIndex(({ kind }) => kind === deck.failWrite);
+      const [poison, stop] =
+        state.poison && (refused < 0 || state.poisonAt <= refused)
+          ? [state.poison, state.poisonAt]
+          : refused >= 0
+            ? [hostError(`${deck.failWrite} refused`), refused]
+            : [null, writes.length];
       const pending = state.pending;
       state.poison = null;
       state.pending = [];
       state.writes = [];
+      addsThisSync = [];
+      const applied = writes.slice(0, stop);
+      for (const { apply } of applied) apply();
+      if (applied.length > 0)
+        host.writeSyncs.push(applied.map(({ kind }) => kind));
       if (poison) {
         host.failedSyncs += 1;
         return Promise.reject(poison);
       }
-      addsThisSync = [];
       for (const apply of pending) apply();
-      if (writes.length > 0) host.writeSyncs.push(writes);
       return Promise.resolve();
     },
   };

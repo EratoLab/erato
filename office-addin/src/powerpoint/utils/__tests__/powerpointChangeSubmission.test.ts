@@ -518,6 +518,30 @@ describe("powerpoint_submit_changes", () => {
     ]);
   });
 
+  it("refuses a move that leaves the slide where the rest of the change puts it", async () => {
+    const { submit } = setup();
+    const answer = await submit(
+      call([
+        { op: "delete_slide", slideId: S3 },
+        { op: "move_slide", slideId: S4, afterSlideId: S2 },
+        { op: "move_slide", slideId: S1, afterSlideId: "start" },
+      ]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/1/afterSlideId", "invalid"],
+      ["/changes/2/afterSlideId", "invalid"],
+    ]);
+    expect(issues(answer)[0].message).toContain("leave this operation out");
+    const moved = receipt(
+      await submit(
+        call([{ op: "move_slide", slideId: S2, afterSlideId: S3 }]),
+        context("call-2"),
+      ),
+    );
+    expect(moved.undo_steps).toBe(1);
+  });
+
   it("refuses a layout of another master and a layout change with another operation on the slide", async () => {
     const { submit } = setup(boardDeck({}, { plain: true }));
     const answer = await submit(

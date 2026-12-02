@@ -474,6 +474,87 @@ describe("powerpoint_apply_changes", () => {
     });
   });
 
+  it("answers unconfirmed when a read after a committed insert fails, naming the new slide", async () => {
+    const files = chatFiles({ f: { titles: ["Backlog"] } });
+    const deck = boardDeck({ insertedSlides: files.insertedSlides });
+    const { host, apply } = setup(deck);
+    await stage(
+      deck,
+      [
+        {
+          op: "insert_slides",
+          fileId: "f",
+          afterSlideId: S1,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ],
+      { download: files.download },
+    );
+    const office = globalThis as unknown as {
+      PowerPoint: {
+        run: (
+          batch: (context: { sync: () => Promise<void> }) => unknown,
+        ) => unknown;
+      };
+    };
+    const run = office.PowerPoint.run;
+    office.PowerPoint.run = (batch) =>
+      run((context) => {
+        const sync = context.sync;
+        let refused = false;
+        return batch({
+          ...context,
+          sync: () => {
+            if (host.writeSyncs.length === 1 && !refused) {
+              refused = true;
+              return Promise.reject(new Error("busy"));
+            }
+            return sync();
+          },
+        });
+      });
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(host.writeSyncs).toEqual([["insert"]]);
+    expect(done).toMatchObject({
+      status: "unconfirmed",
+      reason: "host_error:read",
+      undo_steps: 1,
+      left_out: [
+        "1 of 1 new slide: not confirmed, and the presentation has new slides at 2: read the slides before you add them again",
+      ],
+    });
+  });
+
+  it("keeps the old slide when the replacement's insert added none", async () => {
+    const files = chatFiles({ chart: { titles: ["Margins by quarter"] } });
+    const deck = boardDeck({ insertedSlides: () => [] });
+    const { host, apply } = setup(deck);
+    await stage(
+      deck,
+      [
+        {
+          op: "replace_slide",
+          slideId: S3,
+          fileId: "chart",
+          applyLayoutId: null,
+        },
+      ],
+      { download: files.download },
+    );
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(host.deletes).toEqual([]);
+    expect(titles(deck)).toEqual([
+      "Board review",
+      "Revenue",
+      "Order intake",
+      "Outlook",
+    ]);
+    expect(done).toMatchObject({
+      status: "partial",
+      left_out: ["slide 3: not replaced"],
+    });
+  });
+
   it("checks new slides: keep-out zones, the slide's edges, empty placeholders and added layouts", async () => {
     const extra: FakeShape[] = [
       {

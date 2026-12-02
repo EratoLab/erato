@@ -1547,6 +1547,11 @@ msgstr "delete slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyParagraph"
+msgstr "on slide {position} empty the paragraph “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.fillNamed"
 msgstr "fill “{name}” on slide {position}"
 
@@ -1591,6 +1596,11 @@ msgstr "give slide {position} the layout {layout}"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "and {left} more"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moreWarnings"
+msgstr "{unshown, plural, one {There is # more warning.} other {There are # more warnings.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1645,8 +1655,8 @@ msgstr "resize “{name}” on slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.setParagraph"
-msgstr "rewrite a paragraph on slide {position}"
+msgid "officeAddin.powerpoint.changes.rewriteParagraph"
+msgstr "on slide {position} rewrite “{from}” as “{to}”"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: op.cells.length

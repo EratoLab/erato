@@ -308,7 +308,7 @@ export async function writePowerPointChange(
   const { ops } = draft;
   const placements = placementsOf(ops);
   let committed = 0;
-  let writeError: WriteFailed | null = null;
+  const failure: { error: WriteFailed | null } = { error: null };
   try {
     return await runPowerPoint(
       async (context): Promise<PowerPointApplyResult> => {
@@ -370,6 +370,8 @@ export async function writePowerPointChange(
         const ids = new Map<string, string>();
         const id = (key: string) => ids.get(key) ?? key;
         const ran = new Set<number>();
+        let layoutInFlight: { slideIds: string[]; layoutId: string } | null =
+          null;
         let current = live;
         const layoutProxy = (op: {
           layout: { id: string; masterId: string };
@@ -406,8 +408,11 @@ export async function writePowerPointChange(
             const layout = layoutProxy(op);
             for (const slideId of added)
               presentation.slides.getItem(slideId).applyLayout(layout);
+            layoutInFlight = { slideIds: added, layoutId: op.layout.id };
             if (added.length > 0) await writeSync("layout");
-            ran.add(op.index);
+            layoutInFlight = null;
+            // A replacement whose insert added no slide keeps its old slide.
+            if (added.length === op.file.slideCount) ran.add(op.index);
           }
 
           const adds = ops.filter((op) => op.op === "add_slide");
@@ -504,8 +509,9 @@ export async function writePowerPointChange(
           if (queued > 0) await writeSync("final");
           for (const op of ops) if (!isNew(op)) ran.add(op.index);
         } catch (error) {
-          if (committed === 0) throw error;
-          writeError =
+          // A batch is no transaction: a failed write sync may have run its first commands.
+          if (committed === 0 && !(error instanceof WriteFailed)) throw error;
+          failure.error =
             error instanceof WriteFailed
               ? error
               : new WriteFailed("read", error);
@@ -517,19 +523,30 @@ export async function writePowerPointChange(
           ran,
           countsBefore,
           committed,
-          writeError,
+          writeError: failure.error,
+          layoutInFlight,
           shapeTargets: recheck.targets,
         });
       },
     );
   } catch (error) {
-    const phase = error instanceof WriteFailed ? error.phase : null;
+    const phase =
+      error instanceof WriteFailed
+        ? error.phase
+        : (failure.error?.phase ?? null);
     if (committed === 0 && !phase)
       return { status: "failed", reason: "host_error:check" };
     return {
       status: "unconfirmed",
       reason: `host_error:${phase ?? "verify"}`,
       undo_steps: committed,
+      ...(phase && phase !== "read"
+        ? {
+            warnings: [
+              "The write that failed may have changed part of the slides; that would take one more Undo press.",
+            ],
+          }
+        : {}),
       needs_follow_up: true,
     };
   }
@@ -553,6 +570,7 @@ async function verify(
     countsBefore,
     committed,
     writeError,
+    layoutInFlight,
     shapeTargets,
   }: {
     live: string[];
@@ -561,6 +579,8 @@ async function verify(
     countsBefore: Map<string, number>;
     committed: number;
     writeError: WriteFailed | null;
+    /** The new slides and layout of a layout sync that failed. */
+    layoutInFlight: { slideIds: string[]; layoutId: string } | null;
     shapeTargets: ShapeTargets;
   },
 ): Promise<PowerPointApplyResult> {
@@ -588,6 +608,28 @@ async function verify(
   const reports: PowerPointSlideReport[] = [];
   const checked: { slideId: string; layoutId: string }[] = [];
   const fills: { slideId: string; fill: DraftOp & { op: "add_slide" } }[] = [];
+  const known = new Set([...live, ...ids.values()]);
+  // New slides the writes did not get to name, after a failed write sync or read.
+  const strangers = order.filter((slideId) => !known.has(slideId));
+  let unsure = false;
+  let finalLanded = false;
+  const intended = intendedOrder(
+    live,
+    placementsOf(ops),
+    (key) => ids.get(key) ?? key,
+  );
+  const intendedSet = new Set(intended);
+  const before = (list: readonly string[], slideId: string) =>
+    list[list.indexOf(slideId) - 1] ?? START;
+  const sitsAsIntended = (slideId: string) =>
+    before(
+      order.filter((item) => intendedSet.has(item)),
+      slideId,
+    ) ===
+    before(
+      intended.filter((item) => byId.has(item)),
+      slideId,
+    );
 
   for (const op of ops) {
     const done = ran.has(op.index);
@@ -603,7 +645,15 @@ async function verify(
           const slideId = ids.get(key);
           return slideId && byId.has(slideId) ? [slideId] : [];
         });
-        if (made.length < keys.length) {
+        if (made.length < keys.length && strangers.length > 0) {
+          unsure = true;
+          const at = strangers.map(position).join(", ");
+          leftOut.push(
+            op.op === "replace_slide"
+              ? `slide ${oldPosition(op.slideId)}: replacement not confirmed, and the presentation has new slides at ${at}: read the slides before you replace it again`
+              : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: not confirmed, and the presentation has new slides at ${at}: read the slides before you add them again`,
+          );
+        } else if (made.length < keys.length) {
           const what =
             op.op === "add_slide"
               ? "the new slide was not added"
@@ -614,6 +664,8 @@ async function verify(
               : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: ${what}`,
           );
         }
+        if (op.op === "replace_slide" && done && !byId.has(op.slideId))
+          finalLanded = true;
         if (
           op.op === "replace_slide" &&
           made.length > 0 &&
@@ -653,10 +705,18 @@ async function verify(
       case "delete_slide":
         if (byId.has(op.slideId))
           leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
-        else changed.push(`slide ${oldPosition(op.slideId)}: deleted`);
+        else {
+          changed.push(`slide ${oldPosition(op.slideId)}: deleted`);
+          finalLanded = true;
+        }
         break;
       case "move_slide":
-        if (done && byId.has(op.slideId)) {
+        if (
+          byId.has(op.slideId) &&
+          (done ||
+            (writeError?.phase === "final" && sitsAsIntended(op.slideId)))
+        ) {
+          finalLanded = true;
           changed.push(
             `slide ${position(op.slideId)}: moved from ${oldPosition(op.slideId)}`,
           );
@@ -670,6 +730,7 @@ async function verify(
         break;
       case "change_layout":
         if (byId.get(op.slideId)?.layout.id === op.layout.id) {
+          finalLanded = true;
           changed.push(
             `slide ${position(op.slideId)}: layout ${op.layout.name}`,
           );
@@ -696,18 +757,13 @@ async function verify(
   });
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
+  if (edited.changed.length > 0) finalLanded = true;
   for (const report of edited.reports) {
     const moved = reports.find((item) => item.id === report.id);
     if (moved) Object.assign(moved, report);
     else reports.push(report);
   }
 
-  const placements = placementsOf(ops);
-  const intended = intendedOrder(
-    live,
-    placements,
-    (key) => ids.get(key) ?? key,
-  );
   const orderOk =
     intended.length === order.length &&
     intended.every((slideId, i) => order[i] === slideId);
@@ -739,8 +795,10 @@ async function verify(
       placeholdersOf(read.shapes),
     );
     for (const entry of fill.fill) {
+      if (entry.text === "") continue;
       const shape = map.get(entry.placeholder);
-      if (entry.text !== "" && (!shape || read.texts.get(shape) !== entry.text))
+      if (shape && read.texts.get(shape) === entry.text) finalLanded = true;
+      else
         leftOut.push(
           `slide ${position(slideId)} (new): placeholder ${entry.key} not filled`,
         );
@@ -760,15 +818,34 @@ async function verify(
     }
   }
 
+  // A failed write sync that ran some of its commands made an undo step too.
+  const landed =
+    writeError?.phase === "final"
+      ? finalLanded
+      : writeError?.phase === "insert" || writeError?.phase === "add"
+        ? strangers.length > 0
+        : writeError?.phase === "layout"
+          ? !!layoutInFlight?.slideIds.some(
+              (slideId) =>
+                byId.get(slideId)?.layout.id === layoutInFlight.layoutId,
+            )
+          : false;
+  const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
-  const status: PowerPointApplyStatus = verified ? "applied" : "partial";
+  const status: PowerPointApplyStatus = unsure
+    ? "unconfirmed"
+    : verified
+      ? "applied"
+      : writeError && undoSteps === 0
+        ? "failed"
+        : "partial";
   return {
     status,
     verified,
     changed: changed.slice(0, MAX_LISTED),
     left_out: leftOut.slice(0, MAX_LISTED),
     warnings,
-    undo_steps: committed,
+    undo_steps: undoSteps,
     needs_follow_up: !verified || followUp,
     reason: writeError
       ? `host_error:${writeError.phase}`

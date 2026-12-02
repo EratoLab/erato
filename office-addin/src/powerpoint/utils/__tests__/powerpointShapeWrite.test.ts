@@ -9,7 +9,12 @@ import {
   vi,
 } from "vitest";
 
-import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import { CONTENT_LAYOUT_ID } from "../../../test/mocks/powerpoint/aurelisMaster";
+import {
+  BOARD,
+  chatFiles,
+  editDeck,
+} from "../../../test/mocks/powerpoint/boardDeck";
 import {
   installFakePowerPoint,
   removeFakePowerPoint,
@@ -29,6 +34,7 @@ import type {
   FakeShape,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { PowerPointApplyResult } from "../powerpointChangeWrite";
+import type { FileDownloader } from "../powerpointGeneratedFile";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
 vi.mock("@erato/frontend/library", async () => {
@@ -56,11 +62,13 @@ async function stageAndApply(
   deck: FakeDeck,
   changes: unknown[],
   between: () => void = () => {},
+  download?: FileDownloader,
 ) {
   const host = installFakePowerPoint(deck);
   const submit = createPowerPointSubmissionExecutor({
     support: MAC,
     readEnabled: () => true,
+    ...(download ? { download } : {}),
     presentationName: () => "Board review",
     identity: () => URL_NOW,
     mac: () => true,
@@ -82,7 +90,11 @@ async function stageAndApply(
   expect(answer.ok).toBe(true);
   return {
     host,
-    receipt: (staged as { result: { undo_steps: number } }).result,
+    receipt: (
+      staged as {
+        result: { undo_steps: number; approval_preview: { summary: string } };
+      }
+    ).result,
     result: (answer as { result: PowerPointApplyResult }).result,
   };
 }
@@ -295,18 +307,152 @@ describe("powerpoint_apply_changes: text and shape operations", () => {
     expect(host.writeSyncs).toEqual([]);
   });
 
-  it("reports a failed text sync as unconfirmed, with nothing committed", async () => {
+  it("reads back after a first write sync that failed, and reports failed when nothing landed", async () => {
     const deck = editDeck({ failWrite: "text" });
     const { result } = await stageAndApply(deck, [
       replace("2", "Revnue", "Revenue"),
     ]);
-    expect(result).toEqual({
-      status: "unconfirmed",
+    expect(result).toMatchObject({
+      status: "failed",
       reason: "host_error:final",
       undo_steps: 0,
       needs_follow_up: true,
+      changed: [],
+      left_out: ["slide 2: text of “Title 1” not as intended"],
     });
     expect(shape(deck, "2").text).toBe("Revnue by region");
+  });
+
+  it("counts a final batch that failed after its text writes as an undo step", async () => {
+    const deck = editDeck({ failWrite: "autosize" });
+    const { host, result } = await stageAndApply(deck, [
+      replace("5", "internal figures", "internal figures, audited in October"),
+    ]);
+    expect(host.writeSyncs).toEqual([["text"]]);
+    expect(shape(deck, "5")).toMatchObject({
+      text: "Source: internal figures, audited in October",
+      height: 20,
+    });
+    expect(result).toMatchObject({
+      status: "partial",
+      reason: "host_error:final",
+      undo_steps: 1,
+      changed: ["slide 2: text of “Source note”"],
+      left_out: [],
+    });
+    expect(result.slides?.[0].checks?.fitUnchecked).toEqual(["Source note"]);
+  });
+
+  it("counts every sync that changed the deck when a cell write fails after inserts and text", async () => {
+    const files = chatFiles({ f: { titles: ["Backlog"] } });
+    const deck = editDeck({
+      insertedSlides: files.insertedSlides,
+      failWrite: "cell",
+    });
+    const { host, receipt, result } = await stageAndApply(
+      deck,
+      [
+        {
+          op: "insert_slides",
+          fileId: "f",
+          afterSlideId: BOARD[0],
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+        replace("2", "Revnue", "Revenue"),
+        {
+          op: "edit_table",
+          slideId: S2,
+          shapeId: "7",
+          cells: [{ row: 1, column: 1, old: "12 %", text: "13 %" }],
+        },
+      ],
+      () => {},
+      files.download,
+    );
+    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"], ["text"]]);
+    expect(receipt.undo_steps).toBe(3);
+    expect(result).toMatchObject({
+      status: "partial",
+      reason: "host_error:final",
+      undo_steps: 3,
+      left_out: ["slide 3: cell (1, 1) of “Region table” not as intended"],
+    });
+  });
+
+  it("asks for a follow-up for an overlap the card's summary had no room for", async () => {
+    const long = "a much longer wording that runs on and on";
+    const { receipt, result } = await stageAndApply(editDeck(), [
+      {
+        op: "place_shape",
+        slideId: S2,
+        shapeId: "6",
+        left: null,
+        top: null,
+        width: null,
+        height: null,
+        relativeTo: "slide",
+        x: "right",
+        y: "bottom",
+        gap: null,
+      },
+      {
+        op: "place_shape",
+        slideId: S2,
+        shapeId: "11",
+        left: null,
+        top: null,
+        width: null,
+        height: null,
+        relativeTo: "7",
+        x: "left",
+        y: "top",
+        gap: null,
+      },
+      replace("2", "Revnue by region", long),
+      replace("4", "Asia flat", long),
+      replace("4", "all regions", long),
+      replace("6", "Margins stable", long),
+    ]);
+    const { summary } = receipt.approval_preview;
+    expect(summary).toContain("“Callout” will reach into an area");
+    expect(summary).not.toContain("will overlap “Region table”");
+    expect(summary).toContain("There is 1 more warning.");
+    expect(result).toMatchObject({ status: "applied", needs_follow_up: true });
+    expect(result.slides?.[0].checks).toMatchObject({
+      collisions: [{ shape: "Callout", kind: "picture" }],
+      overlaps: [{ shape: "Picture Placeholder 4", with: "Region table" }],
+    });
+  });
+
+  it("writes nothing when the shape a box was placed against moved since the check", async () => {
+    const deck = editDeck();
+    const { host, result } = await stageAndApply(
+      deck,
+      [
+        {
+          op: "place_shape",
+          slideId: S2,
+          shapeId: "11",
+          left: null,
+          top: null,
+          width: null,
+          height: null,
+          relativeTo: "7",
+          x: "left",
+          y: "below",
+          gap: null,
+        },
+      ],
+      () => {
+        shape(deck, "7").top = 150;
+      },
+    );
+    expect(result).toEqual({
+      status: "stale",
+      reason: "deck_changed",
+      left_out: ["slide 2: “Region table” changed since the check"],
+    });
+    expect(host.writeSyncs).toEqual([]);
   });
 
   it("flags an emptied title and a box that grew off the slide", async () => {

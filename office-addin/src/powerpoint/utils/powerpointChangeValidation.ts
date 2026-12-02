@@ -320,8 +320,21 @@ export type ValidationWarning =
       slideId: string;
       shape: string;
     }
-  | { kind: "overlap"; slideId: string; shape: string; other: string }
-  | { kind: "keep_out"; slideId: string; shape: string; zone: string };
+  /** `key`: "<shapeId>|<otherId>" or "<shapeId>|zone:<kind>", as the checks after the write name it. */
+  | {
+      kind: "overlap";
+      slideId: string;
+      shape: string;
+      other: string;
+      key: string;
+    }
+  | {
+      kind: "keep_out";
+      slideId: string;
+      shape: string;
+      zone: string;
+      key: string;
+    };
 
 export type ValidationResult =
   | {
@@ -684,10 +697,27 @@ export function validatePowerPointChanges({
   );
 
   const placements = placementsOf(ops);
-  const remaining = intendedOrder(
-    deck.slides.map((slide) => slide.id),
-    placements,
-  ).length;
+  const beforeIds = deck.slides.map((slide) => slide.id);
+  const intended = intendedOrder(beforeIds, placements);
+  const same = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((id, i) => b[i] === id);
+  for (const placement of placements)
+    if (
+      placement.kind === "move" &&
+      same(
+        intended,
+        intendedOrder(
+          beforeIds,
+          placements.filter((other) => other !== placement),
+        ),
+      )
+    )
+      add(
+        `/changes/${placement.index}/afterSlideId`,
+        "invalid",
+        "With the rest of this change this slide already ends up there, so the move changes nothing: leave this operation out.",
+      );
+  const remaining = intended.length;
   if (issues.length === 0 && remaining < 1)
     changes.forEach((change, i) => {
       if (change.op === "delete_slide")

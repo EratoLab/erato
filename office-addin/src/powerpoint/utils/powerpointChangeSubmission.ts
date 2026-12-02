@@ -243,7 +243,26 @@ export function createPowerPointSubmissionExecutor({
       if (jsonBytes([...modelWarnings, text]) > MAX_WARNING_BYTES) break;
       modelWarnings.push(text);
     }
-    const actions = powerpointChangeActions(changes);
+    const { preview, shown } = powerpointApprovalPreview({
+      intent,
+      ops,
+      deck,
+      warnings,
+      undoSteps,
+      actions: powerpointChangeActions(changes),
+      presentationName: presentationName(),
+      mac: mac(),
+    });
+    // Only an overlap the card named counts as approved knowingly.
+    for (const op of ops)
+      if (op.op === "place_shape")
+        op.announced = shown.flatMap((warning) =>
+          "key" in warning &&
+          warning.slideId === op.slideId &&
+          warning.key.startsWith(`${op.shape.id}|`)
+            ? [warning.key]
+            : [],
+        );
     const used = new Set([
       ...ops.flatMap((op) => ("layout" in op ? [op.layout.id] : [])),
       ...[...editedSlides.values()].map((slide) => slide.layoutId),
@@ -285,16 +304,7 @@ export function createPowerPointSubmissionExecutor({
         undo_steps: undoSteps,
         warnings: modelWarnings,
         note: POWERPOINT_NOTHING_CHANGED_YET,
-        approval_preview: powerpointApprovalPreview({
-          intent,
-          ops,
-          deck,
-          warnings,
-          undoSteps,
-          actions,
-          presentationName: presentationName(),
-          mac: mac(),
-        }),
+        approval_preview: preview,
       },
     };
   };

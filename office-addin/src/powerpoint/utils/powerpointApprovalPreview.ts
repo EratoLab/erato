@@ -132,10 +132,12 @@ function where(anchor: string, positions: ReadonlyMap<string, number>) {
   });
 }
 
+/** `short` leaves the titles out of the phrases for slides that go. */
 function phrase(
   op: DraftOp,
   positions: ReadonlyMap<string, number>,
   titles: ReadonlyMap<string, string | null>,
+  short = false,
 ): string {
   switch (op.op) {
     case "insert_slides": {
@@ -178,7 +180,7 @@ function phrase(
     }
     case "replace_slide": {
       const position = positions.get(op.slideId) ?? 0;
-      const title = op.file.titles.find(Boolean);
+      const title = short ? undefined : op.file.titles.find(Boolean);
       return title
         ? t({
             id: "officeAddin.powerpoint.changes.replace",
@@ -191,7 +193,7 @@ function phrase(
     }
     case "delete_slide": {
       const position = positions.get(op.slideId) ?? 0;
-      const title = titles.get(op.slideId);
+      const title = short ? null : titles.get(op.slideId);
       return title
         ? t({
             id: "officeAddin.powerpoint.changes.delete",
@@ -244,10 +246,17 @@ function phrase(
     }
     case "set_paragraph": {
       const position = positions.get(op.slideId) ?? 0;
-      return t({
-        id: "officeAddin.powerpoint.changes.setParagraph",
-        message: `rewrite a paragraph on slide ${position}`,
-      });
+      const from = quote(op.old.replace(/[\r\n\v]+/g, " "));
+      const to = quote(op.text.replace(/\n+/g, " "));
+      return op.text
+        ? t({
+            id: "officeAddin.powerpoint.changes.rewriteParagraph",
+            message: `on slide ${position} rewrite “${from}” as “${to}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.emptyParagraph",
+            message: `on slide ${position} empty the paragraph “${from}”`,
+          });
     }
     case "fill_placeholder": {
       const position = positions.get(op.slideId) ?? 0;
@@ -321,10 +330,24 @@ function changedSlideCount(ops: readonly DraftOp[]): number {
 
 const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+const GOES = new Set(["delete_slide", "replace_slide"]);
+const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
+  replace_losses: 0,
+  overlap: 1,
+  keep_out: 1,
+  link_removed: 2,
+  mixed_format: 2,
+  line_break_goes: 2,
+  layout_leaves_text: 3,
+  height_from_text: 3,
+};
+
 /**
  * Title and plain-words summary of a change in the pane's language: the intent, one phrase per
- * operation in list order with slide numbers as before the change, the first warning, and how to
- * undo it. At most 500 characters; phrases past that are counted.
+ * operation in list order with slide numbers as before the change, warnings, and how to undo it.
+ * At most 500 characters. Deletes and replacements and the first warning always stay; other
+ * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
+ * the warnings the summary names.
  */
 export function powerpointApprovalPreview({
   intent,
@@ -344,7 +367,7 @@ export function powerpointApprovalPreview({
   actions: string[];
   presentationName: string;
   mac: boolean;
-}): PowerPointApprovalPreview {
+}): { preview: PowerPointApprovalPreview; shown: ValidationWarning[] } {
   const positions = new Map(deck.slides.map((slide, i) => [slide.id, i + 1]));
   const titles = new Map(deck.slides.map((slide) => [slide.id, slide.title]));
   const head = `${sentence(cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS))} ${t(
@@ -356,19 +379,22 @@ export function powerpointApprovalPreview({
       }),
     },
   )}`;
-  const first = warnings[0];
-  const tail = [
-    first
-      ? powerpointWarningText(first, positions.get(first.slideId) ?? 0)
-      : "",
-    powerpointUndoText(undoSteps, mac),
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const phrases = ops.map((op) => phrase(op, positions, titles));
-  const compose = (shown: number) => {
-    const left = phrases.length - shown;
-    const listed = phrases.slice(0, shown).join("; ");
+  const ranked = [...warnings].sort(
+    (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
+  );
+  const warningTexts = ranked.map((warning) =>
+    powerpointWarningText(warning, positions.get(warning.slideId) ?? 0),
+  );
+  const undo = powerpointUndoText(undoSteps, mac);
+  const full = ops.map((op) => phrase(op, positions, titles));
+  const short = ops.map((op) => phrase(op, positions, titles, true));
+  const compose = (
+    phrases: readonly string[],
+    kept: ReadonlySet<number>,
+    shown: number,
+  ) => {
+    const left = phrases.length - kept.size;
+    const listed = phrases.filter((_, i) => kept.has(i)).join("; ");
     const more =
       left > 0
         ? `${listed ? "; " : ""}${t({
@@ -376,16 +402,49 @@ export function powerpointApprovalPreview({
             message: `and ${left} more`,
           })}`
         : "";
+    const unshown = ranked.length - shown;
+    const tail = [
+      ...warningTexts.slice(0, shown),
+      unshown > 0
+        ? t({
+            id: "officeAddin.powerpoint.changes.moreWarnings",
+            message: plural(unshown, {
+              one: "There is # more warning.",
+              other: "There are # more warnings.",
+            }),
+          })
+        : "",
+      undo,
+    ]
+      .filter(Boolean)
+      .join(" ");
     return `${head} ${listed}${more}. ${tail}`;
   };
-  let shown = phrases.length;
-  let summary = compose(shown);
-  while (summary.length > MAX_SUMMARY_CHARACTERS && shown > 0)
-    summary = compose(--shown);
+  const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;
+  const goes = ops.flatMap((op, i) => (GOES.has(op.op) ? [i] : []));
+  let kept = new Set(goes);
+  let shown = Math.min(1, ranked.length);
+  const phrases = fits(compose(full, kept, shown)) ? full : short;
+  while (!fits(compose(phrases, kept, shown)) && goes.length > 0)
+    kept.delete(goes.pop()!);
+  for (let i = 0; i < ops.length; i++) {
+    if (kept.has(i) || GOES.has(ops[i].op)) continue;
+    const next = new Set([...kept, i]);
+    if (!fits(compose(phrases, next, shown))) break;
+    kept = next;
+  }
+  while (shown < ranked.length && fits(compose(phrases, kept, shown + 1)))
+    shown += 1;
+  const summary = cap(compose(phrases, kept, shown), MAX_SUMMARY_CHARACTERS);
   return {
-    title: powerpointChangeTitle(presentationName),
-    summary: cap(summary, MAX_SUMMARY_CHARACTERS),
-    actions,
-    decide_on_screen: false,
+    preview: {
+      title: powerpointChangeTitle(presentationName),
+      summary,
+      actions,
+      decide_on_screen: false,
+    },
+    shown: ranked
+      .slice(0, shown)
+      .filter((_, i) => summary.includes(warningTexts[i])),
   };
 }

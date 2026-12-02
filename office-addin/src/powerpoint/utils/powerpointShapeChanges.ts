@@ -37,7 +37,7 @@ const EDGE_TOLERANCE_PT = 0.5;
 const MIN_OVERLAP_PT2 = 1;
 /** An overlap that was there before counts again once it grows by more than this share. */
 const OVERLAP_GROWTH = 1.1;
-const MAX_ANNOUNCED = 3;
+const MAX_WARNED_OVERLAPS = 3;
 const NON_BMP = /[\uD800-\uDFFF]/;
 const CELL_BREAK = /[\r\n\v]/;
 
@@ -114,7 +114,9 @@ export type ShapeDraftOp =
       op: "place_shape";
       box: Box;
       write: Partial<Box>;
-      /** Ids of shapes, and `zone:<kind>` of keep-out zones, the card warned it newly overlaps. */
+      /** The shape `box` was computed against, as checked. */
+      reference: { id: string; name: string; box: Box } | null;
+      /** Keys of the overlap and keep-out warnings the card's summary showed. */
       announced: string[];
     })
   | (ShapeOpBase & { op: "edit_table"; cells: DraftCell[] });
@@ -620,13 +622,20 @@ export function validateShapeChange(
       );
       const old = normalizePowerPointText(change.old);
       const hint = () => {
-        const at = texts.indexOf(old);
-        if (at >= 0) return ` It is paragraph ${at}.`;
-        const line = texts.findIndex(
-          (text) => text.includes("\n") && text.split("\n").includes(old),
+        const whole = texts.flatMap((text, i) => (text === old ? [i] : []));
+        const lines = texts.flatMap((text, i) =>
+          text.includes("\n") && text.split("\n").includes(old) ? [i] : [],
         );
-        return line >= 0
-          ? ` It is one line of paragraph ${line}, which has a line break: give that whole paragraph as old, with the break as \\n.`
+        if (whole.length + lines.length > 1)
+          return ` This text is in several places (${[
+            ...whole.map((i) => `paragraph ${i}`),
+            ...lines.map((i) => `a line of paragraph ${i}`),
+          ].join(
+            ", ",
+          )}, counted from 0): check in your latest read which one you mean, or change it with replace_text and occurrence.`;
+        if (whole.length === 1) return ` It is paragraph ${whole[0]}.`;
+        return lines.length === 1
+          ? ` It is one line of paragraph ${lines[0]}, which has a line break: give that whole paragraph as old, with the break as \\n.`
           : ` Copy old exactly from your latest read, or ${READ_SLIDE.toLowerCase()}`;
       };
       if (change.paragraph >= spans.length) {
@@ -777,6 +786,7 @@ function placeShape(
       add(`${path}/${side}`, "invalid", "Give a size above 0 points.");
   }
   let reference: Box | null = null;
+  let against: LiveShape | null = null;
   if (change.relativeTo === "slide") {
     if (size) reference = { left: 0, top: 0, ...size };
     else
@@ -792,8 +802,10 @@ function placeShape(
         "invalid",
         "A shape cannot be placed relative to itself.",
       );
-    else
-      reference = resolve(change.relativeTo, `${path}/relativeTo`)?.box ?? null;
+    else {
+      against = resolve(change.relativeTo, `${path}/relativeTo`);
+      reference = against?.box ?? null;
+    }
   }
   if (!ok()) return null;
 
@@ -865,39 +877,43 @@ function placeShape(
     return null;
   }
 
-  const announced: string[] = [];
   const others = (ctx.targets.slides.get(change.slideId)?.shapes ?? []).filter(
     (other) => other.id !== shape.id,
   );
+  let overlaps = 0;
   for (const other of others)
     if (
-      newOverlap(overlapArea(shape.box, other.box), overlapArea(box, other.box))
-    ) {
-      if (announced.length < MAX_ANNOUNCED)
-        ctx.warn({
-          kind: "overlap",
-          slideId: change.slideId,
-          shape: shape.name,
-          other: other.name,
-        });
-      announced.push(other.id);
-    }
+      newOverlap(
+        overlapArea(shape.box, other.box),
+        overlapArea(box, other.box),
+      ) &&
+      overlaps++ < MAX_WARNED_OVERLAPS
+    )
+      ctx.warn({
+        kind: "overlap",
+        slideId: change.slideId,
+        shape: shape.name,
+        other: other.name,
+        key: `${shape.id}|${other.id}`,
+      });
   if (!isFooter(shape)) {
     const layoutId = ctx.deck.slides.find(
       (slide) => slide.id === change.slideId,
     )?.layoutId;
+    const warned = new Set<string>();
     for (const zone of zonesOf(ctx.analyses, layoutId))
       if (
+        !warned.has(zone.kind) &&
         newOverlap(overlapArea(shape.box, zone.box), overlapArea(box, zone.box))
       ) {
-        if (!announced.includes(`zone:${zone.kind}`))
-          ctx.warn({
-            kind: "keep_out",
-            slideId: change.slideId,
-            shape: shape.name,
-            zone: zone.kind,
-          });
-        announced.push(`zone:${zone.kind}`);
+        warned.add(zone.kind);
+        ctx.warn({
+          kind: "keep_out",
+          slideId: change.slideId,
+          shape: shape.name,
+          zone: zone.kind,
+          key: `${shape.id}|zone:${zone.kind}`,
+        });
       }
   }
   return {
@@ -907,7 +923,10 @@ function placeShape(
     op: "place_shape",
     box,
     write,
-    announced,
+    reference: against
+      ? { id: against.id, name: against.name, box: against.box }
+      : null,
+    announced: [],
   };
 }
 
