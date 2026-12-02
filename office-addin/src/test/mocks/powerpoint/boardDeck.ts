@@ -77,6 +77,146 @@ export function boardDeck(
   return deck;
 }
 
+/** Slide 2 of the board deck with a shape of every kind the shape operations meet. */
+export function editSlide(): FakeSlide {
+  return {
+    ...boardSlide(BOARD[1], "Revnue by region"),
+    shapes: [
+      titleShape("Revnue by region"),
+      {
+        id: "3",
+        name: "Subline 2",
+        type: "Placeholder",
+        role: "Body",
+        text: "",
+        left: 60,
+        top: 80,
+        width: 600,
+        height: 24,
+      },
+      {
+        id: "4",
+        name: "Content Placeholder 3",
+        type: "Placeholder",
+        role: "Content",
+        text: "Growth in all regions\rEurope up 12 %\vdriven by services\rAsia flat",
+        paragraphs: [
+          { level: 1, bullet: "•" },
+          { level: 1, bullet: "•" },
+          { level: 1, bullet: "•" },
+        ],
+        formatBreaks: [7],
+        links: [{ start: 22, length: 6 }],
+        left: 60,
+        top: 130,
+        width: 420,
+        height: 240,
+      },
+      {
+        id: "5",
+        name: "Source note",
+        type: "TextBox",
+        text: "Source: internal figures",
+        autoSize: "AutoSizeShapeToFitText",
+        fitHeight: (text) => (text.length > 30 ? 60 : 20),
+        left: 60,
+        top: 456,
+        width: 400,
+        height: 20,
+      },
+      {
+        id: "6",
+        name: "Callout",
+        type: "TextBox",
+        text: "Margins stable",
+        autoSize: "AutoSizeTextToFitShape",
+        left: 520,
+        top: 80,
+        width: 200,
+        height: 30,
+      },
+      {
+        id: "7",
+        name: "Region table",
+        type: "Table",
+        table: [
+          ["Region", "Q3"],
+          ["Europe", "12 %"],
+          ["Asia", "0 %"],
+          ["Total\rall", "8 %"],
+          ["Note", ""],
+        ],
+        merged: ["4:1"],
+        left: 520,
+        top: 130,
+        width: 380,
+        height: 200,
+      },
+      {
+        id: "8",
+        name: "Legend",
+        type: "Group",
+        left: 700,
+        top: 400,
+        width: 150,
+        height: 40,
+        children: [
+          { id: "81", name: "Legend text", type: "TextBox", text: "Legend" },
+        ],
+      },
+      {
+        id: "9",
+        name: "Badge",
+        type: "GeometricShape",
+        rotation: 15,
+        left: 860,
+        top: 20,
+        width: 60,
+        height: 40,
+      },
+      {
+        id: "10",
+        name: "Divider",
+        type: "Line",
+        left: 60,
+        top: 120,
+        width: 400,
+        height: 0,
+      },
+      {
+        id: "11",
+        name: "Picture Placeholder 4",
+        type: "Placeholder",
+        role: "Picture",
+        text: "",
+        left: 520,
+        top: 350,
+        width: 160,
+        height: 40,
+      },
+      {
+        id: "12",
+        name: "Table Placeholder 5",
+        type: "Placeholder",
+        role: "Content",
+        holds: "Table",
+        table: [["Plan", "Actual"]],
+        left: 60,
+        top: 380,
+        width: 300,
+        height: 60,
+      },
+    ],
+  };
+}
+
+/** The board deck with `editSlide` as slide 2. */
+export function editDeck(overrides: Partial<FakeDeck> = {}): FakeDeck {
+  const deck = boardDeck(overrides);
+  deck.slides[1] = editSlide();
+  return deck;
+}
+
 /** A generated file: one slide per title, each with a title placeholder and a chart-sized box. */
 export function generatedFile(
   titles: string[],

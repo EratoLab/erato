@@ -68,6 +68,49 @@ export function powerpointWarningText(
         id: "officeAddin.powerpoint.changes.warning.layoutLeavesText",
         message: `Slide ${position}: text in placeholders the new layout lacks stays where it is.`,
       });
+    case "mixed_format": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.mixedFormat",
+        message: `Slide ${position}: the mixed formatting in the changed text of “${shape}” becomes one style.`,
+      });
+    }
+    case "link_removed": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.linkRemoved",
+        message: `Slide ${position}: the link on the changed text of “${shape}” is removed.`,
+      });
+    }
+    case "line_break_goes": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.lineBreakGoes",
+        message: `Slide ${position}: the line break in the rewritten paragraph of “${shape}” goes.`,
+      });
+    }
+    case "height_from_text": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.heightFromText",
+        message: `Slide ${position}: PowerPoint sets the height of “${shape}” from its text.`,
+      });
+    }
+    case "overlap": {
+      const shape = quote(warning.shape);
+      const other = quote(warning.other);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.overlap",
+        message: `Slide ${position}: “${shape}” will overlap “${other}”.`,
+      });
+    }
+    case "keep_out": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.keepOut",
+        message: `Slide ${position}: “${shape}” will reach into an area the layout keeps clear.`,
+      });
+    }
   }
 }
 
@@ -183,6 +226,76 @@ function phrase(
       return t({
         id: "officeAddin.powerpoint.changes.layout",
         message: `give slide ${position} the layout ${layout}`,
+      });
+    }
+    case "replace_text": {
+      const position = positions.get(op.slideId) ?? 0;
+      const from = quote(op.old);
+      const to = quote(op.text);
+      return op.text
+        ? t({
+            id: "officeAddin.powerpoint.changes.replaceText",
+            message: `on slide ${position} change “${from}” to “${to}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.removeText",
+            message: `on slide ${position} remove “${from}”`,
+          });
+    }
+    case "set_paragraph": {
+      const position = positions.get(op.slideId) ?? 0;
+      return t({
+        id: "officeAddin.powerpoint.changes.setParagraph",
+        message: `rewrite a paragraph on slide ${position}`,
+      });
+    }
+    case "fill_placeholder": {
+      const position = positions.get(op.slideId) ?? 0;
+      const role = op.shape.placeholderType;
+      if (role === "Title" || role === "CenterTitle")
+        return t({
+          id: "officeAddin.powerpoint.changes.fillTitle",
+          message: `fill the title on slide ${position}`,
+        });
+      if (role === "Subtitle")
+        return t({
+          id: "officeAddin.powerpoint.changes.fillSubtitle",
+          message: `fill the subtitle on slide ${position}`,
+        });
+      const name = quote(op.shape.name);
+      return t({
+        id: "officeAddin.powerpoint.changes.fillNamed",
+        message: `fill “${name}” on slide ${position}`,
+      });
+    }
+    case "place_shape": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.shape.name);
+      const moves = "left" in op.write || "top" in op.write;
+      const sizes = "width" in op.write || "height" in op.write;
+      if (moves && sizes)
+        return t({
+          id: "officeAddin.powerpoint.changes.moveAndResizeShape",
+          message: `move and resize “${name}” on slide ${position}`,
+        });
+      return moves
+        ? t({
+            id: "officeAddin.powerpoint.changes.moveShape",
+            message: `move “${name}” on slide ${position}`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.resizeShape",
+            message: `resize “${name}” on slide ${position}`,
+          });
+    }
+    case "edit_table": {
+      const position = positions.get(op.slideId) ?? 0;
+      return t({
+        id: "officeAddin.powerpoint.changes.tableCells",
+        message: plural(op.cells.length, {
+          one: `change # table cell on slide ${position}`,
+          other: `change # table cells on slide ${position}`,
+        }),
       });
     }
   }

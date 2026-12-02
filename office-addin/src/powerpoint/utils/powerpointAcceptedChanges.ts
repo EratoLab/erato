@@ -1,5 +1,6 @@
 import type { DraftOp } from "./powerpointChangeValidation";
 import type { LayoutAnalysis } from "./powerpointLayouts";
+import type { EditedSlide } from "./powerpointShapeChanges";
 
 /**
  * A change this pane checked and staged, kept by the submission's call id so the server's apply
@@ -19,6 +20,8 @@ export interface PowerPointAcceptedChange {
   slideIds: string[];
   /** Analyses of the layouts it applies or adds, for the checks after the write. */
   analyses: Map<string, LayoutAnalysis>;
+  /** The top-level shapes of slides it edits, as checked, for the checks after the write. */
+  editedSlides: Map<string, EditedSlide>;
   undoSteps: number;
   /** Bytes of the files it inserts. */
   fileBytes: number;

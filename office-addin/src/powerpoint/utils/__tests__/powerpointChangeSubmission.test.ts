@@ -260,24 +260,6 @@ describe("powerpoint_submit_changes", () => {
     });
   });
 
-  it("refuses the text operations this pane cannot make yet", async () => {
-    const { submit } = setup();
-    const answer = await submit(
-      call([
-        {
-          op: "replace_text",
-          slideId: S1,
-          shapeId: "2",
-          find: "Board",
-          replace: "Supervisory board",
-          occurrence: null,
-        },
-      ]),
-      context(),
-    );
-    expect(codes(answer)).toEqual([["/changes/0/op", "invalid"]]);
-  });
-
   it("fills the Agenda layout by key although its fields share one name", async () => {
     const { submit } = setup();
     const accepted = receipt(

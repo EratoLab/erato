@@ -14,6 +14,12 @@ import {
 } from "./powerpointPackage";
 import { runPowerPoint } from "./powerpointRun";
 import {
+  isShapeChange,
+  NO_TEXT_TYPES,
+  shapeConflicts,
+  validateShapeChange,
+} from "./powerpointShapeChanges";
+import {
   failed,
   normalizePowerPointText,
   readEach,
@@ -29,6 +35,11 @@ import type {
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
+import type {
+  EditedSlide,
+  EditTargets,
+  ShapeDraftOp,
+} from "./powerpointShapeChanges";
 import type { SlidePlacement } from "./powerpointSlideOrder";
 
 /** Pane limits for an inserted file; 5 MB of PPTX is about 6.7 MB of base64 in one request. */
@@ -39,16 +50,7 @@ export const POWERPOINT_INSERT_LIMITS = {
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
 
-/** Placeholder types that take no text, and the ones PowerPoint leaves off a new slide. */
-export const NO_TEXT_TYPES = new Set([
-  "Picture",
-  "OnlinePicture",
-  "Chart",
-  "Table",
-  "SmartArt",
-  "Media",
-  "Cameo",
-]);
+/** Placeholder types PowerPoint leaves off a new slide. */
 export const NOT_ON_NEW_SLIDES = new Set([
   "Footer",
   "Date",
@@ -268,7 +270,8 @@ export type DraftOp =
     }
   | { op: "delete_slide"; index: number; slideId: string }
   | { op: "move_slide"; index: number; slideId: string; anchor: string }
-  | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef };
+  | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef }
+  | ShapeDraftOp;
 
 export function placementOf(op: DraftOp): SlidePlacement | null {
   switch (op.op) {
@@ -293,6 +296,11 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "delete_slide":
       return { kind: "delete", index: op.index, slideId: op.slideId };
     case "change_layout":
+    case "replace_text":
+    case "set_paragraph":
+    case "fill_placeholder":
+    case "place_shape":
+    case "edit_table":
       return null;
   }
 }
@@ -302,20 +310,28 @@ export const placementsOf = (ops: readonly DraftOp[]) =>
 
 export type ValidationWarning =
   | { kind: "replace_losses"; slideId: string }
-  | { kind: "layout_leaves_text"; slideId: string };
+  | { kind: "layout_leaves_text"; slideId: string }
+  | {
+      kind:
+        | "mixed_format"
+        | "link_removed"
+        | "line_break_goes"
+        | "height_from_text";
+      slideId: string;
+      shape: string;
+    }
+  | { kind: "overlap"; slideId: string; shape: string; other: string }
+  | { kind: "keep_out"; slideId: string; shape: string; zone: string };
 
 export type ValidationResult =
-  | { ok: true; ops: DraftOp[]; warnings: ValidationWarning[] }
+  | {
+      ok: true;
+      ops: DraftOp[];
+      warnings: ValidationWarning[];
+      /** The top-level shapes of every slide a shape operation edits, as checked. */
+      editedSlides: Map<string, EditedSlide>;
+    }
   | { ok: false; issues: PowerPointChangeIssue[] };
-
-const SLIDE_OPS = new Set([
-  "add_slide",
-  "insert_slides",
-  "replace_slide",
-  "delete_slide",
-  "move_slide",
-  "change_layout",
-]);
 
 const READ_OVERVIEW =
   "Read the presentation overview for the current slide ids.";
@@ -343,11 +359,13 @@ export function validatePowerPointChanges({
   deck,
   analyses,
   files,
+  targets = { slides: new Map(), ranges: new Map() },
 }: {
   changes: readonly PowerPointChange[];
   deck: DeckState;
   analyses: ReadonlyMap<string, LayoutAnalysis>;
   files: ReadonlyMap<string, FileCheck>;
+  targets?: EditTargets;
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
@@ -470,14 +488,19 @@ export function validatePowerPointChanges({
 
   const ops: DraftOp[] = [];
   const warnings: ValidationWarning[] = [];
+  const shapeContext = {
+    deck,
+    targets,
+    analyses,
+    slideExists,
+    add,
+    warn: (warning: ValidationWarning) => warnings.push(warning),
+  };
   changes.forEach((change, index) => {
     const path = `/changes/${index}`;
-    if (!SLIDE_OPS.has(change.op)) {
-      add(
-        `${path}/op`,
-        "invalid",
-        `${change.op} is not available in this pane yet: leave it out and give the new wording or position to the user as text.`,
-      );
+    if (isShapeChange(change)) {
+      const op = validateShapeChange(change, index, shapeContext);
+      if (op) ops.push(op);
       return;
     }
     switch (change.op) {
@@ -655,6 +678,11 @@ export function validatePowerPointChanges({
     }
   });
 
+  shapeConflicts(
+    ops.flatMap((op) => ("shape" in op ? [op] : [])),
+    add,
+  );
+
   const placements = placementsOf(ops);
   const remaining = intendedOrder(
     deck.slides.map((slide) => slide.id),
@@ -670,5 +698,13 @@ export function validatePowerPointChanges({
         );
     });
   if (issues.length > 0) return { ok: false, issues };
-  return { ok: true, ops, warnings };
+  const editedSlides = new Map<string, EditedSlide>();
+  for (const op of ops) {
+    if (!("shape" in op) || editedSlides.has(op.slideId)) continue;
+    editedSlides.set(op.slideId, {
+      layoutId: slides.get(op.slideId)?.slide.layoutId ?? "",
+      shapes: targets.slides.get(op.slideId)?.shapes ?? [],
+    });
+  }
+  return { ok: true, ops, warnings, editedSlides };
 }

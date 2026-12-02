@@ -1,0 +1,440 @@
+import { i18n } from "@lingui/core";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  installFakePowerPoint,
+  removeFakePowerPoint,
+  requirementsUpTo,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import {
+  forgetPowerPointChangesForTests,
+  powerpointAcceptedChange,
+} from "../powerpointAcceptedChanges";
+import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import { POWERPOINT_CHANGE_ACTIONS } from "../powerpointChanges";
+import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
+import { powerpointReadSupport } from "../powerpointReadSupport";
+
+import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import type { PowerPointChangeIssue } from "../powerpointChanges";
+import type { ClientToolExecutionResult } from "@erato/frontend/library";
+
+vi.mock("@erato/frontend/library", async () => {
+  const mock = await import("../../../test/helpers/eratoLibraryMock");
+  return mock.createEratoLibraryMock({});
+});
+
+const MAC = powerpointReadSupport(requirementsUpTo("1.10"), {
+  platform: "Mac",
+  fileApi: true,
+});
+const [S1, S2] = BOARD;
+
+beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
+beforeEach(() => {
+  forgetPowerPointChangesForTests();
+  forgetLayoutAnalysesForTests();
+});
+afterEach(() => removeFakePowerPoint());
+
+let calls = 0;
+async function submit(
+  changes: unknown[],
+  deck: FakeDeck = editDeck(),
+): Promise<ClientToolExecutionResult> {
+  installFakePowerPoint(deck);
+  const executor = createPowerPointSubmissionExecutor({
+    support: MAC,
+    readEnabled: () => true,
+    presentationName: () => "Board review",
+    identity: () => "https://files.example/board.pptx",
+    mac: () => false,
+  });
+  calls += 1;
+  return executor(
+    { intent: "Fix the revenue slide", changes, more_changes: null },
+    { toolCallId: `call-${calls}`, messageId: "m1", chatId: "c1" },
+  );
+}
+
+const receipt = (answer: ClientToolExecutionResult) => {
+  expect(answer).toMatchObject({ ok: true });
+  return (
+    answer as {
+      result: {
+        undo_steps: number;
+        warnings: string[];
+        approval_preview: { summary: string; actions: string[] };
+      };
+    }
+  ).result;
+};
+const issues = (answer: ClientToolExecutionResult) => {
+  expect(answer.ok).toBe(false);
+  return (answer as { validationErrors: PowerPointChangeIssue[] })
+    .validationErrors;
+};
+const codes = (answer: ClientToolExecutionResult) =>
+  issues(answer).map(({ path, code }) => [path, code]);
+
+const replace = (
+  shapeId: string,
+  find: string,
+  replaceWith: string,
+  occurrence: number | null = null,
+) => ({
+  op: "replace_text",
+  slideId: S2,
+  shapeId,
+  find,
+  replace: replaceWith,
+  occurrence,
+});
+const paragraph = (
+  shapeId: string,
+  index: number,
+  old: string,
+  text: string,
+) => ({
+  op: "set_paragraph",
+  slideId: S2,
+  shapeId,
+  paragraph: index,
+  old,
+  text,
+});
+const place = (shapeId: string, fields: Record<string, unknown>) => ({
+  op: "place_shape",
+  slideId: S2,
+  shapeId,
+  left: null,
+  top: null,
+  width: null,
+  height: null,
+  relativeTo: null,
+  x: null,
+  y: null,
+  gap: null,
+  ...fields,
+});
+const cells = (
+  shapeId: string,
+  list: { row: number; column: number; old: string; text: string }[],
+) => ({ op: "edit_table", slideId: S2, shapeId, cells: list });
+
+describe("powerpoint_submit_changes: text and shape operations", () => {
+  it("accepts one of each and describes them on the card", async () => {
+    const result = receipt(
+      await submit([
+        replace("2", "Revnue", "Revenue"),
+        paragraph("4", 2, "Asia flat", "Asia up 2 %"),
+        {
+          op: "fill_placeholder",
+          slideId: S2,
+          shapeId: "3",
+          paragraphs: ["In euros", "unaudited"],
+        },
+        place("6", { left: 540, top: 90 }),
+        cells("7", [{ row: 1, column: 1, old: "12 %", text: "13 %" }]),
+      ]),
+    );
+    expect(result.undo_steps).toBe(1);
+    expect(result.warnings).toEqual([]);
+    expect(result.approval_preview.actions).toEqual([
+      POWERPOINT_CHANGE_ACTIONS.change,
+    ]);
+    expect(result.approval_preview.summary).toBe(
+      "Fix the revenue slide. Change 1 slide: on slide 2 change “Revnue” to “Revenue”; rewrite a paragraph on slide 2; fill “Subline 2” on slide 2; move “Callout” on slide 2; change 1 table cell on slide 2. To undo: click on the slide, then press Ctrl+Z once.",
+    );
+    const draft = powerpointAcceptedChange(`call-${calls}`)!;
+    expect(draft.ops.map((op) => op.op)).toEqual([
+      "replace_text",
+      "set_paragraph",
+      "fill_placeholder",
+      "place_shape",
+      "edit_table",
+    ]);
+    expect(draft.ops[1]).toMatchObject({ start: 56, length: 9 });
+    expect(draft.ops[2]).toMatchObject({ text: "In euros\nunaudited" });
+    expect(draft.editedSlides.get(S2)?.shapes).toHaveLength(11);
+  });
+
+  it("refuses unknown, ambiguous and missing text, and counts occurrences from 1", async () => {
+    const answer = await submit([
+      replace("4", "Revenue", "Sales"),
+      replace("4", "s", "S"),
+      replace("4", "in", "In", 3),
+      replace("4", "regions", "markets", 1),
+      replace("99", "x", "y"),
+    ]);
+    expect(codes(answer)).toEqual([
+      ["/changes/0/find", "text_not_found"],
+      ["/changes/1/find", "text_ambiguous"],
+      ["/changes/2/occurrence", "text_not_found"],
+      ["/changes/4/shapeId", "shape_not_found"],
+    ]);
+    expect(issues(answer)[1].message).toContain("give occurrence (1 to");
+    expect(
+      (answer as { submissionFeedback: unknown }).submissionFeedback,
+    ).toEqual({ terminal: false, recovery: "read_current_context" });
+  });
+
+  it("refuses text past the read's cut, after an emoji, or that reads back otherwise", async () => {
+    const deck = editDeck();
+    const shapes = deck.slides[1].shapes;
+    shapes.push(
+      {
+        id: "20",
+        name: "Long text",
+        type: "TextBox",
+        text: `${"a".repeat(4100)} tail`,
+      },
+      { id: "21", name: "Emoji", type: "TextBox", text: "📈 Growth" },
+      {
+        id: "22",
+        name: "Drift",
+        type: "TextBox",
+        text: "Margins up",
+        rangeDrift: 2,
+      },
+    );
+    expect(
+      codes(
+        await submit(
+          [
+            replace("20", "tail", "end"),
+            replace("21", "Growth", "Gain"),
+            replace("22", "Margins", "Costs"),
+          ],
+          deck,
+        ),
+      ),
+    ).toEqual([
+      ["/changes/0/find", "past_read_cut"],
+      ["/changes/1/find", "unsupported_text"],
+      ["/changes/2/find", "unsupported_text"],
+    ]);
+  });
+
+  it("warns when the changed text has mixed formatting or a link", async () => {
+    const result = receipt(
+      await submit([
+        replace("4", "Growth in", "Growth across"),
+        replace("4", "Europe", "EMEA"),
+      ]),
+    );
+    expect(result.warnings).toEqual([
+      "Slide 2: the mixed formatting in the changed text of “Content Placeholder 3” becomes one style.",
+      "Slide 2: the link on the changed text of “Content Placeholder 3” is removed.",
+    ]);
+    expect(result.approval_preview.summary).toContain(
+      "Slide 2: the mixed formatting in the changed text of “Content Placeholder 3” becomes one style.",
+    );
+  });
+
+  it("counts paragraphs on the raw text and names the index old belongs to", async () => {
+    const accepted = receipt(
+      await submit([
+        paragraph(
+          "4",
+          1,
+          "Europe up 12 %\ndriven by services",
+          "Europe up 14 %",
+        ),
+      ]),
+    );
+    expect(accepted.warnings).toEqual([
+      "Slide 2: the line break in the rewritten paragraph of “Content Placeholder 3” goes.",
+      "Slide 2: the link on the changed text of “Content Placeholder 3” is removed.",
+    ]);
+
+    const deck = editDeck();
+    deck.slides[1].shapes.push({
+      id: "20",
+      name: "Gaps",
+      type: "TextBox",
+      text: "Intro\r\rOutro",
+    });
+    const answer = await submit(
+      [
+        paragraph("4", 0, "Asia flat", "x"),
+        paragraph("4", 2, "driven by services", "x"),
+        paragraph("4", 5, "Asia flat", "x"),
+        paragraph("20", 1, "", "Middle"),
+      ],
+      deck,
+    );
+    expect(codes(answer)).toEqual([
+      ["/changes/0/old", "paragraph_mismatch"],
+      ["/changes/1/old", "paragraph_mismatch"],
+      ["/changes/2/paragraph", "paragraph_out_of_range"],
+      ["/changes/3/paragraph", "empty_paragraph"],
+    ]);
+    const messages = issues(answer).map(({ message }) => message);
+    expect(messages[0]).toBe(
+      "Paragraph 0 of shape 4 does not hold this text. It is paragraph 2.",
+    );
+    expect(messages[1]).toContain("It is one line of paragraph 1");
+    expect(messages[2]).toContain(
+      "has 3 paragraphs, counted from 0. It is paragraph 2.",
+    );
+    expect(messages[3]).toContain("leave this operation out");
+  });
+
+  it("fills only an empty placeholder that takes text", async () => {
+    const fill = (shapeId: string) => ({
+      op: "fill_placeholder",
+      slideId: S2,
+      shapeId,
+      paragraphs: ["x"],
+    });
+    expect(codes(await submit([fill("2"), fill("11"), fill("6")]))).toEqual([
+      ["/changes/0/shapeId", "not_empty"],
+      ["/changes/1/shapeId", "takes_no_text"],
+      ["/changes/2/shapeId", "invalid"],
+    ]);
+  });
+
+  it("computes boxes relative to the slide and to a shape, and warns of new overlaps", async () => {
+    const result = receipt(
+      await submit([
+        place("6", { relativeTo: "slide", x: "right", y: "bottom" }),
+        place("10", { relativeTo: "2", x: "left", y: "below", gap: 8 }),
+        place("11", { relativeTo: "7", x: "left", y: "top" }),
+      ]),
+    );
+    const [corner, divider] = powerpointAcceptedChange(`call-${calls}`)!.ops;
+    expect(corner).toMatchObject({
+      box: { left: 748, top: 498, width: 200, height: 30 },
+      write: { left: 748, top: 498 },
+    });
+    expect(divider).toMatchObject({
+      box: { left: 60, top: 82, width: 400, height: 0 },
+      write: { left: 60, top: 82 },
+    });
+    expect(result.warnings).toEqual([
+      "Slide 2: “Callout” will reach into the layout's picture area.",
+      "Slide 2: “Picture Placeholder 4” will overlap “Region table”.",
+    ]);
+  });
+
+  it("refuses boxes off the slide, rotated shapes, resized lines and mixed placement", async () => {
+    const answer = await submit([
+      place("6", { left: 900 }),
+      place("9", { left: 10 }),
+      place("10", { width: 200 }),
+      place("6", { left: 10, relativeTo: "slide", x: "left" }),
+      place("5", { relativeTo: "99", x: "left" }),
+    ]);
+    expect(codes(answer)).toEqual([
+      ["/changes/0", "box_off_slide"],
+      ["/changes/1/shapeId", "rotated"],
+      ["/changes/2/width", "not_resizable"],
+      ["/changes/3/left", "invalid"],
+      ["/changes/4/relativeTo", "shape_not_found"],
+    ]);
+  });
+
+  it("does not write the height of a grow-to-fit box", async () => {
+    const result = receipt(
+      await submit([place("5", { width: 300, height: 80 })]),
+    );
+    expect(powerpointAcceptedChange(`call-${calls}`)!.ops[0]).toMatchObject({
+      write: { width: 300 },
+      box: { height: 20 },
+    });
+    expect(result.warnings).toEqual([
+      "Slide 2: PowerPoint sets the height of “Source note” from its text, so the height is not written.",
+    ]);
+    expect(result.approval_preview.summary).toContain(
+      "resize “Source note” on slide 2",
+    );
+  });
+
+  it.each([false, true])(
+    "refuses every shape operation on a shape inside a group (nested lookup %s)",
+    async (nestedLookup) => {
+      const answer = await submit(
+        [
+          replace("81", "Legend", "Key"),
+          paragraph("81", 0, "Legend", "Key"),
+          {
+            op: "fill_placeholder",
+            slideId: S2,
+            shapeId: "81",
+            paragraphs: ["Key"],
+          },
+          place("81", { left: 10 }),
+          cells("81", [{ row: 0, column: 0, old: "", text: "x" }]),
+        ],
+        editDeck({ nestedLookup }),
+      );
+      expect(codes(answer)).toEqual(
+        [0, 1, 2, 3, 4].map((i) => [`/changes/${i}/shapeId`, "in_group"]),
+      );
+      expect(issues(answer)[0].message).toContain("give the new wording");
+    },
+  );
+
+  it("checks table cells: old text, range, merges and cells with lines", async () => {
+    const answer = await submit([
+      cells("7", [
+        { row: 0, column: 0, old: "Area", text: "Region" },
+        { row: 9, column: 0, old: "", text: "x" },
+        { row: 4, column: 1, old: "", text: "x" },
+        { row: 3, column: 0, old: "Total\nall", text: "Total" },
+        { row: 1, column: 1, old: "12 %", text: "13 %" },
+        { row: 1, column: 1, old: "12 %", text: "14 %" },
+      ]),
+      cells("6", [{ row: 0, column: 0, old: "", text: "x" }]),
+    ]);
+    expect(codes(answer)).toEqual([
+      ["/changes/0/cells/0/old", "cell_mismatch"],
+      ["/changes/0/cells/1/row", "cell_out_of_range"],
+      ["/changes/0/cells/2", "cell_merged"],
+      ["/changes/0/cells/3", "cell_has_lines"],
+      ["/changes/0/cells/5", "invalid"],
+      ["/changes/1/shapeId", "invalid"],
+    ]);
+    const accepted = receipt(
+      await submit([
+        cells("12", [{ row: 0, column: 1, old: "Actual", text: "Forecast" }]),
+      ]),
+    );
+    expect(accepted.approval_preview.summary).toContain(
+      "change 1 table cell on slide 2",
+    );
+  });
+
+  it("refuses two operations on one text range, a shape placed twice and edits on a deleted slide", async () => {
+    const answer = await submit([
+      replace("4", "Europe", "EMEA"),
+      paragraph("4", 1, "Europe up 12 %\ndriven by services", "EMEA up"),
+      place("6", { left: 540 }),
+      place("6", { top: 90 }),
+      { op: "delete_slide", slideId: S1 },
+      {
+        op: "replace_text",
+        slideId: S1,
+        shapeId: "2",
+        find: "Board",
+        replace: "Supervisory board",
+        occurrence: null,
+      },
+    ]);
+    expect(codes(answer)).toEqual([
+      ["/changes/5", "conflict"],
+      ["/changes/1", "conflict"],
+      ["/changes/3", "conflict"],
+    ]);
+  });
+});

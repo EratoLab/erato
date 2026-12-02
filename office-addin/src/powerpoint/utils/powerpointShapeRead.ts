@@ -100,7 +100,13 @@ export const TOP_INDENT_LEVEL = 1;
 export const MAX_GROUP_DEPTH = 3;
 const MAX_PARAGRAPHS_PER_SHAPE = 60;
 const MAX_TEXT_CHARACTERS = 4000;
+const MAX_CELL_CHARACTERS = 500;
 const MAX_TABLE_CELLS = 400;
+/**
+ * A slide read gives one shape up to about 15 KB of JSON; a change targets only text that fits in
+ * less, so a page with long notes beside it cannot have cut what the model copies.
+ */
+const SURELY_READ_BYTES = 12 * 1024;
 
 const FAILED = Symbol("failed");
 type Read<R> = R | typeof FAILED;
@@ -308,9 +314,36 @@ export function capTable(values: string[][]): string[][] {
   for (const row of values) {
     if (cells + row.length > MAX_TABLE_CELLS) break;
     cells += row.length;
-    rows.push(row.map((cell) => capText(normalizePowerPointText(cell), 500)));
+    rows.push(
+      row.map((cell) =>
+        capText(normalizePowerPointText(cell), MAX_CELL_CHARACTERS),
+      ),
+    );
   }
   return rows;
+}
+
+/** Whether every read of this shape showed its text up to the raw offset `end`. */
+export function shownByReads(raw: string, end: number): boolean {
+  const shown = normalizePowerPointText(raw.slice(0, end));
+  return (
+    shown.length <= MAX_TEXT_CHARACTERS && jsonBytes(shown) <= SURELY_READ_BYTES
+  );
+}
+
+/** Whether every read of this table showed the cell in full. */
+export function cellShownByReads(
+  values: string[][],
+  row: number,
+  column: number,
+): boolean {
+  const rows = capTable(values);
+  const cell = normalizePowerPointText(values[row]?.[column] ?? "");
+  return (
+    row < rows.length &&
+    cell.length <= MAX_CELL_CHARACTERS &&
+    jsonBytes(rows.slice(0, row + 1)) <= SURELY_READ_BYTES
+  );
 }
 
 async function readTables(

@@ -18,6 +18,11 @@ import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS } from "./powerpointFile";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
+import {
+  GROW_TO_FIT,
+  isShapeChange,
+  readEditTargets,
+} from "./powerpointShapeChanges";
 import { jsonBytes } from "./powerpointShapeRead";
 
 import type {
@@ -32,6 +37,7 @@ import type {
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { EditTargets } from "./powerpointShapeChanges";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -58,6 +64,18 @@ export function powerpointModelWarning(
       return `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
+    case "mixed_format":
+      return `Slide ${position}: the mixed formatting in the changed text of “${warning.shape}” becomes one style.`;
+    case "link_removed":
+      return `Slide ${position}: the link on the changed text of “${warning.shape}” is removed.`;
+    case "line_break_goes":
+      return `Slide ${position}: the line break in the rewritten paragraph of “${warning.shape}” goes.`;
+    case "height_from_text":
+      return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
+    case "overlap":
+      return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
+    case "keep_out":
+      return `Slide ${position}: “${warning.shape}” will reach into the layout's ${warning.zone} area.`;
   }
 }
 
@@ -132,9 +150,34 @@ export function createPowerPointSubmissionExecutor({
         "PowerPoint did not hand over the presentation, so nothing could be checked. Tell the user to try again.",
       );
     }
+    let targets: EditTargets;
+    try {
+      targets = await readEditTargets(
+        changes,
+        new Set(deck.slides.map((slide) => slide.id)),
+      );
+    } catch {
+      return terminal(
+        "presentation_unreadable",
+        "PowerPoint did not hand over the slides' shapes, so nothing could be checked. Tell the user to try again.",
+      );
+    }
     if (context.signal?.aborted) return { ok: false, error: "Stopped." };
 
     const deadline = Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs;
+    // Keep-out zones matter only where a box moves or grows with its text.
+    const boxMoves = (slideId: string, shapeId: string, op: string) =>
+      op === "place_shape" ||
+      targets.slides.get(slideId)?.shapes.find((shape) => shape.id === shapeId)
+        ?.autoSize === GROW_TO_FIT;
+    const zoneLayouts = changes.flatMap((change) =>
+      isShapeChange(change) &&
+      boxMoves(change.slideId, change.shapeId, change.op)
+        ? deck.slides
+            .filter((slide) => slide.id === change.slideId)
+            .map((slide) => slide.layoutId)
+        : [],
+    );
     const layoutIds = changes.flatMap((change) => {
       switch (change.op) {
         case "add_slide":
@@ -153,6 +196,7 @@ export function createPowerPointSubmissionExecutor({
           return [];
       }
     });
+    layoutIds.push(...zoneLayouts);
     let analyses = new Map<string, LayoutAnalysis>();
     try {
       analyses = await layoutAnalyses(
@@ -183,9 +227,10 @@ export function createPowerPointSubmissionExecutor({
       deck,
       analyses,
       files,
+      targets,
     });
     if (!validated.ok) return reject(validated.issues);
-    const { ops, warnings } = validated;
+    const { ops, warnings, editedSlides } = validated;
     const before = deck.slides.map((slide) => slide.id);
     const undoSteps = predictedUndoSteps(ops, before);
     const positions = new Map(before.map((id, i) => [id, i + 1]));
@@ -199,9 +244,10 @@ export function createPowerPointSubmissionExecutor({
       modelWarnings.push(text);
     }
     const actions = powerpointChangeActions(changes);
-    const used = new Set(
-      ops.flatMap((op) => ("layout" in op ? [op.layout.id] : [])),
-    );
+    const used = new Set([
+      ...ops.flatMap((op) => ("layout" in op ? [op.layout.id] : [])),
+      ...[...editedSlides.values()].map((slide) => slide.layoutId),
+    ]);
     rememberPowerPointChange({
       callId: context.toolCallId,
       chatId: context.chatId,
@@ -223,6 +269,7 @@ export function createPowerPointSubmissionExecutor({
         ),
       ],
       analyses: new Map([...analyses].filter(([id]) => used.has(id))),
+      editedSlides,
       undoSteps,
       fileBytes: ops.reduce(
         (sum, op) => sum + ("file" in op ? op.file.bytes : 0),

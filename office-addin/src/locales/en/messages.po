@@ -1546,6 +1546,21 @@ msgid "officeAddin.powerpoint.changes.deleteUntitled"
 msgstr "delete slide {position}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillNamed"
+msgstr "fill “{name}” on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillSubtitle"
+msgstr "fill the subtitle on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillTitle"
+msgstr "fill the title on slide {position}"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertMany"
@@ -1584,6 +1599,16 @@ msgstr "move slide {position} {place}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveAndResizeShape"
+msgstr "move and resize “{name}” on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveShape"
+msgstr "move “{name}” on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToEnd"
 msgstr "move slide {position} to the end"
 
@@ -1593,6 +1618,11 @@ msgid "officeAddin.powerpoint.changes.moveToStart"
 msgstr "move slide {position} to the start"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeText"
+msgstr "on slide {position} remove “{from}”"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.replace"
@@ -1600,8 +1630,29 @@ msgstr "replace slide {position} with “{0}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceText"
+msgstr "on slide {position} change “{from}” to “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.replaceUntitled"
 msgstr "replace slide {position} with a new slide"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.resizeShape"
+msgstr "resize “{name}” on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.setParagraph"
+msgstr "rewrite a paragraph on slide {position}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: op.cells.length
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCells"
+msgstr "{0, plural, one {change # table cell on slide {position}} other {change # table cells on slide {position}}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1620,8 +1671,38 @@ msgstr "{steps, plural, one {To undo: click on the slide, then press {key} once.
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.heightFromText"
+msgstr "Slide {position}: PowerPoint sets the height of “{shape}” from its text."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.keepOut"
+msgstr "Slide {position}: “{shape}” will reach into an area the layout keeps clear."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.layoutLeavesText"
 msgstr "Slide {position}: text in placeholders the new layout lacks stays where it is."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.lineBreakGoes"
+msgstr "Slide {position}: the line break in the rewritten paragraph of “{shape}” goes."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
+msgstr "Slide {position}: the link on the changed text of “{shape}” is removed."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
+msgstr "Slide {position}: the mixed formatting in the changed text of “{shape}” becomes one style."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.overlap"
+msgstr "Slide {position}: “{shape}” will overlap “{other}”."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
