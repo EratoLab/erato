@@ -13,6 +13,8 @@ It preserves existing Helm values (like image tag) while switching to a new test
 """
 
 import argparse
+import os
+from k3d_instance import Instance, instance_label
 import subprocess
 import sys
 import time
@@ -134,7 +136,15 @@ It preserves existing Helm values like image repository and tag.
         help="Kubernetes namespace (default: erato-local-ns)"
     )
     
+    parser.add_argument("--instance", type=instance_label, default=os.getenv("E2E_INSTANCE"),
+                        help="Reapply the scenario to its named worktree cluster")
     args = parser.parse_args()
+    if args.instance:
+        instance = Instance(args.scenario, args.instance)
+        if not instance.kubeconfig.is_file():
+            parser.error(f"No kubeconfig for {instance.name}. Run setup-dev first.")
+        instance.activate()
+        args.namespace = instance.name
     
     # Validate scenario
     if not validate_scenario(args.scenario):

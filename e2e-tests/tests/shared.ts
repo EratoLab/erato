@@ -529,6 +529,12 @@ export async function ensureTestScenario(
         return;
       }
 
+      if (process.env.E2E_INSTANCE) {
+        throw new Error(
+          `Selected instance serves ${currentScenario}, expected ${requiredScenario}`,
+        );
+      }
+
       await test.step(`Switch from '${currentScenario}' to '${requiredScenario}'`, async () => {
         console.log(`[K3D_SCENARIO] 🔄 Switching scenarios...`);
 

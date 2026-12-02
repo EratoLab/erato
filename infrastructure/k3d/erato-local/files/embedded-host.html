@@ -91,7 +91,7 @@
     </div>
 
     <script>
-        const APP_URL = '{{ .Values.nginxAuth.ingress.host }}';
+        const APP_URL = '{{ with .Values.localUrls }}{{ .app }}{{ else }}https://{{ .Values.nginxAuth.ingress.host }}{{ end }}';
         const DEFAULT_USER = 'testuser';
         const COOKIE_NAME = 'erato-embedded-username';
 
@@ -139,13 +139,13 @@
             saveUsername(); // Save username when logging in
             const iframe = document.getElementById('eratoIframe');
             // Load the app with authentication
-            iframe.src = `https://${APP_URL}/?user=${encodeURIComponent(username)}`;
+            iframe.src = `${APP_URL}/?user=${encodeURIComponent(username)}`;
         }
 
         function logout() {
             const iframe = document.getElementById('eratoIframe');
             // Navigate to logout endpoint
-            iframe.src = `https://${APP_URL}/logout`;
+            iframe.src = `${APP_URL}/logout`;
 
             // After a brief delay, clear the iframe
             setTimeout(() => {

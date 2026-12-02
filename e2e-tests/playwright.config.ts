@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 import dotenv from "dotenv";
 import path from "path";
+import { execFileSync } from "node:child_process";
+import dns from "node:dns";
+import { fileURLToPath } from "node:url";
 
 /**
  * Read environment variables from file.
@@ -20,7 +23,43 @@ const buildBaseUrl = async () => {
   }
 };
 
-const baseUrl = await buildBaseUrl();
+const selected = process.env.E2E_INSTANCE
+  ? (JSON.parse(
+      execFileSync(
+        fileURLToPath(
+          new URL("../infrastructure/scripts/local-instance", import.meta.url),
+        ),
+        ["urls", "--json"],
+        { encoding: "utf8" },
+      ),
+    ) as { app: string; sandbox: string; state: string })
+  : undefined;
+const baseUrl = selected?.app ?? (await buildBaseUrl());
+const scenarioName =
+  selected && (process.env.E2E_SCENARIO ?? "basic").replace("_", "-");
+if (scenarioName === "nginx-auth") {
+  throw new Error(
+    "The nginx-auth scenario has no Playwright project. Use its embedded host URL for browser testing.",
+  );
+}
+const authDir = selected
+  ? path.join(selected.state, "auth")
+  : "playwright/.auth";
+if (selected) {
+  // Browsers resolve *.localhost themselves. Playwright's APIRequestContext
+  // uses Node's system resolver, which does not do this on macOS.
+  const domain = new URL(selected.app).hostname.slice("app".length);
+  dns.promises.lookup = new Proxy(dns.promises.lookup, {
+    apply(lookup, receiver, [hostname, ...options]) {
+      return Reflect.apply(lookup, receiver, [
+        hostname.endsWith(domain) ? "127.0.0.1" : hostname,
+        ...options,
+      ]);
+    },
+  });
+  process.env.E2E_AUTH_DIR = authDir;
+  process.env.E2E_SANDBOX_URL = selected.sandbox;
+}
 
 const browsers = [
   { name: "chromium", device: devices["Desktop Chrome"] },
@@ -28,18 +67,18 @@ const browsers = [
 ];
 
 const standardScenarios = [
-  { name: "basic", storageState: "playwright/.auth/user.json" },
-  { name: "tight-budget", storageState: "playwright/.auth/user.json" },
-  { name: "tight-budget-enforced", storageState: "playwright/.auth/user.json" },
-  { name: "assistants", storageState: "playwright/.auth/user.json" },
-  { name: "approvals", storageState: "playwright/.auth/user.json" },
-  { name: "many-models", storageState: "playwright/.auth/user.json" },
-  { name: "multi-replica", storageState: "playwright/.auth/user.json" },
-];
+  "basic",
+  "tight-budget",
+  "tight-budget-enforced",
+  "assistants",
+  "approvals",
+  "many-models",
+  "multi-replica",
+].map((name) => ({ name, storageState: path.join(authDir, "user.json") }));
 
 const entraIdScenario = {
   name: "entra-id",
-  storageState: "playwright/.auth/entra-id.json",
+  storageState: path.join(authDir, "entra-id.json"),
   setupDependency: "setup-entra-id",
 };
 
@@ -79,6 +118,7 @@ const buildScenarioProjects = ({
  */
 export default defineConfig({
   testDir: "./tests",
+  ...(selected && { outputDir: path.join(selected.state, "test-results") }),
   /* Run tests in files in parallel */
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
@@ -90,12 +130,17 @@ export default defineConfig({
    * shared per-user budget) must stay at 1. */
   workers: process.env.CI ? Number(process.env.PW_WORKERS ?? "1") : undefined,
   /* Blob reporter on CI so sharded jobs can be merged into one HTML report. */
-  reporter: process.env.CI ? "blob" : "html",
+  reporter: process.env.CI
+    ? "blob"
+    : selected
+      ? [["html", { outputFolder: path.join(selected.state, "report") }]]
+      : "html",
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */
     baseURL: baseUrl,
-    ignoreHTTPSErrors: baseUrl.startsWith("https://app.erato.internal"),
+    ignoreHTTPSErrors:
+      !!selected || baseUrl.startsWith("https://app.erato.internal"),
 
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: "on-first-retry",
@@ -125,7 +170,7 @@ export default defineConfig({
       name: "setup-entra-id",
       testMatch: /entra-id\.setup\.ts/,
       use: {
-        storageState: "playwright/.auth/entra-id.json",
+        storageState: path.join(authDir, "entra-id.json"),
       },
       dependencies: ["setup-entra-id-auth"],
     },
@@ -168,7 +213,16 @@ export default defineConfig({
     //   name: 'Google Chrome',
     //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
     // },
-  ],
+  ].filter(
+    (project) =>
+      !scenarioName ||
+      [
+        "setup-" + scenarioName,
+        "chromium-" + scenarioName,
+        "firefox-" + scenarioName,
+        scenarioName === "entra-id" ? "setup-entra-id-auth" : "setup",
+      ].includes(project.name),
+  ),
 
   /* Run your local dev server before starting the tests */
   // webServer: {

@@ -7,6 +7,10 @@ ROOT_DIR="$(dirname "$E2E_DIR")"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
 
+if [[ -n "${E2E_INSTANCE:-}" ]]; then
+    exec "$ROOT_DIR/infrastructure/scripts/local-instance" diagnostics
+fi
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'

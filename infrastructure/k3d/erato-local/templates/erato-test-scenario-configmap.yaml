@@ -4,10 +4,9 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-erato-test-scenario-config
 data:
-{{- if and .Values.testScenarioConfig.sourceFile (ne .Values.testScenarioConfig.sourceFile "") }}
-  erato.scenario.toml: {{ .Files.Get .Values.testScenarioConfig.sourceFile | quote }}
-{{- else }}
-  erato.scenario.toml: {{ .Files.Get "config/erato.scenario-basic.toml" | quote }}
+{{- $scenario := .Files.Get (default "config/erato.scenario-basic.toml" .Values.testScenarioConfig.sourceFile) }}
+{{- with .Values.localUrls }}
+{{- $scenario = $scenario | replace "https://app.erato.internal:8443" .app | replace "https://mcp-apps.erato.internal:8443" .sandbox }}
 {{- end }}
+  erato.scenario.toml: {{ $scenario | quote }}
 {{- end }}
-

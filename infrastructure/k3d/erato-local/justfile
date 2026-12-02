@@ -18,3 +18,12 @@ validate_schema:
 # Install/update chart dependencies
 deps:
     helm dependency update
+# Create or update a local cluster. Pass --instance NAME for a worktree-specific cluster.
+[positional-arguments]
+up *args:
+    ../../scripts/setup-dev "$@"
+
+# Named instance commands: urls, test, kubectl, diagnostics, psql, native, detach, down.
+[positional-arguments]
+instance action *args:
+    ../../scripts/local-instance "$@"
