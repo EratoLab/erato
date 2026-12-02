@@ -154,7 +154,7 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       POWERPOINT_CHANGE_ACTIONS.change,
     ]);
     expect(result.approval_preview.summary).toBe(
-      "Fix the revenue slide. Change 1 slide: on slide 2 change “Revnue” to “Revenue”; on slide 2 rewrite “Asia flat” as “Asia up 2 %”; fill “Subline 2” on slide 2; move “Callout” on slide 2; change 1 table cell on slide 2. To undo: click on the slide, then press Ctrl+Z once.",
+      "Fix the revenue slide. Change 1 slide: on slide 2 change “Revnue” to “Revenue”; on slide 2 rewrite “Asia flat” as “Asia up 2 %”; fill “Subline 2” on slide 2; move “Callout” on slide 2; on slide 2 set a table cell to “13 %”. To undo: click on the slide, then press Ctrl+Z once.",
     );
     const draft = powerpointAcceptedChange(`call-${calls}`)!;
     expect(draft.ops.map((op) => op.op)).toEqual([
@@ -471,8 +471,46 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       ]),
     );
     expect(accepted.approval_preview.summary).toContain(
-      "change 1 table cell on slide 2",
+      "on slide 2 set a table cell to “Forecast”",
     );
+  });
+
+  it("names the new text of a table edit, shortened, on the card", async () => {
+    const summary = async (list: Parameters<typeof cells>[1]) =>
+      receipt(await submit([cells("12", list)])).approval_preview.summary;
+    expect(
+      await summary([
+        {
+          row: 0,
+          column: 1,
+          old: "Actual",
+          text: "Natural hedge and 12-month forward cover",
+        },
+      ]),
+    ).toContain(
+      "on slide 2 set a table cell to “Natural hedge and 12-month forward cover”",
+    );
+    expect(
+      await summary([
+        {
+          row: 0,
+          column: 1,
+          old: "Actual",
+          text: "Natural hedge, 12-month forward cover and options",
+        },
+      ]),
+    ).toContain(
+      "on slide 2 set a table cell to “Natural hedge, 12-month forward cover a…”",
+    );
+    expect(
+      await summary([{ row: 0, column: 1, old: "Actual", text: "" }]),
+    ).toContain("on slide 2 empty the table cell “Actual”");
+    expect(
+      await summary([
+        { row: 0, column: 0, old: "Plan", text: "" },
+        { row: 0, column: 1, old: "Actual", text: "Budget" },
+      ]),
+    ).toContain("on slide 2 set 2 table cells (“Budget”, …)");
   });
 
   it("refuses two operations on one text range, a shape placed twice and edits on a deleted slide", async () => {

@@ -1928,6 +1928,116 @@ msgid "chainedApproval.title"
 msgstr "Diese Änderung erlauben?"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.applied"
+msgstr "Angewendet"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.applying"
+msgstr "Wird angewendet…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.changesMade"
+msgstr "{count, plural, one {# Änderung vorgenommen} other {# Änderungen vorgenommen}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.leftOut"
+msgstr "{leftOut} ausgelassen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.notApplied"
+msgstr "Nicht angewendet"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.partial"
+msgstr "Teilweise angewendet"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmed"
+msgstr "Nicht bestätigt"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmedText"
+msgstr "Es ist nicht sicher, ob die Änderung vorgenommen wurde."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmedUndo"
+msgstr "{steps, plural, one {Rückgängig machen braucht # Schritt.} other {Rückgängig machen braucht # Schritte.}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.undoSteps"
+msgstr "{count, plural, one {# Schritt zum Rückgängigmachen} other {# Schritte zum Rückgängigmachen}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.busy"
+msgstr "Eine andere Änderung lief noch. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.changeRequested"
+msgstr "Sie haben eine andere Änderung gewünscht. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.denied"
+msgstr "Sie haben diese Änderung abgelehnt. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.failed"
+msgstr "Die Änderung konnte nicht vorgenommen werden. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.neverAllowed"
+msgstr "Sie haben „Nie erlauben“ gewählt. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.otherItem"
+msgstr "Inzwischen ist eine andere Datei geöffnet. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.paneGone"
+msgstr "Der Erato-Bereich wurde geschlossen, bevor die Änderung vorgenommen wurde."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.stale"
+msgstr "Die Datei hat sich geändert, nachdem diese Änderung geprüft wurde. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.stopped"
+msgstr "Angehalten, bevor etwas geändert wurde."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.turnedOff"
+msgstr "Diese Art von Änderung ist ausgeschaltet. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.unavailable"
+msgstr "Diese Änderung kann hier nicht vorgenommen werden. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.withdrawn"
+msgstr "Sie erlauben diese Änderungen nicht mehr. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatUsageAdvisory.tsx
 msgid "chat.ai_usage_advisory"
 msgstr "Sie interagieren mit einem KI-Chatbot. Generierte Antworten können sachliche Fehler enthalten und sollten vor der Verwendung überprüft werden."

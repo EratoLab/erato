@@ -1552,6 +1552,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyTableCell"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.fillNamed"
 msgstr ""
 
@@ -1659,9 +1664,19 @@ msgid "officeAddin.powerpoint.changes.rewriteParagraph"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCell"
+msgstr ""
+
+#. js-lingui-explicit-id
 #. placeholder {0}: op.cells.length
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.tableCells"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCellsNamed"
 msgstr ""
 
 #. js-lingui-explicit-id

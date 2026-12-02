@@ -75,6 +75,7 @@ import { isEmailDraftHtml } from "@/utils/emailClipboard";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
 import { APPROVAL_CARD_SHELL_CLASS } from "./ApprovalDecisionActions";
+import { ChainedApplyOutcomeRow } from "./ChainedApplyOutcomeRow";
 import { ClientToolFileApprovals } from "./ClientToolFileApproval";
 import { CollapsibleCodeBlock } from "./CollapsibleCodeBlock";
 import { EratoAppointmentBlock } from "./EratoAppointmentBlock";
@@ -93,6 +94,7 @@ import {
   useCodeBlockSurfaceStyle,
 } from "./SyntaxHighlightedCode";
 import { approvalStopState } from "./approvalItems";
+import { chainedApplyOutcomesOf } from "./chainedApplyOutcome";
 import {
   EXPLAIN_SLOT_TAG,
   MESSAGE_CONTENT_DATA_UI,
@@ -1651,6 +1653,11 @@ export const MessageContent = memo(function MessageContent({
     [content],
   );
 
+  const chainedOutcomes = React.useMemo(
+    () => chainedApplyOutcomesOf(messageContent, toolDecisions, hostArtifact),
+    [messageContent, toolDecisions, hostArtifact],
+  );
+
   // A waiting task's item settles with its slot: the last `tool_use` of the
   // parent's call, as the server reads it.
   const slotStatuses = React.useMemo(() => {
@@ -2240,6 +2247,19 @@ export const MessageContent = memo(function MessageContent({
                     key={`reminder-${confirmation.itemId}`}
                     confirmation={confirmation}
                     readOnly={readOnly}
+                  />
+                ) : null;
+              })}
+              {cluster.parts.map((tracePart) => {
+                const outcome =
+                  tracePart.content_type === "tool_use" &&
+                  tracePart.tool_call_id
+                    ? chainedOutcomes.get(tracePart.tool_call_id)
+                    : undefined;
+                return outcome ? (
+                  <ChainedApplyOutcomeRow
+                    key={`chained-outcome-${outcome.callId}`}
+                    outcome={outcome}
                   />
                 ) : null;
               })}
