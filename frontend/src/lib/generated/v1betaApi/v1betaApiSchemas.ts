@@ -2165,6 +2165,10 @@ export type ContentPartToolRejection = {
 
 export type ContentPartTurnInstructionMarker = {
   /**
+   * For `interrupted_reply`: what the user heard of the reply.
+   */
+  heard?: string;
+  /**
    * The instruction type, e.g. `spoken_reply`.
    */
   kind: string;
@@ -3450,6 +3454,17 @@ export type MessageSubmitRequest = {
    * @example ["00000000-0000-0000-0000-000000000000"]
    */
   input_files_ids?: string[];
+  /**
+   * When the user stopped or talked over the voice of the reply named by
+   * `previous_message_id` before its end: what the voice had said of it,
+   * in the voice's words, from the start of what it read for the reply's
+   * last response, or the end of that starting with "…". The model is told
+   * on this turn, and sees that reply's spoken part only up to there from
+   * now on. Ignored unless it is what that reply's voice read.
+   *
+   * @example Morgen um zwei.
+   */
+  interrupted_reply_heard?: string;
   /**
    * Whether a newly created chat offers the model MCP write tools and
    * client actions. Defaults to enabled. Ignored when existing_chat_id is

@@ -285,7 +285,7 @@ describe("the voice through the app shell", () => {
     // After an interruption the shell plays the piece again from its start:
     // its passage goes on from there.
     emitHostShellEvent("voiceAudio.started", { id: second.id, at: 1_009_000 });
-    expect(scheduled).toHaveBeenLastCalledWith("Hallo.", 1008.5, 1009.25);
+    expect(scheduled).toHaveBeenLastCalledWith("Hallo.", 1008.5, 1009.25, true);
     emitHostShellEvent("voiceAudio.played", {
       id: second.id,
       at: 1_009_250,
@@ -548,7 +548,7 @@ describe("the voice through the app shell", () => {
       id: played(request)[2].id,
       at: 5000,
     });
-    expect(scheduled).toHaveBeenLastCalledWith("Satz.", 5, 5.4);
+    expect(scheduled).toHaveBeenLastCalledWith("Satz.", 5, 5.4, true);
   });
 
   it("plays what it has at once when told nothing more is coming", async () => {

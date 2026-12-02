@@ -655,6 +655,11 @@ pub(crate) fn resolve_directive_markers_with_config(
                             &crate::services::spoken_language::english_name(code),
                         )
                     }
+                    StoredTurnInstructionKind::Known(
+                        crate::config::TurnInstructionKind::InterruptedReply,
+                    ) => config
+                        .turn_instructions
+                        .interrupted_reply_text(marker.heard.as_deref()?),
                     StoredTurnInstructionKind::Known(kind) => config
                         .turn_instructions
                         .prompt(*kind)

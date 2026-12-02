@@ -24,6 +24,12 @@ Typical "Notable changes" categories to copy & paste:
 
 ## [Unreleased]
 
+### Notable changes
+
+#### Features and enhancements
+
+**The model knows how much of a spoken reply was heard.** When the user stops or talks over the voice before a reply is read to its end, the next message tells the model what they heard, once, and from then on a spoken turn sees that reply's spoken part only up to there; the chat keeps the whole reply. The wording is `turn_instructions.interrupted_reply`.
+
 ## [0.10.0] - 2026-12-02
 
 ### Notable changes

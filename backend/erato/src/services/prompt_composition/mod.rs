@@ -113,15 +113,20 @@ pub use types::{
 /// spoken-reply style, when set; in the `natural` style also the built-in
 /// protocol that asks for a spoken part and a written part. A `precise` reply
 /// is read as written, as before the split existed. A reply not read back
-/// gets none.
+/// gets none. A turn after a reply whose voice the user cut off says what
+/// they heard of it, however this turn was sent.
 pub fn turn_instructions_for_turn(
     config: &TurnInstructionsConfig,
     read_back: Option<ReplySpeechWording>,
     spoken_language: Option<&str>,
+    heard_of_interrupted_reply: Option<&str>,
 ) -> BTreeSet<TurnInstruction> {
     let mut instructions = BTreeSet::new();
     if let Some(code) = spoken_language {
         instructions.insert(TurnInstruction::SpokenLanguage(code.to_string()));
+    }
+    if let Some(heard) = heard_of_interrupted_reply {
+        instructions.insert(TurnInstruction::InterruptedReply(heard.to_string()));
     }
     let Some(wording) = read_back else {
         return instructions;

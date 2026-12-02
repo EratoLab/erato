@@ -20,6 +20,7 @@ use crate::models::message::{
     ContentPartTurnInstructionMarker, GenerationInputMessages, GenerationParameters, InputMessage,
     MessageRole, MessageSchema,
 };
+use crate::services::speech::heard;
 use crate::services::template_rendering::contexts::system_prompt::SystemPromptContext;
 use eyre::Report;
 use sea_orm::prelude::Uuid;
@@ -126,6 +127,20 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
         }
     }
     previous_messages.reverse();
+
+    // The reply whose voice the user cut off, as the server checked it, is
+    // replayed as far as they heard its spoken parts.
+    let interrupted_reply =
+        crate::models::message::get_input_interrupted_reply_from_message(&previous_message)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "Cannot read what was heard of the reply");
+                None
+            });
+    let heard_of = |message_id: Uuid| {
+        interrupted_reply
+            .clone()
+            .filter(|reply| reply.reply_id == message_id)
+    };
 
     // 4. Find the most recent message with generation_input_messages
     let most_recent_with_gen_input = previous_messages
@@ -432,6 +447,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                 if include_raw_assistant {
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
+                        heard: heard_of(prev_msg.id),
                     });
                 }
             }
@@ -481,6 +497,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                     }
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
+                        heard: heard_of(prev_msg.id),
                     });
                 }
                 // System and Tool messages are embedded in the content, not tracked separately here
@@ -665,6 +682,7 @@ pub async fn resolve_sequence(
                     content: ContentPart::TurnInstructionMarker(ContentPartTurnInstructionMarker {
                         kind: kind.stored(),
                         language: kind.language().map(str::to_string),
+                        heard: kind.heard().map(str::to_string),
                     }),
                 });
             }
@@ -760,18 +778,21 @@ pub async fn resolve_sequence(
                 }
             }
 
-            AbstractChatSequencePart::PreviousAssistantMessage { message_id } => {
+            AbstractChatSequencePart::PreviousAssistantMessage { message_id, heard } => {
                 let message = message_repo.get_message_by_id(&message_id).await?;
                 let parsed = MessageSchema::validate(&message.raw_message)?;
                 let offered = OfferedClientTools::from_generation_parameters(
                     message.generation_parameters.as_ref(),
                 );
+                let content = match heard {
+                    Some(heard) => heard::cut_off(parsed.content, &heard),
+                    None => parsed.content,
+                };
                 // A turn that asks for a spoken part sees what the user heard
                 // before, so a request to hear more is not taken as already
                 // answered by the longer written text. A turn that does not
                 // ask gets the written text alone, or it would copy the format.
-                let content = parsed
-                    .content
+                let content = content
                     .into_iter()
                     .filter(|part| asks_for_spoken_part || !matches!(part, ContentPart::Spoken(_)))
                     .collect();

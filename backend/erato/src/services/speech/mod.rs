@@ -1,6 +1,7 @@
 pub mod audio_cpp;
 pub mod gemini;
 pub mod gemini_live;
+pub mod heard;
 pub mod openai;
 pub mod openai_realtime;
 pub mod readings;

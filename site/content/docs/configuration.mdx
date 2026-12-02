@@ -3502,7 +3502,7 @@ server = "Ich sehe in {server} nach."
 
 Whether and how a reply is spoken in conversation mode. Approval cards have their own setting, `approval_speech`.
 
-With `natural`, one model call writes two parts: first a short spoken part for the ear, then the complete written answer, the same a typed question would get, with lists, tables and code. The voice says only the spoken part and starts as soon as it is written; the chat keeps the written answer, and shows what the voice said, folded, above it where `show_in_chat` is on. After a tool call the next model call starts again with a spoken part. The spoken part's style comes from `turn_instructions.spoken_reply`; without it, the built-in instruction asks for one to three short sentences, unless the user asks to hear more. The built-in instruction also says that the listener may only hear the spoken part, so what they ask to hear goes into it. A spoken part that runs past about six minutes of speech before it closes stops being one. The instruction that asks for the two parts is built into Erato, in English, and the model answers in the user's language. A reply that does not keep the format is stored as written and read as written, and counted in `erato_reply_split_fallback_total`. For pure conversation ("Danke", "Hallo") the model may write no written part; the spoken text is then the message. A later spoken turn in this style also sees what the voice said in earlier replies, so the model knows what the user heard; any other turn sees only the written answers.
+With `natural`, one model call writes two parts: first a short spoken part for the ear, then the complete written answer, the same a typed question would get, with lists, tables and code. The voice says only the spoken part and starts as soon as it is written; the chat keeps the written answer, and shows what the voice said, folded, above it where `show_in_chat` is on. After a tool call the next model call starts again with a spoken part. The spoken part's style comes from `turn_instructions.spoken_reply`; without it, the built-in instruction asks for one to three short sentences, unless the user asks to hear more. The built-in instruction also says that the listener may only hear the spoken part, so what they ask to hear goes into it. A spoken part that runs past about six minutes of speech before it closes stops being one. The instruction that asks for the two parts is built into Erato, in English, and the model answers in the user's language. A reply that does not keep the format is stored as written and read as written, and counted in `erato_reply_split_fallback_total`. For pure conversation ("Danke", "Hallo") the model may write no written part; the spoken text is then the message. A later spoken turn in this style also sees what the voice said in earlier replies, so the model knows what the user heard; any other turn sees only the written answers. When the user stopped or talked over the voice before a reply's end, a later spoken turn sees its spoken part only up to where the voice was, ending in "…" mid-sentence (for a reply that only spoke, its text); its written answer and tool calls stay, and the chat keeps the whole reply (see `turn_instructions.interrupted_reply`).
 
 With `precise`, the reply is read as written, as before this setting existed: `turn_instructions.spoken_reply`, when set, shapes the whole reply, and the voice reads that text with the same clean-up as the read-aloud button (tables and code are not read out). Without `spoken_reply`, the model writes as for a typed message.
 
@@ -8478,20 +8478,33 @@ Regenerating or editing a message adds none. A type or setting the backend does
 not know is ignored and logged as a warning at startup, so a content package
 that is newer than the backend does not stop it from starting.
 
-| Type              | Applies when                                                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spoken_reply`    | The reply is read back: a turn sent in conversational audio mode where replies are spoken (`audio_conversational.reply_speech.spoken`) and `audio_conversational.speech_provider` is set. |
-| `spoken_language` | The user spoke the turn in conversational audio mode: the instruction names the language they spoke.                                                                                      |
+| Type                | Applies when                                                                                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spoken_reply`      | The reply is read back: a turn sent in conversational audio mode where replies are spoken (`audio_conversational.reply_speech.spoken`) and `audio_conversational.speech_provider` is set. |
+| `spoken_language`   | The user spoke the turn in conversational audio mode: the instruction names the language they spoke.                                                                                      |
+| `interrupted_reply` | The user stopped or talked over the voice of the reply this turn answers before it reached the end, typed or spoken: the instruction says what they heard of it.                          |
 
 #### `turn_instructions.<type>.prompt`
 
 {/* erato_toml_config_key: turn_instructions.spoken_reply.prompt */}
 {/* erato_toml_config_key: turn_instructions.spoken_language.prompt */}
+{/* erato_toml_config_key: turn_instructions.interrupted_reply.prompt */}
 
 The instruction text. Unset or blank, `spoken_reply` adds nothing.
 `spoken_language` then says "The user spoke {language} in this turn.";
 `{language}` is the English name of the language the user spoke, as Erato
-decided it from the transcription.
+decided it from the transcription. `interrupted_reply` then says "Your
+previous spoken reply was cut off by the user after: “{heard}” They heard
+only that part. Respond to what they just said. Don't repeat what they heard;
+offer the rest only if it still matters."; `{heard}` is what the voice had
+said, in its words, as the page estimated it from what was playing, ending in
+"…" where the voice stopped mid-sentence. The server reads the reply the way
+the voice did, in the language it spoke, and takes the page's text only where
+it is the start of what the voice read for the reply's last response (after an
+approval, the answer that followed it) or, sent shortened to its end, a
+stretch of it; otherwise, and for a reply read to its end, nothing is added.
+Editing or regenerating the message keeps what was heard of the reply but adds
+no note.
 
 **Type:** `string`
 

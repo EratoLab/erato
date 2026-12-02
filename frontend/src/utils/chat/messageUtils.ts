@@ -138,6 +138,8 @@ export interface SubmitStreamRequestBody {
   conversational_audio_back?: boolean;
   /** The language the message was spoken in, in conversational audio mode. */
   spoken_language?: string;
+  /** What was heard of the reply this message answers, when its voice was cut off. */
+  interrupted_reply_heard?: string;
   mcp_write_tools_enabled?: boolean;
   disabled_mcp_server_ids?: string[];
   disabled_mcp_tools?: string[];

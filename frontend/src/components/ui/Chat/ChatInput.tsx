@@ -56,6 +56,7 @@ import {
   replySoundedAtPause,
   resumeSpeechPlayback,
   stopSpeechPlayback,
+  stopSpeechPlaybackByUser,
   useSpeechPlayback,
   voiceTextAtPause,
 } from "@/hooks/audio/speechPlayback";
@@ -3412,7 +3413,7 @@ export const ChatInput = ({
     if (isRecording) {
       toggleAudioRecording();
     }
-    stopSpeechPlayback();
+    stopSpeechPlaybackByUser();
     stopApprovalSpeech();
     setIsAudioMode(false);
   }, [
@@ -3532,7 +3533,7 @@ export const ChatInput = ({
     });
     overWaitLineRef.current = false;
     if (turn === "message") {
-      stopSpeechPlayback();
+      stopSpeechPlaybackByUser();
       // Only words said over the reply's own voice stop the reply, and only
       // a turn the auto-send will send: words over a wait line wait for the
       // answer, and one cut off by the time limit stays in the composer.

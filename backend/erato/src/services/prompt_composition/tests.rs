@@ -2036,7 +2036,7 @@ mod test_cases {
             abstract_seq.parts.iter().any(|part| {
                 matches!(
                     part,
-                    AbstractChatSequencePart::PreviousAssistantMessage { message_id }
+                    AbstractChatSequencePart::PreviousAssistantMessage { message_id, .. }
                     if *message_id == msg2_id
                 )
             }),

@@ -406,6 +406,7 @@ export class ShellVoiceAudio {
         passage.text,
         startsAt - passage.offset,
         startsAt + piece.seconds,
+        true,
       );
     piece.logged = true;
   }

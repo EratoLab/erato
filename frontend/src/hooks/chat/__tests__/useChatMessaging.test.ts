@@ -5,7 +5,12 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { setIdToken } from "@/auth/tokenStore";
 import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
-import { useSpeechPlayback } from "@/hooks/audio/speechPlayback";
+import {
+  forgetInterruptedReply,
+  putBackInterruptedReply,
+  takeInterruptedReply,
+  useSpeechPlayback,
+} from "@/hooks/audio/speechPlayback";
 import * as waitLines from "@/hooks/audio/waitLines";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { clientOperationHandlerRegistry } from "@/lib/clientOperations/handlers";
@@ -122,6 +127,13 @@ vi.mock("@/utils/sse/sseClient", () => {
     }),
   };
 });
+
+vi.mock("@/hooks/audio/speechPlayback", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/audio/speechPlayback")>()),
+  takeInterruptedReply: vi.fn(),
+  putBackInterruptedReply: vi.fn(),
+  forgetInterruptedReply: vi.fn(),
+}));
 
 vi.mock("@/hooks/audio/waitLines", async (importOriginal) => {
   const actual =
@@ -880,6 +892,8 @@ describe("useChatMessaging", () => {
       const { result } = renderHook(() => useChatMessaging("chat1"), {
         wrapper: TestWrapper,
       });
+      vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hi");
+      vi.mocked(putBackInterruptedReply).mockClear();
       await act(async () => {
         await result.current.sendMessage("Anything new?");
       });
@@ -902,7 +916,9 @@ describe("useChatMessaging", () => {
         byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
       });
 
-      // Not an error: another turn holds the lease, so attach to it.
+      // Not an error: another turn holds the lease, so attach to it. The
+      // queued draft still answers the reply whose voice was cut off.
+      expect(putBackInterruptedReply).toHaveBeenCalledWith("msg2", "Hi");
       expect(result.current.error).toBeNull();
       expect(mockCreateSSEConnection).toHaveBeenCalledWith(
         "/api/v1beta/me/messages/resumestream",
@@ -985,6 +1001,32 @@ describe("useChatMessaging", () => {
       expect(result.current.isPendingResponse).toBe(false);
       expect(result.current.messageOrder).toHaveLength(0);
       expect(byUrl["/api/v1beta/me/messages/resumestream"]).toBeUndefined();
+    });
+
+    it("keeps what was heard of the reply for a draft the budget refused", async () => {
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hi");
+      vi.mocked(putBackInterruptedReply).mockClear();
+      await act(async () => {
+        await result.current.sendMessage("Keep my draft");
+      });
+      const refusal = new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+        {
+          status: 403,
+          statusText: "Forbidden",
+          body: JSON.stringify({ code: "budget_limit_reached" }),
+        },
+      );
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
+      });
+      expect(putBackInterruptedReply).toHaveBeenCalledWith("msg2", "Hi");
     });
 
     // The `refusedFiles.every(...)` conjunct on the handoff is not a dead
@@ -4502,7 +4544,7 @@ describe("useChatMessaging", () => {
     expect(result.current.messageOrder).toHaveLength(0);
   });
 
-  it("sends the last reply as the previous message, not the placeholder it adds for the new one", async () => {
+  const lastReplyAnswered = () =>
     mockUseChatMessages.mockReturnValue({
       data: {
         messages: [
@@ -4530,24 +4572,61 @@ describe("useChatMessaging", () => {
       error: null,
       refetch: vi.fn().mockResolvedValue({}),
     });
+  const sentFollowUp = async () => {
     const { result } = renderHook(() => useChatMessaging("chat-123"), {
       wrapper: TestWrapper,
     });
-
-    // The connection still open from the resume attempt makes the send wait
-    // before it reads the conversation, after its placeholders have rendered.
     await act(async () => {
       await result.current.sendMessage("Follow-up");
     });
-
     const submit = mockCreateSSEConnection.mock.calls
       .filter((call: unknown[]) =>
         (call[0] as string).endsWith("/submitstream"),
       )
       .at(-1);
-    expect(JSON.parse(submit?.[1].body as string)).toMatchObject({
-      previous_message_id: "msg-asst-1",
+    return JSON.parse(submit?.[1].body as string) as Record<string, unknown>;
+  };
+
+  it("sends the last reply as the previous message, not the placeholder it adds for the new one", async () => {
+    lastReplyAnswered();
+    // The connection still open from the resume attempt makes the send wait
+    // before it reads the conversation, after its placeholders have rendered.
+    const body = await sentFollowUp();
+    expect(body).toMatchObject({ previous_message_id: "msg-asst-1" });
+    expect(body).not.toHaveProperty("interrupted_reply_heard");
+  });
+
+  it("tells the server what was heard of the reply it answers when its voice was cut off", async () => {
+    lastReplyAnswered();
+    vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hello!");
+    const body = await sentFollowUp();
+    expect(takeInterruptedReply).toHaveBeenLastCalledWith("msg-asst-1");
+    expect(body.interrupted_reply_heard).toBe("Hello!");
+  });
+
+  it("keeps what was heard for the next send when the server never took the message", async () => {
+    lastReplyAnswered();
+    vi.mocked(takeInterruptedReply).mockReturnValueOnce("Hello!");
+    vi.mocked(putBackInterruptedReply).mockClear();
+    await sentFollowUp();
+    act(() => {
+      sseCallbacks.onError?.(new Event("error"));
     });
+    expect(putBackInterruptedReply).toHaveBeenCalledWith(
+      "msg-asst-1",
+      "Hello!",
+    );
+  });
+
+  it("forgets what was heard when the chat changes", () => {
+    vi.mocked(forgetInterruptedReply).mockClear();
+    const { rerender } = renderHook(
+      ({ chatId }: { chatId: string }) => useChatMessaging(chatId),
+      { wrapper: TestWrapper, initialProps: { chatId: "chat-123" } },
+    );
+    expect(forgetInterruptedReply).not.toHaveBeenCalled();
+    rerender({ chatId: "chat-456" });
+    expect(forgetInterruptedReply).toHaveBeenCalled();
   });
 
   describe("X-Erato-Platform header", () => {
