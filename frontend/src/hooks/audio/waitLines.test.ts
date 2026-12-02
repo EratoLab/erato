@@ -189,6 +189,25 @@ describe("wait lines", () => {
     expect(playback.useSpeechPlayback.getState().playing).toBe(true);
   });
 
+  it("knows which line sounded when, for a turn that began over it or just after", async () => {
+    const { playback, lines } = await setup();
+    playback.beginSpeechResponse("s");
+    lines.beginWaitTurn("s");
+    await vi.advanceTimersByTimeAsync(3000);
+    const said = Date.now();
+    expect(lines.waitLinesSounding(said - 100)).toEqual([]);
+    // Scheduled just ahead of now, half a second long.
+    expect(lines.waitLinesSounding(said + 200)).toEqual(["Einen Moment."]);
+    expect(lines.waitLinesSounding(said + 1500)).toEqual(["Einen Moment."]);
+    // The person's answer long after the line is theirs.
+    expect(
+      lines.waitLinesSounding(said + lines.WAIT_LINE_HEARD_AFTER_MS + 1000),
+    ).toEqual([]);
+    // Another turn does not forget it: the time decides.
+    lines.beginWaitTurn("t");
+    expect(lines.waitLinesSounding(said + 1000)).toEqual(["Einen Moment."]);
+  });
+
   it("says nothing once the answer has started", async () => {
     const { playback, lines } = await setup();
     playback.beginSpeechResponse("s");

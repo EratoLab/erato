@@ -515,6 +515,16 @@ pub async fn resolve_sequence(
     // Composition runs at the start of a user turn, so every tool call it
     // replays belongs to an earlier one — see `replay_policy`.
     let replay_policy = abstract_seq.replay_policy;
+    let asks_for_spoken_part = abstract_seq.parts.iter().any(|part| {
+        matches!(
+            part,
+            AbstractChatSequencePart::TurnInstruction {
+                kind: super::types::TurnInstruction::Builtin(
+                    crate::models::message::BuiltinTurnInstruction::SpokenAndWritten
+                ),
+            }
+        )
+    });
 
     for part in abstract_seq.parts {
         match part {
@@ -720,6 +730,13 @@ pub async fn resolve_sequence(
                                 // Receipts from before ERMAIN-1274 become real
                                 // calls again.
                                 let input_msg = normalize_historical_input_message(input_msg);
+                                let Some(input_msg) = (if asks_for_spoken_part {
+                                    Some(input_msg)
+                                } else {
+                                    without_spoken_parts(input_msg)
+                                }) else {
+                                    continue;
+                                };
                                 if include_system || !matches!(input_msg.role, MessageRole::System)
                                 {
                                     input_messages.push(input_msg);
@@ -749,13 +766,14 @@ pub async fn resolve_sequence(
                 let offered = OfferedClientTools::from_generation_parameters(
                     message.generation_parameters.as_ref(),
                 );
-                // An earlier reply's written text stands on its own; its
-                // spoken part shown here would be copied on a later turn
-                // that did not ask for the format.
+                // A turn that asks for a spoken part sees what the user heard
+                // before, so a request to hear more is not taken as already
+                // answered by the longer written text. A turn that does not
+                // ask gets the written text alone, or it would copy the format.
                 let content = parsed
                     .content
                     .into_iter()
-                    .filter(|part| !matches!(part, ContentPart::Spoken(_)))
+                    .filter(|part| asks_for_spoken_part || !matches!(part, ContentPart::Spoken(_)))
                     .collect();
                 input_messages.extend(
                     replay_assistant_content(&parsed.role, content)
@@ -809,6 +827,30 @@ pub async fn resolve_sequence(
     let resolved = ResolvedChatSequence::new(input_messages);
 
     Ok((resolved, unresolved))
+}
+
+/// An earlier reply from a saved prompt, for a turn that does not ask for a
+/// spoken part: a spoken turn saved its history with the spoken parts, and
+/// this turn would copy them. `None` when nothing but a spoken part is left.
+fn without_spoken_parts(message: InputMessage) -> Option<InputMessage> {
+    if message.role != MessageRole::Assistant {
+        return Some(message);
+    }
+    match message.content {
+        ContentPart::Spoken(_) => None,
+        ContentPart::Text(ContentPartText { text }) => {
+            crate::services::speech::reply_split::without_spoken_markup(&text).map(|text| {
+                InputMessage {
+                    role: message.role,
+                    content: ContentPart::Text(ContentPartText { text }),
+                }
+            })
+        }
+        content => Some(InputMessage {
+            role: message.role,
+            content,
+        }),
+    }
 }
 
 /// Shared with the approval continuation, which rebuilds the model context of a

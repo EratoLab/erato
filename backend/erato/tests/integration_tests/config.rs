@@ -5011,9 +5011,11 @@ enable_builtin_ms_office_addin = true
     assert_eq!(review.platform.as_deref(), Some("outlook"));
     assert_eq!(
         review.allowed_args,
-        vec!["full_body", "body_format", "recipients"]
+        vec!["full_body", "kept_tail", "body_format", "recipients"]
     );
     assert!(review.template.contains("{{full_body}}"));
+    assert!(review.template.contains("{{kept_tail}}"));
+    assert!(review.template.contains("<!-- erato:replace-draft -->"));
     assert!(review.template.contains("erato-email-html"));
     assert!(!review.template.contains("{{body_format}}"));
 }

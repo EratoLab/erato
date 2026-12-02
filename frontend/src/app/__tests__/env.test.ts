@@ -2,6 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { env } from "@/app/env";
 
+describe("sharing user display mode", () => {
+  afterEach(() => {
+    delete window.SHARING_USER_DISPLAY_MODE;
+  });
+
+  it("defaults to name and reads the backend's name-and-email setting", () => {
+    expect(env().sharingUserDisplayMode).toBe("name");
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    expect(env().sharingUserDisplayMode).toBe("name_and_email");
+  });
+});
+
 describe("env assistantsEnableDirectOrganizationSharing", () => {
   afterEach(() => {
     delete window.ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING;
@@ -208,6 +220,54 @@ describe("env audioConversationalTalkOverVoice", () => {
       "300",
     );
     expect(env().audioConversationalTalkOverVoiceMinSpeechMs).toBe(300);
+  });
+});
+
+describe("env audioConversationalVoiceMediaStreamOutput", () => {
+  afterEach(() => {
+    delete window.AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT;
+    vi.unstubAllEnvs();
+  });
+
+  it("is on unless the deployment says false", () => {
+    expect(env().audioConversationalVoiceMediaStreamOutput).toBe(true);
+    window.AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT = "yes";
+    expect(env().audioConversationalVoiceMediaStreamOutput).toBe(true);
+  });
+
+  it.each([false, "false"])("is off for %s", (value) => {
+    window.AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT = value;
+    expect(env().audioConversationalVoiceMediaStreamOutput).toBe(false);
+  });
+
+  it("prefers the Vite override", () => {
+    window.AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT = false;
+    vi.stubEnv("VITE_AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT", "true");
+    expect(env().audioConversationalVoiceMediaStreamOutput).toBe(true);
+  });
+});
+
+describe("env audioConversationalShellVoice", () => {
+  afterEach(() => {
+    delete window.AUDIO_CONVERSATIONAL_SHELL_VOICE;
+    vi.unstubAllEnvs();
+  });
+
+  it("is on unless the deployment says false", () => {
+    expect(env().audioConversationalShellVoice).toBe(true);
+    window.AUDIO_CONVERSATIONAL_SHELL_VOICE = "yes";
+    expect(env().audioConversationalShellVoice).toBe(true);
+  });
+
+  it.each([false, "false"])("is off for %s", (value) => {
+    window.AUDIO_CONVERSATIONAL_SHELL_VOICE = value;
+    expect(env().audioConversationalShellVoice).toBe(false);
+  });
+
+  it("prefers the Vite override", () => {
+    window.AUDIO_CONVERSATIONAL_SHELL_VOICE = false;
+    vi.stubEnv("VITE_AUDIO_CONVERSATIONAL_SHELL_VOICE", "true");
+    expect(env().audioConversationalShellVoice).toBe(true);
   });
 });
 

@@ -31,6 +31,22 @@ export interface FakeShape {
   isDecorative?: boolean;
 }
 
+export interface FakeLayout {
+  id: string;
+  name: string;
+  shapes: FakeShape[];
+  /** Loading the layout's shapes fails its batch. */
+  shapesRefused?: boolean;
+}
+
+export interface FakeMaster {
+  id: string;
+  name: string;
+  layouts: FakeLayout[];
+  /** Graphics and placeholders on the master itself. */
+  shapes?: FakeShape[];
+}
+
 export interface FakeSlide {
   id: string;
   layout?: string;
@@ -67,6 +83,7 @@ export interface FakeDeck {
   pictureFails?: boolean;
   /** A batch that asks for a slide picture settles only on `host.releaseHang()`. */
   pictureHangs?: boolean;
+  masters?: FakeMaster[];
 }
 
 export interface FakeFile {
@@ -404,6 +421,34 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     });
   };
 
+  const layoutShapes = (layout: FakeLayout): Fake => {
+    const shapes = collection(state, layout.shapes.map(shapeProxy));
+    if (layout.shapesRefused)
+      shapes.load = () => {
+        fail("layout shapes refused");
+        return shapes;
+      };
+    return shapes;
+  };
+  const masterProxy = (master: FakeMaster): Fake =>
+    fake(
+      state,
+      { id: () => master.id, name: () => master.name },
+      {
+        shapes: collection(state, (master.shapes ?? []).map(shapeProxy)),
+        layouts: collection(
+          state,
+          master.layouts.map((layout) =>
+            fake(
+              state,
+              { id: () => layout.id, name: () => layout.name },
+              { shapes: layoutShapes(layout) },
+            ),
+          ),
+        ),
+      },
+    );
+
   const context = {
     presentation: {} as Record<string, unknown>,
     sync: (): Promise<void> => {
@@ -438,6 +483,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       state.hang = false;
       context.presentation = {
         slides: presentation(),
+        slideMasters: collection(state, (deck.masters ?? []).map(masterProxy)),
         getSelectedSlides: () => {
           if (deck.selectionFails) fail("no selection in this view");
           const ids = deck.selectedSlideIds ?? [];

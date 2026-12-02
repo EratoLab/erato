@@ -470,6 +470,30 @@ describe("UserPreferencesDialog", () => {
     ).toHaveAttribute("aria-selected", "true");
   });
 
+  it.each([null, '"unknown"', "invalid JSON"])(
+    "persists activity display with stored value %s",
+    (stored) => {
+      if (stored !== null)
+        localStorage.setItem("activity-while-responding", stored);
+      renderDialog({ initialTab: "appearance" });
+      expect(screen.getByRole("tab", { name: "Detailed" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      fireEvent.click(screen.getByRole("tab", { name: "Compact" }));
+      expect(localStorage.getItem("activity-while-responding")).toBe(
+        '"compact"',
+      );
+
+      cleanup();
+      renderDialog({ initialTab: "appearance" });
+      expect(screen.getByRole("tab", { name: "Compact" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    },
+  );
+
   it("leaves the text size to the device inside an app", () => {
     installHostShell({});
     try {
@@ -479,6 +503,9 @@ describe("UserPreferencesDialog", () => {
       expect(
         screen.queryByRole("tablist", { name: "Text size" }),
       ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("tablist", { name: "Activity while responding" }),
+      ).toBeVisible();
     } finally {
       removeHostShell();
     }

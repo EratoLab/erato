@@ -27,18 +27,22 @@ export function useSidebarPage(
   collapsedMode: "hidden" | "slim",
 ) {
   const ref = useRef<HTMLDivElement>(null);
-  const pushed = useSidebarPushesPage(sidebarCollapsed);
+  const pushable = useIsNarrowScreen();
+  const pushed = pushable && !sidebarCollapsed;
   return {
     ref,
     className: clsx(
       ERATO_GEOMETRY_CLASS.sidebarPageGeometry,
-      "transition-[margin,transform] duration-300 ease-in-out motion-reduce:transition-none",
+      // Only the side margin: the app's chat moves its top margin into the
+      // status bar when its first message arrives, which must not slide.
+      "transition-[margin-left,transform] duration-300 ease-in-out motion-reduce:transition-none",
       !sidebarCollapsed &&
         "sm:ml-[var(--sidebar-width-override,var(--theme-layout-sidebar-width))]",
       sidebarCollapsed &&
         collapsedMode === "slim" &&
         "sm:ml-[var(--theme-layout-sidebar-slim-width)]",
     ),
+    "data-sidebar-pushable": pushable ? "" : undefined,
     "data-sidebar-pushed": pushed ? "" : undefined,
     inert: pushed || undefined,
     "aria-hidden": pushed && !SUPPORTS_INERT ? true : undefined,

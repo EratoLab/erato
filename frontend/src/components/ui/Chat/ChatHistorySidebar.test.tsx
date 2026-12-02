@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -31,6 +32,15 @@ const mockUseChatDetail = vi.fn();
 let mockedScheduledLists: Record<string, { data?: unknown; error?: unknown }> =
   {};
 
+vi.mock("@/hooks/useAssistantPins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAssistantPins")>()),
+  useAssistantPins: () => ({
+    pins: [],
+    open: (id: string, select: (id: string) => void) => select(id),
+    menu: () => ({ items: [], entry: { id: "pin", label: "Pin assistant" } }),
+  }),
+}));
+
 vi.mock("@/components/providers/ThemeProvider", () => ({
   useTheme: () => ({
     effectiveTheme: "light",
@@ -38,6 +48,7 @@ vi.mock("@/components/providers/ThemeProvider", () => ({
     // The sidebar reads its logo from here, not from the existence check.
     assetPaths: { assistantAvatar: null, sidebarLogo: mockedLogoPath },
   }),
+  useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
 }));
 
 vi.mock("@/config/themeConfig", () => ({
@@ -63,14 +74,22 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   useAssistantHubConfig: () => ({
     data: { enabled: mockedAssistantHubEnabled },
   }),
-  useListScheduledItems: ({
-    queryParams,
-  }: {
-    queryParams: { tab: "upcoming" | "past" };
-  }) => mockedScheduledLists[queryParams.tab] ?? { data: undefined },
+  // A query asked with skipToken (not wanted) gives nothing.
+  useListScheduledItems: (
+    variables: { queryParams: { tab: "upcoming" | "past" } } | symbol,
+  ) =>
+    typeof variables === "object"
+      ? (mockedScheduledLists[variables.queryParams.tab] ?? { data: undefined })
+      : { data: undefined },
+  useFrequentAssistants: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useAuthFeature: () => ({ showLogout: true }),
   useAssistantsFeature: () => ({
     enabled: mockedAssistantsEnabled,
     showRecentItems: false,
@@ -99,7 +118,8 @@ const historyListProps = vi.hoisted(
       onSessionUnarchive?: (sessionId: string) => void;
     }[],
 );
-vi.mock("./ChatHistoryList", () => ({
+vi.mock("./ChatHistoryList", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ChatHistoryList")>()),
   ChatHistoryList: (props: {
     sessions: { id: string }[];
     hasMore?: boolean;
@@ -113,6 +133,7 @@ vi.mock("./ChatHistoryList", () => ({
 }));
 
 vi.mock("./FrequentAssistantsList", () => ({
+  FREQUENT_ASSISTANTS_LIMIT: 5,
   FrequentAssistantsList: () => null,
 }));
 
@@ -400,7 +421,7 @@ describe("ChatHistorySidebar", () => {
       "absolute",
       "left-2",
       "top-2",
-      "z-30",
+      "z-[43]",
     );
     expect(toggle).not.toHaveAttribute("style");
     // The caller positions it, so the primitive must not add `relative`.
@@ -1303,6 +1324,10 @@ describe("ChatHistorySidebar", () => {
       return { onToggleCollapse, onSessionSelect, onNewChat, pickChat };
     };
     const navigationRows = ["New Chat", "Search", "Assistants", "Scheduled"];
+    // On a narrow screen New Chat is the button at the drawer's foot.
+    const narrowControl = (label: string) =>
+      screen.queryByRole("link", { name: label }) ??
+      screen.getByRole("button", { name: label });
 
     it("closes on a narrow screen once the picked chat is opened", async () => {
       mockedNarrowScreen = true;
@@ -1321,7 +1346,7 @@ describe("ChatHistorySidebar", () => {
         mockedNarrowScreen = true;
         const { onToggleCollapse } = await renderOpenSidebar();
 
-        fireEvent.click(screen.getByRole("link", { name: label }));
+        fireEvent.click(narrowControl(label));
 
         expect(onToggleCollapse).toHaveBeenCalledTimes(1);
       },
@@ -1331,9 +1356,27 @@ describe("ChatHistorySidebar", () => {
       mockedNarrowScreen = true;
       const { onNewChat } = await renderOpenSidebar();
 
-      fireEvent.click(screen.getByRole("link", { name: "New Chat" }));
+      fireEvent.click(screen.getByRole("button", { name: "New Chat" }));
 
       expect(onNewChat).toHaveBeenCalledTimes(1);
+    });
+
+    it("puts New Chat at the drawer's foot on a narrow screen and at the top beside the page", async () => {
+      mockedNarrowScreen = true;
+      await renderOpenSidebar();
+      const footer = document.querySelector('[data-ui="sidebar-footer"]')!;
+      expect(
+        within(footer as HTMLElement).getByRole("button", { name: "New Chat" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "New Chat" })).toBeNull();
+
+      cleanup();
+      mockedNarrowScreen = false;
+      await renderOpenSidebar();
+      expect(
+        screen.getByRole("link", { name: "New Chat" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New Chat" })).toBeNull();
     });
 
     it("stays open on a wide screen", async () => {
@@ -1415,15 +1458,10 @@ describe("ChatHistorySidebar", () => {
 
       const scrim = screen.getByTestId("sidebar-scrim");
       const sidebar = document.querySelector('[data-ui="sidebar"]')!;
-      expect(scrim).toHaveClass("fixed", "inset-0", "z-40");
+      // The pushed page stands at 41, over the sidebar; this over both.
+      expect(scrim).toHaveClass("fixed", "inset-0", "z-[42]");
       expect(scrim).not.toHaveClass("pointer-events-none");
-      // Same layer as the sidebar and earlier in the document: the sidebar
-      // paints over it, the page under it.
       expect(sidebar).toHaveClass("z-40");
-      expect(
-        scrim.compareDocumentPosition(sidebar) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
     });
 
     it("lets taps through once the drawer is closed", async () => {
@@ -1438,7 +1476,7 @@ describe("ChatHistorySidebar", () => {
     it("closes on Escape and hands focus to the control that reopens it", async () => {
       mockedNarrowScreen = true;
       await renderDrawer();
-      screen.getByRole("link", { name: "New Chat" }).focus();
+      screen.getByRole("link", { name: "Search" }).focus();
 
       fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 
@@ -1453,7 +1491,7 @@ describe("ChatHistorySidebar", () => {
     it("hands focus that was in the drawer to the reopen control on a tap beside it", async () => {
       mockedNarrowScreen = true;
       await renderDrawer();
-      screen.getByRole("link", { name: "New Chat" }).focus();
+      screen.getByRole("link", { name: "Search" }).focus();
       const scrim = screen.getByTestId("sidebar-scrim");
 
       // A browser blurs on a press that is not prevented; jsdom does not.
@@ -1600,12 +1638,19 @@ describe("ChatHistorySidebar", () => {
       }
     };
 
+    const shellRequest = vi.fn((_name: string, _args?: unknown) =>
+      Promise.resolve(null),
+    );
+    const haptics = () =>
+      shellRequest.mock.calls.filter(([name]) => name === "haptics.play");
+
     beforeEach(() => {
       mockedNarrowScreen = true;
+      shellRequest.mockClear();
       window.ERATO_SHELL = {
         contract: 1,
-        capabilities: { leftEdgeSwipe: 1 },
-        request: () => Promise.resolve(null),
+        capabilities: { leftEdgeSwipe: 1, haptics: 1 },
+        request: shellRequest,
         on: () => () => {},
       };
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
@@ -1652,6 +1697,8 @@ describe("ChatHistorySidebar", () => {
       const edge = screen.getByTestId("sidebar-edge");
       const scrim = screen.getByTestId("sidebar-scrim");
       expect(page()).not.toHaveAttribute("data-sidebar-pushed");
+      // Set before any drag, so a drag starting changes no stacking.
+      expect(page()).toHaveAttribute("data-sidebar-pushable");
 
       touch(edge, "touchstart", 5, 400, 0);
       touch(edge, "touchmove", 145, 400, 400);
@@ -1697,31 +1744,16 @@ describe("ChatHistorySidebar", () => {
       });
     });
 
-    it("brings the page back on a tap on it, keeping its shape until it is back", async () => {
-      vi.useFakeTimers();
-      try {
-        await renderDrawer(true);
-        const scrim = screen.getByTestId("sidebar-scrim");
+    it("brings the page back on a tap on it", async () => {
+      await renderDrawer(true);
+      const scrim = screen.getByTestId("sidebar-scrim");
 
-        fireEvent.click(scrim);
+      fireEvent.click(scrim);
 
-        expect(sidebarMode()).toBe("hidden");
-        expect(page()).not.toHaveAttribute("data-sidebar-pushed");
-        expect(scrim).not.toHaveAttribute("data-sidebar-pushed");
-        expect(page()).toHaveAttribute("data-sidebar-moving");
-
-        act(() => {
-          vi.advanceTimersByTime(250);
-        });
-        expect(page()).toHaveAttribute("data-sidebar-moving");
-        act(() => {
-          vi.advanceTimersByTime(150);
-        });
-        expect(page()).not.toHaveAttribute("data-sidebar-moving");
-        expect(scrim).not.toHaveAttribute("data-sidebar-moving");
-      } finally {
-        vi.useRealTimers();
-      }
+      expect(sidebarMode()).toBe("hidden");
+      expect(page()).not.toHaveAttribute("data-sidebar-pushed");
+      expect(scrim).not.toHaveAttribute("data-sidebar-pushed");
+      expect(page()).toHaveAttribute("data-sidebar-pushable");
     });
 
     it("brings the page back from where it is when turned back during the slide", async () => {
@@ -1739,7 +1771,7 @@ describe("ChatHistorySidebar", () => {
       expect(sidebarMode()).toBe("hidden");
       expect(page().style.transform).toBe("");
       expect(page().style.transition).toBe("");
-      expect(page()).toHaveAttribute("data-sidebar-moving");
+      expect(page()).not.toHaveAttribute("data-sidebar-moving");
     });
 
     it("keeps the page in place on a wide screen", async () => {
@@ -1748,6 +1780,7 @@ describe("ChatHistorySidebar", () => {
 
       expect(sidebarMode()).toBe("expanded");
       expect(page()).not.toHaveAttribute("data-sidebar-pushed");
+      expect(page()).not.toHaveAttribute("data-sidebar-pushable");
     });
 
     it("starts the slide before the page switches", async () => {
@@ -1854,6 +1887,22 @@ describe("ChatHistorySidebar", () => {
       expect(frameQueue.size).toBe(0);
     });
 
+    it("ticks once when a drag opens or closes it, and not when it springs back", async () => {
+      await renderDrawer(false);
+      const edge = screen.getByTestId("sidebar-edge");
+
+      drag(edge, 5, 115, 600);
+      expect(haptics()).toHaveLength(0);
+
+      drag(edge, 5, 185, 600);
+      expect(sidebarMode()).toBe("expanded");
+      expect(haptics()).toEqual([["haptics.play", { kind: "light" }]]);
+
+      drag(drawer(), 250, 60, 600);
+      expect(sidebarMode()).toBe("hidden");
+      expect(haptics()).toHaveLength(2);
+    });
+
     it("springs back from a slow pull short of half", async () => {
       await renderDrawer(false);
 
@@ -1886,6 +1935,70 @@ describe("ChatHistorySidebar", () => {
 
       cleanup();
       expect(mockReleaseLeftEdge).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the edge and its gesture to the app while it draws the list as its panel", async () => {
+      const panelRequest = vi.fn((name: string, _args?: unknown) =>
+        Promise.resolve(name === "chatListPanel.set" ? { set: true } : null),
+      );
+      window.ERATO_SHELL = {
+        contract: 1,
+        capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
+        request: panelRequest,
+        on: () => () => {},
+      };
+      // jsdom paints no canvas: the theme's colours and icons go without.
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      mockReleaseLeftEdge.mockClear();
+      await renderDrawer(false);
+
+      await waitFor(
+        () => expect(screen.queryByTestId("sidebar-edge")).toBeNull(),
+        { timeout: 3000 },
+      );
+      expect(mockReleaseLeftEdge).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(panelRequest).toHaveBeenCalledWith("chatListPanel.open");
+      expect(sidebarMode()).toBe("hidden");
+    });
+
+    const offerPanel = (set: boolean) => {
+      const panelRequest = vi.fn((name: string, _args?: unknown) =>
+        Promise.resolve(name === "chatListPanel.set" ? { set } : null),
+      );
+      window.ERATO_SHELL = {
+        contract: 1,
+        capabilities: { leftEdgeSwipe: 1, chatListPanel: 1, systemMenus: 1 },
+        request: panelRequest,
+        on: () => () => {},
+      };
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      return panelRequest;
+    };
+
+    it("shuts its open drawer once the app draws the list", async () => {
+      offerPanel(true);
+      await renderDrawer(true);
+
+      await waitFor(() => expect(sidebarMode()).toBe("hidden"), {
+        timeout: 3000,
+      });
+    });
+
+    it("keeps its own drawer, edge and gesture where the app does not draw the list", async () => {
+      const panelRequest = offerPanel(false);
+      await renderDrawer(false);
+
+      await waitFor(() =>
+        expect(panelRequest).toHaveBeenCalledWith(
+          "chatListPanel.set",
+          expect.anything(),
+        ),
+      );
+      expect(screen.getByTestId("sidebar-edge")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(panelRequest).not.toHaveBeenCalledWith("chatListPanel.open");
+      expect(sidebarMode()).not.toBe("hidden");
     });
 
     it("opens on a short flick", async () => {
@@ -2037,7 +2150,7 @@ describe("ChatHistorySidebar", () => {
 
       it("gives the page back after a chat is picked in the drawer", async () => {
         await renderDrawer(true);
-        screen.getByRole("link", { name: "New Chat" }).focus();
+        screen.getByRole("link", { name: "Search" }).focus();
 
         act(() => {
           historyListProps.at(-1)?.onSessionSelect?.("chat-2");

@@ -517,6 +517,16 @@ msgstr "Listo"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "Tu borrador cambió después de esta sugerencia. Vuelve a enviar tu solicitud para incluir tus cambios."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftPreservation"
+msgstr "Reemplazar todo el borrador podría quitar imágenes o mensajes anteriores. Selecciona solo el pasaje que quieres reescribir."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.insertAtCursor"
 msgstr "Insertar en el cursor"
 
@@ -542,8 +552,23 @@ msgstr "Abriendo..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraft"
+msgstr "Reemplazar borrador"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraftFailed"
+msgstr "No se ha podido reemplazar el borrador. Asegúrate de que sigue abierto e inténtalo de nuevo."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
 msgid "officeAddin.emailRenderer.replaceSelection"
 msgstr "Reemplazar selección"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replacing"
+msgstr "Reemplazando..."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx

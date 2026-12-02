@@ -1,46 +1,11 @@
 import { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
+import { WarningCircleIcon, WarningIcon } from "@/components/ui/icons";
 import {
-  AttachmentIcon,
-  CalendarIcon,
-  ChatBubbleIcon,
-  ChatLinesIcon,
-  EditIcon,
-  LockIcon,
-  MailIcon,
-  PageIcon,
-  QuoteIcon,
-  TimerIcon,
-  WarningCircleIcon,
-  WarningIcon,
-} from "@/components/ui/icons";
+  COMPOSER_ICONS,
+  composerContextIconName,
+} from "@/lib/shell/icons/composerIcons";
 
-import type {
-  ComposerContextIconName,
-  ComposerContextState,
-  ComposerContextTone,
-} from "./types";
-import type { ComponentType } from "react";
-
-const GLYPHS: Record<
-  ComposerContextIconName,
-  ComponentType<{ className?: string }>
-> = {
-  document: PageIcon,
-  selection: QuoteIcon,
-  comment: ChatBubbleIcon,
-  comments: ChatLinesIcon,
-  mail: MailIcon,
-  draft: EditIcon,
-  calendar: CalendarIcon,
-  attachment: AttachmentIcon,
-  chats: ChatBubbleIcon,
-  file: PageIcon,
-  clock: TimerIcon,
-  lock: LockIcon,
-};
-
-const isIconName = (icon: string): icon is ComposerContextIconName =>
-  Object.prototype.hasOwnProperty.call(GLYPHS, icon);
+import type { ComposerContextState, ComposerContextTone } from "./types";
 
 export const resolveComposerContextTone = (
   state: ComposerContextState,
@@ -81,7 +46,7 @@ export const ComposerContextGlyph = ({
     (toneIcon === "tone" && (tone === "warning" || tone === "error"));
   const errorMark = state === "error" ? tone !== "warning" : tone === "error";
   const Glyph = !marked
-    ? GLYPHS[isIconName(icon) ? icon : "file"]
+    ? COMPOSER_ICONS[composerContextIconName(icon)]
     : errorMark
       ? WarningCircleIcon
       : WarningIcon;

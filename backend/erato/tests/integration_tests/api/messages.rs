@@ -1714,6 +1714,23 @@ async fn test_token_usage_estimate_includes_assistant_file(pool: Pool<Postgres>)
         .as_str()
         .expect("Expected chat_id in response");
 
+    server
+        .post(&format!(
+            "/api/v1beta/assistants/{assistant_with_file_id}/archive"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({}))
+        .await
+        .assert_status_ok();
+    let detail = server
+        .get(&format!(
+            "/api/v1beta/me/chats/{chat_with_file_id}/assistant"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    detail.assert_status_ok();
+    assert_eq!(detail.json::<Value>()["files"][0]["id"], file_id);
+
     let no_file_request = json!({
         "existing_chat_id": chat_no_file_id,
         "user_message": "Hello there"
@@ -12643,4 +12660,146 @@ async fn approval_continuation_preserves_submission_limit_with_durable_flag_off(
         ApprovalContinuationProbe::SubmissionLimit,
     )
     .await;
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn reasoning_effort_picker_persists_validates_and_resets(pool: Pool<Postgres>) {
+    use erato::config::ModelReasoningEffort;
+    let recorder = RequestBodyRecorder::new();
+    let capture = recorder.clone();
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(capture);
+        mock_llm_sse_response(then, build_openai_text_streaming_response(&["Reply"]));
+    });
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.frontend.enable_reasoning_effort_picker = true;
+    let provider = config
+        .chat_providers
+        .as_mut()
+        .unwrap()
+        .providers
+        .get_mut("mock-llm")
+        .unwrap();
+    provider.model_capabilities.supports_reasoning = true;
+    provider.model_settings.reasoning_effort = Some(ModelReasoningEffort::Medium);
+    config.facets.facets.insert(
+        "extended".into(),
+        FacetConfig {
+            display_name: "Extended Thinking".into(),
+            disable_facet_prompt_template: true,
+            model_settings: ModelSettings {
+                reasoning_effort: Some(ModelReasoningEffort::High),
+                temperature: Some(0.4),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    let mut disabled_config = config.clone();
+    disabled_config.frontend.enable_reasoning_effort_picker = false;
+    let disabled_state = test_app_state(disabled_config, pool.clone()).await;
+    let disabled_server = crate::test_utils::create_test_server(disabled_state);
+    let state = test_app_state(config, pool).await;
+    get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = crate::test_utils::create_test_server(state);
+    let models: Vec<Value> = server
+        .get("/api/v1beta/me/models")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    let model = models
+        .iter()
+        .find(|m| m["chat_provider_id"] == "mock-llm")
+        .unwrap();
+    assert_eq!(
+        model["reasoning_effort_options"],
+        json!(["none", "low", "high"])
+    );
+    assert_eq!(model["reasoning_effort_default"], "medium");
+    let response = server.post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"user_message":"First turn", "selected_facet_ids":["extended"], "chat_provider_id":"mock-llm", "reasoning_efforts":{"mock-llm":"none"}})).await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    let id = extract_chat_id(&events).unwrap();
+    let answer = events
+        .iter()
+        .filter_map(|e| serde_json::from_str::<Value>(&e.data).ok())
+        .find(|e| e["message_type"] == "assistant_message_completed")
+        .unwrap()["message_id"]
+        .clone();
+    let path = format!("/api/v1beta/me/chats/{id}");
+    let detail: Value = server
+        .get(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert_eq!(detail["reasoning_efforts"]["mock-llm"], "none");
+    let hidden: Value = disabled_server
+        .get(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert!(hidden.get("reasoning_efforts").is_none());
+    disabled_server
+        .put(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"reasoning_efforts":{"mock-llm":"high"}}))
+        .await
+        .assert_status(http::StatusCode::BAD_REQUEST);
+    assert!(
+        recorder
+            .bodies()
+            .iter()
+            .any(|body| serde_json::from_str::<Value>(body).unwrap()["reasoning_effort"] == "none")
+    );
+    server
+        .put(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"reasoning_efforts":{"mock-llm":"medium"}}))
+        .await
+        .assert_status(http::StatusCode::BAD_REQUEST);
+    server
+        .put(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"reasoning_efforts":{"mock-llm":null}}))
+        .await
+        .assert_status_ok();
+    let detail: Value = server
+        .get(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert!(detail.get("reasoning_efforts").is_none());
+    server
+        .post("/api/v1beta/me/messages/regeneratestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"current_message_id":answer, "selected_facet_ids":["extended"]}))
+        .await
+        .assert_status_ok();
+    let payloads: Vec<Value> = recorder
+        .bodies()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert!(
+        payloads
+            .iter()
+            .any(|p| p["reasoning_effort"] == "none" && p["temperature"] == 0.4)
+    );
+    assert!(
+        payloads
+            .iter()
+            .any(|p| p["reasoning_effort"] == "high" && p["temperature"] == 0.4)
+    );
+    server.post("/api/v1beta/me/messages/submitstream").with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"existing_chat_id":id,"chat_provider_id":"mock-llm","user_message":"After reset"})).await.assert_status_ok();
+    assert!(
+        recorder.bodies().iter().any(
+            |body| serde_json::from_str::<Value>(body).unwrap()["reasoning_effort"] == "medium"
+        )
+    );
 }

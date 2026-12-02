@@ -31,6 +31,7 @@ import {
   CANONICAL_AUDIO_BYTES_PER_SAMPLE,
   CANONICAL_AUDIO_SAMPLE_RATE_HZ,
   createCanonicalWavBytesFromPcm,
+  getAudioLevelBarsFromSamples,
   getAudioLevelBarsFromTimeDomainData,
   mediaTrackSettingsToDiagnostics,
   resampleMonoFloat32ToPcm16,
@@ -59,8 +60,18 @@ import {
   createSpeechOnsetController,
   type SpeechOnsetController,
 } from "./onsetFlipController";
-import { playbackContext } from "./pcmPlayback";
+import {
+  conversationShellAudio,
+  playbackOutputDelayMs,
+  voiceHeardBy,
+  voiceNoLongerHeardBy,
+} from "./pcmPlayback";
 import { audioFrom, recordingSignals, withFrame } from "./recordingSignals";
+import {
+  lostShellVoiceAudio,
+  onShellVoiceAudioChange,
+  settledShellVoiceAudio,
+} from "./shellVoiceAudio";
 import { markSpeechEnded, microphoneOpened } from "./speechEnd";
 import {
   overVoiceGate,
@@ -236,6 +247,12 @@ type UseAudioDictationRecorderOptions = {
    * a conversational turn's words are dropped.
    */
   onStoppedByHiddenPage?: () => void;
+  /**
+   * The conversation is muted: the microphone it keeps between turns hears
+   * nothing (its tracks are off), and stays kept also on a hidden page, so it
+   * can listen again there once unmuted.
+   */
+  microphoneMuted?: boolean;
 };
 
 /**
@@ -302,6 +319,7 @@ export function useAudioDictationRecorder({
   chatId,
   onTurnLanguage,
   onStoppedByHiddenPage,
+  microphoneMuted = false,
 }: UseAudioDictationRecorderOptions) {
   const [sessionStatus, dispatchSession] = useReducer(
     dictationSessionReducer,
@@ -419,6 +437,12 @@ export function useAudioDictationRecorder({
   const audioAnalyserRef = useRef<AnalyserNode | null>(null);
   const audioSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const audioProcessorRef = useRef<AudioWorkletNode | null>(null);
+  /**
+   * The current recording's capture, by the page's own graph or by the app
+   * shell's voice audio: a late callback of an earlier one tells by it.
+   */
+  const captureRef = useRef<object | null>(null);
+  const shellInputStopRef = useRef<(() => void) | null>(null);
   const audioLevelDataRef = useRef<Uint8Array | null>(null);
   const audioFrameRef = useRef<number | null>(null);
   /**
@@ -584,6 +608,9 @@ export function useAudioDictationRecorder({
         audioProcessorRef.current.disconnect();
         audioProcessorRef.current = null;
       }
+      shellInputStopRef.current?.();
+      shellInputStopRef.current = null;
+      captureRef.current = null;
       audioLevelDataRef.current = null;
       // Discard any pending throttled bar update queued from the final
       // RAF tick — otherwise it can fire after the reset below and
@@ -623,13 +650,13 @@ export function useAudioDictationRecorder({
   );
 
   const closeMicrophone = useCallback(() => {
-    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    if (mediaStreamRef.current) stopMicrophone(mediaStreamRef.current);
     mediaStreamRef.current = null;
   }, []);
 
   /** Closes a microphone kept open between turns; a running turn closes it as it ends. */
   const closeIdleMicrophone = useCallback(() => {
-    if (audioSourceNodeRef.current || startInFlightRef.current) return;
+    if (captureRef.current || startInFlightRef.current) return;
     closeMicrophone();
   }, [closeMicrophone]);
 
@@ -648,8 +675,10 @@ export function useAudioDictationRecorder({
    * turn may listen. A conversation that does not listen again by itself (a
    * paused voice, words left in the composer, an error) gives it back then.
    */
+  const mutedRef = useRef(microphoneMuted);
   const releaseIdleMicrophoneLater = useCallback(() => {
     clearIdleRelease();
+    if (mutedRef.current) return;
     idleReleaseTimerRef.current = window.setTimeout(() => {
       idleReleaseTimerRef.current = null;
       if (document.visibilityState === "hidden") closeIdleMicrophone();
@@ -667,7 +696,7 @@ export function useAudioDictationRecorder({
 
     const stream = mediaStreamRef.current;
     if (stream && !keepsMicrophone(stream)) {
-      stream.getTracks().forEach((track) => track.stop());
+      stopMicrophone(stream);
       mediaStreamRef.current = null;
     } else if (stream && document.visibilityState === "hidden") {
       releaseIdleMicrophoneLater();
@@ -682,6 +711,17 @@ export function useAudioDictationRecorder({
     unwatchCaptureTrack,
   ]);
 
+  useEffect(() => {
+    mutedRef.current = microphoneMuted;
+    for (const track of mediaStreamRef.current?.getAudioTracks() ?? []) {
+      track.enabled = !microphoneMuted;
+    }
+    if (microphoneMuted) clearIdleRelease();
+    else if (mediaStreamRef.current && document.visibilityState === "hidden") {
+      releaseIdleMicrophoneLater();
+    }
+  }, [clearIdleRelease, microphoneMuted, releaseIdleMicrophoneLater]);
+
   const conversing = enabled && mode === "conversational" && vadAutoStopEnabled;
   useEffect(() => {
     keepMicrophoneRef.current = conversing;
@@ -690,7 +730,24 @@ export function useAudioDictationRecorder({
 
   useEffect(() => {
     if (!conversing || !audioContinuesWhileHidden()) return;
-    return holdPlayAndRecordSession();
+    let release: (() => void) | undefined;
+    let ended = false;
+    // The app shell's voice audio owns the device's audio session itself;
+    // an open settling is a change of its own.
+    const follow = () => {
+      if (ended) return;
+      if (settledShellVoiceAudio() || lostShellVoiceAudio()) {
+        release?.();
+        release = undefined;
+      } else release ??= holdPlayAndRecordSession();
+    };
+    follow();
+    const unfollow = onShellVoiceAudioChange(follow);
+    return () => {
+      ended = true;
+      unfollow();
+      release?.();
+    };
   }, [conversing]);
 
   useEffect(() => {
@@ -1271,8 +1328,10 @@ export function useAudioDictationRecorder({
           ? undefined
           : (navigator as Navigator & { mediaDevices?: MediaDevices })
               .mediaDevices;
+      const settled =
+        mode === "conversational" ? conversationShellAudio() : null;
 
-      if (typeof mediaDevices?.getUserMedia !== "function") {
+      if (!settled && typeof mediaDevices?.getUserMedia !== "function") {
         setDictationError(t`Audio recording is not supported in this browser.`);
         dispatchSession({ type: "abort" });
         startInFlightRef.current = false;
@@ -1294,12 +1353,14 @@ export function useAudioDictationRecorder({
         sampleRate: { ideal: CANONICAL_AUDIO_SAMPLE_RATE_HZ },
       };
 
-      const openMicrophone = async (): Promise<MediaStream> => {
+      const openMicrophone = async (
+        devices: MediaDevices,
+      ): Promise<MediaStream> => {
         microphoneDeviceRef.current = selectedAudioInputDeviceId;
         microphoneEchoCancelledRef.current =
           baseAudioConstraints.echoCancellation === true;
         try {
-          return await requestAudioStream(mediaDevices, {
+          return await requestAudioStream(devices, {
             audio: selectedAudioInputDeviceId
               ? {
                   deviceId: { exact: selectedAudioInputDeviceId },
@@ -1318,7 +1379,7 @@ export function useAudioDictationRecorder({
           ) {
             // The next turn tries the stored device again.
             microphoneDeviceRef.current = undefined;
-            return requestAudioStream(mediaDevices, {
+            return requestAudioStream(devices, {
               audio: baseAudioConstraints,
             });
           }
@@ -1326,7 +1387,11 @@ export function useAudioDictationRecorder({
         }
       };
 
-      try {
+      /** The page's own microphone and capture context. */
+      const openPageCapture = async () => {
+        // Also reached once a shell that was opening would not open.
+        if (typeof mediaDevices?.getUserMedia !== "function")
+          throw new Error(t`Audio recording is not supported in this browser.`);
         const kept = mediaStreamRef.current;
         let stream: MediaStream;
         if (
@@ -1337,14 +1402,19 @@ export function useAudioDictationRecorder({
           stream = kept;
         } else {
           if (kept) closeMicrophone();
-          stream = await openMicrophone();
+          stream = await openMicrophone(mediaDevices);
         }
         if (!isMounted()) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
+          stopMicrophone(stream);
+          return null;
         }
 
         mediaStreamRef.current = stream;
+        if (
+          microphoneEchoCancelledRef.current &&
+          microphoneUsable(stream, true)
+        )
+          voiceHeardBy(stream);
         const audioTrack = stream.getAudioTracks()[0];
         // Start watching for mid-session device-loss (AirPods route change,
         // incoming call, unplug) as soon as the track exists (ERMAIN-390).
@@ -1352,38 +1422,52 @@ export function useAudioDictationRecorder({
         const trackSettings = audioTrack.getSettings();
         setDictationDiagnostics(mediaTrackSettingsToDiagnostics(trackSettings));
 
-        // Build the audio pipeline BEFORE awaiting the socket handshake. Once
-        // the worklet node is connected, samples land in
-        // `preSessionSamplesRef` until the live session is constructed, so
-        // the user's first words aren't dropped during the (~250 ms–1 s)
-        // socket + session_state handshake. Sample extraction runs on the
-        // audio rendering thread via `AudioWorkletNode`, isolated from
-        // main-thread contention.
-        //
         // Passing the track's sampleRate to the AudioContext constructor
         // (when known and supported) prevents createMediaStreamSource from
         // inserting an internal Web Audio resampler — one fewer documented
         // source of startup latency between getUserMedia and the first
         // sample reaching the worklet.
-        let sourceSampleRate = CANONICAL_AUDIO_SAMPLE_RATE_HZ;
-        let primerSamples: number[] = [];
         const audioContext = await ensureAudioContextReady(
           trackSettings.sampleRate,
         );
         if (!isMounted()) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
+          stopMicrophone(stream);
+          return null;
         }
-        if (audioContext) {
-          const source = audioContext.createMediaStreamSource(stream);
-          const analyser = audioContext.createAnalyser();
-          const processor = new AudioWorkletNode(
-            audioContext,
-            AUDIO_DICTATION_WORKLET_PROCESSOR_NAME,
-          );
-          analyser.fftSize = 256;
-          analyser.smoothingTimeConstant = 0.65;
-          sourceSampleRate = audioContext.sampleRate;
+        return { stream, trackSettings, audioContext };
+      };
+
+      try {
+        // No await without a shell: the page's microphone is asked for in the
+        // same task as before.
+        const shell = settled instanceof Promise ? await settled : settled;
+        sessionAbort.signal.throwIfAborted();
+        if (shell) {
+          // A microphone kept from a turn without the shell would be a second
+          // owner of the device's audio.
+          closeMicrophone();
+          watchCaptureTrack(shell);
+        }
+        const page = shell ? null : await openPageCapture();
+        if (!shell && !page) return;
+        const audioContext = page?.audioContext ?? null;
+        const trackSettings = page?.trackSettings ?? {};
+        let sourceSampleRate = CANONICAL_AUDIO_SAMPLE_RATE_HZ;
+        let primerSamples: number[] = [];
+        // On the shell a frame's sound is older than its `at` by the input
+        // delay and up to one system buffer, as the session measures it.
+        const heldSamples = () =>
+          shell
+            ? (shell.bufferMs * sourceSampleRate) / 1000
+            : WORKLET_FRAME_SAMPLES;
+        const inputDelayMs = () =>
+          shell ? shell.inputDelayMs : inputLatencyMs(trackSettings);
+        let lastFrameAt: number | undefined;
+        const capture = shell ?? audioContext;
+        if (capture) {
+          const rate = capture.sampleRate;
+          const capturing = {};
+          sourceSampleRate = rate;
           // Synthetic silence primer: seeds the pre-session buffer with a
           // fixed amount of zero samples so the audio sent to the server
           // always starts with the same calibration window for its VAD,
@@ -1395,20 +1479,16 @@ export function useAudioDictationRecorder({
           // word in that case.
           const primerSampleCount = Math.max(
             0,
-            Math.floor(
-              (audioContext.sampleRate * PRE_SPEECH_SILENCE_PRIMER_MS) / 1000,
-            ),
+            Math.floor((rate * PRE_SPEECH_SILENCE_PRIMER_MS) / 1000),
           );
           const primer: number[] = [];
           primer.length = primerSampleCount;
           primer.fill(0);
           primerSamples = primer;
           preSessionSamplesRef.current = [...primer];
-          const heldSampleCount = Math.floor(
-            (audioContext.sampleRate * HELD_AUDIO_MS) / 1000,
-          );
+          const heldSampleCount = Math.floor((rate * HELD_AUDIO_MS) / 1000);
           const beforeSpeechSampleCount = Math.floor(
-            (audioContext.sampleRate * BEFORE_SPEECH_KEPT_MS) / 1000,
+            (rate * BEFORE_SPEECH_KEPT_MS) / 1000,
           );
           // The worklet posts every render quantum, including zero-filled
           // OS warm-up frames — we want those in the stream sent to the
@@ -1422,21 +1502,21 @@ export function useAudioDictationRecorder({
           // bytes.
           const flipCapturingAudio = () => {
             // Guard against late firings: if the pipeline was torn down
-            // between scheduling and execution, the processor ref will be
-            // null or point at a different node — don't flip stale state.
-            if (!isMounted() || audioProcessorRef.current !== processor) {
+            // between scheduling and execution, the capture ref will be
+            // null or point at a different capture — don't flip stale state.
+            if (!isMounted() || captureRef.current !== capturing) {
               return;
             }
             setIsCapturingAudio(true);
           };
           const onsetController = createSpeechOnsetController({
-            sampleRate: audioContext.sampleRate,
+            sampleRate: rate,
             onFlip: flipCapturingAudio,
             log: (diagnostics) => logger.log("[AUDIO_DICT] frame", diagnostics),
           });
           onsetControllerRef.current = onsetController;
           logger.log("[AUDIO_DICT] onset detector armed", {
-            sampleRate: audioContext.sampleRate,
+            sampleRate: rate,
             engine: getAudioEnvironment().engine,
           });
           // The first sample was captured no earlier than the recording was
@@ -1444,14 +1524,16 @@ export function useAudioDictationRecorder({
           // bound, a first speech is never stamped later than it was said:
           // too early costs a "say again", too late could take the voice's
           // echo for the user.
-          const asked = recordingSignalsRef.current;
-          recordingSignalsRef.current = audioFrom(
-            asked,
-            asked.startedAt - inputLatencyMs(trackSettings),
-            (primerSampleCount / audioContext.sampleRate) * 1000,
-          );
-          processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
-            const input = event.data;
+          const primerMs = (primerSampleCount / rate) * 1000;
+          if (!shell) {
+            const asked = recordingSignalsRef.current;
+            recordingSignalsRef.current = audioFrom(
+              asked,
+              asked.startedAt - inputDelayMs(),
+              primerMs,
+            );
+          }
+          const acceptInput = (input: Float32Array) => {
             const gate = gateRef.current;
             const detector = gate?.catchingUp ? null : vadEngineRef.current;
             const vadFrame = detector ? new Float32Array(input) : null;
@@ -1501,38 +1583,75 @@ export function useAudioDictationRecorder({
               void detector
                 .acceptFrame({
                   samples: vadFrame,
-                  sampleRate: audioContext.sampleRate,
+                  sampleRate: rate,
                   timestampMs: Date.now(),
                 })
                 .catch(() => stopVadEngine());
             }
           };
 
-          const levelData = new Uint8Array(analyser.fftSize);
-
-          const analyzeLevel = () => {
-            if (!audioAnalyserRef.current || !audioLevelDataRef.current) {
-              return;
-            }
-
-            audioAnalyserRef.current.getByteTimeDomainData(
-              audioLevelDataRef.current,
+          if (shell) {
+            shellInputStopRef.current = shell.onInput(({ samples, at }) => {
+              const signals = recordingSignalsRef.current;
+              if (lastFrameAt === undefined && signals)
+                recordingSignalsRef.current = audioFrom(
+                  signals,
+                  at -
+                    inputDelayMs() -
+                    ((samples.length + heldSamples()) / rate) * 1000,
+                  primerMs,
+                );
+              lastFrameAt = at;
+              acceptInput(samples);
+              setDictationBarsThrottled(getAudioLevelBarsFromSamples(samples));
+            });
+          } else if (audioContext && page) {
+            // Build the audio pipeline BEFORE awaiting the socket handshake. Once
+            // the worklet node is connected, samples land in
+            // `preSessionSamplesRef` until the live session is constructed, so
+            // the user's first words aren't dropped during the (~250 ms–1 s)
+            // socket + session_state handshake. Sample extraction runs on the
+            // audio rendering thread via `AudioWorkletNode`, isolated from
+            // main-thread contention.
+            const source = audioContext.createMediaStreamSource(page.stream);
+            const analyser = audioContext.createAnalyser();
+            const processor = new AudioWorkletNode(
+              audioContext,
+              AUDIO_DICTATION_WORKLET_PROCESSOR_NAME,
             );
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.65;
+            processor.port.onmessage = (event: MessageEvent<Float32Array>) =>
+              acceptInput(event.data);
 
-            setDictationBarsThrottled(
-              getAudioLevelBarsFromTimeDomainData(audioLevelDataRef.current),
-            );
+            const levelData = new Uint8Array(analyser.fftSize);
+
+            const analyzeLevel = () => {
+              if (!audioAnalyserRef.current || !audioLevelDataRef.current) {
+                return;
+              }
+
+              audioAnalyserRef.current.getByteTimeDomainData(
+                audioLevelDataRef.current,
+              );
+
+              setDictationBarsThrottled(
+                getAudioLevelBarsFromTimeDomainData(audioLevelDataRef.current),
+              );
+              audioFrameRef.current =
+                window.requestAnimationFrame(analyzeLevel);
+            };
+
+            audioContextRef.current = audioContext;
+            audioAnalyserRef.current = analyser;
+            audioSourceNodeRef.current = source;
+            audioProcessorRef.current = processor;
+            audioLevelDataRef.current = levelData;
+            source.connect(analyser);
+            source.connect(processor);
             audioFrameRef.current = window.requestAnimationFrame(analyzeLevel);
-          };
-
-          audioContextRef.current = audioContext;
-          audioAnalyserRef.current = analyser;
-          audioSourceNodeRef.current = source;
-          audioProcessorRef.current = processor;
-          audioLevelDataRef.current = levelData;
-          source.connect(analyser);
-          source.connect(processor);
-          audioFrameRef.current = window.requestAnimationFrame(analyzeLevel);
+          }
+          captureRef.current = capturing;
 
           if (vadAutoStopEnabled) {
             // Start (or re-start) the VAD engine only AFTER the capture
@@ -1578,8 +1697,7 @@ export function useAudioDictationRecorder({
             const keptAfterMisfire = Math.min(
               beforeSpeechSampleCount,
               Math.floor(
-                (audioContext.sampleRate *
-                  Math.max(0, tuning.redemptionMs - MISFIRE_MARGIN_MS)) /
+                (rate * Math.max(0, tuning.redemptionMs - MISFIRE_MARGIN_MS)) /
                   1000,
               ),
             );
@@ -1670,8 +1788,7 @@ export function useAudioDictationRecorder({
               const waiting = holdRef.current?.released === null;
               if (event.type === "frame") {
                 gate.judged += Math.round(
-                  (event.frame.samples.length * audioContext.sampleRate) /
-                    event.frame.sampleRate,
+                  (event.frame.samples.length * rate) / event.frame.sampleRate,
                 );
                 gate.quietFrames =
                   event.probabilities.isSpeech < SILENT_FRAME_PROBABILITY
@@ -1702,15 +1819,7 @@ export function useAudioDictationRecorder({
                 );
                 current.gate = step.gate;
                 if (step.confirmed) {
-                  // Safari reports no `outputLatency`.
-                  const output = playbackContext();
-                  spokeOnRef.current = spokeOnStart(
-                    output
-                      ? ((Number(output.outputLatency) || 0) +
-                          (Number(output.baseLatency) || 0)) *
-                          1000
-                      : 0,
-                  );
+                  spokeOnRef.current = spokeOnStart(playbackOutputDelayMs());
                   onSpeechOverVoiceRef.current?.();
                   releaseHold("speech");
                   return;
@@ -1808,11 +1917,11 @@ export function useAudioDictationRecorder({
             );
             try {
               await vadStartPromise;
-              if (audioProcessorRef.current === processor) {
+              if (captureRef.current === capturing) {
                 // What was said while the model loaded is heard first, in
                 // order, before the detector takes the live audio.
                 let position = preDroppedRef.current;
-                while (audioProcessorRef.current === processor) {
+                while (captureRef.current === capturing) {
                   const buffer = preSessionSamplesRef.current;
                   const from = Math.max(0, position - preDroppedRef.current);
                   if (from >= buffer.length) break;
@@ -1821,7 +1930,7 @@ export function useAudioDictationRecorder({
                   gate.fed += backlog.length;
                   await vadEngine.acceptFrame({
                     samples: backlog,
-                    sampleRate: audioContext.sampleRate,
+                    sampleRate: rate,
                     timestampMs: Date.now(),
                   });
                 }
@@ -1904,9 +2013,9 @@ export function useAudioDictationRecorder({
             const unjudged = gate ? Math.max(0, gate.fed - gate.judged) : 0;
             recordingSignalsRef.current = audioFrom(
               recordingSignals(releasedAt, false),
-              releasedAt -
-                ((unjudged + WORKLET_FRAME_SAMPLES) / sourceSampleRate) * 1000 -
-                inputLatencyMs(trackSettings),
+              (lastFrameAt ?? releasedAt) -
+                ((unjudged + heldSamples()) / sourceSampleRate) * 1000 -
+                inputDelayMs(),
               0,
             );
             if (gate) {
@@ -2062,6 +2171,7 @@ export function useAudioDictationRecorder({
       isDictationStarting,
       isMounted,
       maxRecordingDurationSeconds,
+      mode,
       releaseHold,
       selectedAudioInputDeviceId,
       setDictationBarsThrottled,
@@ -2116,7 +2226,7 @@ export function useAudioDictationRecorder({
       workletModuleLoadedRef.current = false;
       clearRecordingDurationTimer();
       if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+        stopMicrophone(mediaStreamRef.current);
         mediaStreamRef.current = null;
       }
     };
@@ -2161,6 +2271,11 @@ function inputLatencyMs(settings: MediaTrackSettings): number {
   return typeof latency === "number" && Number.isFinite(latency)
     ? Math.max(latency * 1000, MIN_INPUT_LATENCY_MS)
     : MIN_INPUT_LATENCY_MS;
+}
+
+function stopMicrophone(stream: MediaStream) {
+  stream.getTracks().forEach((track) => track.stop());
+  voiceNoLongerHeardBy(stream);
 }
 
 /** The microphone is live, heard, cancels echo, and may be kept while hidden. */

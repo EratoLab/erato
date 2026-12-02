@@ -222,7 +222,8 @@ pub struct ExperienceAudience {
     /// `clone_source_assistant` mints a fresh `assistants.id` on every
     /// republish, so a stored one goes stale silently. Resolved to the live
     /// id at read time via `get_published_current_version`.
-    pub pinned_assistant_hub_assistant_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_assistant_hub_assistant_id: Option<Uuid>,
     /// When this audience stops applying. Absent means it never expires.
     ///
     /// Per-audience, not per-setting — the fork is noted in ERMAIN-706 §10 and
@@ -849,7 +850,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            engineering.pinned_assistant_hub_assistant_id,
+            engineering.pinned_assistant_hub_assistant_id.unwrap(),
             "6a3d2c76-2f6e-4e6f-8ad0-1f8f8f4f2a01"
                 .parse::<Uuid>()
                 .unwrap()
@@ -946,7 +947,7 @@ mod tests {
         let audience = ExperienceAudience {
             id: None,
             subjects: vec![AudienceSubject::Organization],
-            pinned_assistant_hub_assistant_id: Uuid::new_v4(),
+            pinned_assistant_hub_assistant_id: Some(Uuid::new_v4()),
             expires_at: Some(expires_at),
             provenance: None,
             approval_speech: None,
@@ -1351,7 +1352,10 @@ mod tests {
             let audience = &document.audiences["engineering"];
             assert_eq!(&audience.approval_speech, expected, "{block}");
             assert_eq!(
-                audience.pinned_assistant_hub_assistant_id.to_string(),
+                audience
+                    .pinned_assistant_hub_assistant_id
+                    .unwrap()
+                    .to_string(),
                 "6a3d2c76-2f6e-4e6f-8ad0-1f8f8f4f2a01"
             );
         }
@@ -1414,7 +1418,7 @@ mod tests {
             subjects: vec![AudienceSubject::OrganizationGroup {
                 group_id: group_id.to_string(),
             }],
-            pinned_assistant_hub_assistant_id: Uuid::new_v4(),
+            pinned_assistant_hub_assistant_id: Some(Uuid::new_v4()),
             expires_at: None,
             provenance: None,
             approval_speech: None,

@@ -38,7 +38,7 @@ fn file_extension(filename: &str) -> Option<&str> {
 }
 
 /// Only the prefix is inspected; a character crossing the boundary must still be complete.
-fn has_text_prefix(bytes: &[u8]) -> bool {
+pub(crate) fn has_text_prefix(bytes: &[u8]) -> bool {
     const PREFIX_LEN: usize = 8192;
     let prefix = &bytes[..bytes.len().min(PREFIX_LEN)];
     if prefix.contains(&0) {
@@ -64,7 +64,8 @@ fn supported_extensionless_mime_type(filename: &str, mime_type: &str) -> bool {
             })
 }
 
-/// Helper function to determine if a file is an image based on extension
+/// Whether the filename claims an image. The name alone does not make the
+/// file one a model takes; see [`native_image_mime_type`].
 fn is_image_file(filename: &str) -> bool {
     if let Some(extension) = file_extension(filename) {
         matches!(
@@ -76,22 +77,21 @@ fn is_image_file(filename: &str) -> bool {
     }
 }
 
-/// Helper function to get MIME type from file extension
-fn get_mime_type_from_extension(filename: &str) -> String {
-    if let Some(extension) = file_extension(filename) {
-        match extension.to_lowercase().as_str() {
-            "jpg" | "jpeg" => "image/jpeg".to_string(),
-            "png" => "image/png".to_string(),
-            "gif" => "image/gif".to_string(),
-            "webp" => "image/webp".to_string(),
-            "bmp" => "image/bmp".to_string(),
-            "svg" => "image/svg+xml".to_string(),
-            "tiff" | "tif" => "image/tiff".to_string(),
-            "ico" => "image/x-icon".to_string(),
-            _ => "application/octet-stream".to_string(),
-        }
+/// The MIME type of a file that goes to a model as native image input: PNG,
+/// JPEG, GIF or WebP, told by the leading bytes. Any other file is none,
+/// whatever its name or claimed MIME type says, and is handled as a file
+/// without native input: as text where it reads as text, else by reference.
+pub(crate) fn native_image_mime_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
     } else {
-        "application/octet-stream".to_string()
+        None
     }
 }
 
@@ -355,6 +355,42 @@ async fn get_file_contents_cached_with_mime_type_memory_inner<'a>(
     Ok((*result).clone())
 }
 
+/// The content of a file without an extractor of its own: its text under
+/// `extraction_mime` where that reads, else a reference only.
+#[allow(clippy::too_many_arguments)]
+async fn extracted_or_reference_only<'a>(
+    app_state: &AppState,
+    cache_key: &FileCacheKey,
+    file_id: &Uuid,
+    file_storage: &FileStorage,
+    file_storage_path: &str,
+    filename: &str,
+    sharepoint_ctx: Option<&SharepointContext<'a>>,
+    extraction_mime: Option<&str>,
+) -> FileContent {
+    let Some(mime) = extraction_mime else {
+        return FileContent::ReferenceOnly;
+    };
+    match get_file_contents_cached_with_mime_type(
+        app_state,
+        cache_key,
+        file_storage,
+        file_storage_path,
+        filename,
+        sharepoint_ctx,
+        Some(mime),
+    )
+    .await
+    {
+        Ok(text) => FileContent::Text(text),
+        Err(error) => {
+            tracing::debug!(%file_id, filename, %error,
+                "Extraction failed; retaining unsupported filename as a tool reference");
+            FileContent::ReferenceOnly
+        }
+    }
+}
+
 async fn get_file_cached_naive<'a>(
     app_state: &AppState,
     cache_key: &FileCacheKey,
@@ -365,23 +401,14 @@ async fn get_file_cached_naive<'a>(
     sharepoint_ctx: Option<&SharepointContext<'a>>,
 ) -> Result<FileContentsForGeneration, Report> {
     let span = tracing::Span::current();
-    let is_image = is_image_file(filename);
-    span.record("file_type", if is_image { "image" } else { "text" });
+    let named_as_image = is_image_file(filename);
+    span.record("file_type", if named_as_image { "image" } else { "text" });
 
-    let capabilities = crate::models::file_capability::get_file_capabilities(true, true);
-    let capability =
-        crate::models::file_capability::find_file_capability_by_filename(&capabilities, filename);
-    if !is_image && (file_extension(filename).is_none() || capability.operations.is_empty()) {
-        let mime_type = file_storage
-            .get_file_content_type_with_context(file_storage_path, sharepoint_ctx)
-            .await?
-            .map(|mime| content_type_essence(&mime).to_ascii_lowercase());
-        let supported_mime = mime_type
-            .as_deref()
-            .filter(|mime| supported_extensionless_mime_type(filename, mime));
-        // Reuse the full-file cache: range reads currently also download the full file,
-        // and are unavailable for SharePoint. Parsing then reuses these cached bytes.
-        let bytes = get_file_bytes_cached(
+    // The name claims an image; the leading bytes decide whether it is one a
+    // model takes.
+    let mut non_native_bytes = None;
+    if named_as_image {
+        let raw_bytes = get_file_bytes_cached(
             app_state,
             cache_key,
             file_storage,
@@ -389,43 +416,92 @@ async fn get_file_cached_naive<'a>(
             sharepoint_ctx,
         )
         .await?;
-        let content = if let Some(mime) = supported_mime.filter(|mime| mime.starts_with("image/")) {
+        if let Some(mime_type) = native_image_mime_type(&raw_bytes) {
+            tracing::debug!(
+                file_id = %file_id,
+                filename = %filename,
+                bytes_len = raw_bytes.len(),
+                mime_type = %mime_type,
+                detection_mode = "naive",
+                "Image file loaded (cached as raw bytes)"
+            );
+            return Ok(FileContentsForGeneration {
+                id: *file_id,
+                filename: filename.to_string(),
+                content: FileContent::Image {
+                    raw_bytes,
+                    mime_type: mime_type.to_string(),
+                },
+            });
+        }
+        non_native_bytes = Some(raw_bytes);
+    }
+
+    let capabilities = crate::models::file_capability::get_file_capabilities(true, true);
+    let capability =
+        crate::models::file_capability::find_file_capability_by_filename(&capabilities, filename);
+    // A file named as an image that is none a model takes has no extractor of
+    // its own either: it is text if it reads as text, else a reference only.
+    if named_as_image || file_extension(filename).is_none() || capability.operations.is_empty() {
+        let mime_type = if named_as_image {
+            None
+        } else {
+            file_storage
+                .get_file_content_type_with_context(file_storage_path, sharepoint_ctx)
+                .await?
+                .map(|mime| content_type_essence(&mime).to_ascii_lowercase())
+        };
+        let supported_mime = mime_type
+            .as_deref()
+            .filter(|mime| supported_extensionless_mime_type(filename, mime));
+        // Reuse the full-file cache: range reads currently also download the full file,
+        // and are unavailable for SharePoint. Parsing then reuses these cached bytes.
+        let bytes = match non_native_bytes {
+            Some(bytes) => bytes,
+            None => {
+                get_file_bytes_cached(
+                    app_state,
+                    cache_key,
+                    file_storage,
+                    file_storage_path,
+                    sharepoint_ctx,
+                )
+                .await?
+            }
+        };
+        let native_image = supported_mime
+            .filter(|mime| mime.starts_with("image/"))
+            .and_then(|_| native_image_mime_type(&bytes));
+        let content = if let Some(mime) = native_image {
             FileContent::Image {
                 raw_bytes: bytes,
                 mime_type: mime.to_string(),
             }
         } else {
-            let extraction_mime = supported_mime.or_else(|| {
-                (mime_type
-                    .as_deref()
-                    .is_some_and(|mime| mime.starts_with("text/"))
-                    || has_text_prefix(&bytes))
-                .then_some("text/plain")
-            });
+            // An image type has no text extractor: such a file is read as
+            // plain text or not at all.
+            let extraction_mime = supported_mime
+                .filter(|mime| !mime.starts_with("image/"))
+                .or_else(|| {
+                    (mime_type
+                        .as_deref()
+                        .is_some_and(|mime| mime.starts_with("text/"))
+                        || has_text_prefix(&bytes))
+                    .then_some("text/plain")
+                });
             // Parsing obtains its own copy from the byte cache.
             drop(bytes);
-            if let Some(mime) = extraction_mime {
-                match get_file_contents_cached_with_mime_type(
-                    app_state,
-                    cache_key,
-                    file_storage,
-                    file_storage_path,
-                    filename,
-                    sharepoint_ctx,
-                    Some(mime),
-                )
-                .await
-                {
-                    Ok(text) => FileContent::Text(text),
-                    Err(error) => {
-                        tracing::debug!(%file_id, filename, %error,
-                            "Extraction failed; retaining unsupported filename as a tool reference");
-                        FileContent::ReferenceOnly
-                    }
-                }
-            } else {
-                FileContent::ReferenceOnly
-            }
+            extracted_or_reference_only(
+                app_state,
+                cache_key,
+                file_id,
+                file_storage,
+                file_storage_path,
+                filename,
+                sharepoint_ctx,
+                extraction_mime,
+            )
+            .await
         };
         span.record(
             "file_type",
@@ -442,73 +518,36 @@ async fn get_file_cached_naive<'a>(
         });
     }
 
-    if is_image {
-        tracing::debug!(
-            file_id = %file_id,
-            filename = %filename,
-            detection_mode = "naive",
-            "Processing as image file"
-        );
+    tracing::debug!(
+        file_id = %file_id,
+        filename = %filename,
+        detection_mode = "naive",
+        "Processing as text file"
+    );
 
-        let raw_bytes = get_file_bytes_cached(
-            app_state,
-            cache_key,
-            file_storage,
-            file_storage_path,
-            sharepoint_ctx,
-        )
-        .await?;
-        let mime_type = get_mime_type_from_extension(filename);
+    let text = get_file_contents_cached(
+        app_state,
+        cache_key,
+        file_storage,
+        file_storage_path,
+        filename,
+        sharepoint_ctx,
+    )
+    .await?;
 
-        tracing::debug!(
-            file_id = %file_id,
-            filename = %filename,
-            bytes_len = raw_bytes.len(),
-            mime_type = %mime_type,
-            detection_mode = "naive",
-            "Image file loaded (cached as raw bytes)"
-        );
+    tracing::debug!(
+        file_id = %file_id,
+        filename = %filename,
+        text_len = text.len(),
+        detection_mode = "naive",
+        "Text file loaded and parsed"
+    );
 
-        Ok(FileContentsForGeneration {
-            id: *file_id,
-            filename: filename.to_string(),
-            content: FileContent::Image {
-                raw_bytes,
-                mime_type,
-            },
-        })
-    } else {
-        tracing::debug!(
-            file_id = %file_id,
-            filename = %filename,
-            detection_mode = "naive",
-            "Processing as text file"
-        );
-
-        let text = get_file_contents_cached(
-            app_state,
-            cache_key,
-            file_storage,
-            file_storage_path,
-            filename,
-            sharepoint_ctx,
-        )
-        .await?;
-
-        tracing::debug!(
-            file_id = %file_id,
-            filename = %filename,
-            text_len = text.len(),
-            detection_mode = "naive",
-            "Text file loaded and parsed"
-        );
-
-        Ok(FileContentsForGeneration {
-            id: *file_id,
-            filename: filename.to_string(),
-            content: FileContent::Text(text),
-        })
-    }
+    Ok(FileContentsForGeneration {
+        id: *file_id,
+        filename: filename.to_string(),
+        content: FileContent::Text(text),
+    })
 }
 
 /// Get file contents (text or image) with configured type detection and unified caching.
@@ -608,6 +647,35 @@ pub fn get_file_cached<'a>(
         };
 
         if detected_file_type.is_image() {
+            let Some(mime_type) = native_image_mime_type(&file_bytes) else {
+                // An image of a type no model takes has no text extractor
+                // either: it is text if it reads as text, else a reference only.
+                let extraction_mime = has_text_prefix(&file_bytes).then_some("text/plain");
+                drop(file_bytes);
+                let content = extracted_or_reference_only(
+                    app_state,
+                    &cache_key,
+                    file_id,
+                    file_storage,
+                    file_storage_path,
+                    filename,
+                    sharepoint_ctx,
+                    extraction_mime,
+                )
+                .await;
+                span.record(
+                    "file_type",
+                    match &content {
+                        FileContent::Text(_) => "text",
+                        _ => "reference_only",
+                    },
+                );
+                return Ok(FileContentsForGeneration {
+                    id: *file_id,
+                    filename: filename.to_string(),
+                    content,
+                });
+            };
             span.record("file_type", "image");
             let raw_bytes = Arc::try_unwrap(file_bytes)
                 .unwrap_or_else(|file_bytes| file_bytes.as_ref().clone());
@@ -615,7 +683,7 @@ pub fn get_file_cached<'a>(
                 file_id = %file_id,
                 filename = %filename,
                 bytes_len = raw_bytes.len(),
-                mime_type = %detected_file_type.mime_type,
+                mime_type = %mime_type,
                 detection_mode = "magika",
                 "Processing Magika-detected image file"
             );
@@ -625,7 +693,7 @@ pub fn get_file_cached<'a>(
                 filename: filename.to_string(),
                 content: FileContent::Image {
                     raw_bytes,
-                    mime_type: detected_file_type.mime_type,
+                    mime_type: mime_type.to_string(),
                 },
             })
         } else {
@@ -1050,6 +1118,82 @@ mod tests {
         let mut bytes = vec![b'a'; 8191];
         bytes.extend_from_slice(b"\xe2x\x82");
         assert!(!has_text_prefix(&bytes));
+    }
+
+    const SVG: &[u8] = br##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60">
+  <title>Quarterly totals</title>
+  <rect x="10" y="20" width="30" height="30" fill="#4477aa"/>
+  <text x="10" y="15">Q1</text>
+</svg>
+"##;
+
+    #[test]
+    fn only_png_jpeg_gif_and_webp_signatures_are_native_images() {
+        use super::native_image_mime_type;
+        let native: [(&[u8], &str); 5] = [
+            (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"),
+            (b"\xff\xd8\xff\xe0\0\x10JFIF\0", "image/jpeg"),
+            (b"GIF87a\x01\0\x01\0", "image/gif"),
+            (b"GIF89a\x01\0\x01\0", "image/gif"),
+            (b"RIFF\x1a\0\0\0WEBPVP8L", "image/webp"),
+        ];
+        for (bytes, mime_type) in native {
+            assert_eq!(native_image_mime_type(bytes), Some(mime_type), "{bytes:?}");
+        }
+        let other: [(&str, &[u8]); 12] = [
+            ("svg", SVG),
+            (
+                "svg without declaration",
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+            ),
+            ("bmp", b"BM\x46\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0"),
+            ("tiff, little endian", b"II*\0\x08\0\0\0\0\0\0\0"),
+            ("tiff, big endian", b"MM\0*\0\0\0\x08\0\0\0\0"),
+            ("ico", b"\0\0\x01\0\x01\0\x10\x10\0\0\x01\0"),
+            ("empty", b""),
+            ("text under an image name", b"not an image"),
+            ("cut-off png signature", b"\x89PNG"),
+            ("cut-off jpeg signature", b"\xff\xd8"),
+            ("gif of an unknown version", b"GIF90a\x01\0\x01\0"),
+            ("riff that is no webp", b"RIFF\x24\0\0\0WAVEfmt "),
+        ];
+        for (name, bytes) in other {
+            assert_eq!(native_image_mime_type(bytes), None, "{name}");
+        }
+    }
+
+    /// What a file named or typed as an image, but none a model takes, is
+    /// read as: an SVG is its source text, a raster of another format is none.
+    #[tokio::test]
+    async fn non_native_images_are_text_or_nothing() {
+        use super::has_text_prefix;
+        assert!(has_text_prefix(SVG));
+        let text = parse_text_file_bytes(
+            &XbergProcessor,
+            SVG.to_vec(),
+            "chart.svg",
+            Some("text/plain"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(text, std::str::from_utf8(SVG).unwrap().trim_end());
+        // An empty file reads as empty text.
+        assert_eq!(
+            parse_text_file_bytes(&XbergProcessor, Vec::new(), "empty.png", Some("text/plain"))
+                .await
+                .unwrap(),
+            ""
+        );
+        assert!(has_text_prefix(b"not an image"));
+        for bytes in [
+            b"BM\x46\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0".as_slice(),
+            b"II*\0\x08\0\0\0\0\0\0\0",
+            b"MM\0*\0\0\0\x08\0\0\0\0",
+            b"\0\0\x01\0\x01\0\x10\x10\0\0\x01\0",
+        ] {
+            assert!(!has_text_prefix(bytes));
+        }
     }
 
     #[test]

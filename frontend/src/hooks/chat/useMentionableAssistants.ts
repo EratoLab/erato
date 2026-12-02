@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { skipToken } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -8,6 +9,7 @@ import {
   useListAssistants,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useAssistantsFeature } from "@/providers/FeatureConfigProvider";
+import { discoveryMention } from "@/utils/chat/assistantMentions";
 
 import type { Assistant } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -16,6 +18,7 @@ export interface MentionableAssistant {
   name: string;
   description?: string;
   ownerEmail?: string;
+  kind?: "discovery";
 }
 
 /** Rows offered without a search term, on every surface. */
@@ -76,7 +79,8 @@ function toOfferableMentions(
 export function useMentionableAssistants(
   boundAssistantId?: string,
 ): MentionableAssistants {
-  const { enabled, delegationEnabled } = useAssistantsFeature();
+  const { enabled, delegationEnabled, discoveryEnabled } =
+    useAssistantsFeature();
   const isGateOpen = enabled && delegationEnabled;
 
   const { data: allAssistants } = useListAssistants(
@@ -117,14 +121,26 @@ export function useMentionableAssistants(
     );
     const browsable = all.length > 0 ? all : frequent;
 
+    const discovery =
+      isGateOpen && discoveryEnabled
+        ? [
+            {
+              ...discoveryMention,
+              description: t({
+                id: "chatInput.mentions.discovery",
+                message: "Let chat find assistants.",
+              }),
+            },
+          ]
+        : [];
     return {
-      isAvailable: isGateOpen && browsable.length > 0,
-      suggested: (frequent.length > 0 ? frequent : all).slice(
-        0,
-        MENTION_SUGGESTION_LIMIT,
-      ),
-      suggestedFromUsage: frequent.length > 0,
-      all: browsable,
+      isAvailable: isGateOpen && (browsable.length > 0 || discovery.length > 0),
+      suggested: [
+        ...discovery,
+        ...(frequent.length > 0 ? frequent : all),
+      ].slice(0, MENTION_SUGGESTION_LIMIT),
+      suggestedFromUsage: discovery.length === 0 && frequent.length > 0,
+      all: [...discovery, ...browsable],
     };
   }, [
     allAssistants,
@@ -133,5 +149,6 @@ export function useMentionableAssistants(
     frequentAssistants,
     boundAssistantId,
     isGateOpen,
+    discoveryEnabled,
   ]);
 }

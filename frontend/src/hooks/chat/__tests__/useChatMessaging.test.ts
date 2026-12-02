@@ -178,6 +178,11 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     queryKey: ["recentChats"],
   })),
   useChatMessages: vi.fn(),
+  getAssistantQuery: ({
+    pathParams,
+  }: {
+    pathParams: { assistantId: string };
+  }) => ({ queryKey: ["assistants", pathParams.assistantId] }),
   useMessageSubmitSse: vi.fn(),
   useRecentChats: vi.fn(),
   useArchiveChatEndpoint: vi.fn(),
@@ -922,6 +927,35 @@ describe("useChatMessaging", () => {
         byUrl["/api/v1beta/me/messages/resumestream"].onClose();
       });
       expect(result.current.isPendingResponse).toBe(false);
+    });
+
+    it("refreshes the start link when a first submit returns 404", async () => {
+      const byUrl = captureSse();
+      const { result } = renderHook(() => useChatMessaging(null), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage(
+          "Hello",
+          [],
+          undefined,
+          "retired-assistant",
+        );
+      });
+      const url = "/api/v1beta/me/messages/submitstream";
+      await act(async () => {
+        byUrl[url].onError(
+          new FrontendRequestError(
+            "Unavailable",
+            { method: "POST", url },
+            { status: 404, statusText: "Not Found", body: "" },
+          ),
+        );
+      });
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["assistants", "retired-assistant"],
+        exact: true,
+      });
     });
 
     it("preserves a refused draft without attaching to a stream", async () => {
@@ -4660,6 +4694,31 @@ describe("useChatMessaging", () => {
           JSON.parse((call[1] as { body: string }).body),
         );
 
+    it("keeps discovery separate from named IDs on the wire", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage(
+          '@Any @"Any"',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          [
+            { id: "assistant-discovery", name: "Any", kind: "discovery" },
+            { id: "named-any", name: '"Any"' },
+          ],
+        );
+      });
+      expect(getSubmitStreamBodies()[0]).toMatchObject({
+        allow_assistant_discovery: true,
+        mentioned_assistant_ids: ["named-any"],
+      });
+    });
+
     it("threads a chosen background mode into the submitstream body", async () => {
       mockCreateSSEConnection.mockClear();
 
@@ -4887,6 +4946,34 @@ describe("useChatMessaging", () => {
       expect(bodies[0]).toMatchObject({ existing_chat_id: "silent-1" });
       expect(bodies[0]).not.toHaveProperty("disabled_mcp_server_ids");
       expect(bodies[0]).not.toHaveProperty("mcp_write_tools_enabled");
+    });
+
+    it("sends each model's draft effort on first submit", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging(null), {
+        wrapper: TestWrapper,
+      });
+      const efforts = { solver: "none", analyst: "high" } as const;
+      await act(async () => {
+        await result.current.sendMessage(
+          "hello",
+          undefined,
+          "solver",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          efforts,
+        );
+      });
+      expect(getSubmitStreamBodies()).toMatchObject([
+        { chat_provider_id: "solver", reasoning_efforts: efforts },
+      ]);
     });
 
     it("seeds a new chat with the switched-off tools through the submitstream body", async () => {

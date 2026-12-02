@@ -1,6 +1,10 @@
 import { i18n, type Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  skipToken,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +12,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useToastStore } from "@/components/ui/Toast/toastStore";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
 import {
+  useAvailableModels,
   useGetAssistant,
+  useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { messages as enMessages } from "@/locales/en/messages.json";
@@ -34,6 +40,7 @@ vi.mock("@/providers/ChatProvider", async () =>
 
 vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   useGetAssistant: vi.fn(),
+  useGetChatAssistant: vi.fn(() => ({})),
   useAvailableModels: vi.fn(() => ({ data: [] })),
   useRecentChats: vi.fn(() => ({ data: undefined, isLoading: false })),
   // The run header reads the chat it opened, whether or not it is a run.
@@ -44,8 +51,14 @@ vi.mock("@/components/ui/Chat/Chat", () => ({
   Chat: ({
     assistantId,
     assistantFiles,
+    initialModelOverride,
+    assistantConfiguredFacetIds,
+    assistantFacetSettingsEnforced,
     emptyStateComponent,
   }: {
+    initialModelOverride?: { chat_provider_id: string };
+    assistantConfiguredFacetIds?: string[];
+    assistantFacetSettingsEnforced?: boolean;
     assistantId?: string;
     assistantFiles?: Array<{ filename: string; download_url: string }>;
     emptyStateComponent?: React.ReactNode;
@@ -60,6 +73,11 @@ vi.mock("@/components/ui/Chat/Chat", () => ({
       </div>
       <div data-testid="assistant-file-downloads">
         {assistantFiles?.map((file) => file.download_url).join(",") ?? ""}
+      </div>
+      <div data-testid="model">{initialModelOverride?.chat_provider_id}</div>
+      <div data-testid="enforced-facets">
+        {assistantFacetSettingsEnforced &&
+          assistantConfiguredFacetIds?.join(",")}
       </div>
       {emptyStateComponent}
     </div>
@@ -196,7 +214,20 @@ describe("AssistantChatSpacePage", () => {
     });
   });
 
-  it("keeps rendering an existing chat when the assistant can no longer be fetched", () => {
+  it("opens an archived assistant through the existing chat binding", () => {
+    (useAvailableModels as Mock).mockReturnValueOnce({
+      data: [{ chat_provider_id: "research-model" }],
+    });
+    (useGetChatAssistant as Mock).mockReturnValue({
+      data: {
+        ...assistant,
+        default_chat_provider: "research-model",
+        facet_ids: ["search"],
+        enforce_facet_settings: true,
+        archived_at: "2026-01-01",
+        files: [{ filename: "notes.txt", download_url: "/notes" }],
+      },
+    });
     (useGetAssistant as Mock).mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -208,7 +239,28 @@ describe("AssistantChatSpacePage", () => {
     expect(screen.getByTestId("chat")).toBeInTheDocument();
     expect(screen.queryByTestId("alert")).not.toBeInTheDocument();
     expect(screen.getByTestId("assistant-id")).toHaveTextContent("none");
-    expect(screen.getByTestId("empty-state-chat")).toBeInTheDocument();
+    expect(useGetAssistant).toHaveBeenCalledWith(skipToken, expect.anything());
+    expect(useGetChatAssistant).toHaveBeenCalledWith({
+      pathParams: { chatId: "chat-1" },
+    });
+    expect(screen.getByTestId("model")).toHaveTextContent("research-model");
+    expect(screen.getByTestId("enforced-facets")).toHaveTextContent("search");
+    expect(screen.getByTestId("assistant-file-names")).toHaveTextContent(
+      "notes.txt",
+    );
+  });
+
+  it("retires the composer when a start link returns 404, even with cached data", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: { status: 404 },
+    });
+    renderPage("/a/assistant-1");
+    expect(screen.getByTestId("alert")).toHaveTextContent(
+      "Assistant unavailable",
+    );
+    expect(screen.queryByTestId("chat")).not.toBeInTheDocument();
+    expect(useGetChatAssistant).toHaveBeenCalledWith(skipToken);
   });
 
   it("shows an error when the assistant landing page cannot load the assistant", () => {

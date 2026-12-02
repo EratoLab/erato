@@ -320,7 +320,7 @@ async fn the_users_choice_and_an_audience_lock_apply_at_turn_time(pool: Pool<Pos
             ExperienceAudience {
                 id: Some("aud-sales".into()),
                 subjects: vec![AudienceSubject::Organization],
-                pinned_assistant_hub_assistant_id: Uuid::new_v4(),
+                pinned_assistant_hub_assistant_id: None,
                 expires_at: None,
                 provenance: None,
                 approval_speech: None,

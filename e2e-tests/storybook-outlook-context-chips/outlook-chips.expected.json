@@ -421,9 +421,9 @@
           "kind": "outlook.draft",
           "origin": "ambient",
           "dismissScope": "item",
-          "state": "superseded",
+          "state": "included",
           "label": "Your draft",
-          "meta": "Unchanged, not re-sent",
+          "meta": "Reply to Anna Weber",
           "control": "Don't include draft"
         },
         {
@@ -589,7 +589,7 @@
           "dismissScope": "selection",
           "state": "included",
           "label": "“Could you confirm the delivery date by Friday?”",
-          "meta": "Selected text",
+          "meta": "Replaces draft",
           "control": "Dismiss selection"
         },
         {
@@ -598,8 +598,14 @@
           "dismissScope": "item",
           "state": "superseded",
           "label": "Your draft",
-          "meta": "Unchanged, not re-sent",
-          "control": "Don't include draft"
+          "meta": "Replaced by selection",
+          "control": "Don't include draft",
+          "actions": [
+            {
+              "label": "Send this instead",
+              "announcement": "Draft included. Your selection is off until it changes."
+            }
+          ]
         }
       ],
       "modes": []
@@ -746,9 +752,9 @@
           "kind": "outlook.draft",
           "origin": "ambient",
           "dismissScope": "item",
-          "state": "superseded",
+          "state": "included",
           "label": "Your draft",
-          "meta": "Unchanged, not re-sent",
+          "meta": "Reply to Anna Weber",
           "control": "Don't include draft"
         },
         {
@@ -778,9 +784,9 @@
           "kind": "outlook.draft",
           "origin": "ambient",
           "dismissScope": "item",
-          "state": "superseded",
+          "state": "included",
           "label": "Your draft",
-          "meta": "Unchanged, not re-sent",
+          "meta": "Reply to Anna Weber",
           "control": "Don't include draft"
         },
         {
@@ -921,8 +927,14 @@
           "dismissScope": "item",
           "state": "superseded",
           "label": "Your draft",
-          "meta": "Unchanged, not re-sent",
-          "control": "Don't include draft"
+          "meta": "Not sent while scheduling",
+          "control": "Don't include draft",
+          "actions": [
+            {
+              "label": "End scheduling",
+              "announcement": "Scheduling ended. Your draft is sent again."
+            }
+          ]
         }
       ],
       "modes": [
@@ -930,7 +942,7 @@
           "label": "Scheduling",
           "description": "Scheduling stays on for an hour after Erato last read your calendar (until 3:40 PM).",
           "endLabel": "End scheduling",
-          "endedAnnouncement": "Scheduling ended."
+          "endedAnnouncement": "Scheduling ended. Your draft is sent again."
         }
       ]
     },

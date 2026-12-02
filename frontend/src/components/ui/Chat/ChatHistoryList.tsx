@@ -7,39 +7,28 @@ import { useChatWaitsOnly } from "@/hooks/chat/store/generationStatusStore";
 import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
 import { useChatRowStatus } from "@/hooks/chat/useChatRowStatus";
 import { useThemedIcon } from "@/hooks/ui";
-import { delegatedRunOrigin } from "@/utils/chat/delegatedRunOrigin";
+import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
 import {
-  DELEGATION_PROVENANCE_KIND,
-  resolveRecentChatTitle,
-} from "@/utils/chat/recentChatSession";
+  chatRowFacts,
+  chatRowTitle,
+  rowMenuState,
+} from "@/lib/shell/panel/chatRowFacts";
+import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import { getChatUrl } from "@/utils/chat/urlUtils";
-import { chatAttentionStatusLabel } from "@/utils/chatHistoryGrouping";
 import { createLogger } from "@/utils/debugLogger";
 
 import { ChatAttentionStatusDot } from "./ChatAttentionStatusDot";
-import {
-  ArchivedChatPill,
-  archivedChatLabel,
-  buildArchiveMenuItems,
-} from "./chatArchiveActions";
-import { CHAT_HISTORY_ROW_MENU_ID } from "./chatHistoryRowMenuIds";
+import { ArchivedChatPill } from "./chatArchiveActions";
 import { CHAT_HISTORY_ROW_TEST_ID } from "./chatHistoryRowTestIds";
 import { InteractiveContainer } from "../Container/InteractiveContainer";
 import { DropdownMenu } from "../Controls/DropdownMenu";
 import { Row } from "../Controls/Row";
 import { SpinnerIcon } from "../Feedback/SpinnerIcon";
-import {
-  EditIcon,
-  ResolvedIcon,
-  MultiplePagesIcon,
-  PinIcon,
-  PinSlashIcon,
-  ShareIcon,
-} from "../icons";
+import { ResolvedIcon, MultiplePagesIcon } from "../icons";
 
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
+import type { ChatRowFacts } from "@/lib/shell/panel/chatRowFacts";
 import type { ChatSession } from "@/types/chat";
-import type { DelegatedRunOrigin } from "@/utils/chat/delegatedRunOrigin";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 import type { ReactNode } from "react";
 
@@ -52,22 +41,11 @@ const sidebarRowLinkClassName =
 // gate without touching the gate.
 export const DEFAULT_PINNED_CHATS_LIMIT = 5;
 
-/**
- * Row title: a real backend title, else the recorded user-message hint, else
- * a localized placeholder. Reads `titleResolved` (the raw backend value)
- * rather than `title`, which the session mappers fill with their own
- * localized fallback.
- */
-const useRowTitle = (session: ChatSession): string => {
-  const titleHint = useChatHistoryStore(
-    (state) => state.titleHintByChatId[session.id],
+const useRowTitle = (session: ChatSession): string =>
+  chatRowTitle(
+    session,
+    useChatHistoryStore((state) => state.titleHintByChatId[session.id]),
   );
-  return (
-    resolveRecentChatTitle(session.titleResolved ?? session.title) ??
-    titleHint ??
-    t`New Chat`
-  );
-};
 
 const ChatItemIcon = memo(() => {
   // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal theme icon identifier, not user-facing text
@@ -92,16 +70,9 @@ ChatItemIcon.displayName = "ChatItemIcon";
  * Render `badges` and `subline` rather than their ingredients; a kit that
  * rebuilds either loses row rules added later.
  */
-export interface ChatHistoryRowPresentation {
-  title: string;
-  status: ChatAttentionStatus | null;
-  statusLabel: string | null;
-  archived: boolean;
-  archivedLabel: string | null;
-  runOrigin: DelegatedRunOrigin | null;
+export interface ChatHistoryRowPresentation extends ChatRowFacts {
   badges: ReactNode;
   subline: ReactNode;
-  ariaLabel: string;
 }
 
 // Takes the two resolved values rather than reading them, so the hook below
@@ -111,18 +82,11 @@ const rowPresentation = (
   title: string,
   status: ChatAttentionStatus | null,
 ): ChatHistoryRowPresentation => {
-  const statusLabel = status ? chatAttentionStatusLabel(status) : null;
-  const archived = session.archivedAt != null;
-  const archivedLabel = archived ? archivedChatLabel() : null;
-  const runOrigin = delegatedRunOrigin(session);
+  const facts = chatRowFacts(session, title, status);
+  const { archivedLabel, runOrigin } = facts;
 
   return {
-    title,
-    status,
-    statusLabel,
-    archived,
-    archivedLabel,
-    runOrigin,
+    ...facts,
     badges: (
       <>
         {status && <ChatAttentionStatusDot status={status} />}
@@ -138,9 +102,6 @@ const rowPresentation = (
         {runOrigin.label}
       </p>
     ) : null,
-    ariaLabel: [title, archivedLabel, runOrigin?.label, statusLabel]
-      .filter(Boolean)
-      .join(", "),
   };
 };
 
@@ -167,117 +128,19 @@ export interface ChatHistoryRowMenuOptions extends ChatHistoryRowMenuHandlers {
   session: ChatSession;
 }
 
-/** What the gates read, for a row that is not a `ChatSession`. */
-export interface ChatHistoryRowMenuState {
-  archived: boolean;
-  isPinned: boolean;
-  canEdit: boolean;
-  isRun: boolean;
-  status: ChatAttentionStatus | null;
-  waitingOnly: boolean;
-}
+/** What the list's rows may do, as the sidebar hands it to each list. */
+export type ChatHistoryRowActions = Pick<
+  ChatHistoryListProps,
+  | "onSessionArchive"
+  | "onSessionUnarchive"
+  | "onSessionEditTitle"
+  | "onSessionShare"
+  | "onSessionPin"
+  | "pinnedChatsCount"
+  | "pinnedChatsLimit"
+>;
 
-/**
- * The row's dropdown items, already gated. A caller renders the array as it
- * comes; nothing it leaves out can drop a rule.
- *
- * Host-only, withheld from the kit surface by name in the generator: building
- * the state by hand loses the run and pending-confirmation gates.
- */
-export const buildChatHistoryRowMenuItems = (
-  {
-    archived,
-    isPinned,
-    canEdit,
-    isRun,
-    status,
-    waitingOnly,
-  }: ChatHistoryRowMenuState,
-  {
-    pinnedChatsCount,
-    pinnedChatsLimit,
-    onArchive,
-    onUnarchive,
-    onEditTitle,
-    onShare,
-    onPin,
-  }: ChatHistoryRowMenuHandlers,
-): DropdownMenuItem[] => {
-  const isPinLimitReached = !isPinned && pinnedChatsCount >= pinnedChatsLimit;
-  const pinMenuLabel = isPinLimitReached
-    ? t({
-        id: "chat.history.menu.pinLimitReached",
-        message: "Pin limit reached",
-      })
-    : isPinned
-      ? t({
-          id: "chat.history.menu.unpin",
-          message: "Unpin",
-        })
-      : t({
-          id: "chat.history.menu.pin",
-          message: "Pin",
-        });
-
-  return [
-    ...(onPin && !archived
-      ? [
-          {
-            id: CHAT_HISTORY_ROW_MENU_ID.pin,
-            label: pinMenuLabel,
-            icon: isPinned ? (
-              <PinSlashIcon className="size-4" />
-            ) : (
-              <PinIcon className="size-4" />
-            ),
-            onClick: onPin,
-            disabled: !canEdit || isPinLimitReached,
-          },
-        ]
-      : []),
-    ...(onShare && !archived
-      ? [
-          {
-            id: CHAT_HISTORY_ROW_MENU_ID.share,
-            label: t({
-              id: "chat.share.button",
-              message: "Share",
-            }),
-            icon: <ShareIcon className="size-4" />,
-            onClick: onShare,
-            disabled: !canEdit,
-          },
-        ]
-      : []),
-    ...(onEditTitle
-      ? [
-          {
-            id: CHAT_HISTORY_ROW_MENU_ID.rename,
-            label: t({
-              id: "chat.history.menu.rename",
-              message: "Rename",
-            }),
-            icon: <EditIcon className="size-4" />,
-            onClick: onEditTitle,
-            disabled: !canEdit,
-          },
-        ]
-      : []),
-    // Runs get neither: archiving cannot cancel a live generation or free a
-    // parked approval, and cleanup re-archives unadopted runs.
-    ...(isRun
-      ? []
-      : buildArchiveMenuItems({
-          archived,
-          status,
-          waitingOnly,
-          onArchive,
-          onUnarchive,
-        })),
-  ];
-};
-
-const chatHistoryRowMenuOptions = (
+export const chatHistoryRowMenuOptions = (
   {
     onSessionArchive,
     onSessionUnarchive,
@@ -286,7 +149,7 @@ const chatHistoryRowMenuOptions = (
     onSessionPin,
     pinnedChatsCount = 0,
     pinnedChatsLimit = DEFAULT_PINNED_CHATS_LIMIT,
-  }: ChatHistoryListProps,
+  }: ChatHistoryRowActions,
   session: ChatSession,
 ): ChatHistoryRowMenuOptions => ({
   session,
@@ -305,21 +168,6 @@ const chatHistoryRowMenuOptions = (
     : undefined,
 });
 
-const rowMenuState = (
-  session: ChatSession,
-  status: ChatAttentionStatus | null,
-  waitingOnly: boolean,
-): ChatHistoryRowMenuState => ({
-  archived: session.archivedAt != null,
-  isPinned: session.isPinned ?? false,
-  canEdit: session.canEdit ?? true,
-  // Keyed on provenance, not on the origin label: `delegatedRunOrigin` is
-  // null for a run that records no origin at all, and that is still a run.
-  isRun: session.provenanceKind === DELEGATION_PROVENANCE_KIND,
-  status,
-  waitingOnly,
-});
-
 export const useChatHistoryRowMenuItems = ({
   session,
   ...handlers
@@ -327,10 +175,8 @@ export const useChatHistoryRowMenuItems = ({
   const status = useChatRowStatus(session.id, session);
   const waitingOnly = useChatWaitsOnly(session.id);
 
-  return buildChatHistoryRowMenuItems(
-    rowMenuState(session, status, waitingOnly),
-    handlers,
-  );
+  // Already gated: a caller renders the items as they come.
+  return rowMenu(rowMenuState(session, status, waitingOnly), handlers).items;
 };
 
 export interface ChatHistoryRow extends ChatHistoryRowPresentation {
@@ -344,16 +190,24 @@ export const useChatHistoryRow = (
   props: ChatHistoryListProps,
   session: ChatSession,
 ): ChatHistoryRow => {
+  const { menu: _menu, ...row } = useRow(props, session);
+  return row;
+};
+
+/** The row with its menu as data, for the app's system menu. */
+const useRow = (props: ChatHistoryListProps, session: ChatSession) => {
   const title = useRowTitle(session);
   const status = useChatRowStatus(session.id, session);
   const waitingOnly = useChatWaitsOnly(session.id);
+  const menu = rowMenu(
+    rowMenuState(session, status, waitingOnly),
+    chatHistoryRowMenuOptions(props, session),
+  );
 
   return {
     ...rowPresentation(session, title, status),
-    menuItems: buildChatHistoryRowMenuItems(
-      rowMenuState(session, status, waitingOnly),
-      chatHistoryRowMenuOptions(props, session),
-    ),
+    menuItems: menu.items,
+    menu,
   };
 };
 
@@ -427,7 +281,15 @@ const ChatHistoryListItem = memo<{
       subline,
       ariaLabel: rowAriaLabel,
       menuItems,
-    } = useChatHistoryRow(listProps, session);
+      menu,
+    } = useRow(listProps, session);
+    const nativeMenu = useSystemMenu({
+      id: `chat-row:${session.id}`,
+      mode: "show",
+      entries: menu.entries,
+      title: rowTitle,
+      onChoose: menu.choose,
+    });
     // A stable Date instance: an inline `new Date(...)` would defeat
     // MessageTimestamp's shallow memo on every list render.
     const updatedAtDate = useMemo(
@@ -468,6 +330,7 @@ const ChatHistoryListItem = memo<{
             <DropdownMenu
               triggerButtonVariant="sidebar-icon"
               items={menuItems}
+              nativeMenu={nativeMenu}
             />
           </div>
         </div>

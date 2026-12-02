@@ -129,6 +129,19 @@ pub fn subject_matches(subject: &AudienceSubject, identity: AudienceIdentity<'_>
     }
 }
 
+/// Whether an active audience includes the caller, independent of its priority.
+pub fn audience_matches(
+    audience: &ExperienceAudience,
+    identity: AudienceIdentity<'_>,
+    now: DateTime<Utc>,
+) -> bool {
+    audience.is_active_at(now)
+        && audience
+            .subjects
+            .iter()
+            .any(|s| subject_matches(s, identity))
+}
+
 /// The subjects of `audience` that match the caller — usually one, but a person
 /// can be in two of an audience's groups at once, and each match is a separate
 /// reason the pin might still be granted.
@@ -169,11 +182,8 @@ pub fn match_winning_audience<'a>(
     now: DateTime<Utc>,
 ) -> Option<(&'a str, &'a ExperienceAudience)> {
     resolution_order_for(policy, STARTING_ASSISTANT_SETTING).find(|(_, audience)| {
-        audience.is_active_at(now)
-            && audience
-                .subjects
-                .iter()
-                .any(|subject| subject_matches(subject, identity))
+        audience.pinned_assistant_hub_assistant_id.is_some()
+            && audience_matches(audience, identity, now)
     })
 }
 
@@ -189,12 +199,7 @@ pub fn matching_blocks<'a, T>(
     resolution_order_for(policy, setting)
         .filter_map(|(name, audience)| {
             let set = block(audience)?;
-            (audience.is_active_at(now)
-                && audience
-                    .subjects
-                    .iter()
-                    .any(|subject| subject_matches(subject, identity)))
-            .then_some((name, set))
+            (audience_matches(audience, identity, now)).then_some((name, set))
         })
         .collect()
 }
@@ -281,20 +286,24 @@ pub async fn starting_assistant(
         return no_pin();
     };
 
+    let Some(pin) = audience.pinned_assistant_hub_assistant_id else {
+        return no_pin();
+    };
+
     // Resolves the stable hub id to the current published clone's
     // `assistants.id`, and enforces that the caller can access it.
     let record = match assistant_hub::get_published_current_version(
         &app_state.db,
         &app_state.config.assistant_hub,
         &me_user.to_subject(),
-        audience.pinned_assistant_hub_assistant_id,
+        pin,
     )
     .await
     {
         Ok(record) => record,
         Err(report) => {
             tracing::warn!(
-                hub_assistant_id = %audience.pinned_assistant_hub_assistant_id,
+                hub_assistant_id = %pin,
                 audience = %audience_name,
                 error = ?report,
                 "Pinned starting assistant did not resolve; serving welcome screen"
@@ -347,7 +356,7 @@ pub async fn starting_assistant(
         Ok(true) => {}
         Ok(false) => {
             tracing::debug!(
-                hub_assistant_id = %audience.pinned_assistant_hub_assistant_id,
+                hub_assistant_id = %pin,
                 audience = %audience_name,
                 "Pinned starting assistant is no longer shared with its audience; serving welcome screen"
             );
@@ -355,7 +364,7 @@ pub async fn starting_assistant(
         }
         Err(report) => {
             tracing::error!(
-                hub_assistant_id = %audience.pinned_assistant_hub_assistant_id,
+                hub_assistant_id = %pin,
                 audience = %audience_name,
                 error = ?report,
                 "Failed to check audience share for pinned starting assistant; serving welcome screen"
@@ -367,9 +376,7 @@ pub async fn starting_assistant(
     Ok(Json(StartingAssistantResponse {
         starting_assistant: Some(StartingAssistantInfo {
             assistant_id,
-            assistant_hub_assistant_id: Some(
-                audience.pinned_assistant_hub_assistant_id.to_string(),
-            ),
+            assistant_hub_assistant_id: Some(pin.to_string()),
             source: StartingAssistantSource::AudiencePin,
             audience: Some(audience_name.to_string()),
         }),
@@ -499,7 +506,7 @@ mod tests {
         ExperienceAudience {
             id: None,
             subjects,
-            pinned_assistant_hub_assistant_id: Uuid::new_v4(),
+            pinned_assistant_hub_assistant_id: Some(Uuid::new_v4()),
             expires_at: None,
             provenance: None,
             approval_speech: None,
@@ -733,6 +740,29 @@ mod tests {
     }
 
     #[test]
+    fn membership_only_audience_passes_the_starting_assistant_to_the_next_match() {
+        let policy = crate::distribution::experience_policy::parse_experience_policy(
+            r#"{
+            "audiences": {
+                "Everyone": {"subjects": [{"subject_type": "organization"}]},
+                "Engineering": {
+                    "subjects": [{"subject_type": "organization_group", "group_id": "engineering"}],
+                    "pinned_assistant_hub_assistant_id": "6a3d2c76-2f6e-4e6f-8ad0-1f8f8f4f2a01"
+                }
+            },
+            "priority_order": ["Everyone", "Engineering"]
+        }"#,
+        )
+        .unwrap();
+        let groups = member_of(&["engineering"]);
+        assert_eq!(
+            match_winning_audience(&policy, identity_of(&groups), Utc::now()).map(|(name, _)| name),
+            Some("Engineering")
+        );
+        assert!(match_winning_audience(&policy, identity_of(&[]), Utc::now()).is_none());
+    }
+
+    #[test]
     fn matching_subjects_returns_every_reason_the_user_is_in_the_audience() {
         // The eligibility check downstream needs all of them: a person in two
         // of the audience's groups keeps the pin if either group is granted.
@@ -847,7 +877,7 @@ mod tests {
         let pinned = |pin, subjects| ExperienceAudience {
             id: None,
             subjects,
-            pinned_assistant_hub_assistant_id: pin,
+            pinned_assistant_hub_assistant_id: Some(pin),
             expires_at: None,
             provenance: None,
             approval_speech: None,
@@ -883,7 +913,7 @@ mod tests {
         for identity in [sam, dana, hana, otto] {
             let (winner, audience) = match_winning_audience(&policy, identity, before).unwrap();
             assert_eq!(winner, "everyone");
-            assert_eq!(audience.pinned_assistant_hub_assistant_id, a_announce);
+            assert_eq!(audience.pinned_assistant_hub_assistant_id, Some(a_announce));
         }
 
         // From the expiry instant on, the shadowed audiences take over. Dana
@@ -898,7 +928,10 @@ mod tests {
             ] {
                 let (winner, audience) = match_winning_audience(&policy, identity, now).unwrap();
                 assert_eq!(winner, expected_winner);
-                assert_eq!(audience.pinned_assistant_hub_assistant_id, expected_pin);
+                assert_eq!(
+                    audience.pinned_assistant_hub_assistant_id,
+                    Some(expected_pin)
+                );
             }
             assert!(match_winning_audience(&policy, otto, now).is_none());
         }

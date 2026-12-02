@@ -1,5 +1,6 @@
 import { extractTextFromContent } from "../adapters/contentPartAdapter";
 
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
   ContentPart,
@@ -41,9 +42,14 @@ export function createOptimisticUserMessage(
     createdAt: new Date(timestamp).toISOString(),
     status: "sending",
     input_files_ids: inputFileIds,
+    allow_assistant_discovery: mentionedAssistants?.some(
+      (mention) => mention.kind === "discovery",
+    )
+      ? true
+      : undefined,
     mentioned_assistants:
       mentionedAssistants && mentionedAssistants.length > 0
-        ? mentionedAssistants
+        ? mentionedAssistants.filter((mention) => !mention.kind)
         : undefined,
   };
 }
@@ -135,6 +141,7 @@ export interface SubmitStreamRequestBody {
   mcp_write_tools_enabled?: boolean;
   disabled_mcp_server_ids?: string[];
   disabled_mcp_tools?: string[];
+  reasoning_efforts?: ReasoningEfforts;
   user_message: string;
   previous_message_id?: string;
   existing_chat_id?: string;
@@ -144,6 +151,7 @@ export interface SubmitStreamRequestBody {
   selected_facet_ids?: string[];
   action_facet?: ActionFacetRequest;
   mentioned_assistant_ids?: string[];
+  allow_assistant_discovery?: boolean;
   delegation_run_mode?: DelegationRunMode;
 }
 

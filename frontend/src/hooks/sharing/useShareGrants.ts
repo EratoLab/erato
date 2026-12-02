@@ -10,6 +10,7 @@ import { useCallback } from "react";
 import {
   useListShareGrants,
   useCreateShareGrant,
+  useChangeShareGrantRole,
   useDeleteShareGrant,
   listShareGrantsQuery,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
@@ -31,6 +32,7 @@ interface UseShareGrantsResult {
   createGrant: (
     input: Omit<CreateShareGrantRequest, "resource_type" | "resource_id">,
   ) => Promise<void>;
+  changeRole: (grantId: string, role: string) => Promise<void>;
   deleteGrant: (grantId: string) => Promise<void>;
   refetch: () => Promise<void>;
 }
@@ -57,66 +59,35 @@ export function useShareGrants({
     },
   });
 
-  // Create share grant mutation
-  const createMutation = useCreateShareGrant();
-
-  // Delete share grant mutation
-  const deleteMutation = useDeleteShareGrant();
-
-  // Create a new share grant
-  const createGrant = useCallback(
-    async (
-      input: Omit<CreateShareGrantRequest, "resource_type" | "resource_id">,
-    ) => {
-      await createMutation.mutateAsync({
-        body: {
-          resource_type: resourceType,
-          resource_id: resourceId,
-          subject_type: input.subject_type,
-          subject_id_type: input.subject_id_type,
-          subject_id: input.subject_id,
-          role: input.role,
-        },
-      });
-
-      // Invalidate the list query to refetch
-      await queryClient.invalidateQueries({
+  const refreshAccess = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
         queryKey: listShareGrantsQuery({
-          queryParams: {
-            resource_type: resourceType,
-            resource_id: resourceId,
-          },
+          queryParams: { resource_type: resourceType, resource_id: resourceId },
         }).queryKey,
-      });
-    },
-    // createMutation.mutateAsync is stable from react-query
-    // queryClient is stable from react-query context
-    // resourceType and resourceId are props (should be stable in practice)
-    [createMutation, queryClient, resourceType, resourceId],
-  );
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["api", "v1beta", "assistants"],
+      }),
+    ]);
+  }, [queryClient, resourceType, resourceId]);
+  const createMutation = useCreateShareGrant({ onSuccess: refreshAccess });
+  const roleMutation = useChangeShareGrantRole({ onSuccess: refreshAccess });
+  const deleteMutation = useDeleteShareGrant({ onSuccess: refreshAccess });
 
-  // Delete a share grant
-  const deleteGrant = useCallback(
-    async (grantId: string) => {
-      await deleteMutation.mutateAsync({
-        pathParams: { grantId },
-      });
-
-      // Invalidate the list query to refetch
-      await queryClient.invalidateQueries({
-        queryKey: listShareGrantsQuery({
-          queryParams: {
-            resource_type: resourceType,
-            resource_id: resourceId,
-          },
-        }).queryKey,
-      });
-    },
-    // deleteMutation.mutateAsync is stable from react-query
-    // queryClient is stable from react-query context
-    // resourceType and resourceId are props (should be stable in practice)
-    [deleteMutation, queryClient, resourceType, resourceId],
-  );
+  const createGrant = async (
+    input: Omit<CreateShareGrantRequest, "resource_type" | "resource_id">,
+  ) => {
+    await createMutation.mutateAsync({
+      body: { ...input, resource_type: resourceType, resource_id: resourceId },
+    });
+  };
+  const deleteGrant = async (grantId: string) => {
+    await deleteMutation.mutateAsync({ pathParams: { grantId } });
+  };
+  const changeRole = async (grantId: string, role: string) => {
+    await roleMutation.mutateAsync({ pathParams: { grantId }, body: { role } });
+  };
 
   // Refetch share grants
   const refetch = useCallback(async () => {
@@ -129,6 +100,7 @@ export function useShareGrants({
     error,
     createGrant,
     deleteGrant,
+    changeRole,
     refetch,
   };
 }

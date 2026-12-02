@@ -1,0 +1,57 @@
+.browser-inbox {
+  position: fixed;
+  z-index: 30;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  bottom: max(8rem, env(safe-area-inset-bottom));
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: min(48dvh, calc(100dvh - 9rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--theme-border);
+  border-radius: 0.75rem;
+  background: var(--theme-bg-primary);
+  color: var(--theme-fg-primary);
+  box-shadow: 0 0.5rem 2rem #0002;
+}
+.browser-inbox article {
+  padding: 1rem;
+}
+.browser-inbox article + article {
+  border-top: 1px solid var(--theme-border);
+}
+.browser-inbox h2,
+.notice-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+}
+.notice-markdown p,
+.notice-markdown ul,
+.notice-markdown ol {
+  margin-block: 0.5em;
+}
+.notice-markdown ol {
+  list-style: decimal;
+  padding-inline-start: 1.5em;
+}
+.notice-markdown ul {
+  list-style: disc;
+  padding-inline-start: 1.5em;
+}
+.notice-markdown pre {
+  overflow: auto;
+}
+.notice-markdown a,
+.browser-inbox button {
+  text-decoration: underline;
+}
+.browser-inbox button {
+  margin-top: 0.5em;
+  padding-block: 0.375em;
+}
+@media (max-height: 24rem) {
+  .browser-inbox {
+    top: 0.5rem;
+    bottom: auto;
+    max-height: 40dvh;
+  }
+}

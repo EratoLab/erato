@@ -9,7 +9,7 @@ use chrono::{Duration, Utc};
 use erato::actors::cleanup_worker::{CleanupWorkerArgs, cleanup_archived_chats, run_cleanup_tick};
 use erato::actors::supervisor::{WorkerNames, cleanup_tick_job};
 use erato::db::entity::chats;
-use erato::db::entity::{assistants, chat_file_uploads, file_uploads, messages, share_links};
+use erato::db::entity::{assistants, messages, share_links};
 use erato::models::chat::auto_archive_stale_delegated_runs;
 use ractor::registry;
 use ractor_actors::time::cron::Job;
@@ -20,6 +20,8 @@ use sea_orm::{
 use serde_json::{Value, json};
 use sqlx::{Pool, Postgres};
 use std::sync::Arc;
+
+mod chat_file_cleanup;
 
 /// Test the cleanup worker logic for archived chats.
 ///
@@ -102,183 +104,14 @@ async fn test_cleanup_logic(pool: Pool<Postgres>) {
     chat2_model.update(&app_state.db).await.unwrap();
 
     // Run cleanup
-    cleanup_archived_chats(&app_state.db, 7).await.unwrap();
+    cleanup_archived_chats(&app_state.db, 7, &app_state.file_storage_providers)
+        .await
+        .unwrap();
 
     // Verify
     let remaining_chats = chats::Entity::find().all(&app_state.db).await.unwrap();
     assert_eq!(remaining_chats.len(), 1);
     assert_eq!(remaining_chats[0].id, chat_ids[1]);
-}
-
-/// Test the cleanup worker logic for archived chats with file uploads.
-///
-/// # Test Categories
-/// - `uses-db`
-/// - `e2e-flow`
-/// - `auth-required`
-///
-/// # Test Behavior
-/// This test verifies that the cleanup worker can successfully delete chats that have
-/// attached file uploads by properly handling the database relations:
-/// - Creates a chat with attached file uploads
-/// - Archives the chat with an old timestamp
-/// - Runs the cleanup worker with a retention period
-/// - Verifies that the chat is deleted and file upload relations are nullified
-/// - Ensures file upload entries remain as orphaned records
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn test_cleanup_logic_with_file_uploads(pool: Pool<Postgres>) {
-    let (app_config, _server) = setup_mock_llm_server(None).await;
-    let app_state = test_app_state(app_config, pool).await;
-
-    let server = TestServer::new(
-        erato::server::router::router(app_state.clone())
-            .split_for_parts()
-            .0
-            .with_state(app_state.clone()),
-    )
-    .expect("Failed to create test server");
-
-    // Create a chat
-    let response = server
-        .post("/api/v1beta/me/messages/submitstream")
-        .with_bearer_token(TEST_JWT_TOKEN)
-        .json(&json!({ "user_message": "Test chat with file" }))
-        .await;
-    response.assert_status_ok();
-
-    let body = response.as_bytes();
-    let body_str = String::from_utf8_lossy(body);
-    let events: Vec<String> = body_str
-        .split("\n\n")
-        .filter(|chunk| chunk.contains("data:"))
-        .map(|chunk| chunk.to_string())
-        .collect();
-
-    let chat_id = events
-        .iter()
-        .find_map(|event| {
-            let data = event.split("data:").nth(1).unwrap_or("").trim();
-            if let Ok(json) = serde_json::from_str::<Value>(data)
-                && json["message_type"] == "chat_created"
-            {
-                return json["chat_id"].as_str().map(|s| s.to_string());
-            }
-            None
-        })
-        .expect("Did not find chat_created event");
-    let chat_uuid = sea_orm::prelude::Uuid::parse_str(&chat_id).unwrap();
-
-    // Create file uploads (independent of chat)
-    let file_upload1_id = sea_orm::prelude::Uuid::new_v4();
-    let file_upload1 = file_uploads::ActiveModel {
-        id: ActiveValue::Set(file_upload1_id),
-        owner_user_id: ActiveValue::Set("test-user".to_string()),
-        filename: ActiveValue::Set("test_file1.txt".to_string()),
-        file_storage_provider_id: ActiveValue::Set("local".to_string()),
-        file_storage_path: ActiveValue::Set("/uploads/test_file1.txt".to_string()),
-        audio_transcription: ActiveValue::Set(None),
-        external_id_ews_id: ActiveValue::Set(None),
-        outlook_provenance: ActiveValue::Set(None),
-        audio_synthesis: ActiveValue::Set(None),
-        created_at: ActiveValue::Set(Utc::now().into()),
-        updated_at: ActiveValue::Set(Utc::now().into()),
-    };
-    file_upload1.insert(&app_state.db).await.unwrap();
-
-    let file_upload2_id = sea_orm::prelude::Uuid::new_v4();
-    let file_upload2 = file_uploads::ActiveModel {
-        id: ActiveValue::Set(file_upload2_id),
-        owner_user_id: ActiveValue::Set("test-user".to_string()),
-        filename: ActiveValue::Set("test_file2.pdf".to_string()),
-        file_storage_provider_id: ActiveValue::Set("s3".to_string()),
-        file_storage_path: ActiveValue::Set("/bucket/test_file2.pdf".to_string()),
-        audio_transcription: ActiveValue::Set(None),
-        external_id_ews_id: ActiveValue::Set(None),
-        outlook_provenance: ActiveValue::Set(None),
-        audio_synthesis: ActiveValue::Set(None),
-        created_at: ActiveValue::Set(Utc::now().into()),
-        updated_at: ActiveValue::Set(Utc::now().into()),
-    };
-    file_upload2.insert(&app_state.db).await.unwrap();
-
-    // Create relations in chat_file_uploads join table
-    let chat_file_upload1 = chat_file_uploads::ActiveModel {
-        chat_id: ActiveValue::Set(chat_uuid),
-        file_upload_id: ActiveValue::Set(file_upload1_id),
-        created_at: ActiveValue::Set(Utc::now().into()),
-        updated_at: ActiveValue::Set(Utc::now().into()),
-    };
-    chat_file_upload1.insert(&app_state.db).await.unwrap();
-
-    let chat_file_upload2 = chat_file_uploads::ActiveModel {
-        chat_id: ActiveValue::Set(chat_uuid),
-        file_upload_id: ActiveValue::Set(file_upload2_id),
-        created_at: ActiveValue::Set(Utc::now().into()),
-        updated_at: ActiveValue::Set(Utc::now().into()),
-    };
-    chat_file_upload2.insert(&app_state.db).await.unwrap();
-
-    // Verify initial state
-    let chats = chats::Entity::find().all(&app_state.db).await.unwrap();
-    assert_eq!(chats.len(), 1);
-    assert_eq!(chats[0].id, chat_uuid);
-
-    // Verify file uploads exist
-    let file_uploads = file_uploads::Entity::find()
-        .all(&app_state.db)
-        .await
-        .unwrap();
-    assert_eq!(file_uploads.len(), 2);
-
-    // Verify join table relations exist
-    let chat_file_uploads = chat_file_uploads::Entity::find()
-        .filter(chat_file_uploads::Column::ChatId.eq(chat_uuid))
-        .all(&app_state.db)
-        .await
-        .unwrap();
-    assert_eq!(chat_file_uploads.len(), 2);
-
-    // Archive the chat with an old timestamp (older than retention period)
-    let chat_model = chats::ActiveModel {
-        id: ActiveValue::Unchanged(chat_uuid),
-        archived_at: ActiveValue::Set(Some((Utc::now() - Duration::days(10)).into())),
-        ..Default::default()
-    };
-    chat_model.update(&app_state.db).await.unwrap();
-
-    // Run cleanup (should delete the chat and join table relations, but preserve file uploads)
-    cleanup_archived_chats(&app_state.db, 7).await.unwrap();
-
-    // Verify chat is deleted
-    let remaining_chats = chats::Entity::find().all(&app_state.db).await.unwrap();
-    assert_eq!(
-        remaining_chats.len(),
-        0,
-        "Chat should be deleted by cleanup worker"
-    );
-
-    // Verify join table relations are deleted
-    let remaining_chat_file_uploads = chat_file_uploads::Entity::find()
-        .filter(chat_file_uploads::Column::ChatId.eq(chat_uuid))
-        .all(&app_state.db)
-        .await
-        .unwrap();
-    assert_eq!(
-        remaining_chat_file_uploads.len(),
-        0,
-        "Chat-file upload relations should be deleted"
-    );
-
-    // Verify file uploads are preserved (orphaned but not deleted)
-    let remaining_file_uploads = file_uploads::Entity::find()
-        .all(&app_state.db)
-        .await
-        .unwrap();
-    assert_eq!(
-        remaining_file_uploads.len(),
-        2,
-        "File uploads should be preserved as orphaned records"
-    );
 }
 
 async fn insert_assistant(db: &DatabaseConnection, owner_user_id: Uuid) -> Uuid {
@@ -552,7 +385,9 @@ async fn test_delegated_run_retention_blast_radius(pool: Pool<Postgres>) {
 
     let archived = auto_archive_stale_delegated_runs(db, 7, 30).await.unwrap();
     assert_eq!(archived, 1, "only the quiet delegated run may be archived");
-    cleanup_archived_chats(db, 30).await.unwrap();
+    cleanup_archived_chats(db, 30, &Default::default())
+        .await
+        .unwrap();
 
     let remaining: Vec<Uuid> = chats::Entity::find()
         .all(db)
@@ -832,6 +667,7 @@ async fn named_supervisor_derives_both_worker_names(pool: Pool<Postgres>) {
         db.clone(),
         app_config,
         Arc::new(erato::services::scheduled_deliveries::DeliveryRegistry::new()),
+        Default::default(),
         Some(supervisor_name.clone()),
     )
     .await;
@@ -908,6 +744,7 @@ async fn named_supervisor_spawns_cleanup_worker_when_only_delegation_is_on(pool:
         db.clone(),
         app_config,
         Arc::new(erato::services::scheduled_deliveries::DeliveryRegistry::new()),
+        Default::default(),
         Some(supervisor_name.clone()),
     )
     .await;
@@ -1018,6 +855,7 @@ async fn cleanup_tick_sweeps_without_cleanup_enabled_and_archives_with_it(pool: 
 
     let mut args = CleanupWorkerArgs {
         db: db.clone(),
+        file_storage_providers: Default::default(),
         cleanup_enabled: false,
         cleanup_archived_max_age_days: 30,
         // Off: the retention pass must not be what decides this test.
@@ -1168,6 +1006,7 @@ async fn set_generation(
 fn sweep_args(db: &DatabaseConnection) -> CleanupWorkerArgs {
     CleanupWorkerArgs {
         db: db.clone(),
+        file_storage_providers: Default::default(),
         // The settle is crash recovery: it must run on a deployment that
         // never opted into deleting anything.
         cleanup_enabled: false,

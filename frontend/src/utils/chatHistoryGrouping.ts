@@ -49,6 +49,17 @@ export function chatAttentionStatusLabel(status: ChatAttentionStatus): string {
   }
 }
 
+/** The theme variable behind each tone class below, for the app's panel. */
+export const chatAttentionStatusColorVariable: Record<
+  ChatAttentionStatus,
+  `--${string}`
+> = {
+  running: "--theme-fg-muted",
+  finished: "--theme-success-fg",
+  error: "--theme-error-fg",
+  action_required: "--theme-warning-fg",
+};
+
 export const chatAttentionStatusToneClass: Record<ChatAttentionStatus, string> =
   {
     running: "text-theme-fg-muted",

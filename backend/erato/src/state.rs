@@ -157,6 +157,8 @@ pub struct AppState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AvailableModel {
+    pub reasoning_effort_options: Vec<crate::config::ModelReasoningEffort>,
+    pub reasoning_effort_default: Option<crate::config::ModelReasoningEffort>,
     pub chat_provider_id: String,
     pub model_display_name: String,
     pub model_description: Option<String>,
@@ -259,6 +261,8 @@ impl AppState {
             crate::ms_teams_bot::TeamsBot::from_config(&config.integrations.ms_office.teams)?;
         let mut scheduled_deliveries =
             crate::services::scheduled_deliveries::DeliveryRegistry::new();
+        scheduled_deliveries
+            .register_channel(Arc::new(crate::services::browser_inbox::BrowserChannel));
         if let Some(bot) = &ms_teams_bot {
             crate::ms_teams_bot::nudge::register(
                 &mut scheduled_deliveries,
@@ -275,8 +279,13 @@ impl AppState {
             ),
         ));
         let scheduled_deliveries = Arc::new(scheduled_deliveries);
-        let actor_manager =
-            ActorManager::new(db.clone(), config.clone(), scheduled_deliveries.clone()).await;
+        let actor_manager = ActorManager::new(
+            db.clone(),
+            config.clone(),
+            scheduled_deliveries.clone(),
+            Arc::new(file_storage_providers.clone()),
+        )
+        .await;
         let langfuse_client = LangfuseClient::from_config(
             &config.integrations.langfuse,
             Some(config.environment.clone()),
@@ -452,6 +461,7 @@ impl AppState {
         let reloadable = self.reloadable.read().await;
         reloadable.mcp.config.apply_to(&mut config);
         reloadable.voice_switches.apply_to(&mut config);
+        config.release_notes.clone_from(&reloadable.release_notes);
         config.i18n.language.clone_from(&reloadable.i18n.language);
         config.frontend.translation_po_compilation_mode =
             reloadable.i18n.translation_po_compilation_mode;
@@ -869,7 +879,13 @@ impl AppState {
                 }
             }
 
+            let options = config.effort_options(&self.config.frontend);
             available_models.push(AvailableModel {
+                reasoning_effort_default: config
+                    .model_settings
+                    .reasoning_effort
+                    .filter(|_| !options.is_empty()),
+                reasoning_effort_options: options.to_vec(),
                 chat_provider_id: provider_id.to_string(),
                 model_display_name: config.model_display_name().to_string(),
                 model_description: config.model_description.clone(),

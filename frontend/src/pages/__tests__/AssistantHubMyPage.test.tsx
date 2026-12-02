@@ -79,6 +79,8 @@ const makeVersion = (
 });
 
 let myVersions: AssistantHubVersion[];
+let sharedHistory: { id: string; name: string }[];
+const historyPage = vi.fn();
 let listError: Error | null;
 const withdrawVersion = vi.fn();
 const setPublished = vi.fn();
@@ -102,10 +104,16 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     data: { enabled: true, can_review: false, categories: [] },
   }),
   useListMyAssistantHubVersions: () => ({
-    data: { versions: myVersions },
+    data: { versions: myVersions, shared_history: sharedHistory },
     isLoading: false,
     error: listError,
   }),
+  fetchListAssistantHubHistory: (...args: unknown[]) => historyPage(...args),
+  listAssistantHubHistoryQuery: ({
+    pathParams,
+  }: {
+    pathParams: { hubAssistantId: string };
+  }) => ({ queryKey: ["history", pathParams.hubAssistantId] }),
   useGetAssistant: () => ({ data: undefined }),
   useListAssistantHubReviews: () => ({ data: undefined, isLoading: false }),
   useWithdrawAssistantHubVersion: () =>
@@ -117,6 +125,13 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   assistantHubConfigQuery: () => ({
     queryKey: ["api", "v1beta", "assistant-hub", "config"],
   }),
+  frequentAssistantsQuery: () => ({
+    queryKey: ["api", "v1beta", "me", "frequent_assistants"],
+  }),
+  assistantPinsQuery: () => ({
+    queryKey: ["api", "v1beta", "me", "assistant-pins"],
+  }),
+  listAssistantsQuery: () => ({ queryKey: ["api", "v1beta", "assistants"] }),
   startingAssistantQuery: () => ({
     queryKey: ["api", "v1beta", "me", "starting-assistant"],
   }),
@@ -189,6 +204,8 @@ describe("groupVersionsByAssistant", () => {
 describe("AssistantHubMyPage", () => {
   beforeEach(() => {
     myVersions = [makeVersion("first"), makeVersion("second")];
+    sharedHistory = [];
+    historyPage.mockReset();
     listError = null;
     for (const mutation of [withdrawVersion, setPublished, setCurrent]) {
       mutation.mockReset();
@@ -199,6 +216,62 @@ describe("AssistantHubMyPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("opens one history for every version of an assistant", async () => {
+    myVersions = [
+      makeVersion("first"),
+      makeVersion("second", { hub_assistant_id: "first-hub" }),
+    ];
+    historyPage
+      .mockResolvedValueOnce({
+        events: [
+          {
+            id: "b",
+            action: "published",
+            actor_display_name: "Reviewer",
+            created_at: "2026-12-01T10:00:00Z",
+            version_number: "2.0.0",
+          },
+          {
+            id: "a",
+            action: "submitted",
+            actor_display_name: "Creator",
+            created_at: "2026-11-30T10:00:00Z",
+            version_number: "1.0.0",
+          },
+        ],
+        next_cursor: "a",
+      })
+      .mockRejectedValueOnce({ status: 403 });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    await screen.findByText("Reviewer");
+    const rows = screen
+      .getAllByRole("listitem")
+      .filter((row) => row.querySelector("time"));
+    expect(rows[0]).toHaveTextContent("PublishedReviewerVersion 2.0.0");
+    expect(rows[1]).toHaveTextContent(
+      "Submitted to the HubCreatorVersion 1.0.0",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more history" }));
+    await screen.findByText("Could not load this assistant’s history.");
+    expect(screen.queryByText("Reviewer")).toBeNull();
+    expect(historyPage.mock.calls[1][0].queryParams.before).toBe("a");
+  });
+
+  it("shows empty history for an editor with no visible version cards", async () => {
+    myVersions = [];
+    sharedHistory = [{ id: "shared-hub", name: "Pending assistant" }];
+    historyPage.mockResolvedValue({ events: [] });
+    renderPage();
+    expect(
+      screen.getByRole("heading", { name: "Pending assistant" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    expect(
+      await screen.findByText("No activity recorded yet."),
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -265,6 +338,9 @@ describe("AssistantHubMyPage", () => {
     expect(withdraw).toHaveAttribute("aria-busy", "true");
     expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual([
       { queryKey: ["api", "v1beta", "assistant-hub"] },
+      { queryKey: ["api", "v1beta", "me", "assistant-pins"] },
+      { queryKey: ["api", "v1beta", "me", "frequent_assistants"] },
+      { queryKey: ["api", "v1beta", "assistants"] },
       { queryKey: ["api", "v1beta", "me", "starting-assistant"] },
       { queryKey: ["api", "v1beta", "assistants", "pending-assistant"] },
     ]);

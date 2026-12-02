@@ -78,3 +78,10 @@
 0075_add_reply_speech_show_in_chat_preference [0074_add_reply_speech_preference] 2026-11-22T15:00:00Z bdart <dfiebig@bdart.de> # Add whether the chat shows what the voice said to user preferences
 0076_add_spoken_preferences [0075_add_reply_speech_show_in_chat_preference] 2026-11-23T12:00:00Z bdart <dfiebig@bdart.de> # Add whether replies are spoken and approval cards read aloud to user preferences
 0077_add_spoken_languages_preference [0076_add_spoken_preferences] 2026-11-23T13:00:00Z bdart <dfiebig@bdart.de> # Add the languages the user speaks to user preferences
+0078_release_note_receipts [0077_add_spoken_languages_preference] 2026-11-30T08:00:00Z Erato <dev@eratolabs.com> # Retain one release note receipt per recipient
+0079_add_chat_reasoning_efforts [0078_release_note_receipts] 2026-11-30T09:00:00Z Erato <dev@erato.chat> # Store chat reasoning effort overrides
+0080_worker_instances [0079_add_chat_reasoning_efforts] 2026-11-30T10:00:00Z Erato <dev@erato.chat> # Coordinate deployment workers
+0081_chat_file_cleanup [0080_worker_instances] 2026-11-30T11:15:00Z Erato <dev@erato.chat> # Track file references and retry chat file deletion
+0082_assistant_hub_events [0081_chat_file_cleanup] 2026-12-01T14:10:00Z Erato <dev@erato.chat> # Record Assistant Hub history
+0083_assistant_hub_version_submitter [0082_assistant_hub_events] 2026-12-01T14:30:00Z Erato <dev@erato.chat> # Preserve the submitter of each Hub version across ownership transfers
+0084_assistant_pins [0083_assistant_hub_version_submitter] 2026-12-01T15:15:00Z Erato <dev@erato.chat> # Personal assistant pins

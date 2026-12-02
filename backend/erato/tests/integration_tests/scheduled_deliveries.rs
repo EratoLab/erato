@@ -784,6 +784,7 @@ async fn supervisor_runs_the_delivery_worker_on_its_own_switch(pool: Pool<Postgr
         db.clone(),
         app_config,
         registry,
+        Default::default(),
         Some(supervisor_name.clone()),
     )
     .await;
@@ -1098,4 +1099,34 @@ async fn guard_can_defer_a_row_without_using_an_attempt(pool: Pool<Postgres>) {
     assert_eq!(outcome.delivered, 1, "{outcome:?}");
     assert_eq!(row(&db, created.id).await.outcome["attempts"], 1);
     assert_eq!(channel.deliveries().len(), 1);
+}
+
+/// A non-catalogue producer can settle the same browser receipt via the executor.
+/// # Test Categories
+/// - `uses-db`
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn browser_inbox_accepts_another_scheduled_kind(pool: Pool<Postgres>) {
+    use erato::services::browser_inbox::{BrowserChannel, dismiss, reconcile};
+    let (db, user) = database(pool).await;
+    let mut registry = DeliveryRegistry::new();
+    let mut producer = TestProducer::new();
+    producer.channel = "browser".into();
+    registry.register_producer(Arc::new(producer));
+    registry.register_channel(Arc::new(BrowserChannel));
+    let receipt = schedule(&db, new_delivery(user.id, Utc::now(), Some("other")))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        run_delivery_tick(&db, &settings(), &registry)
+            .await
+            .delivered,
+        1
+    );
+    let cards = reconcile(&db, user.id, &[]).await.unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].id, receipt.id);
+    assert_eq!(cards[0].body, "note other");
+    assert!(dismiss(&db, user.id, receipt.id, false).await.unwrap());
+    assert!(reconcile(&db, user.id, &[]).await.unwrap().is_empty());
 }
