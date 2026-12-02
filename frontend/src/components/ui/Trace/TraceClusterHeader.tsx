@@ -12,6 +12,7 @@ interface TraceClusterHeaderProps {
   hasError?: boolean;
   /** Whether the timeline below is currently expanded. */
   isOpen: boolean;
+  liveLabel?: string;
   /** Toggle handler. */
   onToggle: () => void;
 }
@@ -35,20 +36,14 @@ const buildLabel = (durationMs: number | null, hasError: boolean): string => {
     : t({ id: "trace.header.thought", message: "Thought" });
 };
 
-/**
- * The cold-load summary "pill" rendered above the timeline. Toggles the
- * full reasoning + tool-call timeline visible/hidden when clicked.
- *
- * Only rendered for completed (non-streaming) traces — during streaming,
- * the parent omits it and the live timeline is shown directly.
- */
 export const TraceClusterHeader = ({
   durationMs,
   hasError = false,
   isOpen,
+  liveLabel,
   onToggle,
 }: TraceClusterHeaderProps) => {
-  const label = buildLabel(durationMs, hasError);
+  const label = liveLabel ?? buildLabel(durationMs, hasError);
 
   return (
     <button
@@ -56,12 +51,12 @@ export const TraceClusterHeader = ({
       aria-expanded={isOpen}
       onClick={onToggle}
       className={clsx(
-        "pill-geometry flex items-center gap-2 px-3 py-1 text-sm",
+        "pill-geometry flex max-w-full items-center gap-2 px-3 py-1 text-sm",
         "text-theme-fg-secondary transition-colors hover:text-theme-fg-primary",
         "cursor-pointer",
       )}
     >
-      <span className="font-medium">{label}</span>
+      <span className="truncate font-medium">{label}</span>
       <ChevronRightIcon
         aria-hidden="true"
         className={clsx(

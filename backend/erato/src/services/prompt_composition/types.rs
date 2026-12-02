@@ -53,6 +53,8 @@ pub struct PromptCompositionUserInput {
     /// The ID of the chat provider requested by the user for this generation.
     /// If None, the system will use the default provider based on configuration.
     pub requested_chat_provider_id: Option<String>,
+    /// Apply per-chat picker settings for an interactive turn or revision.
+    pub use_reasoning_effort_picker: bool,
 
     /// IDs of files attached to the newly submitted user message.
     /// These are file references that will be resolved to actual content
@@ -69,9 +71,9 @@ pub struct PromptCompositionUserInput {
     /// order they are placed in.
     pub turn_instructions: BTreeSet<TurnInstruction>,
 
+    /// The effective discovery opt-in for this turn.
+    pub allow_assistant_discovery: bool,
     /// Validated delegation targets from the user's assistant mentions.
-    /// Non-empty only on mention-carrying turns; drives the request-scoped
-    /// `delegate_to_assistant` tool offer.
     pub delegation_targets: Vec<crate::services::delegation::DelegationTarget>,
 
     /// Effective run mode of any delegated runs this turn dispatches — the

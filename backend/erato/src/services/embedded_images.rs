@@ -315,10 +315,8 @@ fn image_content(
         .flatten()
         .find(|image| image.image_index == index && !image.is_mask && !image.data.is_empty())
         .ok_or_eyre("Embedded image unavailable")?;
-    let content_type = infer::get(&image.data)
-        .filter(|kind| kind.mime_type().starts_with("image/"))
+    let content_type = crate::services::file_processing_cached::native_image_mime_type(&image.data)
         .ok_or_eyre("Unsupported embedded image format")?
-        .mime_type()
         .to_string();
     Ok(ContentPartImage {
         content_type,

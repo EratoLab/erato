@@ -75,6 +75,7 @@ import {
   Clock,
   Play,
   SoundHigh,
+  MicrophoneMute,
 } from "iconoir-react";
 
 // Define our own IconProps interface based on common SVG props
@@ -258,6 +259,10 @@ export const MusicNoteIcon = ({ className, ...props }: IconProps) => (
 
 export const MediaVideoIcon = ({ className, ...props }: IconProps) => (
   <MediaVideo className={className} {...props} />
+);
+
+export const MicrophoneMuteIcon = ({ className, ...props }: IconProps) => (
+  <MicrophoneMute className={className} {...props} />
 );
 
 export const VoiceIcon = ({ className, ...props }: IconProps) => (

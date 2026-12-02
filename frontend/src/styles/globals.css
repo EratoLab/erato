@@ -930,6 +930,16 @@ body {
     min-height: var(--theme-spacing-input-min-height);
   }
 
+  [data-ui="chat-input-controls"] {
+    container: composer-controls / inline-size;
+  }
+
+  @container composer-controls (max-width: 639px) {
+    .assistant-picker-label {
+      display: none;
+    }
+  }
+
   .chat-input-controls-geometry {
     gap: calc(var(--theme-spacing-control-gap) / 2);
   }
@@ -1281,18 +1291,37 @@ body {
     block-size: 0.25rem;
   }
 
-  /* The page beside the sidebar and the scrim that dims it. On a narrow
-     screen the open sidebar pushes both aside by its own width, and the part
-     of the page still in view becomes a card; [data-sidebar-moving] keeps
-     that shape while they follow a finger or slide back. */
-  .sidebar-page-geometry[data-sidebar-pushed],
-  .sidebar-page-geometry[data-sidebar-moving] {
-    overflow: clip;
-    border-radius: var(--sidebar-page-radius, var(--theme-radius-card));
+  /* The page beside the sidebar. On a narrow screen the open sidebar pushes
+     it aside by the sidebar's width, and it shows as a card over the
+     sidebar, from the screen's top to its bottom: two unblurred copies of
+     its box, shifted by the system bars' heights, fill their strips with the
+     colour the body shows there, and the card's outline clips the page and
+     them. The stacking holds whenever the page can be pushed; the shape
+     only while it is pushed or moving ([data-sidebar-moving] while it
+     follows a finger or settles after one), so the closed page keeps its
+     square edges. */
+  .sidebar-page-geometry[data-sidebar-pushable] {
+    position: relative;
+    /* Over the sidebar (z-40), which paints round the card's corners. */
+    z-index: 41;
   }
 
-  /* The pushed page reaches past the screen's right edge. Clipped there, it
-     gives a scrollIntoView inside it nothing to scroll sideways. */
+  .sidebar-page-geometry[data-sidebar-pushed],
+  .sidebar-page-geometry[data-sidebar-moving] {
+    box-shadow:
+      0 calc(-1 * var(--sidebar-page-top-reach, var(--safe-area-top, 0px))) 0 0
+        var(--theme-shell-page),
+      0 var(--safe-area-bottom, 0px) 0 0 var(--theme-shell-page);
+    clip-path: inset(
+      calc(-1 * var(--sidebar-page-top-reach, var(--safe-area-top, 0px))) 0
+        calc(-1 * var(--safe-area-bottom, 0px)) 0 round
+        var(--sidebar-page-radius, var(--theme-radius-card))
+    );
+  }
+
+  /* The pushed page reaches past the screen's right edge; clipped there, it
+     gives a scrollIntoView inside it nothing to scroll sideways. Only
+     sideways: the card reaches under the system bars. */
   :has(
     > .sidebar-page-geometry[data-sidebar-pushed],
     > .sidebar-page-geometry[data-sidebar-moving]
@@ -1300,7 +1329,14 @@ body {
     overflow-x: clip;
   }
 
-  .sidebar-page-geometry[data-sidebar-pushed] {
+  /* The layer over the pushed page (data-ui="sidebar-scrim") moves and rounds
+     with it. */
+  .sidebar-scrim-geometry {
+    border-radius: var(--sidebar-page-radius, var(--theme-radius-card));
+  }
+
+  .sidebar-page-geometry[data-sidebar-pushed],
+  .sidebar-scrim-geometry[data-sidebar-pushed] {
     transform: translateX(
       var(--sidebar-width-override, var(--theme-layout-sidebar-width))
     );
@@ -1340,9 +1376,11 @@ body:has(.app-viewport) {
   background: var(--theme-shell-page);
 }
 
-/* An on-screen keyboard covers the page instead of resizing it
-   (useVirtualKeyboardViewport). The box and the fixed layers over it take
-   what is left visible; the keyboard covers the bottom safe area. */
+/* A phone's on-screen keyboard does not resize the page
+   (useVirtualKeyboardViewport). With "open" the box and the fixed layers over
+   it take what is left visible; with "covers" (useKeyboardCoversPage) only the
+   fixed layers do, and the page keeps its size under the keyboard. The
+   keyboard covers the bottom safe area of whatever stops at its top. */
 :root[data-virtual-keyboard="open"] {
   --safe-area-bottom: 0px;
 }
@@ -1353,18 +1391,28 @@ body:has(.app-viewport) {
   height: var(--visual-viewport-height, 100dvh);
 }
 
-:root[data-virtual-keyboard="open"] :is(.modal-overlay-skin, .viewport-layer) {
+:root[data-virtual-keyboard="covers"]
+  :is(
+    .modal-overlay-skin,
+    .viewport-layer,
+    .viewport-layer-top,
+    .viewport-layer-bottom
+  ) {
+  --safe-area-bottom: 0px;
+}
+
+:root[data-virtual-keyboard] :is(.modal-overlay-skin, .viewport-layer) {
   top: var(--visual-viewport-offset-top, 0px);
   bottom: auto;
   height: var(--visual-viewport-height, 100dvh);
 }
 
 /* Fixed layers that hug one edge and take their content's height (toasts). */
-:root[data-virtual-keyboard="open"] .viewport-layer-top {
+:root[data-virtual-keyboard] .viewport-layer-top {
   top: var(--visual-viewport-offset-top, 0px);
 }
 
-:root[data-virtual-keyboard="open"] .viewport-layer-bottom {
+:root[data-virtual-keyboard] .viewport-layer-bottom {
   bottom: calc(
     100% - var(--visual-viewport-offset-top, 0px) -
       var(--visual-viewport-height, 100%)
@@ -1476,6 +1524,74 @@ body:has(.app-viewport) {
   );
 }
 
+/* Glyph sizes on a phone held in the hand. The composer's +, microphone and
+   send arrow draw about 17 pt and the message actions about 14 pt, as iOS
+   apps do, with a heavier line; the desktop sizes drew them at 9 to 12 pt.
+   Icon buttons only, and only their line icons (an SVG with its own stroke
+   width), so a labelled chip, a waveform, a spinner or a filled icon keep
+   their sizes; the slot grows with the glyph, which a theme's smaller
+   composer buttons cap. Pixels, like the tap size: Erato's own text size
+   setting does not shrink them. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :root {
+      --phone-glyph-composer: 28px;
+      --phone-glyph-inline: 22px;
+    }
+
+    :where([data-ui="chat-input-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]:has(
+        > :is(svg[stroke-width], svg:has(> [stroke-width]), span > svg)
+      ) {
+      --phone-glyph: min(
+        var(--phone-glyph-composer),
+        var(--theme-spacing-control-min-height) - 0.75rem
+      );
+      width: var(--phone-glyph);
+      height: var(--phone-glyph);
+    }
+
+    :where([data-ui="message-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]:has(
+        > :is(svg[stroke-width], svg:has(> [stroke-width]))
+      ) {
+      --phone-glyph: var(--phone-glyph-inline);
+      width: var(--phone-glyph);
+      height: var(--phone-glyph);
+    }
+
+    :where(
+        :is([data-ui="chat-input-controls"], [data-ui="message-controls"])
+          [data-geometry^="icon-"]
+          > [data-slot="icon"]
+      )
+      :is(svg[stroke-width], svg:has(> [stroke-width])) {
+      width: var(--phone-glyph);
+      height: var(--phone-glyph);
+      flex-shrink: 0;
+    }
+
+    :where([data-ui="chat-input-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]
+      :is(svg[stroke-width], svg > [stroke-width]) {
+      stroke-width: 2;
+    }
+
+    :where([data-ui="message-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]
+      :is(svg[stroke-width], svg > [stroke-width]) {
+      stroke-width: 1.75;
+    }
+
+    /* The "+" button's count stays in its corner as the glyph grows. */
+    :where([data-ui="chat-input-controls"])
+      [data-ui="chat-input-add-menu-badge"] {
+      inset-inline-end: -0.25rem;
+      top: -0.25rem;
+    }
+  }
+}
+
 .chat-message-skin {
   border-radius: var(--theme-radius-message);
   padding: var(--theme-spacing-message-padding-y)
@@ -1516,6 +1632,34 @@ body:has(.app-viewport) {
    the panel's edge already carries the depth cue. */
 .drawer-overlay-skin {
   background-color: var(--theme-overlay-modal);
+}
+
+/* Over the page the open sidebar pushes aside on a narrow screen: it takes
+   the tap that closes the sidebar and draws the card's edge. Clear, so the
+   page reads as it is; a theme can tint it. */
+:root {
+  --sidebar-page-shadow: 0 0 32px rgb(0 0 0 / 0.18);
+}
+
+:root[data-theme="dark"] {
+  --sidebar-page-shadow: 0 0 32px rgb(0 0 0 / 0.6);
+}
+
+.sidebar-scrim-skin {
+  box-shadow: var(--sidebar-page-shadow);
+}
+
+/* Behind the pushed page's rounded corners the sidebar's own paint carries on
+   past its edge. Painting the body there instead repaints the whole screen
+   when a drag starts. */
+.sidebar-skin[data-pushes-page]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 100%;
+  width: var(--sidebar-page-radius, var(--theme-radius-card));
+  pointer-events: none;
+  background: inherit;
 }
 
 .modal-shell-skin {
@@ -2465,6 +2609,28 @@ body:has(.app-viewport) {
   background: var(--theme-bg-secondary);
 }
 
+/* The viewer fits the slide to the viewport's padding box, so side padding
+   pushes the fitted slide past the right edge. */
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-viewport {
+  padding-inline: 0;
+}
+
+/* The narrow preview is as tall as its slide; until the slide is there, this
+   keeps room for the loading state. */
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-stage {
+  min-height: 12rem;
+}
+
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-toolbar {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding-inline: 8px;
+}
+
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-toolbar__count {
+  min-width: 48px;
+}
+
 /* Footnote reference styling - add square brackets and remove underline */
 a[data-footnote-ref="true"] {
   text-decoration: none;
@@ -2642,6 +2808,71 @@ html[data-system-glass][data-theme="dark"] {
   box-shadow: var(--theme-elevation-input);
 }
 
+/* Closer to the system's own glass, as far as a page can go. The round
+   controls carry only a glyph, so they let more of the chat through than the
+   composer and menus, whose text needs the fuller fill; a stronger blur keeps
+   busy text behind them calm. Every glass surface gets the light the system
+   draws on its rim, brighter along the top edge, and a round control swells
+   a little while it is pressed, as the system's glass buttons do. Increase
+   Contrast fills them solid again (below). */
+html[data-system-glass] {
+  --glass-control-opacity: 0.55;
+  --glass-control-blur: blur(24px) saturate(200%);
+  --glass-rim-top: color-mix(in srgb, white 60%, transparent);
+  --glass-rim: color-mix(in srgb, white 16%, transparent);
+}
+
+/* Dark surfaces need more fill for the glyph to keep 3:1 over a light
+   picture scrolled behind. */
+html[data-system-glass][data-theme="dark"] {
+  --glass-control-opacity: 0.7;
+  --glass-rim-top: color-mix(in srgb, white 28%, transparent);
+  --glass-rim: color-mix(in srgb, white 8%, transparent);
+}
+
+:where(html[data-system-glass]) .floating-control-skin,
+:where(html[data-system-glass]) .modal-close-skin {
+  --glass-opacity: var(--glass-control-opacity);
+  --glass-blur: var(--glass-control-blur);
+}
+
+/* The swell rides the controls' own transition (theme-transition). Button
+   keeps data-pressed for a moment after a tap, which a quick tap needs to
+   show it at all. */
+:where(html[data-system-glass])
+  :where(.floating-control-skin, .modal-close-skin):is(
+    :active,
+    [data-pressed="true"]
+  ) {
+  transform: scale(1.08);
+}
+
+:where(html[data-system-glass])
+  :where([data-ui="chat-conversation-shell"])
+  [data-ui="chat-input-shell"]::after,
+:where(html[data-system-glass]) .floating-control-skin::after,
+:where(html[data-system-glass]) .modal-close-skin::after,
+:where(html[data-system-glass]) .anchored-popover-skin::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 0.5px var(--glass-rim-top),
+    inset 0 0 0 0.5px var(--glass-rim);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(html[data-system-glass])
+    :where(.floating-control-skin, .modal-close-skin):is(
+      :active,
+      [data-pressed="true"]
+    ) {
+    transform: none;
+  }
+}
+
 /* Inside the one-line glass capsule the framed icon buttons beside the text
    drop their frames until pressed; send and voice keep the theme's fill. */
 :where(html[data-system-glass])
@@ -2653,10 +2884,140 @@ html[data-system-glass][data-theme="dark"] {
   border-color: transparent;
 }
 
+/* The top edge in the app on a phone: a chat runs on up under the status bar
+   and its top buttons float over it, as the composer floats over its foot.
+   The page reaches into the top safe area (the app viewport's padding), the
+   bar lies over the list at the safe area's edge, and the list pads its top
+   by both (MessageList, --chat-top-overlap), so its first line starts below
+   the buttons and scrolls up under them. A band, solid under the status bar,
+   fades the text out below it, so the clock stays readable. Only the list's top padding
+   changes: scrolling and auto-scroll are as they were. The bar's height
+   comes from Chat (--chat-top-bar-height); without a bar the floating
+   sidebar button alone takes the same row. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :where(
+      html[data-system-glass]
+        [data-ui="chat-conversation-dropzone"]:has(
+          > [data-ui="chat-conversation-shell"]
+        )
+    ) {
+      /* At least the floating sidebar button's row, which a short or empty
+         accessory row would not clear. */
+      --chat-top-reach: calc(
+        var(--safe-area-top) +
+          max(
+            var(--chat-top-bar-height, 0px),
+            max(
+                var(--touch-target-min),
+                var(--theme-spacing-control-min-height) - 0.25rem
+              ) +
+              1rem
+          )
+      );
+      --chat-top-overlap: var(--chat-top-reach);
+      /* The pushed sidebar card's corners and strip start at its own top. */
+      --sidebar-page-top-reach: 0px;
+      margin-top: calc(-1 * var(--safe-area-top));
+    }
+
+    :where(
+        html[data-system-glass]
+          [data-ui="chat-conversation-dropzone"]:has(
+            > [data-ui="chat-conversation-shell"]
+          )
+      )
+      > [data-ui="chat-top-bar"] {
+      position: absolute;
+      top: var(--safe-area-top);
+      inset-inline: 0;
+      z-index: 30;
+      pointer-events: none;
+    }
+
+    :where(
+        html[data-system-glass]
+          [data-ui="chat-conversation-dropzone"]:has(
+            > [data-ui="chat-conversation-shell"]
+          )
+      )
+      > [data-ui="chat-top-bar"]
+      > *
+      > * {
+      pointer-events: auto;
+    }
+
+    /* A notice above the list (an archived chat, a run's header, a shared
+       chat's title) starts below the buttons, and the list under it keeps
+       its own top. */
+    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
+      [data-ui="chat-top-content"] {
+      padding-top: calc(var(--chat-top-reach, 0px) + 0.75rem);
+    }
+
+    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
+      [data-ui="welcome-above"]:has(> [data-ui="chat-top-content"]) {
+      --chat-top-overlap: 0px;
+    }
+
+    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
+      [data-ui="chat-body"] {
+      scroll-padding-top: var(--chat-top-overlap, 0px);
+    }
+
+    :where(
+        html[data-system-glass]
+          [data-ui="chat-conversation-dropzone"]
+          > [data-ui="chat-conversation-shell"]
+      )
+      > [data-ui="welcome-above"]::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      z-index: 1;
+      height: calc(var(--safe-area-top) + 1.25rem);
+      background: var(--theme-shell-chat-body);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      -webkit-mask-image: linear-gradient(
+        black calc(100% - 1.25rem),
+        transparent
+      );
+      mask-image: linear-gradient(black calc(100% - 1.25rem), transparent);
+      pointer-events: none;
+    }
+
+    /* The two round top buttons draw their glyphs at about 17 pt, as an iOS
+       bar button does. */
+    :where(html[data-system-glass])
+      :is(
+        [data-ui="sidebar-toggle"][data-surface="floating"],
+        [data-ui="chat-share-button"].floating-control-skin
+      )
+      :is(svg[stroke-width], svg:has(> [stroke-width])) {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    :where(html[data-system-glass])
+      :is(
+        [data-ui="sidebar-toggle"][data-surface="floating"],
+        [data-ui="chat-share-button"].floating-control-skin
+      )
+      :is(svg[stroke-width], svg > [stroke-width]) {
+      stroke-width: 1.75;
+    }
+  }
+}
+
 /* Increase Contrast keeps the shapes and makes the fill solid. */
 @media (prefers-contrast: more) {
-  html[data-system-glass] {
+  html[data-system-glass],
+  html[data-system-glass][data-theme="dark"] {
     --glass-opacity: 1;
+    --glass-control-opacity: 1;
   }
 }
 
@@ -2667,6 +3028,10 @@ html[data-system-glass][data-theme="dark"] {
 html[data-system-glass]:not([data-theme-shapes="theme"]) {
   --theme-radius-dropdown: 26px;
   --theme-radius-modal: 28px;
+  /* The card of the page the open sidebar pushes aside follows the screen's
+     own corners: those of the iPhones with Face ID. An iPhone SE's square
+     screen shows it rounded. */
+  --sidebar-page-radius: 55px;
 }
 
 :where(html[data-system-glass]:not([data-theme-shapes="theme"]))

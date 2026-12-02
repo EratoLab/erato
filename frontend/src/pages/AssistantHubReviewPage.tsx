@@ -16,6 +16,8 @@ import { ArrowLeftIcon } from "@/components/ui/icons";
 import { usePageAlignment } from "@/hooks/ui";
 import {
   assistantHubConfigQuery,
+  assistantPinsQuery,
+  listAssistantsQuery,
   frequentAssistantsQuery,
   getAssistantQuery,
   startingAssistantQuery,
@@ -28,6 +30,7 @@ import {
   useSetAssistantHubVersionPublished,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 
+import { AssistantHubHistory } from "./AssistantHubHistory";
 import {
   ASSISTANT_HUB_CATEGORY_IDS_DIFF_FIELD,
   AssistantHubBreadcrumb,
@@ -60,6 +63,12 @@ const refreshAfterVersionChange = (
   return Promise.all([
     queryClient.invalidateQueries({
       queryKey: assistantHubConfigQuery({}).queryKey.slice(0, -1),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: assistantPinsQuery({}).queryKey,
+    }),
+    queryClient.invalidateQueries({
+      queryKey: listAssistantsQuery({}).queryKey,
     }),
     queryClient.invalidateQueries({
       queryKey: startingAssistantQuery({}).queryKey,
@@ -459,6 +468,9 @@ export default function AssistantHubReviewPage() {
                 </div>
 
                 <div className="space-y-5">
+                  <AssistantHubHistory
+                    hubAssistantId={selectedVersion.hub_assistant_id}
+                  />
                   {selectedVersion.creator_review_comment && (
                     <div>
                       <h3 className="mb-1 text-sm font-semibold text-theme-fg-primary">

@@ -23,7 +23,16 @@ export type FrontendPlatform =
   | "platform-office-addin"
   | "platform-desktop-ui";
 
+export type SharingUserDisplayMode = "name" | "name_and_email";
+
+export const sharingUserDisplayMode = (): SharingUserDisplayMode =>
+  window.SHARING_USER_DISPLAY_MODE ?? "name";
+
+export const assistantGroupSharingNotice = () =>
+  window.ASSISTANT_GROUP_SHARING_NOTICE?.trim();
+
 export type Env = {
+  sharingUserDisplayMode?: SharingUserDisplayMode;
   apiRootUrl: string;
   frontendPlatform: FrontendPlatform;
   frontendPublicBasePath: string;
@@ -47,8 +56,10 @@ export type Env = {
   chatInputEmptyStateLayout: "bottom" | "centered";
   disableLogout: boolean;
   assistantsEnabled: boolean;
+  assistantsDiscoveryEnabled?: boolean;
   assistantsDelegationEnabled: boolean;
   assistantsDelegationAllowBackground: boolean;
+  assistantsDelegationDedicatedPicker: boolean;
   delegationTasksEnabled: boolean;
   delegationTasksAllowAsync: boolean;
   assistantsEnableEditSharing?: boolean;
@@ -132,6 +143,16 @@ export type Env = {
   audioConversationalTalkOverVoice?: boolean;
   /** Speech over the voice that stops it, in milliseconds. */
   audioConversationalTalkOverVoiceMinSpeechMs?: number;
+  /**
+   * While a microphone with echo cancellation is open, the voice plays as a
+   * media stream, so the browser's echo canceller removes it.
+   */
+  audioConversationalVoiceMediaStreamOutput?: boolean;
+  /**
+   * Where the app shell offers its voice audio, a conversation's voice and
+   * microphone go through it instead of the page.
+   */
+  audioConversationalShellVoice?: boolean;
   maxUploadSizeBytes: number;
   sidebarCollapsedMode: "hidden" | "slim";
   sidebarLogoPath: string | null;
@@ -145,6 +166,7 @@ export type Env = {
   msalAuthority: string | null;
   maskReasoningTraceText: boolean;
   desktopSidecarSettingsTabEnabled: boolean;
+  browserInboxEnabled?: boolean;
   scheduledEnabled: boolean;
   /** The deployment's Teams app name, set only when its Teams bot runs. */
   teamsAppName: string | null;
@@ -177,12 +199,16 @@ declare global {
     MAX_FILES_PER_MESSAGE?: number;
     DISABLE_CHAT_INPUT_AUTOFOCUS?: boolean;
     KEEP_TOOLS_DROPDOWN_OPEN?: boolean;
+    SHARING_USER_DISPLAY_MODE?: SharingUserDisplayMode;
+    ASSISTANT_GROUP_SHARING_NOTICE?: string;
     SHOW_USAGE_ADVISORY?: boolean;
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;
     ASSISTANTS_ENABLED?: boolean;
+    ASSISTANTS_DISCOVERY_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ALLOW_BACKGROUND?: boolean;
+    ASSISTANTS_DELEGATION_DEDICATED_PICKER?: boolean;
     DELEGATION_TASKS_ENABLED?: boolean;
     DELEGATION_TASKS_ALLOW_ASYNC?: boolean;
     ASSISTANTS_ENABLE_EDIT_SHARING?: boolean;
@@ -250,6 +276,10 @@ declare global {
     AUDIO_CONVERSATIONAL_HESITATIONS?: Partial<Record<string, string[]>>;
     AUDIO_CONVERSATIONAL_TALK_OVER_VOICE?: boolean;
     AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS?: number;
+    /** From frontend.additional_environment; only false turns it off. */
+    AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT?: boolean | string;
+    /** From frontend.additional_environment; only false turns it off. */
+    AUDIO_CONVERSATIONAL_SHELL_VOICE?: boolean | string;
     SIDEBAR_LOGO_PATH?: string;
     SIDEBAR_LOGO_DARK_PATH?: string;
     SIDEBAR_CHAT_HISTORY_SHOW_METADATA?: boolean;
@@ -260,6 +290,7 @@ declare global {
     MSAL_AUTHORITY?: string;
     MASK_REASONING_TRACE_TEXT?: boolean;
     DESKTOP_SIDECAR_SHOW_SETTINGS_TAB?: boolean;
+    BROWSER_INBOX_ENABLED?: boolean;
     SCHEDULED_ENABLED?: boolean;
     TEAMS_APP_NAME?: string;
     __E2E_COMPONENT_VARIANT__?: string;
@@ -397,6 +428,9 @@ export const env = (): Env => {
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ENABLED === "true"
       ? true
       : (window.ASSISTANTS_DELEGATION_ENABLED ?? false);
+  const assistantsDelegationDedicatedPicker =
+    window.ASSISTANTS_DELEGATION_DEDICATED_PICKER ??
+    import.meta.env.VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER === "true";
   const assistantsDelegationAllowBackground =
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND === "true"
       ? true
@@ -610,6 +644,12 @@ export const env = (): Env => {
         import.meta.env.VITE_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS,
       )
     : window.AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS;
+  const voiceMediaStreamOutput =
+    import.meta.env.VITE_AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT ??
+    window.AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT;
+  const shellVoice =
+    import.meta.env.VITE_AUDIO_CONVERSATIONAL_SHELL_VOICE ??
+    window.AUDIO_CONVERSATIONAL_SHELL_VOICE;
 
   const sidebarCollapsedMode =
     import.meta.env.VITE_SIDEBAR_COLLAPSED_MODE ??
@@ -693,12 +733,15 @@ export const env = (): Env => {
     maxFilesPerMessage,
     disableChatInputAutofocus,
     keepToolsDropdownOpen,
+    sharingUserDisplayMode: sharingUserDisplayMode(),
     showUsageAdvisory,
     chatInputEmptyStateLayout,
     disableLogout,
     assistantsEnabled,
+    assistantsDiscoveryEnabled: window.ASSISTANTS_DISCOVERY_ENABLED ?? false,
     assistantsDelegationEnabled,
     assistantsDelegationAllowBackground,
+    assistantsDelegationDedicatedPicker,
     delegationTasksEnabled,
     delegationTasksAllowAsync,
     assistantsEnableEditSharing,
@@ -784,6 +827,10 @@ export const env = (): Env => {
     audioConversationalHesitations: window.AUDIO_CONVERSATIONAL_HESITATIONS,
     audioConversationalTalkOverVoice,
     audioConversationalTalkOverVoiceMinSpeechMs,
+    audioConversationalVoiceMediaStreamOutput:
+      voiceMediaStreamOutput !== false && voiceMediaStreamOutput !== "false",
+    audioConversationalShellVoice:
+      shellVoice !== false && shellVoice !== "false",
     maxUploadSizeBytes,
     sidebarCollapsedMode: sidebarCollapsedMode as "hidden" | "slim",
     sidebarLogoPath,
@@ -796,6 +843,7 @@ export const env = (): Env => {
     msalAuthority,
     maskReasoningTraceText,
     desktopSidecarSettingsTabEnabled,
+    browserInboxEnabled: window.BROWSER_INBOX_ENABLED ?? false,
     scheduledEnabled,
     teamsAppName,
   };

@@ -2829,7 +2829,7 @@ dependencies = [
 
 [[package]]
 name = "erato"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aes 0.9.1",
  "aes-gcm-siv",

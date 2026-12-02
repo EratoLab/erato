@@ -10,16 +10,50 @@ export function installHostShell(
     Promise.resolve({ completed: true }),
   ),
 ) {
+  listeners.clear();
   window.ERATO_SHELL = {
     contract: 1,
     capabilities,
     request,
-    on: () => () => {},
+    on: (event: string, listener: (payload: unknown) => void) => {
+      const forEvent = listeners.get(event) ?? new Set();
+      forEvent.add(listener);
+      listeners.set(event, forEvent);
+      return () => forEvent.delete(listener);
+    },
   };
   return request;
 }
 
+const listeners = new Map<string, Set<(payload: unknown) => void>>();
+
+/**
+ * A host's `request` that answers each method from `answers`: the value, or
+ * what a function of the params returns or throws. A method without an
+ * answer rejects as one the host does not know.
+ */
+export function shellAnswers(answers: Record<string, unknown>) {
+  return vi.fn<(method: string, params?: unknown) => Promise<unknown>>(
+    (method, params) => {
+      if (!(method in answers))
+        return Promise.reject({ code: "unknownMethod", message: method });
+      const answer = answers[method];
+      return Promise.resolve().then(() =>
+        typeof answer === "function"
+          ? (answer as (params: unknown) => unknown)(params)
+          : answer,
+      );
+    },
+  );
+}
+
+/** Sends `event` to the page's listeners, as the host app would. */
+export function emitHostShellEvent(event: string, payload: unknown) {
+  for (const listener of listeners.get(event) ?? []) listener(payload);
+}
+
 export function removeHostShell() {
+  listeners.clear();
   delete window.ERATO_SHELL;
 }
 

@@ -4,7 +4,12 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { TAG_CI } from "./tags";
-import { chatIsReadyToChat, getScenarioData, loginWithEntraId } from "./shared";
+import {
+  assistantCardButton,
+  chatIsReadyToChat,
+  getScenarioData,
+  loginWithEntraId,
+} from "./shared";
 
 const QUESTION = "What headings can you see on page 3?";
 const EXPECTED_CORRECT_HEADING = "Introduction";
@@ -131,14 +136,12 @@ async function selectOneDriveFileByPath(page: Page) {
 }
 
 async function shareAssistantWithUser(page: Page, assistantName: string) {
-  const assistantButton = page.getByRole("button", {
-    name: new RegExp(assistantName),
-  });
+  const assistantButton = assistantCardButton(page, assistantName);
   await expect(assistantButton).toBeVisible({ timeout: 15000 });
 
   const assistantCard = assistantButton.locator("..");
   await assistantCard
-    .getByRole("button", { name: /menu|more|options/i })
+    .getByRole("button", { name: `Actions for ${assistantName}`, exact: true })
     .click();
 
   await page.getByRole("menuitem", { name: /share/i }).click();
@@ -262,9 +265,7 @@ test(
 
       await user2Page.goto("/assistants");
 
-      const sharedAssistant = user2Page.getByRole("button", {
-        name: new RegExp(assistantName),
-      });
+      const sharedAssistant = assistantCardButton(user2Page, assistantName);
       await expect(sharedAssistant).toBeVisible({ timeout: 20000 });
       await sharedAssistant.click();
 

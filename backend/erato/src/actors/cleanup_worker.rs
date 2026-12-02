@@ -1,10 +1,17 @@
+use super::coordination::Job;
 use crate::db::entity::{chat_file_uploads, chats, messages};
 use crate::models::share_link;
+use crate::services::{file_cleanup, file_storage::FileStorage};
 use chrono::{Duration, Utc};
 use ractor::{Actor, ActorProcessingErr, ActorRef};
 use sea_orm::{
-    ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter, TransactionTrait,
+    ColumnTrait, DatabaseConnection, EntityTrait, IsolationLevel, QueryFilter, QueryOrder,
+    QuerySelect, TransactionTrait,
 };
+use std::collections::HashMap;
+use std::sync::Arc;
+
+const CHAT_BATCH_SIZE: u64 = 100;
 
 #[derive(Debug, Clone)]
 pub enum CleanupWorkerMessage {
@@ -14,6 +21,7 @@ pub enum CleanupWorkerMessage {
 #[derive(Clone)]
 pub struct CleanupWorkerArgs {
     pub db: DatabaseConnection,
+    pub file_storage_providers: Arc<HashMap<String, FileStorage>>,
     /// Whether the operator opted into the data-retention half of the tick.
     /// Carried on the args rather than re-read from config because the tick has
     /// halves with different gating: deleting data is opt-in, and the parts that
@@ -35,94 +43,70 @@ pub struct CleanupWorkerArgs {
     pub waiting_parents_cursor: crate::services::delegated_client_tools::WaitingParentsCursor,
 }
 
-pub struct CleanupWorker;
+pub struct CleanupWorker(pub super::coordination::Coordinator);
 
 pub async fn cleanup_archived_chats(
     db: &DatabaseConnection,
     max_age_days: u32,
+    providers: &HashMap<String, FileStorage>,
+) -> Result<(), ActorProcessingErr> {
+    // Drain retries even when there are no new chats or a purge fails.
+    let purge = purge_archived_chats(db, max_age_days, providers).await;
+    let storage = file_cleanup::drain_storage_deletions(db, providers).await;
+    purge?;
+    storage?;
+    Ok(())
+}
+
+async fn purge_archived_chats(
+    db: &DatabaseConnection,
+    max_age_days: u32,
+    providers: &HashMap<String, FileStorage>,
 ) -> Result<(), ActorProcessingErr> {
     let cutoff_date = Utc::now() - Duration::days(max_age_days as i64);
-    tracing::info!("Cleaning up archived chats older than {}", cutoff_date);
-
+    let txn = db
+        .begin_with_config(Some(IsolationLevel::ReadCommitted), None)
+        .await?;
     let chats_to_delete = chats::Entity::find()
-        .filter(
-            Condition::all()
-                .add(chats::Column::ArchivedAt.is_not_null())
-                .add(chats::Column::ArchivedAt.lt(cutoff_date)),
-        )
-        .all(db)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to query chats for cleanup: {}", e);
-            ActorProcessingErr::from(e)
-        })?;
+        .select_only()
+        .column(chats::Column::Id)
+        .filter(chats::Column::ArchivedAt.lt(cutoff_date))
+        .order_by_asc(chats::Column::ArchivedAt)
+        .order_by_asc(chats::Column::Id)
+        .limit(CHAT_BATCH_SIZE)
+        .lock_exclusive()
+        .into_tuple::<sea_orm::prelude::Uuid>()
+        .all(&txn)
+        .await?;
 
     if chats_to_delete.is_empty() {
-        tracing::info!("No old archived chats to delete.");
+        txn.commit().await?;
         return Ok(());
     }
 
-    let chat_ids: Vec<sea_orm::prelude::Uuid> = chats_to_delete.iter().map(|c| c.id).collect();
-    tracing::info!("Found {} chats to delete.", chat_ids.len());
-
-    let txn = db.begin().await.map_err(|e| {
-        tracing::error!("Failed to begin transaction for cleanup: {}", e);
-        ActorProcessingErr::from(e)
-    })?;
-
-    // Delete chat-file upload relations from join table to allow chat deletion
-    // This removes the foreign key constraint by deleting the join table records
-    // File upload records themselves are preserved for potential future use
-    let chat_file_uploads_delete_result = chat_file_uploads::Entity::delete_many()
-        .filter(chat_file_uploads::Column::ChatId.is_in(chat_ids.clone()))
+    let upload_ids = file_cleanup::capture_uploads(&txn, &chats_to_delete).await?;
+    chat_file_uploads::Entity::delete_many()
+        .filter(chat_file_uploads::Column::ChatId.is_in(chats_to_delete.iter().copied()))
         .exec(&txn)
-        .await
-        .map_err(|e| {
-            tracing::error!(
-                "Failed to delete chat-file upload relations for cleanup: {}",
-                e
-            );
-            ActorProcessingErr::from(e)
-        })?;
-
-    if chat_file_uploads_delete_result.rows_affected > 0 {
-        tracing::info!(
-            "Deleted {} chat-file upload relations to allow chat deletion (file uploads preserved).",
-            chat_file_uploads_delete_result.rows_affected
-        );
-    }
+        .await?;
 
     messages::Entity::delete_many()
-        .filter(messages::Column::ChatId.is_in(chat_ids.clone()))
+        .filter(messages::Column::ChatId.is_in(chats_to_delete.iter().copied()))
         .exec(&txn)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to delete messages for cleanup: {}", e);
-            ActorProcessingErr::from(e)
-        })?;
+        .await?;
 
-    share_link::delete_share_links_for_resources(&txn, "chat", &chat_ids)
+    share_link::delete_share_links_for_resources(&txn, "chat", &chats_to_delete)
         .await
-        .map_err(|e| {
-            tracing::error!("Failed to delete share links for cleanup: {}", e);
-            ActorProcessingErr::from(e.to_string())
-        })?;
+        .map_err(|error| ActorProcessingErr::from(error.to_string()))?;
 
     chats::Entity::delete_many()
-        .filter(chats::Column::Id.is_in(chat_ids))
+        .filter(chats::Column::Id.is_in(chats_to_delete.iter().copied()))
         .exec(&txn)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to delete chats for cleanup: {}", e);
-            ActorProcessingErr::from(e)
-        })?;
+        .await?;
 
-    txn.commit().await.map_err(|e| {
-        tracing::error!("Failed to commit transaction for cleanup: {}", e);
-        ActorProcessingErr::from(e)
-    })?;
-
-    tracing::info!("Cleanup complete.");
+    file_cleanup::retire_uploads(&txn, upload_ids, providers).await?;
+    txn.commit().await?;
+    tracing::info!(chats = chats_to_delete.len(), "Purged archived chats");
     Ok(())
 }
 
@@ -195,7 +179,12 @@ pub async fn run_cleanup_tick(args: &CleanupWorkerArgs) -> Result<(), ActorProce
         tracing::info!("Auto-archived {} stale delegated runs.", archived);
     }
 
-    cleanup_archived_chats(&args.db, args.cleanup_archived_max_age_days).await?;
+    cleanup_archived_chats(
+        &args.db,
+        args.cleanup_archived_max_age_days,
+        &args.file_storage_providers,
+    )
+    .await?;
 
     Ok(())
 }
@@ -219,8 +208,22 @@ impl Actor for CleanupWorker {
         message: Self::Msg,
         state: &mut Self::State,
     ) -> Result<(), ActorProcessingErr> {
+        let db = match self.0.job_session(&state.db, Job::Cleanup).await {
+            Ok(Some(db)) => db,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%error, "Unable to verify cleanup worker leadership");
+                return Ok(());
+            }
+        };
         match message {
-            CleanupWorkerMessage::Tick => run_cleanup_tick(state).await?,
+            CleanupWorkerMessage::Tick => {
+                run_cleanup_tick(&CleanupWorkerArgs {
+                    db,
+                    ..state.clone()
+                })
+                .await?
+            }
         }
         Ok(())
     }

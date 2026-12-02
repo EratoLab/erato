@@ -999,6 +999,7 @@ pub async fn deliver_task_result(
                     action_facet_id: None,
                     action_facet_args: None,
                     mentioned_assistant_ids: None,
+                    allow_assistant_discovery: false,
                     delegation_run_mode: None,
                     spoken_language: None,
                     task_result: Some(crate::models::message::TaskResultInput {
@@ -1809,6 +1810,7 @@ async fn deliver_one_child_db_only(
                 action_facet_id: None,
                 action_facet_args: None,
                 mentioned_assistant_ids: None,
+                allow_assistant_discovery: false,
                 delegation_run_mode: None,
                 spoken_language: None,
                 task_result: Some(crate::models::message::TaskResultInput {

@@ -1,7 +1,7 @@
-import { t } from "@lingui/core/macro";
 import clsx from "clsx";
 
 import { useThemedIcon } from "@/hooks/ui/useThemedIcon";
+import { dismissLabel } from "@/utils/dismissLabel";
 
 import { Button } from "../Controls/Button";
 import { CloseIcon, ResolvedIcon } from "../icons";
@@ -126,7 +126,7 @@ export const Alert: React.FC<AlertProps> = ({
           className="-mr-1 -mt-1 shrink-0"
           onClick={onDismiss}
           icon={<CloseIcon className="size-4" />}
-          aria-label={t`Dismiss`}
+          aria-label={dismissLabel()}
         />
       )}
     </div>

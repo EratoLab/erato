@@ -12,7 +12,7 @@ use crate::server::api::v1beta::share_grants::{ShareGrant, fetch_profiles_for_gr
 use crate::services::ms_graph::MsGraphService;
 use crate::services::sentry::log_internal_server_error;
 use crate::state::AppState;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -243,36 +243,36 @@ fn entra_id_enabled(app_state: &AppState) -> bool {
     app_state.config.integrations.entra_id.enabled
 }
 
-async fn resolve_creator_display_names(
+async fn resolve_user_display_names<'a>(
     app_state: &AppState,
     me_user: &MeProfile,
-    records: &[HubVersionRecord],
+    users: impl IntoIterator<Item = &'a crate::db::entity::users::Model>,
 ) -> HashMap<String, String> {
     let mut display_names = HashMap::new();
     let mut lookup_keys = HashMap::new();
 
-    for record in records {
-        let creator_id = record.creator.id.to_string();
-        if creator_id == me_user.id
+    for user in users {
+        let user_id = user.id.to_string();
+        if user_id == me_user.id
             && let Some(display_name) = me_user
                 .profile
                 .name
                 .clone()
                 .filter(|display_name| !display_name.trim().is_empty())
         {
-            display_names.insert(creator_id, display_name);
+            display_names.insert(user_id, display_name);
             continue;
         }
 
-        if lookup_keys.contains_key(&creator_id) {
+        if lookup_keys.contains_key(&user_id) {
             continue;
         }
 
         lookup_keys.insert(
-            creator_id,
+            user_id,
             GraphUserLookup {
-                email: record.creator.email.clone(),
-                subject: record.creator.subject.clone(),
+                email: user.email.clone(),
+                subject: user.subject.clone(),
             },
         );
     }
@@ -287,68 +287,12 @@ async fn resolve_creator_display_names(
 
     let ms_graph = MsGraphService::new(access_token);
 
-    for (creator_id, lookup) in lookup_keys {
+    for (user_id, lookup) in lookup_keys {
         if let Some(display_name) = ms_graph
             .resolve_user_display_name(&lookup.subject, lookup.email.as_deref())
             .await
         {
-            display_names.insert(creator_id, display_name);
-        }
-    }
-
-    display_names
-}
-
-async fn resolve_review_user_display_names(
-    app_state: &AppState,
-    me_user: &MeProfile,
-    records: &[HubReviewRecord],
-) -> HashMap<String, String> {
-    let mut display_names = HashMap::new();
-    let mut lookup_keys = HashMap::new();
-
-    for record in records {
-        let reviewer_id = record.reviewer.id.to_string();
-        if reviewer_id == me_user.id
-            && let Some(display_name) = me_user
-                .profile
-                .name
-                .clone()
-                .filter(|display_name| !display_name.trim().is_empty())
-        {
-            display_names.insert(reviewer_id, display_name);
-            continue;
-        }
-
-        if lookup_keys.contains_key(&reviewer_id) {
-            continue;
-        }
-
-        lookup_keys.insert(
-            reviewer_id,
-            GraphUserLookup {
-                email: record.reviewer.email.clone(),
-                subject: record.reviewer.subject.clone(),
-            },
-        );
-    }
-
-    if !entra_id_enabled(app_state) {
-        return display_names;
-    }
-
-    let Some(access_token) = me_user.access_token.as_deref() else {
-        return display_names;
-    };
-
-    let ms_graph = MsGraphService::new(access_token);
-
-    for (reviewer_id, lookup) in lookup_keys {
-        if let Some(display_name) = ms_graph
-            .resolve_user_display_name(&lookup.subject, lookup.email.as_deref())
-            .await
-        {
-            display_names.insert(reviewer_id, display_name);
+            display_names.insert(user_id, display_name);
         }
     }
 
@@ -402,7 +346,8 @@ async fn records_to_response(
             (None, HashSet::new())
         }
     };
-    let creator_display_names = resolve_creator_display_names(app_state, me_user, &records).await;
+    let creator_display_names =
+        resolve_user_display_names(app_state, me_user, records.iter().map(|r| &r.creator)).await;
     let hub_assistant_ids: Vec<Uuid> = records
         .iter()
         .map(|record| record.hub_assistant.id)
@@ -560,7 +505,7 @@ fn record_to_response(
         can_publish,
         can_unpublish,
         can_make_current,
-        is_submission_owner: me_user.id == creator_id,
+        is_submission_owner: me_user.id == record.hub_assistant.owner_user_id.to_string(),
         featured: record.hub_assistant.featured,
         version_number: record.version.version_number,
         version_comment: record.version.version_comment,
@@ -906,7 +851,7 @@ pub async fn list_assistant_hub_reviews(
     .map_err(model_error_to_status)?;
 
     let reviewer_display_names =
-        resolve_review_user_display_names(&app_state, &me_user, &records).await;
+        resolve_user_display_names(&app_state, &me_user, records.iter().map(|r| &r.reviewer)).await;
 
     Ok(Json(AssistantHubUserReviewsResponse {
         reviews: records
@@ -975,12 +920,119 @@ pub async fn submit_assistant_hub_review(
     }))
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AssistantHubHistoryLink {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MyAssistantHubVersionsResponse {
+    pub versions: Vec<AssistantHubVersion>,
+    pub shared_history: Vec<AssistantHubHistoryLink>,
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct AssistantHubHistoryQuery {
+    #[param(nullable = false)]
+    pub before: Option<Uuid>,
+    #[param(nullable = false)]
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AssistantHubHistoryEvent {
+    pub id: Uuid,
+    pub actor_user_id: Uuid,
+    pub actor_display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub version_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub version_number: Option<String>,
+    pub action: String,
+    pub created_at: DateTime<FixedOffset>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AssistantHubHistoryPage {
+    pub events: Vec<AssistantHubHistoryEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub next_cursor: Option<Uuid>,
+}
+
+#[utoipa::path(get, path = "/assistant-hub/assistants/{hub_assistant_id}/history", tag = "assistant_hub",
+    params(AssistantHubHistoryQuery),
+    responses((status = OK, body = AssistantHubHistoryPage), (status = FORBIDDEN), (status = NOT_FOUND), (status = BAD_REQUEST), (status = UNAUTHORIZED)),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_assistant_hub_history(
+    State(app_state): State<AppState>,
+    Extension(me_user): Extension<MeProfile>,
+    Extension(policy): Extension<PolicyEngine>,
+    Path(hub_assistant_id): Path<Uuid>,
+    Query(query): Query<AssistantHubHistoryQuery>,
+) -> Result<Json<AssistantHubHistoryPage>, StatusCode> {
+    use crate::db::entity::users;
+    let limit = query.limit.unwrap_or(25).clamp(1, 100);
+    let mut rows = assistant_hub::history_page(
+        &app_state.db,
+        &policy,
+        &app_state.config.assistant_hub,
+        &me_user.to_subject(),
+        &me_user.groups,
+        hub_assistant_id,
+        query.before,
+        limit + 1,
+    )
+    .await
+    .map_err(model_error_to_status)?;
+    let next_cursor = if rows.len() > limit as usize {
+        rows.pop();
+        rows.last().map(|(event, _)| event.id)
+    } else {
+        None
+    };
+    let actors = users::Entity::find()
+        .filter(users::Column::Id.is_in(rows.iter().map(|(e, _)| e.actor_user_id)))
+        .all(&app_state.db)
+        .await
+        .map_err(|err| model_error_to_status(err.into()))?;
+    let mut names = resolve_user_display_names(&app_state, &me_user, &actors).await;
+    for actor in actors {
+        if let Some(email) = actor.email {
+            names.entry(actor.id.to_string()).or_insert(email);
+        }
+    }
+    let events = rows
+        .into_iter()
+        .map(|(event, version_number)| {
+            let actor = event.actor_user_id.to_string();
+            AssistantHubHistoryEvent {
+                id: event.id,
+                actor_user_id: event.actor_user_id,
+                actor_display_name: names.get(&actor).cloned().unwrap_or(actor),
+                version_id: event.version_id,
+                version_number,
+                action: event.action,
+                created_at: event.created_at,
+            }
+        })
+        .collect();
+    Ok(Json(AssistantHubHistoryPage {
+        events,
+        next_cursor,
+    }))
+}
+
 #[utoipa::path(
     get,
     path = "/assistant-hub/my/versions",
     tag = "assistant_hub",
     responses(
-        (status = OK, body = AssistantHubVersionsResponse),
+        (status = OK, body = MyAssistantHubVersionsResponse),
         (status = NOT_FOUND),
         (status = UNAUTHORIZED),
     ),
@@ -990,8 +1042,8 @@ pub async fn list_my_assistant_hub_versions(
     State(app_state): State<AppState>,
     Extension(me_user): Extension<MeProfile>,
     Extension(policy): Extension<PolicyEngine>,
-) -> Result<Json<AssistantHubVersionsResponse>, StatusCode> {
-    let records = assistant_hub::list_my_hub_versions(
+) -> Result<Json<MyAssistantHubVersionsResponse>, StatusCode> {
+    let (records, shared_history) = assistant_hub::list_my_hub_versions(
         &app_state.db,
         &policy,
         &app_state.config.assistant_hub,
@@ -1000,7 +1052,11 @@ pub async fn list_my_assistant_hub_versions(
     .await
     .map_err(model_error_to_status)?;
 
-    Ok(Json(AssistantHubVersionsResponse {
+    Ok(Json(MyAssistantHubVersionsResponse {
+        shared_history: shared_history
+            .into_iter()
+            .map(|(id, name)| AssistantHubHistoryLink { id, name })
+            .collect(),
         versions: records_to_response(&app_state, &me_user, records, false).await,
     }))
 }
@@ -1059,6 +1115,7 @@ pub async fn review_assistant_hub_version(
         &app_state.db,
         &app_state.config.assistant_hub,
         &me_user.groups,
+        &me_user.to_subject(),
         version_id,
         request.accepted,
         request.reviewer_review_comment,
@@ -1226,6 +1283,7 @@ pub async fn set_assistant_hub_version_featured(
         &app_state.db,
         &app_state.config.assistant_hub,
         &me_user.groups,
+        &me_user.to_subject(),
         version_id,
         request.featured,
     )

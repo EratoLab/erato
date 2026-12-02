@@ -17,11 +17,19 @@ import type { OrganizationMember } from "@/types/sharing";
 
 const createGrant = vi.fn<(input: { subject_id: string }) => Promise<void>>();
 const deleteGrant = vi.fn<(grantId: string) => Promise<void>>();
+const changeRole = vi.fn<(id: string, role: string) => Promise<void>>();
+let enableEditSharing: boolean;
 let grants: ShareGrant[] = [];
 let enableDirectOrganizationSharing: boolean;
 
 const members: OrganizationMember[] = [
-  { id: "ada", display_name: "Ada", type: "user", subject_type_id: "id" },
+  {
+    id: "ada",
+    display_name: "Ada",
+    mail: "ada@example.com",
+    type: "user",
+    subject_type_id: "id",
+  },
   { id: "bob", display_name: "Bob", type: "user", subject_type_id: "id" },
 ];
 const group: OrganizationMember = {
@@ -31,6 +39,10 @@ const group: OrganizationMember = {
   subject_type_id: "organization_group_id",
 };
 
+const directorySearch = vi.fn(
+  (_query: string): OrganizationMember[] => members,
+);
+
 vi.mock("@/hooks/sharing", () => ({
   useShareGrants: () => ({
     grants,
@@ -38,13 +50,16 @@ vi.mock("@/hooks/sharing", () => ({
     error: null,
     createGrant,
     deleteGrant,
+    changeRole,
   }),
   useOrganizationMembersSearch: ({
+    query,
     subjectTypeFilter,
   }: {
+    query: string;
     subjectTypeFilter: string;
   }) => ({
-    members: subjectTypeFilter === "group" ? [group] : members,
+    members: subjectTypeFilter === "group" ? [group] : directorySearch(query),
     isLoading: false,
     error: null,
     isSearching: false,
@@ -53,7 +68,7 @@ vi.mock("@/hooks/sharing", () => ({
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
   useAssistantsFeature: () => ({
-    enableEditSharing: false,
+    enableEditSharing,
     enableDirectOrganizationSharing,
   }),
 }));
@@ -77,7 +92,7 @@ const toastTitles = (variant: string) =>
     .toasts.filter((toast) => toast.variant === variant)
     .map((toast) => toast.title);
 
-function renderDialog() {
+function renderDialog(hasSharepointFiles = false) {
   return render(
     <I18nProvider i18n={i18n}>
       <ThemeProvider
@@ -91,6 +106,7 @@ function renderDialog() {
           resourceType="assistant"
           resourceId="assistant-1"
           resourceName="Helper"
+          hasSharepointFiles={hasSharepointFiles}
         />
       </ThemeProvider>
     </I18nProvider>,
@@ -103,11 +119,98 @@ const addButton = () => screen.getByRole("button", { name: "Add" });
 
 describe("SharingDialog", () => {
   beforeEach(() => {
+    delete window.ASSISTANT_GROUP_SHARING_NOTICE;
+    delete window.SHARING_USER_DISPLAY_MODE;
+    directorySearch.mockImplementation(() => members);
     createGrant.mockReset();
     deleteGrant.mockReset();
+    changeRole.mockReset();
+    enableEditSharing = false;
     grants = [];
     enableDirectOrganizationSharing = true;
     useToastStore.setState({ toasts: [] });
+  });
+
+  it("shows the group sharing notice before the SharePoint warning and recipient controls", () => {
+    window.ASSISTANT_GROUP_SHARING_NOTICE = "  Select a group you belong to.  ";
+    renderDialog(true);
+
+    const notice = screen.getByRole("note");
+    const warning = screen.getByText(/This assistant has Sharepoint files/);
+    expect(notice).toBeVisible();
+    expect(notice).toHaveTextContent("Select a group you belong to.");
+    expect(notice).toAppearBefore(warning);
+    expect(warning).toAppearBefore(screen.getByRole("searchbox"));
+  });
+
+  it.each([undefined, "", "  \t "])(
+    "hides a blank group sharing notice (%s)",
+    (value) => {
+      window.ASSISTANT_GROUP_SHARING_NOTICE = value;
+      renderDialog();
+      expect(screen.queryByRole("note")).toBeNull();
+    },
+  );
+
+  it("grants the selected namesake from email search and identifies their grant after reopening", async () => {
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    const directory = ["john.one", "john.two"].map((id) => ({
+      id,
+      display_name: "John Doe",
+      type: "user" as const,
+      subject_type_id: "organization_user_id",
+      mail: `${id}@example.com`,
+    }));
+    directorySearch.mockImplementation((query) =>
+      query
+        ? directory.filter((user) => user.mail.startsWith(query.toLowerCase()))
+        : directory.slice(0, 1),
+    );
+    createGrant.mockImplementation(async ({ subject_id }) => {
+      const profile = directory.find((user) => user.id === subject_id)!;
+      grants.push({
+        id: "stored-grant",
+        subject_id,
+        subject_type: "user",
+        subject_id_type: profile.subject_type_id,
+        user_profile: profile,
+        role: "viewer",
+        resource_id: "assistant-1",
+        resource_type: "assistant",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
+    });
+    const first = renderDialog();
+    const label = "John Doe <john.two@example.com>";
+    expect(screen.queryByText(label)).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "JOHN." },
+    });
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: `Select ${label}` }),
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select John Doe <john.one@example.com>",
+      }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("list", { name: "Selected recipients" }),
+    ).toHaveTextContent(label);
+    fireEvent.click(addButton());
+    await settle();
+    expect(createGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ subject_id: "john.two" }),
+    );
+    first.unmount();
+    renderDialog();
+    expect(screen.getByText(label)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: `Remove access for ${label}` }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(deleteGrant).toHaveBeenCalledWith("stored-grant");
   });
 
   it("offers the full organization in Groups when enabled", async () => {
@@ -133,7 +236,7 @@ describe("SharingDialog", () => {
     createGrant.mockResolvedValue();
     renderDialog();
 
-    fireEvent.click(checkbox("Ada"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Ada" }));
     fireEvent.click(addButton());
     await settle();
     expect(createGrant).toHaveBeenCalledWith(
@@ -206,6 +309,30 @@ describe("SharingDialog", () => {
     expect(toastTitles("success")).toEqual(["Access granted successfully"]);
   });
 
+  it("changes an existing viewer grant to editor", () => {
+    enableEditSharing = true;
+    grants = [
+      {
+        id: "grant-1",
+        resource_type: "assistant",
+        resource_id: "assistant-1",
+        subject_type: "user",
+        subject_id_type: "id",
+        subject_id: "ada",
+        role: "viewer",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    changeRole.mockResolvedValue(undefined);
+    renderDialog();
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Access role for ada" }),
+      { target: { value: "editor" } },
+    );
+    expect(changeRole).toHaveBeenCalledWith("grant-1", "editor");
+  });
+
   it("lists and removes an existing organization grant when the target is disabled", async () => {
     enableDirectOrganizationSharing = false;
     grants = [
@@ -227,7 +354,9 @@ describe("SharingDialog", () => {
 
     expect(screen.getByText("Full organization")).toBeInTheDocument();
     const confirmRemoval = () => {
-      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Remove access for/ }),
+      );
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     };
     confirmRemoval();
@@ -264,7 +393,9 @@ describe("SharingDialog", () => {
     renderDialog();
 
     const confirmRemoval = (index: number) => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[index]);
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /^Remove access for/ })[index],
+      );
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     };
     confirmRemoval(0);

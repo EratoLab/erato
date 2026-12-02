@@ -42,6 +42,11 @@ test(
       .filter({ has: page1.getByTestId("avatar-identity") })
       .click();
     await page1.getByRole("menuitem", { name: "Sign out" }).click();
+    // Sign out asks first.
+    await page1
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sign out" })
+      .click();
 
     // Verify tab 1 is at login page
     await expect(

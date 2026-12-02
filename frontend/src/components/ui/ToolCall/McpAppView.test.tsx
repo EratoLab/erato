@@ -724,6 +724,80 @@ describe("McpAppView", () => {
     expect(frame).toHaveAttribute("title", "Interactive view of show_counter");
   });
 
+  it("lets a host app that offers frames load the sandbox page in the frame before it loads", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const request = installHostShell(
+      { frames: 1 },
+      vi.fn(
+        () =>
+          new Promise<unknown>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    try {
+      renderView(call());
+
+      await waitFor(() => {
+        expect(request).toHaveBeenCalledExactlyOnceWith("frames.allow", {
+          origins: [SANDBOX_ORIGIN],
+        });
+      });
+      const frame = screen.getByTestId("mcp-app-view");
+      expect(frame).not.toHaveAttribute("src");
+
+      answer(null);
+      await loadedFrame();
+    } finally {
+      removeHostShell();
+    }
+  });
+
+  it("does not load the sandbox page when the view goes before the host app answers", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const request = installHostShell(
+      { frames: 1 },
+      vi.fn(
+        () =>
+          new Promise<unknown>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    try {
+      const { unmount } = renderView(call());
+      await waitFor(() => {
+        expect(request).toHaveBeenCalledOnce();
+      });
+      const frame = screen.getByTestId("mcp-app-view");
+
+      unmount();
+      answer(null);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(frame).not.toHaveAttribute("src");
+    } finally {
+      removeHostShell();
+    }
+  });
+
+  it("loads the sandbox page when the host app refuses its origin", async () => {
+    const request = installHostShell(
+      { frames: 1 },
+      vi.fn(() => Promise.reject({ code: "invalidParams", message: "?" })),
+    );
+    try {
+      renderView(call());
+
+      await loadedFrame();
+      expect(request).toHaveBeenCalledOnce();
+    } finally {
+      removeHostShell();
+    }
+  });
+
   it("names the frame by the tool's own name when the model called it by a qualified one", async () => {
     renderView({
       ...call(),

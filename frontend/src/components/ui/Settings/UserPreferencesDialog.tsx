@@ -31,6 +31,7 @@ import {
   useUserPreferencesFeature,
 } from "@/providers/FeatureConfigProvider";
 
+import { ActivityDisplaySetting } from "./ActivityDisplaySetting";
 import { BudgetPane } from "./BudgetPane";
 import { DisclaimersPane } from "./DisclaimersPane";
 import {
@@ -39,6 +40,7 @@ import {
 } from "./OfficeAppsToolDecisions";
 import { ServersToolsPane } from "./ServersToolsPane";
 import { SettingsPageList, useSettingsPages } from "./SettingsPages";
+import { SettingsSignOut } from "./SettingsSignOut";
 import {
   StartingAssistantSetting,
   type StartingAssistantOption,
@@ -91,6 +93,8 @@ interface UserPreferencesDialogProps {
   onClose: () => void;
   selectedMcpServerId?: string;
   userProfile?: UserProfile;
+  /** Given where the person may sign out; the phone's list then ends with Sign out. */
+  onSignOut?: () => void;
 }
 
 export function UserPreferencesDialog({
@@ -99,6 +103,7 @@ export function UserPreferencesDialog({
   onClose,
   selectedMcpServerId,
   userProfile,
+  onSignOut,
 }: UserPreferencesDialogProps) {
   const navigate = useNavigate();
   const { followsSystemTextSize } = useTheme();
@@ -614,7 +619,12 @@ export function UserPreferencesDialog({
           </aside>
         )}
 
-        {pages.showList ? <SettingsPageList {...pages.listProps} /> : null}
+        {pages.showList ? (
+          <div className="flex flex-col gap-4">
+            <SettingsPageList {...pages.listProps} />
+            {onSignOut ? <SettingsSignOut onSignOut={onSignOut} /> : null}
+          </div>
+        ) : null}
 
         <section
           className={
@@ -774,6 +784,7 @@ export function UserPreferencesDialog({
               <AppearanceTabContent />
 
               {followsSystemTextSize ? null : <TextSizeSetting />}
+              <ActivityDisplaySetting />
             </section>
 
             {audioInputSettingsEnabled ? (

@@ -130,6 +130,11 @@ test(
       .getByRole("button", { name: "Open menu" })
       .click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
+    // Sign out asks first.
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sign out" })
+      .click();
 
     // Verify logout by checking for the sign in button
     await expect(

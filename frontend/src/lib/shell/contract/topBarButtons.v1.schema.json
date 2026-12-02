@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/topBarButtons.v1.schema.json",
+  "title": "topBarButtons 1",
+  "description": "What the page sends to a host app that offers `topBarButtons: 1`, and what the app sends back. A host draws the round buttons that float over the top of the page (the side panel's, a chat's Share) as the system's own glass buttons, each over the page's own button, which keeps its place unseen; what a tap does stays the page's. The page shows its own buttons when the capability is missing or the app answers `unsupported`, and hides the app's while it shows something over itself (a dialog, a sheet), which the app's would float on. The buttons last until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/AppMessage"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetRequest"
+        },
+        {
+          "$ref": "#/$defs/HideRequest"
+        }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or an event it sends.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetResultMessage"
+        },
+        {
+          "$ref": "#/$defs/TappedEventMessage"
+        }
+      ]
+    },
+    "SetRequest": {
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "topBarButtons.set"
+        },
+        "params": {
+          "$ref": "#/$defs/Buttons"
+        }
+      }
+    },
+    "HideRequest": {
+      "description": "The buttons go and the page's own show again. Resolves with null.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "topBarButtons.hide"
+        }
+      }
+    },
+    "SetResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "topBarButtons.set"
+        },
+        "value": {
+          "$ref": "shapes.v1.schema.json#/$defs/SetResult"
+        }
+      }
+    },
+    "TappedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "topBarButtons.tapped"
+        },
+        "payload": {
+          "$ref": "#/$defs/TappedEvent"
+        }
+      }
+    },
+    "Buttons": {
+      "description": "Every button the app draws. Each `set` replaces the one before; the app changes only what differs.",
+      "type": "object",
+      "required": ["buttons", "colors"],
+      "additionalProperties": false,
+      "properties": {
+        "buttons": {
+          "description": "Each kind once.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/Button"
+          }
+        },
+        "colors": {
+          "$ref": "#/$defs/Colors"
+        }
+      }
+    },
+    "Button": {
+      "type": "object",
+      "required": ["kind", "label", "box"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "label": {
+          "description": "What a screen reader says for the button.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": {
+          "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        },
+        "box": {
+          "description": "The page's own button, unseen while the app draws this one: the app draws it in this box, in whole CSS pixels of the viewport. The page sends it again when it moves.",
+          "$ref": "shapes.v1.schema.json#/$defs/Box"
+        },
+        "badge": {
+          "description": "A count on the button (chats that need the person), in the accent colour; the label says it too.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999
+        },
+        "active": {
+          "description": "The button drawn in the accent colour: what it controls is on (a chat's shared link is live). Sent only when on.",
+          "type": "boolean"
+        }
+      }
+    },
+    "Colors": {
+      "type": "object",
+      "required": ["accent", "onAccent"],
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        },
+        "onAccent": {
+          "description": "What is drawn on the accent colour: a badge's number, an active button's icon.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        }
+      }
+    },
+    "TappedEvent": {
+      "description": "The person tapped a button; the page does what its own button does.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        }
+      }
+    },
+    "Kind": {
+      "description": "What a button is for, which the app draws the system's symbol for where the page sent no icon: the side panel's button, or a chat's Share. Each kind is drawn at most once.",
+      "enum": ["panel", "share"]
+    }
+  }
+}

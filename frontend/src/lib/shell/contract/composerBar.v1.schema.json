@@ -1,0 +1,594 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/composerBar.v1.schema.json",
+  "title": "composerBar 1",
+  "description": "What the page sends to a host app that offers `composerBar: 1` (what needs a later version says so), and what the app sends back. A host draws the chat input as its own bar over the page; the page shows its web composer when the capability is missing, the app answers `unsupported`, or the composer is in a state the description does not cover. A host offers it only where it offers `systemMenus`, whose shapes it shares. The bar lasts until `hide` or until another page starts to show. A document is either a request from the page or a message from the app.",
+  "oneOf": [{ "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/AppMessage" }],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        { "$ref": "#/$defs/SetRequest" },
+        { "$ref": "#/$defs/SetTextRequest" },
+        { "$ref": "#/$defs/FocusRequest" },
+        { "$ref": "#/$defs/HideRequest" }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or an event it sends.",
+      "oneOf": [
+        { "$ref": "#/$defs/SetResultMessage" },
+        { "$ref": "#/$defs/SetTextResultMessage" },
+        { "$ref": "#/$defs/FocusResultMessage" },
+        { "$ref": "#/$defs/TextEventMessage" },
+        { "$ref": "#/$defs/SendEventMessage" },
+        { "$ref": "#/$defs/StopEventMessage" },
+        { "$ref": "#/$defs/AudioEventMessage" },
+        { "$ref": "#/$defs/DictationEventMessage" },
+        { "$ref": "#/$defs/MuteEventMessage" },
+        { "$ref": "#/$defs/ChosenEventMessage" },
+        { "$ref": "#/$defs/ToggledEventMessage" },
+        { "$ref": "#/$defs/ChipRemovedEventMessage" },
+        { "$ref": "#/$defs/ChipActionEventMessage" },
+        { "$ref": "#/$defs/NoticeActionEventMessage" },
+        { "$ref": "#/$defs/NoticeDismissedEventMessage" },
+        { "$ref": "#/$defs/HeightEventMessage" }
+      ]
+    },
+
+    "SetRequest": {
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "composerBar.set" },
+        "params": { "$ref": "#/$defs/Bar" }
+      }
+    },
+    "SetTextRequest": {
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "composerBar.setText" },
+        "params": { "$ref": "#/$defs/SetTextParams" }
+      }
+    },
+    "FocusRequest": {
+      "description": "Puts the caret in the bar's field, which brings up the keyboard.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": { "method": { "const": "composerBar.focus" } }
+    },
+    "HideRequest": {
+      "description": "The bar goes and the page's own composer shows again. Resolves with null.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": { "method": { "const": "composerBar.hide" } }
+    },
+
+    "SetResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": { "const": "composerBar.set" },
+        "value": { "$ref": "shapes.v1.schema.json#/$defs/SetResult" }
+      }
+    },
+    "SetTextResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": { "const": "composerBar.setText" },
+        "value": { "$ref": "#/$defs/SetTextResult" }
+      }
+    },
+    "FocusResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": { "const": "composerBar.focus" },
+        "value": { "$ref": "#/$defs/FocusResult" }
+      }
+    },
+    "TextEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.text" },
+        "payload": { "$ref": "#/$defs/TextEvent" }
+      }
+    },
+    "SendEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.send" },
+        "payload": { "$ref": "#/$defs/SendEvent" }
+      }
+    },
+    "StopEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.stop" },
+        "payload": { "$ref": "shapes.v1.schema.json#/$defs/Empty" }
+      }
+    },
+    "AudioEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.audio" },
+        "payload": { "$ref": "#/$defs/SwitchEvent" }
+      }
+    },
+    "DictationEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.dictation" },
+        "payload": { "$ref": "#/$defs/SwitchEvent" }
+      }
+    },
+    "MuteEventMessage": {
+      "description": "The person tapped the mute button (from version 2): `on` is the mute asked for.",
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.mute" },
+        "payload": { "$ref": "#/$defs/SwitchEvent" }
+      }
+    },
+    "ChosenEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.chosen" },
+        "payload": { "$ref": "#/$defs/ChosenEvent" }
+      }
+    },
+    "ToggledEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.toggled" },
+        "payload": { "$ref": "#/$defs/ToggledEvent" }
+      }
+    },
+    "ChipRemovedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.chipRemoved" },
+        "payload": { "$ref": "#/$defs/ChipEvent" }
+      }
+    },
+    "ChipActionEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.chipAction" },
+        "payload": { "$ref": "#/$defs/ChipEvent" }
+      }
+    },
+    "NoticeActionEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.noticeAction" },
+        "payload": { "$ref": "#/$defs/NoticeActionEvent" }
+      }
+    },
+    "NoticeDismissedEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.noticeDismissed" },
+        "payload": { "$ref": "#/$defs/NoticeDismissedEvent" }
+      }
+    },
+    "HeightEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "const": "composerBar.height" },
+        "payload": { "$ref": "#/$defs/HeightEvent" }
+      }
+    },
+
+    "Typed": {
+      "description": "What the field holds, as the person typed it; may be empty.",
+      "type": "string",
+      "maxLength": 200000
+    },
+    "Selection": {
+      "description": "The caret, or the marked part of the text, in UTF-16 code units as a JavaScript string counts them; `end` is not before `start`.",
+      "type": "object",
+      "required": ["start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "Bar": {
+      "description": "The whole bar. Each `set` replaces the one before; the app changes only what differs, and the text in the field stays the person's.",
+      "type": "object",
+      "required": ["field", "buttons", "colors"],
+      "additionalProperties": false,
+      "properties": {
+        "field": { "$ref": "#/$defs/Field" },
+        "status": {
+          "description": "Shown in place of the field while audio mode runs (\"Listening\", \"Speaking\", \"Thinking\").",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "add": { "$ref": "#/$defs/Add" },
+        "chips": {
+          "description": "What goes with the next message, above the field: files, and the modes it runs in. Each id once.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/Chip" }
+        },
+        "notices": {
+          "description": "One line each, above the chips, in this order. Each id once.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/Notice" }
+        },
+        "buttons": {
+          "description": "The round buttons after the field, in this order; the last is the main one.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/Button" }
+        },
+        "colors": { "$ref": "#/$defs/Colors" },
+        "slot": {
+          "description": "Where the page's own composer is, which the bar takes in its stead. The page keeps that box in every layout (centered on an empty chat, at the foot of a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.",
+          "$ref": "shapes.v1.schema.json#/$defs/Box"
+        }
+      }
+    },
+    "Field": {
+      "type": "object",
+      "required": ["placeholder"],
+      "additionalProperties": false,
+      "properties": {
+        "placeholder": {
+          "description": "Shown while the field is empty; it says why when nothing can be sent (`error`).",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "error": {
+          "description": "The draft is over a limit: the placeholder and the field's edge take the error colour.",
+          "type": "boolean"
+        },
+        "locked": {
+          "description": "The person cannot type now (a file uploads, a recording runs); the text stays.",
+          "type": "boolean"
+        },
+        "lockedReason": {
+          "description": "Why it is locked; read by VoiceOver.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        }
+      },
+      "dependentRequired": { "lockedReason": ["locked"] },
+      "if": { "required": ["lockedReason"] },
+      "then": { "properties": { "locked": { "const": true } } }
+    },
+    "Add": {
+      "description": "The \"+\" before the field and its menu, drawn as `systemMenus` draws an attached menu; picks come back as `chosen` and `toggled` with `menu: \"add\"`.",
+      "type": "object",
+      "required": ["label", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "What VoiceOver reads for the button.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": { "$ref": "systemMenus.v1.schema.json#/$defs/Icon" },
+        "items": { "$ref": "systemMenus.v1.schema.json#/$defs/Items" },
+        "count": {
+          "description": "Shown on the button: how many tools are on.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        },
+        "busy": {
+          "description": "A file is being read in: a spinner, and the menu does not open.",
+          "type": "boolean"
+        },
+        "disabled": { "type": "boolean" }
+      }
+    },
+    "Chip": {
+      "type": "object",
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+        "detail": {
+          "description": "A second, smaller text: a recording's length, \"Transcribing…\", what went wrong.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": { "$ref": "systemMenus.v1.schema.json#/$defs/Icon" },
+        "tone": { "enum": ["error"] },
+        "busy": {
+          "description": "Still being worked on (a recording uploading or transcribing): a spinner.",
+          "type": "boolean"
+        },
+        "action": {
+          "description": "One button on the chip (\"Retry\"); a tap sends `chipAction`.",
+          "type": "object",
+          "required": ["label"],
+          "additionalProperties": false,
+          "properties": {
+            "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+            "spokenLabel": {
+              "$ref": "shapes.v1.schema.json#/$defs/SpokenLabel"
+            },
+            "disabled": { "type": "boolean" }
+          }
+        },
+        "remove": {
+          "description": "The chip's (x); a tap sends `chipRemoved`.",
+          "type": "object",
+          "required": ["label"],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "description": "What VoiceOver reads for it (\"Remove report.pdf\", \"Allow changes again\").",
+              "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+            },
+            "disabled": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "Notice": {
+      "type": "object",
+      "required": ["id", "tone", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "tone": { "enum": ["info", "warning", "error"] },
+        "text": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+        "progress": {
+          "description": "A counter after the text (\"3 of 12\"), not read out each time it changes.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "busy": {
+          "description": "A spinner in place of the tone's mark.",
+          "type": "boolean"
+        },
+        "actions": {
+          "description": "Buttons at the end of the line; a tap sends `noticeAction`. Each id once in its notice.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["id", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+              "label": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+              "spokenLabel": {
+                "$ref": "shapes.v1.schema.json#/$defs/SpokenLabel"
+              }
+            }
+          }
+        },
+        "dismissLabel": {
+          "description": "The notice has an (x), read by VoiceOver with this label; a tap sends `noticeDismissed`.",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        }
+      }
+    },
+    "Button": {
+      "description": "A round button. A tap sends the event its `kind` names: `send` (also while a reply streams, when the page queues the message), `stop`, `audio` (audio mode, or the transcript recording it starts), `dictation` or (from version 2) `mute` (a conversation's microphone off and on), with the state asked for. A button with a `menu` (from version 3) opens that menu instead.",
+      "type": "object",
+      "required": ["kind", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["send", "stop", "audio", "dictation", "mute"] },
+        "label": {
+          "description": "What VoiceOver reads (\"Send message\", \"Stop dictation\").",
+          "$ref": "systemMenus.v1.schema.json#/$defs/Text"
+        },
+        "icon": { "$ref": "systemMenus.v1.schema.json#/$defs/Icon" },
+        "on": {
+          "description": "`audio` and `dictation`: it runs now, so a tap ends it. `mute`: the microphone is off, so a tap turns it on.",
+          "type": "boolean"
+        },
+        "prominent": {
+          "description": "Filled with the accent colour.",
+          "type": "boolean"
+        },
+        "busy": {
+          "description": "Starting or finishing: a spinner in place of the icon.",
+          "type": "boolean"
+        },
+        "disabled": { "type": "boolean" },
+        "menu": { "$ref": "#/$defs/ButtonMenu" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "enum": ["audio", "dictation", "mute"] } }
+          },
+          "then": { "required": ["on"] },
+          "else": { "not": { "required": ["on"] } }
+        },
+        {
+          "if": { "required": ["menu"] },
+          "then": {
+            "properties": {
+              "kind": { "const": "audio" },
+              "on": { "const": false }
+            }
+          }
+        }
+      ]
+    },
+    "ButtonMenu": {
+      "description": "From version 3, on an `audio` button while audio mode is off: the choice a tap asks for first (which audio mode), drawn as `systemMenus` draws an attached menu and opened from the button. Its entries close it (none is `keepOpen`), and a pick comes back as `chosen` with `menu: \"audio\"`; the button sends no `audio` event then.",
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "$ref": "systemMenus.v1.schema.json#/$defs/Text" },
+        "items": { "$ref": "systemMenus.v1.schema.json#/$defs/Items" }
+      }
+    },
+    "Colors": {
+      "type": "object",
+      "required": ["accent", "onAccent"],
+      "additionalProperties": false,
+      "properties": {
+        "accent": { "$ref": "shapes.v1.schema.json#/$defs/Color" },
+        "onAccent": {
+          "description": "An icon on the accent colour.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        }
+      }
+    },
+
+    "SetTextParams": {
+      "description": "Puts text in the field, only when the page changes it itself: after it took a sent message (`\"\"`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text.",
+      "type": "object",
+      "required": ["text", "draftId"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Typed" },
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "selection": { "$ref": "#/$defs/Selection" }
+      }
+    },
+    "SetTextResult": {
+      "type": "object",
+      "required": ["set"],
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "description": "False while no bar is shown.",
+          "type": "boolean"
+        }
+      }
+    },
+    "FocusResult": {
+      "type": "object",
+      "required": ["focused"],
+      "additionalProperties": false,
+      "properties": {
+        "focused": {
+          "description": "False while no bar is shown, or its field is locked or hidden.",
+          "type": "boolean"
+        }
+      }
+    },
+
+    "TextEvent": {
+      "description": "The person changed the field or moved its caret (Return adds a line; it does not send). `draftId` is the last `setText`'s, absent before the first.",
+      "type": "object",
+      "required": ["text", "selection"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Typed" },
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "selection": { "$ref": "#/$defs/Selection" }
+      }
+    },
+    "SendEvent": {
+      "description": "The person asked to send what the field holds. The field keeps it until the page's `setText`.",
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Typed" },
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" }
+      }
+    },
+    "SwitchEvent": {
+      "description": "The person asked to start (`on`) or end it.",
+      "type": "object",
+      "required": ["on"],
+      "additionalProperties": false,
+      "properties": { "on": { "type": "boolean" } }
+    },
+    "ChosenEvent": {
+      "description": "An entry closed the \"+\" menu, or (from version 3) the audio button's.",
+      "type": "object",
+      "required": ["menu", "itemId"],
+      "additionalProperties": false,
+      "properties": {
+        "menu": { "enum": ["add", "audio"] },
+        "itemId": { "$ref": "systemMenus.v1.schema.json#/$defs/ItemId" }
+      }
+    },
+    "ToggledEvent": {
+      "description": "A `keepOpen` entry was tapped; `on` is the state asked for, shown until the page's next `set`.",
+      "type": "object",
+      "required": ["menu", "itemId", "on"],
+      "additionalProperties": false,
+      "properties": {
+        "menu": { "enum": ["add"] },
+        "itemId": { "$ref": "systemMenus.v1.schema.json#/$defs/ItemId" },
+        "on": { "type": "boolean" }
+      }
+    },
+    "ChipEvent": {
+      "description": "`chipRemoved`: the chip's (x). `chipAction`: its one action.",
+      "type": "object",
+      "required": ["chipId"],
+      "additionalProperties": false,
+      "properties": { "chipId": { "$ref": "shapes.v1.schema.json#/$defs/Id" } }
+    },
+    "NoticeActionEvent": {
+      "type": "object",
+      "required": ["noticeId", "actionId"],
+      "additionalProperties": false,
+      "properties": {
+        "noticeId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "actionId": { "$ref": "shapes.v1.schema.json#/$defs/Id" }
+      }
+    },
+    "NoticeDismissedEvent": {
+      "type": "object",
+      "required": ["noticeId"],
+      "additionalProperties": false,
+      "properties": {
+        "noticeId": { "$ref": "shapes.v1.schema.json#/$defs/Id" }
+      }
+    },
+    "HeightEvent": {
+      "description": "The bar's own height in CSS pixels, which the page keeps its composer's box (the bar's `slot`) at least as tall as. Sent when it changes and after each `set`; 0 once the bar is hidden.",
+      "type": "object",
+      "required": ["height"],
+      "additionalProperties": false,
+      "properties": { "height": { "type": "number", "minimum": 0 } }
+    }
+  }
+}

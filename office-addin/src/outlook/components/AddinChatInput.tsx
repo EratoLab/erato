@@ -16,6 +16,7 @@ import {
   type ComposerSizeLimit,
   type ActionFacetRequest,
   type AssistantMention,
+  type ReasoningEfforts,
   type DelegationRunMode,
   type FileType,
   type FileUploadItem,
@@ -35,13 +36,21 @@ import {
 import { OutlookComposerMenuContext } from "./OutlookComposerMenuContext";
 import { AddinChatInputCore } from "../../core/AddinChatInputCore";
 import {
+  ACTION_FACET_ARG_MAX_BYTES,
+  cutToUtf8Bytes,
+} from "../../core/clientActions/actionFacetArgs";
+import {
   useAvailableActionFacetArgs,
   useAvailableActionFacetIds,
 } from "../../core/clientActions/useAvailableActionFacets";
+import { draftEffortArgs } from "../../core/draftEffortArgs";
 import { useConversationKey } from "../../core/selection/useConversationKey";
 import { useOffice } from "../../providers/OfficeProvider";
 import { outlookContextStore } from "../hooks/outlookContextStore";
-import { useLiveComposeFields } from "../hooks/useLiveComposeFields";
+import {
+  LIVE_BODY_READ_TIMEOUT_MS,
+  useLiveComposeFields,
+} from "../hooks/useLiveComposeFields";
 import { useOutlookCalendarFetcher } from "../hooks/useOutlookCalendarFetcher";
 import { useOutlookComposeSelection } from "../hooks/useOutlookComposeSelection";
 import { useOutlookContextItems } from "../hooks/useOutlookContextItems";
@@ -83,6 +92,11 @@ import {
   formatAppointmentWhen,
   formatClockTime,
 } from "../utils/outlookContextFormat";
+import {
+  draftPartsFromHtml,
+  draftPartsFromText,
+  readComposeDraftHtml,
+} from "../utils/outlookDraftReplacement";
 import {
   OUTLOOK_SCHEDULE_FACET_ID,
   SCHEDULING_THREAD_MAX_AGE_MS,
@@ -131,6 +145,8 @@ interface AddinChatInputProps {
     mcpWriteToolsEnabled?: boolean,
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
+    prepare?: undefined,
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
   isLoading?: boolean;
@@ -391,11 +407,10 @@ export const AddinChatInput = forwardRef<
     (!isAppointmentCompose || appointmentRewriteAvailable);
   const hasActiveSelection = selectionCarriable && !choices.selectionDismissed;
 
-  // Draft de-dup marker (#4): what the last send of the draft context left in
-  // this chat (see `OutlookSentDraft`). Client-side by design — the backend is
-  // action-facet toggle-stateless. Reset when the chat changes so a fresh
-  // chat re-sends the draft. The send reads the ref; the draft chip reads the
-  // state, so it re-renders when the marker moves.
+  // Appointment de-dup marker: what the last send left in this chat (see
+  // `OutlookSentDraft`). Message drafts always carry their current body.
+  // Reset when the chat changes so a fresh chat re-sends the appointment.
+  // The send reads the ref; the draft chip reads the state.
   const lastSentDraftRef = useRef<OutlookSentDraft | null>(null);
   const [lastSentDraft, setLastSentDraft] = useState<OutlookSentDraft | null>(
     null,
@@ -409,7 +424,7 @@ export const AddinChatInput = forwardRef<
     // Reset the dedup marker when the chat genuinely changes — but NOT when a
     // brand-new chat just received its id on first send (null → id is the same
     // conversation continuing). Otherwise the second message would needlessly
-    // re-send the unchanged draft.
+    // re-send the unchanged appointment.
     const isNewChatGettingItsId =
       lastDraftChatIdRef.current == null && chatId != null;
     lastDraftChatIdRef.current = chatId;
@@ -1094,6 +1109,7 @@ export const AddinChatInput = forwardRef<
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
+      reasoningEfforts?: ReasoningEfforts,
     ) => {
       // Capture the item identity BEFORE any await: the uploads below can
       // take long enough for the user to switch emails, and the wrong-item
@@ -1109,18 +1125,25 @@ export const AddinChatInput = forwardRef<
 
       // The draft is re-read from the LIVE item at send time: body edits fire
       // no event, so render time can hold an older body (text typed just
-      // before Send, or a draft that was empty when it opened), and the de-dup
-      // would compare that older body with itself. The read also lands in
-      // render state, so the chip after the send judges the next one from it.
-      // Each read is bounded (message 2 s, appointment 5 s per field) and
-      // falls back to what render time read last, so a wedged host degrades
-      // to the old behavior instead of holding the send.
-      const [live, bodyFormat] = await Promise.all([
+      // before Send, or a draft that was empty when it opened). The read also
+      // lands in render state, so the chip after the send shows it. Each read
+      // is bounded (message 2 s, appointment 5 s per field) and falls back to
+      // what render time read last, so a wedged host degrades to the old
+      // behavior instead of holding the send.
+      const splitsDraft =
+        mailItem?.itemKind === "message" &&
+        mailItem.isComposeMode &&
+        !choices.draftOff &&
+        !!availableFacetArgs.get("outlook_review_draft")?.has("kept_tail");
+      const [live, bodyFormat, draftHtml] = await Promise.all([
         refreshLiveDraft(),
         // The live item can race away from compose (pinned pane, the user
         // clicked a received email mid-send). The message must still go out,
         // just without a compose body format.
         mailItem?.isComposeMode ? readComposeBodyFormat() : undefined,
+        splitsDraft
+          ? readComposeDraftHtml(LIVE_BODY_READ_TIMEOUT_MS)
+          : undefined,
       ]);
       const recipients = live.recipients;
       const appointmentSnapshot = isAppointmentCompose
@@ -1128,7 +1151,7 @@ export const AddinChatInput = forwardRef<
         : null;
 
       // Build the action facet (selection rewrite vs. draft review) via a pure
-      // resolver so the selection-priority and draft de-dup rules stay testable.
+      // resolver so selection priority and appointment de-dup stay testable.
       //
       // `outlook_review_draft` only ever carries the user's OWN draft: compose
       // mode is required (`isDraftContextIncluded`), so a read-mode email body
@@ -1140,6 +1163,17 @@ export const AddinChatInput = forwardRef<
       const draftBody = appointmentSnapshot
         ? (appointmentSnapshot.bodyText ?? appointmentSnapshot.bodyHtml ?? "")
         : (live.bodyText ?? draftBodyText);
+      // A draft whose HTML did not come back in time is split as text, so the
+      // model never sees an unfilled kept part.
+      const split = splitsDraft
+        ? bodyFormat === "html" && draftHtml !== undefined
+          ? draftPartsFromHtml(draftHtml)
+          : draftPartsFromText(draftBody)
+        : undefined;
+      const draftParts = split && {
+        ...split,
+        keptTail: cutToUtf8Bytes(split.keptTail, ACTION_FACET_ARG_MAX_BYTES),
+      };
       const draftContextFingerprint = appointmentSnapshot
         ? outlookAppointmentFingerprint(appointmentSnapshot)
         : undefined;
@@ -1156,6 +1190,7 @@ export const AddinChatInput = forwardRef<
               appointmentContextAvailable,
             ) && !choices.draftOff,
           draftBody,
+          draftParts,
           lastSentDraftFingerprint: lastSentDraftRef.current?.sent ?? null,
           draftContextFingerprint,
           bodyFormat,
@@ -1207,7 +1242,7 @@ export const AddinChatInput = forwardRef<
       // Rolled back on a declined send: the marker means "already sent".
       const previousSentDraft = lastSentDraftRef.current;
       if (sentDraftFingerprint !== null) {
-        // Remember what we sent so an unchanged follow-up de-dupes (#4).
+        // Unchanged appointment context can be omitted on follow-ups.
         rememberSentDraft({ sent: sentDraftFingerprint, recipients });
       }
 
@@ -1250,6 +1285,7 @@ export const AddinChatInput = forwardRef<
           mcpWriteToolsEnabled,
           disabledMcpServerIds,
           disabledMcpTools,
+          ...draftEffortArgs(reasoningEfforts),
         );
         recordSent({ threadSent: false, attachmentIdsSent: [] });
         return;
@@ -1277,9 +1313,7 @@ export const AddinChatInput = forwardRef<
         };
         if (filesToUpload.length === 0) {
           // No files resolved (e.g. only dismissed drops remain), but the
-          // action facet must still ride along: the dedup marker was already
-          // advanced above, so omitting the facet here would send without it
-          // AND then suppress the same unchanged draft on the next send.
+          // request still needs its current draft or appointment context.
           chatInputProps.onSendMessage(
             message,
             inputFileIds,
@@ -1292,6 +1326,7 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
+            ...draftEffortArgs(reasoningEfforts),
           );
           // No upload was attempted (e.g. only dismissed drops remain) and
           // nothing failed, so the staged drops are safe to clear.
@@ -1387,6 +1422,7 @@ export const AddinChatInput = forwardRef<
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        ...draftEffortArgs(reasoningEfforts),
       );
 
       clearSentDrops();
@@ -1469,6 +1505,7 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
+            reasoningEfforts,
           ) => {
             void wrappedOnSendMessage(
               message,
@@ -1480,6 +1517,9 @@ export const AddinChatInput = forwardRef<
               mcpWriteToolsEnabled,
               disabledMcpServerIds,
               disabledMcpTools,
+              ...(reasoningEfforts
+                ? ([reasoningEfforts] as const)
+                : ([] as const)),
             );
           }}
           disabled={

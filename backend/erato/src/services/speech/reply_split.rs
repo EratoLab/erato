@@ -13,6 +13,8 @@
 pub const SPOKEN_AND_WRITTEN_PROTOCOL: &str = "This reply is spoken aloud and also kept in the chat for reading later. \
 Begin your reply with <spoken> and close that part with </spoken>: what the voice says, in plain sentences with no formatting. \
 Instructions about how this reply is spoken apply to the spoken part only. \
+The user may only be listening, for example while driving, so the spoken part is all they hear. \
+When they ask to hear more, or to have something told or read out, everything they asked to hear goes inside <spoken> and </spoken>, in several paragraphs if needed. The written part after it is still the complete answer for the chat. \
 After </spoken>, write the complete answer for the chat as you would for a typed message, in the normal chat style, with lists, tables and code where they help. \
 It must stand on its own for a reader and contain any question you asked aloud. \
 Write the written part whenever the reply holds a fact, number, date, name, source, list or step. \
@@ -26,7 +28,8 @@ After a change has run, the spoken part says briefly that it is done and repeats
 
 /// How long the spoken part is, for a deployment without a
 /// `turn_instructions.spoken_reply` text of its own.
-pub const SPOKEN_STYLE_FALLBACK: &str = "Keep the spoken part to one to three short sentences.";
+pub const SPOKEN_STYLE_FALLBACK: &str =
+    "Keep the spoken part to one to three short sentences, unless the user asks to hear more.";
 
 /// The protocol's text as the model gets it.
 pub fn protocol_text(spoken_style_configured: bool) -> String {
@@ -42,6 +45,21 @@ pub fn spoken_markup(said: &str) -> String {
     format!("{OPEN}{}{CLOSE}", said.trim())
 }
 
+/// `text` without the spoken parts [`spoken_markup`] put at its start;
+/// `None` when nothing else is left.
+pub fn without_spoken_markup(text: &str) -> Option<String> {
+    let mut rest = text;
+    while let Some(after) = rest.trim_start().strip_prefix(OPEN) {
+        let Some(end) = after.find(CLOSE) else { break };
+        rest = &after[end + CLOSE.len()..];
+    }
+    if rest.len() == text.len() {
+        return Some(text.to_string());
+    }
+    let rest = rest.trim_start();
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
 pub const OPEN: &str = "<spoken>";
 pub const CLOSE: &str = "</spoken>";
 
@@ -49,9 +67,13 @@ pub const CLOSE: &str = "</spoken>";
 /// opening marker, leading whitespace included.
 const START_HOLD_MAX: usize = 32;
 
-/// A spoken part longer than this without its close is not a spoken part: a
-/// model that reads a whole markdown answer into the voice is stopped here.
-pub const SPOKEN_MAX_CHARS: usize = 1200;
+/// A spoken part that streams past this many characters before its close is
+/// not a spoken part: a model that never closes it is stopped here. About six
+/// minutes of speech, so a text the user asked to have read out fits. Markdown
+/// inside a spoken part is no reason to stop: the voice reads list items as
+/// sentences and replaces tables and code with a sentence. A part whose close
+/// arrives with the rest of it is not measured.
+pub const SPOKEN_MAX_CHARS: usize = 6000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
@@ -370,6 +392,40 @@ mod tests {
         assert_eq!(out[1], Piece::SpokenIsWritten);
         assert_eq!(out[2], written(&format!("{long}Rest")));
         assert_eq!(out.len(), 3);
+    }
+
+    #[test]
+    fn a_long_told_story_stays_spoken() {
+        let story = "Der See entstand in der letzten Eiszeit. ".repeat(40);
+        assert!(story.chars().count() > 1200);
+        assert_eq!(
+            run(&["<spoken>", &story, "</spoken>Kurz gefasst."]),
+            vec![spoken(&story), Piece::SpokenEnd, written("Kurz gefasst.")]
+        );
+    }
+
+    #[test]
+    fn a_text_read_out_with_a_list_is_spoken_whole() {
+        let email =
+            "Hallo zusammen, bitte bringt mit:\n- einen Laptop\n- eure Notizen\n\nViele Grüße";
+        let text = format!("<spoken>{email}</spoken>");
+        assert_eq!(run(&[&text]), vec![spoken(email), Piece::SpokenEnd]);
+        let chunks: Vec<String> = text.chars().map(String::from).collect();
+        let chunks: Vec<&str> = chunks.iter().map(String::as_str).collect();
+        assert_eq!(run(&chunks), vec![spoken(email), Piece::SpokenEnd]);
+    }
+
+    #[test]
+    fn a_closed_part_is_spoken_whole_however_long() {
+        let story = "Satz. ".repeat(SPOKEN_MAX_CHARS / 6 + 10);
+        let mut split = ReplySplit::new();
+        let mut out = split.push(&format!("<spoken>{story}</spoken>Rest"));
+        out.extend(split.finish());
+        assert_eq!(split.take_fallback(), None);
+        assert_eq!(
+            merge(out),
+            vec![spoken(&story), Piece::SpokenEnd, written("Rest")]
+        );
     }
 
     #[test]

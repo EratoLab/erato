@@ -377,6 +377,12 @@ chat_provider_ids = ["test-token-limit"]
 # # Whether to omit the frame-ancestors directive entirely (default: false)
 # allow_any_frame_ancestor = false
 #
+# [frontend.sharing]
+# # Show directory email addresses and allow email prefix searches (default: "name").
+# user_display_mode = "name_and_email"
+# # Optional guidance on which groups people can share assistants with.
+# assistant_group_sharing_notice = "You can only share assistants with Teams groups that you’re a member of."
+#
 # # Error report display options.
 # [frontend.error_report]
 # # Whether assistant error alerts should show backend-provided detailed error messages (default: false)
@@ -514,6 +520,8 @@ chat_provider_ids = ["test-token-limit"]
 # enabled = false
 # # Whether assistants can be shared with edit access (default: true)
 # enable_edit_sharing = true
+# # Allow editors to manage direct viewer and editor grants (default: false)
+# allow_editors_to_manage_sharing = false
 # # Set to false to hide the organization target in the direct Share dialog (default: true)
 # enable_direct_organization_sharing = false
 # # Whether to show recent assistant items in the chat sidebar (default: false)
@@ -660,6 +668,10 @@ chat_provider_ids = ["test-token-limit"]
 # [delegation.assistants]
 # # Whether in-chat delegation is enabled. Requires assistants.enabled (default: false)
 # enabled = false
+# # Show assistant search beside the composer tools when mentions are available (default: false)
+# dedicated_picker = false
+# # Allow users to select @Any to find assistants for a message (default: false)
+# discovery_enabled = false
 # # Maximum number of assistants that can be mentioned in a single message (default: 3)
 # max_mentions_per_message = 3
 #

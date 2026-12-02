@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { useMemo, useState } from "react";
 
 import { useTheme } from "@/components/providers/ThemeProvider";
+import { removeAttachmentLabel } from "@/utils/attachmentLabels";
 import { FILE_TYPES, getFileTypeIcon, type FileType } from "@/utils/fileTypes";
 
 import {
@@ -294,10 +295,7 @@ const RemoveButton: React.FC<{
     }}
     disabled={disabled}
     data-ui="attachment-remove"
-    aria-label={
-      label?.accessibleName ??
-      `${t({ id: "common.remove", message: "Remove" })} ${filename}`
-    }
+    aria-label={label?.accessibleName ?? removeAttachmentLabel(filename)}
     title={label?.label}
     className={
       className ??

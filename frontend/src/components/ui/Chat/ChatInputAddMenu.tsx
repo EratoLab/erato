@@ -1,4 +1,4 @@
-import { plural, t } from "@lingui/core/macro";
+import { t } from "@lingui/core/macro";
 import clsx from "clsx";
 import {
   Fragment,
@@ -11,6 +11,11 @@ import {
 } from "react";
 
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
+import {
+  addMenuTriggerLabel,
+  toolsHeaderLabel,
+} from "@/lib/shell/menus/addMenuTexts";
 
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
 import { Button } from "../Controls/Button";
@@ -22,13 +27,9 @@ import {
 } from "../Controls/PopoverPanel";
 import { Row, ROW_ITEM_SELECTOR } from "../Controls/Row";
 import { SpinnerIcon } from "../Feedback/SpinnerIcon";
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  PlusIcon,
-} from "../icons";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
 
+import type { NativeMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import type React from "react";
 
 // The ring swaps into the same slot as a 20px PlusIcon, so it takes that
@@ -40,6 +41,7 @@ const TRIGGER_RING_STYLE = {
 
 /** Fields shared by every row in the "+" menu. */
 export interface AddMenuItemBase {
+  choices?: { label: string; items: AddMenuToolItem[] };
   id: string;
   label: React.ReactNode;
   icon?: React.ReactNode;
@@ -106,7 +108,7 @@ export interface AddMenuSection {
    * the way an iPhone menu opens a nested menu. For lists that would otherwise
    * outgrow the menu. Needs a `header`.
    */
-  submenu?: { summary?: React.ReactNode };
+  submenu?: { summary?: React.ReactNode; focusChecked?: boolean };
 }
 
 export interface ChatInputAddMenuProps {
@@ -137,6 +139,8 @@ export interface ChatInputAddMenuProps {
    */
   selectedToolCount?: number;
   className?: string;
+  /** The host app's system menu for the same rows; see AnchoredPopover. */
+  nativeMenu?: NativeMenu;
 }
 
 // Same delayed close as DropdownMenu's item click, so a selection stays
@@ -170,14 +174,18 @@ export function ChatInputAddMenu({
   isProcessing = false,
   selectedToolCount = 0,
   className = "",
+  nativeMenu,
 }: ChatInputAddMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   // The section shown as a page in place of the whole menu, if any.
   const [openPageId, setOpenPageId] = useState<string | null>(null);
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
+  const caret = useRef<HTMLButtonElement | null>(null);
   const returnFocusToPageRowRef = useRef<string | null>(null);
   // A key moves focus onto a row, as in the rest of the menu; a tap moves it
   // to the page itself, so no row lights up under the finger.
   const swapByKeyRef = useRef(false);
+  const focusCheckedRef = useRef(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const baseId = useId();
@@ -240,6 +248,7 @@ export function ChatInputAddMenu({
       if (open) {
         cancelPendingClose();
       }
+      setExpandedRow(null);
       setOpenPageId(null);
       setIsOpen(open);
     },
@@ -259,7 +268,9 @@ export function ChatInputAddMenu({
     const byKey = swapByKeyRef.current;
     swapByKeyRef.current = false;
     let target: HTMLElement | null = null;
-    if (openPageId !== null) {
+    if (openPageId !== null && focusCheckedRef.current) {
+      target = panel.querySelector<HTMLElement>('[aria-checked="true"]');
+    } else if (openPageId !== null) {
       target = byKey
         ? panel.querySelector<HTMLElement>(ROW_ITEM_SELECTOR)
         : panel.querySelector<HTMLElement>("[data-add-menu-page]");
@@ -273,11 +284,13 @@ export function ChatInputAddMenu({
     target?.focus();
   }, [isOpen, openPageId]);
 
-  const openPage = (sectionId: string, byKey: boolean) => {
+  const openPage = (section: AddMenuSection, byKey: boolean) => {
+    focusCheckedRef.current = !!section.submenu?.focusChecked;
     swapByKeyRef.current = byKey;
-    setOpenPageId(sectionId);
+    setOpenPageId(section.id);
   };
   const leavePage = useCallback((byKey: boolean) => {
+    setExpandedRow(null);
     swapByKeyRef.current = byKey;
     setOpenPageId((current) => {
       returnFocusToPageRowRef.current = current;
@@ -410,12 +423,64 @@ export function ChatInputAddMenu({
     );
   };
 
+  useEffect(() => {
+    if (!expandedRow) return;
+    const panel = panelRef.current;
+    panel
+      ?.querySelector<HTMLElement>('[data-row-choices] [aria-checked="true"]')
+      ?.focus();
+    const closeChoices = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setExpandedRow(null);
+      caret.current?.focus();
+    };
+    panel?.addEventListener("keydown", closeChoices);
+    return () => panel?.removeEventListener("keydown", closeChoices);
+  }, [expandedRow]);
   const renderSectionItems = (section: AddMenuSection) =>
-    section.items.map((item) =>
-      isAddMenuToolItem(item)
+    section.items.map((item) => {
+      const row = isAddMenuToolItem(item)
         ? renderToolRow(item, `chat-input-add-menu-extra-${item.id}`)
-        : renderActionRow(item, `chat-input-add-menu-extra-${item.id}`),
-    );
+        : renderActionRow(item, `chat-input-add-menu-extra-${item.id}`);
+      if (!item.choices) return row;
+      const expanded = expandedRow === item.id;
+      return (
+        <div key={item.id}>
+          <div className="flex items-center">
+            <div className="min-w-0 flex-1">{row}</div>
+            <button
+              type="button"
+              role="menuitem"
+              data-row-item=""
+              tabIndex={-1}
+              aria-label={item.choices.label}
+              disabled={isBusy || item.disabled}
+              aria-expanded={expanded}
+              className="rounded p-2"
+              onClick={(event) => {
+                caret.current = event.currentTarget;
+                setExpandedRow(expanded ? null : item.id);
+              }}
+            >
+              <ChevronRightIcon className="size-4" />
+            </button>
+          </div>
+          {expanded && (
+            <div
+              role="group"
+              data-row-choices=""
+              aria-label={item.choices.label}
+              className="ms-3 border-s ps-2"
+            >
+              {item.choices.items.map((choice) =>
+                renderToolRow(choice, choice.id),
+              )}
+            </div>
+          )}
+        </div>
+      );
+    });
 
   const renderPageRow = (section: AddMenuSection) => (
     <Row
@@ -429,12 +494,12 @@ export function ChatInputAddMenu({
       data-testid={`chat-input-add-menu-page-${section.id}`}
       // A click a key produced (Enter, Space) carries no pointer detail.
       onClick={(event: React.MouseEvent) =>
-        openPage(section.id, event.detail === 0)
+        openPage(section, event.detail === 0)
       }
       onKeyDown={(event: React.KeyboardEvent) => {
         if (event.key === "ArrowRight") {
           event.preventDefault();
-          openPage(section.id, true);
+          openPage(section, true);
         }
       }}
       trailing={
@@ -535,7 +600,7 @@ export function ChatInputAddMenu({
           className="flex flex-col"
         >
           <PopoverSectionHeader id={toolsHeaderId}>
-            {t({ id: "chatInput.addMenu.toolsHeader", message: "Tools" })}
+            {toolsHeaderLabel()}
           </PopoverSectionHeader>
           {tools.map((tool) =>
             renderToolRow(tool, `chat-input-add-menu-tool-${tool.id}`),
@@ -558,6 +623,7 @@ export function ChatInputAddMenu({
     <AnchoredPopover
       isOpen={isOpen}
       onOpenChange={handleOpenChange}
+      nativeMenu={nativeMenu}
       panelRef={panelRef}
       ariaHasPopup="menu"
       role="menu"
@@ -573,20 +639,7 @@ export function ChatInputAddMenu({
           variant="icon-only"
           size="sm"
           disabled={isBusy}
-          aria-label={
-            selectedToolCount > 0
-              ? t({
-                  id: "chatInput.addMenu.triggerWithTools",
-                  message: plural(selectedToolCount, {
-                    one: "Add files and tools, # tool switched on",
-                    other: "Add files and tools, # tools switched on",
-                  }),
-                })
-              : t({
-                  id: "chatInput.addMenu.trigger",
-                  message: "Add files and tools",
-                })
-          }
+          aria-label={addMenuTriggerLabel(selectedToolCount)}
           data-testid="chat-input-add-menu-trigger"
           className={className}
           icon={
@@ -594,17 +647,18 @@ export function ChatInputAddMenu({
               <SpinnerIcon size="md" style={TRIGGER_RING_STYLE} />
             ) : selectedToolCount > 0 ? (
               <span className="relative flex">
-                <PlusIcon className="size-5" />
+                <COMPOSER_ICONS.add className="size-5" />
                 <CountBadge
                   variant="attention"
                   className="absolute -end-2 -top-1.5"
                   data-testid="chat-input-add-menu-badge"
+                  data-ui="chat-input-add-menu-badge"
                 >
                   {selectedToolCount}
                 </CountBadge>
               </span>
             ) : (
-              <PlusIcon className="size-5" />
+              <COMPOSER_ICONS.add className="size-5" />
             )
           }
         />

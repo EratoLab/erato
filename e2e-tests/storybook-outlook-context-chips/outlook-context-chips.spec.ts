@@ -583,7 +583,7 @@ test.describe("tones", () => {
       );
 
       for (const [story, label] of [
-        ["draft-unchanged", "Your draft"],
+        ["scheduling-unchanged", "Your draft"],
         ["draft-unchanged", "contract-v3.pdf"],
         ["scheduling", "Your draft"],
         ["selection", "Your draft"],
@@ -1303,11 +1303,11 @@ test.describe("detail", () => {
   test("notes say why a chip is not sent, by tone", async ({ page }) => {
     for (const [story, label, title, tone, text] of [
       [
-        "draft-unchanged",
+        "scheduling-unchanged",
         "Your draft",
         "Your draft",
         "info",
-        "Erato already has this version from an earlier message",
+        "Scheduling takes priority, so this message does not carry your draft.",
       ],
       [
         "selection",

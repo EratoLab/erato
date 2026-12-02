@@ -37,7 +37,7 @@ pub struct ReplySpeechConfig {
     /// Whether replies are spoken when a user enters conversational audio
     /// mode. Covered by `user_choice` like the wording. Defaults to `true`:
     /// with a voice configured, a conversation is spoken.
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub spoken: bool,
     /// `natural` or `precise`. Defaults to `precise` until the `natural`
     /// spoken-reply wording is applied where it is used.

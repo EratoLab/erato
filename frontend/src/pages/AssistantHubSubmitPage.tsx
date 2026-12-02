@@ -44,7 +44,7 @@ import {
 import type {
   AssistantHubAudienceGrantInput,
   AssistantHubSubmissionRequest,
-  AssistantHubVersionsResponse,
+  MyAssistantHubVersionsResponse,
   ShareGrant,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -100,6 +100,7 @@ const toAudienceSubject = (grant: ShareGrant): AudienceSubject => {
 
   return {
     id: grant.subject_id,
+    mail: grant.user_profile?.mail,
     display_name: grant.user_profile?.display_name ?? grant.subject_id,
     subject_type_id: grant.subject_id_type,
     type: "user",
@@ -579,7 +580,7 @@ export default function AssistantHubSubmitPage() {
       // Leaving aborts refetches this page observes, so the new version is
       // seeded and the lists refetch when they next mount.
       const myVersionsKey = listMyAssistantHubVersionsQuery({}).queryKey;
-      queryClient.setQueryData<AssistantHubVersionsResponse>(
+      queryClient.setQueryData<MyAssistantHubVersionsResponse>(
         myVersionsKey,
         (current) =>
           current && { ...current, versions: [version, ...current.versions] },
@@ -891,7 +892,7 @@ export default function AssistantHubSubmitPage() {
                     })}
                   </p>
                   <SubjectSelector
-                    selectedIds={selectedAudience.map((subject) => subject.id)}
+                    selectedSubjects={selectedAudience}
                     onToggleSubject={toggleAudienceSubject}
                   />
                 </Card>

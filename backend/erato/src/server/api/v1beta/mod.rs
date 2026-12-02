@@ -3,9 +3,12 @@ pub(crate) mod approval_access;
 pub mod approval_speech_style;
 pub mod approval_voice_commands;
 pub mod assistant_hub;
+pub mod assistant_ownership;
+pub mod assistant_pins;
 pub mod assistant_usage;
 pub mod assistants;
 pub mod audio_transcription;
+pub mod browser_inbox;
 pub mod budget;
 pub mod chat_history_compaction;
 pub mod client_operations;
@@ -58,7 +61,7 @@ use crate::models::message::{
 use crate::models::permissions;
 use crate::policy::engine::PolicyEngine;
 use crate::policy::engine::authorize;
-use crate::policy::types::{Action, Resource, Subject};
+use crate::policy::types::{Action, Resource, ResourceKind, Subject};
 use crate::server::api::v1beta::assistant_hub::{
     AssistantHubAssistantSnapshot, AssistantHubCategory, AssistantHubConfigResponse,
     AssistantHubReviewRequest, AssistantHubReviewUser, AssistantHubSetFeaturedRequest,
@@ -66,8 +69,8 @@ use crate::server::api::v1beta::assistant_hub::{
     AssistantHubSubmissionRequest, AssistantHubUserReview, AssistantHubUserReviewRequest,
     AssistantHubUserReviewResponse, AssistantHubUserReviewsResponse, AssistantHubVersion,
     AssistantHubVersionResponse, AssistantHubVersionsResponse, assistant_hub_config,
-    get_assistant_hub_assistant, list_assistant_hub_assistants, list_assistant_hub_reviews,
-    list_my_assistant_hub_versions, list_review_assistant_hub_versions,
+    get_assistant_hub_assistant, list_assistant_hub_assistants, list_assistant_hub_history,
+    list_assistant_hub_reviews, list_my_assistant_hub_versions, list_review_assistant_hub_versions,
     preview_assistant_hub_submission_diff, review_assistant_hub_version,
     set_assistant_hub_version_current, set_assistant_hub_version_featured,
     set_assistant_hub_version_published, submit_assistant_hub_review, submit_assistant_hub_version,
@@ -170,6 +173,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
 
     // build our application with a route
     let me_routes = Router::new()
+        .route(
+            "/assistant-pins",
+            get(assistant_pins::assistant_pins).put(assistant_pins::set_assistant_pin),
+        )
         .route("/profile", get(profile))
         .route("/profile/preferences", put(update_profile_preferences))
         .route("/facets", get(facets))
@@ -354,6 +361,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
     // authenticated routes that are not nested under /me
     // Should at a later time use a more generic middleware that can use a non-me profile as a Subject
     let authenticated_routes = Router::new()
+        .route("/browser-inbox", get(browser_inbox::list))
+        .route("/browser-inbox/{id}/dismiss", post(browser_inbox::dismiss))
         .route("/chats/{chat_id}/messages", get(chat_messages))
         .route("/chats/{chat_id}/archive", post(archive_chat_endpoint))
         .route("/chats/{chat_id}/unarchive", post(unarchive_chat_endpoint))
@@ -379,8 +388,20 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             "/assistants/{assistant_id}/usage",
             get(assistant_usage::get_assistant_usage),
         )
+        .route(
+            "/assistants/{assistant_id}/transfer-recipients",
+            get(assistant_ownership::list_transfer_recipients),
+        )
+        .route(
+            "/assistants/{assistant_id}/transfer-ownership",
+            post(assistant_ownership::transfer_assistant_ownership),
+        )
         .route("/assistants", post(create_assistant))
         .route("/assistants", get(list_assistants))
+        .route(
+            "/me/chats/{chat_id}/assistant",
+            get(assistants::get_chat_assistant),
+        )
         .route("/assistants/{assistant_id}", get(get_assistant))
         .route("/assistants/{assistant_id}", put(update_assistant))
         .route(
@@ -411,6 +432,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         .route(
             "/assistant-hub/assistants/{source_assistant_id}/versions",
             post(submit_assistant_hub_version),
+        )
+        .route(
+            "/assistant-hub/assistants/{hub_assistant_id}/history",
+            get(list_assistant_hub_history),
         )
         .route(
             "/assistant-hub/my/versions",
@@ -445,7 +470,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         .route("/share-grants", get(list_share_grants))
         .route(
             "/share-grants/{grant_id}",
-            axum::routing::delete(delete_share_grant),
+            axum::routing::delete(delete_share_grant).put(share_grants::change_share_grant_role),
         )
         .route("/share-links", get(get_share_link_for_resource))
         .route("/share-links", put(set_share_link))
@@ -563,6 +588,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         create_user_tool_approval_setting,
         apply_user_tool_approval_settings_batch,
         deactivate_user_tool_approval_setting,
+        browser_inbox::list,
+        browser_inbox::dismiss,
         scheduled_items::list_scheduled_items,
         scheduled_items::get_scheduled_item,
         scheduled_items::create_scheduled_item,
@@ -609,8 +636,11 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         assistants::create_assistant,
         assistants::list_assistants,
         assistants::get_assistant,
+        assistants::get_chat_assistant,
         assistants::update_assistant,
         assistants::archive_assistant,
+        assistant_ownership::list_transfer_recipients,
+        assistant_ownership::transfer_assistant_ownership,
         assistant_hub::assistant_hub_config,
         assistant_hub::list_assistant_hub_assistants,
         assistant_hub::get_assistant_hub_assistant,
@@ -618,6 +648,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         assistant_hub::submit_assistant_hub_review,
         assistant_hub::preview_assistant_hub_submission_diff,
         assistant_hub::submit_assistant_hub_version,
+        assistant_hub::list_assistant_hub_history,
         assistant_hub::list_my_assistant_hub_versions,
         assistant_hub::list_review_assistant_hub_versions,
         assistant_hub::review_assistant_hub_version,
@@ -628,6 +659,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         share_grants::create_share_grant,
         share_grants::list_share_grants,
         share_grants::delete_share_grant,
+        share_grants::change_share_grant_role,
         share_links::get_share_link_for_resource,
         share_links::set_share_link,
         share_links::resolve_share_link,
@@ -640,6 +672,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         sharepoint::get_drive_item_children,
         entra_id::list_organization_users,
         entra_id::list_organization_groups,
+        assistant_pins::assistant_pins,
+        assistant_pins::set_assistant_pin,
         starting_assistant::starting_assistant
     ),
     components(schemas(
@@ -861,6 +895,10 @@ struct NotFound {
 /// A chat model available to the user
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ChatModel {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reasoning_effort_options: Vec<crate::config::ModelReasoningEffort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort_default: Option<crate::config::ModelReasoningEffort>,
     /// The unique ID of the chat provider
     chat_provider_id: String,
     /// The display name of the model shown to users
@@ -880,6 +918,37 @@ pub async fn fallback() -> impl IntoResponse {
                     .to_string(),
         }),
     )
+}
+
+async fn validate_efforts(
+    state: &AppState,
+    policy: &PolicyEngine,
+    user: &MeProfile,
+    changes: &HashMap<String, crate::models::chat::EffortChoice>,
+) -> Result<(), (StatusCode, String)> {
+    let models = available_models_for_me(state, policy, user)
+        .await
+        .map_err(|err| {
+            (
+                log_internal_server_error(err),
+                "Could not load models".to_owned(),
+            )
+        })?;
+    for (id, choice) in changes {
+        if !models.iter().any(|model| {
+            &model.chat_provider_id == id
+                && !model.reasoning_effort_options.is_empty()
+                && choice
+                    .0
+                    .is_none_or(|value| model.reasoning_effort_options.contains(&value))
+        }) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Reasoning effort choice unavailable for model {id}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 async fn available_models_for_me(
@@ -1417,6 +1486,8 @@ pub async fn update_profile_preferences(
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FacetInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<crate::config::ModelReasoningEffort>,
     id: String,
     display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1575,6 +1646,10 @@ pub async fn facets(
             }
             let default_enabled = config.default_selected_facets.contains(facet_id);
             facets.push(FacetInfo {
+                reasoning_effort: facet
+                    .model_settings
+                    .reasoning_effort
+                    .filter(|_| app_state.config.frontend.enable_reasoning_effort_picker),
                 id: facet_id.clone(),
                 display_name: facet.display_name.clone(),
                 icon: facet.icon.clone(),
@@ -1598,6 +1673,10 @@ pub async fn facets(
         if let Some(facet) = config.facets.get(&facet_id) {
             let default_enabled = config.default_selected_facets.contains(&facet_id);
             facets.push(FacetInfo {
+                reasoning_effort: facet
+                    .model_settings
+                    .reasoning_effort
+                    .filter(|_| app_state.config.frontend.enable_reasoning_effort_picker),
                 id: facet_id,
                 display_name: facet.display_name.clone(),
                 icon: facet.icon.clone(),
@@ -2043,6 +2122,8 @@ pub struct RecentChat {
 /// read its provenance and run parameters from.
 #[derive(Debug, ToSchema, Serialize)]
 pub struct ChatDetail {
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    reasoning_efforts: HashMap<String, crate::config::ModelReasoningEffort>,
     /// Provider used by the latest active-thread generation.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -2285,6 +2366,8 @@ pub struct ChatMessage {
     /// omitted; absent on assistant messages and mention-less user messages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mentioned_assistants: Vec<MentionedAssistant>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    allow_assistant_discovery: bool,
 }
 
 /// Statistics for a list of chat messages
@@ -3123,6 +3206,7 @@ impl ChatMessage {
             .and_then(|metadata| metadata.mcp_tools_disabled_by_user.clone());
         let chat_provider_id = get_generation_chat_provider_id_from_message(&msg)?;
         Ok(ChatMessage {
+            allow_assistant_discovery: models::message::message_allows_assistant_discovery(&msg),
             submission_outcome: generation_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.submission_outcome.clone()),
@@ -4078,6 +4162,8 @@ async fn extend_recent_chats_to_api_model(
                 .iter()
                 .find(|model| &model.chat_provider_id == provider_id)
                 .map(|model| ChatModel {
+                    reasoning_effort_options: model.reasoning_effort_options.clone(),
+                    reasoning_effort_default: model.reasoning_effort_default,
                     chat_provider_id: model.chat_provider_id.clone(),
                     model_display_name: model.model_display_name.clone(),
                     model_description: model.model_description.clone(),
@@ -4178,6 +4264,7 @@ pub async fn frequent_assistants(
         &user_id,
         limit,
         days,
+        app_state.config.assistant_hub.enabled,
     )
     .await
     .map_err(log_internal_server_error)?;
@@ -4203,68 +4290,80 @@ pub async fn frequent_assistants(
 
     // Convert from model FrequentAssistant to API FrequentAssistantItem
     let subject = me_user.to_subject();
-    let editable_assistants = futures::future::join_all(frequent.iter().map(|fa| {
-        models::assistant::can_subject_edit_assistant(&policy, &subject, fa.assistant.id)
-    }))
-    .await;
-    let api_assistants: Vec<FrequentAssistantItem> = frequent
-        .into_iter()
-        .zip(editable_assistants)
-        .map(|(fa, can_edit)| {
-            // Convert files to API format with download URLs
-            let api_files = fa
-                .assistant
-                .files
-                .into_iter()
-                .map(|file| {
-                    let file_capability =
-                        find_file_capability_by_filename(&all_capabilities, &file.filename);
-                    AssistantFile {
-                        id: file.id.to_string(),
-                        external_id_ews_id: file.external_id_ews_id,
-                        outlook_provenance: file.outlook_provenance,
-                        filename: file.filename,
-                        download_url: Some(format!("/api/v1beta/files/{}", file.id)),
-                        preview_url: Some(proxied_preview_url_for_file(&file.id)),
-                        file_contents_unavailable_missing_permissions: false,
-                        is_sharepoint_file: file.file_storage_provider_id == SHAREPOINT_PROVIDER_ID,
-                        file_capability,
-                    }
-                })
-                .collect();
+    let assistant_ids: Vec<_> = frequent.iter().map(|fa| fa.assistant.id).collect();
+    let allowed = |action| {
+        policy.filter_authorized_ids(&subject, ResourceKind::Assistant, &assistant_ids, action)
+    };
+    let editable = allowed(Action::Update)
+        .await
+        .map_err(log_internal_server_error)?;
+    let shareable = allowed(Action::Share)
+        .await
+        .map_err(log_internal_server_error)?;
+    let mut api_assistants = Vec::with_capacity(frequent.len());
+    for fa in frequent {
+        let can_edit = editable.contains(&fa.assistant.id);
+        let can_share = shareable.contains(&fa.assistant.id);
+        let can_transfer_ownership = app_state.config.assistants.enabled
+            && fa.assistant.owner_user_id.to_string() == user_id
+            && !models::assistant_hub::is_hub_version_assistant(&app_state.db, fa.assistant.id)
+                .await
+                .map_err(log_internal_server_error)?;
+        // Convert files to API format with download URLs
+        let api_files = fa
+            .assistant
+            .files
+            .into_iter()
+            .map(|file| {
+                let file_capability =
+                    find_file_capability_by_filename(&all_capabilities, &file.filename);
+                AssistantFile {
+                    id: file.id.to_string(),
+                    external_id_ews_id: file.external_id_ews_id,
+                    outlook_provenance: file.outlook_provenance,
+                    filename: file.filename,
+                    download_url: Some(format!("/api/v1beta/files/{}", file.id)),
+                    preview_url: Some(proxied_preview_url_for_file(&file.id)),
+                    file_contents_unavailable_missing_permissions: false,
+                    is_sharepoint_file: file.file_storage_provider_id == SHAREPOINT_PROVIDER_ID,
+                    file_capability,
+                }
+            })
+            .collect();
 
-            // Convert the model assistant to the API AssistantWithFiles format
-            let api_assistant = AssistantWithFiles {
-                assistant: Assistant {
-                    id: fa.assistant.id.to_string(),
-                    name: fa.assistant.name,
-                    description: fa.assistant.description,
-                    welcome_message: fa.assistant.welcome_message,
-                    starter_prompts: serde_json::from_value(fa.assistant.starter_prompts)
-                        .unwrap_or_default(),
-                    owner_email: None,
-                    prompt: fa.assistant.prompt,
-                    mcp_server_ids: fa.assistant.mcp_server_ids,
-                    facet_ids: fa.assistant.facet_ids,
-                    default_chat_provider: app_state.effective_saved_model_id(
-                        fa.assistant.default_chat_provider.as_deref(),
-                        &available_models,
-                    ),
-                    enforce_facet_settings: fa.assistant.enforce_facet_settings,
-                    created_at: fa.assistant.created_at,
-                    updated_at: fa.assistant.updated_at,
-                    archived_at: fa.assistant.archived_at,
-                    can_edit,
-                },
-                files: api_files,
-            };
+        // Convert the model assistant to the API AssistantWithFiles format
+        let api_assistant = AssistantWithFiles {
+            assistant: Assistant {
+                id: fa.assistant.id.to_string(),
+                name: fa.assistant.name,
+                description: fa.assistant.description,
+                welcome_message: fa.assistant.welcome_message,
+                starter_prompts: serde_json::from_value(fa.assistant.starter_prompts)
+                    .unwrap_or_default(),
+                owner_email: None,
+                prompt: fa.assistant.prompt,
+                mcp_server_ids: fa.assistant.mcp_server_ids,
+                facet_ids: fa.assistant.facet_ids,
+                default_chat_provider: app_state.effective_saved_model_id(
+                    fa.assistant.default_chat_provider.as_deref(),
+                    &available_models,
+                ),
+                enforce_facet_settings: fa.assistant.enforce_facet_settings,
+                created_at: fa.assistant.created_at,
+                updated_at: fa.assistant.updated_at,
+                archived_at: fa.assistant.archived_at,
+                can_edit,
+                can_share,
+                can_transfer_ownership,
+            },
+            files: api_files,
+        };
 
-            FrequentAssistantItem {
-                assistant: api_assistant,
-                usage_count: fa.usage_count,
-            }
-        })
-        .collect();
+        api_assistants.push(FrequentAssistantItem {
+            assistant: api_assistant,
+            usage_count: fa.usage_count,
+        });
+    }
 
     let response = FrequentAssistantsResponse {
         assistants: api_assistants,
@@ -4299,6 +4398,7 @@ pub struct CreateChatResponse {
 #[derive(Deserialize, ToSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct UpdateChatRequest {
+    reasoning_efforts: Option<HashMap<String, crate::models::chat::EffortChoice>>,
     /// Optional user-provided title update.
     /// - `\"some title\"` sets the title
     /// - `null` removes a previously set title
@@ -4391,23 +4491,6 @@ pub async fn create_chat(
             StatusCode::BAD_REQUEST
         })?;
 
-        // Verify user has access to the assistant
-        models::assistant::get_assistant_by_id(
-            &app_state.db,
-            &policy,
-            &me_user.to_subject(),
-            parsed_id,
-        )
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to get assistant: {}", e);
-            if e.to_string().contains("not found") || e.to_string().contains("Access denied") {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-        })?;
-
         Some(parsed_id)
     } else {
         None
@@ -4428,7 +4511,7 @@ pub async fn create_chat(
         ChatCreatedVia::from_platform(&platform_from_headers(&headers)),
     )
     .await
-    .map_err(log_internal_server_error)?;
+    .map_err(chat_write_error_status)?;
 
     Ok(Json(CreateChatResponse {
         chat_id: chat.id.to_string(),
@@ -4489,7 +4572,19 @@ pub async fn chat_detail(
         .await
         .map_err(log_internal_server_error)?;
 
+    let reasoning_efforts = available_models
+        .iter()
+        .filter_map(|model| {
+            let value = chat.reasoning_efforts.get(&model.chat_provider_id)?;
+            let effort = serde_json::from_value(value.clone()).ok()?;
+            model
+                .reasoning_effort_options
+                .contains(&effort)
+                .then(|| (model.chat_provider_id.clone(), effort))
+        })
+        .collect();
     Ok(Json(ChatDetail {
+        reasoning_efforts,
         last_chat_provider_id: app_state
             .effective_saved_model_id(chat.last_chat_provider_id.as_deref(), &available_models),
         last_selected_facets: chat.last_selected_facets,
@@ -4545,14 +4640,20 @@ pub async fn update_chat(
     Extension(policy): Extension<PolicyEngine>,
     Path(chat_id): Path<String>,
     Json(request): Json<UpdateChatRequest>,
-) -> Result<Json<UpdateChatResponse>, StatusCode> {
-    let chat_id = Uuid::parse_str(&chat_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+) -> Result<Json<UpdateChatResponse>, (StatusCode, String)> {
+    let chat_id = Uuid::parse_str(&chat_id)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid chat ID".into()))?;
 
     policy
         .rebuild_data_if_needed_req(&app_state.db, &app_state.config)
-        .await?;
+        .await
+        .map_err(|status| (status, "Could not load policy".into()))?;
 
+    if let Some(changes) = &request.reasoning_efforts {
+        validate_efforts(&app_state, &policy, &me_user, changes).await?;
+    }
     let UpdateChatRequest {
+        reasoning_efforts,
         title_by_user_provided,
         is_pinned,
         mcp_write_tools_enabled,
@@ -4564,11 +4665,24 @@ pub async fn update_chat(
         // A request naming only the title treats an omitted title as a
         // removal; one that names any other field leaves the title alone
         // unless it is supplied too.
-        let title_only = is_pinned.is_none()
+        let title_only = reasoning_efforts.is_none()
+            && is_pinned.is_none()
             && mcp_write_tools_enabled.is_none()
             && disabled_mcp_server_ids.is_none()
             && disabled_mcp_tools.is_none();
         let mut updated_chat = None;
+        if let Some(changes) = reasoning_efforts {
+            updated_chat = Some(
+                models::chat::update_reasoning_efforts(
+                    &app_state.db,
+                    &policy,
+                    &subject,
+                    chat_id,
+                    &changes,
+                )
+                .await?,
+            );
+        }
         if let Some(is_pinned) = is_pinned {
             updated_chat = Some(
                 update_chat_is_pinned(&app_state.db, &policy, &subject, &chat_id, is_pinned)
@@ -4625,7 +4739,12 @@ pub async fn update_chat(
         }
         Ok::<_, eyre::Report>(updated_chat.expect("at least one chat update ran"))
     };
-    let updated_chat = update.await.map_err(chat_write_error_status)?;
+    let updated_chat = update.await.map_err(|error| {
+        (
+            chat_write_error_status(error),
+            "Chat update failed".to_owned(),
+        )
+    })?;
 
     let title_resolved = resolve_chat_display_name(
         updated_chat.title_by_user_provided.as_deref(),
@@ -5262,6 +5381,8 @@ pub async fn available_models(
         .map_err(log_internal_server_error)?
         .into_iter()
         .map(|model| ChatModel {
+            reasoning_effort_options: model.reasoning_effort_options,
+            reasoning_effort_default: model.reasoning_effort_default,
             chat_provider_id: model.chat_provider_id,
             model_display_name: model.model_display_name,
             model_description: model.model_description,

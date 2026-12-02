@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { assistantCardButton } from "./shared";
 
 type FacetsResponse = {
   facets?: Array<{ id: string; display_name?: string }>;
@@ -62,9 +63,7 @@ const createAssistantWithFacet = async (
 };
 
 const openAssistantChat = async (page: Page, assistantName: string) => {
-  const assistantButton = page.getByRole("button", {
-    name: new RegExp(assistantName),
-  });
+  const assistantButton = assistantCardButton(page, assistantName);
   await expect(assistantButton).toBeVisible();
   await assistantButton.click();
   await expect(

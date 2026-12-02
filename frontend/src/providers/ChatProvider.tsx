@@ -38,6 +38,7 @@ import { useFileCapabilitiesContext } from "./FileCapabilitiesProvider";
 
 import type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
 import type { ContinueToolApprovalInput } from "@/hooks/chat/useChatMessaging";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ChatsError,
   ChatMessagesError,
@@ -111,6 +112,7 @@ export interface ChatContextValue {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: SendMessagePreparation,
+    reasoningEfforts?: ReasoningEfforts,
   ) => Promise<string | undefined>;
   editMessage: (
     messageId: string,

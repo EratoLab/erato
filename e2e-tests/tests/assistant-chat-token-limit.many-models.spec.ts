@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import path from "path";
 import { fileURLToPath } from "url";
-import { chatIsReadyToChat } from "./shared";
+import { assistantCardButton, chatIsReadyToChat } from "./shared";
 import { TAG_CI } from "./tags";
 
 import type { Page } from "@playwright/test";
@@ -62,9 +62,7 @@ test(
     );
     await page.waitForURL("/assistants/created", { timeout: 10000 });
 
-    const assistantButton = page.getByRole("button", {
-      name: new RegExp(assistantName),
-    });
+    const assistantButton = assistantCardButton(page, assistantName);
     await expect(assistantButton).toBeVisible();
     await assistantButton.click();
 
