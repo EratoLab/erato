@@ -53,7 +53,7 @@ export const AccessibilityChecks: Story = {
 
     // Check if timestamp is accessible
     const timestamp = canvas.getByTitle(
-      ChatMessageFactory.samples.assistant.createdAt.toLocaleString(),
+      new Date(ChatMessageFactory.samples.assistant.createdAt).toLocaleString(),
     );
     await expect(timestamp).toBeInTheDocument();
   },
@@ -107,9 +107,15 @@ export const InteractionTest: Story = {
 };
 
 export const ResponsiveTest: Story = {
+  decorators: [
+    (Story) => (
+      <div style={{ width: "min(768px, 90vw)" }}>
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     message: ChatMessageFactory.samples.longMessage,
-    maxWidth: 768,
     controlsContext: {
       currentUserId: "user_1",
       dialogOwnerId: "user_1",
@@ -124,14 +130,20 @@ export const ResponsiveTest: Story = {
     const container = canvas.getByRole("log");
     const styles = window.getComputedStyle(container);
     await expect(styles.minWidth).toBe("280px");
-    await expect(styles.maxWidth).toBe("768px");
+    await expect(container.clientWidth).toBe(
+      container.parentElement?.clientWidth,
+    );
 
     // Verify text wrapping
     const messageText = canvas.getByText(
       extractTextFromContent(ChatMessageFactory.samples.longMessage.content),
     );
-    const textStyles = window.getComputedStyle(messageText);
-    await expect(textStyles.whiteSpace).toBe("pre-wrap");
+    await expect(messageText.scrollWidth).toBeLessThanOrEqual(
+      container.clientWidth,
+    );
+    await expect(messageText.clientHeight).toBeGreaterThan(
+      parseFloat(window.getComputedStyle(messageText).lineHeight),
+    );
   },
 };
 
@@ -139,7 +151,7 @@ export const LoadingStateTest: Story = {
   args: {
     message: {
       id: "1",
-      content: "Processing",
+      content: [],
       role: "assistant",
       createdAt: new Date().toISOString(),
       sender: "assistant",

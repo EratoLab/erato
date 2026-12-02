@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useRetuneFixture } from "../storybook/retune-fixture";
 
 // The chip reads `--attachment-tile-radius` and never declares it; only a frame
 // does. jsdom loads no CSS, so this is where that is actually measured. Both
@@ -20,6 +21,8 @@ const BASE = "12px";
 // Only that stylesheet sets this, so it separates "the retune missed the chip"
 // from "the theme never loaded" — which otherwise both read as the base corner.
 const THEME_ONLY_PADDING = "16px";
+
+test.beforeEach(useRetuneFixture);
 
 const openStory = async (page: Page, story: string, ready: string) => {
   await page.setViewportSize({ width: 1024, height: 768 });

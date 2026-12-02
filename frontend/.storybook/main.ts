@@ -22,7 +22,7 @@ const config: StorybookConfig = {
     name: "@storybook/react-vite",
     options: {},
   },
-  staticDirs: ["../public"],
+  staticDirs: ["../public", { from: "./fixtures", to: "/storybook-fixtures" }],
   typescript: {
     reactDocgen: "react-docgen-typescript",
     check: false,

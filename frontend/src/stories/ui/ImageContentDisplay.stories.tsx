@@ -122,7 +122,9 @@ export const ClickablePreview: Story = {
   },
   play: async ({ args, canvasElement }) => {
     const canvas = await waitForLocaleLoader(canvasElement);
-    const button = await canvas.findByRole("button");
+    const button = await canvas.findByRole("button", {
+      name: "Message attachment",
+    });
     const image = await canvas.findByRole("img", {
       name: "Message attachment",
     });

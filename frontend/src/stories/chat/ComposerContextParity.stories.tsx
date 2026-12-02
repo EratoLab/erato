@@ -1,3 +1,5 @@
+import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
+
 import { useOutlookStoryResolver } from "./composerContextOutlookFixtures";
 import { OUTLOOK_STORIES } from "./composerContextOutlookScenarios";
 import {
@@ -107,7 +109,19 @@ export const ToolChipsLongName: Story = {
 
 /** Audio mode: the audio-mode button takes Send's corner; the tools keep their names. */
 export const ToolChipsAudioMode: Story = {
-  render: () => <ToolComposer audioMode />,
+  render: () => (
+    <StaticFeatureConfigProvider
+      config={{
+        audioConversational: {
+          enabled: true,
+          speechEnabled: false,
+          maxRecordingDurationSeconds: 1200,
+        },
+      }}
+    >
+      <ToolComposer audioMode />
+    </StaticFeatureConfigProvider>
+  ),
 };
 
 const OutlookScheduling = () => {

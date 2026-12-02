@@ -19,6 +19,7 @@ on:
       - 'component-kit-example/**'
       - 'desktop-sidecar-protocol/**'
       - 'frontend/**'
+      - 'frontend-utils/**'
       - 'office-addin/**'
       - 'site/public/setup/teams/**'
       - 'e2e-tests/**'
@@ -40,6 +41,7 @@ on:
       - 'component-kit-example/**'
       - 'desktop-sidecar-protocol/**'
       - 'frontend/**'
+      - 'frontend-utils/**'
       - 'office-addin/**'
       - 'site/public/setup/teams/**'
       - 'e2e-tests/**'
@@ -625,9 +627,9 @@ jobs:
         working-directory: backend
         run: cargo run -p erato_config --bin gen-language-base -- --check
 
-  test-frontend:
+  frontend-test:
     timeout-minutes: 10
-    name: "test frontend"
+    name: frontend-test
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
@@ -671,6 +673,51 @@ jobs:
       - name: "Run frontend tests"
         working-directory: ./frontend
         run: pnpm exec vitest run
+
+  frontend-storybook:
+    name: frontend-storybook
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: |
+            desktop-sidecar-protocol/pnpm-lock.yaml
+            frontend/pnpm-lock.yaml
+            e2e-tests/pnpm-lock.yaml
+      - name: Install Storybook and test dependencies
+        run: |
+          pnpm --dir desktop-sidecar-protocol install --frozen-lockfile
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir e2e-tests install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm --dir e2e-tests exec playwright install --with-deps --only-shell chromium
+      - name: Build Storybook and run interactions and browser suites
+        run: pnpm --dir frontend test:storybook
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: storybook-test-results
+          path: e2e-tests/test-results/storybook/
+          if-no-files-found: ignore
+
+  frontend:
+    name: "test frontend"
+    needs: [frontend-test, frontend-storybook]
+    if: ${{ always() }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    permissions: {}
+    steps:
+      - name: Verify both frontend jobs succeeded
+        run: |
+          test "${{ needs.frontend-test.result }}" = "success"
+          test "${{ needs.frontend-storybook.result }}" = "success"
 
   test-e2e:
     name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"

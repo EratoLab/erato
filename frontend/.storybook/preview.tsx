@@ -1,5 +1,5 @@
 import type { Preview } from "@storybook/react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/styles/globals.css";
@@ -22,7 +22,7 @@ import { themes as storybookThemes } from "@storybook/theming";
 import type { Decorator } from "@storybook/react";
 
 // I18n imports
-import { i18n } from "@lingui/core";
+import { i18n, type Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 
 // Add type checking for themes
@@ -32,16 +32,6 @@ declare module "@storybook/react" {
     locale?: string;
   }
 }
-
-// Supported locales for Storybook
-const SUPPORTED_LOCALES = {
-  en: "English",
-  "en-tooltips": "English (with tooltips)",
-  de: "Deutsch",
-  fr: "Français",
-  pl: "Polski",
-  es: "Español",
-};
 
 const TOOLTIP_EN_MESSAGES: Record<string, string> = {
   "assistant.form.description.helpText": " ",
@@ -71,94 +61,30 @@ const normalizeLocale = (locale: string) => {
   return { baseLocale: locale, extraMessages: null };
 };
 
-// Mock navigator.language for Storybook
-const mockNavigatorLanguage = (locale: string) => {
-  // Store original navigator if it exists
-  const originalNavigator = window.navigator;
-
-  // Create a new navigator object with mocked language
-  Object.defineProperty(window, "navigator", {
-    value: {
-      ...originalNavigator,
-      language: locale,
-      languages: [locale, "en"],
-    },
-    writable: true,
-    configurable: true,
-  });
-};
-
-// I18n Provider Component for Storybook
-const I18nProviderWrapper: React.FC<{
-  children: React.ReactNode;
-  locale: string;
-}> = ({ children, locale }) => {
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    const loadLocale = async () => {
-      setIsLoading(true);
-
-      // Mock navigator.language for the selected locale
-      const { baseLocale, extraMessages } = normalizeLocale(locale);
-      mockNavigatorLanguage(baseLocale);
-
-      try {
-        // Load the selected locale messages (compiled .ts files)
-        const { messages } = await import(
-          /* @vite-ignore */ `../src/locales/${baseLocale}/messages`
-        );
-        const mergedMessages = extraMessages
-          ? { ...messages, ...extraMessages }
-          : messages;
-        i18n.load(baseLocale, mergedMessages);
-        i18n.activate(baseLocale);
-      } catch {
-        console.warn(`Failed to load locale ${baseLocale}, falling back to en`);
-        try {
-          const { messages } = await import(
-            /* @vite-ignore */ `../src/locales/en/messages`
-          );
-          i18n.load("en", messages);
-          i18n.activate("en");
-        } catch {
-          // If all else fails, use empty messages
-          i18n.load("en", {});
-          i18n.activate("en");
-        }
-      }
-
-      setIsLoading(false);
-    };
-
-    loadLocale();
-  }, [locale]);
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[200px] items-center justify-center">
-        <div className="text-lg text-gray-600">
-          Loading locale:{" "}
-          {SUPPORTED_LOCALES[locale as keyof typeof SUPPORTED_LOCALES]}...
-        </div>
-      </div>
-    );
-  }
-
-  return <I18nProvider i18n={i18n}>{children}</I18nProvider>;
-};
-
-// I18n Decorator for Storybook
-const withI18n: Decorator = (Story, context) => {
-  const { globals } = context;
-  const locale = globals.locale || "en";
-
-  return (
-    <I18nProviderWrapper locale={locale}>
-      <Story />
-    </I18nProviderWrapper>
+// Storybook awaits loaders before rendering and before running a story's play function.
+const loadLocale: NonNullable<Preview["loaders"]>[number] = async ({
+  globals,
+}) => {
+  const { baseLocale, extraMessages } = normalizeLocale(globals.locale || "en");
+  const { messages } = await import(
+    `../src/locales/${baseLocale}/messages.json`
   );
+  Object.defineProperties(navigator, {
+    language: { value: baseLocale, configurable: true },
+    languages: { value: [baseLocale, "en"], configurable: true },
+  });
+  i18n.loadAndActivate({
+    locale: baseLocale,
+    messages: { ...messages, ...extraMessages } as Messages,
+  });
+  return {};
 };
+
+const withI18n: Decorator = (Story) => (
+  <I18nProvider i18n={i18n}>
+    <Story />
+  </I18nProvider>
+);
 
 // Component to sync Storybook's theme selection with ThemeProvider
 const ThemeSynchronizer: React.FC<{
@@ -309,7 +235,12 @@ const withThemeDecorator: Decorator = (Story, context) => {
   const selectedTextSize = (globals.textSize || "default") as TextSize;
 
   return (
-    <ThemeProvider>
+    <ThemeProvider
+      initialThemeMode={selectedTheme}
+      initialTextSize={selectedTextSize}
+      persistThemeMode={false}
+      persistTextSize={false}
+    >
       <ThemeSynchronizer
         storybookTheme={selectedTheme}
         storybookTextSize={selectedTextSize}
@@ -345,6 +276,7 @@ const VIEWPORTS = {
 };
 
 const preview: Preview = {
+  loaders: [loadLocale],
   globalTypes: {
     theme: {
       name: "Theme",

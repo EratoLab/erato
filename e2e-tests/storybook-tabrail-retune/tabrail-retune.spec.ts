@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useRetuneFixture } from "../storybook/retune-fixture";
 
 // A tab's corner is `max(0px, var(--tab-rail-radius, var(--theme-radius-control))
 // - var(--tab-rail-track-padding))`, and the shipped theme retunes it by
@@ -28,6 +29,8 @@ const HOOK_RULE = '[data-ui="tab-rail"]';
 const INTERIM_RULE =
   '[data-ui="modal-shell"] [role="tablist"][aria-orientation]';
 const PAGE_SHELL_RULES = '[data-ui="page-shell"] [role="tablist"]';
+
+test.beforeEach(useRetuneFixture);
 
 const openStory = async (page: Page, story: string, ready: string) => {
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -161,7 +164,7 @@ test.describe("tab rails under the open-webui-like retune", () => {
     // The segmented text-size control inside the Appearance panel is the third
     // ModalBase surface the one rule reaches.
     await page.getByRole("tab", { name: "Appearance" }).click();
-    const textSize = `${MODAL} ${RAIL}[data-variant="segmented"]`;
+    const textSize = `${MODAL} ${RAIL}[aria-label="Text size"]`;
     await expect(page.locator(textSize)).toBeVisible();
     const textSizeTab = await radiusOf(page, `${textSize} ${TAB}`);
     console.log(
@@ -195,6 +198,7 @@ test.describe("tab rails under the open-webui-like retune", () => {
     expect(
       await page
         .locator(rail)
+        .first()
         .evaluate(
           (el) =>
             el.closest('[data-ui="modal-shell"], [data-ui="page-shell"]') !==

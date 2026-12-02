@@ -1,4 +1,4 @@
-import { expect, userEvent, within } from "@storybook/test";
+import { expect, userEvent, waitFor, within } from "@storybook/test";
 
 import { Row, ROW_ITEM_SELECTOR } from "../../components/ui/Controls/Row";
 
@@ -58,11 +58,15 @@ export const MenuRowFocusRecipe: Story = {
     await userEvent.click(row);
 
     await expect(row).toHaveFocus();
-    await expect(window.getComputedStyle(row).backgroundColor).toBe(
-      window.getComputedStyle(reference).backgroundColor,
+    await waitFor(() =>
+      expect(window.getComputedStyle(row).backgroundColor).toBe(
+        window.getComputedStyle(reference).backgroundColor,
+      ),
     );
     await expect(window.getComputedStyle(row).boxShadow).not.toBe("none");
-    await expect(window.getComputedStyle(row).outlineStyle).toBe("none");
+    await expect(window.getComputedStyle(row).outlineColor).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
   },
 };
 

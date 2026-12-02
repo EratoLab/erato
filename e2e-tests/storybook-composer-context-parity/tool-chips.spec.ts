@@ -185,11 +185,11 @@ test.describe("Tool chips next to +", () => {
     await expect(page.locator(TOOL_LIVE)).toHaveText("");
   });
 
-  test("audio mode at 340: the tools keep their names and Send its corner", async ({
+  test("audio mode at 340: tool names fit and Mute sits beside Stop", async ({
     page,
   }) => {
     await openTools(page, "tool-chips-audio-mode");
-    // In audio mode the audio-mode button is the way out; nothing beside it.
+    // Stop ends audio mode. Mute occupies the adjacent control slot.
     const stopAudio = page.getByTestId("chat-input-audio-mode-stop");
     await expect(stopAudio).toBeVisible();
     await expect(
@@ -206,10 +206,19 @@ test.describe("Tool chips next to +", () => {
         ),
       ).toBe(false);
     }
+    // The extra Mute control leaves room for the named chips below +.
+    const addBox = await boxOf(plus(page));
+    expect((await boxOf(chips.first())).y).toBeGreaterThanOrEqual(
+      addBox.y + addBox.height,
+    );
+    const mute = page.getByRole("button", { name: "Mute", exact: true });
+    const muteBox = await boxOf(mute);
+    expect(muteBox.x + muteBox.width).toBeLessThanOrEqual(
+      (await boxOf(stopAudio)).x,
+    );
     expect(
-      Math.abs((await centre(plus(page))) - (await centre(chips.first()))),
+      Math.abs((await centre(mute)) - (await centre(stopAudio))),
     ).toBeLessThanOrEqual(2);
-    // Send ends the controls: right of every chip's row, at the bottom.
     const controls = await boxOf(page.locator(CONTROLS));
     const stopBox = await boxOf(stopAudio);
     for (const chip of await chips.all()) {

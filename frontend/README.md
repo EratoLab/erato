@@ -2,6 +2,41 @@
 
 This is a [Vite](https://vitejs.dev) + [React](https://react.dev) project with TypeScript.
 
+## Storybook quick start
+
+From `frontend/`, use Node 22.22.2, pnpm 11.8.0 and just. The install recipe
+builds the local protocol dependency. Storybook compiles its translation
+catalogs and supplies an API root for the preview.
+
+```bash
+just install
+pnpm storybook
+```
+
+Open http://localhost:6006. For browser tests and screenshots, install the
+test dependencies and Chromium once.
+
+```bash
+pnpm --dir ../e2e-tests install --frozen-lockfile
+pnpm --dir ../e2e-tests exec playwright install --only-shell chromium
+```
+
+Run `pnpm test:storybook` to build Storybook, serve it on port 6198, run every
+indexed story with a play function and the standalone Storybook Playwright
+suites, then stop the server. CI runs the same command. The chip and tab rail
+retune suites use a bundled fixture with the CSS rules and radius tokens
+they exercise.
+
+To capture stories, copy the story IDs from the Storybook URL (the part after
+`?path=/story/`). For example, compare the bare rail and the segmented track:
+
+```bash
+pnpm storybook:screenshots ui-controls-tabrail--rail ui-controls-tabrail--segmented
+```
+
+Open `frontend/storybook-report/index.html` after the command finishes.
+Share the report with its adjacent PNGs to review it offline.
+
 ## Getting Started
 
 1. Set up environment variables:

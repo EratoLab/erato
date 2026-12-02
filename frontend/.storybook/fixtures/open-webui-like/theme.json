@@ -1,0 +1,6 @@
+{
+  "name": "Storybook retune fixture",
+  "theme": {
+    "light": { "radius": { "control": "0.75rem", "base": "0.75rem" } }
+  }
+}

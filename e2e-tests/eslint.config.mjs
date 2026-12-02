@@ -13,6 +13,8 @@ export default [
   {
     files: [
       "tests/**/*.ts",
+      "storybook/**/*.ts",
+      "playwright.storybook.config.ts",
       "storybook-welcome-layout/**/*.ts",
       "storybook-chip-retune/**/*.ts",
       "storybook-tabrail-retune/**/*.ts",

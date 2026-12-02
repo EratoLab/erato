@@ -24,6 +24,17 @@ export const openStory = async (
   );
   // The first request compiles the story bundle; later ones are instant.
   await expect(page.locator(ready).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  // Contrast and geometry checks need the final paint after a theme switch.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((animation) => animation instanceof CSSTransition)
+        .map((transition) => transition.finished),
+    );
+  });
 };
 
 export const chip = (page: Page, label: string) =>
