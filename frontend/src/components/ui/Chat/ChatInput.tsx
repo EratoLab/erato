@@ -36,6 +36,7 @@ import {
   hesitationMatcher,
   hesitationWordsFor,
 } from "@/hooks/audio/hesitations";
+import { listeningMatcher } from "@/hooks/audio/listeningWords";
 import {
   classifyOverVoiceTurn,
   repeatsWaitLine,
@@ -44,13 +45,13 @@ import {
   configureVoiceOutput,
   configureVoiceStart,
   holdConversationAudio,
-  lowerVoice,
   openConversationAudio,
 } from "@/hooks/audio/pcmPlayback";
 import { setReadAloudAudioModeActive } from "@/hooks/audio/readAloud";
 import { takeSpeechEnd } from "@/hooks/audio/speechEnd";
 import {
   unlockSpeechPlayback,
+  hushVoice,
   pauseSpeechPlayback,
   replySoundedAtPause,
   resumeSpeechPlayback,
@@ -168,7 +169,10 @@ import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { useAccentColors } from "@/lib/shell/useThemeColors";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
-import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
+import {
+  byLanguageTag,
+  primaryLanguage,
+} from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
 import {
   useUploadFeature,
@@ -763,6 +767,7 @@ export const ChatInput = ({
     voiceStartMaxWaitMs,
     hesitationWords,
     hesitationsByLanguage,
+    listeningWordsByLanguage,
     talkOverVoice,
     talkOverVoiceMinSpeechMs,
     voiceMediaStreamOutput,
@@ -782,6 +787,14 @@ export const ChatInput = ({
         ),
       ),
     [hesitationLanguage, hesitationWords, hesitationsByLanguage],
+  );
+  const isListeningOnly = useMemo(
+    () =>
+      listeningMatcher(
+        byLanguageTag(listeningWordsByLanguage, hesitationLanguage),
+        isHesitationOnly,
+      ),
+    [hesitationLanguage, isHesitationOnly, listeningWordsByLanguage],
   );
   useEffect(() => {
     configureVoiceStart({
@@ -1117,6 +1130,7 @@ export const ChatInput = ({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    speechOverVoiceMs,
   } = useAudioDictationRecorder({
     enabled: audioDictationEnabled || audioConversationalEnabled,
     mode: isAudioMode ? "conversational" : "dictation",
@@ -1132,7 +1146,7 @@ export const ChatInput = ({
     voiceSpeaking: overVoiceSpeaking,
     overVoiceMinSpeechMs: talkOverVoiceMinSpeechMs,
     onSpeechOverVoice: handleSpeechOverVoice,
-    onVoiceLowered: lowerVoice,
+    onVoicePaused: hushVoice,
     chatId,
     onTurnLanguage: handleTurnLanguage,
     onStoppedByHiddenPage: handleStoppedByHiddenPage,
@@ -3483,7 +3497,9 @@ export const ChatInput = ({
   // The recording over a reply has ended. Before the auto-send looks at it:
   // - words are the user's next message, sent at once, whatever they are;
   // - words that only repeat the voice are its echo: dropped, and the voice
-  //   goes on where it was cut;
+  //   goes on from the start of the phrase it was cut in;
+  // - a word or two said briefly, all listening words ("ja", "genau"):
+  //   dropped, the voice goes on; "Stopp" or "Nein" is a message;
   // - no words (a cough, a noise): the voice goes on.
   // A hesitation alone ("äh") ends no turn: the voice waits for what follows.
   // Words over a reply that has since stopped on a card are left to the
@@ -3506,7 +3522,11 @@ export const ChatInput = ({
     const turn = classifyOverVoiceTurn(message, {
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
+      speechMs: speechOverVoiceMs(),
+      minSpeechMs: talkOverVoiceMinSpeechMs,
+      language: hesitationLanguage,
       numberWords: deploymentNumberWords(hesitationLanguage),
+      isListening: isListeningOnly,
       waitLines: turnWaitLinesRef.current,
       overWaitLine: overWaitLineRef.current,
     });
@@ -3519,7 +3539,7 @@ export const ChatInput = ({
       sendsNowRef.current = pendingAutoSendRef.current && replySoundedAtPause();
       return;
     }
-    if (turn === "echo") dropTurnAndListenAgain();
+    if (turn !== "empty") dropTurnAndListenAgain();
     resumeSpeechPlayback();
   }, [
     cardSpeaking,
@@ -3530,8 +3550,11 @@ export const ChatInput = ({
     isDictating,
     isDictationCompleting,
     isDictationStarting,
+    isListeningOnly,
     message,
+    speechOverVoiceMs,
     spokeOnAfterVoice,
+    talkOverVoiceMinSpeechMs,
   ]);
 
   // Auto-send latch: VAD marks the spoken turn complete, then dictation

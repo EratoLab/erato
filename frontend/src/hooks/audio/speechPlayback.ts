@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import {
   createPcmQueue,
+  fadeVoices,
   playbackContext,
   playbackPlays,
   resumePlaybackContext,
@@ -71,6 +72,8 @@ let said: Said[] = [];
 const MAX_SAID = 40;
 /** When the user last talked over the voice, in playback time. */
 let pausedAt: number | null = null;
+/** Where in playback time what the paused voice says again had played. */
+let replayFrom: number | null = null;
 /** Whether the reply's own voice, not a wait line, was sounding then. */
 let replySounded = false;
 /** A voice's pace while its passage's length in time is not known yet. */
@@ -113,10 +116,13 @@ export function voiceTextAtPause(): string {
 /** Whether the user talked over the reply's own voice. */
 export const replySoundedAtPause = (): boolean => replySounded;
 
+/** The passage of `log` playing at `at`, or `back` passages before it. */
+const passageAt = (log: readonly Said[], at: number, back = 0) =>
+  log.filter((entry) => entry.startsAt <= at).at(-1 - back);
+
 /** {@link voiceTextAtPause} for passages `log` at playback time `at`. */
 export function voiceTextAt(log: readonly Said[], at: number): string {
-  const started = log.filter((entry) => entry.startsAt <= at);
-  const current = started.at(-1);
+  const current = passageAt(log, at);
   if (!current || at > current.endsAt + STILL_SOUNDING_S) return "";
   const length = current.text.length;
   const duration = current.endsAt - current.startsAt;
@@ -125,7 +131,7 @@ export function voiceTextAt(log: readonly Said[], at: number): string {
   const spot = Math.min(length, Math.round((at - current.startsAt) * rate));
   const earlier =
     spot < HEARD_BEFORE_CHARS
-      ? (started.at(-2)?.text.slice(-(HEARD_BEFORE_CHARS - spot)) ?? "")
+      ? (passageAt(log, at, 1)?.text.slice(-(HEARD_BEFORE_CHARS - spot)) ?? "")
       : "";
   return `${earlier} ${current.text.slice(
     Math.max(0, spot - HEARD_BEFORE_CHARS),
@@ -175,7 +181,10 @@ let lastSequence = -1;
 let activeMessage: string | undefined;
 let accepting = false;
 let acceptingStream: string | undefined;
-/** What a paused voice has not said yet, and what arrives meanwhile. */
+/**
+ * What a paused voice says again from the start of its phrase, what it had
+ * not said yet, and what arrives meanwhile.
+ */
 let held: PcmChunk[] | null = null;
 /** The answer's audio held back while a wait line finishes. */
 let gate: PcmChunk[] | null = null;
@@ -231,7 +240,7 @@ const settleQuiet = () => {
   quietWaiters = [];
   for (const resolve of waiters) resolve();
 };
-const queue = createPcmQueue(() => {
+const voiceDrained = () => {
   clearUnderrun();
   settleQuiet();
   if (audioEnded || !accepting) {
@@ -242,7 +251,8 @@ const queue = createPcmQueue(() => {
     underrunTimer = undefined;
     if (replyQuiet()) useSpeechPlayback.setState({ playing: false });
   }, UNDERRUN_HOLD_MS);
-}, noteVoiceChunk);
+};
+const queue = createPcmQueue(voiceDrained, noteVoiceChunk);
 const interruptListeners = new Set<() => void>();
 
 /**
@@ -256,6 +266,30 @@ export function onSpeechInterrupted(listener: () => void): () => void {
 
 const interrupted = () => {
   for (const listener of interruptListeners) listener();
+};
+
+/** The voice is silent for speech over it that is not confirmed yet. */
+let hushed = false;
+const hushListeners = new Set<(hushed: boolean) => void>();
+
+/**
+ * Hears the voice fall silent for speech over it that is not confirmed yet,
+ * and go on or stop afterwards: whatever else speaks for the turn (a wait
+ * line) falls silent with it, and starts nothing new meanwhile.
+ */
+export function onSpeechHushed(
+  listener: (hushed: boolean) => void,
+): () => void {
+  hushListeners.add(listener);
+  return () => hushListeners.delete(listener);
+}
+
+export const speechHushed = (): boolean => hushed;
+
+const setHushed = (value: boolean) => {
+  if (hushed === value) return;
+  hushed = value;
+  for (const listener of hushListeners) listener(value);
 };
 
 /**
@@ -338,50 +372,87 @@ export function stopSpeechPlayback(streamKey?: string) {
   if (streamKey !== undefined && acceptingStream !== streamKey) return;
   accepting = false;
   held = null;
+  replayFrom = null;
   gate = null;
   clearUnderrun();
   queue.stop();
   useSpeechPlayback.setState({ playing: false, paused: false });
   settleQuiet();
   interrupted();
+  setHushed(false);
 }
 
 /**
- * The user talks over the voice: it falls silent at once, but what it has
- * not said yet is kept, and so is what still arrives for the response.
+ * The user may be talking over the voice: every voice fades out at once,
+ * but what the reply has not said yet is kept, and so is what still arrives
+ * for it. It still counts as speaking until the speech is confirmed
+ * ({@link pauseSpeechPlayback}) or was only a sound ({@link hushVoice}).
  */
-export function pauseSpeechPlayback() {
+function hushSpeechPlayback() {
+  // Already silent: the moment it fell silent is the one that counts.
+  if (hushed) return;
   const context = playbackContext();
   pausedAt = context?.currentTime ?? null;
   replySounded = queue.active;
   // Passages queued but not begun are said again later, if at all.
   const at = pausedAt;
   if (at !== null) said = said.filter((entry) => entry.startsAt <= at);
-  if (!accepting || held !== null || !context) return;
-  clearUnderrun();
-  held = queue.pause(context);
-  if (gate) held.push(...gate);
-  gate = null;
-  useSpeechPlayback.setState({ playing: false, paused: true });
-  interrupted();
+  fadeVoices();
+  if (accepting && context) {
+    clearUnderrun();
+    const paused = queue.pause(context, audioEnded);
+    held = paused.chunks;
+    replayFrom = paused.playedAt;
+    if (gate) held.push(...gate);
+    gate = null;
+  }
+  setHushed(true);
+}
+
+/** Speech over the voice may be starting, or it was only a sound. */
+export function hushVoice(paused: boolean) {
+  if (paused) hushSpeechPlayback();
+  else resumeSpeechPlayback();
+}
+
+/**
+ * The user talks over the voice: it is silent, and keeps what it has not
+ * said yet until it is known whether that was a turn or only a sound. What
+ * else speaks for the turn stays silent; it ends only with the reply's
+ * voice, once the words are a message.
+ */
+export function pauseSpeechPlayback() {
+  hushSpeechPlayback();
+  if (held !== null)
+    useSpeechPlayback.setState({ playing: false, paused: true });
 }
 
 /**
  * Talking over the voice was only a sound: it goes on from the start of
- * what it was cut off in.
+ * the phrase it was cut off in.
  */
 export function resumeSpeechPlayback() {
+  if (!hushed) return;
   const chunks = held;
-  if (chunks === null) return;
   held = null;
+  const from = replayFrom ?? pausedAt;
+  replayFrom = null;
+  if (chunks !== null) goOn(chunks, from);
+  setHushed(false);
+}
+
+function goOn(chunks: PcmChunk[], from: number | null) {
   useSpeechPlayback.setState({ paused: false });
   const context = playbackContext();
-  if (!playbackPlays(context)) return;
-  // The passage it was cut in goes on from about where it was: logged
-  // again as begun that long before now, so a later talk-over finds it.
-  const cut = pausedAt === null ? undefined : said.at(-1);
-  if (cut && pausedAt !== null && chunks.length > 0 && !chunks[0].text) {
-    const shift = context.currentTime - pausedAt;
+  if (!playbackPlays(context) || chunks.length === 0) {
+    voiceDrained();
+    return;
+  }
+  // The passage it goes on in is logged again as begun that long before
+  // now, so a later talk-over finds it.
+  const cut = from === null ? undefined : passageAt(said, from);
+  if (cut && from !== null && !chunks[0].text) {
+    const shift = context.currentTime - from;
     said = [
       ...said,
       {
@@ -399,7 +470,7 @@ export function resumeSpeechPlayback() {
   }
   // Already there: it goes on at once.
   queue.flush();
-  if (chunks.length > 0) useSpeechPlayback.setState({ playing: true });
+  useSpeechPlayback.setState({ playing: true });
 }
 export function beginSpeechResponse(streamKey?: string) {
   acceptingStream = streamKey;
@@ -413,6 +484,7 @@ export function beginSpeechResponse(streamKey?: string) {
   resetParts();
   said = [];
   pausedAt = null;
+  replayFrom = null;
   replySounded = false;
   runningCalls.clear();
   approvedAction = false;
@@ -532,6 +604,10 @@ export function playSpeechChunk(
   activeMessage = messageId;
   if (held !== null) {
     held.push({ audio, sampleRate, text });
+    // Still to be said: the voice counts as speaking until it is known
+    // whether it goes on.
+    if (!state.playing && !state.paused)
+      useSpeechPlayback.setState({ playing: true });
     return;
   }
   if (gate !== null) {

@@ -886,7 +886,7 @@ describe("useAudioDictationRecorder over the voice", () => {
   function renderOverVoice(voiceSpeaking = true, minSpeechMs = 500) {
     const callbacks = {
       onSpeechOverVoice: vi.fn(),
-      onVoiceLowered: vi.fn(),
+      onVoicePaused: vi.fn(),
       onVadAutoStop: vi.fn(),
       onTranscriptChunk: vi.fn(),
     };
@@ -902,7 +902,7 @@ describe("useAudioDictationRecorder over the voice", () => {
           voiceSpeaking: speaking,
           overVoiceMinSpeechMs: minSpeechMs,
           onSpeechOverVoice: callbacks.onSpeechOverVoice,
-          onVoiceLowered: callbacks.onVoiceLowered,
+          onVoicePaused: callbacks.onVoicePaused,
         }),
       { initialProps: { speaking: voiceSpeaking } },
     );
@@ -1006,17 +1006,30 @@ describe("useAudioDictationRecorder over the voice", () => {
     expect(hook.result.current.isListeningOverVoice).toBe(false);
   });
 
-  it("lowers the voice for a short sound and restores it, without stopping it or ending a turn", async () => {
+  it("pauses the voice on the second sure frame and lets it go on once a short sound ended, without ending a turn", async () => {
     const hook = renderOverVoice();
     await startHeld(hook);
 
     act(() => {
       vadMock.engines[0].emit({ type: "speech_start", timestampMs: 0 });
-      emitFrames(0.95, 320);
+      emitFrames(0.95, 32);
     });
-    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(true);
+    expect(hook.onVoicePaused).not.toHaveBeenCalled();
     act(() => {
-      emitFrames(0.1, 200);
+      emitFrames(0.95, 288);
+    });
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(1);
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(true);
+    act(() => {
+      // Within a dip between syllables it stays paused.
+      emitFrames(0.1, 96);
+    });
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(1);
+    act(() => {
+      emitFrames(0.1, 32);
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
+    act(() => {
       vadMock.engines[0].emit({
         type: "speech_end",
         timestampMs: 0,
@@ -1024,22 +1037,24 @@ describe("useAudioDictationRecorder over the voice", () => {
       });
     });
 
-    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(false);
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(2);
     expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
     expect(hook.onVadAutoStop).not.toHaveBeenCalled();
     expect(MockWebSocket.instances).toHaveLength(0);
     expect(hook.result.current.isListeningOverVoice).toBe(true);
   });
 
-  it("ignores speech the detector is unsure of, as the voice's own echo", async () => {
+  it("ignores speech the detector is unsure of, as the voice's own echo, and a single sure frame", async () => {
     const hook = renderOverVoice();
     await startHeld(hook);
 
     act(() => {
       emitFrames(0.6, 3000);
+      emitFrames(0.95, 32);
+      emitFrames(0.1, 300);
     });
 
-    expect(hook.onVoiceLowered).not.toHaveBeenCalled();
+    expect(hook.onVoicePaused).not.toHaveBeenCalled();
     expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
     expect(MockWebSocket.instances).toHaveLength(0);
   });
@@ -1055,7 +1070,8 @@ describe("useAudioDictationRecorder over the voice", () => {
       emitFrames(0.95, 544);
     });
     expect(hook.onSpeechOverVoice).toHaveBeenCalledTimes(1);
-    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(false);
+    // Paused from the second frame on, and left paused for the caller.
+    expect(hook.onVoicePaused.mock.calls).toEqual([[true]]);
 
     await openSession();
     await waitFor(() => expect(hook.result.current.isDictating).toBe(true));
@@ -1094,7 +1110,7 @@ describe("useAudioDictationRecorder over the voice", () => {
           voiceSpeaking: true,
           overVoiceMinSpeechMs: 300,
           onSpeechOverVoice: vi.fn(),
-          onVoiceLowered: vi.fn(),
+          onVoicePaused: vi.fn(),
           isHesitationOnly: hesitationMatcher(undefined),
         }),
       );
@@ -1163,7 +1179,7 @@ describe("useAudioDictationRecorder over the voice", () => {
     await openSession();
 
     expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
-    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(false);
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
     expect(vadMock.engines[0].reset).toHaveBeenCalled();
     // Only the 300 ms silence primer is left: three silent chunks.
     await waitFor(() =>
@@ -1217,6 +1233,63 @@ describe("useAudioDictationRecorder over the voice", () => {
     expect(hook.onVadAutoStop).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a paused voice go on when the detector fails, rather than leave it silent", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+    act(() => {
+      emitFrames(0.95, 96);
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(true);
+    act(() => {
+      vadMock.engines[0].emit({ type: "error" });
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
+    expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
+  });
+
+  it("lets a paused voice go on when no detector frame comes for 1.5 s", async () => {
+    const hook = renderOverVoice();
+    await startHeld(hook);
+    act(() => {
+      emitFrames(0.95, 96);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
+    // The detector going on later starts afresh: one sure frame does nothing.
+    act(() => {
+      emitFrames(0.95, 32);
+    });
+    expect(hook.onVoicePaused).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts all the user said from the speech that paused the voice on", async () => {
+    const hook = renderOverVoice(true, 300);
+    await startHeld(hook);
+    expect(hook.result.current.speechOverVoiceMs()).toBeUndefined();
+    act(() => {
+      // A sound that ends early is not counted.
+      emitFrames(0.95, 96);
+      emitFrames(0.1, 160);
+    });
+    expect(hook.result.current.speechOverVoiceMs()).toBeUndefined();
+    act(() => {
+      emitFrames(0.95, 320);
+    });
+    expect(hook.onSpeechOverVoice).toHaveBeenCalledTimes(1);
+    await openSession();
+    act(() => {
+      emitFrames(0.6, 192);
+      emitFrames(0.1, 320);
+    });
+    expect(hook.result.current.speechOverVoiceMs()).toBe(320 + 192);
+  });
+
   it("stops the voice at the default 300 ms when the configured minimum is malformed", async () => {
     const hook = renderOverVoice(true, Number.NaN);
     await startHeld(hook);
@@ -1246,7 +1319,7 @@ describe("useAudioDictationRecorder over the voice", () => {
     );
     expect(hook.result.current.dictationError).toBeNull();
     expect(hook.result.current.isListeningOverVoice).toBe(false);
-    expect(hook.onVoiceLowered).toHaveBeenLastCalledWith(false);
+    expect(hook.onVoicePaused).toHaveBeenLastCalledWith(false);
     expect(MockWebSocket.instances).toHaveLength(0);
   });
 
