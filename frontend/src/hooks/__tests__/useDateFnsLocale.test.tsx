@@ -36,13 +36,9 @@ describe("useDateFnsLocale", () => {
   });
 
   describe("locale mapping", () => {
-    it("should return date-fns locale for English", async () => {
+    it("returns the English locale without waiting for an import", () => {
       const { result } = renderHook(() => useDateFnsLocale(), {
         wrapper: createWrapper("en"),
-      });
-
-      await waitFor(() => {
-        expect(result.current).toBeDefined();
       });
 
       expect(result.current?.code).toBe("en-US");

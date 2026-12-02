@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react";
+import { enUS } from "date-fns/locale/en-US";
 import { useEffect, useState } from "react";
 
 import type { Locale } from "date-fns";
@@ -10,10 +11,11 @@ import type { Locale } from "date-fns";
 export function useDateFnsLocale(): Locale | undefined {
   const { i18n } = useLingui();
   const [dateFnsLocale, setDateFnsLocale] = useState<Locale | undefined>(
-    undefined,
+    i18n.locale === "en" ? enUS : undefined,
   );
 
   useEffect(() => {
+    let active = true;
     const loadLocale = async () => {
       const currentLocale = i18n.locale;
 
@@ -38,15 +40,14 @@ export function useDateFnsLocale(): Locale | undefined {
             break;
           case "en":
           default:
-            // English (US) is the default locale in date-fns, so we can use undefined
-            // or explicitly load it if needed
-            locale = (await import("date-fns/locale/en-US")).enUS;
+            locale = enUS;
             break;
         }
         /* eslint-enable lingui/no-unlocalized-strings */
 
-        setDateFnsLocale(locale);
+        if (active) setDateFnsLocale(locale);
       } catch (error) {
+        if (!active) return;
         console.error(
           `Failed to load date-fns locale for ${currentLocale}:`,
           error,
@@ -57,6 +58,9 @@ export function useDateFnsLocale(): Locale | undefined {
     };
 
     void loadLocale();
+    return () => {
+      active = false;
+    };
   }, [i18n.locale]);
 
   return dateFnsLocale;

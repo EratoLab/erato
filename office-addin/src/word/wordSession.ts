@@ -1,6 +1,13 @@
 import { chatMessagesQuery, useMessagingStore } from "@erato/frontend/library";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
-import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { noteWordActiveChat } from "./utils/wordChangeJournal";
 import {
@@ -118,11 +125,11 @@ function WordDocumentSessionController({
 
   // Writes from the pane count as this chat's own only while it is the one shown, so another
   // chat's Apply ends this chat's document approval.
-  useEffect(() => {
+  useLayoutEffect(() => {
     noteWordActiveChat(currentChatId);
   }, [currentChatId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onFocus = () => {
       if (currentChatIdRef.current !== null) rememberChat();
     };

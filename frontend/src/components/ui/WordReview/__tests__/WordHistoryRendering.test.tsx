@@ -35,9 +35,11 @@ vi.mock("@/lib/wordReview/wordHistory", async (importOriginal) => {
   };
 });
 
-beforeAll(() => {
+beforeAll(async () => {
   i18n.load("en", enMessages as unknown as Messages);
   i18n.activate("en");
+  // Load the real lazy card module before timing assertions about its rendered UI.
+  await import("@/components/ui/WordReview/WordHistoryCards");
 });
 
 const registry = { ...componentRegistry };
