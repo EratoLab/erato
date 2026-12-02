@@ -4,6 +4,10 @@ import { createContext, useContext, useMemo } from "react";
 
 import { env } from "@/app/env";
 import {
+  chatHistorySourcesFromCreatedVia,
+  type ChatHistorySource,
+} from "@/hooks/chat/store/chatHistoryFilterStore";
+import {
   DEFAULT_ERROR_REPORT_TEMPLATE,
   ERROR_REPORT_NONE_PLACEHOLDER,
 } from "@/utils/errorReport";
@@ -12,6 +16,7 @@ import {
   DEFAULT_MAX_FILES_PER_MESSAGE,
 } from "@/utils/fileUploadLimits";
 
+import type { AssistantToolsMenuDescriptionDisplay } from "@/app/env";
 import type { ReactNode } from "react";
 
 /**
@@ -30,8 +35,12 @@ interface UploadFeatureConfig {
  * Configuration for chat input features
  */
 interface ChatInputFeatureConfig {
+  /** MCP visibility; inherits userPreferences.mcpServersTabEnabled when omitted. */
+  mcpServersEnabled?: boolean;
   /** Whether the chat input should auto-focus on mount */
   autofocus: boolean;
+  /** Whether tool toggles leave the Tools dropdown open */
+  keepToolsDropdownOpen: boolean;
   /** Layout of the chat input before a conversation has started */
   emptyStateLayout: "bottom" | "centered";
   /** Whether to show the AI usage advisory below the chat input */
@@ -64,10 +73,39 @@ interface AudioDictationFeatureConfig {
 
 /** Configuration for conversational audio features */
 interface AudioConversationalFeatureConfig {
+  speechEnabled?: boolean;
+  /** Whether a waiting approval card listens for what the user says about it. */
+  voiceCommandsEnabled?: boolean;
+  /** Whether such a card may be decided by voice; only the phrase approves. */
+  voiceDecisionsEnabled?: boolean;
   /** Whether conversational audio mode is enabled */
   enabled: boolean;
   /** Maximum recording duration in seconds for conversational audio captures */
   maxRecordingDurationSeconds: number;
+  /** Silence in milliseconds that ends a spoken turn; 1800 when omitted. */
+  endOfTurnSilenceMs?: number;
+  /** The same while an approval card listens for a command; 1000 when omitted. */
+  cardEndOfTurnSilenceMs?: number;
+  /** Speech the voice detector counts before a turn can end; 250 when omitted. */
+  minSpeechMs?: number;
+  /** The same while an approval card listens; 64 when omitted. */
+  cardMinSpeechMs?: number;
+  /** Audio a voice starting from silence waits for; 400 when omitted. */
+  voiceStartBufferMs?: number;
+  /** The longest it waits for it; 350 when omitted. */
+  voiceStartMaxWaitMs?: number;
+  /** Words that end no conversational turn on their own; a base when omitted. */
+  hesitationWords?: string[];
+  /** The whole list of each language that has its own. */
+  hesitationsByLanguage?: Partial<Record<string, string[]>>;
+  /** The user can speak over the voice, and the voice yields. */
+  talkOverVoice?: boolean;
+  /** Speech over the voice that stops it, in milliseconds; 300 when omitted. */
+  talkOverVoiceMinSpeechMs?: number;
+  /** The voice is conversation audio while the microphone listens; on when omitted. */
+  voiceMediaStreamOutput?: boolean;
+  /** The app shell's voice audio takes a conversation where offered; on when omitted. */
+  shellVoice?: boolean;
 }
 
 /**
@@ -82,15 +120,32 @@ interface AuthFeatureConfig {
  * Configuration for assistants feature
  */
 interface AssistantsFeatureConfig {
+  /** MCP visibility; inherits userPreferences.mcpServersTabEnabled when omitted. */
+  mcpServersEnabled?: boolean;
   /** Whether the assistants feature is enabled */
   enabled: boolean;
   /** Whether a message may delegate to other assistants via @-mentions */
+  discoveryEnabled?: boolean;
   delegationEnabled: boolean;
+  /** Show assistant search beside the composer tools. */
+  delegationDedicatedPicker: boolean;
   /** Whether the deployment lets a delegated run be sent to the background */
   delegationAllowBackground: boolean;
+  /** Whether the deployment offers delegated tasks at all */
+  delegationTasksEnabled: boolean;
+  /**
+   * Whether the deployment can run a delegated task asynchronously — which is
+   * the only run mode a retry starts, so this is what gates the retry
+   * affordance. The backend derives it from the same predicate the retry
+   * endpoint gates on, so a hidden control and a 404 route cannot disagree.
+   */
+  delegationTasksAllowAsync: boolean;
   /** Whether assistants may be shared with edit access */
   enableEditSharing: boolean;
+  /** Whether the direct Share dialog offers the organization target */
+  enableDirectOrganizationSharing: boolean;
   usageViewEnabled: boolean;
+  toolsMenuDescriptionDisplay: AssistantToolsMenuDescriptionDisplay;
   /** Whether recent assistants should be shown in the sidebar */
   showRecentItems: boolean;
   /** Whether the recent assistants sidebar section is rendered as a collapsible section */
@@ -118,6 +173,10 @@ interface UserPreferencesFeatureConfig {
   enabled: boolean;
   /** Whether the data tab is shown in the preferences dialog */
   dataTabEnabled: boolean;
+  /** Whether the deployment has enabled the Disclaimers tab and configured notices. */
+  disclaimersTabEnabled: boolean;
+  /** Whether the deployment shows the Budget tab in web Settings. */
+  budgetTabEnabled: boolean;
   /** Whether the MCP servers tab is shown in the preferences dialog */
   mcpServersTabEnabled: boolean;
   /** Whether the desktop sidecar connection tab is shown in preferences */
@@ -137,6 +196,8 @@ interface CloudProvidersFeatureConfig {
   availableProviders: CloudProvider[];
   /** Whether to show the Sharepoint/OneDrive directory visibility disclaimer */
   sharepointShowDisclaimer: boolean;
+  /** Whether filename search is enabled alongside drive/site search */
+  sharepointFileSearchEnabled: boolean;
 }
 
 /**
@@ -164,10 +225,24 @@ interface ErrorReportFeatureConfig {
   platform: string;
 }
 
-/**
- * Configuration for sidebar feature
- */
+/** Presentation switches for editing and regenerating messages. */
+interface MessageActionsFeatureConfig {
+  editingEnabled: boolean;
+  regenerationEnabled: boolean;
+  /** Whether finished assistant messages offer a read aloud button. */
+  readAloudEnabled: boolean;
+}
+
+/** Actions offered on text the user marks in a chat message. */
+export interface MessageTextActionsFeatureConfig {
+  quoteEnabled: boolean;
+  explainEnabled: boolean;
+}
+
+/** Configuration for the sidebar feature. */
 interface SidebarFeatureConfig {
+  /** Whether filtering and grouping are available in chat history */
+  chatHistoryFiltersEnabled: boolean;
   /** Behavior of the collapsed sidebar state: "hidden" or "slim" (icon-only) */
   collapsedMode: "hidden" | "slim";
   /** Optional path to sidebar-specific logo */
@@ -176,6 +251,8 @@ interface SidebarFeatureConfig {
   logoDarkPath: string | null;
   /** Whether to show metadata (timestamps and file count) in chat history items */
   chatHistoryShowMetadata: boolean;
+  /** Sources chats can come from in this deployment, for the source filter */
+  chatHistorySources: readonly ChatHistorySource[];
 }
 
 interface ChatSharingFeatureConfig {
@@ -196,6 +273,16 @@ interface PinnedChatsFeatureConfig {
 export interface TraceFeatureConfig {
   /** When true, model-generated reasoning title and body text are replaced with a masked label */
   maskReasoningText: boolean;
+}
+
+/** The Scheduled page: its sidebar entry and its route. */
+export interface ScheduledFeatureConfig {
+  enabled: boolean;
+  /**
+   * What the deployment's Teams app is called, for the Teams chat channel's
+   * setup hints; null without a Teams bot.
+   */
+  teamsAppName: string | null;
 }
 
 /**
@@ -224,6 +311,9 @@ export interface FeatureConfig {
   cloudProviders: CloudProvidersFeatureConfig;
   /** Message feedback feature flags */
   messageFeedback: MessageFeedbackFeatureConfig;
+  /** Presentation controls; these do not change API permissions */
+  messageActions: MessageActionsFeatureConfig;
+  messageTextActions: MessageTextActionsFeatureConfig;
   /** Error report display flags */
   errorReport: ErrorReportFeatureConfig;
   /** Sidebar feature flags */
@@ -234,6 +324,8 @@ export interface FeatureConfig {
   chatSharing: ChatSharingFeatureConfig;
   /** Trace/reasoning display feature flags */
   trace: TraceFeatureConfig;
+  /** Scheduled page feature flags */
+  scheduled: ScheduledFeatureConfig;
 }
 
 type FeatureConfigOverrides = {
@@ -250,8 +342,9 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
   },
   chatInput: {
     autofocus: true,
+    keepToolsDropdownOpen: false,
     emptyStateLayout: "centered",
-    showUsageAdvisory: true,
+    showUsageAdvisory: false,
     maxFiles: DEFAULT_MAX_FILES_PER_MESSAGE,
   },
   audioTranscription: {
@@ -273,9 +366,14 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
   assistants: {
     enabled: false,
     delegationEnabled: false,
+    delegationDedicatedPicker: false,
     delegationAllowBackground: false,
+    delegationTasksEnabled: false,
+    delegationTasksAllowAsync: false,
     enableEditSharing: true,
+    enableDirectOrganizationSharing: true,
     usageViewEnabled: false,
+    toolsMenuDescriptionDisplay: "truncated",
     showRecentItems: false,
     showRecentItemsCollapsible: false,
     contextWarningThreshold: 0.5,
@@ -289,12 +387,24 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
   userPreferences: {
     enabled: false,
     dataTabEnabled: true,
+    disclaimersTabEnabled: false,
+    budgetTabEnabled: false,
     mcpServersTabEnabled: false,
     desktopSidecarTabEnabled: false,
   },
   cloudProviders: {
     availableProviders: [],
     sharepointShowDisclaimer: false,
+    sharepointFileSearchEnabled: true,
+  },
+  messageActions: {
+    editingEnabled: true,
+    regenerationEnabled: true,
+    readAloudEnabled: false,
+  },
+  messageTextActions: {
+    quoteEnabled: false,
+    explainEnabled: false,
   },
   messageFeedback: {
     enabled: false,
@@ -313,6 +423,8 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
     logoPath: null,
     logoDarkPath: null,
     chatHistoryShowMetadata: true,
+    chatHistoryFiltersEnabled: true,
+    chatHistorySources: [],
   },
   pinnedChats: {
     enabled: false,
@@ -323,6 +435,10 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
   },
   trace: {
     maskReasoningText: false,
+  },
+  scheduled: {
+    enabled: false,
+    teamsAppName: null,
   },
 };
 
@@ -356,9 +472,13 @@ function createFeatureConfig(
       maxSizeFormatted: formatBytes(environment.maxUploadSizeBytes),
     },
     chatInput: {
+      mcpServersEnabled:
+        environment.mcpServersInChatInputEnabled ??
+        environment.mcpServersTabEnabled,
       autofocus: !environment.disableChatInputAutofocus,
+      keepToolsDropdownOpen: environment.keepToolsDropdownOpen ?? false,
       emptyStateLayout: environment.chatInputEmptyStateLayout,
-      showUsageAdvisory: true,
+      showUsageAdvisory: environment.showUsageAdvisory ?? false,
       maxFiles: environment.maxFilesPerMessage ?? DEFAULT_MAX_FILES_PER_MESSAGE,
     },
     audioTranscription: {
@@ -375,21 +495,60 @@ function createFeatureConfig(
         environment.audioDictationMaxRecordingDurationSeconds,
     },
     audioConversational: {
+      speechEnabled: environment.speechEnabled ?? false,
+      voiceCommandsEnabled: environment.approvalVoiceCommandsEnabled ?? false,
+      voiceDecisionsEnabled:
+        (environment.approvalVoiceCommandsEnabled ?? false) &&
+        (environment.approvalVoiceDecisionsEnabled ?? false),
       enabled: Boolean(environment.audioConversationalEnabled),
       maxRecordingDurationSeconds:
         environment.audioConversationalMaxRecordingDurationSeconds,
+      endOfTurnSilenceMs: environment.audioConversationalEndOfTurnSilenceMs,
+      cardEndOfTurnSilenceMs:
+        environment.audioConversationalCardEndOfTurnSilenceMs,
+      minSpeechMs: environment.audioConversationalMinSpeechMs,
+      cardMinSpeechMs: environment.audioConversationalCardMinSpeechMs,
+      voiceStartBufferMs: environment.audioConversationalVoiceStartBufferMs,
+      voiceStartMaxWaitMs: environment.audioConversationalVoiceStartMaxWaitMs,
+      hesitationWords: environment.audioConversationalHesitationWords,
+      hesitationsByLanguage: environment.audioConversationalHesitations,
+      talkOverVoice: environment.audioConversationalTalkOverVoice ?? false,
+      talkOverVoiceMinSpeechMs:
+        environment.audioConversationalTalkOverVoiceMinSpeechMs,
+      voiceMediaStreamOutput:
+        environment.audioConversationalVoiceMediaStreamOutput,
+      shellVoice: environment.audioConversationalShellVoice,
     },
     auth: {
       showLogout: !environment.disableLogout,
     },
     assistants: {
+      mcpServersEnabled:
+        environment.mcpServersInAssistantEditorEnabled ??
+        environment.mcpServersTabEnabled,
       enabled: environment.assistantsEnabled,
+      discoveryEnabled: Boolean(
+        environment.assistantsDelegationEnabled &&
+          environment.assistantsDiscoveryEnabled,
+      ),
       delegationEnabled: Boolean(environment.assistantsDelegationEnabled),
+      delegationDedicatedPicker: Boolean(
+        environment.assistantsDelegationDedicatedPicker,
+      ),
       delegationAllowBackground: Boolean(
         environment.assistantsDelegationAllowBackground,
       ),
+      // The Env fields carry no `assistants` prefix, unlike their neighbour
+      // above: they are the backend's own `DELEGATION_TASKS_*`, named after
+      // the config they derive from rather than after this section.
+      delegationTasksEnabled: Boolean(environment.delegationTasksEnabled),
+      delegationTasksAllowAsync: Boolean(environment.delegationTasksAllowAsync),
       enableEditSharing: environment.assistantsEnableEditSharing ?? true,
+      enableDirectOrganizationSharing:
+        environment.assistantsEnableDirectOrganizationSharing ?? true,
       usageViewEnabled: environment.assistantsUsageViewEnabled ?? false,
+      toolsMenuDescriptionDisplay:
+        environment.assistantsToolsMenuDescriptionDisplay ?? "truncated",
       showRecentItems: environment.assistantsShowRecentItems,
       showRecentItemsCollapsible:
         environment.assistantsShowRecentItemsCollapsible,
@@ -405,12 +564,25 @@ function createFeatureConfig(
     userPreferences: {
       enabled: environment.userPreferencesEnabled,
       dataTabEnabled: environment.userPreferencesDataTabEnabled,
+      disclaimersTabEnabled: environment.disclaimersTabEnabled ?? false,
+      budgetTabEnabled: environment.budgetTabEnabled ?? false,
       mcpServersTabEnabled: environment.mcpServersTabEnabled,
       desktopSidecarTabEnabled: environment.desktopSidecarSettingsTabEnabled,
     },
     cloudProviders: {
       availableProviders,
       sharepointShowDisclaimer: environment.sharepointShowDisclaimer,
+      sharepointFileSearchEnabled:
+        environment.sharepointFileSearchEnabled ?? true,
+    },
+    messageActions: {
+      editingEnabled: environment.messageEditingEnabled,
+      regenerationEnabled: environment.messageRegenerationEnabled,
+      readAloudEnabled: environment.readAloudEnabled ?? false,
+    },
+    messageTextActions: {
+      quoteEnabled: environment.messageTextQuoteEnabled ?? false,
+      explainEnabled: environment.messageTextExplainEnabled ?? false,
     },
     messageFeedback: {
       enabled: environment.messageFeedbackEnabled,
@@ -429,6 +601,10 @@ function createFeatureConfig(
       logoPath: environment.sidebarLogoPath,
       logoDarkPath: environment.sidebarLogoDarkPath,
       chatHistoryShowMetadata: environment.sidebarChatHistoryShowMetadata,
+      chatHistoryFiltersEnabled: environment.chatHistoryFiltersEnabled,
+      chatHistorySources: chatHistorySourcesFromCreatedVia(
+        environment.chatCreatedViaSources ?? [],
+      ),
     },
     pinnedChats: {
       enabled: environment.pinnedChatsEnabled ?? false,
@@ -439,6 +615,10 @@ function createFeatureConfig(
     },
     trace: {
       maskReasoningText: environment.maskReasoningTraceText,
+    },
+    scheduled: {
+      enabled: environment.scheduledEnabled,
+      teamsAppName: environment.teamsAppName,
     },
   };
 }
@@ -486,6 +666,14 @@ function mergeFeatureConfig(
       ...baseConfig.cloudProviders,
       ...overrides.cloudProviders,
     },
+    messageActions: {
+      ...baseConfig.messageActions,
+      ...overrides.messageActions,
+    },
+    messageTextActions: {
+      ...baseConfig.messageTextActions,
+      ...overrides.messageTextActions,
+    },
     messageFeedback: {
       ...baseConfig.messageFeedback,
       ...overrides.messageFeedback,
@@ -503,6 +691,10 @@ function mergeFeatureConfig(
     trace: {
       ...baseConfig.trace,
       ...overrides.trace,
+    },
+    scheduled: {
+      ...baseConfig.scheduled,
+      ...overrides.scheduled,
     },
   };
 }
@@ -564,6 +756,11 @@ export function StaticFeatureConfigProvider({
       {children}
     </FeatureConfigContext.Provider>
   );
+}
+
+/** Optional access for hooks and controls that also support standalone use. */
+export function useOptionalFeatureConfig(): FeatureConfig | null {
+  return useContext(FeatureConfigContext);
 }
 
 /**
@@ -723,6 +920,13 @@ export function useCloudProvidersFeature(): CloudProvidersFeatureConfig {
   return config.cloudProviders;
 }
 
+export function useMessageActionsFeature(): MessageActionsFeatureConfig {
+  return (
+    useOptionalFeatureConfig()?.messageActions ??
+    defaultStaticFeatureConfig.messageActions
+  );
+}
+
 /**
  * Convenience hook for accessing message feedback feature configuration.
  *
@@ -783,4 +987,14 @@ export function useChatSharingFeature(): ChatSharingFeatureConfig {
 export function useTraceFeature(): TraceFeatureConfig {
   const config = useFeatureConfig();
   return config.trace;
+}
+
+export function useMessageTextActionsFeature(): MessageTextActionsFeatureConfig {
+  const config = useFeatureConfig();
+  return config.messageTextActions;
+}
+
+export function useScheduledFeature(): ScheduledFeatureConfig {
+  const config = useFeatureConfig();
+  return config.scheduled;
 }

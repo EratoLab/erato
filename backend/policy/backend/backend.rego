@@ -43,7 +43,7 @@ package backend
 #     "resource_type": "assistant",
 #     "resource_id": "some-assistant-id",
 #     "subject_type": "user", # or "organization_group" or "organization"
-#     "subject_id_type": "id", # or "organization_group_id" or "organization_id"
+#     "subject_id_type": "id", # or "organization_user_id", "organization_group_id", "organization_id"
 #     "subject_id": "some-user-id",
 #     "role": "viewer"
 #   }
@@ -83,12 +83,15 @@ else := {
 legacy_resource_attributes := value if value := data.resource_attributes
 
 else := {}
+
 legacy_share_grants := value if value := data.share_grants
 
 else := []
+
 legacy_share_links := value if value := data.share_links
 
 else := []
+
 legacy_assistant_hub_versions := value if value := data.assistant_hub_versions
 
 else := []
@@ -97,6 +100,7 @@ else := []
 # {
 #   "subject_kind": "user",
 #   "subject_id": "some-user-id",
+#   "organization_user_id": "some-directory-user-id", # null when unavailable
 #   "resource_kind": "chat",
 #   "resource_id": "some-chat-id",
 #   "action": "read"
@@ -215,6 +219,21 @@ allow_config_resource(resource_kind) if {
 	config_permission_rule_applies(rule, input.resource_id)
 }
 
+# Match each user grant only against the identity namespace it names.
+user_share_grant_matches(grant) if {
+	grant.subject_type == "user"
+	grant.subject_id_type == "id"
+	grant.subject_id == input.subject_id
+}
+
+user_share_grant_matches(grant) if {
+	grant.subject_type == "user"
+	grant.subject_id_type == "organization_user_id"
+	is_string(input.organization_user_id)
+	input.organization_user_id != ""
+	grant.subject_id == input.organization_user_id
+}
+
 can_read_assistant(assistant_id) if {
 	facts.resource_attributes[resource_kind_assistant][assistant_id].owner_id == input.subject_id
 }
@@ -239,8 +258,7 @@ can_read_assistant(assistant_id) if {
 	some grant in facts.share_grants
 	grant.resource_type == "assistant"
 	grant.resource_id == assistant_id
-	grant.subject_type == "user"
-	grant.subject_id == input.subject_id
+	user_share_grant_matches(grant)
 	assistant_share_grant_read_role(grant)
 	assistant_share_grant_active(assistant_id)
 }
@@ -255,8 +273,7 @@ can_edit_assistant(assistant_id) if {
 	some grant in facts.share_grants
 	grant.resource_type == "assistant"
 	grant.resource_id == assistant_id
-	grant.subject_type == "user"
-	grant.subject_id == input.subject_id
+	user_share_grant_matches(grant)
 	grant.role == "editor"
 }
 
@@ -404,6 +421,15 @@ allow if {
 	facts.resource_attributes[resource_kind_assistant][input.resource_id].owner_id == input.subject_id
 }
 
+allow if {
+	input.subject_kind == subject_kind_user
+	input.subject_id != not_logged_in
+	input.resource_kind == resource_kind_assistant
+	input.action == action_share
+	data.config.assistants.allow_editors_to_manage_sharing
+	can_edit_assistant(input.resource_id)
+}
+
 # An editor share grant allows updating an ordinary assistant when edit sharing
 # is enabled. Assistant Hub version assistants are immutable and are excluded
 # by can_edit_assistant.
@@ -499,8 +525,7 @@ allow if {
 	some grant in facts.share_grants
 	grant.resource_type == "assistant"
 	grant.resource_id == input.resource_id
-	grant.subject_type == "user"
-	grant.subject_id == input.subject_id
+	user_share_grant_matches(grant)
 	assistant_share_grant_read_role(grant)
 	assistant_share_grant_active(input.resource_id)
 }
@@ -617,4 +642,12 @@ allow if {
 	input.resource_kind == resource_kind_message_feedback
 	input.action == action_submit_feedback
 	# The authorization logic for checking message/chat ownership is handled in the model layer
+}
+
+# Search uses the user's delegated Graph token; Graph enforces file permissions.
+allow if {
+	input.subject_kind == subject_kind_user
+	input.subject_id != not_logged_in
+	input.resource_kind == "sharepoint_search_singleton"
+	input.action == action_read
 }

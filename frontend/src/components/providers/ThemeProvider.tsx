@@ -13,10 +13,13 @@ import { env } from "@/app/env";
 import { defaultTheme, darkTheme } from "@/config/theme";
 import {
   defaultThemeConfig,
+  getConventionAssetCandidates,
   loadResolvedThemeConfig,
   resolveDeclaredAssetPath,
   resolveIconPaths,
 } from "@/config/themeConfig";
+import { inHostShell } from "@/lib/hostShell";
+import { systemTextScale } from "@/lib/systemTextSize";
 import { debugLog } from "@/utils/debugLogger";
 import {
   checkFileExists,
@@ -58,6 +61,8 @@ type ThemeContextType = {
   setThemeMode: (mode: ThemeMode) => void;
   textSize: TextSize;
   setTextSize: (size: TextSize) => void;
+  /** Inside an app the device's own text size decides, not `textSize`. */
+  followsSystemTextSize: boolean;
   isCustomTheme: boolean;
   customThemeName?: string;
   customThemeConfig?: CustomThemeConfig | null;
@@ -78,6 +83,15 @@ type ThemeContextType = {
    * mode, so consumers can render the value directly.
    */
   assetPaths: ThemeAssetPaths;
+  logoPath: string | null;
+  /**
+   * The theme is applied for the start: its `theme.json` has loaded (or is
+   * known to be absent), its style sheets and its text fonts have loaded,
+   * failed, or taken too long. Until then the page shows no content, so a
+   * customer's page never shows another look or a stand-in font first. Stays
+   * true once reached.
+   */
+  isThemeReady: boolean;
 };
 
 /** Resolved location of each optional theme asset, or null when unavailable. */
@@ -132,15 +146,6 @@ const getAssetEnvOverride = (
   return isDark ? sidebarLogoDarkPath : sidebarLogoPath;
 };
 
-const getConventionAssetPath = (
-  key: ThemeAssetKey,
-  themeName: string | undefined,
-  isDark: boolean,
-): string | null =>
-  key === "assistantAvatar"
-    ? defaultThemeConfig.getAssistantAvatarPath(themeName)
-    : defaultThemeConfig.getSidebarLogoPath(themeName, isDark);
-
 /**
  * Works out where an optional asset lives, in precedence order:
  *
@@ -153,7 +158,7 @@ const getConventionAssetPath = (
  * testing the value for truthiness: collapsing `null` into "undeclared" would
  * reintroduce the very request the declaration exists to prevent.
  */
-const resolveThemeAssetPath = async (
+export const resolveThemeAssetPath = async (
   key: ThemeAssetKey,
   options: {
     themeConfig: CustomThemeConfig | null;
@@ -177,10 +182,18 @@ const resolveThemeAssetPath = async (
     return resolveDeclaredAssetPath(declaredPath, resolvedThemeConfigPath);
   }
 
-  const conventionPath = getConventionAssetPath(key, themeConfig?.name, isDark);
-  if (!conventionPath) return null;
-
-  if (await probeAssetOnce(conventionPath)) return conventionPath;
+  const filename =
+    key === "assistantAvatar"
+      ? "assistant-avatar.svg"
+      : `sidebar-logo${isDark ? "-dark" : ""}.svg`;
+  const candidates = getConventionAssetCandidates(
+    filename,
+    resolvedThemeConfigPath,
+  );
+  for (const path of candidates) {
+    if (await probeAssetOnce(path)) return path;
+  }
+  const conventionPath = candidates.join(", ");
 
   debugLog(
     "UI",
@@ -191,11 +204,74 @@ const resolveThemeAssetPath = async (
   return null;
 };
 
+export const resolveLogoPath = async (
+  themeConfig: CustomThemeConfig | null,
+  resolvedThemeConfigPath: string | null,
+  isDark: boolean,
+): Promise<string> => {
+  const { themeLogoPath, themeLogoDarkPath, commonPublicBasePath } = env();
+  const override = isDark ? themeLogoDarkPath : themeLogoPath;
+  if (override) return override;
+  if (themeConfig?.logo) {
+    return resolveDeclaredAssetPath(
+      isDark
+        ? (themeConfig.logo.darkPath ?? themeConfig.logo.path)
+        : themeConfig.logo.path,
+      resolvedThemeConfigPath,
+    );
+  }
+  for (const filename of isDark
+    ? ["logo-dark.svg", "logo.svg"]
+    : ["logo.svg"]) {
+    for (const path of getConventionAssetCandidates(
+      filename,
+      resolvedThemeConfigPath,
+    )) {
+      if (await probeAssetOnce(path)) return path;
+    }
+  }
+  return `${commonPublicBasePath}/custom-theme/logo${isDark ? "-dark" : ""}.svg`;
+};
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 const THEME_FONTS_MARKER = 'link[data-theme-fonts="true"]';
 const THEME_STYLES_MARKER = 'link[data-theme-styles="true"]';
 const THEME_VARS_MARKER = 'style[data-theme-vars="true"]';
+/** Written by index.html from the colour the server put into the page. */
+export const START_COLORS_STYLE_ID = "erato-start-colors";
+const START_COLORS_MARKER = `style#${START_COLORS_STYLE_ID}`;
+
+/** After this long the page shows, whatever of the theme is still loading. */
+const THEME_START_WAIT_MS = 3000;
+
+/**
+ * How long the start waits for the theme's text fonts once its style sheets
+ * have settled. Cached fonts arrive well within it; a large font on a slow
+ * network swaps in later (`font-display: swap`), which beats a later app.
+ */
+const THEME_FONT_WAIT_MS = 400;
+
+/**
+ * Loads the fonts the applied theme sets for text and headings. A font loads
+ * only once text uses it, and the start shows no text before the app: without
+ * this the app's first frame would use the browser's stand-in font.
+ */
+const loadThemeFonts = async () => {
+  const fonts = document.fonts as FontFaceSet | undefined;
+  if (!fonts) return;
+  const root = window.getComputedStyle(document.documentElement);
+  const shorthands = [
+    ["400", "--theme-font-body"],
+    ["600", "--theme-font-heading"],
+  ].flatMap(([weight, variable]) => {
+    const family = root.getPropertyValue(variable).trim();
+    return family ? [`${weight} 1em ${family}`] : [];
+  });
+  await Promise.all(
+    shorthands.map((shorthand) => fonts.load(shorthand).catch(() => [])),
+  );
+};
 
 const removeThemeStylesheets = () => {
   document.querySelector(THEME_FONTS_MARKER)?.remove();
@@ -209,14 +285,15 @@ const removeThemeVariablesStyle = () => {
 const appendThemeStylesheet = (
   href: string | null,
   marker: "data-theme-fonts" | "data-theme-styles",
-) => {
-  if (!href) return;
+): HTMLLinkElement | null => {
+  if (!href) return null;
 
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.href = href;
   link.setAttribute(marker, "true");
   document.head.appendChild(link);
+  return link;
 };
 
 const getThemeVariableEntries = (theme: Theme): Array<[string, string]> => {
@@ -268,6 +345,7 @@ const getThemeVariableEntries = (theme: Theme): Array<[string, string]> => {
     ["--theme-message-assistant", theme.colors.message.assistant],
     ["--theme-message-hover", theme.colors.message.hover],
     ["--theme-message-controls", theme.colors.message.controls],
+    ["--theme-highlight-mark", theme.colors.message.highlight],
     ["--theme-messageItem-hover", theme.colors.message.hover],
     ["--theme-code-inline-bg", theme.colors.code.inline.background],
     ["--theme-code-inline-fg", theme.colors.code.inline.foreground],
@@ -372,6 +450,18 @@ const getThemeVariableEntries = (theme: Theme): Array<[string, string]> => {
       "--theme-layout-attachment-tile-staged-max-height",
       theme.layout.attachmentTile.stagedMaxHeight,
     ],
+    [
+      "--theme-layout-composer-context-chip-height",
+      theme.layout.composerContext.chipHeight,
+    ],
+    [
+      "--theme-layout-composer-context-area-max-height",
+      theme.layout.composerContext.areaMaxHeight,
+    ],
+    [
+      "--theme-layout-composer-context-detail-width",
+      theme.layout.composerContext.detailWidth,
+    ],
     ["--theme-layout-sidebar-width", theme.layout.sidebar.width],
     ["--theme-layout-sidebar-slim-width", theme.layout.sidebar.slimWidth],
     ["--theme-layout-dropdown-min-width", theme.layout.dropdown.minWidth],
@@ -388,6 +478,10 @@ const getThemeVariableEntries = (theme: Theme): Array<[string, string]> => {
     ["--theme-avatar-user-fg", theme.colors.avatar.user.foreground],
     ["--theme-avatar-assistant-bg", theme.colors.avatar.assistant.background],
     ["--theme-avatar-assistant-fg", theme.colors.avatar.assistant.foreground],
+    ["--theme-diff-added-fg", theme.colors.diff.added.foreground],
+    ["--theme-diff-added-bg", theme.colors.diff.added.background],
+    ["--theme-diff-removed-fg", theme.colors.diff.removed.foreground],
+    ["--theme-diff-removed-bg", theme.colors.diff.removed.background],
     ["--theme-info-fg", theme.colors.status.info.foreground],
     ["--theme-info-bg", theme.colors.status.info.background],
     ["--theme-info-border", theme.colors.status.info.border],
@@ -538,11 +632,16 @@ export function ThemeProvider({
   }>();
   const [assetPaths, setAssetPaths] =
     useState<ThemeAssetPaths>(EMPTY_ASSET_PATHS);
+  const [logoPath, setLogoPath] = useState<string | null>(null);
   // Optional assets must not be resolved until the theme load has settled:
   // before then `customThemeConfig` is still null, so a pack that declares an
   // asset as absent would be indistinguishable from one that declares nothing
   // and we would fire the very request the declaration exists to prevent.
   const [isThemeLoadSettled, setIsThemeLoadSettled] = useState(false);
+  // The theme whose style sheets have settled; compared by identity so a
+  // newly loaded theme waits for its own.
+  const [stylesheetsSettledFor, setStylesheetsSettledFor] =
+    useState<CustomThemeConfig | null>(null);
   const [systemThemeOverride, setSystemThemeOverride] = useState<
     "light" | "dark" | null
   >(null);
@@ -577,7 +676,11 @@ export function ThemeProvider({
         // Resolve icon paths from theme config
         // Use undefined to let it fall back to env().themeCustomerName (e.g., "acme-test")
         // instead of themeConfig.name (e.g., "ACME Theme") which is the display name
-        const resolvedIcons = resolveIconPaths(themeConfig.icons, undefined);
+        const resolvedIcons = resolveIconPaths(
+          themeConfig.icons,
+          undefined,
+          themeConfigPath,
+        );
         setIconMappings(resolvedIcons);
         setIsThemeLoadSettled(true);
         return;
@@ -613,14 +716,28 @@ export function ThemeProvider({
       resolvedThemeConfigPath,
     );
 
-    appendThemeStylesheet(fontsCssPath, "data-theme-fonts");
-    appendThemeStylesheet(themeCssPath, "data-theme-styles");
+    const links = [
+      appendThemeStylesheet(fontsCssPath, "data-theme-fonts"),
+      appendThemeStylesheet(themeCssPath, "data-theme-styles"),
+    ].filter((link): link is HTMLLinkElement => link !== null);
 
     const themeVariablesStyle = document.querySelector(THEME_VARS_MARKER);
     const themeStylesheet = document.querySelector(THEME_STYLES_MARKER);
     if (themeVariablesStyle && themeStylesheet) {
       document.head.insertBefore(themeVariablesStyle, themeStylesheet);
     }
+
+    const settle = () => setStylesheetsSettledFor(customThemeConfig);
+    let pending = links.length;
+    const settleOne = () => {
+      pending -= 1;
+      if (pending === 0) settle();
+    };
+    for (const link of links) {
+      link.addEventListener("load", settleOne, { once: true });
+      link.addEventListener("error", settleOne, { once: true });
+    }
+    if (pending === 0) settle();
 
     return () => {
       removeThemeStylesheets();
@@ -650,8 +767,14 @@ export function ThemeProvider({
         ),
       );
 
+      const resolvedLogo = await resolveLogoPath(
+        enableCustomTheme ? customThemeConfig : null,
+        resolvedThemeConfigPath,
+        isDark,
+      );
       if (!isMounted) return;
       setAssetPaths(Object.fromEntries(entries) as unknown as ThemeAssetPaths);
+      setLogoPath(resolvedLogo);
     };
 
     void resolveAll();
@@ -722,6 +845,13 @@ export function ThemeProvider({
 
     setTheme(baseTheme);
 
+    if (isThemeLoadSettled) {
+      // The page's start colour stays until the loaded theme replaces it, in
+      // this same frame, so the default look never shows in between.
+      syncThemeVariablesStyle(baseTheme);
+      document.querySelector(START_COLORS_MARKER)?.remove();
+    }
+
     // Save to localStorage
     if (typeof window !== "undefined") {
       // Update data-theme attributes on document for potential CSS selectors
@@ -736,19 +866,101 @@ export function ThemeProvider({
         document.documentElement.removeAttribute("data-theme-name");
       }
     }
-  }, [effectiveTheme, customThemeConfig]);
+  }, [effectiveTheme, customThemeConfig, isThemeLoadSettled]);
 
   useEffect(() => {
     syncThemeVariablesStyle(theme);
+  }, [theme]);
+  // Replaced in place on a change, never removed then: the children's effects
+  // run in between, and would read the stylesheet's defaults, which follow the
+  // device's appearance, not the page's.
+  useEffect(() => removeThemeVariablesStyle, []);
+
+  // Read by the system-glass shape rules in globals.css; a layout effect for
+  // the same reason as the text size below.
+  const shapes = customThemeConfig?.shapes;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (shapes === "theme") {
+      root.setAttribute("data-theme-shapes", "theme");
+    } else {
+      root.removeAttribute("data-theme-shapes");
+    }
 
     return () => {
-      removeThemeVariablesStyle();
+      root.removeAttribute("data-theme-shapes");
     };
-  }, [theme]);
+  }, [shapes]);
+
+  const expectsStylesheets =
+    enableCustomTheme &&
+    customThemeConfig !== null &&
+    !!resolvedThemeConfigPath;
+  const stylesheetsSettled =
+    !expectsStylesheets || stylesheetsSettledFor === customThemeConfig;
+  const [isThemeReady, setIsThemeReady] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsThemeReady(true), THEME_START_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // After the theme's variables are applied (the merge effect above), so the
+  // fonts read here are the loaded theme's.
+  useEffect(() => {
+    if (isThemeReady || !isThemeLoadSettled || !stylesheetsSettled) return;
+    let cancelled = false;
+    const ready = () => {
+      if (!cancelled) setIsThemeReady(true);
+    };
+    const timer = setTimeout(ready, THEME_FONT_WAIT_MS);
+    void loadThemeFonts().then(ready);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isThemeReady, isThemeLoadSettled, stylesheetsSettled]);
+
+  // Shown before its theme arrived (the ceiling above), the app must not keep
+  // every surface in the page colour the start style forces.
+  useEffect(() => {
+    if (isThemeReady) document.querySelector(START_COLORS_MARKER)?.remove();
+  }, [isThemeReady]);
+
+  // Where the engine cannot report the device's size, Erato's own setting
+  // stays the way to change it.
+  const [followsSystemTextSize] = useState(
+    () => inHostShell() && systemTextScale() !== null,
+  );
 
   // Layout effect: the attribute changes the root font-size, and a passive
   // effect would paint one frame at the old scale first.
   useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (followsSystemTextSize) {
+      // People change the size in the device's settings and come back to the
+      // app, so it is read again whenever the page shows.
+      const apply = () => {
+        root.style.setProperty(
+          "--system-text-scale",
+          String(systemTextScale() ?? 1),
+        );
+      };
+      apply();
+      root.setAttribute("data-text-size", "system");
+      const onVisible = () => {
+        if (document.visibilityState === "visible") apply();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      window.addEventListener("focus", apply);
+      return () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        window.removeEventListener("focus", apply);
+        root.removeAttribute("data-text-size");
+        root.style.removeProperty("--system-text-scale");
+      };
+    }
+
     if (textSize === "default") {
       document.documentElement.removeAttribute("data-text-size");
     } else {
@@ -758,7 +970,7 @@ export function ThemeProvider({
     return () => {
       document.documentElement.removeAttribute("data-text-size");
     };
-  }, [textSize]);
+  }, [followsSystemTextSize, textSize]);
 
   const toggleTheme = (mode: ThemeMode) => {
     if (persistThemeMode) {
@@ -780,6 +992,7 @@ export function ThemeProvider({
     setThemeMode: toggleTheme,
     textSize,
     setTextSize,
+    followsSystemTextSize,
     isCustomTheme,
     customThemeName: customThemeConfig?.name,
     customThemeConfig,
@@ -787,6 +1000,8 @@ export function ThemeProvider({
     setSystemThemeOverride,
     iconMappings,
     assetPaths,
+    logoPath,
+    isThemeReady,
   };
 
   return (

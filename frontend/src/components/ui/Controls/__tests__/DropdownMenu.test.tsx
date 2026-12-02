@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DropdownMenu } from "../DropdownMenu";
@@ -280,6 +281,70 @@ describe("DropdownMenu", () => {
     expect(screen.getByRole("separator")).toBeInTheDocument();
   });
 
+  it("names the confirmation buttons by their labels for a row whose action is Cancel", async () => {
+    const onCancel = vi.fn();
+    render(
+      <DropdownMenu
+        items={[
+          {
+            id: "cancel",
+            label: "Cancel",
+            onClick: onCancel,
+            variant: "danger",
+            confirmAction: true,
+            confirmTitle: "Cancel this item?",
+            confirmButtonText: "Cancel it",
+            confirmCancelButtonText: "Keep it",
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Cancel" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Keep it" }),
+    ).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: "Cancel it" });
+    expect(onCancel).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a divider without a label for a row that asks for one", async () => {
+    render(
+      <DropdownMenu
+        items={[
+          {
+            id: "edit",
+            label: "Edit",
+            onClick: vi.fn(),
+            separatorBefore: true,
+          },
+          { id: "snooze", label: "Snooze", onClick: vi.fn() },
+          {
+            id: "cancel",
+            label: "Cancel",
+            onClick: vi.fn(),
+            variant: "danger",
+            separatorBefore: true,
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const separator = await screen.findByRole("separator");
+    // The first row's request is moot: nothing sits above it to divide.
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(separator.previousElementSibling).toHaveTextContent("Snooze");
+    expect(separator.nextElementSibling).toHaveTextContent("Cancel");
+  });
+
   it("closes without the select delay for a row that opens a dialog", async () => {
     const onClick = vi.fn();
     render(
@@ -301,9 +366,42 @@ describe("DropdownMenu", () => {
     );
 
     expect(onClick).toHaveBeenCalledTimes(1);
-    // A dialog opened by the row focuses itself immediately; a delayed close
-    // would take that focus back to the trigger.
+    // A dialog opened by the row focuses itself immediately; the menu must not
+    // still be open over it.
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  // Picking an assistant moves focus into the composer. The delayed close must
+  // not take it back to the trigger and swallow what the user types next.
+  it("leaves focus where the selected action moved it", async () => {
+    render(
+      <>
+        <textarea aria-label="Composer" />
+        <DropdownMenu
+          items={[
+            {
+              label: "Mention",
+              onClick: () =>
+                screen.getByRole("textbox", { name: "Composer" }).focus(),
+            },
+          ]}
+        />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const row = await screen.findByRole("menuitem", { name: "Mention" });
+    // The panel takes focus one frame after opening.
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    fireEvent.click(row);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Composer" })).toHaveFocus();
   });
 
   it("takes its geometry from the shared control token, not a caller override", () => {

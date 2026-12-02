@@ -26,6 +26,7 @@ import {
   sharedModulesImportMapPlugin,
   walkFiles,
 } from "./component-kit-host.plugins";
+import { ERATO_SHARED_SURFACE_MINOR } from "./src/shared/surfaceVersion";
 import {
   iconCatalogManualChunk,
   iconCatalogPlugin,
@@ -144,6 +145,14 @@ const sendStructuredPublicFile = (
   response.statusCode = 200;
   response.setHeader("Content-Type", contentTypeForPath(resolvedPath));
   response.setHeader("X-Content-Type-Options", "nosniff");
+  if (requestPath.split("?")[0] === "/public/common/mcp-apps-sandbox.html") {
+    // As the backend serves it: asks the browser to key the sandbox page to
+    // its origin, so desktop Chromium runs the views of each sandbox origin
+    // in a process of their own, apart from the app's, also when the sandbox
+    // origin is on the app's site (a hint: Chromium on low-memory Android and
+    // in WebView may not).
+    response.setHeader("Origin-Agent-Cluster", "?1");
+  }
   fs.createReadStream(resolvedPath).pipe(response);
   return true;
 };
@@ -249,6 +258,7 @@ export default defineConfig(({ mode }) => {
       // transforms those like app modules, so kit imports resolve to the
       // same module instances as the app's own.
       sharedModulesImportMapPlugin({
+        sharedSurfaceMinor: ERATO_SHARED_SURFACE_MINOR,
         devUrl: (entry) => `/src/shared/${entry.file}`,
       }),
       devComponentKitsPlugin({ rootDir: __dirname }),
@@ -279,8 +289,11 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "out",
       assetsDir: "public/common/assets",
+      // The backend reads this manifest to tell content-hashed file names
+      // apart from fixed ones and caches only the former for a year.
+      manifest: true,
       reportCompressedSize: !silentLinkedBuildOutput,
-      rollupOptions: {
+      rolldownOptions: {
         // Expose entries must keep their re-export signatures so the import
         // map can hand kits the app-bundle module instances.
         preserveEntrySignatures: "allow-extension" as const,
@@ -299,19 +312,26 @@ export default defineConfig(({ mode }) => {
         },
         output: {
           // componentRegistry.ts is a tiny runtime store shared by the app and
-          // the component-kit entry. Without an explicit boundary Rollup can
+          // the component-kit entry. Without an explicit boundary the bundler can
           // coalesce it with the kit's generated component export graph, which
           // makes index.html preload several megabytes of components that the
           // current route has not requested.
-          onlyExplicitManualChunks: true,
-          manualChunks: (moduleId) => {
-            const iconCatalogChunk = iconCatalogManualChunk(moduleId);
-            if (iconCatalogChunk) {
-              return iconCatalogChunk;
-            }
-            return moduleId.endsWith("/src/config/componentRegistry.ts")
-              ? "component-registry-runtime"
-              : undefined;
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [
+              {
+                debugName: "runtime-and-icon-catalogs",
+                name: (moduleId) => {
+                  const iconCatalogChunk = iconCatalogManualChunk(moduleId);
+                  if (iconCatalogChunk) {
+                    return iconCatalogChunk;
+                  }
+                  return moduleId.endsWith("/src/config/componentRegistry.ts")
+                    ? "component-registry-runtime"
+                    : null;
+                },
+              },
+            ],
           },
           // The app imports generated exports from this runtime, so both files
           // must be cache-busted together to avoid cross-deployment mismatches.

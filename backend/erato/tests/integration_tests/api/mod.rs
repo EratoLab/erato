@@ -1,20 +1,34 @@
 //! API endpoint integration tests.
 
 pub mod assistant_hub;
+pub mod assistant_ownership;
+pub mod assistant_pins;
 pub mod assistants;
 pub mod auth;
+pub mod chat_created_via;
+pub mod chat_history_compaction;
 pub mod chats;
 pub mod delegation;
+pub mod disclaimers;
 pub mod edit;
+pub mod embedded_images;
+pub mod entra_group_overage;
 pub mod entra_id;
 pub mod facets;
 pub mod files;
 pub mod generating;
 pub mod mcp_servers;
 pub mod message_feedback;
+pub mod message_text_actions;
 pub mod messages;
+pub mod office_addin_manifests;
+pub mod office_host_report;
+pub mod read_aloud;
+pub mod scheduled_items;
 pub mod sharepoint;
 pub mod sharing;
+pub mod spoken_language;
 pub mod starter_prompts;
 pub mod starting_assistant;
+pub mod turn_instructions;
 pub mod user_tool_approval_settings;

@@ -10,7 +10,7 @@ use hmac::KeyInit;
 use hmac::{Hmac, Mac};
 use opendal::{Operator, Reader, Writer};
 use percent_encoding::{AsciiSet, CONTROLS, NON_ALPHANUMERIC, utf8_percent_encode};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tracing::instrument;
 use url::Url;
@@ -45,21 +45,23 @@ const AZBLOB_SERVICE_SAS_VERSION: &str = "2023-11-03";
 ///
 /// - `OpenDal`: Uses OpenDAL for S3/AzBlob storage (static credentials at construction time)
 /// - `Sharepoint`: Uses MS Graph API for Sharepoint/OneDrive (requires access token at request time)
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, erato_memory::HeapSize)]
 pub enum FileStorage {
-    OpenDal(OpenDalStorage),
+    OpenDal(Box<OpenDalStorage>),
     Sharepoint(SharepointStorage),
 }
 
 /// OpenDAL-based file storage (S3, Azure Blob, etc.)
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, erato_memory::HeapSize)]
 pub struct OpenDalStorage {
+    #[heap_size(opaque)]
     opendal_operator: Operator,
     provider_kind: OpenDalProviderKind,
     azblob_config: Option<StorageProviderAzBlobConfig>,
+    cleanup_namespace: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, erato_memory::HeapSize)]
 enum OpenDalProviderKind {
     S3,
     AzBlob,
@@ -75,7 +77,7 @@ pub(crate) enum ContentDispositionKind {
 ///
 /// This variant doesn't store credentials - it requires an access token
 /// to be passed at request time.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, erato_memory::HeapSize)]
 pub struct SharepointStorage {
     // No fields needed - the access token is passed at request time
 }
@@ -87,21 +89,54 @@ pub struct SharepointContext<'a> {
 
 #[derive(Debug, Clone)]
 pub struct SharepointFileMetadata {
+    pub size_bytes: Option<u64>,
     pub download_url: String,
     pub etag: Option<String>,
     pub content_type: Option<String>,
 }
 
 impl FileStorage {
+    /// Exercise real Azure signatures with local object bytes in connector tests.
+    #[cfg(test)]
+    pub(crate) fn in_memory_azblob() -> Self {
+        Self::OpenDal(Box::new(OpenDalStorage {
+            opendal_operator: Operator::new(opendal::services::Memory::default()).unwrap(),
+            provider_kind: OpenDalProviderKind::AzBlob,
+            cleanup_namespace: "test-azblob".into(),
+            azblob_config: Some(StorageProviderAzBlobConfig {
+                container: "files".into(),
+                endpoint: "https://fixture.blob.core.windows.net".into(),
+                account_name: Some("fixture".into()),
+                account_key: Some("dGVzdA==".into()),
+                root: None,
+            }),
+        }))
+    }
+
     /// Create a FileStorage from configuration (for OpenDAL-based providers).
     pub fn from_config(config: &FileStorageProviderConfig) -> Result<Self, Report> {
+        let specific_config = config.specific_config()?;
         let (opendal_operator, provider_kind) =
-            OpenDalStorage::access_from_config_tuple(&config.specific_config()?)?;
-        Ok(Self::OpenDal(OpenDalStorage {
+            OpenDalStorage::access_from_config_tuple(&specific_config)?;
+        let root = opendal_operator.info().root();
+        let target = match &specific_config {
+            StorageProviderSpecificConfig::S3(config) => {
+                serde_json::json!(["s3", config.endpoint, config.bucket, config.region, root])
+            }
+            StorageProviderSpecificConfig::AzBlob(config) => serde_json::json!([
+                "azblob",
+                config.endpoint,
+                config.container,
+                config.account_name,
+                root
+            ]),
+        };
+        Ok(Self::OpenDal(Box::new(OpenDalStorage {
             opendal_operator,
             provider_kind,
             azblob_config: config.azblob_config(),
-        }))
+            cleanup_namespace: STANDARD.encode(Sha256::digest(target.to_string())),
+        })))
     }
 
     /// Create a Sharepoint FileStorage instance.
@@ -319,6 +354,29 @@ impl FileStorage {
         }
     }
 
+    /// Remove a generated file after failed persistence.
+    pub async fn delete_generated_file(&self, path: &str) -> Result<(), Report> {
+        self.delete_managed_file(path).await
+    }
+
+    pub(crate) fn cleanup_namespace(&self) -> Option<&str> {
+        match self {
+            Self::OpenDal(storage) => Some(&storage.cleanup_namespace),
+            Self::Sharepoint(_) => None,
+        }
+    }
+
+    pub(crate) async fn delete_managed_file(&self, path: &str) -> Result<(), Report> {
+        match self {
+            Self::OpenDal(storage) => match storage.opendal_operator.delete(path).await {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == opendal::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.into()),
+            },
+            Self::Sharepoint(_) => Err(eyre::eyre!("Cannot delete a SharePoint source file")),
+        }
+    }
+
     pub async fn finalize_resumable_upload(&self, path: &str) -> Result<(), Report> {
         match self {
             Self::OpenDal(storage) => storage.finalize_resumable_upload(path).await,
@@ -368,7 +426,7 @@ impl OpenDalStorage {
             builder = builder.secret_access_key(val.expose_secret());
         }
 
-        let op: Operator = Operator::new(builder)?.finish();
+        let op: Operator = Operator::new(builder)?;
         Ok((op, OpenDalProviderKind::S3))
     }
 
@@ -388,7 +446,7 @@ impl OpenDalStorage {
             builder = builder.account_key(val.expose_secret());
         }
 
-        let op: Operator = Operator::new(builder)?.finish();
+        let op: Operator = Operator::new(builder)?;
         Ok((op, OpenDalProviderKind::AzBlob))
     }
 
@@ -964,6 +1022,7 @@ impl SharepointStorage {
             .map(ToOwned::to_owned);
 
         Ok(SharepointFileMetadata {
+            size_bytes: item.get("size").and_then(|v| v.as_u64()),
             download_url: download_url.to_string(),
             etag,
             content_type,

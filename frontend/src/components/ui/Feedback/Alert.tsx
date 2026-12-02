@@ -1,7 +1,7 @@
-import { t } from "@lingui/core/macro";
 import clsx from "clsx";
 
 import { useThemedIcon } from "@/hooks/ui/useThemedIcon";
+import { dismissLabel } from "@/utils/dismissLabel";
 
 import { Button } from "../Controls/Button";
 import { CloseIcon, ResolvedIcon } from "../icons";
@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 
 export type AlertType = "error" | "warning" | "info" | "success";
 
-interface AlertProps {
+export interface AlertProps {
   /** The type of alert to display */
   type: AlertType;
   /** Alert content */
@@ -26,8 +26,15 @@ interface AlertProps {
   className?: string;
   /** Icon to display (if not provided, uses default for type) */
   icon?: ReactNode;
+  /** Controls under the message, such as a button that resolves the alert. */
+  action?: ReactNode;
   /** Optional geometry variant for chat message surfaces */
   geometryVariant?: "default" | "message";
+  /**
+   * Use a polite live region for progress and non-urgent confirmations, or
+   * `none` inside a live region the caller keeps mounted.
+   */
+  role?: "alert" | "status" | "none";
   /** Test ID for e2e testing */
   "data-testid"?: string;
 }
@@ -43,7 +50,9 @@ export const Alert: React.FC<AlertProps> = ({
   onDismiss,
   className = "",
   icon,
+  action,
   geometryVariant = "default",
+  role = "alert",
   "data-testid": dataTestId,
 }) => {
   // Get themed icon IDs for each alert type
@@ -90,16 +99,24 @@ export const Alert: React.FC<AlertProps> = ({
         styles[type].container,
         className,
       )}
-      role="alert"
+      role={role}
+      aria-atomic="true"
       data-ui="alert"
       data-tone={type}
       data-testid={dataTestId}
     >
-      <div className="mt-0.5 shrink-0">{alertIcon}</div>
+      <div className="mt-0.5 shrink-0" aria-hidden="true">
+        {alertIcon}
+      </div>
 
       <div className="min-w-0 flex-1">
         {title && <h4 className="mb-1 font-medium">{title}</h4>}
         <div className="text-sm">{children}</div>
+        {action != null && (
+          <div className="mt-3 flex flex-wrap gap-2" data-ui="alert-action">
+            {action}
+          </div>
+        )}
       </div>
 
       {dismissible && onDismiss && (
@@ -109,7 +126,7 @@ export const Alert: React.FC<AlertProps> = ({
           className="-mr-1 -mt-1 shrink-0"
           onClick={onDismiss}
           icon={<CloseIcon className="size-4" />}
-          aria-label={t`Dismiss`}
+          aria-label={dismissLabel()}
         />
       )}
     </div>

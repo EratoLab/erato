@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   abortActiveStreamingRequest,
+  assistantCardButton,
   chatIsReadyToChat,
   ensureOpenSidebar,
   setupStreamingRequestAbortHook,
@@ -12,6 +13,13 @@ import { TAG_CI, TAG_NO_CI } from "./tags";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// The composer can also list the file in its context budget notice, so
+// match the attachment chip itself.
+const pdfAttachmentChip = (page: Page) =>
+  page.getByRole("button", {
+    name: /Preview attachment sample-report-compressed\.pdf/,
+  });
 
 const selectMockModel = async (page: Page) => {
   const modelSelectorButton = page.locator(
@@ -58,13 +66,14 @@ const navigateToNewChatViaSidebar = async (page: Page) => {
   await ensureOpenSidebar(page);
   await page
     .getByRole("complementary")
-    .getByRole("button", { name: "New Chat", exact: true })
+    .getByRole("link", { name: "New Chat", exact: true })
+    .filter({ has: page.locator('[data-ui="sidebar-new-chat-item"]') })
     .click();
   await expect(page).toHaveURL(/\/chat\/new$/);
 };
 
 test(
-  "MCP tool calls pause for approval and continue after an allow-once decision",
+  "MCP tool calls pause for approval, continue after an allow-once decision, and refuse a second continuation of the same decision",
   { tag: TAG_CI },
   async ({ page }) => {
     await page.goto("/");
@@ -87,13 +96,34 @@ test(
 
     await page.getByRole("button", { name: "Allow once", exact: true }).click();
 
-    await expect(page.getByTestId("message-assistant").last()).toContainText(
+    const assistantMessage = page.getByTestId("message-assistant").last();
+    await expect(assistantMessage).toContainText(
       "The secret content has been read successfully.",
       { timeout: 30000 },
     );
     await expect(page.getByTestId("tool-call-item")).toHaveAttribute(
       "data-tool-name",
       "publish_approval_probe",
+    );
+
+    // The decision is taken once. A client that retried the request it never saw
+    // the answer to — a second tab, a double click, a dropped response — must not
+    // answer the same question twice and append a second answer to this message.
+    // `409 already_continued` is what the card reads to tell that apart from a
+    // decision the server refused, so it is asserted where the decision that
+    // settled the row was taken.
+    const messageId = await assistantMessage.getAttribute("data-message-id");
+    expect(
+      messageId,
+      "the settled assistant message carries its id",
+    ).toBeTruthy();
+    const second = await page.request.post(
+      "/api/v1beta/me/messages/continuestream",
+      { data: { message_id: messageId, decision: "approve" } },
+    );
+    expect(second.status()).toBe(409);
+    expect(((await second.json()) as { code?: string }).code).toBe(
+      "already_continued",
     );
   },
 );
@@ -835,7 +865,7 @@ test(
       "../test-files/sample-report-compressed.pdf",
     );
     await uploadFileInChat(page, sampleReportPath);
-    await expect(page.getByText(/sample.*compressed.*pdf/i)).toBeVisible({
+    await expect(pdfAttachmentChip(page)).toBeVisible({
       timeout: 10000,
     });
 
@@ -847,7 +877,7 @@ test(
     await expect(page).toHaveURL(new RegExp(`/chat/${secondChatId}$`));
 
     await expect(textbox).toHaveValue("");
-    await expect(page.getByText(/sample.*compressed.*pdf/i)).toHaveCount(0);
+    await expect(pdfAttachmentChip(page)).toHaveCount(0);
 
     const secondChatDraft = "chat two draft text";
     await textbox.fill(secondChatDraft);
@@ -860,7 +890,7 @@ test(
     await expect(page).toHaveURL(new RegExp(`/chat/${firstChatId}$`));
 
     await expect(textbox).toHaveValue(firstChatDraft);
-    await expect(page.getByText(/sample.*compressed.*pdf/i)).toBeVisible({
+    await expect(pdfAttachmentChip(page)).toBeVisible({
       timeout: 10000,
     });
 
@@ -872,7 +902,7 @@ test(
     await expect(page).toHaveURL(new RegExp(`/chat/${secondChatId}$`));
 
     await expect(textbox).toHaveValue(secondChatDraft);
-    await expect(page.getByText(/sample.*compressed.*pdf/i)).toHaveCount(0);
+    await expect(pdfAttachmentChip(page)).toHaveCount(0);
   },
 );
 
@@ -1119,9 +1149,7 @@ test(
     );
     await page.waitForURL("/assistants/created", { timeout: 10000 });
 
-    const assistantButton = page.getByRole("button", {
-      name: new RegExp(assistantName),
-    });
+    const assistantButton = assistantCardButton(page, assistantName);
     await expect(assistantButton).toBeVisible();
     await assistantButton.click();
 
@@ -1293,7 +1321,7 @@ test(
     );
 
     await uploadFileInChat(page, pdfPath);
-    await expect(page.getByText(/sample.*compressed.*pdf/i)).toBeVisible({
+    await expect(pdfAttachmentChip(page)).toBeVisible({
       timeout: 10000,
     });
 
@@ -1371,7 +1399,7 @@ test(
     );
 
     await uploadFileInChat(page, pdfPath);
-    await expect(page.getByText(/sample.*compressed.*pdf/i)).toBeVisible({
+    await expect(pdfAttachmentChip(page)).toBeVisible({
       timeout: 10000,
     });
 

@@ -119,10 +119,19 @@ pub fn convert_content_parts_to_json(content_parts: &[ContentPart]) -> Result<Js
 
     for part in content_parts {
         match part {
+            ContentPart::AudioFilePointer(pointer) => output_parts.push(
+                json!({"type":"audio_file_pointer", "file_upload_id":pointer.file_upload_id}),
+            ),
             ContentPart::Text(text_part) => {
                 output_parts.push(json!({
                     "type": "text",
                     "text": text_part.text
+                }));
+            }
+            ContentPart::Spoken(spoken_part) => {
+                output_parts.push(json!({
+                    "type": "spoken",
+                    "text": spoken_part.text
                 }));
             }
             ContentPart::Reasoning(reasoning_part) => {
@@ -180,6 +189,29 @@ pub fn convert_content_parts_to_json(content_parts: &[ContentPart]) -> Result<Js
                     "run_mode": marker.run_mode,
                 }));
             }
+            ContentPart::TurnInstructionMarker(marker) => {
+                output_parts.push(json!({
+                    "type": "turn_instruction_marker",
+                    "kind": marker.kind,
+                }));
+            }
+            ContentPart::CompactionMarker(marker) => {
+                output_parts.push(serde_json::to_value(marker)?);
+            }
+            ContentPart::TaskResult(result) => {
+                // Metadata only: the summary is the child's own text and does
+                // not belong in a trace attribute.
+                output_parts.push(json!({
+                    "type": "task_result",
+                    "child_chat_id": result.child_chat_id,
+                    "parent_tool_call_id": result.parent_tool_call_id,
+                    "status": result.status,
+                    "reason": result.reason,
+                    "truncated": result.truncated,
+                    "sequence": result.sequence,
+                }));
+            }
+            ContentPart::ClientToolPending(_) => {}
             ContentPart::ToolApprovalRequest(request) => {
                 output_parts.push(json!({
                     "type": "tool_approval_request",

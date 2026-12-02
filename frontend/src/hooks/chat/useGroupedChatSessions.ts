@@ -1,13 +1,13 @@
 import { useLingui } from "@lingui/react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
   groupChatSessions,
   sessionNeedsAttention,
 } from "@/utils/chatHistoryGrouping";
 
-import { useConfirmationRegistryStore } from "./store/confirmationRegistryStore";
 import { useGenerationStatusStore } from "./store/generationStatusStore";
+import { useChatsAskingForDecision } from "./useChatAsksForDecision";
 
 import type { ChatHistoryGroupBy } from "./store/chatHistoryFilterStore";
 import type { ChatSession } from "@/types/chat";
@@ -25,9 +25,7 @@ export function useGroupedChatSessions(
   const statusByChatId = useGenerationStatusStore(
     (state) => state.statusByChatId,
   );
-  const pendingIdsByChatId = useConfirmationRegistryStore(
-    (state) => state.pendingIdsByChatId,
-  );
+  const asking = useChatsAskingForDecision();
   const { i18n } = useLingui();
 
   return useMemo(
@@ -39,9 +37,53 @@ export function useGroupedChatSessions(
           sessionNeedsAttention(
             session,
             statusByChatId[session.id],
-            (pendingIdsByChatId[session.id]?.length ?? 0) > 0,
+            asking.has(session.id),
           ),
       }),
-    [sessions, groupBy, i18n.locale, statusByChatId, pendingIdsByChatId],
+    [sessions, groupBy, i18n.locale, statusByChatId, asking],
+  );
+}
+
+/**
+ * Whether a grouped history list should stop loading older chats. Older pages
+ * can land only in collapsed groups (a collapsed "Older" takes every one), and
+ * then the sentinel never leaves the screen; a page that adds no visible rows
+ * pauses loading until the collapsed groups change.
+ */
+export function useGroupedLoadMorePaused(
+  groups: readonly ChatSessionGroup[],
+  collapsedGroupKeys: ReadonlySet<string>,
+  isLoadingMore: boolean,
+): boolean {
+  const visibleCount = useMemo(
+    () =>
+      groups.reduce(
+        (count, group) =>
+          collapsedGroupKeys.has(group.key)
+            ? count
+            : count + group.sessions.length,
+        0,
+      ),
+    [groups, collapsedGroupKeys],
+  );
+  const [loadStartCount, setLoadStartCount] = useState<number | null>(null);
+  const [pause, setPause] = useState<{
+    visibleCount: number;
+    collapsedGroupKeys: ReadonlySet<string>;
+  } | null>(null);
+  // Adjusted during render, so the list drops its sentinel in the same commit
+  // the fruitless page lands in, before a new observer could fire.
+  if (isLoadingMore && loadStartCount === null) {
+    setLoadStartCount(visibleCount);
+  } else if (!isLoadingMore && loadStartCount !== null) {
+    setLoadStartCount(null);
+    if (visibleCount === loadStartCount) {
+      setPause({ visibleCount, collapsedGroupKeys });
+    }
+  }
+  return (
+    pause !== null &&
+    pause.visibleCount === visibleCount &&
+    pause.collapsedGroupKeys === collapsedGroupKeys
   );
 }

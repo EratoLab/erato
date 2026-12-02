@@ -1,13 +1,27 @@
 import { I18nProvider } from "@lingui/react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { messages as enMessages } from "@/locales/en/messages.json";
+import {
+  registerSentWithDescriptors,
+  resetSentWithDescriptors,
+} from "@/utils/chat/sentWith";
 
-import { ChatMessage } from "./ChatMessage";
+import {
+  CHAT_MESSAGE_HOST_COMPONENTS,
+  ChatMessage,
+  useChatMessageRenderer,
+} from "./ChatMessage";
+import { McpNotices } from "./McpNotices";
+import { AudioTranscriptExcerpt } from "../FileUpload/AudioTranscriptExcerpt";
+import { ActionFacetContext } from "../Message/ActionFacetContext";
+import { MessageSentWith } from "../Message/MessageSentWith";
+import { setWordLiveCards } from "../WordReview/useWordHistoryMessage";
 
 import type { UiChatMessage } from "@/utils/adapters/messageAdapter";
+import type { SentWithChip } from "@/utils/chat/sentWith";
 import type { Messages } from "@lingui/core";
 
 const messageContentMock = vi.hoisted(() => vi.fn());
@@ -38,6 +52,9 @@ vi.mock("@/hooks/ui/useThemedIcon", () => ({
 }));
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useUserPreferencesFeature: () => ({
+    mcpServersTabEnabled: true,
+  }),
   useErrorReportFeature: () => ({
     showVerboseAssistantErrors: showVerboseAssistantErrorsMock(),
     showCopyErrorReport: showCopyErrorReportMock(),
@@ -53,6 +70,11 @@ vi.mock("../Message/MessageContent", () => ({
     messageContentMock(props);
     return <div data-testid="message-content-stub" />;
   },
+}));
+
+const voiceTraces = vi.hoisted(() => ({ shown: false }));
+vi.mock("@/hooks/audio/voiceTraces", () => ({
+  useVoiceTracesShown: (needed: boolean) => needed && voiceTraces.shown,
 }));
 
 vi.mock("../Message/ImageLightbox", () => ({
@@ -130,7 +152,10 @@ describe("ChatMessage", () => {
       gap: "var(--theme-spacing-message-gap)",
     });
     expect(messageContentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ preserveSoftLineBreaks: false }),
+      expect.objectContaining({
+        preserveSoftLineBreaks: false,
+        previewInlineImages: true,
+      }),
     );
     expect(screen.getByTestId("message-controls-probe")).toBeInTheDocument();
   });
@@ -168,7 +193,10 @@ describe("ChatMessage", () => {
     );
 
     expect(messageContentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ preserveSoftLineBreaks: true }),
+      expect.objectContaining({
+        preserveSoftLineBreaks: true,
+        previewInlineImages: false,
+      }),
     );
   });
 
@@ -224,6 +252,75 @@ describe("ChatMessage", () => {
     },
   );
 
+  describe("attachment-only user messages", () => {
+    const renderUserMessage = async (overrides: Partial<UiChatMessage>) => {
+      const message: UiChatMessage = {
+        id: "msg_recording",
+        content: [{ content_type: "text", text: "" }],
+        role: "user",
+        sender: "user",
+        authorId: "user_1",
+        createdAt: new Date("2025-01-01T12:00:00Z").toISOString(),
+        status: "complete",
+        input_files_ids: ["recording"],
+        ...overrides,
+      };
+
+      const { i18n } = await import("@lingui/core");
+      i18n.load("en", enMessages as unknown as Messages);
+      i18n.activate("en");
+
+      render(
+        <I18nProvider i18n={i18n}>
+          <ChatMessage
+            message={message}
+            controls={() => <div data-testid="message-controls-probe" />}
+            controlsContext={{
+              currentUserId: "user_1",
+              dialogOwnerId: "user_1",
+              isSharedDialog: false,
+            }}
+            onMessageAction={async () => true}
+          />
+        </I18nProvider>,
+      );
+
+      return screen.getByTestId("message-user");
+    };
+
+    it.each(["", "  \n"])(
+      "draws no body for blank text %j beside attachments",
+      async (text) => {
+        const messageShell = await renderUserMessage({
+          content: [{ content_type: "text", text }],
+        });
+
+        // A theme tints the body, so an empty one reads as an empty bubble.
+        expect(
+          messageShell.querySelector('[data-ui="message-body"]'),
+        ).toBeNull();
+        expect(screen.getByTestId("attachments-stub")).toBeInTheDocument();
+        expect(
+          screen.getByTestId("message-controls-probe"),
+        ).toBeInTheDocument();
+      },
+    );
+
+    it("keeps the body when the send failed, so the error stays visible", async () => {
+      const messageShell = await renderUserMessage({
+        status: "error",
+        error: {
+          error_type: "provider_error",
+          error_description: "Provider returned diagnostic details",
+        },
+      });
+
+      expect(
+        messageShell.querySelector('[data-ui="message-body"]'),
+      ).not.toBeNull();
+    });
+  });
+
   it("renders generated documents as assistant attachments without duplicating images", async () => {
     const message: UiChatMessage = {
       id: "generated-files",
@@ -262,6 +359,7 @@ describe("ChatMessage", () => {
       expect.objectContaining({
         fileIds: ["pdf-file", "docx-file"],
         onFilePreview,
+        showDownload: true,
       }),
     );
     expect(
@@ -618,6 +716,19 @@ describe("ChatMessage", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("hands a shared chat's content over as read-only", async () => {
+      await renderAssistantMessage({}, { isSharedDialog: true });
+      expect(messageContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({ readOnly: true }),
+      );
+
+      messageContentMock.mockClear();
+      await renderAssistantMessage({});
+      expect(messageContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({ readOnly: false }),
+      );
+    });
+
     it("keeps the notice but suppresses Connect where no Router is mounted", async () => {
       await renderAssistantMessage(
         { mcp_servers_needing_auth: ["github-server"] },
@@ -838,6 +949,344 @@ describe("ChatMessage", () => {
 
       expect(messageContentMock).toHaveBeenCalledWith(
         expect.objectContaining({ mentionedAssistants: undefined }),
+      );
+    });
+  });
+
+  describe("the Selection quote", () => {
+    afterEach(() => setWordLiveCards(false));
+
+    const renderSelection = async (args: Record<string, string>) => {
+      const { i18n } = await import("@lingui/core");
+      i18n.load("en", enMessages as unknown as Messages);
+      i18n.activate("en");
+
+      render(
+        <I18nProvider i18n={i18n}>
+          <ChatMessage
+            message={{
+              id: "msg_user_selection",
+              content: [{ content_type: "text", text: "Shorten it" }],
+              role: "user",
+              sender: "user",
+              authorId: "user_1",
+              createdAt: new Date("2025-01-01T12:00:00Z").toISOString(),
+              status: "complete",
+              action_facet_args: args,
+            }}
+            controls={() => null}
+            controlsContext={{
+              currentUserId: "user_1",
+              dialogOwnerId: "user_1",
+              isSharedDialog: false,
+            }}
+            onMessageAction={async () => true}
+          />
+        </I18nProvider>,
+      );
+      return screen.getByText("Selection").nextElementSibling!;
+    };
+
+    it("labels a Word selection's markers in the Word pane too", async () => {
+      setWordLiveCards(true);
+      const quote = await renderSelection({
+        selected_text: "Alpha ⟦1⟧link⟦/1⟧ on ⟦2⟧.\nBravo.",
+        kept_items: [
+          "⟦1⟧…⟦/1⟧ a link around the text between; that text may change",
+          '⟦2⟧ a field showing "2026-10-10"',
+        ].join("\n"),
+      });
+
+      expect(quote.textContent).toBe(
+        "Alpha [link]link[/link] on [2026-10-10].\nBravo.",
+      );
+      expect(quote).toHaveClass("whitespace-pre-line");
+    });
+
+    it("keeps the line breaks of an Outlook selection", async () => {
+      const quote = await renderSelection({
+        selected_text: "Hi Anna,\nthanks for the notes.",
+        source_property: "body",
+      });
+
+      expect(quote.textContent).toBe("Hi Anna,\nthanks for the notes.");
+      expect(quote).toHaveClass("whitespace-pre-line");
+    });
+  });
+
+  describe("the sent-with row", () => {
+    afterEach(() => resetSentWithDescriptors());
+
+    const controlsContext = {
+      currentUserId: "user_1",
+      dialogOwnerId: "user_1",
+      isSharedDialog: false,
+    };
+
+    const facetMessage = (
+      overrides: Partial<UiChatMessage> = {},
+    ): UiChatMessage => ({
+      id: "msg_user_facet",
+      content: [{ content_type: "text", text: "Shorten it" }],
+      role: "user",
+      sender: "user",
+      authorId: "user_1",
+      createdAt: new Date("2025-01-01T12:00:00Z").toISOString(),
+      status: "complete",
+      action_facet_id: "word_selection",
+      action_facet_args: { selected_text: "The Supplier shall deliver." },
+      ...overrides,
+    });
+
+    const registerSelection = () =>
+      registerSentWithDescriptors({
+        word_selection: (args) => [
+          {
+            id: "word.selection",
+            kind: "word.selection",
+            icon: "selection",
+            label: `“${args.selected_text}”`,
+            meta: "Selected passage",
+          },
+        ],
+      });
+
+    const renderMessage = async (message: UiChatMessage) => {
+      const { i18n } = await import("@lingui/core");
+      i18n.load("en", enMessages as unknown as Messages);
+      i18n.activate("en");
+      return render(
+        <I18nProvider i18n={i18n}>
+          <ChatMessage
+            message={message}
+            controls={() => null}
+            controlsContext={controlsContext}
+            onMessageAction={async () => true}
+          />
+        </I18nProvider>,
+      );
+    };
+
+    it("draws the facet's chips in the body, after the quote and the text", async () => {
+      registerSelection();
+      const { container } = await renderMessage(facetMessage());
+
+      const body = container.querySelector('[data-ui="message-body"]')!;
+      const row = body.querySelector('[data-ui="message-sent-with"]')!;
+      expect(row).not.toBeNull();
+      expect(screen.getByRole("list", { name: "Sent with" })).toBe(
+        row.querySelector("ul"),
+      );
+      const content = screen.getByTestId("message-content-stub");
+      const quote = screen.getByText("Selection");
+      expect(
+        quote.compareDocumentPosition(content) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        content.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        row.querySelector('[data-ui="message-sent-with-chip"]'),
+      ).toHaveAttribute("data-kind", "word.selection");
+    });
+
+    it("never draws a row on an assistant message", async () => {
+      registerSelection();
+      const { container } = await renderMessage(
+        facetMessage({ role: "assistant", sender: "assistant" }),
+      );
+      expect(
+        container.querySelector('[data-ui="message-sent-with"]'),
+      ).toBeNull();
+    });
+
+    it("keeps only the quote for a facet no host registered", async () => {
+      const { container } = await renderMessage(facetMessage());
+      expect(screen.getByText("Selection")).toBeInTheDocument();
+      expect(
+        container.querySelector('[data-ui="message-sent-with"]'),
+      ).toBeNull();
+    });
+
+    it("hands the chips to a renderer override", async () => {
+      registerSelection();
+      let seen: readonly SentWithChip[] | undefined;
+      const Probe = () => {
+        seen = useChatMessageRenderer({
+          message: facetMessage(),
+          controlsContext,
+          onMessageAction: async () => true,
+        }).sentWith;
+        return null;
+      };
+      const { i18n } = await import("@lingui/core");
+      i18n.load("en", enMessages as unknown as Messages);
+      i18n.activate("en");
+      render(
+        <I18nProvider i18n={i18n}>
+          <Probe />
+        </I18nProvider>,
+      );
+      expect(seen?.map((chip) => chip.label)).toEqual([
+        "“The Supplier shall deliver.”",
+      ]);
+    });
+  });
+
+  describe("while a spoken reply streams", () => {
+    const speaking = (content: UiChatMessage["content"]): UiChatMessage => ({
+      id: "msg_speaking",
+      content,
+      role: "assistant",
+      sender: "assistant",
+      authorId: "assistant",
+      createdAt: new Date("2025-01-01T12:00:00Z").toISOString(),
+      status: "sending",
+      loading: { state: "typing" },
+    });
+    const showsLoading = async (message: UiChatMessage) => {
+      let seen: boolean | undefined;
+      const Probe = () => {
+        seen = useChatMessageRenderer({
+          message,
+          controlsContext: {},
+          onMessageAction: async () => true,
+        }).showsLoading;
+        return null;
+      };
+      const { i18n } = await import("@lingui/core");
+      i18n.load("en", enMessages as unknown as Messages);
+      i18n.activate("en");
+      render(
+        <I18nProvider i18n={i18n}>
+          <Probe />
+        </I18nProvider>,
+      );
+      return seen;
+    };
+    const spokenOnly = [{ content_type: "spoken" as const, text: "Danke." }];
+
+    afterEach(() => {
+      voiceTraces.shown = false;
+    });
+
+    it("keeps the loading indicator while only hidden voice parts exist", async () => {
+      expect(await showsLoading(speaking(spokenOnly))).toBe(true);
+      expect(await showsLoading(speaking([]))).toBe(true);
+    });
+
+    it("drops it once something shows", async () => {
+      expect(
+        await showsLoading(
+          speaking([
+            ...spokenOnly,
+            { content_type: "text", text: "The written answer." },
+          ]),
+        ),
+      ).toBe(false);
+      voiceTraces.shown = true;
+      expect(await showsLoading(speaking(spokenOnly))).toBe(false);
+    });
+  });
+
+  // The read aloud button takes these from the controls props alone, so a
+  // renderer override that draws the host's controls gets the button without
+  // passing anything by hand.
+  describe("read aloud facts in the controls props", () => {
+    const assistant = (
+      overrides: Partial<UiChatMessage> = {},
+    ): UiChatMessage => ({
+      id: "msg_assistant",
+      content: [{ content_type: "text", text: "An answer." }],
+      role: "assistant",
+      sender: "assistant",
+      authorId: "assistant",
+      createdAt: new Date("2025-01-01T12:00:00Z").toISOString(),
+      status: "complete",
+      ...overrides,
+    });
+    const factsFor = async (message: UiChatMessage, isSharedDialog = false) => {
+      let seen: unknown = "not rendered";
+      const Probe = () => {
+        seen = useChatMessageRenderer({
+          message,
+          controlsContext: { isSharedDialog },
+          onMessageAction: async () => true,
+        }).controlsProps.readAloud;
+        return null;
+      };
+      const { i18n } = await import("@lingui/core");
+      i18n.load("en", enMessages as unknown as Messages);
+      i18n.activate("en");
+      render(
+        <I18nProvider i18n={i18n}>
+          <Probe />
+        </I18nProvider>,
+      );
+      return seen;
+    };
+
+    it("marks a finished assistant message with text as readable", async () => {
+      expect(await factsFor(assistant())).toEqual({
+        isFinished: true,
+        hasText: true,
+        hasSpokenAudio: false,
+      });
+    });
+
+    it("reports a message that is still streaming as unfinished", async () => {
+      expect(
+        await factsFor(assistant({ loading: { state: "typing" } })),
+      ).toMatchObject({ isFinished: false });
+      expect(
+        await factsFor(assistant({ loading: { state: "done" } })),
+      ).toMatchObject({ isFinished: true });
+    });
+
+    it("reports a stored spoken reply and a message without text", async () => {
+      expect(
+        await factsFor(
+          assistant({
+            content: [
+              { content_type: "text", text: "An answer." },
+              {
+                content_type: "audio_file_pointer",
+                file_upload_id: "file_1",
+              },
+            ],
+          }),
+        ),
+      ).toMatchObject({ hasSpokenAudio: true });
+      expect(
+        await factsFor(
+          assistant({ content: [{ content_type: "text", text: "  " }] }),
+        ),
+      ).toMatchObject({ hasText: false });
+    });
+
+    it("leaves the facts out for user messages and in a read-only shared chat", async () => {
+      expect(
+        await factsFor(assistant({ role: "user", sender: "user" })),
+      ).toBeUndefined();
+      expect(await factsFor(assistant(), true)).toBeUndefined();
+    });
+  });
+
+  // A kit renders in its own bundle and can only receive these by reference,
+  // so a placeholder in the bag is indistinguishable from the real thing at
+  // the call site — it has to be caught here.
+  describe("host components handed to a renderer override", () => {
+    it("carries the host's own message chrome, not stand-ins", () => {
+      expect(CHAT_MESSAGE_HOST_COMPONENTS.McpNotices).toBe(McpNotices);
+      expect(CHAT_MESSAGE_HOST_COMPONENTS.ActionFacetContext).toBe(
+        ActionFacetContext,
+      );
+      expect(CHAT_MESSAGE_HOST_COMPONENTS.AudioTranscriptExcerpt).toBe(
+        AudioTranscriptExcerpt,
+      );
+      expect(CHAT_MESSAGE_HOST_COMPONENTS.MessageSentWith).toBe(
+        MessageSentWith,
       );
     });
   });

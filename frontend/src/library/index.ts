@@ -37,10 +37,29 @@ export { useGenerationIndicatorCount } from "@/hooks/chat/useGenerationIndicator
 export { CountBadge } from "@/components/ui/Controls/CountBadge";
 export { DelegatedRunOpenProvider } from "@/providers/DelegatedRunOpenProvider";
 export {
+  McpSettingsOpenProvider,
+  type McpSettingsOpener,
+} from "@/providers/McpSettingsOpenProvider";
+export {
+  OutlookSourceNavigationProvider,
+  type OutlookSourceNavigator,
+} from "@/providers/OutlookSourceNavigationProvider";
+export { uniqueOutlookId } from "@/lib/outlookNavigation";
+export {
   ChatMessage,
   type ChatMessageHostComponents,
   type ChatMessageProps,
 } from "@/components/ui/Chat/ChatMessage";
+export {
+  MessageSentWith,
+  type MessageSentWithProps,
+} from "@/components/ui/Message/MessageSentWith";
+export {
+  registerSentWithDescriptors,
+  sentWithChipsFor,
+  type SentWithChip,
+  type SentWithDescriptor,
+} from "@/utils/chat/sentWith";
 export * from "@/components/ui/MessageList";
 // Named explicitly: the library build drops re-exported bindings from the
 // `export *` above unless something in the bundle references them directly.
@@ -52,14 +71,25 @@ export {
 export {
   MessageEditor,
   type MessageEditorProps,
+  type MessageEditorTokenContext,
 } from "@/components/ui/MessageList/MessageEditor";
 export {
+  HostArtifactProvider,
   MessageContent,
+  useHostArtifact,
   useOutlookArtifact,
+  type HostFenceRules,
 } from "@/components/ui/Message/MessageContent";
-export type { OutlookArtifact } from "@/types/chat";
+export type {
+  HostArtifact,
+  HostSubmittedCard,
+  OutlookArtifact,
+} from "@/types/chat";
+export { submittedCardsOf } from "@/types/chat";
 export { MessageTimestamp } from "@/components/ui/Message/MessageTimestamp";
 export { DefaultMessageControls } from "@/components/ui/Message/DefaultMessageControls";
+export { ReadAloudButton } from "@/components/ui/Message/ReadAloudButton";
+export type { ReadAloudButtonProps } from "@/components/ui/Message/ReadAloudButton";
 export {
   DefaultEratoEmailCodeBlock,
   EratoEmailSuggestion,
@@ -87,10 +117,41 @@ export { AppearanceTabContent } from "@/components/ui/Settings/AppearanceTabCont
 export { AudioInputTabContent } from "@/components/ui/Settings/AudioInputTabContent";
 export { TextSizeSetting } from "@/components/ui/Settings/TextSizeSetting";
 export {
+  SettingsPageList,
+  useSettingsPages,
+  type SettingsPagesState,
+} from "@/components/ui/Settings/SettingsPages";
+export {
   EntityRow,
   type EntityRowStatus,
 } from "@/components/ui/Settings/EntityRow";
 export { McpToolApprovalSettings } from "@/components/ui/Settings/McpToolApprovalSettings";
+export {
+  ClientToolDecisionList,
+  type ClientToolDecisionListTool,
+} from "@/components/ui/Settings/ClientToolDecisionList";
+export {
+  approvalToolRows,
+  useApprovalTools,
+} from "@/components/ui/Settings/OfficeAppsToolDecisions";
+export {
+  addUnsetClientToolDecisions,
+  controlDecisionOf,
+  clientToolDecisionOf,
+  saveClientToolDecision,
+} from "@/lib/clientToolDecisions";
+export { alwaysAllowLockedLine } from "@/lib/toolCallGist/decisionLabels";
+export {
+  spokenApprovalFor,
+  spokenApprovalPieces,
+  voiceApprovalOffered,
+} from "@/lib/toolCallGist/spokenCard";
+export { DisclaimersPane } from "@/components/ui/Settings/DisclaimersPane";
+export {
+  disclaimersSettingsHref,
+  isDisclaimersSettingsLink,
+  settingsClosedLocation,
+} from "@/lib/disclaimersSettingsLink";
 export {
   McpToolPermissionsRoster,
   type McpToolPermissionsRosterProps,
@@ -142,11 +203,9 @@ export {
 } from "@/components/ui/Chat/McpToolsBrowserModal";
 export {
   buildMcpToolsSection,
-  mcpToolsServerItemId,
+  summarizeMcpConnectors,
   MCP_TOOLS_SECTION_ID,
-  MCP_TOOLS_WRITE_TOGGLE_ITEM_ID,
-  MCP_TOOLS_BROWSE_ITEM_ID,
-  MCP_TOOLS_SERVER_ITEM_ID_PREFIX,
+  MCP_TOOLS_OPEN_ITEM_ID,
 } from "@/components/ui/Chat/mcpToolsSection";
 export {
   ServersToolsPane,
@@ -192,6 +251,23 @@ export {
   type TeamsConversationViewProps,
 } from "@/components/ui/Teams/TeamsConversationView";
 export {
+  TeamsTranscriptDetail,
+  type TeamsTranscriptDetailProps,
+  type TeamsTranscriptNamedUpload,
+} from "@/components/ui/Teams/TeamsTranscriptDetail";
+export {
+  teamsTranscriptItemId,
+  useTeamsTranscriptContextItems,
+  type TeamsTranscriptContextEntry,
+  type TeamsTranscriptContextOptions,
+} from "@/components/ui/Teams/useTeamsTranscriptContextItems";
+export {
+  readTeamsTranscriptIndex,
+  useTeamsTranscriptIndex,
+  useTeamsTranscriptIndexes,
+  type TeamsTranscriptIndexRead,
+} from "@/hooks/teams/useTeamsTranscriptIndex";
+export {
   DefaultGroupedFileAttachmentsPreview,
   GroupedFileAttachmentsPreview,
 } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
@@ -224,11 +300,62 @@ export {
 } from "@/components/ui/Controls/DropdownMenu";
 export { Row, type RowProps } from "@/components/ui/Controls/Row";
 export {
+  Checkbox,
+  type CheckboxProps,
+} from "@/components/ui/Controls/Checkbox";
+export {
+  SELECTABLE_ROW_CHECKBOX_SELECTOR,
+  SelectableRow,
+  type SelectableRowLayout,
+  type SelectableRowProps,
+  type SelectableRowTone,
+} from "@/components/ui/Controls/SelectableRow";
+export {
+  DetailFields,
+  type DetailField,
+  type DetailFieldsLayout,
+  type DetailFieldsProps,
+} from "@/components/ui/Container/DetailFields";
+export {
+  ActionBar,
+  type ActionBarProps,
+} from "@/components/ui/Container/ActionBar";
+export {
+  ListToolbar,
+  type ListToolbarProps,
+} from "@/components/ui/Container/ListToolbar";
+export {
+  MASTER_DETAIL_OVERLAY_QUERY,
+  MasterDetailLayout,
+  type MasterDetailLayoutProps,
+} from "@/components/ui/Container/MasterDetailLayout";
+export {
+  ListGroupHeading,
+  type ListGroupHeadingProps,
+} from "@/components/ui/Container/ListGroupHeading";
+export {
+  ComponentSlot,
+  type ComponentSlotProps,
+} from "@/components/ui/Feedback/ComponentSlot";
+export {
+  DetailPane,
+  DetailPaneSection,
+  type DetailPaneProps,
+  type DetailPaneSectionProps,
+} from "@/components/ui/Container/DetailPane";
+export { type AlertProps } from "@/components/ui/Feedback/Alert";
+export {
   TabRail,
   type TabRailOption,
   type TabRailProps,
 } from "@/components/ui/Controls/TabRail";
 export { Alert } from "@/components/ui/Feedback/Alert";
+export {
+  ProgressBar,
+  type ProgressBarProps,
+  type ProgressBarSize,
+  type ProgressBarTone,
+} from "@/components/ui/Feedback/ProgressBar";
 export { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
 export {
   Toaster,
@@ -248,11 +375,20 @@ export {
   type TextareaProps,
 } from "@/components/ui/Input";
 export { ChatErrorBoundary } from "@/components/ui/Feedback/ChatErrorBoundary";
+export { AppErrorBoundary } from "@/components/ui/Feedback/AppErrorBoundary";
+export { installChunkLoadRecovery } from "@/lib/chunkLoadRecovery";
+export { showUpdateAvailableNotice } from "@/components/ui/Feedback/updateAvailableNotice";
+export {
+  installComposeDraftReloadKeeper,
+  saveComposeDraftForReload,
+} from "@/hooks/chat/composeDraftReloadKeeper";
+export { plainErrorMessage } from "@/utils/plainErrorMessage";
 export { FeedbackCommentDialog } from "@/components/ui/Feedback/FeedbackCommentDialog";
 export { FeedbackViewDialog } from "@/components/ui/Feedback/FeedbackViewDialog";
 export { I18nProvider } from "@/providers/I18nProvider";
 export { ProfileProvider } from "@/providers/ProfileProvider";
 export {
+  DesktopSidecarConfigurationSync,
   DesktopSidecarProvider,
   DEFAULT_DESKTOP_SIDECAR_ENDPOINT,
   resolveDesktopSidecarEndpoint,
@@ -327,12 +463,30 @@ export {
 export {
   ChatProvider,
   ChatContext,
+  ChatContextProviders,
+  ChatSessionContext,
+  ChatTranscriptContext,
   useChatContext,
+  useChatSession,
+  useChatTranscript,
+  useChatTranscriptSelector,
+  useOptionalChatSession,
   type ChatContextValue,
+  type ChatSessionValue,
+  type ChatTranscriptValue,
 } from "@/providers/ChatProvider";
+export {
+  useConversationMessage,
+  useConversationSelector,
+} from "@/components/ui/Message/ConversationMessages";
+export {
+  useStableChatMessages,
+  useStableValue,
+} from "@/utils/chat/stableValues";
 export {
   defaultLocale,
   dynamicActivate,
+  getSupportedLocale,
   getValidLocale,
   i18n,
 } from "@/lib/i18n";
@@ -387,14 +541,21 @@ export {
 export { validateFileSizes } from "@/utils/validateFileSizes";
 export {
   ChatBubbleIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CloseIcon,
   ComputerIcon,
   DocumentIcon,
+  FolderIcon,
   MailIcon,
   MoonIcon,
+  OpenNewWindowIcon,
+  PageIcon,
   SettingsIcon,
   SidebarToggleIcon,
   SunIcon,
+  WarningIcon,
 } from "@/components/ui/icons";
 export {
   ChatHistoryFilterMenu,
@@ -417,19 +578,35 @@ export {
 export { EditChatTitleDialog } from "@/components/ui/Chat/EditChatTitleDialog";
 export { ChatShareDialog } from "@/components/ui/Chat/ChatShareDialog";
 export {
+  dismissChatActionFailure,
+  runChatAction,
+  type ChatAction,
+} from "@/components/ui/Chat/chatActionFeedback";
+export {
   CHAT_HISTORY_FILTER_DEFAULTS,
+  CHAT_HISTORY_SOURCE_VALUES,
+  chatHistorySourcesFromCreatedVia,
   createChatHistoryFilterStore,
   hasActiveFilters,
   isDefaultFilters,
+  isSourceFilterActive,
+  isSourceFilterAvailable,
   sanitizeChatHistoryFilters,
   useChatHistoryFilterFoldback,
+  useChatHistoryListFilters,
   useSanitizedChatHistoryFilters,
   type ChatHistoryFilterStoreHook,
   type ChatHistoryFilterValues,
   type ChatHistoryGroupBy,
+  type ChatHistorySource,
+  type ChatHistorySourceFilter,
+  type ChatHistorySourceMode,
   type ChatHistoryStatusFilter,
   type ChatHistoryTypeFilter,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
+export { setClientPlatform } from "@/lib/clientPlatform";
+export { reportOfficeHostStart } from "@/lib/officeHostReport";
+export type { OfficeHostReport } from "@/lib/officeHostReport";
 export {
   buildInfiniteChatsQueryKey,
   buildRecentChatsFilterParams,
@@ -439,7 +616,10 @@ export {
   useUpdateChatTitle,
   type RecentChatsListFilters,
 } from "@/hooks/chat/useInfiniteRecentChats";
-export { useGroupedChatSessions } from "@/hooks/chat/useGroupedChatSessions";
+export {
+  useGroupedChatSessions,
+  useGroupedLoadMorePaused,
+} from "@/hooks/chat/useGroupedChatSessions";
 export {
   groupChatSessions,
   resolveChatAttentionStatus,
@@ -499,6 +679,7 @@ export {
 export {
   FeatureConfigProvider,
   StaticFeatureConfigProvider,
+  useMessageActionsFeature,
   defaultStaticFeatureConfig,
   useAudioConversationalFeature,
   useFeatureConfig,
@@ -522,28 +703,63 @@ export {
   type ComponentKitRegistration,
   type EratoEmailCodeBlockProps,
   type EratoAppointmentCodeBlockProps,
+  type HostCardCodeBlockProps,
+  type ApprovalItemCardProps,
+  type ApprovalItemDecisionExtras,
   type ChatAddMenuExtraContentProps,
   type AddinStartViewProps,
+  type AddinChatAccess,
+  type AddinChatAccessProviderProps,
 } from "@/config/componentRegistry";
 export {
+  CLIENT_TOOL_SCOPE_CHANGED,
+  clientToolAvailabilityChanged,
+  clientToolScopeChanged,
   registerClientToolExecutor,
+  type ClientToolApprovalScope,
+  type ClientToolApprovalScopeRef,
   type ClientToolExecutor,
+  type ClientToolExecutorOptions,
   type ClientToolExecutionResult,
+  type ClientToolValidationIssue,
   type ClientToolCallContext,
+  type ClientToolHostGrant,
 } from "@/hooks/chat/clientToolExecutors";
+// Durable client operations: a shell registers handlers for parked calls and
+// advertises the executor binding that may claim them.
+export {
+  registerClientOperationHandler,
+  requestClientOperationSweep,
+} from "@/lib/clientOperations/handlers";
+export { ClientToolOperationHandler } from "@/lib/clientOperations/clientToolHandler";
+export { registerOperationExecutor } from "@/lib/clientOperations/registration";
+export { clientOperationDeviceId } from "@/lib/clientOperations/deviceId";
+export type { ClientOperationHandler } from "@/lib/clientOperations/coordinator";
+export type { ExecutorBinding } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 export { createLogger } from "@/utils/debugLogger";
 export {
   copyEmailToClipboard,
+  emailDraftHtmlToText,
   htmlToPlainText,
+  isEmailDraftHtml,
   transformEmailFencesForCopy,
 } from "@/utils/emailClipboard";
 export { mapOutsideCodeFences } from "@/utils/codeFences";
-export type {
-  TeamsChannelConversationRef,
-  TeamsChatConversationRef,
-  TeamsConversationRef,
-  TeamsMessageRef,
+export {
+  conversationKey,
+  type TeamsChannelConversationRef,
+  type TeamsChatConversationRef,
+  type TeamsConversationRef,
+  type TeamsMessageRef,
 } from "@/utils/teams/teamsConversationRef";
+export {
+  buildTeamsMessageAttachmentGroups,
+  type TeamsAttachmentPreviewGroups,
+} from "@/utils/teams/teamsAttachmentGroups";
+export {
+  teamsTranscriptChipText,
+  type TeamsTranscriptChipText,
+} from "@/utils/teams/teamsTranscriptContext";
 export {
   TEAMS_TRANSCRIPT_INDEX_MARKER,
   TEAMS_TRANSCRIPT_INDEX_VERSION,
@@ -571,6 +787,8 @@ export {
 } from "@/utils/adapters/messageAdapter";
 export { getIdToken, setIdToken } from "@/auth/tokenStore";
 export {
+  fetchWithAuthRecovery,
+  isSignedOutResponse,
   setAuthRecoveryHandler,
   tryRecoverAuth,
   type AuthRecoveryHandler,
@@ -581,13 +799,18 @@ export type {
   MessageAction,
   MessageControlsComponent,
   MessageControlsContext,
+  MessageReadAloudFacts,
 } from "@/types/message-controls";
 export type { ChatInputControlsHandle } from "@/components/ui/Chat/ChatInputControlsContext";
+export type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
+export type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
 export type { AssistantMention } from "@/utils/chat/assistantMentions";
 export type { DelegationRunMode } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 export type {
   ActionFacetInfo,
   ActionFacetRequest,
+  ApprovalToolInfo,
+  ChainedApprovalRef,
   ChatModel,
   ContentPart,
   FacetsResponse,
@@ -603,7 +826,38 @@ export type {
 export { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
 export { formatFileSize } from "@/components/ui/FileUpload/FilePreviewBase";
 export { FileAttachmentsPreview } from "@/components/ui/FileUpload/FileAttachmentsPreview";
-export type { ChatInputAttachmentPreviewProps } from "@/components/ui/FileUpload/FileAttachmentsPreview";
+export type {
+  ChatInputAttachmentPreviewProps,
+  ChatInputAudioTranscriptionControls,
+} from "@/components/ui/FileUpload/FileAttachmentsPreview";
+export type { AttachmentTileStatus } from "@/components/ui/FileUpload/AttachmentTile";
+export {
+  audioTranscriptionTileStatus,
+  type AudioTranscriptionTileStatus,
+} from "@/components/ui/FileUpload/audioTranscriptionStatus";
+export {
+  actionFacetEstimate,
+  ComposerContextArea,
+  ComposerContextLane,
+  ComposerModeChips,
+  DefaultComposerContextChipFace,
+  useLiveAnnouncement,
+  type ActionFacetForEstimate,
+  type ComposerContextAreaProps,
+  type ComposerContextChipFaceProps,
+  type ComposerContextDetail,
+  type ComposerContextDetailAction,
+  type ComposerContextDetailRenderContext,
+  type ComposerContextDismissScope,
+  type ComposerContextIconName,
+  type ComposerContextItem,
+  type ComposerContextLaneProps,
+  type ComposerContextState,
+  type ComposerContextTone,
+  type ComposerMode,
+  type ComposerModeChipsProps,
+  type ComposerNotice,
+} from "@/components/ui/Chat/ComposerContext";
 export type { FileAttachmentsPreviewProps } from "@/components/ui/FileUpload/FileAttachmentsPreview";
 export type {
   FileAttachmentGroup,
@@ -611,3 +865,43 @@ export type {
   GroupedFileAttachmentsPreviewProps,
   ThreadMessageAttachmentItem,
 } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
+
+export { useMcpBrowserAuthorization } from "@/hooks/ui/useMcpBrowserAuthorization";
+
+// Mount beside the host's <Toaster />: a host that can authorize an MCP
+// server has to be able to report how that authorization ended, including
+// after the user has closed the settings surface they started it from.
+export { McpAuthorizationToasts } from "@/components/ui/Settings/mcpAuthorizationToasts";
+
+// Optional local tools and mailbox access are shared; host SDK adapters stay in the add-in.
+export { DesktopSidecarClientTools } from "@/providers/DesktopSidecarClientTools";
+export {
+  readSidecarConversation,
+  resolveSidecarMailbox,
+  resolveSidecarMailboxId,
+  SidecarConversationUnavailableError,
+} from "@/lib/desktopSidecar/mailboxAccess";
+export { sidecarSourceError } from "@/lib/desktopSidecar/sourceCapabilities";
+
+export { Select, type SelectProps } from "@/components/ui/Input/Select";
+export {
+  TextComparison,
+  type TextComparisonView,
+} from "@/components/ui/Message/TextComparison";
+
+export { ClientOperationPoller } from "@/providers/ClientOperationPoller";
+
+// Word review: the plan model and the review card, read-only unless a host
+// that can write to the document supplies an adapter.
+export * from "@/lib/wordReview";
+export * from "@/components/ui/WordReview";
+
+export {
+  installAudioCaptureAccessPolicy,
+  type AudioCaptureAccessPolicy,
+} from "@/hooks/audio/audioCaptureAccess";
+export { holdComposeReload } from "@/hooks/chat/composeReloadState";
+
+export { default as BrandingOverviewPage } from "@/pages/BrandingOverviewPage";
+
+export { AssistantWelcomeContent } from "@/components/ui/Assistant/AssistantWelcomeContent";

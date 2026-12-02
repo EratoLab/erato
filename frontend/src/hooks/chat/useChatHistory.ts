@@ -10,6 +10,7 @@ import { useNavigate, useLocation, useParams } from "react-router-dom"; // Added
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 
+import { refreshChatQueries } from "@/hooks/chat/refreshChatQueries";
 import {
   fetchRecentChats,
   useArchiveChatEndpoint,
@@ -20,10 +21,14 @@ import {
   type RecentChatsError,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
+import { useOptionalFeatureConfig } from "@/providers/FeatureConfigProvider";
 import { getChatUrl } from "@/utils/chat/urlUtils";
 import { createLogger } from "@/utils/debugLogger";
 
-import { useChatHistoryFilterStore } from "./store/chatHistoryFilterStore";
+import {
+  sourceFilterKeeps,
+  useChatHistoryListFilters,
+} from "./store/chatHistoryFilterStore";
 import {
   seedGenerationStatusFromListing,
   useGenerationStatusStore,
@@ -34,10 +39,13 @@ import {
   useInfiniteRecentChats,
   useUnarchiveChat,
   useUpdateChatTitle,
-  type RecentChatsListFilters,
 } from "./useInfiniteRecentChats";
 
-import type { RecentChat } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type {
+  ChatDetail,
+  RecentChat,
+} from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { QueryClient } from "@tanstack/react-query";
 
 // Moved to their router-free home; re-exported for existing import sites.
 export {
@@ -204,15 +212,32 @@ export function deriveTitleHint(text: string): string | null {
   return `${stem.trimEnd()}…`;
 }
 
+// Leaving the chat aborts its detail refetch and restores the pre-archive copy,
+// which reopening it would show, so the archive is written in directly.
+function writeArchivedAt(
+  queryClient: QueryClient,
+  chatId: string,
+  archivedAt: string,
+) {
+  queryClient.setQueryData<ChatDetail>(
+    chatDetailQuery({ pathParams: { chatId } }).queryKey,
+    (detail) => detail && { ...detail, archived_at: archivedAt },
+  );
+}
+
 export interface ChatHistoryOptions {
   pinnedChatsEnabled?: boolean;
   pinnedChatsLimit?: number;
 }
 
-export function useChatHistory({
-  pinnedChatsEnabled = false,
-  pinnedChatsLimit = 5,
-}: ChatHistoryOptions = {}) {
+export function useChatHistory(options: ChatHistoryOptions = {}) {
+  // Callers without options (sending, navigation) must name the same lists as
+  // the sidebar's, or each asks the server for a list of its own.
+  const featureConfig = useOptionalFeatureConfig();
+  const {
+    pinnedChatsEnabled = featureConfig?.pinnedChats.enabled ?? false,
+    pinnedChatsLimit = featureConfig?.pinnedChats.maxItems ?? 5,
+  } = options;
   // const router = useRouter(); // Removed Next.js router
   const navigate = useNavigate(); // Added React Router navigate
   const location = useLocation();
@@ -240,18 +265,11 @@ export function useChatHistory({
   const pendingChat = useChatHistoryStore((state) => state.pendingChat);
   const setPendingChat = useChatHistoryStore((state) => state.setPendingChat);
 
-  // Raw persisted values on purpose: every mounted copy of this hook must
-  // derive the same query key, and the sidebar folds feature-gated values back
-  // to their defaults in the store itself.
-  const typeFilter = useChatHistoryFilterStore((state) => state.typeFilter);
-  const statusFilter = useChatHistoryFilterStore((state) => state.statusFilter);
-  const delegatedFilter = useChatHistoryFilterStore(
-    (state) => state.delegatedFilter,
+  // Standalone library use has no feature config; filtering stays on there.
+  const listFilters = useChatHistoryListFilters(
+    featureConfig?.sidebar.chatHistoryFiltersEnabled ?? true,
   );
-  const listFilters = useMemo<RecentChatsListFilters>(
-    () => ({ typeFilter, statusFilter, delegatedFilter }),
-    [typeFilter, statusFilter, delegatedFilter],
-  );
+  const { typeFilter, statusFilter, sourceFilter } = listFilters;
 
   const pinnedChatsQueryKey = useMemo(
     () =>
@@ -265,7 +283,6 @@ export function useChatHistory({
     chats: listedChats,
     isLoading,
     error,
-    refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -330,7 +347,8 @@ export function useChatHistory({
     // could never clear it and the row would linger as a ghost.
     if (
       (typeFilter === "assistant" && !pendingChat.assistantId) ||
-      (typeFilter === "chat" && pendingChat.assistantId)
+      (typeFilter === "chat" && pendingChat.assistantId) ||
+      !sourceFilterKeeps(sourceFilter, "web")
     ) {
       return listedChats;
     }
@@ -346,6 +364,8 @@ export function useChatHistory({
       title_by_user_provided: undefined,
       can_edit: false,
       file_uploads: [],
+      // A chat that does not exist on the server yet is owed nothing.
+      delegated_runs_in_flight: false,
       last_message_at: pendingChat.createdAt,
       is_pinned: false,
       // The server default; the composer reads the chat's own detail, so a
@@ -362,6 +382,7 @@ export function useChatHistory({
       // The placeholder exists precisely while the first turn streams.
       active_generation_started_at: pendingChat.createdAt,
       pending_tool_approval_at: undefined,
+      pending_approval_waiting_only: undefined,
       // A just-created chat is never a delegated run.
       provenance_kind: undefined,
       provenance_run_mode: undefined,
@@ -369,9 +390,13 @@ export function useChatHistory({
       origin_chat_title: undefined,
       origin_assistant_id: undefined,
       delegated_run_outcome: undefined,
+      // A just-created chat replaces nothing.
+      retry_of: undefined,
+      // This hook backs the web app, whose sends record "web".
+      created_via: "web",
     };
     return [placeholder, ...listedChats];
-  }, [listedChats, pendingChat, isPendingChatListed, typeFilter]);
+  }, [listedChats, pendingChat, isPendingChatListed, typeFilter, sourceFilter]);
 
   // Seed the status store from the backend's running and pending-approval
   // markers, so generations started (or parked) elsewhere get an indicator
@@ -491,7 +516,11 @@ export function useChatHistory({
       // safe here precisely because the include_archived result set does not
       // shrink, which is what makes removal-driven offset skew impossible.
       if (statusFilter === "all") {
-        await archiveChatMutation({ pathParams: { chatId }, body: {} });
+        const { archived_at } = await archiveChatMutation({
+          pathParams: { chatId },
+          body: {},
+        });
+        writeArchivedAt(queryClient, chatId, archived_at);
         clearPendingChat(chatId);
         useGenerationStatusStore.getState().clearStatus(chatId);
         useChatHistoryStore.getState().clearTitleHint(chatId);
@@ -500,12 +529,7 @@ export function useChatHistory({
         }
         // Not awaited: navigation away from the archived chat must not wait
         // for every list variant to refetch page by page.
-        void queryClient.invalidateQueries({
-          queryKey: recentChatsQuery({}).queryKey,
-        });
-        void queryClient.invalidateQueries({
-          queryKey: chatDetailQuery({ pathParams: { chatId } }).queryKey,
-        });
+        void refreshChatQueries(queryClient);
         return;
       }
 
@@ -522,10 +546,11 @@ export function useChatHistory({
 
       try {
         // Call the mutation
-        await archiveChatMutation({
+        const { archived_at } = await archiveChatMutation({
           pathParams: { chatId },
           body: {}, // Send empty object as body
         });
+        writeArchivedAt(queryClient, chatId, archived_at);
 
         // An archived chat carries no marker; cleared only on success so a
         // failed archive keeps the row's marker.
@@ -566,9 +591,7 @@ export function useChatHistory({
           pathParams: { chatId },
           body: { is_pinned: isPinned },
         });
-        await queryClient.invalidateQueries({
-          queryKey: recentChatsQuery({}).queryKey,
-        });
+        await refreshChatQueries(queryClient);
       } catch (error) {
         logger.log(
           `Failed to ${isPinned ? "pin" : "unpin"} chat ${chatId}:`,
@@ -578,6 +601,11 @@ export function useChatHistory({
       }
     },
     [queryClient, updateChatMutation],
+  );
+
+  const refetch = useCallback(
+    () => refreshChatQueries(queryClient),
+    [queryClient],
   );
 
   return {

@@ -1,3 +1,6 @@
+import { i18n } from "@lingui/core";
+
+import { isImageFile } from "@/utils/file/fileTypeUtils";
 import { FILE_TYPES } from "@/utils/fileTypes";
 
 import { AttachmentTile } from "./AttachmentTile";
@@ -20,6 +23,29 @@ export interface LocalFilePreviewItem {
  * Type that can represent a browser File, a local preview item, or a server-side FileUploadItem
  */
 export type FileResource = File | LocalFilePreviewItem | FileUploadItem;
+
+/** The preview endpoint takes precedence over the original download. */
+export function getFilePreviewUrl(file: FileResource): string | undefined {
+  return (
+    ("preview_url" in file && typeof file.preview_url === "string"
+      ? file.preview_url
+      : undefined) ??
+    ("download_url" in file && typeof file.download_url === "string"
+      ? file.download_url
+      : undefined)
+  );
+}
+
+/** API capability metadata also identifies images with opaque filenames. */
+export function isImageFileResource(file: FileResource): boolean {
+  return (
+    ("file_capability" in file &&
+      (file.file_capability.id === "image" ||
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- API operation identifier
+        file.file_capability.operations.includes("analyze_image"))) ||
+    isImageFile(getFileName(file))
+  );
+}
 
 /**
  * Type guard to determine if a FileResource is a File
@@ -86,15 +112,23 @@ export function getFileSize(file: FileResource): string | null {
 }
 
 /**
- * Format a file size in bytes to a human-readable format
+ * Format a file size in bytes to a human-readable format. The unit labels are
+ * fixed; the number takes the locale's decimal mark ("1,2 MB" in `de`).
  */
-export function formatFileSize(bytes: number): string {
+export function formatFileSize(
+  bytes: number,
+  locale: string = i18n.locale,
+): string {
+  const number = new Intl.NumberFormat(locale || undefined, {
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  });
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${number.format(bytes)} B`;
   } else if (bytes < 1024 * 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
+    return `${number.format(Math.round(bytes / 1024))} KB`;
   } else {
-    return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
+    return `${number.format(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
   }
 }
 

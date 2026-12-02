@@ -4,7 +4,7 @@ use crate::policy::prelude::*;
 use crate::services::file_storage::{FileStorage, SHAREPOINT_PROVIDER_ID, SharepointContext};
 use eyre::{ContextCompat, OptionExt, Report, WrapErr};
 use sea_orm::prelude::*;
-use sea_orm::{ActiveValue, DatabaseConnection, JoinType, QuerySelect};
+use sea_orm::{ActiveValue, DatabaseConnection, JoinType, QuerySelect, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::to_string;
 use sqlx::types::Uuid;
@@ -255,6 +255,7 @@ impl FileUploadLookup for DatabaseConnection {
 }
 
 /// Create a new file upload record in the database and associate it with a chat
+#[allow(clippy::too_many_arguments)]
 pub async fn create_file_upload(
     conn: &DatabaseConnection,
     policy: &PolicyEngine,
@@ -263,6 +264,8 @@ pub async fn create_file_upload(
     filename: String,
     file_storage_provider_id: String,
     file_storage_path: String,
+    external_id_ews_id: Option<String>,
+    outlook_provenance: Option<serde_json::Value>,
 ) -> Result<file_uploads::Model, Report> {
     // Authorize that the subject can access the chat
     authorize!(
@@ -275,6 +278,37 @@ pub async fn create_file_upload(
     let file_upload_id = Uuid::new_v4();
     let owner_user_id = subject_user_id(subject);
 
+    let txn = conn.begin().await?;
+    let upload = create_file_upload_record(
+        &txn,
+        file_upload_id,
+        owner_user_id,
+        chat_id,
+        filename,
+        file_storage_provider_id,
+        file_storage_path,
+        external_id_ews_id,
+        outlook_provenance,
+    )
+    .await?;
+    txn.commit().await?;
+    Ok(upload)
+}
+
+/// Insert authorized metadata and its chat link in the caller's transaction.
+/// The caller must authorize chat updates before entering this helper.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn create_file_upload_record<C: sea_orm::ConnectionTrait>(
+    conn: &C,
+    file_upload_id: Uuid,
+    owner_user_id: String,
+    chat_id: &Uuid,
+    filename: String,
+    file_storage_provider_id: String,
+    file_storage_path: String,
+    external_id_ews_id: Option<String>,
+    outlook_provenance: Option<serde_json::Value>,
+) -> Result<file_uploads::Model, Report> {
     // Create the file upload record (independent of chat)
     let new_file_upload = file_uploads::ActiveModel {
         id: ActiveValue::Set(file_upload_id),
@@ -282,6 +316,8 @@ pub async fn create_file_upload(
         filename: ActiveValue::Set(filename),
         file_storage_provider_id: ActiveValue::Set(file_storage_provider_id),
         file_storage_path: ActiveValue::Set(file_storage_path),
+        external_id_ews_id: ActiveValue::Set(external_id_ews_id),
+        outlook_provenance: ActiveValue::Set(outlook_provenance),
         ..Default::default()
     };
 
@@ -343,8 +379,9 @@ pub async fn create_sharepoint_file_upload(
         ..Default::default()
     };
 
+    let txn = conn.begin().await?;
     let created_file_upload = file_uploads::Entity::insert(new_file_upload)
-        .exec_with_returning(conn)
+        .exec_with_returning(&txn)
         .await?;
 
     // If chat_id provided, create the relation in the join table
@@ -356,9 +393,10 @@ pub async fn create_sharepoint_file_upload(
         };
 
         chat_file_uploads::Entity::insert(new_chat_file_upload)
-            .exec(conn)
+            .exec(&txn)
             .await?;
     }
+    txn.commit().await?;
 
     Ok(created_file_upload)
 }
@@ -430,6 +468,9 @@ pub struct FileUploadWithUrl {
     pub preview_url: Option<String>,
     pub file_contents_unavailable_missing_permissions: bool,
     pub audio_transcription: Option<AudioTranscriptionMetadata>,
+    pub audio_synthesis: Option<crate::services::speech::session::AudioSynthesisMetadata>,
+    pub external_id_ews_id: Option<String>,
+    pub outlook_provenance: Option<serde_json::Value>,
 }
 
 /// Get a specific file upload by ID, including a pre-signed download URL.
@@ -515,6 +556,11 @@ pub async fn get_file_upload_with_url_and_token(
 
     Ok(FileUploadWithUrl {
         id: file_upload.id,
+        external_id_ews_id: file_upload.external_id_ews_id,
+        audio_synthesis: file_upload
+            .audio_synthesis
+            .and_then(|v| serde_json::from_value(v).ok()),
+        outlook_provenance: file_upload.outlook_provenance,
         filename,
         file_storage_provider_id,
         file_storage_path,
@@ -637,6 +683,11 @@ pub async fn get_chat_file_uploads_with_urls_and_token(
 
         result.push(FileUploadWithUrl {
             id: upload.id,
+            external_id_ews_id: upload.external_id_ews_id,
+            audio_synthesis: upload
+                .audio_synthesis
+                .and_then(|v| serde_json::from_value(v).ok()),
+            outlook_provenance: upload.outlook_provenance,
             filename,
             file_storage_provider_id,
             file_storage_path,

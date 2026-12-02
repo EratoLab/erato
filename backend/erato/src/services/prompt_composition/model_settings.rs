@@ -84,6 +84,9 @@ mod tests {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         }
     }
 
@@ -95,6 +98,7 @@ mod tests {
             temperature: Some(0.2),
             top_p: None,
             reasoning_effort: None,
+            reasoning_effort_options: None,
             verbosity: None,
         };
         let config = FacetsConfig::default();

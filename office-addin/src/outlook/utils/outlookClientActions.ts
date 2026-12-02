@@ -1,6 +1,8 @@
-import { t } from "@lingui/core/macro";
+import { extractProposedClientAction as extractProposedClientActionFor } from "../../core/clientActions/proposedClientAction";
 
-import type { ContentPart, OutlookArtifact } from "@erato/frontend/library";
+import type { ContentPart, HostArtifact } from "@erato/frontend/library";
+
+export { CLIENT_ACTION_TOOL_NAME } from "../../core/clientActions/proposedClientAction";
 
 /**
  * Id of the config-defined action facet (erato.toml only) that lets the model
@@ -8,12 +10,6 @@ import type { ContentPart, OutlookArtifact } from "@erato/frontend/library";
  * opening Outlook's reply / reply-all form.
  */
 export const OUTLOOK_REPLY_FROM_READ_FACET_ID = "outlook_reply_from_read";
-
-/**
- * Name of the backend's synthetic tool through which the model proposes a
- * client action. Must match `CLIENT_ACTION_TOOL_NAME` in the backend.
- */
-export const CLIENT_ACTION_TOOL_NAME = "propose_client_action";
 
 /**
  * Actions whose payload is the message's email draft — executed by the
@@ -59,30 +55,6 @@ export function isImplementedClientAction(
 }
 
 /**
- * Human-readable description of an action, shared by the permission card
- * payload and the settings decision toggles.
- */
-export function clientActionDisplayLabel(action: OutlookClientAction): string {
-  switch (action) {
-    case "outlook.reply_all":
-      return t({
-        id: "officeAddin.clientActions.replyAll",
-        message: "Reply to all recipients",
-      });
-    case "outlook.create_appointment":
-      return t({
-        id: "officeAddin.clientActions.createAppointment",
-        message: "Open a prefilled appointment",
-      });
-    case "outlook.reply":
-      return t({
-        id: "officeAddin.clientActions.reply",
-        message: "Reply to sender",
-      });
-  }
-}
-
-/**
  * The client actions the renderer may offer for a message: the facet's
  * backend-advertised `client_actions`, intersected with what this add-in
  * implements, in the fixed registry order.
@@ -116,53 +88,19 @@ export function offerableAppointmentClientActions(
   );
 }
 
-/**
- * Extract the model's validated client-action proposal from an assistant
- * message's content parts.
- *
- * The proposal is only accepted when ALL of the following hold — anything
- * else returns `undefined` (render plain buttons, never "best effort"):
- * - a `propose_client_action` tool_use part exists with status `"success"`
- *   (the backend already validated the input against the facet's enum),
- * - its `input.action` is a string,
- * - the action is in `allowedActions` (the facet's `client_actions` from
- *   `GET /me/facets` — revalidated here, never trusted from message text),
- * - the action is implemented by this add-in.
- */
 export function extractProposedClientAction(
   content: ContentPart[] | undefined,
   allowedActions: readonly string[],
 ): OutlookClientAction | undefined {
-  for (const part of content ?? []) {
-    if (part.content_type !== "tool_use") {
-      continue;
-    }
-    if (part.tool_name !== CLIENT_ACTION_TOOL_NAME) {
-      continue;
-    }
-    if (part.status !== "success") {
-      continue;
-    }
-    const input: unknown = part.input;
-    if (typeof input !== "object" || input === null || Array.isArray(input)) {
-      continue;
-    }
-    const action = (input as Record<string, unknown>).action;
-    if (typeof action !== "string") {
-      continue;
-    }
-    if (!allowedActions.includes(action)) {
-      continue;
-    }
-    if (isImplementedClientAction(action)) {
-      return action;
-    }
-  }
-  return undefined;
+  return extractProposedClientActionFor(
+    content,
+    allowedActions,
+    isImplementedClientAction,
+  );
 }
 
 /**
- * Producer-side verdict for {@link OutlookArtifact.shouldRenderEmailCard}:
+ * Producer-side verdict for {@link HostArtifact.shouldRenderEmailCard}:
  * whether an UNFENCED, `"body"`-mode response should render as the insertable
  * email card. A facet that OFFERS email client actions (reply / reply-all) is
  * attached ambiently to every read-mode message, so a plain answer with no
@@ -188,8 +126,24 @@ export function computeShouldRenderEmailCard(args: {
   return emailActions.length === 0 || proposedEmailAction;
 }
 
+/** The passage a selection rewrite was requested for, as sent in its facet args. */
+export interface OutlookRewriteTarget {
+  selectedText: string;
+  sourceProperty: "body" | "subject";
+}
+
 /**
- * Build the `outlookArtifact` stamp for one assistant message, or `undefined`
+ * The stamp this add-in puts on `hostArtifact`. The library hands it back
+ * through `useOutlookArtifact()` unchanged, typed as the shared envelope.
+ */
+export type OutlookHostArtifact = HostArtifact & {
+  rewriteTarget?: OutlookRewriteTarget;
+  /** The draft as the request split it. Never inferred from the current draft. */
+  draftTarget?: { bodyText: string; keptTail: string };
+};
+
+/**
+ * Build the `hostArtifact` stamp for one assistant message, or `undefined`
  * when the producing facet doesn't render through the artifact machinery.
  *
  * A message qualifies through EITHER door:
@@ -207,13 +161,7 @@ export function buildOutlookArtifact(args: {
   facetId: string | undefined;
   facetArgs: Record<string, string> | undefined;
   /** The facet's entry from `GET /me/facets`, if it declares client actions. */
-  clientActionInfo:
-    | {
-        clientActions: string[];
-        alwaysAskActions: string[];
-        presentation?: string;
-      }
-    | undefined;
+  clientActionInfo: { clientActions: string[] } | undefined;
   /** The assistant message's content parts (proposal extraction). */
   content: ContentPart[] | undefined;
   messageId: string;
@@ -223,7 +171,7 @@ export function buildOutlookArtifact(args: {
    * completions render as history-like drafts).
    */
   freshItemIdentity: string | undefined;
-}): OutlookArtifact | undefined {
+}): OutlookHostArtifact | undefined {
   const bodyFormatArg = args.facetArgs?.body_format;
   const bodyFormat =
     bodyFormatArg === "text" || bodyFormatArg === "html"
@@ -243,31 +191,46 @@ export function buildOutlookArtifact(args: {
   const proposedClientAction = allowedClientActions
     ? extractProposedClientAction(args.content, allowedClientActions)
     : undefined;
-  // Single source of truth for carding (see OutlookArtifact.shouldRenderEmailCard).
+  // Single source of truth for carding (see HostArtifact.shouldRenderEmailCard).
   // Stamped below only when it SUPPRESSES (false); absent ⇒ cards.
   const shouldRenderEmailCard = computeShouldRenderEmailCard({
     allowedClientActions,
     proposedClientAction,
   });
+  const selectedText = args.facetArgs?.selected_text;
   return {
     facetId: args.facetId,
     ...(bodyFormat ? { bodyFormat } : {}),
     renderMode,
     messageId: args.messageId,
+    ...(args.facetId === "outlook_review_draft" &&
+    args.facetArgs?.full_body !== undefined &&
+    args.facetArgs.kept_tail !== undefined
+      ? {
+          draftTarget: {
+            bodyText: args.facetArgs.full_body,
+            keptTail: args.facetArgs.kept_tail,
+          },
+        }
+      : {}),
     ...(allowedClientActions ? { allowedClientActions } : {}),
     ...(renderMode === "body" && !shouldRenderEmailCard
       ? { shouldRenderEmailCard: false }
       : {}),
-    ...(args.clientActionInfo &&
-    args.clientActionInfo.alwaysAskActions.length > 0
-      ? { alwaysAskClientActions: args.clientActionInfo.alwaysAskActions }
-      : {}),
     ...(proposedClientAction ? { proposedClientAction } : {}),
-    ...(args.clientActionInfo?.presentation
-      ? { clientActionPresentation: args.clientActionInfo.presentation }
-      : {}),
     ...(args.freshItemIdentity !== undefined
       ? { isFreshCompletion: true, itemIdentity: args.freshItemIdentity }
+      : {}),
+    ...(selectedText
+      ? {
+          rewriteTarget: {
+            selectedText,
+            sourceProperty:
+              args.facetArgs?.source_property === "subject"
+                ? "subject"
+                : "body",
+          },
+        }
       : {}),
   };
 }

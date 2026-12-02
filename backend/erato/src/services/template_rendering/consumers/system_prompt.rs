@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use handlebars::Handlebars;
 use serde_json::{Map, Value};
 
@@ -8,6 +9,25 @@ use crate::services::template_rendering::contexts::system_prompt::SystemPromptCo
 
 /// Context for rendering system prompts.
 type PlaceholderFn = for<'a> fn(&SystemPromptContext<'a>) -> String;
+
+const PROFILE_TEXT_PLACEHOLDERS: [(&str, PlaceholderFn); 4] = [
+    (
+        "erato_inject_user_preference_nickname",
+        render_user_preference_nickname,
+    ),
+    (
+        "erato_inject_user_preference_job_title",
+        render_user_preference_job_title,
+    ),
+    (
+        "erato_inject_user_preference_assistant_custom_instructions",
+        render_user_preference_assistant_custom_instructions,
+    ),
+    (
+        "erato_inject_user_preference_assistant_additional_information",
+        render_user_preference_assistant_additional_information,
+    ),
+];
 
 #[derive(Clone, Debug)]
 pub struct SystemPromptRenderer {
@@ -36,23 +56,6 @@ impl SystemPromptRenderer {
             "erato_inject_preferred_language_en",
             render_preferred_language_name,
         );
-        renderer.register_placeholder(
-            "erato_inject_user_preference_nickname",
-            render_user_preference_nickname,
-        );
-        renderer.register_placeholder(
-            "erato_inject_user_preference_job_title",
-            render_user_preference_job_title,
-        );
-        renderer.register_placeholder(
-            "erato_inject_user_preference_assistant_custom_instructions",
-            render_user_preference_assistant_custom_instructions,
-        );
-        renderer.register_placeholder(
-            "erato_inject_user_preference_assistant_additional_information",
-            render_user_preference_assistant_additional_information,
-        );
-
         renderer
     }
 
@@ -61,15 +64,25 @@ impl SystemPromptRenderer {
     }
 
     pub fn render<'a>(&self, template: &str, ctx: &SystemPromptContext<'a>) -> String {
-        if self.placeholder_registry.is_empty() {
-            return template.to_string();
-        }
-
         let mut context_values = Map::new();
 
         for (placeholder_name, placeholder_value) in &self.placeholder_registry {
             let value = placeholder_value(ctx);
             context_values.insert(placeholder_name.clone(), Value::String(value));
+        }
+
+        for (name, render) in PROFILE_TEXT_PLACEHOLDERS {
+            let value = render(ctx);
+            let without_assistant = if ctx.has_assistant {
+                String::new()
+            } else {
+                value.clone()
+            };
+            context_values.insert(name.to_string(), Value::String(value));
+            context_values.insert(
+                format!("{name}_no_assistant"),
+                Value::String(without_assistant),
+            );
         }
 
         let mut handlebars = Handlebars::new();
@@ -86,50 +99,62 @@ impl SystemPromptRenderer {
     }
 }
 
-pub(crate) fn render_now_date(_ctx: &SystemPromptContext) -> String {
-    Utc::now().format("%Y-%m-%d").to_string()
+pub(crate) fn render_now_date(ctx: &SystemPromptContext) -> String {
+    now_in(ctx, Utc::now()).format("%Y-%m-%d").to_string()
 }
 
-pub(crate) fn render_now_datetime(_ctx: &SystemPromptContext) -> String {
-    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+/// RFC 3339 with the zone's offset, so the local time and the instant are
+/// both readable; `Z` without a stored zone.
+pub(crate) fn render_now_datetime(ctx: &SystemPromptContext) -> String {
+    now_in(ctx, Utc::now()).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn now_in(ctx: &SystemPromptContext, now: DateTime<Utc>) -> DateTime<Tz> {
+    now.with_timezone(&ctx.time_zone.unwrap_or(Tz::UTC))
 }
 
 pub(crate) fn language_code_to_english_name(ctx: &SystemPromptContext) -> String {
-    let code = ctx.preferred_language.unwrap_or("en");
-    match code {
-        "en" => "English".to_string(),
-        "de" => "German".to_string(),
-        "es" => "Spanish".to_string(),
-        "fr" => "French".to_string(),
-        "it" => "Italian".to_string(),
-        "pt" => "Portuguese".to_string(),
-        "nl" => "Dutch".to_string(),
-        "pl" => "Polish".to_string(),
-        "ru" => "Russian".to_string(),
-        "zh" => "Chinese".to_string(),
-        "ja" => "Japanese".to_string(),
-        "ko" => "Korean".to_string(),
-        "sv" => "Swedish".to_string(),
-        "no" => "Norwegian".to_string(),
-        "da" => "Danish".to_string(),
-        "fi" => "Finnish".to_string(),
-        "tr" => "Turkish".to_string(),
-        "vi" => "Vietnamese".to_string(),
-        "th" => "Thai".to_string(),
-        "ar" => "Arabic".to_string(),
-        "hi" => "Hindi".to_string(),
-        "bn" => "Bengali".to_string(),
-        "fa" => "Persian".to_string(),
-        "id" => "Indonesian".to_string(),
-        "ms" => "Malay".to_string(),
-        "uk" => "Ukrainian".to_string(),
-        "cs" => "Czech".to_string(),
-        "el" => "Greek".to_string(),
-        "he" => "Hebrew".to_string(),
-        "ro" => "Romanian".to_string(),
-        "hu" => "Hungarian".to_string(),
-        _ => "English".to_string(),
-    }
+    english_language_name(ctx.preferred_language.unwrap_or("en"))
+        .unwrap_or("English")
+        .to_string()
+}
+
+/// The English name of a language code, for the languages prompts name.
+pub(crate) fn english_language_name(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "en" => "English",
+        "de" => "German",
+        "es" => "Spanish",
+        "fr" => "French",
+        "it" => "Italian",
+        "pt" => "Portuguese",
+        "nl" => "Dutch",
+        "pl" => "Polish",
+        "ru" => "Russian",
+        "zh" => "Chinese",
+        "ja" => "Japanese",
+        "ko" => "Korean",
+        "sv" => "Swedish",
+        "no" => "Norwegian",
+        "da" => "Danish",
+        "fi" => "Finnish",
+        "tr" => "Turkish",
+        "vi" => "Vietnamese",
+        "th" => "Thai",
+        "ar" => "Arabic",
+        "hi" => "Hindi",
+        "bn" => "Bengali",
+        "fa" => "Persian",
+        "id" => "Indonesian",
+        "ms" => "Malay",
+        "uk" => "Ukrainian",
+        "cs" => "Czech",
+        "el" => "Greek",
+        "he" => "Hebrew",
+        "ro" => "Romanian",
+        "hu" => "Hungarian",
+        _ => return None,
+    })
 }
 
 pub(crate) fn render_preferred_language_code(ctx: &SystemPromptContext) -> String {
@@ -184,6 +209,36 @@ mod tests {
         assert!(datetime.ends_with('Z'));
         // Should be parseable as RFC3339
         assert!(chrono::DateTime::parse_from_rfc3339(&datetime).is_ok());
+    }
+
+    #[test]
+    fn now_renders_in_the_users_stored_zone() {
+        // 23:30 UTC on 8 Nov is already 9 Nov in Berlin.
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-08T23:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let berlin = SystemPromptContext {
+            time_zone: Some(chrono_tz::Europe::Berlin),
+            ..SystemPromptContext::default()
+        };
+        assert_eq!(
+            now_in(&berlin, now).format("%Y-%m-%d").to_string(),
+            "2026-11-09"
+        );
+        assert_eq!(
+            now_in(&berlin, now).to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            "2026-11-09T00:30:00.000+01:00"
+        );
+        let unset = SystemPromptContext::default();
+        assert_eq!(
+            now_in(&unset, now).to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            "2026-11-08T23:30:00.000Z"
+        );
+        let datetime = render_now_datetime(&berlin);
+        assert!(
+            datetime.ends_with("+01:00") || datetime.ends_with("+02:00"),
+            "{datetime}"
+        );
     }
 
     #[test]
@@ -372,6 +427,49 @@ mod tests {
         let template = "Info: {{erato_inject_user_preference_assistant_additional_information}}";
         let result = renderer.render(template, &SystemPromptContext::default());
         assert_eq!(result, "Info: ");
+    }
+
+    #[test]
+    fn profile_text_companions_render_only_without_an_assistant() {
+        let renderer = SystemPromptRenderer::new();
+        let profile = SystemPromptContext {
+            user_preference_nickname: Some("Max & Alex"),
+            user_preference_job_title: Some("R&D Engineer"),
+            user_preference_assistant_custom_instructions: Some("Use <examples>\nKeep them short."),
+            user_preference_assistant_additional_information: Some("Based in \"Berlin\""),
+            ..Default::default()
+        };
+        let cases = [
+            ("nickname", "Max & Alex"),
+            ("job_title", "R&D Engineer"),
+            (
+                "assistant_custom_instructions",
+                "Use <examples>\nKeep them short.",
+            ),
+            ("assistant_additional_information", "Based in \"Berlin\""),
+        ];
+        for (field, saved) in cases {
+            let name = format!("erato_inject_user_preference_{field}");
+            let template = format!("{{{{{name}}}}}|{{{{{name}_no_assistant}}}}");
+            for has_assistant in [false, true] {
+                let ctx = SystemPromptContext {
+                    has_assistant,
+                    ..profile
+                };
+                let expected_companion = if has_assistant { "" } else { saved };
+                assert_eq!(
+                    renderer.render(&template, &ctx),
+                    format!("{saved}|{expected_companion}"),
+                    "{field}, has_assistant={has_assistant}",
+                );
+
+                let unset = SystemPromptContext {
+                    has_assistant,
+                    ..Default::default()
+                };
+                assert_eq!(renderer.render(&template, &unset), "|", "{field}");
+            }
+        }
     }
 
     #[test]

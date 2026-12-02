@@ -10,6 +10,8 @@ Typical "Notable changes" categories to copy & paste:
 
 #### Features and enhancements
 #### Stability improvements
+**Items shared from other apps wait in the composer.** Where the page runs inside an app that offers the `share` capability of `window.ERATO_SHELL`, a web page, text, a photo or a file shared into that app from another app appears in the composer of the chat on screen when the app opens: files and photos as attachments, as if added with "+", links and text after the draft in the message field. Nothing is sent until the person presses send, and a shared file the page cannot use (for example one the app passed on without its content because it is too large) is named in the composer instead of disappearing. In a browser nothing changes.
+
 #### Bug fixes
 #### Test coverage
 #### Documentation
@@ -28,28 +30,1149 @@ Typical "Notable changes" categories to copy & paste:
 
 #### Features and enhancements
 
-- Delegation configuration moved to a top-level `[delegation]` section, in preparation for model-planned delegated tasks. The `erato` tool namespace and the tool names `delegate_task` / `collect_tasks` are now reserved for built-in tools.
+**In the phone app the menus are the iPhone's own.** Where the app offers `systemMenus` (`window.ERATO_SHELL`), the composer's "+" menu with its tools and models, a chat's menu in the sidebar and in search, the history filter, the account menu and the composer's model picker open as the system's menu: its glass, sub-menus, ticks, press-and-slide on the "+" and account buttons, and VoiceOver. The entries, labels, icons, gates and what a pick does are the page's own, from the same description its web menu draws; archiving a chat that is still generating asks with the system's sheet. The web menu stays wherever the app cannot draw one: in a browser, in an older app, for a customer kit's own rows, and for a description the app answers `unsupported`.
 
-#### Deprecations
+**On a phone the composer's and the answers' icons are larger.** The "+", microphone and send glyphs in the composer draw at about 17 pt with a heavier line, and the copy, read-aloud and feedback icons under an answer at about 14 pt, as iOS apps draw them; before they were 9 to 12 pt. The time under an answer stays on one line and moves under the buttons on a narrow screen instead of breaking word by word. For themes: `--phone-glyph-composer`, `--phone-glyph-inline`, and a Button's icon slot carries `data-slot="icon"`.
 
-**`[assistants.delegation]` is deprecated; use `[delegation]` and `[delegation.assistants]`.**
+**The phone app's glass comes closer to the system's.** The round floating buttons let more of the chat through behind a stronger blur, every glass surface (composer, menus, round buttons) draws a light rim brighter along its top edge, and a round button swells a little while pressed. Increase Contrast still fills them solid. For themes: `--glass-control-opacity`, `--glass-control-blur`, `--glass-rim-top`, `--glass-rim`.
 
-The table is still read until version `0.8.0`. A configuration that only sets `[assistants.delegation]` boots with a deprecation warning and behaves identically. Setting both `[assistants.delegation]` and `[delegation]` is rejected at startup — move the keys rather than duplicating them.
+**In the phone app a chat runs up under the status bar, and Share is a round glass button.** As at its foot, a chat now scrolls on under the top of the screen: the sidebar button and Share float over it as round glass controls, and a band under the status bar keeps the clock readable. Share shows its glyph alone there, in the accent colour while the chat's link is live; phone browsers and desktop keep the worded button. Only the list's top padding changes; scrolling and auto-scroll work as before. For themes: `data-ui="chat-share-button"`, `--chat-top-overlap`, `--chat-top-bar-height`.
 
-| Deprecated key | Replacement |
-| --- | --- |
-| `assistants.delegation.enabled` | `delegation.assistants.enabled` |
-| `assistants.delegation.max_mentions_per_message` | `delegation.assistants.max_mentions_per_message` |
-| `assistants.delegation.allow_background` | `delegation.allow_background` |
-| `assistants.delegation.max_concurrent_background_runs` | `delegation.max_concurrent_background_runs` |
-| `assistants.delegation.run_timeout_seconds` | `delegation.run_timeout_seconds` |
-| `assistants.delegation.result_max_chars` | `delegation.result_max_chars` |
-| `assistants.delegation.auto_archive_after_days` | `delegation.auto_archive_after_days` |
-| `assistants.delegation.preamble` | `delegation.preamble` |
+**On a phone the model is chosen from a sub-menu.** In the composer's "+" menu the model list no longer sits inline: one Model row shows the current model and opens the models as a page of the same menu, with a back row, as an iPhone menu opens a nested menu. A deployment with a single model keeps one row. For component kits and hosts: an `AddMenuSection` with `submenu: { summary }` renders this way.
 
-Two further startup checks are new: an MCP server may no longer be given the id `erato`, and a configured client tool may no longer use the `erato` namespace or take one of the reserved tool names.
+**MCP tools can return files as standard content blocks.** An `image` block or an embedded `resource` block (blob or text) of a tool result is a file when it names itself one with a non-empty `_meta["chat.erato/file_name"]`, on the block or on the resource it embeds. Such a block is stored as a file upload of the chat and behaves like a file from a field marked with `chat.erato/file_content_field`: shown in the chat, visible to anyone the chat is shared with, kept with the chat, delivered by the Teams bot, and handed on as an image or a document by its MIME type. Every other block is ignored as before, and so is an embedded view (a resource with a `ui:` URI). The model's tool result holds the tool's own output under `result` and each file under `files` with its `erato-file://<id>` reference, name and MIME type, so it can pass the file to a later tool call; the Base64 never reaches it. For files from blocks: at most 64 per result, each as large as an upload may be and together twice that; the MIME type must be valid, has at most 127 characters and is kept in lower case without parameters; a resource without a `mimeType` is stored as `text/plain` (text) or `application/octet-stream` (blob). A malformed named block fails the call with a recoverable error before anything is stored. Marked fields and file inputs work as before, with three changes for all generated files: the storage object gets a random name, the files of one result are stored together or not at all, and the output of a result that could not be processed no longer carries the content of its marked fields.
 
-The bundled k3d scenario configuration (`infrastructure/k3d/erato-local/config/erato.scenario-assistants.toml`) deliberately keeps the deprecated table for one release so the deprecation path stays covered by the end-to-end environment.
+**Inside the phone app, text follows the phone's own text size.** Where the page runs in a native app (the `window.ERATO_SHELL` contract), its text scales with the device's text size setting, read again whenever the app comes back to the front, and the Text size choice under Preferences, Appearance is hidden there. Browsers, desktop and the Office add-in keep Erato's own Small / Default / Large / Extra large setting.
+
+**A start shows one calm screen, then the app.** The page paints the theme's page colour from its first frame (`colors.shell.page`, else `colors.background.secondary`, written into the HTML by the server; use a plain colour there, not `var(…)`), loads translations, theme and landing page together, and shows the app once the theme and its style sheets are applied, after at most three seconds. "Loading translations...", "Redirecting to chat..." and the loading spinner no longer show in between. For component kits: `useChatHistory()` called without options now follows the deployment's pinned-chats setting, so with pinned chats on, `chats` leaves the pinned ones out, as the sidebar's list does. [#1698](https://github.com/EratoLab/erato/pull/1698)
+
+**The Office panes decide no write themselves any more (ERMAIN-1330).** The Word and Outlook panes' own "Ask", "Always allow" and "Never allow" settings and their confirmation cards are gone. An action a server-called client tool carries out is decided in the chat's decision place, and the choice is stored with the account, so it holds on every device; the panes' settings show these choices ("Built into Word · every device", "Built into Outlook · every device"), and the Outlook row is hidden while the server lists no Outlook tool. Choices stored in a pane are carried over to the account once. While the server's call for a proposed Word edit, insert or selection rewrite waits or runs, the card in the answer keeps showing the whole proposal with one line for where the call stands; its own button is hidden then and after a write, and is offered again when the call ended without one (for example after Cancel). The action facet setting `presentation = "auto_prompt"` still loads but is no longer read by the panes: a pane opens or writes something only through the server's call or on a click, and `grant_scope` is read only for the carry-over. Without server-called apply tools in the configuration the cards keep their own buttons, and a click on one runs the action. For component kits: `HostArtifact` loses `alwaysAskClientActions`, `clientActionGrantScopes` and `clientActionPresentation`. [#1669](https://github.com/EratoLab/erato/pull/1669)
+
+**Approval cards fit a slim Office pane (ERMAIN-1346).** In the chat's decision place the place draws the only frame: the decision and a host card drawn there leave out their own frame and inset, so in a 320 px pane the Word question gets 246 px instead of 186 and Apply and Cancel sit side by side. The web chat gets the same one-frame card. The decision place and the draft cards fill with the card surface (`--theme-bg-primary`), so the frame and what it holds no longer show two fills. A card's own row of buttons (`card-actions`) takes the compact size of the draft's buttons in a pane narrower than 640 px under a mouse; on a touch screen or wider it keeps the house size. The draft buttons are the shared `Button`. The Outlook decision card names the recipients and points at the draft above instead of repeating it. While the decision waits, no draft button is the filled one and the draft says it waits; afterwards it says where Erato's proposal stands: opened, denied with nothing opened, or not opened. Only the draft the proposal opens carries that line. The Outlook opener now reads a draft as HTML by the same check as the card that shows it. Shared surface 1.34 exports `DecisionPlaceContext` and `useInDecisionPlace`.
+
+**Word changes as approvals: Erato goes on after Apply (ERMAIN-1329).** Where the configuration has an apply tool follow an accepted Word plan or comment change (`follows_tool`), the Word pane runs `apply_document_plan` and `apply_comment_changes` as the server's calls: once per call, with Stop honoured only until the write begins, and a content-free result (`applied`, `partial`, `unconfirmed`, `needs_decision`, `failed`, `stale`, `unavailable`). The card waits in the chat's decision place with the review, the ticks and the usual choices; the card in the answer shows where the change stands and offers no Apply. After a change the next read of the same answer takes a new copy of the document, reusing the verified body where nothing changed since. The pane's Ask, Always and Never for these changes are carried over to the account once. Without such a tool the pane behaves as before. Shared surface 1.33 adds `HostArtifactProvider` and the client tool decision helpers (`addUnsetClientToolDecisions`, `saveClientToolDecision`, `clientToolDecisionOf`, `controlDecisionOf`).
+
+**Hosts draw their own card where the chat asks for decisions (ERMAIN-1283).** Shared surface 1.32 adds the `ApprovalItemCard` registry slot (`ApprovalItemCardProps`; `renderDefault()` draws the generic card for tools the host does not draw), `HostArtifact.submittedCards` (one card per accepted submission, each after the step that made its call; `submittedCard` still reads as a one-item list) and `ClientToolDecisionList`. A change the server applies once the user decides (an approval item with `follows`) shows its title and summary on the generic card; on a device without the change's tool the card offers no approval and says where to apply it, and "Allow all" leaves it open. The card follows the tool's executor: a pane that registers it after the card was drawn gets its own card at once, and a host whose tool becomes available or unavailable without registering again calls `clientToolAvailabilityChanged()`. A host card's ticks go with the approval as `client_confirmation`, and a card that needs a choice on screen takes no decision by voice. The web app's Servers & Tools settings list the change tools of the Office apps (`approval_tools` of `GET /me/facets`) under "Office apps" with Ask, Always and Never, stored with the account, each named by its title (`client_tools.tools.<id>.description`).
+
+**Conversational audio: no extra buttons in the composer; spoken replies and spoken cards are settings.** Entering conversation mode speaks replies and reads approval cards aloud where a voice is configured, without pressing anything. The composer shows what it showed before spoken replies: the audio-mode button, which now ends the mode in every state (listening, the voice speaking, a card waiting, the answer still coming). "Audio-back", "Stop playback", "Skip", "Read the card aloud" and "Exit audio mode" are gone; where voice commands are on, a card is still stopped, skipped and repeated by voice. Whether replies are spoken and cards read aloud are stored user preferences under Settings, Audio, Voice, with deployment defaults (`audio_conversational.reply_speech.spoken`, `approval_speech.spoken`, both `true`), audience values and the existing `user_choice` lock; the server keeps a turn written where replies are not spoken. A choice made with the old browser toggle is not carried over. Migration 0076 adds the two preferences.
+
+**On a narrow screen the open sidebar pushes the page aside.** Below 640 px, opening the sidebar now slides the page to the right by the sidebar's width instead of laying the sidebar over it. The page stays in view at the right edge as a card over the sidebar, undimmed, with a shadow along its edge and rounded corners; a tap on it closes the sidebar. Pulling the sidebar open from the left edge (in the app) and dragging it closed move the page with the finger, and in the iPhone app the moment it gives way is felt as a light haptic. In an app with system glass the card reaches under the status bar and follows the screen's corners (55 px, unless the theme keeps its own shapes); elsewhere it takes `radius.card`. New Chat moves to a button at the sidebar's foot, where a thumb reaches it. This holds for the chat, search and assistants pages, in the app and in phone browsers; wider screens and the Office add-in's history drawer are unchanged. For themes: the page carries `sidebar-page-geometry` (`data-sidebar-pushable` on a narrow screen, `data-sidebar-pushed` while pushed, `data-sidebar-moving` while it follows a finger or settles after one), the layer over it `sidebar-scrim-geometry` and `sidebar-scrim-skin` (clear, with the shadow `--sidebar-page-shadow`, set on `:root` and `:root[data-theme="dark"]`; a theme can tint it), the button `data-ui="sidebar-new-chat-button"`. The corner is `--sidebar-page-radius` on `:root`, so the card and its shadow keep the same one; in an app with system glass the 55 px applies unless the theme keeps its own shapes. [#1708](https://github.com/EratoLab/erato/pull/1708), [#1719](https://github.com/EratoLab/erato/pull/1719)
+
+**On a narrow screen settings are pages, like a phone's own settings.** Below 640 px (a phone browser, the Office add-in's task pane) Preferences and the add-in's Settings no longer open as a centred popup with a strip of tabs: they fill the screen inside the safe areas and list their sections as rows. A row opens that section as a page with a back button at the top left and its name as the title; × still closes. On/off voice settings show as switches there (WebKit draws its own switch and gives a light haptic on iPhone; other browsers show the checkbox at the end of the row). Wider screens are unchanged. `ModalBase` gains `placement="fullscreen"` and a `back` button; new theme hooks `settings-page-list` and `modal-back`, and `data-placement="fullscreen"` on `modal-overlay` and `modal-shell`.
+
+**On a phone the composer is one line.** On a narrow touch screen "+", the text field and its buttons now share one line that floats as far from the screen's sides as from its bottom; the model is chosen in the "+" menu, which also shows how many tools are on. Its corners follow `radius.input` up to a capsule; a mouse, wider screens and desktop keep the current layout. [#1678](https://github.com/EratoLab/erato/pull/1678)
+
+**On a phone, controls, menus and text take iOS sizes.** On a narrow touch screen every button is at least 44 px, menu rows are 44 px with 17 px text, message text is 17 px, and form fields keep 16 px text so iOS does not zoom into them. Chat rows in the sidebar show the title and the time, and send is the composer's one filled button. Menus opened from a button keep clear of the status bar and the home bar on every screen. A theme's larger sizes still win; desktop and a mouse or trackpad are unchanged.
+
+**Glass on the navigation layer inside an app with system glass.** Where the page runs inside an app that offers the `systemGlass` capability of `window.ERATO_SHELL` (the iPhone app, unless Reduce Transparency is on), the composer at the foot of a chat, the floating sidebar button, the dialog close and back buttons and the menus become frosted glass mixed from the theme's colours, and the chat scrolls on under the composer. Buttons there become capsules and circles, menus and dialogs take larger corners; a theme keeps its own corners with `"shapes": "theme"` in `theme.json`. Messages and cards stay solid. Phone browsers and desktop are unchanged.
+
+**On a phone, dialogs are bottom sheets.** On a narrow touch screen (under 640 px without a mouse or trackpad) every dialog that does not fill the screen (sharing, connectors, confirmations, file and image previews, the chat title, the assistant browser) rises from the bottom edge at full width with its top corners rounded (`radius.modal`, the larger iOS corner inside an app with system glass) and a grabber. A swipe down on the grabber or the title closes it, while the content below still scrolls; ×, Escape and a tap above it slide it away. It takes its content's height, up to the screen below the status bar, stays clear of the home indicator and ends at an open keyboard; under reduced motion it neither slides in nor out. Settings keep their full-screen pages. New theme hooks `modal-header`, `modal-grabber` and `data-sheet` on `modal-overlay` and `modal-shell`.
+
+**Inside the phone app, settings look like the phone's own.** Where the page runs in an app with system glass, the settings pages sit on the theme's secondary background as sections with 26 px corners (the theme's card corner under `"shapes": "theme"`), rows 52 px tall and the title level with the round back and close buttons. Phone browsers keep the plain pages. New theme hook `settings-page`.
+
+**On a phone, voice mode's button is filled like send.** In the one-line composer the button that starts voice mode, which stands in send's place while the field is empty, takes the theme's primary colour as send does.
+
+#### Bug fixes
+
+**A file that is an image only by name or type no longer fails the answer.** Every file named or typed as an image went to the model as image input, so an SVG, BMP, TIFF or ICO, or a file with a `.png` name that is no PNG, made the provider reject the request and the turn ended without an answer, whether the file was uploaded or returned by a tool, for example an SVG beside its PNG. Only PNG, JPEG, GIF and WebP files now go to the model as image input, decided by the file's leading bytes. Any other file of that kind is handled like a non-image file under the `file_context` budgets: the model gets an SVG's source as text, and the name and reference of a file without readable text. The chat shows these files as before. An image embedded in a PDF that is in another format is not sent either: the model's request for it gets a tool error.
+
+**Beside the open sidebar on a narrow screen the page is out of reach for Tab and screen readers.** Below 640 px, while the open sidebar pushes the chat, search or assistants page aside, that page is `inert` (where a browser has no `inert`, `aria-hidden` at least keeps screen readers out), and the sidebar slid out of view is too. Focus moves into the sidebar when it opens and back to the button that opens it when it closes: by its close button, a tap beside it, a drag, Escape or a pick of a chat.
+
+**Hints on the glass are easier to read.** Inside an app with system glass the composer's placeholder and the muted labels in menus move towards the theme's own text colour (`colors.foreground.muted` mixed with `colors.foreground.primary`), so they stay at 4.5:1 or more over a white or black picture behind the glass for the erato, open-webui-like, trilux and novoferm themes in light and dark. In the built-in dark theme the composer's placeholder reaches 3.9:1 (its typed text 4.75:1). In dark mode the placeholder comes close to the typed text's colour. Outside such an app nothing changes.
+
+**Two more popovers stay clear of the status bar, the home bar and the keyboard.** The chat-history filter's flyout and a composer item's detail keep inside the screen's safe areas and above the on-screen keyboard, as menus already did; menus now also keep clear of a notch at the side in landscape.
+
+**The app fits a phone screen.** On a phone the app was taller than what the browser shows, so the bottom of the composer was cut off; it now takes the visible height. The page declares `viewport-fit=cover` and keeps its own content clear of system bars and display cutouts, so no bands remain around it, and while an on-screen keyboard is open the app and its dialogs take the space above the keyboard instead of sliding out of view. Inside the app, the page background behind everything is now `colors.shell.page` (it was `colors.background.primary`); it shows only where a screen paints no surface of its own.
+
+**Tapping on a phone or tablet feels like tapping.** A touch screen keeps a hover look on whatever was tapped last, so a tapped button or a touched message stayed highlighted after the finger lifted, while nothing showed during the tap itself. Hover looks now apply only under a mouse or trackpad; on a touch screen the same look shows at once while a button, link or menu row is pressed and goes when the finger lifts. Controls that a mouse reveals by hovering (a message's copy, read-aloud and edit buttons, the code-block copy button) are always shown on a touch screen, so the first tap on them acts instead of only revealing them.
+
+**On a narrow screen the sidebar closes after a pick, and notifications stay above the keyboard.** After picking a chat, New Chat, Search, Assistants, Scheduled or a recent assistant in the sidebar on a screen narrower than 640 px, the sidebar closes. Notifications stay above an open on-screen keyboard.
+
+**On a narrow screen a tap beside the open sidebar closes it.** Below 640 px the open sidebar lies over the page, and a tap on the part of the page still showing beside it went to the page (it could focus the composer and open the keyboard) while the sidebar stayed open. A tap on the page beside the open sidebar now only closes the sidebar; Escape closes it too, and focus that was inside it moves to the control that opens it again. The layer that takes the tap is `data-ui="sidebar-scrim"`. The Office add-in's drawer scrim, `drawer-overlay-skin` (colour `colors.overlay.modal`), is now part of the shared stylesheet. Wider screens are unchanged.
+
+**The one-line phone composer says what audio mode is doing, keeps shared links on one line and leaves the keyboard closed after audio mode.** On a narrow touch screen the composer in conversation mode showed an empty field beside the stop button; it now writes "Listening", "Speaking", "Thinking" or "Audio mode is on" where the text field was (the wide composer is unchanged). A link or text shared from another app is followed by a space instead of an empty line, so it fills one line like typed text and the composer grows only when the text wraps; Quote still leaves the empty line. `ChatInputControls.appendToDraft` takes an optional `{ emptyLineAfter: false }` for this. Ending audio mode no longer opens the on-screen keyboard: where a finger is the main pointer (a phone or tablet) the text field does not take focus by itself (the autofocus that `frontend.disable_chat_input_autofocus` turns off no longer applies there).
+
+**Holding a button on a touch screen no longer selects its label.** A long press on a button, menu row, option, tab or switch selected its word and offered Copy, Look Up and Translate, which a native control never does. Without a hovering pointer, those labels are no longer selectable; message text and links stay selectable. [#1675](https://github.com/EratoLab/erato/pull/1675)
+
+**Voice after a phone lock (WebKit on iOS).** After the phone was locked in conversation mode, "Read aloud" and spoken answers stayed silent until the page was reloaded (their audio clock stood still), and listening stopped with "The microphone stopped sending audio…". Now spoken output plays again after unlocking, and the turn that was listening ends quietly; conversation mode listens again once the page is shown, as it does after the home screen; a dictation keeps what was said. A microphone that stops while the page is shown is still reported. [#1670](https://github.com/EratoLab/erato/pull/1670)
+
+**Voice after a phone lock (WebKit on iOS).** After the phone was locked in conversation mode, "Read aloud" and spoken answers stayed silent until the page was reloaded (their audio clock stood still), and listening stopped with "The microphone stopped sending audio…". Now spoken output plays again after unlocking, and the turn that was listening ends quietly; conversation mode listens again once the page is shown, as it does after the home screen; a dictation keeps what was said. A microphone that stops while the page is shown is still reported. Where the revival on return does not take, the next voice to play tries again. [#1670](https://github.com/EratoLab/erato/pull/1670), [#1677](https://github.com/EratoLab/erato/pull/1677)
+
+**An answer that finished during a network break shows by itself.** When the connection dropped for longer than the rest of an answer took, the half-written answer disappeared once the network was back, and the finished one showed only after a reload or leaving the app and coming back. Now the streamed text stays until the stored answer replaces it, also when the person moved to another chat meanwhile; if the stored answer cannot be read yet, it is read again once the network is back or the page is shown again. A reattach that is turned away by a proxy no longer shows the proxy's HTML page as the error text, and the server answers 503 instead of 404 when it cannot tell whether an answer is still running. [#1695](https://github.com/EratoLab/erato/pull/1695)
+
+#### Chores & Developer experience
+
+**A host app can test what the page may send to its system menus.** The "+", model, chat row, history filter and account menus are each described as data by a pure function (`frontend/src/lib/shell/menus/`), and their web menus draw from that description. `frontend/src/lib/shell/contract/systemMenus.v1.schema.json` is the shape a host app that offers `systemMenus: 1` in `window.ERATO_SHELL` may be sent; the page's types for it are generated from the schema (`pnpm shell:types`, checked in CI). `pnpm shell:catalogue` writes every menu in every fixture setting as the request the page would send, a folder per capability, for the host's own tests. Nothing changes in the web app.
+
+**A host app can test the chat list it may be asked to draw.** `chatListPanel.v1.schema.json` is the shape of the whole sidebar as a host app's native side panel would draw it (`chatListPanel: 1`): the header rows, the sections with their folding, filter, loading and "load more", each chat's status, time and menu, swipe actions, New Chat and the account. `describeChatListPanel` (`frontend/src/lib/shell/panel/`) builds it from the same row facts, texts and menus the web sidebar draws, and `pnpm shell:catalogue` writes it for every fixture setting. A contract schema may now use another's shapes (`$ref`). Nothing changes in the web app.
+
+**The chat list can be the phone app's own side panel.** Where the page runs inside an app that offers `chatListPanel: 1` and shows its phone layout, the sidebar sends its list to the app, which draws it as a native panel pushed in from the left edge: the same chats, sections, filter, row menus and account, and each pick does what the web sidebar's does (a confirmation asked through the app's own sheet, Rename and Share in the page's own dialogs). While the app draws it, the page leaves the left edge and the drawer gesture to the app. Where the app answers `unsupported`, or a customer kit draws the list, the web sidebar stays.
+
+**In the phone app the native composer bar sits where the page's composer would.** Where the app draws the composer as its own bar (`composerBar: 1`), the page sends its composer's place with each description, so the bar sits in the middle of an empty chat where the empty-chat layout is centered, at the foot of a conversation, and moves along when the layout changes or the screen turns.
+
+**In the phone app the native panel and composer bar keep out of the page's dialogs and follow its theme.** While a dialog, a sheet or the settings page covers the chat, the native composer bar steps aside and an open native panel closes; both come back when it closes. After switching between light and dark in Appearance, the panel takes the new theme's colours instead of ones that followed the phone's appearance.
+
+#### Deprecations and upgrade notes
+
+- **Hover rules in a theme's `theme.css` should be limited to a mouse or trackpad.** The app's own hover looks now apply only inside `@media (hover: hover) and (pointer: fine)` and show while pressed on a touch screen. A `:hover` rule in `theme.css` still applies on a touch screen and stays on whatever was tapped last; put it inside that media query and add an `:active` twin inside `@media not all and (hover: hover) and (pointer: fine)` (see Theming).
+- **The AI usage notice beneath the chat input is now off by default and never shows on screens narrower than 768 px; the task-approval pre-announcement beneath it is removed for every approval mode.** Set `frontend.show_usage_advisory = true` to restore the notice on wider screens.
+
+## [0.9.0] - 2026-11-23
+
+### Notable changes
+
+#### Features and enhancements
+
+**Assistant Hub and sharing controls.** Deployments can hide the whole-organization option from the direct assistant Share dialog (`assistants.enable_direct_organization_sharing = false`; existing organization grants stay effective and the API still accepts them), limit who may publish, unpublish or make a version current in the Assistant Hub to assistant editors and/or reviewers, per action (`assistant_hub.action_permissions`), and make the whole organization the fixed audience of every Assistant Hub submission (`assistant_hub.force_whole_organization_audience = true`, which hides the audience field). Defaults keep today's behavior. See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md). [#1641](https://github.com/EratoLab/erato/pull/1641), [#1643](https://github.com/EratoLab/erato/pull/1643), [#1647](https://github.com/EratoLab/erato/pull/1647)
+
+**Approval cards and trace rows say what an MCP call does.** Approval cards and trace rows for MCP calls now read as one line on what the call does to what and where ("Create row 'Northwind' in Companies"), with key values, old-to-new changes, recipient counts with outside recipients named, filters in words, what code or SQL found in a command does, and warnings; IDs are resolved to names from earlier tool results in the same chat where possible, and machine IDs are no longer shown. Calls the frontend has no sentence for get a readable generic card, and a card is held back to the generic wording whenever its label disagrees with the tool's name or annotations. Cards read in a fixed order above a decision area with **Allow once** and **Deny** and a smaller "This tool: Always allow · Never allow" row. The trace shows who allowed a call and what happened as two rows, with "Ran without asking" for unprompted writes, and Erato's own Word and Outlook proposals show one summary line. Teams approval cards are now rendered from the same components, so they say what the web card says. Operators can name each MCP server with `mcp_servers.<id>.display_name`; otherwise the server id is shown tidied up. See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md). [#1490](https://github.com/EratoLab/erato/pull/1490), [#1491](https://github.com/EratoLab/erato/pull/1491), [#1492](https://github.com/EratoLab/erato/pull/1492), [#1493](https://github.com/EratoLab/erato/pull/1493), [#1494](https://github.com/EratoLab/erato/pull/1494), [#1495](https://github.com/EratoLab/erato/pull/1495), [#1496](https://github.com/EratoLab/erato/pull/1496), [#1497](https://github.com/EratoLab/erato/pull/1497), [#1530](https://github.com/EratoLab/erato/pull/1530), [#1537](https://github.com/EratoLab/erato/pull/1537), [#1542](https://github.com/EratoLab/erato/pull/1542), [#1554](https://github.com/EratoLab/erato/pull/1554), [#1557](https://github.com/EratoLab/erato/pull/1557), [#1619](https://github.com/EratoLab/erato/pull/1619)
+
+**Model-assisted tool-call labels (alpha).** Where the generic label rules are unsure what an MCP call does, a configured chat provider can pick the label from a skeleton of the call (member names, text lengths and the verb fields and values the tool's schema lists, not free text). Off by default; needs an explicit `tool_labels.chat_provider_id`, and the label never delays an approval card (10 s timeout, no retry). See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md). [#1498](https://github.com/EratoLab/erato/pull/1498), [#1499](https://github.com/EratoLab/erato/pull/1499)
+
+**Quote and Explain on marked text.** Marking text in a finished chat message shows a small toolbar with **Quote** (adds the text to the composer as a quote) and, on assistant messages, **Explain** (a small chat at the passage that is never saved). Both are off by default (`message_text_actions.quote_enabled`, `message_text_actions.explain.enabled`); Explain needs an explicit chat provider that receives the marked text and its message. See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md). [#1566](https://github.com/EratoLab/erato/pull/1566)
+
+**Read aloud (alpha).** An optional speaker button on finished assistant messages reads the answer aloud with a configured voice from the speech-provider registry introduced in 0.8.0. Off by default and independent of the conversational audio modes (`audio_read_aloud.enabled`, `audio_read_aloud.speech_provider`); nothing is stored. See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md). [#1564](https://github.com/EratoLab/erato/pull/1564)
+
+Spoken replies (Audio-back and Read aloud) now clean the copy of the answer sent to the voice: tables and code blocks are replaced by one short sentence in the user's language, footnotes, emoji and unpaired markdown marks are dropped, links are read by their text, and German sentences are split correctly; the chat text is unchanged. [#1572](https://github.com/EratoLab/erato/pull/1572)
+
+**Excel and PowerPoint add-ins (preview).** Excel and PowerPoint get a task pane with the plain Erato chat. The PowerPoint pane can additionally read the presentation and the selection on demand, including a picture of the selected slide, speaker notes, chart data and SmartArt, once the matching `powerpoint_presentation` action facet and `powerpoint_*` client tools from the subscription configuration package are applied. Erato now serves a deployable PowerPoint add-in manifest at `/office-addin/manifest-presentation.xml` (`?distribution=sharepoint` for SharePoint catalogs), configurable under `integrations.ms_office.addin.presentation`; the Excel pane can only be sideloaded from a local manifest for now. The panes are early and only partly verified on real hosts. See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md). [#1559](https://github.com/EratoLab/erato/pull/1559), [#1568](https://github.com/EratoLab/erato/pull/1568), [#1573](https://github.com/EratoLab/erato/pull/1573), [#1574](https://github.com/EratoLab/erato/pull/1574), [#1580](https://github.com/EratoLab/erato/pull/1580), [#1594](https://github.com/EratoLab/erato/pull/1594)
+
+**Word: large changes and long documents.** Editing large Word documents is more reliable. The model is told the real limits of `scoped_edit`, a sparse change is accepted after a complete read instead of resending every unchanged block, harmless slips such as stringified arguments are repaired instead of rejected, and validation errors name the field and limit. Large changes can be written in parts: one proposal card shows a section plan, fills per section while Erato writes (Waiting, Writing, Checking, Ready), and the plan card names sections a smaller retry left out. Earlier cards of large documents show the original text under section titles. These Word improvements need the subscription configuration package (`erato-subscription-content`) to be updated alongside: it carries the Word plan schema (the per-change block cap is lifted and block ids become optional), the prompts that prefer sparse changes after a complete read and section-by-section writing for large changes, and the part tools used by the in-parts flow. Without the update the backend keeps rejecting what its old schema rejected and the in-parts flow stays unused. See the upgrade guide. [#1569](https://github.com/EratoLab/erato/pull/1569), [#1570](https://github.com/EratoLab/erato/pull/1570), [#1571](https://github.com/EratoLab/erato/pull/1571), [#1575](https://github.com/EratoLab/erato/pull/1575), [#1576](https://github.com/EratoLab/erato/pull/1576), [#1581](https://github.com/EratoLab/erato/pull/1581), [#1630](https://github.com/EratoLab/erato/pull/1630), [#1632](https://github.com/EratoLab/erato/pull/1632), [#1634](https://github.com/EratoLab/erato/pull/1634), [#1635](https://github.com/EratoLab/erato/pull/1635), [#1636](https://github.com/EratoLab/erato/pull/1636), [#1637](https://github.com/EratoLab/erato/pull/1637), [#1644](https://github.com/EratoLab/erato/pull/1644)
+
+Teams bot: the bot's own texts are available in German (formal "Sie") from the user's stored language, then the client locale, then the deployment's default language, and generated files and inline images are now delivered in personal chats, group conversations and channels, with images placed in answer order in an Adaptive Card. [#1514](https://github.com/EratoLab/erato/pull/1514), [#1610](https://github.com/EratoLab/erato/pull/1610)
+
+Desktop sidecar: the distribution page offers "Download as .zip" for gateways that block raw `.msi`/`.exe`/`.pkg` downloads, serves macOS `.dmg` and `.pkg` installers (unpersonalized) alongside `.app.zip`, and gained per-file-type icons and correct file sizes; a source whose inventory is still being enumerated but already has searchable documents is now reported and searched as partial coverage instead of as empty. [#1556](https://github.com/EratoLab/erato/pull/1556), [#1558](https://github.com/EratoLab/erato/pull/1558), [#1560](https://github.com/EratoLab/erato/pull/1560), [#1561](https://github.com/EratoLab/erato/pull/1561), [#1587](https://github.com/EratoLab/erato/pull/1587)
+
+Files an assistant message outputs (generated or MCP-created files) now show a download button. [#1602](https://github.com/EratoLab/erato/pull/1602)
+
+System-prompt templates can use `_no_assistant` variants of the four user-profile placeholders (`erato_inject_user_preference_nickname`, `..._job_title`, `..._assistant_custom_instructions`, `..._assistant_additional_information`), which render the saved value only in chats without an assistant; upgrade the backend before editing templates to use them. [#1645](https://github.com/EratoLab/erato/pull/1645)
+
+Language settings (`i18n.language.*` and `frontend.translation_po_compilation_mode`) now reload at runtime from the admin panel without a restart. [#1628](https://github.com/EratoLab/erato/pull/1628)
+
+#### Stability improvements
+
+- Chat survives a dropped connection: the chat shows "Connection lost. Reconnecting…", waits, and re-attaches to the answer with backoff when the server is reachable again, keeping the answer where the user was reading; queries wait while offline and Stop works offline. A reverse proxy that holds back server-sent events for more than 30 seconds causes re-attaches. [#1582](https://github.com/EratoLab/erato/pull/1582)
+- Long chats and long thinking stay responsive while streaming: only the streaming answer re-renders, long thinking shows its newest lines in a fixed-height window instead of re-parsing everything, and folding a long trace no longer blanks the screen (in the Word pane a streamed chunk went from 31 ms to 1.5 ms at 64 messages). [#1609](https://github.com/EratoLab/erato/pull/1609), [#1622](https://github.com/EratoLab/erato/pull/1622), [#1624](https://github.com/EratoLab/erato/pull/1624)
+- The desktop sidecar's indexing status in Settings is steadier and shows blocked sources; this needs a sidecar release implementing protocol 0.1.45. [#1484](https://github.com/EratoLab/erato/pull/1484)
+
+#### Bug fixes
+
+- MCP results flagged `isError` are now stored and shown as failed calls instead of successes, with the server's content still returned to the model so it can recover. [#1486](https://github.com/EratoLab/erato/pull/1486)
+- MCP tools with the same name on two servers no longer shadow each other; colliding tools (and tools colliding with an Erato built-in) are offered to the model as `<server>__<tool>`, and model-visible names change only for colliding tools. [#1626](https://github.com/EratoLab/erato/pull/1626)
+- MCP file arguments accept a base64-encoded `erato-file://<UUID>` handle as well as the plain URI, and an argument at a file-content schema path that is not a valid handle now fails the tool call with an error naming the field instead of passing through. [#1601](https://github.com/EratoLab/erato/pull/1601)
+- Word reliability fixes: Apply no longer fails with a false "document changed" after Word for Mac's AutoRecovery save or in documents with embedded fonts, Regenerate and Edit re-read the current document, reads no longer fail repeatedly in long chats, and on Word for Windows adding a table in the document's table style no longer ends as interrupted. [#1565](https://github.com/EratoLab/erato/pull/1565), [#1608](https://github.com/EratoLab/erato/pull/1608), [#1631](https://github.com/EratoLab/erato/pull/1631), [#1638](https://github.com/EratoLab/erato/pull/1638)
+- The Office add-in renews its sign-in session before it ends and recovers every request from a proxy sign-in answer, so reads no longer time out with "Word didn't respond" after a lapsed session. [#1612](https://github.com/EratoLab/erato/pull/1612)
+- Assistant descriptions render Markdown correctly in the Assistant Hub and the assistant welcome screen. [#1642](https://github.com/EratoLab/erato/pull/1642)
+
+#### Deprecations and upgrade notes
+
+See [`upgrade_guides/0_8_0_to_0_9_0.md`](upgrade_guides/0_8_0_to_0_9_0.md) for before/after examples and the new configuration worth adopting.
+
+- **Audio-back is now on by default where a speech provider is configured.** Users who have not chosen otherwise get spoken replies; the choice is stored in the browser. [#1540](https://github.com/EratoLab/erato/pull/1540)
+- **Conversational voice replies are no longer stored by default, and the "Spoken" line is hidden.** Set `audio_conversational.keep_reply_audio = true` and `audio_conversational.reply_speech.show_in_chat = true` to restore the previous behavior; recordings stored earlier stay fetchable by chat members. Migration `0075` is additive. [#1648](https://github.com/EratoLab/erato/pull/1648)
+- **Update the subscription configuration package (`erato-subscription-content`) for Word large edits and the PowerPoint add-in.** The Word plan schema, prompts and part tools and the PowerPoint action facet and client tools live in that package, not in Erato; the new Word and PowerPoint behavior only takes full effect once it is updated. [#1569](https://github.com/EratoLab/erato/pull/1569), [#1570](https://github.com/EratoLab/erato/pull/1570), [#1571](https://github.com/EratoLab/erato/pull/1571), [#1635](https://github.com/EratoLab/erato/pull/1635), [#1568](https://github.com/EratoLab/erato/pull/1568)
+- **Composer tool chips are icon-only in the mobile and Office add-in layouts** unless `facets.facets.<id>.show_indicator_with_display_name` (per facet) or `facets.show_facet_indicator_with_display_name` (global, default `false`) is set. [#1541](https://github.com/EratoLab/erato/pull/1541)
+
+#### Security
+
+- File previews are always served with `X-Content-Type-Options: nosniff`, and previews whose type can carry active content (anything except PDF and the raster images bmp, gif, jpeg, png and webp, so SVG, HTML, XML and similar) get a sandboxing `Content-Security-Policy`; an SVG opened directly in its own tab no longer loads anything it references, including embedded `data:` images. Custom component kits that embed preview URLs in an iframe or object should re-check them. [#1551](https://github.com/EratoLab/erato/pull/1551)
+- MCP approval cards no longer let two IDs differ by an invisible emoji selector, give no name to IDs made only of non-ASCII digits, and keep warnings and buttons in view on tall cards. [#1517](https://github.com/EratoLab/erato/pull/1517)
+
+#### Observability
+
+- Each Office add-in pane (Word, Excel, PowerPoint, Outlook) reports once per start to `POST /api/v1beta/me/office-host-report`, counted in the new Prometheus counter `erato_office_addin_pane_starts_total{host, platform, api_set, tier}`; every label is an allowlisted value and no user data is collected. [#1579](https://github.com/EratoLab/erato/pull/1579)
+
+#### Dependency changes
+
+- Updated the Rust toolchain to 1.99.1 and the `jsonschema` validation library to 0.32.1. [#1550](https://github.com/EratoLab/erato/pull/1550), [#1581](https://github.com/EratoLab/erato/pull/1581)
+
+#### Full list of changes
+
+
+- Run the desktop sidecar tools as jobs and remove the signed local-evidence path: protocol 0.1.44, explicit strict_mode, frontend job path (ERMAIN-1094, ERMAIN-1095, ERMAIN-1096) [#1473](https://github.com/EratoLab/erato/pull/1473)
+- Remove unstable durable client tool calls from upgrade guide [#1478](https://github.com/EratoLab/erato/pull/1478)
+- Mention Exchange SE Add-In in upgrade guide [#1479](https://github.com/EratoLab/erato/pull/1479)
+- Park the turn durably while a strict sidecar review is pending (ERMAIN-1104) [#1480](https://github.com/EratoLab/erato/pull/1480)
+- ERMAIN-1107: Scheduled deliveries, one table and executor for timed messages to users [#1481](https://github.com/EratoLab/erato/pull/1481)
+- ERMAIN-1108: Teams bot inactivity nudge, a "Did you know…?" tip after N days without activity (PAI-950) [#1482](https://github.com/EratoLab/erato/pull/1482)
+- More stable licycle status for sidecar [#1484](https://github.com/EratoLab/erato/pull/1484)
+- Store MCP results flagged isError as failed tool calls (ERMAIN-1122) [#1486](https://github.com/EratoLab/erato/pull/1486)
+- Fill a server's user-consent argument from Erato's own approval decision (ERMAIN-1123) [#1487](https://github.com/EratoLab/erato/pull/1487)
+- Serve a per-deployment desktop UI package to sidecars: ui artifact, assembler, token endpoints, protocol 0.1.46 (ERMAIN-1121) [#1488](https://github.com/EratoLab/erato/pull/1488)
+- Use random keys in the desktop UI package token tests (ERMAIN-1121) [#1489](https://github.com/EratoLab/erato/pull/1489)
+- Show the MCP server display name on approval cards and in the trace (ERMAIN-1126) [#1490](https://github.com/EratoLab/erato/pull/1490)
+- Label every MCP call in the backend and store the label on approval requests, tool rows and child approvals (ERMAIN-1127) [#1491](https://github.com/EratoLab/erato/pull/1491)
+- Resolve the IDs in a tool-call label to names and old values from earlier tool results in the chat (ERMAIN-1129) [#1492](https://github.com/EratoLab/erato/pull/1492)
+- Label MCP tool calls with generic rules, and show the generic label when the verb disagrees with the tool's name, verb fields or annotations (ERMAIN-1130) [#1493](https://github.com/EratoLab/erato/pull/1493)
+- Keep structured results, https links and embedded resources from MCP results on the tool row, out of the model's replay (ERMAIN-1131) [#1494](https://github.com/EratoLab/erato/pull/1494)
+- Show approval and result as separate rows in the tool trace, with a "ran without asking" state (ERMAIN-1125) [#1495](https://github.com/EratoLab/erato/pull/1495)
+- Show the gist card before approval and after the run, with the readable generic card as fallback (ERMAIN-1128) [#1496](https://github.com/EratoLab/erato/pull/1496)
+- Show Erato's own Word and Outlook proposals as one summary line next to their existing cards (ERMAIN-1132) [#1497](https://github.com/EratoLab/erato/pull/1497)
+- Keep a model's tool-call label mapping per user, tool and argument shape, and use it where the rules are unsure (ERMAIN-1134) [#1498](https://github.com/EratoLab/erato/pull/1498)
+- Label the MCP calls the rules are unsure of with a configured model, on the running row and the parked card (ERMAIN-1133) [#1499](https://github.com/EratoLab/erato/pull/1499)
+- Relay the desktop UI package to sidecars when their direct download fails: protocol 0.1.47 (ERDSCAR-100) [#1501](https://github.com/EratoLab/erato/pull/1501)
+- Close the shared component gaps for the Scheduled page (ERMAIN-1142) [#1502](https://github.com/EratoLab/erato/pull/1502)
+- Store the user's time zone and language from Teams and the web client (ERMAIN-1111) [#1503](https://github.com/EratoLab/erato/pull/1503)
+- Add the Scheduled page shell behind a flag (ERMAIN-1139) [#1504](https://github.com/EratoLab/erato/pull/1504)
+- Repeating triggers for scheduled items: recurrence rule, next occurrence, DST-safe (ERMAIN-1138) [#1505](https://github.com/EratoLab/erato/pull/1505)
+- Scheduled items API: list, create, edit, snooze and cancel the user's reminders (ERMAIN-1137) [#1506](https://github.com/EratoLab/erato/pull/1506)
+- Assemble desktop UI packages up to 16 MiB unpacked (ERMAIN-1136) [#1507](https://github.com/EratoLab/erato/pull/1507)
+- ERMAIN-1109: Teams nudge settings reload at runtime, so the admin panel can change them without a restart [#1508](https://github.com/EratoLab/erato/pull/1508)
+- Scheduled page: data from the scheduled items API, browser time zone to the profile (ERMAIN-1139, ERMAIN-1111) [#1509](https://github.com/EratoLab/erato/pull/1509)
+- Scheduled page: delete finished items, templates from config, page flag (ERMAIN-1141) [#1510](https://github.com/EratoLab/erato/pull/1510)
+- Scheduled item form and templates: new, edit, schedule again (ERMAIN-1140, ERMAIN-1141) [#1511](https://github.com/EratoLab/erato/pull/1511)
+- Review list primitives for the desktop review window (ERDSCAR-101) [#1512](https://github.com/EratoLab/erato/pull/1512)
+- ERMAIN-1112: Done, Snooze 30 min and Tomorrow 9:00 on the reminder card [#1513](https://github.com/EratoLab/erato/pull/1513)
+- ERMAIN-1144: Teams bot texts in German from the user's stored language [#1514](https://github.com/EratoLab/erato/pull/1514)
+- Name the requesting client on the review request: protocol 0.1.48 (ERMAIN-1145) [#1515](https://github.com/EratoLab/erato/pull/1515)
+- Bound the desktop UI archive unpack, cover the composition in the digest and drop unused KaTeX fonts (ERMAIN-1136) [#1516](https://github.com/EratoLab/erato/pull/1516)
+- Warn about selectors on plain digits, give non-ASCII digit IDs no name, and keep a tall approval card's warnings and buttons in view (ERMAIN-1146) [#1517](https://github.com/EratoLab/erato/pull/1517)
+- Reminders by chat: create, list and cancel tools, and the Teams confirmation card (ERMAIN-902) [#1518](https://github.com/EratoLab/erato/pull/1518)
+- Reminders by chat: web confirmation card and Scheduled sidebar warning dot (ERMAIN-902) [#1519](https://github.com/EratoLab/erato/pull/1519)
+- Library building blocks and component kit slots for the desktop windows (ERMAIN-1149) [#1521](https://github.com/EratoLab/erato/pull/1521)
+- Scheduled: name the deployment's Teams app, not Erato (ERMAIN-1148) [#1522](https://github.com/EratoLab/erato/pull/1522)
+- Carry dark mode and text size to the review window, offer the UI package from the add-in, report library drift (ERMAIN-1150) [#1523](https://github.com/EratoLab/erato/pull/1523)
+- Ask before reminder writes by chat: approval kind for built-in tools (ERMAIN-1147) [#1524](https://github.com/EratoLab/erato/pull/1524)
+- Compare the generated component registry with the commit in CI (ERMAIN-1149) [#1525](https://github.com/EratoLab/erato/pull/1525)
+- ERMAIN-1006: Outlook delegated tasks check calendar availability through the user's pane [#1527](https://github.com/EratoLab/erato/pull/1527)
+- ERMAIN-1003: Word delegated tasks read their part of the document through the user's pane [#1528](https://github.com/EratoLab/erato/pull/1528)
+- ERMAIN-1007: Teams delegated tasks behave correctly without a client [#1529](https://github.com/EratoLab/erato/pull/1529)
+- Approval cards and trace rows say what an MCP call changes (ERMAIN-1151) [#1530](https://github.com/EratoLab/erato/pull/1530)
+- Reminder that carries the chat: context line and Continue here (ERMAIN-1113) [#1531](https://github.com/EratoLab/erato/pull/1531)
+- Teams list of upcoming reminders with per-row Cancel, /reminders (ERMAIN-1114) [#1532](https://github.com/EratoLab/erato/pull/1532)
+- Create with chat: built-in Schedule facet, open a chat with facets preselected (ERMAIN-1143) [#1533](https://github.com/EratoLab/erato/pull/1533)
+- Stop asking about files already shared in the desktop app's review (ERMAIN-1154) [#1534](https://github.com/EratoLab/erato/pull/1534)
+- Keep a task's question in the approval slot while the response's own call waits (ERMAIN-1156) [#1535](https://github.com/EratoLab/erato/pull/1535)
+- Show a strict review in the approval slot, with Open and Ask again (ERMAIN-1157) [#1536](https://github.com/EratoLab/erato/pull/1536)
+- Approval cards say what really changes, fixed from checks on real calls (ERMAIN-1160) [#1537](https://github.com/EratoLab/erato/pull/1537)
+- Mark a chat "Action required" only for a real decision and settle an archived task's slot (ERMAIN-1158) [#1538](https://github.com/EratoLab/erato/pull/1538)
+- Install the backend test packages directly instead of through the apt cache action (ERMAIN-1163) [#1539](https://github.com/EratoLab/erato/pull/1539)
+- Make audio-back the default behaviour if available [#1540](https://github.com/EratoLab/erato/pull/1540)
+- Honor icons-only facet display in mobile and add-in layouts [#1541](https://github.com/EratoLab/erato/pull/1541)
+- Approval cards hotfix: no lost warnings, no wrong names or places, readable failed rows (ERMAIN-1171) [#1542](https://github.com/EratoLab/erato/pull/1542)
+- Show a task's review in the approval slot of the chat it runs for, with Open, and say when it ended (ERMAIN-1167) [#1543](https://github.com/EratoLab/erato/pull/1543)
+- A reviewed sidecar tool set to Ask asks only in the strict review (ERMAIN-1155) [#1544](https://github.com/EratoLab/erato/pull/1544)
+- The tool-call limit's stop asks the tasks' questions too (ERMAIN-1164) [#1545](https://github.com/EratoLab/erato/pull/1545)
+- A task's wait for the device can be stopped from the chat (ERMAIN-1165) [#1546](https://github.com/EratoLab/erato/pull/1546)
+- A task's expired review reads as expired, not declined (ERMAIN-1166) [#1547](https://github.com/EratoLab/erato/pull/1547)
+- A client tool call the turn waits on shows as waiting on the trace (ERMAIN-1152) [#1548](https://github.com/EratoLab/erato/pull/1548)
+- Say an archived task's run was archived and tidy the consent review's helpers (ERMAIN-1168) [#1549](https://github.com/EratoLab/erato/pull/1549)
+- Update Rust to 1.99.1 [#1550](https://github.com/EratoLab/erato/pull/1550)
+- File previews are served with nosniff, and previews that can carry active content get a sandboxing Content-Security-Policy [#1551](https://github.com/EratoLab/erato/pull/1551)
+- Say the strict review's policy check runs while a model can decide it (ERDSCAR-106) [#1552](https://github.com/EratoLab/erato/pull/1552)
+- MCP servers that opt in with surface_hints learn which surface a tool call comes from and which content types it accepts [#1553](https://github.com/EratoLab/erato/pull/1553)
+- A batch row's plain operation value never lets the card say that no row deletes (ERMAIN-1173) [#1554](https://github.com/EratoLab/erato/pull/1554)
+- Build the mock MCP server before waiting for it to start in the backend test setup [#1555](https://github.com/EratoLab/erato/pull/1555)
+- Add "Download as .zip" button for desktop-sidecar downloads [#1556](https://github.com/EratoLab/erato/pull/1556)
+- An MCP approval card reads in a fixed order above a decision area that asks where the action runs, with Allow once and Deny above the tool's standing answers (ERMAIN-1178) [#1557](https://github.com/EratoLab/erato/pull/1557)
+- Fix display of file sizes on distribution page [#1558](https://github.com/EratoLab/erato/pull/1558)
+- Excel and PowerPoint get a plain Erato chat task pane, sideloaded from local manifests [#1559](https://github.com/EratoLab/erato/pull/1559)
+- Add icons and adjust color for distribution page [#1560](https://github.com/EratoLab/erato/pull/1560)
+- Add support for .dmg and .pkg macOS sidecar distribution [#1561](https://github.com/EratoLab/erato/pull/1561)
+- A tool's MCP Apps view shows in the web app, render-only, in a sandboxed frame on the server's sandbox origin [#1562](https://github.com/EratoLab/erato/pull/1562)
+- Scheduled form: validate at submit against the now prop (fixes red "test frontend") [#1563](https://github.com/EratoLab/erato/pull/1563)
+- ERMAIN-1183: Read aloud button on assistant messages [#1564](https://github.com/EratoLab/erato/pull/1564)
+- Word: compare embedded fonts alike under any obfuscation key (ERMAIN-1189) [#1565](https://github.com/EratoLab/erato/pull/1565)
+- ERMAIN-1184: Actions on marked text in chat messages (Quote, Explain) [#1566](https://github.com/EratoLab/erato/pull/1566)
+- ERMAIN-1190: Turn instructions, a per-turn instruction slot with types; first type spoken_reply [#1567](https://github.com/EratoLab/erato/pull/1567)
+- ERMAIN-1191: PowerPoint pane reads slides and the selection on demand, by host capability [#1568](https://github.com/EratoLab/erato/pull/1568)
+- ERMAIN-1193: Word scoped edits name their limits; no block cap per change [#1569](https://github.com/EratoLab/erato/pull/1569)
+- ERMAIN-1195: Word plans accept sparse changes after a complete read [#1570](https://github.com/EratoLab/erato/pull/1570)
+- ERMAIN-1194: Word plans: fix harmless slips instead of rejecting them [#1571](https://github.com/EratoLab/erato/pull/1571)
+- ERMAIN-1197: Spoken replies: clean the text sent to the voice and split German sentences correctly [#1572](https://github.com/EratoLab/erato/pull/1572)
+- ERMAIN-1198: PowerPoint pane attaches a picture of the selected slide to the message [#1573](https://github.com/EratoLab/erato/pull/1573)
+- ERMAIN-1200: PowerPoint slide reads take notes, chart data and SmartArt from the presentation file [#1574](https://github.com/EratoLab/erato/pull/1574)
+- ERMAIN-1196: Word plans: errors name the change the model sent; a dead turn ends with a plain sentence [#1575](https://github.com/EratoLab/erato/pull/1575)
+- ERMAIN-1192: A failed schema check names the field and the limit [#1576](https://github.com/EratoLab/erato/pull/1576)
+- ERMAIN-1201: Conversational audio: the silence that ends a turn is a setting [#1577](https://github.com/EratoLab/erato/pull/1577)
+- Add custom token exchange for MCP servers [#1578](https://github.com/EratoLab/erato/pull/1578)
+- ERMAIN-1205: Count Office add-in pane starts by host, platform and PowerPoint read tier [#1579](https://github.com/EratoLab/erato/pull/1579)
+- ERMAIN-1207: Serve a PowerPoint add-in manifest customers can deploy [#1580](https://github.com/EratoLab/erato/pull/1580)
+- ERMAIN-1208: A mistake inside an entry or a repair patch names the field [#1581](https://github.com/EratoLab/erato/pull/1581)
+- ERMAIN-1185/1210: Chat survives a dropped connection and keeps the answer in place [#1582](https://github.com/EratoLab/erato/pull/1582)
+- ERMAIN-1211: Conversational audio speaks approval cards and waits for the decision [#1584](https://github.com/EratoLab/erato/pull/1584)
+- ERMAIN-1213: Tool labels: reads get a verb, for the spoken card only [#1585](https://github.com/EratoLab/erato/pull/1585)
+- ERMAIN-1212: Understand what the user says while an approval card waits [#1586](https://github.com/EratoLab/erato/pull/1586)
+- Show partial coverage sidecar status [#1587](https://github.com/EratoLab/erato/pull/1587)
+- ERMAIN-1214: Spoken approval cards: one logic for what is said next, one ranking with the card, sentences in the catalogs [#1589](https://github.com/EratoLab/erato/pull/1589)
+- ERMAIN-1215: Tool approvals: ask for a change instead of deciding [#1590](https://github.com/EratoLab/erato/pull/1590)
+- ERMAIN-1218: Spoken approval cards: listening and navigation by voice [#1591](https://github.com/EratoLab/erato/pull/1591)
+- ERMAIN-1220: Spoken approval cards: change requests by voice [#1592](https://github.com/EratoLab/erato/pull/1592)
+- ERMAIN-1219: Spoken approval cards: sentence for reads, SQL reads described [#1593](https://github.com/EratoLab/erato/pull/1593)
+- ERMAIN-1221: PowerPoint reads: apply the first run on PowerPoint for Windows [#1594](https://github.com/EratoLab/erato/pull/1594)
+- ERMAIN-1223: Spoken approval cards: difference reading follow-ups [#1595](https://github.com/EratoLab/erato/pull/1595)
+- ERMAIN-1226: Spoken approval cards: dictated text named as unchanged or changed [#1596](https://github.com/EratoLab/erato/pull/1596)
+- ERMAIN-1225: Conversational audio: talking over the voice [#1597](https://github.com/EratoLab/erato/pull/1597)
+- MCP Apps views sit in the message like part of the answer, can save files through the host, and read-only MCP tools show as one plain step [#1598](https://github.com/EratoLab/erato/pull/1598)
+- ERMAIN-1224: Spoken approval cards: field names a person would say [#1599](https://github.com/EratoLab/erato/pull/1599)
+- ERMAIN-1227: Spoken approval cards: how much is said and how it is worded [#1600](https://github.com/EratoLab/erato/pull/1600)
+- Handle base64 encoded erato-file:// links in tool call requests [#1601](https://github.com/EratoLab/erato/pull/1601)
+- Add download button to file outputs on assistant messages [#1602](https://github.com/EratoLab/erato/pull/1602)
+- ERMAIN-1229: Audio-back can be switched on in the Vite dev frontend [#1603](https://github.com/EratoLab/erato/pull/1603)
+- ERMAIN-1231: Conversational audio hears short words and transcribes only speech [#1604](https://github.com/EratoLab/erato/pull/1604)
+- ERMAIN-1234: Spoken approval cards: correctness around a card listened to [#1605](https://github.com/EratoLab/erato/pull/1605)
+- Add `unreviewed` status for config attributes [#1606](https://github.com/EratoLab/erato/pull/1606)
+- ERMAIN-1239..1242: fixes from the staging Dynamics voice test [#1607](https://github.com/EratoLab/erato/pull/1607)
+- ERMAIN-1248/1251: Word plans survive Word for Mac's AutoRecovery save; replays read the current document [#1608](https://github.com/EratoLab/erato/pull/1608)
+- Long thinking no longer slows the chat or blanks the screen when it folds (ERMAIN-1249) [#1609](https://github.com/EratoLab/erato/pull/1609)
+- ERMAIN-1250 Deliver generated files and inline images in Teams [#1610](https://github.com/EratoLab/erato/pull/1610)
+- ERMAIN-1252: Office add-in renews its session before it ends and recovers every request [#1612](https://github.com/EratoLab/erato/pull/1612)
+- ERMAIN-1243: A picture a client tool returns reaches the model and the result says so [#1613](https://github.com/EratoLab/erato/pull/1613)
+- ERMAIN-1254: Conversational audio: spoken wait lines while the answer loads [#1614](https://github.com/EratoLab/erato/pull/1614)
+- ERMAIN-1255: PowerPoint pane: Erato can look at a slide [#1615](https://github.com/EratoLab/erato/pull/1615)
+- ERMAIN-1259: Approving by voice, stage 1: the phrase „Ich bestätige“ / „I confirm“ [#1616](https://github.com/EratoLab/erato/pull/1616)
+- MCP Apps: load the view as the sandbox frame's srcdoc [#1617](https://github.com/EratoLab/erato/pull/1617)
+- ERMAIN-1236: A reply's voice keeps counting as speaking through a dry spell; a short reply plays at once [#1618](https://github.com/EratoLab/erato/pull/1618)
+- Teams approval cards show what the web card shows (ERMAIN-1257) [#1619](https://github.com/EratoLab/erato/pull/1619)
+- ERMAIN-1271: Approving by voice: the record must be heard, refusals checked, receipts shared, SQL reads on screen [#1620](https://github.com/EratoLab/erato/pull/1620)
+- Streaming in a long chat renders only the streaming answer (ERMAIN-1273) [#1622](https://github.com/EratoLab/erato/pull/1622)
+- ERMAIN-1237: Voice language data per language from configuration [#1623](https://github.com/EratoLab/erato/pull/1623)
+- ERMAIN-1278: Streaming a chunk no longer walks the whole chat [#1624](https://github.com/EratoLab/erato/pull/1624)
+- MCP Apps views receive ui/resource-teardown before their frame is removed [#1625](https://github.com/EratoLab/erato/pull/1625)
+- MCP tools with the same name on two servers no longer shadow each other [#1626](https://github.com/EratoLab/erato/pull/1626)
+- MCP Apps views ask for their own process, show a placeholder and report failures early [#1627](https://github.com/EratoLab/erato/pull/1627)
+- Make internationalization config runtime reloadable [#1628](https://github.com/EratoLab/erato/pull/1628)
+- ERMAIN-1286: Replies in conversation keep a complete written answer apart from what the voice says [#1629](https://github.com/EratoLab/erato/pull/1629)
+- ERMAIN-1287: Word plans name the sections a smaller retry left out [#1630](https://github.com/EratoLab/erato/pull/1630)
+- ERMAIN-1274: Word reads: earlier tool calls replay as real calls [#1631](https://github.com/EratoLab/erato/pull/1631)
+- ERMAIN-1288: Earlier Word cards of large documents show the original text and section titles [#1632](https://github.com/EratoLab/erato/pull/1632)
+- ERMAIN-1290: Voice switches live, startup re-check of configured words [#1633](https://github.com/EratoLab/erato/pull/1633)
+- ERMAIN-1291: A submission's part calls stage its draft inside one turn [#1634](https://github.com/EratoLab/erato/pull/1634)
+- ERMAIN-1293: Large Word changes go as a section plan, parts in plain text and a finish [#1635](https://github.com/EratoLab/erato/pull/1635)
+- ERMAIN-1298: Word parts and the finish are checked for numbers, terms, scope and references [#1636](https://github.com/EratoLab/erato/pull/1636)
+- ERMAIN-1297: Word card rows fill per section while Erato writes, with Leave out per row [#1637](https://github.com/EratoLab/erato/pull/1637)
+- ERMAIN-1306: Word PC applies a new table in the document's table style without ending as interrupted [#1638](https://github.com/EratoLab/erato/pull/1638)
+- Play the spoken answer after an approval in full [#1639](https://github.com/EratoLab/erato/pull/1639)
+- Conversational audio keeps the microphone open across turns [#1640](https://github.com/EratoLab/erato/pull/1640)
+- Add option to disable direct sharing with whole organization [#1641](https://github.com/EratoLab/erato/pull/1641)
+- Render Markdown of assistant description correctly in hub [#1642](https://github.com/EratoLab/erato/pull/1642)
+- Make assistant hubs action access configurable between editors/reviewers [#1643](https://github.com/EratoLab/erato/pull/1643)
+- ERMAIN-1308: Word: a large rewrite shows as one calm card and one step in the chat; older cards fold [#1644](https://github.com/EratoLab/erato/pull/1644)
+- Add _no_asssistant variants of user preference prompt injections [#1645](https://github.com/EratoLab/erato/pull/1645)
+- Keep wait lines going after a spoken part before a tool call [#1646](https://github.com/EratoLab/erato/pull/1646)
+- Add config to force whole organization audience for all assistant hub [#1647](https://github.com/EratoLab/erato/pull/1647)
+- Voice traces in the chat are optional; reply voice not stored by default [#1648](https://github.com/EratoLab/erato/pull/1648)
+- Spoken lookup lines for Dynamics and Business Central reads [#1649](https://github.com/EratoLab/erato/pull/1649)
+
+## [0.8.0] - 2026-11-03
+
+### Notable changes
+
+#### Features and enhancements
+
+**Text-to-speech ("Audio-back") for conversational voice mode.** When enabled, the assistant's reply is now also spoken aloud, streamed sentence-by-sentence as it's generated rather than waiting for the full reply. Configure independently of chat/transcription via a new `[speech_providers.provider.<id>]` registry (kinds: `openai`, `openai_realtime`, `gemini`, `gemini_live`) and switch it on per deployment with `audio_conversational.speech_provider = "<id>"`. Spoken audio is saved as a WAV file attached to the assistant message, so replaying it after a reload doesn't call the provider again; a synthesis failure leaves the text response available. See [`upgrade_guides/0_7_0_to_0_8_0.md`](upgrade_guides/0_7_0_to_0_8_0.md) for configuration examples. [#1431](https://github.com/EratoLab/erato/pull/1431), [#1437](https://github.com/EratoLab/erato/pull/1437), [#1440](https://github.com/EratoLab/erato/pull/1440), [#1442](https://github.com/EratoLab/erato/pull/1442), [#1444](https://github.com/EratoLab/erato/pull/1444)
+
+Operators can archive a retired chat or speech provider while keeping its historical data (display name, historical token prices), and redirect old provider IDs to a successor with `replacement_providers = [{ old = "...", new = "..." }]`; existing permission grants and cost reporting follow the replacement automatically. [#1438](https://github.com/EratoLab/erato/pull/1438)
+
+**Composer context chips.** The composer and sent messages now consistently show what context and tools a send will carry, across Outlook, Word, and Teams: a "sent with" row on sent messages, a locked chip for the facet or transcript a reply carries, and a unified tool-chips row next to the model selector. Includes preview/state-correctness fixes along the way (Outlook draft-row superseded/not-sent states, Word's "Document not included" state, Teams kit attachment removal) and follow-up polish from manual testing (recording-tile cancel/retry wording, shared tile layout, Word's comment picker, Outlook draft re-reading, an i18n catalog-layering bug). [#1406](https://github.com/EratoLab/erato/pull/1406), [#1425](https://github.com/EratoLab/erato/pull/1425), [#1441](https://github.com/EratoLab/erato/pull/1441)
+
+Delegated tasks now run on an explicit, reported model — resolved once at launch from the task facet's configured model or the parent turn's model — instead of silently inheriting whatever the origin assistant's default happened to be; the resolved model is shown on every task envelope/result card and preserved across retries. Configure per facet with `facets.facets.<id>.child_chat_provider`, or a priority list via `child_chat_providers`. [#1407](https://github.com/EratoLab/erato/pull/1407)
+
+**SharePoint/OneDrive filename search.** The upload picker's cloud-file search can now search filenames (and drive/site names) across every configured, delegated-access SharePoint source in one request, instead of only browsing one drive at a time. Disable with `integrations.sharepoint.file_search_enabled = false` if your deployment's forwarded Graph token only grants `Files.Read` — cross-drive search needs the broader `Files.Read.All` or `Sites.Read.All`; see the upgrade guide. [#1432](https://github.com/EratoLab/erato/pull/1432), [#1445](https://github.com/EratoLab/erato/pull/1445)
+
+**Desktop sidecar: Intune distribution, multi-environment installs, and Outlook add-in pinning.** The Windows sidecar installer now packages for Microsoft Intune (`.intunewin`) and supports installing multiple environments (e.g. staging and production) side-by-side via new `desktop_sidecar.launch_suffix`/`product_code`/`upgrade_code` keys. Deployments can opt in to having the sidecar automatically pin the Outlook add-in (and its task panes on classic Outlook for Windows) via three new `desktop_sidecar.organization_configuration` keys. A strict local-evidence sidecar's settings (source selection, indexing speed, status, permissions, connection actions) are now shown in the web Settings tab instead of being hidden, strict local delegation can pin a plaintext `http` backend origin for development setups, and approved local-evidence files from a strict sidecar now carry their source Outlook message's provenance so previews can link back to it. [#1422](https://github.com/EratoLab/erato/pull/1422), [#1430](https://github.com/EratoLab/erato/pull/1430), [#1450](https://github.com/EratoLab/erato/pull/1450), [#1454](https://github.com/EratoLab/erato/pull/1454), [#1462](https://github.com/EratoLab/erato/pull/1462)
+
+Teams transcripts now render as their grouped conversation everywhere they appear in Erato — on sent messages and on sidecar tool output — not only in the Teams add-in's own composer. [#1403](https://github.com/EratoLab/erato/pull/1403)
+
+Teams bot `messaging_endpoint` now accepts a URL with a gateway path prefix, not just a bare origin or the exact messages path, so the bot can sit behind an API gateway. [#1429](https://github.com/EratoLab/erato/pull/1429)
+
+**Word: read large documents section by section.** A document too large to read in one pass can now be read without write access, section by section, guided by an outline that reports each section's size, instead of failing outright. [#1452](https://github.com/EratoLab/erato/pull/1452) (built on a paragraph-mark capture fix, [#1458](https://github.com/EratoLab/erato/pull/1458))
+
+Fixed uploading the Word add-in's manifest to a SharePoint app catalog, which previously triggered a warning for using ribbon commands incompatible with that distribution path; the manifest endpoint now serves a catalog-specific variant on request. [#1434](https://github.com/EratoLab/erato/pull/1434)
+
+The Outlook add-in's Exchange Server/SE manifest is now generated from the same source as the Exchange Online manifest and declares pinning, shared-folder, and no-item-context support — verify these against your specific Exchange SE/Outlook version before relying on them. [#1466](https://github.com/EratoLab/erato/pull/1466)
+
+Assistants can now define a custom welcome message and starter prompts, shown when starting a new chat with that assistant. [#1443](https://github.com/EratoLab/erato/pull/1443)
+
+Chat scrolling: a floating "new messages" indicator appears when new messages arrive while scrolled away from the bottom, and dictated text keeps the input scrolled to the latest chunk. [#1399](https://github.com/EratoLab/erato/pull/1399), [#1400](https://github.com/EratoLab/erato/pull/1400)
+
+Deployments can keep the composer's tools dropdown open after a selection instead of it auto-closing, via `frontend.keep_tools_dropdown_open` (default off); the assistant editor's own selector honors the same setting. [#1469](https://github.com/EratoLab/erato/pull/1469), [#1471](https://github.com/EratoLab/erato/pull/1471)
+
+A new optional `AddinChatAccessProvider` extension point lets a component kit control Outlook Chat availability from the signed-in user's profile or another client-side policy, instead of Chat always being available whenever a kit supplies a start view. [#1470](https://github.com/EratoLab/erato/pull/1470)
+
+#### Stability improvements
+
+- Reduced backend memory overhead: attachment token-counting and file-processing now share one tokenizer instance instead of each allocating its own, and the Linux backend's default memory allocator switched to `tikv-jemallocator` with background purge enabled at startup (new allocated/active/resident/mapped/retained Prometheus gauges; see `backend/README.md` for tuning and rollback). [#1389](https://github.com/EratoLab/erato/pull/1389), [#1391](https://github.com/EratoLab/erato/pull/1391)
+- The periodic sweep that cancels interrupted tool-call parts after a crash or restart now uses a database index instead of scanning full message history at scale. Deploying this release runs a one-time index build that briefly blocks writes to the `messages` table — schedule it in a maintenance window on large installations. [#1397](https://github.com/EratoLab/erato/pull/1397)
+- If preparing a chat for generation fails (for example, a misconfigured or unreachable Langfuse prompt), Erato now persists a failed assistant message with a sanitized explanation instead of leaving the chat with no record of the error after a reload. [#1398](https://github.com/EratoLab/erato/pull/1398)
+- Chat input stays responsive while a reply streams, even in long chats — previously every message re-rendered on every streamed token. [#1435](https://github.com/EratoLab/erato/pull/1435)
+- The "Review in desktop app" prompt and completion after a native approval now appear noticeably faster in the desktop-sidecar strict local-delegation flow, instead of lagging by up to 10 seconds. [#1456](https://github.com/EratoLab/erato/pull/1456)
+
+#### Bug fixes
+
+- Chat input no longer misreads IME composition keys (CJK and other input methods) as Enter/Tab/Escape, no longer pulls focus out of open dialogs when a generation turn ends, and no longer reorders keystrokes typed immediately after picking an `@mention`. [#1393](https://github.com/EratoLab/erato/pull/1393), [#1395](https://github.com/EratoLab/erato/pull/1395)
+- Save and action flows across assistants, sharing, preferences, and chat actions now stay busy until the operation truly finishes and report success/failure where you acted, instead of ending early or silently. [#1436](https://github.com/EratoLab/erato/pull/1436)
+- Word selection-editing fixes: a no-ID paragraph match on legacy (non-M365) Word hosts no longer lands on an identical twin paragraph; plan-card wording is keyed on the actual edit route instead of whether the whole file was read; Word for Mac can open documents that auto-open the Erato pane; Word PC waits for Word's late language tagging after a cold start before capturing, like Mac already did; and Apply/Revert now work on documents using content-control placeholder text. [#1394](https://github.com/EratoLab/erato/pull/1394), [#1396](https://github.com/EratoLab/erato/pull/1396), [#1417](https://github.com/EratoLab/erato/pull/1417), [#1418](https://github.com/EratoLab/erato/pull/1418), [#1419](https://github.com/EratoLab/erato/pull/1419), [#1420](https://github.com/EratoLab/erato/pull/1420)
+- Fixed Word PC showing a sentinel 1899 date for some comment replies, and Word for the web mislabeling every comment thread as a point comment. [#1404](https://github.com/EratoLab/erato/pull/1404)
+- Fixed MCP-generated file attachments (files an assistant tool creates during a turn) showing as unresolved after reloading chat history. [#1401](https://github.com/EratoLab/erato/pull/1401)
+- Extensionless or unsupported-extension file uploads now fall back to a supported MIME type or plain-text extraction instead of staying a reference-only attachment with no text extracted. [#1433](https://github.com/EratoLab/erato/pull/1433)
+- Fixed Word for the web's sign-in hanging when Office reports Nested App Authentication support but provides no bridge for it. [#1392](https://github.com/EratoLab/erato/pull/1392)
+- Opening a chat by direct link now resumes its last-used model/provider and enabled facets, matching the sidebar's recent-chats list. [#1390](https://github.com/EratoLab/erato/pull/1390)
+- Fixed a slow or stalled text-to-speech provider delaying or blocking the text reply from streaming; speech input is now capped at 1 MiB per message, with text delivery unaffected if that cap is hit. [#1448](https://github.com/EratoLab/erato/pull/1448)
+- Activating a facet (normal or action) mid-conversation now inserts its instructions after existing history instead of ahead of (and effectively rewriting) the prefix preceding replies the model had already generated, preserving the chat's baseline system prompt and provider prefix-cache stability. [#1475](https://github.com/EratoLab/erato/pull/1475)
+
+#### Deprecations and upgrade notes
+
+See [`upgrade_guides/0_7_0_to_0_8_0.md`](upgrade_guides/0_7_0_to_0_8_0.md) for before/after examples. [#1402](https://github.com/EratoLab/erato/pull/1402), [#1445](https://github.com/EratoLab/erato/pull/1445)
+- **Outlook add-in default changed**: users without a saved session preference now get "Ask on conversation change" instead of "Resume last chat" when switching between emails. Deployments that want the old default must set `integrations.ms_office.addin.default_settings.mode = "resume"` explicitly. [#1402](https://github.com/EratoLab/erato/pull/1402)
+- Cross-drive SharePoint/OneDrive filename search now defaults on and needs the `Files.Read.All` or `Sites.Read.All` Graph permission; deployments whose forwarded Graph token only grants `Files.Read` should set `integrations.sharepoint.file_search_enabled = false` to keep the previous drive/site-only picker. [#1445](https://github.com/EratoLab/erato/pull/1445)
+
+#### Security
+
+- A delegated task can no longer end up with more MCP tool access than the turn that launched it — facets named in `delegation.tasks.child_facet_ids` are now bounded by the parent turn's tool allowlist instead of additive on top of it. [#1408](https://github.com/EratoLab/erato/pull/1408)
+
+#### Dependency changes
+
+- Bumped Rust TLS root-certificate data crates (RUSTSEC-2026-0382) and other routine backend dependencies, and updated the backend's base container image. [#1426](https://github.com/EratoLab/erato/pull/1426), [#1459](https://github.com/EratoLab/erato/pull/1459), [#1463](https://github.com/EratoLab/erato/pull/1463)
+
+#### Chores & Developer experience
+
+- Removed `windows-aarch64` from the desktop sidecar's distribution contract (unclear whether that target was ever actually built and shipped; confirm before relying on its absence). [#1427](https://github.com/EratoLab/erato/pull/1427)
+- Right-sized three CI runners for a small cost saving. [#1428](https://github.com/EratoLab/erato/pull/1428)
+- Config-reference metadata groundwork: every generated config key now carries `introduced_in`/`stability` fields and placeholder `security_relevance`/`default_value_security` fields, and the config-reference/schema logic moved into its own `erato-config-schema` crate — not yet surfaced anywhere. [#1464](https://github.com/EratoLab/erato/pull/1464), [#1465](https://github.com/EratoLab/erato/pull/1465), [#1467](https://github.com/EratoLab/erato/pull/1467)
+
+#### Full list of changes
+
+
+- Use one shared tiktoken tokenizer across application [#1389](https://github.com/EratoLab/erato/pull/1389)
+- Split recent-chat queris and bound message history queried from DB [#1390](https://github.com/EratoLab/erato/pull/1390)
+- Switch default allocator under linux to tikv-jemallocator [#1391](https://github.com/EratoLab/erato/pull/1391)
+- Word add-in: sign in through the oauth2-proxy popup when Office has no NAA bridge (ERMAIN-991) [#1392](https://github.com/EratoLab/erato/pull/1392)
+- Hotfix: keep keys typed right after an @mention pick in order (ERMAIN-995) [#1393](https://github.com/EratoLab/erato/pull/1393)
+- Word plan card: stop claiming a whole-file reload for in-place edits, and keep the web refusal after a later turn (ERMAIN-998) [#1394](https://github.com/EratoLab/erato/pull/1394)
+- Chat input: ignore IME composition keys and stop stealing focus from dialogs (ERMAIN-997) [#1395](https://github.com/EratoLab/erato/pull/1395)
+- Word: refuse a no-ID paragraph match that lands on an identical twin (ERMAIN-996) [#1396](https://github.com/EratoLab/erato/pull/1396)
+- Optimize interrupted parts cleanup and add index [#1397](https://github.com/EratoLab/erato/pull/1397)
+- Persist failures during generation preparation phase [#1398](https://github.com/EratoLab/erato/pull/1398)
+- Scroll chat input to bottom while streaming dictation text [#1399](https://github.com/EratoLab/erato/pull/1399)
+- feat: show new-message indicator when scrolled away from bottom [#1400](https://github.com/EratoLab/erato/pull/1400)
+- Fix resolution of MCP output file references [#1401](https://github.com/EratoLab/erato/pull/1401)
+- Default Outlook add-in to ask on conversation changes [#1402](https://github.com/EratoLab/erato/pull/1402)
+- Show Teams transcripts as conversations on every surface [#1403](https://github.com/EratoLab/erato/pull/1403)
+- Word comment reads: no 1899 reply dates on PC, no false point-comment label on the web [#1404](https://github.com/EratoLab/erato/pull/1404)
+- Recompile just-in-time translation catalogs when their .po changes [#1405](https://github.com/EratoLab/erato/pull/1405)
+- Composer context: fixes before the lane (ERMAIN-1021) [#1406](https://github.com/EratoLab/erato/pull/1406)
+- Delegated tasks run on a chosen model, never an accidental default (ERMAIN-1031) [#1407](https://github.com/EratoLab/erato/pull/1407)
+- Delegated runs never get more tools than their parent turn (ERMAIN-999) [#1408](https://github.com/EratoLab/erato/pull/1408)
+- Executor stream: push client tool calls from any chat to the pane that serves the binding (ERMAIN-1000) [#1410](https://github.com/EratoLab/erato/pull/1410)
+- Word plan card: name Apply and the Undo receipt after the route, not the full-file read (ERMAIN-1012) [#1417](https://github.com/EratoLab/erato/pull/1417)
+- Word for Mac: read documents that auto-open the Erato pane (ERMAIN-985) [#1418](https://github.com/EratoLab/erato/pull/1418)
+- Word PC: wait for Word's late language tagging after a cold start before capturing (ERMAIN-981) [#1419](https://github.com/EratoLab/erato/pull/1419)
+- Word: Apply and Revert work on documents with content-control placeholder text (ERMAIN-980) [#1420](https://github.com/EratoLab/erato/pull/1420)
+- Implement .intunewin distribution; Rework MSI to support multi-env [#1422](https://github.com/EratoLab/erato/pull/1422)
+- Delegated tasks can call client tools under a server-asserted grant (read-only, live) (ERMAIN-1001) [#1423](https://github.com/EratoLab/erato/pull/1423)
+- Host adapter contract and conformance tests for client tools in delegated tasks (ERMAIN-1002) [#1424](https://github.com/EratoLab/erato/pull/1424)
+- Composer context parity: sent-with chips, edit composer, tool chips (ERMAIN-1027) [#1425](https://github.com/EratoLab/erato/pull/1425)
+- Bump Rust TLS certificate data crates [#1426](https://github.com/EratoLab/erato/pull/1426)
+- Remove windows-aarch64 from sidecar distribution contract [#1427](https://github.com/EratoLab/erato/pull/1427)
+- ci: right-size 3 runners (~$6/month) [#1428](https://github.com/EratoLab/erato/pull/1428)
+- Allow teams bot messaging_endpoint to be configured more freely [#1429](https://github.com/EratoLab/erato/pull/1429)
+- Let deployments opt in to desktop sidecar Outlook add-in pinning [#1430](https://github.com/EratoLab/erato/pull/1430)
+- Add TTS providers; Audio responses for conversational mode [#1431](https://github.com/EratoLab/erato/pull/1431)
+- Extend sharepoint upload with filename search [#1432](https://github.com/EratoLab/erato/pull/1432)
+- Extract file uploads with file extensions but mime_type correctly [#1433](https://github.com/EratoLab/erato/pull/1433)
+- Fix warning for Word Addin-in manifest uploaded to Sharepoint [#1434](https://github.com/EratoLab/erato/pull/1434)
+- Keep typing responsive while a reply streams: re-render only the streamed message and keep markdown elements [#1435](https://github.com/EratoLab/erato/pull/1435)
+- Hotfix: save and action flows stay busy until done and report their outcome where the user acted [#1436](https://github.com/EratoLab/erato/pull/1436)
+- Add support for speech via OpenAI /v1/realtime API [#1437](https://github.com/EratoLab/erato/pull/1437)
+- Add provider replacement mechanism [#1438](https://github.com/EratoLab/erato/pull/1438)
+- Add support for decision providers [#1439](https://github.com/EratoLab/erato/pull/1439)
+- Added new gemini_live speech provider [#1440](https://github.com/EratoLab/erato/pull/1440)
+- Composer chips follow-ups from manual testing: recording tile, chip anatomy, add-in fixes (ERMAIN-1072) [#1441](https://github.com/EratoLab/erato/pull/1441)
+- Fix support for api_key for gemini_live speech_provider [#1442](https://github.com/EratoLab/erato/pull/1442)
+- Add per-assistant welcome message and starter prompts [#1443](https://github.com/EratoLab/erato/pull/1443)
+- Improve voice continuity for gemini_live providers [#1444](https://github.com/EratoLab/erato/pull/1444)
+- Search sharepoint files with single request [#1445](https://github.com/EratoLab/erato/pull/1445)
+- Add general mechanism for policy guides [#1446](https://github.com/EratoLab/erato/pull/1446)
+- Restore the rand dependency the .intunewin build still uses [#1447](https://github.com/EratoLab/erato/pull/1447)
+- Fix audio-back synthesis blocking text streaming [#1448](https://github.com/EratoLab/erato/pull/1448)
+- Show the desktop sidecar settings for a strict sidecar (ERMAIN-1077) [#1450](https://github.com/EratoLab/erato/pull/1450)
+- Add gen file [#1451](https://github.com/EratoLab/erato/pull/1451)
+- Read large Word documents in read-only section pages, guided by an outline with sizes (ERMAIN-1009) [#1452](https://github.com/EratoLab/erato/pull/1452)
+- Accept plaintext backend origins for strict local delegation [#1454](https://github.com/EratoLab/erato/pull/1454)
+- Delegated client calls wait durably for a client and for approvals on the device (ERMAIN-1032) [#1455](https://github.com/EratoLab/erato/pull/1455)
+- Poll local tasks faster while a native job is about to change state [#1456](https://github.com/EratoLab/erato/pull/1456)
+- Draw a delegated task's result as a step in the assistant's turn, not as a user bubble [#1457](https://github.com/EratoLab/erato/pull/1457)
+- Number and locate captured Word paragraphs without the paragraph mark Word for Windows and Mac end getText with (ERMAIN-1078) [#1458](https://github.com/EratoLab/erato/pull/1458)
+- Update backend dependencies [#1459](https://github.com/EratoLab/erato/pull/1459)
+- Tasks read a document or a response under one approval until it changes from outside (ERMAIN-1033) [#1460](https://github.com/EratoLab/erato/pull/1460)
+- Delegated tasks search local mail, files and Teams messages through the desktop sidecar (ERMAIN-1034) [#1461](https://github.com/EratoLab/erato/pull/1461)
+- Store the sidecar's Outlook provenance on approved local evidence files [#1462](https://github.com/EratoLab/erato/pull/1462)
+- Update chainguard-glibc-dynamic base image [#1463](https://github.com/EratoLab/erato/pull/1463)
+- Add introduced_in and stability metadata in config reference [#1464](https://github.com/EratoLab/erato/pull/1464)
+- Extract config schema logic into erato-config-schema crate [#1465](https://github.com/EratoLab/erato/pull/1465)
+- Adjust Outlook Addi-in Exchange SE manifest to support pinning [#1466](https://github.com/EratoLab/erato/pull/1466)
+- Add config attributes `security_relevance` and `default_value_security` [#1467](https://github.com/EratoLab/erato/pull/1467)
+- One installation id for the Erato desktop app: any Erato window on the computer continues a waiting sidecar call (ERMAIN-1086) [#1468](https://github.com/EratoLab/erato/pull/1468)
+- Add option to keep tools drop down open [#1469](https://github.com/EratoLab/erato/pull/1469)
+- Allow component kits to control Outlook Chat availability [#1470](https://github.com/EratoLab/erato/pull/1470)
+- Assistant editor honors `frontend.keep_tools_dropdown_open` [#1471](https://github.com/EratoLab/erato/pull/1471)
+- Refactor prompt composition to inject activated facet at history tip (ERMAIN-1101) [#1475](https://github.com/EratoLab/erato/pull/1475)
+- Add regression test that ensures that facet activation keeps prompt (ERMAIN-1099) [#1476](https://github.com/EratoLab/erato/pull/1476)
+
+## [0.7.0] - 2026-10-15
+
+### Notable changes
+
+#### Features and enhancements
+
+- **Teams bot: guided first-time setup without a second deploy.** Enabling `[integrations.ms_office.teams.bot]` now needs only `enabled = true` and the app's client secret: `app_id`/`sso_app_id` default to the add-in's `msal_client_id`, `tenant_id` to a tenant-specific `msal_authority`, `oauth_connection_name` to `graph-sso`, and the manifest derives `sso_resource` (`api://<host>/botid-<app_id>`). The new `messaging_endpoint` names a public hostname in front of an internal-only deployment. The setup page reads `/office-addin/teams/bot-setup.json`, lists the prerequisites (public endpoint, admin roles, outbound hosts), prefills the tenant, and shows whether a Teams message reached Erato (from the database, so on any replica) and whether Entra accepts the bot credential (checked on demand, at most once a minute, before any Azure Bot exists). The bot greets people with a welcome card when it is installed for them. Single sign-on is on by default; `sso_enabled = false` keeps an existing bot without it, and its Teams package, unchanged. Cloud Shell helper 1.1.0 creates or adopts the single-tenant Azure Bot (registering `Microsoft.BotService` if needed), sets its endpoint and Teams channel, and grants consent; it reads the tenant's app management policies first (secret lifetime caps, blocked secrets, the Application ID URI restriction), saves v2 tokens before the URI, and names the failing step. Customer IT needs one command and one package upload. Helm: `msTeamsBot.appPassword.existingSecret` passes an existing secret (typically oauth2-proxy's) as the bot's `app_password`, and `msTeamsBot.publicIngress` publishes only the messaging path on a separate public hostname. [#1303](https://github.com/EratoLab/erato/pull/1303), [#1318](https://github.com/EratoLab/erato/pull/1318)
+
+- Added a disabled foundation for durable client-operation attempts. Registered kinds can retain timed-out or disconnected client work and resume the same assistant message through the existing continuation pipeline on any replica. No production kinds are enabled yet. Migration `0051_add_client_operation_attempts` adds the logged account inbox; `[client_tools].durable_operations_enabled` defaults to `false`. Approval continuations also retain the original client-tool selection and consumed submission allowances. [#1249](https://github.com/EratoLab/erato/pull/1249)
+
+**Delegated assistants and model planned tasks.** Users can mention assistants for work in a separate conversation, and deployments can enable the model to plan bounded sub-tasks. Results, progress, approvals, and retries now flow back to the originating chat; delegated runs can also be dispatched in the background. Model planned tasks remain off by default and require both `[delegation.tasks].enabled = true` and an offered facet that allows `erato/delegate_task`. Runs are bounded by per-task budgets and concurrency settings. A tracked `@mention` now stays visually highlighted once the message is sent, and the delegated-runs list, its trace, and the generation lifecycle underneath it received a long tail of reliability fixes (keyboard-reachable open-in-new-window hints, in-app origin navigation, correct per-call status for several tool calls in flight at once, and database indexing for the delivery/polling queries so they scale with conversation length). A Word turn's own action facet can now set its own delegated-task limits and approval policy instead of only inheriting the global `[delegation.tasks]` configuration. [#978](https://github.com/EratoLab/erato/pull/978), [#979](https://github.com/EratoLab/erato/pull/979), [#980](https://github.com/EratoLab/erato/pull/980), [#981](https://github.com/EratoLab/erato/pull/981), [#982](https://github.com/EratoLab/erato/pull/982), [#984](https://github.com/EratoLab/erato/pull/984), [#985](https://github.com/EratoLab/erato/pull/985), [#986](https://github.com/EratoLab/erato/pull/986), [#987](https://github.com/EratoLab/erato/pull/987), [#992](https://github.com/EratoLab/erato/pull/992), [#993](https://github.com/EratoLab/erato/pull/993), [#994](https://github.com/EratoLab/erato/pull/994), [#998](https://github.com/EratoLab/erato/pull/998), [#1000](https://github.com/EratoLab/erato/pull/1000), [#1004](https://github.com/EratoLab/erato/pull/1004), [#1005](https://github.com/EratoLab/erato/pull/1005), [#1006](https://github.com/EratoLab/erato/pull/1006), [#1007](https://github.com/EratoLab/erato/pull/1007), [#1008](https://github.com/EratoLab/erato/pull/1008), [#1009](https://github.com/EratoLab/erato/pull/1009), [#1011](https://github.com/EratoLab/erato/pull/1011), [#1012](https://github.com/EratoLab/erato/pull/1012), [#1013](https://github.com/EratoLab/erato/pull/1013), [#1014](https://github.com/EratoLab/erato/pull/1014), [#1020](https://github.com/EratoLab/erato/pull/1020), [#1021](https://github.com/EratoLab/erato/pull/1021), [#1022](https://github.com/EratoLab/erato/pull/1022), [#1023](https://github.com/EratoLab/erato/pull/1023), [#1025](https://github.com/EratoLab/erato/pull/1025), [#1026](https://github.com/EratoLab/erato/pull/1026), [#1045](https://github.com/EratoLab/erato/pull/1045), [#1108](https://github.com/EratoLab/erato/pull/1108), [#1109](https://github.com/EratoLab/erato/pull/1109), [#1163](https://github.com/EratoLab/erato/pull/1163), [#1164](https://github.com/EratoLab/erato/pull/1164), [#1165](https://github.com/EratoLab/erato/pull/1165), [#1166](https://github.com/EratoLab/erato/pull/1166), [#1176](https://github.com/EratoLab/erato/pull/1176), [#1179](https://github.com/EratoLab/erato/pull/1179), [#1180](https://github.com/EratoLab/erato/pull/1180), [#1181](https://github.com/EratoLab/erato/pull/1181), [#1188](https://github.com/EratoLab/erato/pull/1188), [#1189](https://github.com/EratoLab/erato/pull/1189), [#1190](https://github.com/EratoLab/erato/pull/1190), [#1191](https://github.com/EratoLab/erato/pull/1191), [#1192](https://github.com/EratoLab/erato/pull/1192), [#1196](https://github.com/EratoLab/erato/pull/1196), [#1197](https://github.com/EratoLab/erato/pull/1197), [#1199](https://github.com/EratoLab/erato/pull/1199), [#1200](https://github.com/EratoLab/erato/pull/1200), [#1201](https://github.com/EratoLab/erato/pull/1201), [#1202](https://github.com/EratoLab/erato/pull/1202), [#1230](https://github.com/EratoLab/erato/pull/1230), [#1238](https://github.com/EratoLab/erato/pull/1238), [#1245](https://github.com/EratoLab/erato/pull/1245), [#1315](https://github.com/EratoLab/erato/pull/1315), [#1354](https://github.com/EratoLab/erato/pull/1354)
+
+**Structured document authoring in Word.** A new Word add-in can read an open document, propose structured edits or rewrites, let users review them, and apply or recover the result. Large proposals can be repaired with targeted changes and show progress while applying. Edits are scoped to their target range, applied in place, and apply errors are now reportable. Document plans are displayed as structured building-block cards that users can scan before approving. Table cells can be edited directly with bounded document reads. The add-in now includes the open document by default and keeps one chat per document, and can read and edit documents beyond the previous size limit section by section instead of refusing the whole read. Selected-text rewrites go through a review-and-confirm step that only writes onto content proven unchanged since the request was sent: an ambiguous match lets the user pick among identical passages, a rewrite that would flatten formatting or destroy bookmarks, fields, notes, comments, or pictures is refused with an explanation instead, and bold/italic/underline/strikethrough are preserved through a rewrite. Word for the web asks before replacing the whole document and writes in place where possible; Word for Windows and Mac now write document edits in place by default too (see Deprecations and upgrade notes). Reading comment threads never changes the document and preserves comment anchors in legacy files. A disabled foundation lets the add-in add, reply to, resolve, reopen, edit, and delete comments behind a user-confirmation card, posted as the user or as Erato, inert until a deployment's action-facet configuration offers the new `word.*` comment actions. [#1232](https://github.com/EratoLab/erato/pull/1232), [#1233](https://github.com/EratoLab/erato/pull/1233), [#1234](https://github.com/EratoLab/erato/pull/1234), [#1235](https://github.com/EratoLab/erato/pull/1235), [#1236](https://github.com/EratoLab/erato/pull/1236), [#1237](https://github.com/EratoLab/erato/pull/1237), [#1239](https://github.com/EratoLab/erato/pull/1239), [#1240](https://github.com/EratoLab/erato/pull/1240), [#1241](https://github.com/EratoLab/erato/pull/1241), [#1257](https://github.com/EratoLab/erato/pull/1257), [#1258](https://github.com/EratoLab/erato/pull/1258), [#1259](https://github.com/EratoLab/erato/pull/1259), [#1265](https://github.com/EratoLab/erato/pull/1265), [#1270](https://github.com/EratoLab/erato/pull/1270), [#1278](https://github.com/EratoLab/erato/pull/1278), [#1281](https://github.com/EratoLab/erato/pull/1281), [#1295](https://github.com/EratoLab/erato/pull/1295), [#1319](https://github.com/EratoLab/erato/pull/1319), [#1327](https://github.com/EratoLab/erato/pull/1327), [#1334](https://github.com/EratoLab/erato/pull/1334), [#1336](https://github.com/EratoLab/erato/pull/1336), [#1337](https://github.com/EratoLab/erato/pull/1337), [#1338](https://github.com/EratoLab/erato/pull/1338), [#1340](https://github.com/EratoLab/erato/pull/1340), [#1342](https://github.com/EratoLab/erato/pull/1342), [#1344](https://github.com/EratoLab/erato/pull/1344), [#1345](https://github.com/EratoLab/erato/pull/1345), [#1346](https://github.com/EratoLab/erato/pull/1346), [#1347](https://github.com/EratoLab/erato/pull/1347), [#1348](https://github.com/EratoLab/erato/pull/1348), [#1352](https://github.com/EratoLab/erato/pull/1352), [#1353](https://github.com/EratoLab/erato/pull/1353), [#1361](https://github.com/EratoLab/erato/pull/1361), [#1362](https://github.com/EratoLab/erato/pull/1362), [#1364](https://github.com/EratoLab/erato/pull/1364), [#1371](https://github.com/EratoLab/erato/pull/1371), [#1377](https://github.com/EratoLab/erato/pull/1377), [#1380](https://github.com/EratoLab/erato/pull/1380), [#1381](https://github.com/EratoLab/erato/pull/1381), [#1383](https://github.com/EratoLab/erato/pull/1383), [#1384](https://github.com/EratoLab/erato/pull/1384)
+
+**Microsoft Teams conversations and bot.** Teams messages and channels can be attached as readable, navigable chat context, including shared files and images. Transcript citations link back to messages, and deployments can distribute a standalone Teams app and configure its bot. Chat history can filter by where a chat was created. The Teams bot now shows streaming progress, supports Stop/Retry/regeneration controls, and renders file citations natively. A guided PowerShell SSO setup script helps administrators configure the bot. Bot package manifests are validated before upload to meet Teams platform requirements. Deployments can specify custom app package versions for the Teams distribution. [#930](https://github.com/EratoLab/erato/pull/930), [#931](https://github.com/EratoLab/erato/pull/931), [#932](https://github.com/EratoLab/erato/pull/932), [#939](https://github.com/EratoLab/erato/pull/939), [#940](https://github.com/EratoLab/erato/pull/940), [#948](https://github.com/EratoLab/erato/pull/948), [#949](https://github.com/EratoLab/erato/pull/949), [#950](https://github.com/EratoLab/erato/pull/950), [#953](https://github.com/EratoLab/erato/pull/953), [#956](https://github.com/EratoLab/erato/pull/956), [#957](https://github.com/EratoLab/erato/pull/957), [#958](https://github.com/EratoLab/erato/pull/958), [#966](https://github.com/EratoLab/erato/pull/966), [#967](https://github.com/EratoLab/erato/pull/967), [#969](https://github.com/EratoLab/erato/pull/969), [#1248](https://github.com/EratoLab/erato/pull/1248), [#1253](https://github.com/EratoLab/erato/pull/1253), [#1254](https://github.com/EratoLab/erato/pull/1254), [#1260](https://github.com/EratoLab/erato/pull/1260), [#1275](https://github.com/EratoLab/erato/pull/1275), [#1277](https://github.com/EratoLab/erato/pull/1277), [#1283](https://github.com/EratoLab/erato/pull/1283), [#1293](https://github.com/EratoLab/erato/pull/1293), [#1294](https://github.com/EratoLab/erato/pull/1294), [#1296](https://github.com/EratoLab/erato/pull/1296), [#1297](https://github.com/EratoLab/erato/pull/1297), [#1299](https://github.com/EratoLab/erato/pull/1299)
+
+**Outlook scheduling and shared mailboxes.** Calendar availability can be read on Exchange Online and Exchange Server to find and rank meeting times, and a proposed appointment renders as a readable summary card in the web app and shared chat links, not only inside the Outlook add-in. The Outlook add-in also supports shared mailboxes where its data access path is supported, can open source emails from file previews, and shows a dismissible hint on Mac before pinning the task pane (otherwise navigation-tracking could silently freeze the chat on the first opened message). Appointment actions remain user confirmed. Default settings for the add-in can be controlled from configuration, launch events are configurable, and the add-in UI renders in the host application's display language. [#784](https://github.com/EratoLab/erato/pull/784), [#786](https://github.com/EratoLab/erato/pull/786), [#795](https://github.com/EratoLab/erato/pull/795), [#798](https://github.com/EratoLab/erato/pull/798), [#799](https://github.com/EratoLab/erato/pull/799), [#801](https://github.com/EratoLab/erato/pull/801), [#802](https://github.com/EratoLab/erato/pull/802), [#804](https://github.com/EratoLab/erato/pull/804), [#818](https://github.com/EratoLab/erato/pull/818), [#819](https://github.com/EratoLab/erato/pull/819), [#887](https://github.com/EratoLab/erato/pull/887), [#892](https://github.com/EratoLab/erato/pull/892), [#896](https://github.com/EratoLab/erato/pull/896), [#923](https://github.com/EratoLab/erato/pull/923), [#926](https://github.com/EratoLab/erato/pull/926), [#929](https://github.com/EratoLab/erato/pull/929), [#1065](https://github.com/EratoLab/erato/pull/1065), [#1083](https://github.com/EratoLab/erato/pull/1083), [#1104](https://github.com/EratoLab/erato/pull/1104), [#1126](https://github.com/EratoLab/erato/pull/1126), [#1139](https://github.com/EratoLab/erato/pull/1139), [#1243](https://github.com/EratoLab/erato/pull/1243), [#1251](https://github.com/EratoLab/erato/pull/1251), [#1256](https://github.com/EratoLab/erato/pull/1256)
+
+**Desktop Sidecar for local sources.** The desktop protocol and add-in support optional access to local mailboxes, folders, documents, and search. Users can find local material and pass selected files into chat through controlled client tools. Indexing sources are grouped by application, Teams accounts appear as separate per-account rows, and search results include display names, sender email, edit times, and self-notes. The signed-in user is passed as the Sidecar's work account, and its listener port, directory, tray icon, and display name are all configurable for white-labeled or side-by-side deployments. Indexing settings now show each source's actual effective priority and indexed date range instead of a raw count, and a chat reply that used local search notes which period was actually searched and flags when results might be incomplete. The sidecar protocol gained a settings panel for OS-level permissions (starting with macOS Full Disk Access), foundational reporting of what a given mailbox can actually do so the model and UI don't promise undeliverable content, and groundwork for new Outlook on Mac/Windows parity. Apple Silicon Macs are now offered the native Apple Silicon build. This requires a configured and connected Sidecar; capabilities and tools remain individually gated. [#857](https://github.com/EratoLab/erato/pull/857), [#860](https://github.com/EratoLab/erato/pull/860), [#864](https://github.com/EratoLab/erato/pull/864), [#867](https://github.com/EratoLab/erato/pull/867), [#869](https://github.com/EratoLab/erato/pull/869), [#871](https://github.com/EratoLab/erato/pull/871), [#872](https://github.com/EratoLab/erato/pull/872), [#892](https://github.com/EratoLab/erato/pull/892), [#910](https://github.com/EratoLab/erato/pull/910), [#916](https://github.com/EratoLab/erato/pull/916), [#917](https://github.com/EratoLab/erato/pull/917), [#976](https://github.com/EratoLab/erato/pull/976), [#1025](https://github.com/EratoLab/erato/pull/1025), [#1032](https://github.com/EratoLab/erato/pull/1032), [#1104](https://github.com/EratoLab/erato/pull/1104), [#1118](https://github.com/EratoLab/erato/pull/1118), [#1119](https://github.com/EratoLab/erato/pull/1119), [#1121](https://github.com/EratoLab/erato/pull/1121), [#1122](https://github.com/EratoLab/erato/pull/1122), [#1142](https://github.com/EratoLab/erato/pull/1142), [#1143](https://github.com/EratoLab/erato/pull/1143), [#1144](https://github.com/EratoLab/erato/pull/1144), [#1159](https://github.com/EratoLab/erato/pull/1159), [#1160](https://github.com/EratoLab/erato/pull/1160), [#1184](https://github.com/EratoLab/erato/pull/1184), [#1185](https://github.com/EratoLab/erato/pull/1185), [#1186](https://github.com/EratoLab/erato/pull/1186), [#1210](https://github.com/EratoLab/erato/pull/1210), [#1211](https://github.com/EratoLab/erato/pull/1211), [#1213](https://github.com/EratoLab/erato/pull/1213), [#1215](https://github.com/EratoLab/erato/pull/1215), [#1216](https://github.com/EratoLab/erato/pull/1216), [#1218](https://github.com/EratoLab/erato/pull/1218), [#1219](https://github.com/EratoLab/erato/pull/1219), [#1225](https://github.com/EratoLab/erato/pull/1225), [#1229](https://github.com/EratoLab/erato/pull/1229), [#1233](https://github.com/EratoLab/erato/pull/1233), [#1234](https://github.com/EratoLab/erato/pull/1234), [#1242](https://github.com/EratoLab/erato/pull/1242), [#1243](https://github.com/EratoLab/erato/pull/1243), [#1271](https://github.com/EratoLab/erato/pull/1271), [#1282](https://github.com/EratoLab/erato/pull/1282), [#1305](https://github.com/EratoLab/erato/pull/1305), [#1306](https://github.com/EratoLab/erato/pull/1306), [#1307](https://github.com/EratoLab/erato/pull/1307), [#1308](https://github.com/EratoLab/erato/pull/1308), [#1311](https://github.com/EratoLab/erato/pull/1311), [#1316](https://github.com/EratoLab/erato/pull/1316), [#1317](https://github.com/EratoLab/erato/pull/1317), [#1320](https://github.com/EratoLab/erato/pull/1320), [#1322](https://github.com/EratoLab/erato/pull/1322), [#1324](https://github.com/EratoLab/erato/pull/1324), [#1333](https://github.com/EratoLab/erato/pull/1333), [#1335](https://github.com/EratoLab/erato/pull/1335), [#1341](https://github.com/EratoLab/erato/pull/1341), [#1343](https://github.com/EratoLab/erato/pull/1343), [#1350](https://github.com/EratoLab/erato/pull/1350), [#1355](https://github.com/EratoLab/erato/pull/1355)
+
+**Assistant Hub and assistant sharing.** Reviewers get improved version, audience, feedback, and review queue views; administrators can tune categories and rating behavior. Assistant access can be granted to the whole organization or selected people, with optional edit sharing. [#785](https://github.com/EratoLab/erato/pull/785), [#790](https://github.com/EratoLab/erato/pull/790), [#884](https://github.com/EratoLab/erato/pull/884), [#886](https://github.com/EratoLab/erato/pull/886), [#902](https://github.com/EratoLab/erato/pull/902), [#903](https://github.com/EratoLab/erato/pull/903), [#904](https://github.com/EratoLab/erato/pull/904), [#906](https://github.com/EratoLab/erato/pull/906), [#907](https://github.com/EratoLab/erato/pull/907), [#908](https://github.com/EratoLab/erato/pull/908), [#909](https://github.com/EratoLab/erato/pull/909), [#937](https://github.com/EratoLab/erato/pull/937), [#947](https://github.com/EratoLab/erato/pull/947), [#960](https://github.com/EratoLab/erato/pull/960), [#961](https://github.com/EratoLab/erato/pull/961), [#962](https://github.com/EratoLab/erato/pull/962), [#990](https://github.com/EratoLab/erato/pull/990), [#1070](https://github.com/EratoLab/erato/pull/1070), [#1093](https://github.com/EratoLab/erato/pull/1093), [#1245](https://github.com/EratoLab/erato/pull/1245)
+
+**Customer themes and component kits.** The frontend exposes a shared, versioned runtime and reusable component surfaces so custom kits can share more of the host's message, attachment, trace, and theme behavior, including the Outlook add-in's client-action stack becoming host-neutral groundwork for future non-Outlook hosts. More UI styling now follows theme tokens. [#822](https://github.com/EratoLab/erato/pull/822), [#825](https://github.com/EratoLab/erato/pull/825), [#826](https://github.com/EratoLab/erato/pull/826), [#827](https://github.com/EratoLab/erato/pull/827), [#830](https://github.com/EratoLab/erato/pull/830), [#831](https://github.com/EratoLab/erato/pull/831), [#839](https://github.com/EratoLab/erato/pull/839), [#848](https://github.com/EratoLab/erato/pull/848), [#851](https://github.com/EratoLab/erato/pull/851), [#852](https://github.com/EratoLab/erato/pull/852), [#854](https://github.com/EratoLab/erato/pull/854), [#856](https://github.com/EratoLab/erato/pull/856), [#1027](https://github.com/EratoLab/erato/pull/1027), [#1033](https://github.com/EratoLab/erato/pull/1033), [#1055](https://github.com/EratoLab/erato/pull/1055), [#1066](https://github.com/EratoLab/erato/pull/1066), [#1067](https://github.com/EratoLab/erato/pull/1067), [#1091](https://github.com/EratoLab/erato/pull/1091), [#1092](https://github.com/EratoLab/erato/pull/1092), [#1096](https://github.com/EratoLab/erato/pull/1096), [#1100](https://github.com/EratoLab/erato/pull/1100), [#1101](https://github.com/EratoLab/erato/pull/1101), [#1105](https://github.com/EratoLab/erato/pull/1105), [#1114](https://github.com/EratoLab/erato/pull/1114), [#1115](https://github.com/EratoLab/erato/pull/1115), [#1120](https://github.com/EratoLab/erato/pull/1120), [#1129](https://github.com/EratoLab/erato/pull/1129), [#1133](https://github.com/EratoLab/erato/pull/1133), [#1138](https://github.com/EratoLab/erato/pull/1138), [#1145](https://github.com/EratoLab/erato/pull/1145), [#1161](https://github.com/EratoLab/erato/pull/1161), [#1168](https://github.com/EratoLab/erato/pull/1168), [#1173](https://github.com/EratoLab/erato/pull/1173), [#1174](https://github.com/EratoLab/erato/pull/1174), [#1178](https://github.com/EratoLab/erato/pull/1178), [#1183](https://github.com/EratoLab/erato/pull/1183), [#1329](https://github.com/EratoLab/erato/pull/1329)
+  - **Breaking change**: Component kits referencing the `ChatAttachmentsPreview` shared-registry key must switch to `ChatInputAttachmentPreview`. [#1059](https://github.com/EratoLab/erato/pull/1059)
+
+**MCP controls.** People can see authorization state and choose whether individual servers and tools are enabled, denied, or require approval. A per-chat switch controls write operations, and settings now expose effective tool state. MCP servers can declare accepted MIME types for file inputs, and visibility can be configured separately for the chat dropdown and settings sidebar. A chat parked awaiting an approval decision shows a durable "Action required" indicator across navigation, reload, and devices, and MCP, Desktop Sidecar, and (in the Outlook add-in) Outlook-action settings are consolidated into one "MCP & Apps" pane. Approval display metadata is shared across the web UI and Teams bot. Per-tool Ask/Never decisions are available for both MCP and client tools. Tool call limits per message are configurable, and a continuation workflow handles limit encounters, including an MCP tool with a deferred/pollable result instructing the model to wait via a synthetic `wait` tool. MCP server configuration can be reloaded at runtime, and non-image file outputs from MCP servers are supported. OAuth2-authenticated MCP servers can set literal `authorization_params` for provider-specific query parameters, tool-behavior hints (read-only, destructive, idempotent, open-world) can be set or overridden globally, per server, or per tool, and a tool call's JSON argument/result preview now preserves newlines and wraps long values. Streamable HTTP MCP servers can use the newer stateless protocol spec for lower per-request overhead, with automatic detection and fallback to legacy initialization for older servers (`mcp_servers.<id>.protocol_mode`, default `auto`). [#888](https://github.com/EratoLab/erato/pull/888), [#889](https://github.com/EratoLab/erato/pull/889), [#915](https://github.com/EratoLab/erato/pull/915), [#918](https://github.com/EratoLab/erato/pull/918), [#919](https://github.com/EratoLab/erato/pull/919), [#1016](https://github.com/EratoLab/erato/pull/1016), [#1017](https://github.com/EratoLab/erato/pull/1017), [#1018](https://github.com/EratoLab/erato/pull/1018), [#1040](https://github.com/EratoLab/erato/pull/1040), [#1080](https://github.com/EratoLab/erato/pull/1080), [#1094](https://github.com/EratoLab/erato/pull/1094), [#1099](https://github.com/EratoLab/erato/pull/1099), [#1146](https://github.com/EratoLab/erato/pull/1146), [#1147](https://github.com/EratoLab/erato/pull/1147), [#1148](https://github.com/EratoLab/erato/pull/1148), [#1149](https://github.com/EratoLab/erato/pull/1149), [#1150](https://github.com/EratoLab/erato/pull/1150), [#1152](https://github.com/EratoLab/erato/pull/1152), [#1157](https://github.com/EratoLab/erato/pull/1157), [#1187](https://github.com/EratoLab/erato/pull/1187), [#1193](https://github.com/EratoLab/erato/pull/1193), [#1194](https://github.com/EratoLab/erato/pull/1194), [#1195](https://github.com/EratoLab/erato/pull/1195), [#1231](https://github.com/EratoLab/erato/pull/1231), [#1261](https://github.com/EratoLab/erato/pull/1261), [#1268](https://github.com/EratoLab/erato/pull/1268), [#1280](https://github.com/EratoLab/erato/pull/1280), [#1289](https://github.com/EratoLab/erato/pull/1289), [#1298](https://github.com/EratoLab/erato/pull/1298), [#1356](https://github.com/EratoLab/erato/pull/1356), [#1357](https://github.com/EratoLab/erato/pull/1357), [#1360](https://github.com/EratoLab/erato/pull/1360), [#1374](https://github.com/EratoLab/erato/pull/1374)
+
+**More configurable assistant discovery and content.** Administrators can define experience policies, pin starting assistants for audiences, and let people override their own start screen. Chat also gains source/type filters, sorting, and an appearance text-size preference. Users can preview spreadsheets, presentations, PDFs, diagrams, and equations, with improvements to email and attachment handling. File upload supports arbitrary file types on configured deployments, and per-file token budgets let large files be sent as context-efficient previews with an optional tool to retrieve full contents, including a model-opt-in tool to retrieve images embedded in attached PDFs. Audio messages now include playback and transcript display. Microphone features in the Office add-in request device permission before capture. File count limits are configurable per chat and per assistant, and the default attachment limit was raised from 5 to 10 files per message with a single uniform 50MB size cap replacing per-type caps. Tool budget approval state is shown in the trace view. [#744](https://github.com/EratoLab/erato/pull/744), [#783](https://github.com/EratoLab/erato/pull/783), [#838](https://github.com/EratoLab/erato/pull/838), [#934](https://github.com/EratoLab/erato/pull/934), [#936](https://github.com/EratoLab/erato/pull/936), [#938](https://github.com/EratoLab/erato/pull/938), [#941](https://github.com/EratoLab/erato/pull/941), [#942](https://github.com/EratoLab/erato/pull/942), [#964](https://github.com/EratoLab/erato/pull/964), [#970](https://github.com/EratoLab/erato/pull/970), [#1044](https://github.com/EratoLab/erato/pull/1044), [#1071](https://github.com/EratoLab/erato/pull/1071), [#1072](https://github.com/EratoLab/erato/pull/1072), [#1073](https://github.com/EratoLab/erato/pull/1073), [#1077](https://github.com/EratoLab/erato/pull/1077), [#1081](https://github.com/EratoLab/erato/pull/1081), [#1086](https://github.com/EratoLab/erato/pull/1086), [#1087](https://github.com/EratoLab/erato/pull/1087), [#1089](https://github.com/EratoLab/erato/pull/1089), [#1095](https://github.com/EratoLab/erato/pull/1095), [#1113](https://github.com/EratoLab/erato/pull/1113), [#1116](https://github.com/EratoLab/erato/pull/1116), [#1255](https://github.com/EratoLab/erato/pull/1255), [#1260](https://github.com/EratoLab/erato/pull/1260), [#1276](https://github.com/EratoLab/erato/pull/1276), [#1287](https://github.com/EratoLab/erato/pull/1287), [#1290](https://github.com/EratoLab/erato/pull/1290), [#1291](https://github.com/EratoLab/erato/pull/1291), [#1304](https://github.com/EratoLab/erato/pull/1304), [#1309](https://github.com/EratoLab/erato/pull/1309), [#1314](https://github.com/EratoLab/erato/pull/1314)
+
+- Facets can be marked hidden to apply as an always-on, non-selectable baseline system prompt, optionally scoped to a specific client platform. [#796](https://github.com/EratoLab/erato/pull/796)
+- The message composer stays usable while a response is still streaming, and sending a message while one is already streaming now queues it to send automatically once the current response finishes, with an option to cancel or replace the queued draft first. [#837](https://github.com/EratoLab/erato/pull/837), [#840](https://github.com/EratoLab/erato/pull/840), [#841](https://github.com/EratoLab/erato/pull/841), [#842](https://github.com/EratoLab/erato/pull/842)
+- Editing a previous message now happens directly in place in the message list instead of loading it into the bottom composer. [#850](https://github.com/EratoLab/erato/pull/850), [#853](https://github.com/EratoLab/erato/pull/853)
+- Users can retract previously given thumbs up/down feedback on a message. [#865](https://github.com/EratoLab/erato/pull/865)
+- Chats can optionally be pinned to keep them at the top of the sidebar. [#943](https://github.com/EratoLab/erato/pull/943)
+- Users can set a default chat model in their preferences, and the transcript shows a marker when the model used for a conversation changes mid-stream, including in the Outlook add-in and Teams. [#1036](https://github.com/EratoLab/erato/pull/1036), [#1041](https://github.com/EratoLab/erato/pull/1041), [#1043](https://github.com/EratoLab/erato/pull/1043)
+- Chat providers can optionally validate model availability against the provider's own listing endpoint before showing them to users. [#1039](https://github.com/EratoLab/erato/pull/1039)
+- The sidebar can be resized by dragging its edge, with a refreshed app icon and visual polish. [#973](https://github.com/EratoLab/erato/pull/973)
+- Staged, sent, and grouped (Outlook/Teams) file attachments now share one compact tile presentation across the composer and message views, with file sizes restored and in-place expansion for both attached and generated images. [#1046](https://github.com/EratoLab/erato/pull/1046), [#1047](https://github.com/EratoLab/erato/pull/1047), [#1049](https://github.com/EratoLab/erato/pull/1049), [#1050](https://github.com/EratoLab/erato/pull/1050), [#1051](https://github.com/EratoLab/erato/pull/1051), [#1052](https://github.com/EratoLab/erato/pull/1052), [#1053](https://github.com/EratoLab/erato/pull/1053), [#1057](https://github.com/EratoLab/erato/pull/1057), [#1058](https://github.com/EratoLab/erato/pull/1058)
+- Long code blocks in chat messages now clamp to a readable height with a "Show all N lines" control. [#1056](https://github.com/EratoLab/erato/pull/1056), [#1061](https://github.com/EratoLab/erato/pull/1061)
+- Deployments can deselect individual prompt-injection guardrails instead of all-or-nothing. [#789](https://github.com/EratoLab/erato/pull/789)
+- A new `/api/licenses` endpoint exposes combined third-party open-source license notices for the backend, frontend, and Outlook add-in. [#963](https://github.com/EratoLab/erato/pull/963)
+- Helm chart: optional Gateway API `HTTPRoute` support, a configurable oauth2-proxy replica count, automatically configured oauth2-proxy upstreams, and configmap-hash-triggered pod restarts on upgrade. [#900](https://github.com/EratoLab/erato/pull/900), [#1002](https://github.com/EratoLab/erato/pull/1002), [#1078](https://github.com/EratoLab/erato/pull/1078), [#1137](https://github.com/EratoLab/erato/pull/1137)
+- Translations and other configuration can be authored externally (for example, via an admin panel) and are mirrored into the backend and served live, without a restart, when `runtime_configuration.enabled` is set. [#893](https://github.com/EratoLab/erato/pull/893), [#897](https://github.com/EratoLab/erato/pull/897), [#914](https://github.com/EratoLab/erato/pull/914), [#991](https://github.com/EratoLab/erato/pull/991)
+- Users can manually compact a long chat's context into a summary when running low on context budget, with the original transcript still available behind an expandable marker. [#1328](https://github.com/EratoLab/erato/pull/1328)
+- Deployments can configure branding assets (browser logo, assistant avatar, Office/Teams add-in icons, favicon) without rebuilding, with a branding overview page to preview the active configuration. [#1370](https://github.com/EratoLab/erato/pull/1370), [#1375](https://github.com/EratoLab/erato/pull/1375)
+- Deployments can opt individual composer features (message editing, message regeneration, chat history filters) back out to keep a reduced interface across upgrades. [#1323](https://github.com/EratoLab/erato/pull/1323)
+- A new `openai_audio_transcriptions` provider kind lets audio transcription, dictation, and conversational modes point at a dedicated OpenAI-compatible transcription API instead of a general chat-completion provider. [#1325](https://github.com/EratoLab/erato/pull/1325)
+- Chat provider request-header templates can reference `{{chat.id}}` (the stable conversation UUID), letting deployments route repeated calls for the same chat to the same upstream session. [#1378](https://github.com/EratoLab/erato/pull/1378)
+- Administrators can configure how much of an assistant's description shows in the Tools/add menu (hidden, truncated, or shown in full). [#1368](https://github.com/EratoLab/erato/pull/1368)
+- Ctrl/Cmd-clicking or middle-clicking "New Chat" in the sidebar now opens it in a new browser tab. [#1382](https://github.com/EratoLab/erato/pull/1382)
+
+#### Stability improvements
+
+- Delegated work can run concurrently within configured limits; failures and abandoned tasks are surfaced, recoverable runs can be retried, and completed background results return to the conversation that started them. [#992](https://github.com/EratoLab/erato/pull/992), [#1006](https://github.com/EratoLab/erato/pull/1006), [#1008](https://github.com/EratoLab/erato/pull/1008), [#1009](https://github.com/EratoLab/erato/pull/1009), [#1014](https://github.com/EratoLab/erato/pull/1014), [#1181](https://github.com/EratoLab/erato/pull/1181), [#1188](https://github.com/EratoLab/erato/pull/1188), [#1190](https://github.com/EratoLab/erato/pull/1190), [#1192](https://github.com/EratoLab/erato/pull/1192), [#1196](https://github.com/EratoLab/erato/pull/1196), [#1201](https://github.com/EratoLab/erato/pull/1201), [#1315](https://github.com/EratoLab/erato/pull/1315)
+- Durable client-operation parking (still behind `client_tools.durable_operations_enabled`) now extends to configured client tools surviving a dropped stream (starting with Outlook's `fetch_availability`), a durably-parked call resuming live over an actively connected device instead of always falling back to asynchronous delivery, and Word document reads resuming in their original pane after a dropped connection. [#1249](https://github.com/EratoLab/erato/pull/1249), [#1358](https://github.com/EratoLab/erato/pull/1358), [#1363](https://github.com/EratoLab/erato/pull/1363), [#1366](https://github.com/EratoLab/erato/pull/1366)
+- New Prometheus gauges expose memory usage by internal component/owner, with a deeper per-allocation-site breakdown available via an opt-in Linux profiling build. [#1379](https://github.com/EratoLab/erato/pull/1379)
+- Long running or disconnected turns recover more cleanly. Chats expose generation status, silent providers time out after configurable inactivity, the generation loop recovers from unoffered tools and client disconnects, and a failed MCP tool call or its output processing no longer aborts the whole response — the model now sees the failure and can continue. [#794](https://github.com/EratoLab/erato/pull/794), [#816](https://github.com/EratoLab/erato/pull/816), [#820](https://github.com/EratoLab/erato/pull/820), [#821](https://github.com/EratoLab/erato/pull/821), [#828](https://github.com/EratoLab/erato/pull/828), [#868](https://github.com/EratoLab/erato/pull/868), [#876](https://github.com/EratoLab/erato/pull/876), [#877](https://github.com/EratoLab/erato/pull/877), [#995](https://github.com/EratoLab/erato/pull/995), [#1085](https://github.com/EratoLab/erato/pull/1085), [#1179](https://github.com/EratoLab/erato/pull/1179), [#1236](https://github.com/EratoLab/erato/pull/1236)
+- MCP calls no longer hold shared configuration locks while a server responds, and slow server probes are bounded. [#1099](https://github.com/EratoLab/erato/pull/1099), [#1177](https://github.com/EratoLab/erato/pull/1177), [#1193](https://github.com/EratoLab/erato/pull/1193)
+- Outlook and Teams source handling better preserves message identity, shared mailbox context, attachment relationships, and file previews. [#928](https://github.com/EratoLab/erato/pull/928), [#939](https://github.com/EratoLab/erato/pull/939), [#940](https://github.com/EratoLab/erato/pull/940), [#948](https://github.com/EratoLab/erato/pull/948), [#953](https://github.com/EratoLab/erato/pull/953), [#957](https://github.com/EratoLab/erato/pull/957), [#1095](https://github.com/EratoLab/erato/pull/1095), [#1104](https://github.com/EratoLab/erato/pull/1104), [#1118](https://github.com/EratoLab/erato/pull/1118), [#1119](https://github.com/EratoLab/erato/pull/1119), [#1121](https://github.com/EratoLab/erato/pull/1121), [#1126](https://github.com/EratoLab/erato/pull/1126), [#1241](https://github.com/EratoLab/erato/pull/1241), [#1243](https://github.com/EratoLab/erato/pull/1243)
+- Chat generation state is now shared across backend replicas via Postgres, so a request landing on a different replica than the one that started generation can still observe and interact with it; an optional backend load balancer is available in the Helm chart for multi-replica deployments. [#898](https://github.com/EratoLab/erato/pull/898), [#901](https://github.com/EratoLab/erato/pull/901), [#911](https://github.com/EratoLab/erato/pull/911)
+- Authorization checks now invalidate only the specific data a change affects instead of periodically rebuilding the whole permission dataset, and policy evaluation runs with a bounded concurrency limit off the async runtime, improving throughput and resilience under load. The frontend's shared component registry is also cloned instead of recompiled on each access, and the initial page load downloads substantially less JavaScript since icons and heavy file-preview dependencies now load on demand. [#1076](https://github.com/EratoLab/erato/pull/1076), [#1124](https://github.com/EratoLab/erato/pull/1124), [#1128](https://github.com/EratoLab/erato/pull/1128), [#1132](https://github.com/EratoLab/erato/pull/1132)
+
+#### Bug fixes
+
+- Fixed chat history, streaming, and composer issues, including archived chat behavior, edits, navigation, and the sidebar while the first response is running. [#803](https://github.com/EratoLab/erato/pull/803), [#809](https://github.com/EratoLab/erato/pull/809), [#810](https://github.com/EratoLab/erato/pull/810), [#811](https://github.com/EratoLab/erato/pull/811), [#833](https://github.com/EratoLab/erato/pull/833), [#834](https://github.com/EratoLab/erato/pull/834), [#835](https://github.com/EratoLab/erato/pull/835), [#849](https://github.com/EratoLab/erato/pull/849), [#855](https://github.com/EratoLab/erato/pull/855), [#858](https://github.com/EratoLab/erato/pull/858), [#859](https://github.com/EratoLab/erato/pull/859), [#861](https://github.com/EratoLab/erato/pull/861), [#863](https://github.com/EratoLab/erato/pull/863), [#881](https://github.com/EratoLab/erato/pull/881), [#1086](https://github.com/EratoLab/erato/pull/1086), [#1087](https://github.com/EratoLab/erato/pull/1087), [#1098](https://github.com/EratoLab/erato/pull/1098), [#1125](https://github.com/EratoLab/erato/pull/1125), [#1130](https://github.com/EratoLab/erato/pull/1130), [#1131](https://github.com/EratoLab/erato/pull/1131), [#1134](https://github.com/EratoLab/erato/pull/1134), [#1135](https://github.com/EratoLab/erato/pull/1135), [#1136](https://github.com/EratoLab/erato/pull/1136), [#1262](https://github.com/EratoLab/erato/pull/1262)
+- Improved add-in, authentication, provider, and file handling across Outlook and the desktop clients. [#787](https://github.com/EratoLab/erato/pull/787), [#793](https://github.com/EratoLab/erato/pull/793), [#800](https://github.com/EratoLab/erato/pull/800), [#806](https://github.com/EratoLab/erato/pull/806), [#814](https://github.com/EratoLab/erato/pull/814), [#815](https://github.com/EratoLab/erato/pull/815), [#823](https://github.com/EratoLab/erato/pull/823), [#832](https://github.com/EratoLab/erato/pull/832), [#890](https://github.com/EratoLab/erato/pull/890), [#899](https://github.com/EratoLab/erato/pull/899), [#905](https://github.com/EratoLab/erato/pull/905), [#927](https://github.com/EratoLab/erato/pull/927), [#945](https://github.com/EratoLab/erato/pull/945), [#968](https://github.com/EratoLab/erato/pull/968), [#1032](https://github.com/EratoLab/erato/pull/1032), [#1112](https://github.com/EratoLab/erato/pull/1112), [#1139](https://github.com/EratoLab/erato/pull/1139), [#1244](https://github.com/EratoLab/erato/pull/1244), [#1247](https://github.com/EratoLab/erato/pull/1247), [#1252](https://github.com/EratoLab/erato/pull/1252), [#1263](https://github.com/EratoLab/erato/pull/1263)
+- Fixed Gemini provider tool call ID reuse, trace section duplication, client-operation cursor cleanup, Outlook selection rewrite placement, Teams bot package validation, Teams upload blocking, and Teams indexing status reporting. [#1272](https://github.com/EratoLab/erato/pull/1272), [#1273](https://github.com/EratoLab/erato/pull/1273), [#1274](https://github.com/EratoLab/erato/pull/1274), [#1277](https://github.com/EratoLab/erato/pull/1277), [#1279](https://github.com/EratoLab/erato/pull/1279), [#1284](https://github.com/EratoLab/erato/pull/1284), [#1285](https://github.com/EratoLab/erato/pull/1285), [#1286](https://github.com/EratoLab/erato/pull/1286), [#1288](https://github.com/EratoLab/erato/pull/1288), [#1310](https://github.com/EratoLab/erato/pull/1310), [#1312](https://github.com/EratoLab/erato/pull/1312), [#1313](https://github.com/EratoLab/erato/pull/1313)
+- UI and theming consistency: dropdown, button, and tooltip geometry now reliably follows theme tokens; several custom-theme rendering defects are fixed (a misconfigured theme now logs a visible warning instead of silently loading a fallback, setting only a brand body font no longer leaves headings on the default font, and various Tailwind specificity/token-namespace gaps in themed surfaces are closed); dropdown/menu row highlights now align concentrically with their panel's corners; and a sent message's file attachments now render above the message text to match attachment order. [#824](https://github.com/EratoLab/erato/pull/824), [#836](https://github.com/EratoLab/erato/pull/836), [#843](https://github.com/EratoLab/erato/pull/843), [#844](https://github.com/EratoLab/erato/pull/844), [#845](https://github.com/EratoLab/erato/pull/845), [#847](https://github.com/EratoLab/erato/pull/847), [#972](https://github.com/EratoLab/erato/pull/972), [#974](https://github.com/EratoLab/erato/pull/974), [#975](https://github.com/EratoLab/erato/pull/975), [#1051](https://github.com/EratoLab/erato/pull/1051), [#1068](https://github.com/EratoLab/erato/pull/1068), [#1069](https://github.com/EratoLab/erato/pull/1069), [#1075](https://github.com/EratoLab/erato/pull/1075), [#1088](https://github.com/EratoLab/erato/pull/1088), [#1102](https://github.com/EratoLab/erato/pull/1102)
+- Accessibility: segmented controls, the markdown/preview tab switcher, and info tooltips are now fully keyboard-navigable (arrow keys, Home, End), closing gaps that previously left some options unreachable without a mouse. [#1063](https://github.com/EratoLab/erato/pull/1063), [#1064](https://github.com/EratoLab/erato/pull/1064)
+- Fixed a sent Teams transcript and its shared files not grouping together in the message view, a pasted image's filename reading as an internal hash instead of "Image.png", copying an HTML table or fenced code block garbling its structure, and the composer's file-upload button staying stuck disabled after a rejected upload. [#955](https://github.com/EratoLab/erato/pull/955), [#958](https://github.com/EratoLab/erato/pull/958), [#1062](https://github.com/EratoLab/erato/pull/1062)
+- Multiple pasted screenshots in one chat now get distinct filenames instead of colliding, and UI text missing a translation in a non-default language now falls back to the deployment's default language instead of rendering blank. [#935](https://github.com/EratoLab/erato/pull/935), [#959](https://github.com/EratoLab/erato/pull/959)
+- The microphone selected in Preferences → Audio no longer silently reverts to the system default. [#1117](https://github.com/EratoLab/erato/pull/1117)
+- A tool call with large or slow-to-generate arguments (for example, drafting a long document) now appears in the trace immediately with a live, bounded preview of its arguments as they're generated, instead of leaving the user watching "Thinking…" until the whole call completes. [#1217](https://github.com/EratoLab/erato/pull/1217)
+- Fixed feedback-to-trace correlation in Langfuse when OTEL tracing is enabled, and a stale "last N Teams messages" context window occasionally including an edited/reacted-to message instead of a genuinely recent one. [#791](https://github.com/EratoLab/erato/pull/791), [#971](https://github.com/EratoLab/erato/pull/971)
+- A tool-call progress observer can no longer break the request it is observing, and a desktop-sidecar protocol schema change can no longer break against an Erato-release-pinned backend. [#912](https://github.com/EratoLab/erato/pull/912), [#1266](https://github.com/EratoLab/erato/pull/1266)
+- Added a compatibility setting for Anthropic models proxied through gateways (such as Bifrost) that reject unsigned reasoning-summary replay, and fixed a translation-cache correctness issue affecting deployments that JIT-compile `.po` files across multiple backend replicas behind a shared cache. [#792](https://github.com/EratoLab/erato/pull/792), [#813](https://github.com/EratoLab/erato/pull/813)
+- Prompt-injection guardrail errors now show the specific offending text and clearer guidance instead of a generic content-filter message, and the composer stays disabled until the flagged message is edited. [#1037](https://github.com/EratoLab/erato/pull/1037), [#1038](https://github.com/EratoLab/erato/pull/1038)
+- The Outlook add-in no longer incorrectly blocks microphone access on hosts (notably Classic Outlook) where Office's own device-permission capability check under-reports support; it now relies on the browser's own microphone consent prompt instead. [#1367](https://github.com/EratoLab/erato/pull/1367)
+
+#### Deprecations and upgrade notes
+
+Several configuration keys are renamed, deprecated, or removed this release; see [`upgrade_guides/0_6_2_to_0_7_0.md`](upgrade_guides/0_6_2_to_0_7_0.md) for a before/after example of each. Deploy the matching frontend with the backend for delegated-run status and approval wire changes. New optional features, including planned delegation and durable client operations, remain disabled unless configured. [#829](https://github.com/EratoLab/erato/pull/829), [#978](https://github.com/EratoLab/erato/pull/978), [#1107](https://github.com/EratoLab/erato/pull/1107), [#1110](https://github.com/EratoLab/erato/pull/1110), [#1158](https://github.com/EratoLab/erato/pull/1158), [#1162](https://github.com/EratoLab/erato/pull/1162), [#1230](https://github.com/EratoLab/erato/pull/1230), [#1237](https://github.com/EratoLab/erato/pull/1237), [#1249](https://github.com/EratoLab/erato/pull/1249), [#1250](https://github.com/EratoLab/erato/pull/1250)
+- `[assistants.delegation]` is deprecated in favor of `[delegation]` and `[delegation.assistants]`; the old table is migrated automatically with a startup warning and remains supported through 0.8.0. Configuring both the old and new tables with non-default values at the same time is rejected at startup. [#1107](https://github.com/EratoLab/erato/pull/1107)
+- The `erato` MCP server id, the `erato` client-tool namespace, and the four reserved built-in tool names (`propose_client_action`, `delegate_to_assistant`, `delegate_task`, `collect_tasks`) can no longer be assigned to custom MCP servers or client tools — enforced immediately at startup, with no grace period, for any deployment that happens to already use one of them. [#1107](https://github.com/EratoLab/erato/pull/1107)
+- **Breaking change**: `chat_providers.providers.<provider-id>.model_settings.generate_images` has been removed outright, with no replacement and no startup warning — a deployment that still sets it will have the setting silently ignored. [#829](https://github.com/EratoLab/erato/pull/829)
+- `experimental_facets`, `integrations.experimental_sharepoint`, and `integrations.experimental_entra_id` are stabilized and renamed to `facets`, `integrations.sharepoint`, and `integrations.entra_id` respectively. The old names keep working via a compatibility alias, but — unlike the `[assistants.delegation]` deprecation above — there is no startup warning and no planned removal version yet; migrate proactively. [#1158](https://github.com/EratoLab/erato/pull/1158)
+- **Word add-in default behavior change**: Word for Windows and Mac now write document edits in place by default instead of via a whole-document import (`integrations.ms_office.addin.default_settings.word_apply.pc.in_place` / `.mac.in_place` default `false` → `true`; set explicitly to restore the old behavior), and Word for the web's whole-document-import fallback is now off by default instead of offered with a confirmation prompt (`...word_apply.web.whole_document_import` default `"confirm"` → `"off"`; set explicitly to `"confirm"` to restore the prompt), since the web client can't verify such a rewrite is faithful. [#1377](https://github.com/EratoLab/erato/pull/1377), [#1380](https://github.com/EratoLab/erato/pull/1380)
+
+#### Documentation
+
+- Added deployment and user guidance for Teams (including the guided PowerShell SSO setup), desktop Sidecar, and related configuration. [#860](https://github.com/EratoLab/erato/pull/860), [#872](https://github.com/EratoLab/erato/pull/872), [#1254](https://github.com/EratoLab/erato/pull/1254), [#1283](https://github.com/EratoLab/erato/pull/1283)
+
+#### Security
+
+- **Teams bot messaging endpoint hardening** for deployments that expose it to the internet. The Bot Connector token is verified before the request body is read, `nbf` is now enforced, the body is limited to 256 KB, and activities must come from the `msteams` channel (Web Chat and Direct Line clients write activity fields themselves). Signing-key refreshes are single-flight, at most once a minute, and keep the cached keys when Microsoft is unreachable, so forged tokens no longer trigger requests to Microsoft. Attachment downloads only reach Teams and SharePoint hosts over HTTPS, including every redirect, and the bot token is only attached for an exact `smba.trafficmanager.net` host. [#1303](https://github.com/EratoLab/erato/pull/1303)
+- MCP server URLs are sanitized before logging to prevent credential leakage. [#1227](https://github.com/EratoLab/erato/pull/1227)
+- Entra ID group membership exceeding the access token's overage threshold is now resolved via Microsoft Graph for permission evaluation, instead of being silently treated as having no groups at all. [#1359](https://github.com/EratoLab/erato/pull/1359)
+- Shared chat links now only ever show the conversation's current active thread and never expose the owner's own private message feedback — previously a recipient could see discarded edit/regeneration branches, and thumbs up/down comments, that the owner never intended to share. [#866](https://github.com/EratoLab/erato/pull/866), [#879](https://github.com/EratoLab/erato/pull/879)
+- Added the frontend shared API/client and component-kit distribution surfaces for consumers. [#822](https://github.com/EratoLab/erato/pull/822), [#826](https://github.com/EratoLab/erato/pull/826), [#999](https://github.com/EratoLab/erato/pull/999), [#1079](https://github.com/EratoLab/erato/pull/1079), [#1138](https://github.com/EratoLab/erato/pull/1138)
+
+#### Dependency changes
+
+- Updated the file extraction library, Rust crates (including rust-genai fork with Gemini tool call ID fix), MSAL, and other application dependencies. [#781](https://github.com/EratoLab/erato/pull/781), [#787](https://github.com/EratoLab/erato/pull/787), [#788](https://github.com/EratoLab/erato/pull/788), [#830](https://github.com/EratoLab/erato/pull/830), [#885](https://github.com/EratoLab/erato/pull/885), [#891](https://github.com/EratoLab/erato/pull/891), [#1097](https://github.com/EratoLab/erato/pull/1097), [#1106](https://github.com/EratoLab/erato/pull/1106), [#1292](https://github.com/EratoLab/erato/pull/1292), [#1331](https://github.com/EratoLab/erato/pull/1331)
+- Bumped oauth2-proxy to v7.15.2-erato.4. [#965](https://github.com/EratoLab/erato/pull/965)
+- Updated Vite to 8.3.4. [#1376](https://github.com/EratoLab/erato/pull/1376)
+- Reduced release binary link time. [#1302](https://github.com/EratoLab/erato/pull/1302)
+
+#### Chores & Developer experience
+
+- Split the sqitch migration system into its own Docker image and switched the backend's base image to chainguard/glibc-dynamic, reducing image size and attack surface. [#780](https://github.com/EratoLab/erato/pull/780), [#782](https://github.com/EratoLab/erato/pull/782)
+- Cleaned up license metadata for `cargo-deny`. [#797](https://github.com/EratoLab/erato/pull/797), [#895](https://github.com/EratoLab/erato/pull/895)
+- Hardened and parallelized end-to-end CI: sharding, a worker-count knob, more backend memory, a deactivated flaky test, and observable waits in place of fixed sleeps (enforced via eslint). [#817](https://github.com/EratoLab/erato/pull/817), [#846](https://github.com/EratoLab/erato/pull/846), [#870](https://github.com/EratoLab/erato/pull/870), [#873](https://github.com/EratoLab/erato/pull/873), [#875](https://github.com/EratoLab/erato/pull/875)
+- Reduced CI build/cache overhead: branch-aware cache tags, faster frontend build-layer caching, SBOM/license-artifact generation moved earlier in the build, a split lint job, and the profiling image's publishing cadence changed from automatic to manual. [#874](https://github.com/EratoLab/erato/pull/874), [#996](https://github.com/EratoLab/erato/pull/996), [#997](https://github.com/EratoLab/erato/pull/997), [#1003](https://github.com/EratoLab/erato/pull/1003), [#1010](https://github.com/EratoLab/erato/pull/1010), [#1060](https://github.com/EratoLab/erato/pull/1060)
+- Re-enabled Kubescape CI via an internal fork, and added a chaos-testing server for resilience testing. [#946](https://github.com/EratoLab/erato/pull/946), [#1084](https://github.com/EratoLab/erato/pull/1084)
+- Extracted backend configuration into its own `erato_config` crate, gave translation IDs stable identifiers, and laid groundwork for configuration hot-reload and the database-mirrored runtime-configuration mechanism. [#812](https://github.com/EratoLab/erato/pull/812), [#894](https://github.com/EratoLab/erato/pull/894), [#913](https://github.com/EratoLab/erato/pull/913), [#988](https://github.com/EratoLab/erato/pull/988), [#989](https://github.com/EratoLab/erato/pull/989)
+- Extracted a host-neutral Outlook add-in core as groundwork for future non-Outlook hosts. [#922](https://github.com/EratoLab/erato/pull/922)
+- Local developer tooling: routed the local admin panel through auth proxies, refreshed the apt index before installing sqitch in backend lint, and fixed the sidebar test's logo path. [#1042](https://github.com/EratoLab/erato/pull/1042), [#1141](https://github.com/EratoLab/erato/pull/1141), [#1269](https://github.com/EratoLab/erato/pull/1269)
+- Migrated CI workflows to Blacksmith runners. [#1372](https://github.com/EratoLab/erato/pull/1372)
+
+#### Full list of changes
+
+
+- Add XLSX file preview [#744](https://github.com/EratoLab/erato/pull/744)
+- Split out sqitch migration system into separate Docker image [#780](https://github.com/EratoLab/erato/pull/780)
+- Switch from native-tls to rustls [#781](https://github.com/EratoLab/erato/pull/781)
+- Switch base image from trixie to chainguard/glibc-dynamic:dev [#782](https://github.com/EratoLab/erato/pull/782)
+- Mobile model selector placement and alignment [#783](https://github.com/EratoLab/erato/pull/783)
+- ERMAIN-411: Mac 'pin the add-in' hint for the unpinned/frozen task pane [#784](https://github.com/EratoLab/erato/pull/784)
+- Add assistant hub reviews [#785](https://github.com/EratoLab/erato/pull/785)
+- Client-executed tool round-trip for action facets (client_tools) [#786](https://github.com/EratoLab/erato/pull/786)
+- Fix lint error due to new msal versions [#787](https://github.com/EratoLab/erato/pull/787)
+- Updated various backend dependencies [#788](https://github.com/EratoLab/erato/pull/788)
+- Add option to deselect individual guardrails [#789](https://github.com/EratoLab/erato/pull/789)
+- Publishing assistant in assistant store also marks as current [#790](https://github.com/EratoLab/erato/pull/790)
+- Fix feedback <-> trace correlation in Langfuse OTEL [#791](https://github.com/EratoLab/erato/pull/791)
+- Add per-process cache key for theme translations [#792](https://github.com/EratoLab/erato/pull/792)
+- Fix transient "Error loading file" during generation [#793](https://github.com/EratoLab/erato/pull/793)
+- Fix "SSE connection error" on navigation during streaming [#794](https://github.com/EratoLab/erato/pull/794)
+- Honor global tool_call_allowlist for client tools (globally-active) [#795](https://github.com/EratoLab/erato/pull/795)
+- Hidden facets: platform-scoped, always-on system-prompt injection [#796](https://github.com/EratoLab/erato/pull/796)
+- Clean up license information for cargo-deny [#797](https://github.com/EratoLab/erato/pull/797)
+- Client-side Outlook calendar/free-busy data sourcing (EXO Graph + SE EWS) [#798](https://github.com/EratoLab/erato/pull/798)
+- Client-tool round-trip — frontend (executor registry + result handler) [#799](https://github.com/EratoLab/erato/pull/799)
+- fix: write text/html to clipboard when copying HTML email drafts (ERMAIN-417) [#800](https://github.com/EratoLab/erato/pull/800)
+- Outlook appointment scheduling seam: fetch_availability client tool + outlook_schedule facet [#801](https://github.com/EratoLab/erato/pull/801)
+- Client tools: portable-name hygiene + offering-loop hardening [#802](https://github.com/EratoLab/erato/pull/802)
+- fix(edit): mirror regenerate action-facet fallback in edit_message_sse [#803](https://github.com/EratoLab/erato/pull/803)
+- ERMAIN-387: create-appointment confirm path (outlook.create_appointment + erato-appointment fence) [#804](https://github.com/EratoLab/erato/pull/804)
+- Fix shared chat not using profile picture of chat creator [#806](https://github.com/EratoLab/erato/pull/806)
+- Add apple-touch-icon [#807](https://github.com/EratoLab/erato/pull/807)
+- Added compact variant of page headers [#808](https://github.com/EratoLab/erato/pull/808)
+- Remember collapsed state of recent chats in localStorage [#809](https://github.com/EratoLab/erato/pull/809)
+- Show less details about assistants by default on new chat page [#810](https://github.com/EratoLab/erato/pull/810)
+- Adjust assistant create/edit pages to also use compact header [#811](https://github.com/EratoLab/erato/pull/811)
+- Ensure stable translation ids for assistant/assistant-hub pages [#812](https://github.com/EratoLab/erato/pull/812)
+- Add compat flag to make Anthropic + Bifrost + reasoning replay work [#813](https://github.com/EratoLab/erato/pull/813)
+- Adjust compat_no_replay_summary behaviour [#814](https://github.com/EratoLab/erato/pull/814)
+- Make copy error button available for frontend errors [#815](https://github.com/EratoLab/erato/pull/815)
+- Persist traces more often to Langfuse during generation including errors [#816](https://github.com/EratoLab/erato/pull/816)
+- Deactivate flaky autoscroll test [#817](https://github.com/EratoLab/erato/pull/817)
+- Multi-attendee availability & deterministic slot ranking (ERMAIN-434/388) [#818](https://github.com/EratoLab/erato/pull/818)
+- Slot→appointment loop: copy-exact ISO slots + resilient scheduling stickiness [#819](https://github.com/EratoLab/erato/pull/819)
+- Improve handling and persistence of errors during generation task [#820](https://github.com/EratoLab/erato/pull/820)
+- Upgrade to rust-genai fork to handle missing response.status [#821](https://github.com/EratoLab/erato/pull/821)
+- Export message-rendering surface for component kits + stable i18n ids [#822](https://github.com/EratoLab/erato/pull/822)
+- Force interactive login on sign-in button [#823](https://github.com/EratoLab/erato/pull/823)
+- Add hash suffix to react runtime module [#824](https://github.com/EratoLab/erato/pull/824)
+- Pass host MessageContent to ChatMessageRenderer overrides [#825](https://github.com/EratoLab/erato/pull/825)
+- Versioned ERATO_KIT_RUNTIME host surface for component kits [#826](https://github.com/EratoLab/erato/pull/826)
+- Share host modules with component kits via import maps [#827](https://github.com/EratoLab/erato/pull/827)
+- Recover the turn when the model calls an unoffered tool (no more empty assistant message) [#828](https://github.com/EratoLab/erato/pull/828)
+- Remove outdated image-generation chat mode [#829](https://github.com/EratoLab/erato/pull/829)
+- Upgrade from kreuzberg to xberg [#830](https://github.com/EratoLab/erato/pull/830)
+- Composer UX consistency: token-driven styling, attachment tree restructure, first-message consent fix [#831](https://github.com/EratoLab/erato/pull/831)
+- Adjust local-auth dex to consistently use 127.0.0.1 [#832](https://github.com/EratoLab/erato/pull/832)
+- Fix chat-history dropdown overflow and double scrollbar (ERMAIN-464) [#833](https://github.com/EratoLab/erato/pull/833)
+- Dropdown: pointerdown outside-close for touch tap-outside dismiss (ERMAIN-465) [#834](https://github.com/EratoLab/erato/pull/834)
+- Make sidebar Assistants section collapsible [#835](https://github.com/EratoLab/erato/pull/835)
+- Dropdown menus: soft active highlight + arrow-key roving navigation [#836](https://github.com/EratoLab/erato/pull/836)
+- Chat input stays usable while a response is generating (ERMAIN-466) [#837](https://github.com/EratoLab/erato/pull/837)
+- Add PPTX file preview [#838](https://github.com/EratoLab/erato/pull/838)
+- Storybook stories for confirm/consent components [#839](https://github.com/EratoLab/erato/pull/839)
+- Keep chat composer usable while a response streams (ERMAIN-466) [#840](https://github.com/EratoLab/erato/pull/840)
+- E2E: streaming composer + message queue (ERMAIN-466/470) [#841](https://github.com/EratoLab/erato/pull/841)
+- Fix queued-message chip theming and narrow-pane layout (ERMAIN-470) [#842](https://github.com/EratoLab/erato/pull/842)
+- Separate button geometry from colour variant (theming contract) [#843](https://github.com/EratoLab/erato/pull/843)
+- Reuse the shared Button for the add-menu trigger [#844](https://github.com/EratoLab/erato/pull/844)
+- Put the file-upload button on the shared Button and tokenise its styles [#845](https://github.com/EratoLab/erato/pull/845)
+- E2E: harden the queue/streaming spec + cover the mid-stream error path [#846](https://github.com/EratoLab/erato/pull/846)
+- Take dropdown trigger geometry from the control token [#847](https://github.com/EratoLab/erato/pull/847)
+- Take button radii from theme tokens (frontend + add-in) [#848](https://github.com/EratoLab/erato/pull/848)
+- Drop the whole superseded tail when editing or regenerating a non-last message (ERMAIN-469) [#849](https://github.com/EratoLab/erato/pull/849)
+- Cover the message-edit path before the in-place editor lands [#850](https://github.com/EratoLab/erato/pull/850)
+- Move popover and sidebar-row surfaces out of inline styles [#851](https://github.com/EratoLab/erato/pull/851)
+- Move the remaining documented hooks' surfaces out of inline styles [#852](https://github.com/EratoLab/erato/pull/852)
+- Edit user messages in place instead of in the composer (ERMAIN-471) [#853](https://github.com/EratoLab/erato/pull/853)
+- Pin a type scale per button size [#854](https://github.com/EratoLab/erato/pull/854)
+- Drop redundant recent-chats refetches on rename [#855](https://github.com/EratoLab/erato/pull/855)
+- Make sm the default button size [#856](https://github.com/EratoLab/erato/pull/856)
+- Define protocol for desktop-sidecar [#857](https://github.com/EratoLab/erato/pull/857)
+- Show the user message when returning to a streaming chat [#858](https://github.com/EratoLab/erato/pull/858)
+- Fix sidebar dropping an unrelated chat when archiving [#859](https://github.com/EratoLab/erato/pull/859)
+- Add desktop-sidecar distribution contract [#860](https://github.com/EratoLab/erato/pull/860)
+- Show a new chat in the sidebar while its first turn runs [#861](https://github.com/EratoLab/erato/pull/861)
+- Map invalid and archived chat ids to 404/409 instead of 500 [#863](https://github.com/EratoLab/erato/pull/863)
+- Add sidecar restart command to sidecar protocol spec [#864](https://github.com/EratoLab/erato/pull/864)
+- Allow users to retract message feedback [#865](https://github.com/EratoLab/erato/pull/865)
+- Serve shared chats via a dedicated active-thread-only messages route [#866](https://github.com/EratoLab/erato/pull/866)
+- Extend MCP file mechanism with metadata marker for filenames [#867](https://github.com/EratoLab/erato/pull/867)
+- Show per-chat generation status in the history sidebar [#868](https://github.com/EratoLab/erato/pull/868)
+- Extend sidecar protocol with mailbox listing and email listing [#869](https://github.com/EratoLab/erato/pull/869)
+- Parallelize e2e CI: shard many-models, worker knob, raise e2e backend memory [#870](https://github.com/EratoLab/erato/pull/870)
+- Add configuration method for desktop sidecar [#871](https://github.com/EratoLab/erato/pull/871)
+- Add desktop-sidecar distribution page [#872](https://github.com/EratoLab/erato/pull/872)
+- Run basic e2e with 2 workers; record traces only on first retry [#873](https://github.com/EratoLab/erato/pull/873)
+- Move profiling image build into manual triggered job [#874](https://github.com/EratoLab/erato/pull/874)
+- Replace e2e settle sleeps with observable waits; enforce via eslint [#875](https://github.com/EratoLab/erato/pull/875)
+- Layer sendFirstMessage failure diagnosis; widen mcp-auth first-response margin [#876](https://github.com/EratoLab/erato/pull/876)
+- Run every e2e test in CI by default; port token-warning coverage [#877](https://github.com/EratoLab/erato/pull/877)
+- Withhold owner feedback from share-link viewers [#879](https://github.com/EratoLab/erato/pull/879)
+- Emit chat_created before the policy rebuild (ERMAIN-494) [#881](https://github.com/EratoLab/erato/pull/881)
+- Restructure assistant hub and assistants pages to share structure [#884](https://github.com/EratoLab/erato/pull/884)
+- Update k3d to v5.9.0 [#885](https://github.com/EratoLab/erato/pull/885)
+- Integrate assistants hub and existing assistants pages [#886](https://github.com/EratoLab/erato/pull/886)
+- Add outlook.get_conversation.v1 (ERMAIN-501) [#887](https://github.com/EratoLab/erato/pull/887)
+- Add config option - generation.max_tool_calls_per_message [#888](https://github.com/EratoLab/erato/pull/888)
+- Add MCP server allow/exclude tool filtering [#889](https://github.com/EratoLab/erato/pull/889)
+- Fix outlook addin import map injection [#890](https://github.com/EratoLab/erato/pull/890)
+- Add optional file scanning with magika [#891](https://github.com/EratoLab/erato/pull/891)
+- Add-in: sidecar-backed thread fetcher (ERMAIN-503) [#892](https://github.com/EratoLab/erato/pull/892)
+- Add runtime_configuration table and startup mirroring [#893](https://github.com/EratoLab/erato/pull/893)
+- Extract config modules into erato_config crate [#894](https://github.com/EratoLab/erato/pull/894)
+- Fix cargo-deny for erato_config first-party crate [#895](https://github.com/EratoLab/erato/pull/895)
+- Fix on-prem detection for hybrid mailboxes; record Windows sidecar qualification [#896](https://github.com/EratoLab/erato/pull/896)
+- Extend config mirroring to .po translation files [#897](https://github.com/EratoLab/erato/pull/897)
+- Enable cross-replica sharing of generation state [#898](https://github.com/EratoLab/erato/pull/898)
+- Authorization retry with throttling for cross-replica staleness [#899](https://github.com/EratoLab/erato/pull/899)
+- Add support for Gateway API in Helm chart [#900](https://github.com/EratoLab/erato/pull/900)
+- Add optional backend service load balancer to Helm chart [#901](https://github.com/EratoLab/erato/pull/901)
+- Add description for reviewer and version comment in assistant hub [#902](https://github.com/EratoLab/erato/pull/902)
+- Add special share grant to share with whole organization [#903](https://github.com/EratoLab/erato/pull/903)
+- Collapse more than two assistant versions into "Show more" [#904](https://github.com/EratoLab/erato/pull/904)
+- Generate serve.json maps; Enforce via E2E tests [#905](https://github.com/EratoLab/erato/pull/905)
+- Unpublish de-reviewed assistants in assistants hub [#906](https://github.com/EratoLab/erato/pull/906)
+- On "my submission" assistant hub page, order by most recent [#907](https://github.com/EratoLab/erato/pull/907)
+- Order review queue by status, then oldest first [#908](https://github.com/EratoLab/erato/pull/908)
+- Add alternative 5 star rating system for assistant hub [#909](https://github.com/EratoLab/erato/pull/909)
+- Add sidecar.progress.v1: poll-based incremental progress delivery (ERMAIN-534) [#910](https://github.com/EratoLab/erato/pull/910)
+- Adjust intermediate load balancer network policy [#911](https://github.com/EratoLab/erato/pull/911)
+- Never let a progress observer break the observed request [#912](https://github.com/EratoLab/erato/pull/912)
+- Add configuration change listener [#913](https://github.com/EratoLab/erato/pull/913)
+- Extend mirroring of .po files to more directories [#914](https://github.com/EratoLab/erato/pull/914)
+- Add tool call approval interaction [#915](https://github.com/EratoLab/erato/pull/915)
+- Add optional settings tab for desktop sidecar [#916](https://github.com/EratoLab/erato/pull/916)
+- Implement distribution customization for desktop-sidecar [#917](https://github.com/EratoLab/erato/pull/917)
+- MCP tool approval UX follow-ups [#918](https://github.com/EratoLab/erato/pull/918)
+- Merge settings into an entity-first MCP & Apps pane [#919](https://github.com/EratoLab/erato/pull/919)
+- MCP approval follow-up fixes [#921](https://github.com/EratoLab/erato/pull/921)
+- Extract host-neutral add-in core, isolate Outlook composition [#922](https://github.com/EratoLab/erato/pull/922)
+- Default appointment card and sidecar client identity [#923](https://github.com/EratoLab/erato/pull/923)
+- Treat cloud.microsoft endpoints as Exchange Online [#926](https://github.com/EratoLab/erato/pull/926)
+- fix(office-addin): fix background color inconsistency in add-in chat view [#927](https://github.com/EratoLab/erato/pull/927)
+- fix(eml-preview): recover PDF MIME type from extension when email declares octet-stream (ERMAIN-550) [#928](https://github.com/EratoLab/erato/pull/928)
+- Expose Erato in Outlook organizer appointment compose [#929](https://github.com/EratoLab/erato/pull/929)
+- feat(office-addin): generate a local unified app package [#930](https://github.com/EratoLab/erato/pull/930)
+- feat(office-addin): add the Teams personal app route [#931](https://github.com/EratoLab/erato/pull/931)
+- fix(office-addin): correct the app icons and give the ribbon its own assets [#932](https://github.com/EratoLab/erato/pull/932)
+- feat: enforce configured file-size limits across all local upload paths [#934](https://github.com/EratoLab/erato/pull/934)
+- Add numbering of pasted screenshots [#935](https://github.com/EratoLab/erato/pull/935)
+- Add support for rendering Mermaid diagrams [#936](https://github.com/EratoLab/erato/pull/936)
+- Add edit sharing for assistants [#937](https://github.com/EratoLab/erato/pull/937)
+- Add support for rendering math equations in Markdown [#938](https://github.com/EratoLab/erato/pull/938)
+- feat(office-addin): add Teams chats as a context source in the chat composer [#939](https://github.com/EratoLab/erato/pull/939)
+- feat(office-addin): attach files and images shared in Teams conversations [#940](https://github.com/EratoLab/erato/pull/940)
+- feat(frontend): client-side PDF preview (ERMAIN-566) [#941](https://github.com/EratoLab/erato/pull/941)
+- feat(frontend): restore PDF text selection and copy (ERMAIN-570) [#942](https://github.com/EratoLab/erato/pull/942)
+- Add optional pinned chats [#943](https://github.com/EratoLab/erato/pull/943)
+- Fix missing fallback for empty translation strings in JIT-compiled mode [#945](https://github.com/EratoLab/erato/pull/945)
+- Reactivate Kubescape CI by switching to our fork [#946](https://github.com/EratoLab/erato/pull/946)
+- Add pin/unpin icon; Add enforcement of pin limit [#947](https://github.com/EratoLab/erato/pull/947)
+- fix(office-addin): upload the Teams transcript as text/plain [#948](https://github.com/EratoLab/erato/pull/948)
+- Carry Graph's message subject into the Teams transcript [#949](https://github.com/EratoLab/erato/pull/949)
+- Name the viewer in Teams chat transcripts [#950](https://github.com/EratoLab/erato/pull/950)
+- Add a chat-input seam for grouped attachment previews [#951](https://github.com/EratoLab/erato/pull/951)
+- Preview attached Teams chats as a conversation [#953](https://github.com/EratoLab/erato/pull/953)
+- fix: keep table cells and fenced code intact in html-to-text [#955](https://github.com/EratoLab/erato/pull/955)
+- Cite Teams transcript messages by ordinal [#956](https://github.com/EratoLab/erato/pull/956)
+- Index the Teams transcript's identifiers and strip them before the model [#957](https://github.com/EratoLab/erato/pull/957)
+- Render the Teams composer preview from the transcript's index block [#958](https://github.com/EratoLab/erato/pull/958)
+- Fix JIT translation to correctly integrate fallback [#959](https://github.com/EratoLab/erato/pull/959)
+- Show target audience on assistant hub review page [#960](https://github.com/EratoLab/erato/pull/960)
+- Force "whole organization" option to be at top of share grants [#961](https://github.com/EratoLab/erato/pull/961)
+- Add Markdown preview to assistant hub description edit field [#962](https://github.com/EratoLab/erato/pull/962)
+- Add licenses notice generation to build process [#963](https://github.com/EratoLab/erato/pull/963)
+- Add config settings for max_files in normal chat and assistants [#964](https://github.com/EratoLab/erato/pull/964)
+- Bump oauth2-proxy to v7.15.2-erato.4 [#965](https://github.com/EratoLab/erato/pull/965)
+- Show an attached Teams transcript as a conversation before sending [#966](https://github.com/EratoLab/erato/pull/966)
+- Open a stored Teams transcript as its conversation [#967](https://github.com/EratoLab/erato/pull/967)
+- fix(dev): gate linked add-in reloads on library build completion (ERMAIN-565) [#968](https://github.com/EratoLab/erato/pull/968)
+- Teach and resolve Teams transcript message citations [#969](https://github.com/EratoLab/erato/pull/969)
+- Add sort by for chats [#970](https://github.com/EratoLab/erato/pull/970)
+- Pin Teams message windows to creation time, pace chat reads, gate add-menu rows on the file limit [#971](https://github.com/EratoLab/erato/pull/971)
+- Align chat add menu with the dropdown theme-token channel [#972](https://github.com/EratoLab/erato/pull/972)
+- Sidebar geometry: alignment contract, slim centering, resizable width (ERMAIN-608) [#973](https://github.com/EratoLab/erato/pull/973)
+- Sidebar & search UI polish: default icons, collapse animation, aligned search input (ERMAIN-612) [#974](https://github.com/EratoLab/erato/pull/974)
+- Focus rings: keyboard-only, inset on sidebar rows, aligned trailing controls [#975](https://github.com/EratoLab/erato/pull/975)
+- On-device search part 1: sidecar search protocol, nested trace rendering, client-tool abort plumbing (ERMAIN-616) [#976](https://github.com/EratoLab/erato/pull/976)
+- Delegation config & server-side gating (ERMAIN-619) [#978](https://github.com/EratoLab/erato/pull/978)
+- Chat provenance envelope, seed_chat_lineage, ContextRebase (ERMAIN-620) [#979](https://github.com/EratoLab/erato/pull/979)
+- Mention validation & persistence on submit/edit/regenerate (ERMAIN-621) [#980](https://github.com/EratoLab/erato/pull/980)
+- delegate_to_assistant: tool offer, dispatch branch, awaited child run (ERMAIN-622) [#981](https://github.com/EratoLab/erato/pull/981)
+- Listing surface: hide delegated runs by default, provenance on RecentChat (ERMAIN-623) [#982](https://github.com/EratoLab/erato/pull/982)
+- Composer assistant mentions: @-picker, add-menu and Tools sections (ERMAIN-618) [#984](https://github.com/EratoLab/erato/pull/984)
+- Delegation trace: nested child steps in the tool call, open-run link (ERMAIN-624) [#985](https://github.com/EratoLab/erato/pull/985)
+- Assistant space: delegated runs segment, origin hint, attention passthrough (ERMAIN-625) [#986](https://github.com/EratoLab/erato/pull/986)
+- Highlight tracked assistant mentions behind the composer text (ERMAIN-629) [#987](https://github.com/EratoLab/erato/pull/987)
+- Refactor to establish clear distribution structure [#988](https://github.com/EratoLab/erato/pull/988)
+- Skip check for sibling .json files before mirroring .po files [#989](https://github.com/EratoLab/erato/pull/989)
+- Add pin dropdown actions to more places [#990](https://github.com/EratoLab/erato/pull/990)
+- Add ability to consome translation authored via admin-panel [#991](https://github.com/EratoLab/erato/pull/991)
+- Delegated chat lifecycle: archive cascade, age reaping, orphan cleanup, in-flight guard (ERMAIN-627) [#992](https://github.com/EratoLab/erato/pull/992)
+- Contain third-party assistant metadata in the delegation tool offer (ERMAIN-626) [#993](https://github.com/EratoLab/erato/pull/993)
+- Pin continuestream tool scope, share the generation task lifecycle (ERMAIN-628) [#994](https://github.com/EratoLab/erato/pull/994)
+- Make MCP call and output processing errors recoverable [#995](https://github.com/EratoLab/erato/pull/995)
+- Split up lint GH Actions job [#996](https://github.com/EratoLab/erato/pull/996)
+- Reduce build cache thrash by using branch-aware cache tags [#997](https://github.com/EratoLab/erato/pull/997)
+- Compose the delegation preamble instead of storing it in the child's message (ERMAIN-630) [#998](https://github.com/EratoLab/erato/pull/998)
+- Prepare frontend library for Git consumers [#999](https://github.com/EratoLab/erato/pull/999)
+- Delegated chats open on a run header, not a machine-written message (ERMAIN-631) [#1000](https://github.com/EratoLab/erato/pull/1000)
+- Make replicaCount for oauth2Proxy configureable in Helm chart [#1002](https://github.com/EratoLab/erato/pull/1002)
+- Improve frontend build layer caching [#1003](https://github.com/EratoLab/erato/pull/1003)
+- Carry a per-request delegation run mode through submit, edit and regenerate (ERMAIN-634) [#1004](https://github.com/EratoLab/erato/pull/1004)
+- Detached delegation dispatch: background runs return at launch (ERMAIN-635) [#1005](https://github.com/EratoLab/erato/pull/1005)
+- Bound delegated runs: in-task deadline, reaper backstop, background concurrency cap (ERMAIN-636) [#1006](https://github.com/EratoLab/erato/pull/1006)
+- Recent chats: optional origin_chat_id filter (ERMAIN-637) [#1007](https://github.com/EratoLab/erato/pull/1007)
+- Derive a delegated run's outcome from its chat so completion survives retention (ERMAIN-638) [#1008](https://github.com/EratoLab/erato/pull/1008)
+- Drain in-flight generations on shutdown so their fate is recorded (ERMAIN-639) [#1009](https://github.com/EratoLab/erato/pull/1009)
+- Generate SBOM and license artifacts before the source copy (ERMAIN-656) [#1010](https://github.com/EratoLab/erato/pull/1010)
+- Ask wait-or-background when sending a message with tracked mentions (ERMAIN-640) [#1011](https://github.com/EratoLab/erato/pull/1011)
+- Delegation trace: settled background presentation for detached runs (ERMAIN-641) [#1012](https://github.com/EratoLab/erato/pull/1012)
+- Delegated background runs of the open chat above the composer (ERMAIN-642) [#1013](https://github.com/EratoLab/erato/pull/1013)
+- Delegated runs list: dismiss finished background runs (ERMAIN-643) [#1014](https://github.com/EratoLab/erato/pull/1014)
+- Record MCP servers skipped for missing OAuth authorization in generation metadata (ERMAIN-657) [#1016](https://github.com/EratoLab/erato/pull/1016)
+- Assistant editor: attach MCP servers with per-user connection affordance (ERMAIN-657) [#1017](https://github.com/EratoLab/erato/pull/1017)
+- Chat: point at unconnected MCP servers instead of silently dropping their tools (ERMAIN-657) [#1018](https://github.com/EratoLab/erato/pull/1018)
+- Render tracked assistant mentions in sent user messages (ERMAIN-661) [#1020](https://github.com/EratoLab/erato/pull/1020)
+- Delegation surfaces: kit-aligned badges and chevrons, keyboard reveal, SPA origin link (ERMAIN-665) [#1021](https://github.com/EratoLab/erato/pull/1021)
+- Delegated runs list: surface a background run the moment it is dispatched (ERMAIN-664) [#1022](https://github.com/EratoLab/erato/pull/1022)
+- Do not seed a pending sidebar chat from replayed chat_created frames (ERMAIN-666) [#1023](https://github.com/EratoLab/erato/pull/1023)
+- feat: show loading spinner on save button in assistant create/edit form [#1024](https://github.com/EratoLab/erato/pull/1024)
+- Surface delegated background runs in the add-in pane (ERMAIN-644) [#1025](https://github.com/EratoLab/erato/pull/1025)
+- Do not clear a still-unlisted chat's placeholder on turn completion (ERMAIN-666) [#1026](https://github.com/EratoLab/erato/pull/1026)
+- Extract router-free chat-history primitives for host reuse (ERMAIN-614) [#1027](https://github.com/EratoLab/erato/pull/1027)
+- Add-in: skip the oauth2-proxy session warm for custom-audience tokens [#1032](https://github.com/EratoLab/erato/pull/1032)
+- Add-in: AddinStartView extension point with start/chat view switcher [#1033](https://github.com/EratoLab/erato/pull/1033)
+- Access dynamic translation IDs without causing console warnings [#1035](https://github.com/EratoLab/erato/pull/1035)
+- Add option for configure model preference [#1036](https://github.com/EratoLab/erato/pull/1036)
+- Improve error message for prompt injection guardrail [#1037](https://github.com/EratoLab/erato/pull/1037)
+- Block chat composer after encountering guardrail [#1038](https://github.com/EratoLab/erato/pull/1038)
+- Add chat_providers.providers.<id>.validate_availability [#1039](https://github.com/EratoLab/erato/pull/1039)
+- Add wait tool for actions that require it [#1040](https://github.com/EratoLab/erato/pull/1040)
+- Add model switching indicator [#1041](https://github.com/EratoLab/erato/pull/1041)
+- Route local admin panel through auth proxies [#1042](https://github.com/EratoLab/erato/pull/1042)
+- Model switch marker: add-in parity and shared transcript notice [#1043](https://github.com/EratoLab/erato/pull/1043)
+- Increase the default file limits to 10 files with 50MB each [#1044](https://github.com/EratoLab/erato/pull/1044)
+- Add a delegated-runs filter and pane attention badge [#1045](https://github.com/EratoLab/erato/pull/1045)
+- Unify staged attachment previews into a shared tile [#1046](https://github.com/EratoLab/erato/pull/1046)
+- Draw sent-message attachments with the shared tile [#1047](https://github.com/EratoLab/erato/pull/1047)
+- Move staged attachments inside the composer shell [#1049](https://github.com/EratoLab/erato/pull/1049)
+- Draw grouped attachment items with the shared tile [#1050](https://github.com/EratoLab/erato/pull/1050)
+- Promote attachment tile geometry to theme tokens [#1051](https://github.com/EratoLab/erato/pull/1051)
+- Keep the picked file size on staged attachments [#1052](https://github.com/EratoLab/erato/pull/1052)
+- Let images grow in place before the full preview [#1053](https://github.com/EratoLab/erato/pull/1053)
+- Pin the kit-facing shared surface [#1055](https://github.com/EratoLab/erato/pull/1055)
+- Clamp long code blocks with a reveal control [#1056](https://github.com/EratoLab/erato/pull/1056)
+- Share the growth control between attached and generated images [#1057](https://github.com/EratoLab/erato/pull/1057)
+- Group a sent Teams conversation and name its shared files [#1058](https://github.com/EratoLab/erato/pull/1058)
+- Fold the redundant attachments seam into one registry key [#1059](https://github.com/EratoLab/erato/pull/1059)
+- Fail CI when the kit shared surface drifts [#1060](https://github.com/EratoLab/erato/pull/1060)
+- Paint the code block surface on the element that clips [#1061](https://github.com/EratoLab/erato/pull/1061)
+- Keep the composer upload button usable after a file error (ERMAIN-163) [#1062](https://github.com/EratoLab/erato/pull/1062)
+- Let keyboard users move through the segmented control tabs [#1063](https://github.com/EratoLab/erato/pull/1063)
+- Make the info tooltip reachable by keyboard [#1064](https://github.com/EratoLab/erato/pull/1064)
+- Let deployments declare Office add-in launch events in config [#1065](https://github.com/EratoLab/erato/pull/1065)
+- new hook useChatHistoryRowPresentation [#1066](https://github.com/EratoLab/erato/pull/1066)
+- Pin FilePreviewButton and ChatAttentionStatusDot to the kit-facing shared surface [#1067](https://github.com/EratoLab/erato/pull/1067)
+- Make theming fail loudly instead of silently, and hoist user attachments above the message body [#1068](https://github.com/EratoLab/erato/pull/1068)
+- Resolve dropdown and media borders through the merged theme [#1069](https://github.com/EratoLab/erato/pull/1069)
+- Add option to disable categories in Assistant Hub [#1070](https://github.com/EratoLab/erato/pull/1070)
+- Add experience policy document as a runtime configuration source type (ERMAIN-694) [#1071](https://github.com/EratoLab/erato/pull/1071)
+- Serve the per-user starting assistant on GET /me/starting-assistant (ERMAIN-695) [#1072](https://github.com/EratoLab/erato/pull/1072)
+- Let a person override or clear their start screen, and land them there (ERMAIN-696) [#1073](https://github.com/EratoLab/erato/pull/1073)
+- Highlight selected item in SegmentControl [#1075](https://github.com/EratoLab/erato/pull/1075)
+- Improve frontend bundle spliting; Bucket icon catalogs [#1076](https://github.com/EratoLab/erato/pull/1076)
+- Let an audience expire: read-time expires_at in the starting-assistant resolver [#1077](https://github.com/EratoLab/erato/pull/1077)
+- Extend Helm chart to allow for automatic building of upstreams [#1078](https://github.com/EratoLab/erato/pull/1078)
+- Expose complete generated API client in frontend library [#1079](https://github.com/EratoLab/erato/pull/1079)
+- Make MCP server configuration reloadable [#1080](https://github.com/EratoLab/erato/pull/1080)
+- erato: per-setting resolution orders + stable audience ids on the wire (dual-written, invisible at one setting) [#1081](https://github.com/EratoLab/erato/pull/1081)
+- Audience snapshot provenance, and the gate for re-keying the audiences map by id (ERMAIN-721) [#1082](https://github.com/EratoLab/erato/pull/1082)
+- Allow controlling Outlook default settings from config [#1083](https://github.com/EratoLab/erato/pull/1083)
+- Add chaos creator server for chaos testing [#1084](https://github.com/EratoLab/erato/pull/1084)
+- Improve robustness of generation when dropping client connection [#1085](https://github.com/EratoLab/erato/pull/1085)
+- Make the centered new-chat composer layout the default (ERMAIN-736) [#1086](https://github.com/EratoLab/erato/pull/1086)
+- Reduce and reorganize the new-chat welcome content (ERMAIN-737) [#1087](https://github.com/EratoLab/erato/pull/1087)
+- Derive dropdown row radius from a panel radius token and four-sided inset [#1088](https://github.com/EratoLab/erato/pull/1088)
+- Add a user text-size setting to the Appearance tab (ERMAIN-739) [#1089](https://github.com/EratoLab/erato/pull/1089)
+- Give customer themes hooks and tokens for cards, tab rails, attachments, and the add-in header [#1091](https://github.com/EratoLab/erato/pull/1091)
+- Move every loading ring onto one themable spinner primitive [#1092](https://github.com/EratoLab/erato/pull/1092)
+- Add assistant usage view [#1093](https://github.com/EratoLab/erato/pull/1093)
+- Support MCP server file output of non-image files [#1094](https://github.com/EratoLab/erato/pull/1094)
+- Resolve dropped .msg emails that ANSI-encode the Message-ID, and attach ones the mailbox cannot find [#1095](https://github.com/EratoLab/erato/pull/1095)
+- Move the capsule dialect, the alert frame and selected state onto themable channels [#1096](https://github.com/EratoLab/erato/pull/1096)
+- Upgrade to rmcp 3.2.0; Support OAuth2 resource override [#1097](https://github.com/EratoLab/erato/pull/1097)
+- Fix edit action and other state differences in pinned chats [#1098](https://github.com/EratoLab/erato/pull/1098)
+- Fully wire up tool progress updates and show progress message [#1099](https://github.com/EratoLab/erato/pull/1099)
+- Move the popover family onto a shared panel primitive and themable shape channels [#1100](https://github.com/EratoLab/erato/pull/1100)
+- Move menu and sidebar rows onto one Row primitive [#1101](https://github.com/EratoLab/erato/pull/1101)
+- Let theme packs declare optional assets instead of 404ing on them [#1102](https://github.com/EratoLab/erato/pull/1102)
+- Anchor the pane to the conversation when a thread header is selected (ERMAIN-753) [#1103](https://github.com/EratoLab/erato/pull/1103)
+- Support shared mailboxes in the Outlook add-in (ERMAIN-752) [#1104](https://github.com/EratoLab/erato/pull/1104)
+- Move the card family onto one Card primitive and themable geometry and skin channels [#1105](https://github.com/EratoLab/erato/pull/1105)
+- Update Kubescape and pin controls version [#1106](https://github.com/EratoLab/erato/pull/1106)
+- Lift delegation config to `[delegation]` and reserve the `erato` tool namespace (ERMAIN-754) [#1107](https://github.com/EratoLab/erato/pull/1107)
+- Rename `AssistantConfiguration` to `ChatConfiguration` with an optional assistant and a task spec (ERMAIN-755) [#1108](https://github.com/EratoLab/erato/pull/1108)
+- Split `dispatch_delegate_tool_call` into launch and await (ERMAIN-756) [#1109](https://github.com/EratoLab/erato/pull/1109)
+- Select reserved `erato/*` tools with the client-tool collector (ERMAIN-758) [#1110](https://github.com/EratoLab/erato/pull/1110)
+- Fix to use the Application root URL as OAuth2 callback URL [#1112](https://github.com/EratoLab/erato/pull/1112)
+- Fix Gemini 3 thinking level for audio transcription [#1113](https://github.com/EratoLab/erato/pull/1113)
+- Align host i18n ids with the component kit [#1114](https://github.com/EratoLab/erato/pull/1114)
+- Move the attachment chip family onto one tile primitive and themable corner and tint channels [#1115](https://github.com/EratoLab/erato/pull/1115)
+- Surface provider content blocks in audio transcription as a user-facing error [#1116](https://github.com/EratoLab/erato/pull/1116)
+- Keep the selected microphone across device-list churn (ERMAIN-795) [#1117](https://github.com/EratoLab/erato/pull/1117)
+- Give every dropped file feedback and stage drops through a visible pipeline [#1118](https://github.com/EratoLab/erato/pull/1118)
+- Stage emails before send: eager resolution, per-part verdicts and a composer size gate [#1119](https://github.com/EratoLab/erato/pull/1119)
+- Seat the share button in one chat top bar with the kit accessory [#1120](https://github.com/EratoLab/erato/pull/1120)
+- Reach the files inside forwarded emails [#1121](https://github.com/EratoLab/erato/pull/1121)
+- Add sidecar TLS bootstrapping [#1122](https://github.com/EratoLab/erato/pull/1122)
+- Set up dial9 profiling [#1124](https://github.com/EratoLab/erato/pull/1124)
+- Blink a pending dot on the tab favicon for the open chat [#1125](https://github.com/EratoLab/erato/pull/1125)
+- Shared-mailbox follow-ups: row routing, scope binding, sign-in retry, manifest checks [#1126](https://github.com/EratoLab/erato/pull/1126)
+- Implement more granular policy data rebuild [#1128](https://github.com/EratoLab/erato/pull/1128)
+- Move the tab family onto one TabRail primitive and themable rail and track channels [#1129](https://github.com/EratoLab/erato/pull/1129)
+- Match the Markdown field's focus highlight to its frame [#1130](https://github.com/EratoLab/erato/pull/1130)
+- Add an unarchive endpoint for chats (ERMAIN-794) [#1131](https://github.com/EratoLab/erato/pull/1131)
+- Clone FrontendRegistry to avoid recompilation [#1132](https://github.com/EratoLab/erato/pull/1132)
+- Move the sidebar bands and toggles onto SidebarBand and SidebarToggle [#1133](https://github.com/EratoLab/erato/pull/1133)
+- Share an unarchive action across both chat hosts (ERMAIN-794) [#1134](https://github.com/EratoLab/erato/pull/1134)
+- Mark archived chats in history and offer unarchive (ERMAIN-794) [#1135](https://github.com/EratoLab/erato/pull/1135)
+- Close the composer on an archived chat and explain it (ERMAIN-794) [#1136](https://github.com/EratoLab/erato/pull/1136)
+- Add configmap hash based redeployment to Helm chart [#1137](https://github.com/EratoLab/erato/pull/1137)
+- Declare the component-kit surface and the themable host class names [#1138](https://github.com/EratoLab/erato/pull/1138)
+- Request email scope explicitly for Outlook sign-in [#1139](https://github.com/EratoLab/erato/pull/1139)
+- Let the sidebar test's logo path reach the theme mock [#1141](https://github.com/EratoLab/erato/pull/1141)
+- Make port, directory, icon, name for sidecar configurable [#1142](https://github.com/EratoLab/erato/pull/1142)
+- Protocol adjustments for sidecar indexing [#1143](https://github.com/EratoLab/erato/pull/1143)
+- Protocol adjustments for sidecar indexing [#1144](https://github.com/EratoLab/erato/pull/1144)
+- Stop a component kit silently dropping host behaviour from the chat history row [#1145](https://github.com/EratoLab/erato/pull/1145)
+- Enumerate an MCP server's tools for the user with the effective projection [#1146](https://github.com/EratoLab/erato/pull/1146)
+- Let a user deny an MCP tool for themselves and enforce it at both generation sites [#1147](https://github.com/EratoLab/erato/pull/1147)
+- Add a per-chat write-operations switch and the composer Connectors section [#1148](https://github.com/EratoLab/erato/pull/1148)
+- Switch MCP servers off per chat from the composer connectors [#1149](https://github.com/EratoLab/erato/pull/1149)
+- Switch single MCP tools off per chat from the tool browser [#1150](https://github.com/EratoLab/erato/pull/1150)
+- Add a per-tool Ask decision, the effective state on the wire and bulk tool decisions [#1152](https://github.com/EratoLab/erato/pull/1152)
+- Release the MCP consent card when the decision is accepted and stream the continuation [#1157](https://github.com/EratoLab/erato/pull/1157)
+- Stabilize all experimental config keys [#1158](https://github.com/EratoLab/erato/pull/1158)
+- Add controls for sidecar mailbox activation and priority [#1159](https://github.com/EratoLab/erato/pull/1159)
+- Extend sidecar RPC for benchmarking [#1160](https://github.com/EratoLab/erato/pull/1160)
+- Hand a message renderer the MCP notices and the action-facet context [#1161](https://github.com/EratoLab/erato/pull/1161)
+- Accept the delegation status vocabulary and the `delegate_task` tool name (ERMAIN-763) [#1162](https://github.com/EratoLab/erato/pull/1162)
+- Report why a delegated run ended and frame the child's answer (ERMAIN-767) [#1163](https://github.com/EratoLab/erato/pull/1163)
+- Offer and dispatch `delegate_task` awaited and serial (ERMAIN-770) [#1164](https://github.com/EratoLab/erato/pull/1164)
+- Bound a task run with two independent tool-call budgets (ERMAIN-774) [#1165](https://github.com/EratoLab/erato/pull/1165)
+- Render what a delegated task actually ran (ERMAIN-775) [#1166](https://github.com/EratoLab/erato/pull/1166)
+- Make the add-in client-action stack host-neutral (ERMAIN-543, ERMAIN-546) [#1168](https://github.com/EratoLab/erato/pull/1168)
+- Let a message renderer consume host behaviour instead of copying it [#1173](https://github.com/EratoLab/erato/pull/1173)
+- Share grouped attachment behavior and rendering with component kits [#1174](https://github.com/EratoLab/erato/pull/1174)
+- Show a trace step as running from its own status, not its position (ERMAIN-771) [#1176](https://github.com/EratoLab/erato/pull/1176)
+- Keep the MCP session map and configuration free while a server is slow (ERMAIN-760) [#1177](https://github.com/EratoLab/erato/pull/1177)
+- Share attachment tile and composer rendering with component kits [#1178](https://github.com/EratoLab/erato/pull/1178)
+- Bound how long a turn waits on a silent chat provider (ERMAIN-824) [#1179](https://github.com/EratoLab/erato/pull/1179)
+- Put a delegated task on disk at the slot it will settle into (ERMAIN-764) [#1180](https://github.com/EratoLab/erato/pull/1180)
+- Run a turn's delegated tasks side by side, bounded (ERMAIN-768) [#1181](https://github.com/EratoLab/erato/pull/1181)
+- Share assistant welcome configuration with component kits [#1183](https://github.com/EratoLab/erato/pull/1183)
+- Extend sidecar RPC with generalized source listing and folders [#1184](https://github.com/EratoLab/erato/pull/1184)
+- Extend sidebar protocol with generic metadata filter [#1185](https://github.com/EratoLab/erato/pull/1185)
+- Extend RPC search.query response with external identifiers [#1186](https://github.com/EratoLab/erato/pull/1186)
+- Show MCP authorization progress across web and add-in [#1187](https://github.com/EratoLab/erato/pull/1187)
+- Refuse a second write into a generating chat instead of taking it over (ERMAIN-776) [#1188](https://github.com/EratoLab/erato/pull/1188)
+- Carry a delegated task's result back into the chat that started it (ERMAIN-777) [#1189](https://github.com/EratoLab/erato/pull/1189)
+- Keep a delivered task result on the thread when a stale client replies (ERMAIN-778) [#1190](https://github.com/EratoLab/erato/pull/1190)
+- Render a delivered task result in the conversation (ERMAIN-779-A) [#1191](https://github.com/EratoLab/erato/pull/1191)
+- Dispatch and deliver async delegated tasks (ERMAIN-780) [#1192](https://github.com/EratoLab/erato/pull/1192)
+- Speed up MCP server listing with bounded parallel probes [#1193](https://github.com/EratoLab/erato/pull/1193)
+- Report MCP authorization through the house feedback components [#1194](https://github.com/EratoLab/erato/pull/1194)
+- Make the two MCP approval surfaces agree [#1195](https://github.com/EratoLab/erato/pull/1195)
+- Recover a stranded async task result without a user request (ERMAIN-781-A) [#1196](https://github.com/EratoLab/erato/pull/1196)
+- Let a client ask for the reaction a delivered task result never got (ERMAIN-781-B) [#1197](https://github.com/EratoLab/erato/pull/1197)
+- Tell the sidebar a delegated run is still in flight (ERMAIN-782) [#1199](https://github.com/EratoLab/erato/pull/1199)
+- React to a delivered task result without a reload (ERMAIN-779-B) [#1200](https://github.com/EratoLab/erato/pull/1200)
+- Retry a failed delegated task from the origin chat (ERMAIN-783) [#1201](https://github.com/EratoLab/erato/pull/1201)
+- Index the async delivery lookups and the latest-generation probe (ERMAIN perf follow-up) [#1202](https://github.com/EratoLab/erato/pull/1202)
+- Fix Teams document kinds in desktop sidecar protocol [#1210](https://github.com/EratoLab/erato/pull/1210)
+- Fix sidecar mailbox IDs and keep indexing status in settings [#1211](https://github.com/EratoLab/erato/pull/1211)
+- Add optional sidecar search and Outlook read tools to web and add-ins [#1213](https://github.com/EratoLab/erato/pull/1213)
+- Add validated client submissions with bounded corrections [#1215](https://github.com/EratoLab/erato/pull/1215)
+- Expose sidecar search metadata discovery to chat clients [#1216](https://github.com/EratoLab/erato/pull/1216)
+- fix: stream tool argument preparation into the chat trace [#1217](https://github.com/EratoLab/erato/pull/1217)
+- Allow client tool calls to attach files to response [#1218](https://github.com/EratoLab/erato/pull/1218)
+- Add optional sidecar mailbox and folder browsing tools [#1219](https://github.com/EratoLab/erato/pull/1219)
+- Extend sidecar protocol for full document retrieval [#1225](https://github.com/EratoLab/erato/pull/1225)
+- Add global log filter that sanitizes URLs [#1227](https://github.com/EratoLab/erato/pull/1227)
+- Extend client tools with document retrieval [#1229](https://github.com/EratoLab/erato/pull/1229)
+- Delegation Level D: approvals for delegated tasks, with end-to-end coverage [#1230](https://github.com/EratoLab/erato/pull/1230)
+- Rework MCP settings pane [#1231](https://github.com/EratoLab/erato/pull/1231)
+- Add Word add-in with structured document authoring [#1232](https://github.com/EratoLab/erato/pull/1232)
+- Extend sidecar protocol for deep linking [#1233](https://github.com/EratoLab/erato/pull/1233)
+- Add approval flow for file uploads from client tools [#1234](https://github.com/EratoLab/erato/pull/1234)
+- Track EWS IDs on sidecar file uploads [#1235](https://github.com/EratoLab/erato/pull/1235)
+- Settle crash-orphaned tool calls, and stop calling them done [#1236](https://github.com/EratoLab/erato/pull/1236)
+- ERMAIN-862: Native local evidence as a durable client operation [#1237](https://github.com/EratoLab/erato/pull/1237)
+- Composer: say in advance when delegated work needs approving [#1238](https://github.com/EratoLab/erato/pull/1238)
+- Define Outlook source references for uploaded files [#1239](https://github.com/EratoLab/erato/pull/1239)
+- Settle an origin slot its own turn will never come back for [#1240](https://github.com/EratoLab/erato/pull/1240)
+- Persist Outlook source references on uploaded files [#1241](https://github.com/EratoLab/erato/pull/1241)
+- Extend sidecar protocol with "open data directory" command [#1242](https://github.com/EratoLab/erato/pull/1242)
+- feat: open source emails from previews and upload consent [#1243](https://github.com/EratoLab/erato/pull/1243)
+- Allow rendering of inline HTML in Markdown; For table line breaks [#1244](https://github.com/EratoLab/erato/pull/1244)
+- Allow assistant hub assistants to be selected in delegation window [#1245](https://github.com/EratoLab/erato/pull/1245)
+- Precompile prompt injection patterns at startup and reuse [#1247](https://github.com/EratoLab/erato/pull/1247)
+- Implement standalone distribution for MS Teams [#1248](https://github.com/EratoLab/erato/pull/1248)
+- Add disabled durable client-operation foundation [#1249](https://github.com/EratoLab/erato/pull/1249)
+- feat(prompt-composition): replay earlier-turn client tool calls as receipts; count tool parts in token estimate (ERMAIN-868) [#1250](https://github.com/EratoLab/erato/pull/1250)
+- Show add-in UI in the host application's display language [#1251](https://github.com/EratoLab/erato/pull/1251)
+- fix(frontend): build local sidecar protocol before dev startup [#1252](https://github.com/EratoLab/erato/pull/1252)
+- Add Teams bot tables and user Entra object ID [#1253](https://github.com/EratoLab/erato/pull/1253)
+- Show Teams bot setup steps and add the Teams bot guide [#1254](https://github.com/EratoLab/erato/pull/1254)
+- Add optional tool for retrieval of embedded images [#1255](https://github.com/EratoLab/erato/pull/1255)
+- Add recipients as context for outlook actions [#1256](https://github.com/EratoLab/erato/pull/1256)
+- Precise Word plan diagnostics and normalize misplaced built-in styles [#1257](https://github.com/EratoLab/erato/pull/1257)
+- Show Word apply progress on the Apply button and read documents less often [#1258](https://github.com/EratoLab/erato/pull/1258)
+- Show Word messages immediately while the document is prepared [#1259](https://github.com/EratoLab/erato/pull/1259)
+- Record where chats were created and filter the chat list by source [#1260](https://github.com/EratoLab/erato/pull/1260)
+- Implement tool call limit continuation approval workflow [#1261](https://github.com/EratoLab/erato/pull/1261)
+- Returning to assistant landing page clears active chat [#1262](https://github.com/EratoLab/erato/pull/1262)
+- Sanitize NUL chracters in tool request/response before storing [#1263](https://github.com/EratoLab/erato/pull/1263)
+- Repair rejected Word plans with small patches [#1265](https://github.com/EratoLab/erato/pull/1265)
+- Enforce sidecar protocol schema compatibility through integration tests [#1266](https://github.com/EratoLab/erato/pull/1266)
+- Per-tool Ask/Never decisions for client tools, enforced in the backend like MCP [#1268](https://github.com/EratoLab/erato/pull/1268)
+- Refresh apt index before installing sqitch in backend lint [#1269](https://github.com/EratoLab/erato/pull/1269)
+- Edit Word table cells with bounded document reads [#1270](https://github.com/EratoLab/erato/pull/1270)
+- Extend sources list v1 with display names and effective sources [#1271](https://github.com/EratoLab/erato/pull/1271)
+- Fix trace sections separated by file pointers repeating full pointer content [#1272](https://github.com/EratoLab/erato/pull/1272)
+- Fix Gemini tool call ID reuse in feature branch iteration 2 [#1273](https://github.com/EratoLab/erato/pull/1273)
+- Fix undefined client-operation cursors and button timer cleanup [#1274](https://github.com/EratoLab/erato/pull/1274)
+- Allow deployment-specific Teams app package versions [#1275](https://github.com/EratoLab/erato/pull/1275)
+- Fix Teams bot package upload validation [#1277](https://github.com/EratoLab/erato/pull/1277)
+- Add support for uploading arbitrary file types [#1276](https://github.com/EratoLab/erato/pull/1276)
+- Scope Word edits, write them in place and make apply errors reportable [#1278](https://github.com/EratoLab/erato/pull/1278)
+- Handle empty MCP file output arrays without losing tool results [#1279](https://github.com/EratoLab/erato/pull/1279)
+- Declare accepted MIME types for MCP file inputs and expose metadata [#1280](https://github.com/EratoLab/erato/pull/1280)
+- Word review: building-blocks card for document plans [#1281](https://github.com/EratoLab/erato/pull/1281)
+- Fix Outlook and Teams indexing status and organize sidecar settings [#1282](https://github.com/EratoLab/erato/pull/1282)
+- Guide Teams SSO setup with verified PowerShell Cloud Shell commands [#1283](https://github.com/EratoLab/erato/pull/1283)
+- Fix Gemini tool call ID reuse overwriting prior Python calls [#1284](https://github.com/EratoLab/erato/pull/1284)
+- Fix rename option for pinned chats in sidebar [#1285](https://github.com/EratoLab/erato/pull/1285)
+- Take organization user editor grants into account for assistant edit sharing [#1286](https://github.com/EratoLab/erato/pull/1286)
+- Gate Office add-in microphone features on device permission [#1287](https://github.com/EratoLab/erato/pull/1287)
+- Accept MCP results with omitted optional file outputs [#1288](https://github.com/EratoLab/erato/pull/1288)
+- Add separate MCP visibility settings for chat dropdown and sidebar [#1289](https://github.com/EratoLab/erato/pull/1289)
+- Add real PDF integration coverage for embedded image retrieval [#1290](https://github.com/EratoLab/erato/pull/1290)
+- Render indicator for tool budget approval as part of traces [#1291](https://github.com/EratoLab/erato/pull/1291)
+- Update rust-genai fork to latest and incorporate fixes [#1292](https://github.com/EratoLab/erato/pull/1292)
+- Fix Teams bot sign-in and resume the original message [#1293](https://github.com/EratoLab/erato/pull/1293)
+- Fix Teams SSO resource generation and repair legacy OAuth connections [#1294](https://github.com/EratoLab/erato/pull/1294)
+- Pad Word review rows and compile Word's closing paragraph after a final table [#1295](https://github.com/EratoLab/erato/pull/1295)
+- Show Teams generation progress and separate the final answer [#1296](https://github.com/EratoLab/erato/pull/1296)
+- Add Teams Stop, Retry, and edited-question regeneration [#1297](https://github.com/EratoLab/erato/pull/1297)
+- Share MCP approval display metadata across Web and Teams [#1298](https://github.com/EratoLab/erato/pull/1298)
+- Render existing file references as native Teams citations [#1299](https://github.com/EratoLab/erato/pull/1299)
+- Improve final Erato binary buildlink time [#1302](https://github.com/EratoLab/erato/pull/1302)
+- Play back recorded audio and show its transcript on sent messages [#1304](https://github.com/EratoLab/erato/pull/1304)
+- Add Teams account, sender email and edit time to the sidecar protocol [#1305](https://github.com/EratoLab/erato/pull/1305)
+- Show each Teams account as its own row in sidecar indexing settings [#1306](https://github.com/EratoLab/erato/pull/1306)
+- Add selfNote to sidecar search hits in the protocol [#1307](https://github.com/EratoLab/erato/pull/1307)
+- Group sidecar indexing sources by application [#1308](https://github.com/EratoLab/erato/pull/1308)
+- Add configurable file context budgets and MCP previews with truncated content [#1309](https://github.com/EratoLab/erato/pull/1309)
+- Fix MCP file outputs bypassing conversion after approval [#1310](https://github.com/EratoLab/erato/pull/1310)
+- Pass the signed-in user to the desktop sidecar as its work account [#1311](https://github.com/EratoLab/erato/pull/1311)
+- Keep Outlook selection rewrites on the rewritten passage and out of the body [#1312](https://github.com/EratoLab/erato/pull/1312)
+- Fix Teams chat upload blocking when unrestricted upload is configured [#1313](https://github.com/EratoLab/erato/pull/1313)
+- Add optional retrieve_file_contents backend tool and read truncated file content [#1314](https://github.com/EratoLab/erato/pull/1314)
+- Guide first-time Teams bot setup and harden its public endpoint [#1303](https://github.com/EratoLab/erato/pull/1303)
+- Fix missing page title on delegated run pages [#1315](https://github.com/EratoLab/erato/pull/1315)
+- Add indexed range and search coverage to the sidecar protocol [#1316](https://github.com/EratoLab/erato/pull/1316)
+- Align with increased sidecar bootstrap slot size of 512KB [#1317](https://github.com/EratoLab/erato/pull/1317)
+- docs: document Teams setup PowerShell functions [#1318](https://github.com/EratoLab/erato/pull/1318)
+- Locate Word paragraphs by exact text when Word gives no paragraph IDs [#1319](https://github.com/EratoLab/erato/pull/1319)
+- Show and keep the desktop sidecar's effective source priority [#1320](https://github.com/EratoLab/erato/pull/1320)
+- Match the composer's attachment chip in mock-flow e2e tests [#1321](https://github.com/EratoLab/erato/pull/1321)
+- Show the indexed time range instead of document counts in indexing settings [#1322](https://github.com/EratoLab/erato/pull/1322)
+- Add deployment controls for reduced customer chat interfaces [#1323](https://github.com/EratoLab/erato/pull/1323)
+- Report the searched period of local searches to the model and under replies [#1324](https://github.com/EratoLab/erato/pull/1324)
+- Implement audio transcription via OpenAI interface [#1325](https://github.com/EratoLab/erato/pull/1325)
+- Add the selection foundations for Word selection editing (wave A) [#1326](https://github.com/EratoLab/erato/pull/1326)
+- Select only the first paragraph for Show in Word on Word for the web [#1327](https://github.com/EratoLab/erato/pull/1327)
+- Implement chat history compaction [#1328](https://github.com/EratoLab/erato/pull/1328)
+- Make favicon path configurable [#1329](https://github.com/EratoLab/erato/pull/1329)
+- Send the Word selection to the model as context (block 1) [#1330](https://github.com/EratoLab/erato/pull/1330)
+- Update rust-genai fork to fork-2026-10-09 [#1331](https://github.com/EratoLab/erato/pull/1331)
+- Don't display marker for file reference expansion level [#1332](https://github.com/EratoLab/erato/pull/1332)
+- Report sidecar source capabilities and degrade honestly in chat [#1333](https://github.com/EratoLab/erato/pull/1333)
+- Replace a selected whole paragraph on its proven target (block 2) [#1334](https://github.com/EratoLab/erato/pull/1334)
+- Document preview-marked exports and pass export warnings to chat [#1335](https://github.com/EratoLab/erato/pull/1335)
+- Replace inline, multi-paragraph and table-cell selections (block 3) [#1336](https://github.com/EratoLab/erato/pull/1336)
+- Refuse a Word replace when a copy of the passage could take its place [#1337](https://github.com/EratoLab/erato/pull/1337)
+- Let the user pick among identical passages and point to Word's Undo on the web [#1338](https://github.com/EratoLab/erato/pull/1338)
+- Show a sent selection while the answer streams, and say what "Ask again" does [#1340](https://github.com/EratoLab/erato/pull/1340)
+- Document partial Hx attachment exports in the sidecar protocol [#1341](https://github.com/EratoLab/erato/pull/1341)
+- Keep fields, links, notes, comments and pictures when Word Replace rewrites a selection [#1342](https://github.com/EratoLab/erato/pull/1342)
+- Offer Apple Silicon Macs the Apple Silicon sidecar build [#1343](https://github.com/EratoLab/erato/pull/1343)
+- Refuse Word selection rewrites that would flatten formatting, and explain bookmarks [#1344](https://github.com/EratoLab/erato/pull/1344)
+- Let the user choose between several Word Replace versions [#1345](https://github.com/EratoLab/erato/pull/1345)
+- Keep bookmarks, such as table-of-contents targets, when Word Replace rewrites a selection [#1346](https://github.com/EratoLab/erato/pull/1346)
+- Show Word selection replies in the Erato web app [#1347](https://github.com/EratoLab/erato/pull/1347)
+- Keep bold, italic, underline and strikethrough through a Word selection rewrite [#1348](https://github.com/EratoLab/erato/pull/1348)
+- Tell users which Outlook setting limits how far back mail is indexed [#1350](https://github.com/EratoLab/erato/pull/1350)
+- Correct the add-in's EWS size-cap comments: a client cap of 1 or 5 MB [#1351](https://github.com/EratoLab/erato/pull/1351)
+- Include the open Word document by default and keep one chat per document [#1352](https://github.com/EratoLab/erato/pull/1352)
+- Read and edit large Word documents section by section instead of refusing every read [#1353](https://github.com/EratoLab/erato/pull/1353)
+- Let Word turns offer delegated tasks under their action facet's own limits [#1354](https://github.com/EratoLab/erato/pull/1354)
+- Extend sidecar protocol for permission request flows [#1355](https://github.com/EratoLab/erato/pull/1355)
+- Add support for `authorization_params` for MCP server Oauth2 flow [#1356](https://github.com/EratoLab/erato/pull/1356)
+- Preserve newline in JSON preview of e.g. tool calls [#1357](https://github.com/EratoLab/erato/pull/1357)
+- Let configured client tools survive a dropped stream through durable operations [#1358](https://github.com/EratoLab/erato/pull/1358)
+- Resolve EntraID groups on overages [#1359](https://github.com/EratoLab/erato/pull/1359)
+- Add configurable MCP tool_annotations defaults/overrides [#1360](https://github.com/EratoLab/erato/pull/1360)
+- Reserve validated submission attempts beyond tool budgets [#1361](https://github.com/EratoLab/erato/pull/1361)
+- Keep comments that span several paragraphs intact when Word Replace rewrites a selection [#1362](https://github.com/EratoLab/erato/pull/1362)
+- Attach durable client-operation continuations (Part 1) [#1363](https://github.com/EratoLab/erato/pull/1363)
+- Ask before replacing the whole document in Word for the web, and edit in place there [#1364](https://github.com/EratoLab/erato/pull/1364)
+- Read Word comment threads as context, with a comment map, picker and precedence setting [#1365](https://github.com/EratoLab/erato/pull/1365)
+- Durable Word reads in the owning pane (Part 2) [#1366](https://github.com/EratoLab/erato/pull/1366)
+- Deactivate Outlook microphone gate permission check [#1367](https://github.com/EratoLab/erato/pull/1367)
+- Add config to truncate assistant description in Tools menu [#1368](https://github.com/EratoLab/erato/pull/1368)
+- Add support for stateless MCP (reverted by #1373, reimplemented in #1374) [#1369](https://github.com/EratoLab/erato/pull/1369)
+- Make all branding paths configurable [#1370](https://github.com/EratoLab/erato/pull/1370)
+- Word for the web: Revert of a restyle puts the paragraph style back and never claims it did when it didn't [#1371](https://github.com/EratoLab/erato/pull/1371)
+- Migrate workflows to Blacksmith [#1372](https://github.com/EratoLab/erato/pull/1372)
+- Revert "Add support for stateless MCP" [#1373](https://github.com/EratoLab/erato/pull/1373)
+- Re-add support for stateless MCP, with compatibility for older MCP protocol specs [#1374](https://github.com/EratoLab/erato/pull/1374)
+- Add branding overview page [#1375](https://github.com/EratoLab/erato/pull/1375)
+- Update vite to 8.3.4 [#1376](https://github.com/EratoLab/erato/pull/1376)
+- Word: Revert and writes no longer refuse over Word's own housekeeping; whole-document import off on Word for the web [#1377](https://github.com/EratoLab/erato/pull/1377)
+- Add support for request template variable `{{chat.id}}` [#1378](https://github.com/EratoLab/erato/pull/1378)
+- Add more extensive memory usage metrics [#1379](https://github.com/EratoLab/erato/pull/1379)
+- Word for Windows and Mac write changes in place by default; heading restyles and table-cell Revert work there [#1380](https://github.com/EratoLab/erato/pull/1380)
+- Word for Mac: Apply and Revert no longer refuse over Word's own language tagging after opening a document [#1381](https://github.com/EratoLab/erato/pull/1381)
+- Support CTRL-click on "New Chat" [#1382](https://github.com/EratoLab/erato/pull/1382)
+- Word for the web: reading comments never changes the document, and legacy files keep their anchors [#1383](https://github.com/EratoLab/erato/pull/1383)
+- Word: add, reply to, resolve and edit comments behind consent, as you or as Erato [#1384](https://github.com/EratoLab/erato/pull/1384)
+
+Direct commit without a PR: unify the generated chat-title field with the shared input component (`030f0c965e03`).
 
 ## [0.6.2] - 2026-06-26
 

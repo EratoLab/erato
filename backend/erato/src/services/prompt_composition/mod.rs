@@ -7,6 +7,45 @@
 //! 2. **Resolved Phase**: Fetch external resources (files, prompts, messages)
 //! 3. **Concrete Phase**: Convert to final LLM request format (e.g. prompt rendering)
 //!
+//! ## Facet placement contract (ERMAIN-1101)
+//!
+//! Hidden facets belong to the baseline system head, injected once at chat
+//! start (or by the existing deliberate context rebase), then replayed.
+//! Newly activated normal facets and the current request's action facet belong
+//! AFTER selected branch history and BEFORE current user content and files:
+//!
+//! ```text
+//! base / assistant / hidden baseline
+//! U1 -> R1 -> U2 -> R2
+//! normal facet template -> normal facet additional prompt -> action directive
+//! U3 + associated content
+//! ```
+//!
+//! Turn instructions (`turn_instructions.<type>`, ERMAIN-1190) follow the
+//! action directive in a fixed type order, with the action's lifetime.
+//!
+//! Normal facets are emitted in facet-ID order, template before additional
+//! prompt; the action follows them. Both use User-role reminders so adapters
+//! that collect System messages into a head cannot hoist these new directives.
+//! Role, chronological placement, and lifetime are separate: normal directives
+//! retain their activation/replay lifetime, while action markers are per-request
+//! and stripped from prior-turn replay. Hidden instructions stay System-role.
+//!
+//! This additive placement preserves the baseline and extends history toward
+//! its tip instead of rewriting the prefix preceding already generated replies.
+//! It supports provider prefix-cache stability and chronological history hygiene;
+//! it does not guarantee cache hits or thinking preservation, since tool/settings
+//! changes and replay filters can independently change provider context.
+//!
+//! This is an explicit developer decision. Changing these placement rules
+//! requires explicit developer approval. Legacy snapshots are replayed in their
+//! stored order, subject to existing filters; no migration or retroactive
+//! reordering is required. Hidden-facet platform lifecycle is deferred to
+//! ERMAIN-1102; this contract does not redefine deactivation semantics.
+//!
+//! See `site/content/docs/architecture/prompt_composition.mdx` for the durable
+//! architecture decision and compatibility/continuation checks.
+//!
 //! ## Example Usage
 //!
 //! ```ignore
@@ -38,15 +77,19 @@
 //! ).await?;
 //! ```
 
-use crate::config::{ActionFacetConfig, ChatProviderConfig};
+use crate::config::{
+    ActionFacetConfig, ChatProviderConfig, TurnInstructionKind, TurnInstructionsConfig,
+};
 use crate::db::entity::chats;
-use crate::models::message::GenerationInputMessages;
+use crate::models::message::{BuiltinTurnInstruction, GenerationInputMessages};
+use erato_config::reply_speech::ReplySpeechWording;
 use eyre::Report;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub mod adapters;
 pub mod allowlist;
 pub mod model_settings;
+pub mod replay_policy;
 pub mod traits;
 pub mod transforms;
 pub mod types;
@@ -58,12 +101,43 @@ mod tests;
 pub use adapters::{AppStateFileResolver, AppStatePromptProvider, DatabaseMessageRepository};
 pub use allowlist::build_mcp_tool_allowlist;
 pub use model_settings::build_model_settings_for_facets;
+pub use replay_policy::ToolReplayPolicy;
 pub use traits::{FileResolver, MessageRepository, PromptProvider};
 pub use transforms::{build_abstract_sequence, resolve_sequence, to_concrete_request};
 pub use types::{
     AbstractChatSequence, AbstractChatSequencePart, ConcreteChatRequest,
-    PromptCompositionUserInput, PromptSpec, ResolvedChatSequence,
+    PromptCompositionUserInput, PromptSpec, ResolvedChatSequence, TurnInstruction,
 };
+
+/// The turn instructions for a turn. A reply read back gets the configured
+/// spoken-reply style, when set; in the `natural` style also the built-in
+/// protocol that asks for a spoken part and a written part. A `precise` reply
+/// is read as written, as before the split existed. A reply not read back
+/// gets none.
+pub fn turn_instructions_for_turn(
+    config: &TurnInstructionsConfig,
+    read_back: Option<ReplySpeechWording>,
+    spoken_language: Option<&str>,
+) -> BTreeSet<TurnInstruction> {
+    let mut instructions = BTreeSet::new();
+    if let Some(code) = spoken_language {
+        instructions.insert(TurnInstruction::SpokenLanguage(code.to_string()));
+    }
+    let Some(wording) = read_back else {
+        return instructions;
+    };
+    if config.prompt(TurnInstructionKind::SpokenReply).is_some() {
+        instructions.insert(TurnInstruction::Configured(
+            TurnInstructionKind::SpokenReply,
+        ));
+    }
+    if wording == ReplySpeechWording::Natural {
+        instructions.insert(TurnInstruction::Builtin(
+            BuiltinTurnInstruction::SpokenAndWritten,
+        ));
+    }
+    instructions
+}
 
 /// Convenience function that orchestrates all three phases of prompt composition.
 ///
@@ -111,6 +185,7 @@ pub async fn compose_prompt_messages(
         user_input.action_facet.as_ref(),
         action_facet_configs,
         platform,
+        &user_input.turn_instructions,
     )
     .await?;
 

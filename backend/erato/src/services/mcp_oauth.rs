@@ -157,6 +157,22 @@ pub async fn resolve_oauth_access_token(
     config: &McpServerConfig,
     oauth2: &McpServerOauth2AuthenticationConfig,
 ) -> Result<String, AuthError> {
+    // No grant can be resolved without stored credentials. In particular, an
+    // unavailable authorization server must not delay reporting this state.
+    let credentials = DatabaseCredentialStore {
+        app_state: app_state.clone(),
+        user_id,
+        mcp_server_id: mcp_server_id.to_string(),
+    }
+    .load()
+    .await?;
+    if credentials
+        .and_then(|stored| stored.token_response)
+        .is_none()
+    {
+        return Err(AuthError::AuthorizationRequired);
+    }
+
     let manager = configured_authorization_manager(
         app_state,
         user_id,
@@ -183,6 +199,13 @@ pub async fn start_oauth_authorization(
 ) -> Result<String, AuthError> {
     let mut manager =
         authorization_manager(app_state, user_id, mcp_server_id, config, oauth2).await?;
+    // Only authorization start consumes these parameters. Include the server id
+    // in warnings without logging parameter values or the authorization URL.
+    {
+        let span = tracing::warn_span!("mcp_oauth_authorization_params", mcp_server_id);
+        let _entered = span.enter();
+        manager.set_authorization_params(oauth2.authorization_params.clone());
+    }
     let metadata = manager.resolve_metadata().await?.metadata;
     trace!(
         mcp_server_id,

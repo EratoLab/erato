@@ -1,7 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { skipToken } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { useListMcpServers } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import {
+  isMcpAuthorizationPending,
+  useMcpAuthorizationStore,
+  clearMcpAuthorization,
+} from "@/lib/mcpAuthorization";
 
 import { DesktopSidecarRow } from "./DesktopSidecarTabContent";
 import { EntityRow } from "./EntityRow";
@@ -9,6 +15,7 @@ import { McpToolApprovalSettings } from "./McpToolApprovalSettings";
 import { mcpServerDescription, mcpServerStatus } from "./mcpServerStatus";
 import { Button } from "../Controls/Button";
 import { Alert } from "../Feedback/Alert";
+import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 import { LinkIcon, LinkSlashIcon, ResolvedIcon } from "../icons";
 
 import type { McpServerStatus } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -17,6 +24,8 @@ import type { ReactNode } from "react";
 export interface ServersToolsMcpConfig {
   onAuthorize: (serverId: string) => void;
   onDisconnect: (serverId: string) => void;
+  selectedServerId?: string;
+  /** Also honor pending state supplied by an existing component-kit host. */
   authorizingServerId?: string | null;
   disconnectingServerId?: string | null;
   /**
@@ -40,7 +49,9 @@ function McpServerEntityRow({
 }) {
   const status = mcpServerStatus(server);
   const description = mcpServerDescription(server);
-  const isAuthorizing = mcp.authorizingServerId === server.id;
+  const phase = useMcpAuthorizationStore((state) => state.phases[server.id]);
+  const isAuthorizing =
+    isMcpAuthorizationPending(phase) || mcp.authorizingServerId === server.id;
   const isDisconnecting = mcp.disconnectingServerId === server.id;
 
   return (
@@ -51,33 +62,50 @@ function McpServerEntityRow({
           className="size-4 text-theme-fg-secondary"
         />
       }
-      name={server.id}
-      status={status}
+      name={server.display_name}
+      // Work the row is waiting on outranks the connection state it is about
+      // to change — and carries the ring, so progress reads on the row itself
+      // rather than only in a notice somewhere above the list.
+      status={
+        isAuthorizing
+          ? {
+              tone: "pending",
+              label: t({
+                id: "preferences.dialog.mcpServers.oauth.rowPending",
+                message: "Connection in progress…",
+              }),
+            }
+          : isDisconnecting
+            ? {
+                tone: "pending",
+                label: t({
+                  id: "preferences.dialog.mcpServers.oauth.disconnecting",
+                  message: "Disconnecting...",
+                }),
+              }
+            : status
+      }
+      defaultExpanded={mcp.selectedServerId === server.id}
       data-testid="servers-tools-mcp-row"
       action={
-        server.connection_status === "NEEDS_AUTHENTICATION" ? (
+        server.connection_status === "NEEDS_AUTHENTICATION" || isAuthorizing ? (
           <Button
             variant="primary"
             size="sm"
             icon={<LinkIcon className="size-4" />}
-            disabled={isAuthorizing}
+            loading={isAuthorizing}
             onClick={() => mcp.onAuthorize(server.id)}
           >
-            {isAuthorizing
-              ? t({
-                  id: "preferences.dialog.mcpServers.oauth.authorizing",
-                  message: "Authorizing...",
-                })
-              : (mcp.authorizeLabel ??
-                t({
-                  id: "preferences.dialog.mcpServers.oauth.authorize",
-                  message: "Authorize",
-                }))}
+            {mcp.authorizeLabel ??
+              t({
+                id: "preferences.dialog.mcpServers.oauth.authorize",
+                message: "Authorize",
+              })}
           </Button>
         ) : undefined
       }
     >
-      {description !== null ? (
+      {description !== null && !isAuthorizing ? (
         <p className="text-sm text-theme-fg-secondary">{description}</p>
       ) : null}
       {(mcp.showDisconnect ?? true) &&
@@ -87,22 +115,20 @@ function McpServerEntityRow({
           variant="secondary"
           size="sm"
           icon={<LinkSlashIcon className="size-4" />}
-          disabled={isDisconnecting}
+          loading={isDisconnecting}
+          disabled={isAuthorizing}
           onClick={() => mcp.onDisconnect(server.id)}
         >
-          {isDisconnecting
-            ? t({
-                id: "preferences.dialog.mcpServers.oauth.disconnecting",
-                message: "Disconnecting...",
-              })
-            : t({
-                id: "preferences.dialog.mcpServers.oauth.disconnect",
-                message: "Disconnect",
-              })}
+          {t({
+            id: "preferences.dialog.mcpServers.oauth.disconnect",
+            message: "Disconnect",
+          })}
         </Button>
       ) : null}
       {/* Details unmount on collapse, so this list fetches on expand only. */}
-      <McpToolApprovalSettings serverId={server.id} isActive={isActive} />
+      {!isAuthorizing ? (
+        <McpToolApprovalSettings serverId={server.id} isActive={isActive} />
+      ) : null}
     </EntityRow>
   );
 }
@@ -129,10 +155,12 @@ export function ServersToolsPane({
   showDesktopSidecar = false,
   children,
 }: ServersToolsPaneProps) {
+  const phases = useMcpAuthorizationStore((state) => state.phases);
   const {
     data: mcpServersResponse,
     error: mcpServersError,
     isLoading: isMcpServersLoading,
+    isFetching: isMcpServersFetching,
   } = useListMcpServers(isActive && mcp ? {} : skipToken, {
     retry: false,
     refetchOnWindowFocus: false,
@@ -141,6 +169,35 @@ export function ServersToolsPane({
     staleTime: 0,
   });
   const mcpServers = mcpServersResponse?.servers ?? [];
+  useEffect(() => {
+    if (
+      !isActive ||
+      !mcp ||
+      !mcpServersResponse ||
+      isMcpServersFetching ||
+      mcpServersError
+    )
+      return;
+    for (const [serverId, phase] of Object.entries(phases)) {
+      if (!phase) continue;
+      const server = mcpServersResponse.servers.find(
+        (entry) => entry.id === serverId,
+      );
+      if (
+        !server ||
+        (phase === "connected" && server.connection_status !== "SUCCESS")
+      ) {
+        clearMcpAuthorization(serverId);
+      }
+    }
+  }, [
+    isActive,
+    mcp,
+    mcpServersResponse,
+    isMcpServersFetching,
+    mcpServersError,
+    phases,
+  ]);
 
   return (
     <div className="space-y-4" data-testid="servers-tools-pane">
@@ -152,13 +209,18 @@ export function ServersToolsPane({
           })}
         </Alert>
       ) : null}
+      {/* Waiting is not a message about the list — it is the list, not there
+          yet. The ring says so without taking an alert's standing. */}
       {mcp && isMcpServersLoading ? (
-        <Alert type="info">
-          {t({
-            id: "preferences.dialog.mcpServers.loading",
-            message: "Loading MCP server status...",
-          })}
-        </Alert>
+        <div className="py-8 text-center">
+          <SpinnerIcon
+            size="xl"
+            label={t({
+              id: "preferences.dialog.mcpServers.loading",
+              message: "Loading MCP server status...",
+            })}
+          />
+        </div>
       ) : null}
 
       <div className="space-y-3">

@@ -38,6 +38,8 @@ async fn create_hub_assistant(conn: &DatabaseConnection, owner_id: Uuid) -> Uuid
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("failed to create source assistant");
@@ -269,6 +271,8 @@ async fn create_plain_assistant(conn: &DatabaseConnection, owner_id: Uuid) -> Uu
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("failed to create private assistant")
@@ -368,4 +372,161 @@ async fn test_the_two_pick_kinds_are_mutually_exclusive(pool: Pool<Postgres>) {
     assert_eq!(prefs.starting_hub_assistant_id, None);
     assert_eq!(prefs.starting_assistant_id, None);
     assert!(prefs.starting_assistant_cleared);
+}
+
+/// # Test Categories
+/// - `uses-db`
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn test_client_tool_file_approval_persists_and_survives_unrelated_updates(
+    pool: Pool<Postgres>,
+) {
+    use erato::config::ClientToolFileApproval;
+    let conn = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+    let user = create_user(&conn, "file-approval").await;
+    for decision in [
+        ClientToolFileApproval::NeverAllow,
+        ClientToolFileApproval::Ask,
+        ClientToolFileApproval::AlwaysAllow,
+    ] {
+        upsert_user_preferences(
+            &conn,
+            &user,
+            UpdateUserPreferencesInput {
+                client_tool_file_approval: Some(decision),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let prefs = upsert_user_preferences(
+            &conn,
+            &user,
+            UpdateUserPreferencesInput {
+                nickname: Some(Some("Sam".to_owned())),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            prefs.client_tool_file_approval.as_deref(),
+            Some(decision.as_str())
+        );
+    }
+}
+
+/// # Test Categories
+/// - `uses-db`
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn test_client_tool_decisions_default_empty_and_survive_unrelated_updates(
+    pool: Pool<Postgres>,
+) {
+    use erato::models::user_preference::{ClientToolDecision, client_tool_decisions_from_json};
+    use std::collections::BTreeMap;
+    let conn = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+    let user = create_user(&conn, "tool-decisions").await;
+    let fresh = upsert_user_preferences(
+        &conn,
+        &user,
+        UpdateUserPreferencesInput {
+            nickname: Some(Some("Sam".to_owned())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(client_tool_decisions_from_json(&fresh.client_tool_decisions).is_empty());
+
+    let decisions = BTreeMap::from([
+        (
+            "desktop/search_sidecar_index".to_owned(),
+            ClientToolDecision::NeverAllow,
+        ),
+        (
+            "desktop/read_sidecar_conversation".to_owned(),
+            ClientToolDecision::Ask,
+        ),
+    ]);
+    upsert_user_preferences(
+        &conn,
+        &user,
+        UpdateUserPreferencesInput {
+            client_tool_decisions: Some(decisions.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let prefs = upsert_user_preferences(
+        &conn,
+        &user,
+        UpdateUserPreferencesInput {
+            job_title: Some(Some("Engineer".to_owned())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        client_tool_decisions_from_json(&prefs.client_tool_decisions),
+        decisions
+    );
+}
+
+/// What a client reports is stored only when it changes; a partial or
+/// unusable report keeps the other value, and the profile form's own writes
+/// leave both alone.
+///
+/// # Test Categories
+/// - `uses-db`
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn test_client_locale_is_stored_on_change_and_never_erased(pool: Pool<Postgres>) {
+    use erato::models::user_preference::{record_client_locale, user_time_zone};
+    let conn = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+    let user = create_user(&conn, "client-locale").await;
+    assert_eq!(user_time_zone(&conn, &user).await.unwrap(), None);
+
+    assert!(
+        record_client_locale(&conn, &user, Some("Europe/Berlin"), Some("de-DE"))
+            .await
+            .unwrap(),
+        "the first report creates the row"
+    );
+    assert!(
+        !record_client_locale(&conn, &user, Some("Europe/Berlin"), Some("de-de"))
+            .await
+            .unwrap(),
+        "the same values after normalization are not written again"
+    );
+    assert!(
+        !record_client_locale(&conn, &user, Some("W. Europe Standard Time"), None)
+            .await
+            .unwrap(),
+        "a Windows zone name is ignored"
+    );
+    assert!(
+        record_client_locale(&conn, &user, Some("America/New_York"), None)
+            .await
+            .unwrap()
+    );
+    let prefs = get_user_preferences(&conn, &user).await.unwrap().unwrap();
+    assert_eq!(prefs.time_zone.as_deref(), Some("America/New_York"));
+    assert_eq!(prefs.language.as_deref(), Some("de-DE"));
+    assert_eq!(
+        user_time_zone(&conn, &user).await.unwrap(),
+        Some(chrono_tz::America::New_York)
+    );
+
+    let prefs = upsert_user_preferences(
+        &conn,
+        &user,
+        UpdateUserPreferencesInput {
+            nickname: Some(Some("Sam".to_owned())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(prefs.time_zone.as_deref(), Some("America/New_York"));
+    assert_eq!(prefs.language.as_deref(), Some("de-DE"));
 }

@@ -19,30 +19,45 @@ export type AbortStreamResponse = {
 
 export type ActionFacetInfo = {
   /**
+   * Argument keys accepted by this facet. Clients can gate optional context on this list.
+   */
+  allowed_args?: string[];
+  /**
    * Fixed identifiers of client-side actions the model may propose via the
    * `propose_client_action` tool when this facet is active. The client
-   * must only execute actions from this list, after user confirmation.
+   * must only execute actions from this list: through the server's call
+   * of the action's tool once the user decided, or on a click on the
+   * action's button.
    */
   client_actions?: string[];
   /**
    * Subset of `client_actions` the deployment enforces a per-use
-   * confirmation for: the client must always ask and must not offer or
-   * honor a persistent "always allow" for these actions. Users may still
-   * deny them entirely.
+   * confirmation for: in this facet the server asks every time for a call
+   * that carries out one of these actions and offers no "always allow"
+   * for it. Users may still deny them entirely.
    */
   client_actions_always_ask?: string[];
   /**
    * Human readable name for the facet, e.g. for client settings UIs.
    */
   display_name: string;
+  /**
+   * Per action: `device` (the default for actions not listed) or
+   * `session_document`. Read only to carry the client's old on-device
+   * decisions over to the server once: an "always allow" for a
+   * `session_document` action held for one session and document and is
+   * not carried over.
+   */
+  grant_scope?: {
+    [key: string]: string;
+  };
   id: string;
   platform?: string;
   /**
-   * How the client should surface a proposed client action:
-   * `render_buttons` (show buttons, user clicks) or `auto_prompt` (the
-   * client may surface the proposal immediately after a fresh assistant
-   * completion, subject to the user's local approval preferences). Present
-   * only when `client_actions` is non-empty; defaults to `render_buttons`.
+   * The facet's configured `presentation`, `render_buttons` when unset.
+   * Kept for older clients; current clients do not read it, as a proposed
+   * action follows the user's decision for its tool. Present only when
+   * `client_actions` is non-empty.
    */
   presentation?: string;
 };
@@ -73,9 +88,430 @@ export type AllDrivesResponse = {
   drives: Drive[];
 };
 
+/**
+ * Body of the `409` `continuestream` answers when the named row has nothing
+ * left to decide: a duplicate resume, not a decision the server refused.
+ */
+export type AlreadyContinuedError = {
+  /**
+   * Always `already_continued`.
+   */
+  code: string;
+};
+
 export type ApplyUserToolApprovalSettingsBatchRequest = {
   decisions: UserToolApprovalDecisionEntry[];
   mcp_server_id: string;
+};
+
+/**
+ * One piece of the spoken card, without what it says.
+ */
+export type ApprovalCardPiece = {
+  /**
+   * For a detail or a long text: the field's name as the card shows it.
+   */
+  field?: null | undefined;
+  id: string;
+  /**
+   * The card must say this piece before a decision counts: a loss, a
+   * consequence, recipients outside.
+   */
+  must_say?: boolean;
+  /**
+   * Other names of the field: as the card shows it, and as the vocabulary
+   * says it in each language. Words naming any of them name the piece.
+   */
+  names?: string[];
+  /**
+   * A field the card counts as "more" and says only when asked for by
+   * name. Hearing it never stands in for any piece of the card.
+   */
+  on_request?: boolean;
+  role: ApprovalCardPieceRole;
+  state: ApprovalCardPieceState;
+};
+
+/**
+ * What a piece of the spoken card is, as the card that speaks it names it.
+ */
+export type ApprovalCardPieceRole =
+  | "count"
+  | "what"
+  | "item"
+  | "detail"
+  | "outside"
+  | "more"
+  | "text"
+  | "consequence"
+  | "request"
+  | "pointer";
+
+export type ApprovalCardPieceState = "heard" | "cut_short" | "not_said";
+
+/**
+ * One decision of a continuation, naming the approval it answers.
+ */
+export type ApprovalDecisionItem = {
+  /**
+   * @example call_abc123
+   */
+  approval_id: string;
+  /**
+   * The user's words for `request_change`, as they typed or said them.
+   * Refused on any other decision.
+   */
+  change_request?: string;
+  /**
+   * For a delegated task's item: the `child_tool_call_id` of the question
+   * the card showed. A task that asks again keeps its `approval_id`, so this
+   * is what tells its questions apart.
+   */
+  child_tool_call_id?: string;
+  /**
+   * What the user chose on a host's own card, such as a tick, for
+   * `approve` or `approve_always` of an item with `follows` set. Opaque to
+   * the server, at most 4 KiB of JSON; the operation carries it to the
+   * client as `confirmation`.
+   */
+  client_confirmation?: Record<string, any>;
+  decision: ToolApprovalDecision;
+  /**
+   * The host's position at the click, for `approve_context` on a scope the
+   * host checks on the device. Only the client that holds the document can
+   * take it; it sends the decision with that host's `X-Erato-Executor`.
+   */
+  scope_position?: Record<string, any>;
+  /**
+   * For `approve` or `reject` said by voice: the receipt the voice command
+   * endpoint gave for it. It must be for this card as it is now, and is
+   * taken once. A tap carries none.
+   */
+  voice_receipt?: string;
+};
+
+/**
+ * Body of the `400` answers when the submitted decisions do not match the
+ * approvals a parked turn has open.
+ *
+ * Two lists rather than one message, because the client's recovery differs:
+ * `missing` means it has to ask the user the remaining questions, `unknown`
+ * means the card it rendered is stale and the row needs refetching.
+ */
+export type ApprovalDecisionsError = {
+  /**
+   * Always `decisions_mismatch`.
+   */
+  code: string;
+  /**
+   * Open approvals that no submitted decision covers.
+   */
+  missing: string[];
+  /**
+   * Submitted approval ids this turn does not have open.
+   */
+  unknown: string[];
+};
+
+/**
+ * One decision the user owes on a parked turn. A stop carries several of
+ * these when a batch parked on more than one call.
+ */
+export type ApprovalItem = {
+  approval_id: string;
+  /**
+   * The name the model called the tool by, set only where it is not
+   * `tool_name`: a name qualified with the MCP server. The continued call
+   * is stored and replayed under it.
+   */
+  called_as?: string;
+  child?: null | ChildApprovalRef;
+  display?: null | ToolDisplayMetadata;
+  follows?: ChainedApprovalRef;
+  input: Value;
+  /**
+   * The item of an earlier stop on the same message this one replaces: the
+   * user asked for that call to be changed and this is the model's
+   * corrected call of the same tool on the same server.
+   */
+  replaces_approval_id?: string | null | undefined;
+  tool_call_id: string;
+  /**
+   * The tool as its MCP server or Erato names it: what the card shows and
+   * a standing decision is stored for.
+   */
+  tool_name: string;
+};
+
+/**
+ * What one decision on this item may cover besides the call itself.
+ */
+export type ApprovalScope = {
+  /**
+   * The scope's last approval ended because the host saw an outside change.
+   */
+  changed?: boolean;
+  covers: ApprovalScopeCovers;
+  /**
+   * The binding's host context kind, e.g. `word_document`.
+   */
+  host_context: string;
+  /**
+   * Server-derived; items with the same host context, scope id and tool
+   * share a decision.
+   */
+  scope_id: string;
+};
+
+/**
+ * What a context approval covers besides the call it was given on.
+ */
+export type ApprovalScopeCovers = "document" | "turn";
+
+/**
+ * The context approval a covered call runs under.
+ */
+export type ApprovalScopeLineage = {
+  /**
+   * @format uuid
+   */
+  approval_id: string;
+  /**
+   * The host's position at the decision, opaque to everyone but the host.
+   */
+  position: Record<string, any>;
+  scope_id: string;
+};
+
+/**
+ * How much a spoken card says.
+ */
+export type ApprovalSpeechAmount = "full" | "short";
+
+/**
+ * What a client says about the approval it shows.
+ */
+export type ApprovalSpeechRequest = {
+  /**
+   * The language the pieces are worded in, a code such as `de`; the
+   * user's language when omitted.
+   *
+   * @example de
+   */
+  language?: string;
+  /**
+   * The spoken card's pieces in the order they are said: plain sentences,
+   * at most 16 of them, each at most 400 and all together at most 2000
+   * characters.
+   */
+  pieces: string[];
+};
+
+export type ApprovalSpeechStyleResponse = {
+  amount: ApprovalSpeechAmount;
+  /**
+   * The audience whose value applies, by its display name.
+   */
+  audience?: string;
+  /**
+   * Details a short reading says before it holds back the rest.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  short_details: number;
+  source: ApprovalSpeechStyleSource;
+  /**
+   * Whether waiting cards are read aloud in conversational audio mode.
+   */
+  spoken: boolean;
+  spoken_source: ApprovalSpeechStyleSource;
+  /**
+   * Whether the caller may choose their own amount and wording and
+   * whether cards are read aloud.
+   */
+  user_choice: boolean;
+  wording: ApprovalSpeechWording;
+};
+
+/**
+ * Where the caller's reading style comes from.
+ */
+export type ApprovalSpeechStyleSource = "deployment" | "audience" | "user";
+
+/**
+ * How a spoken card is worded.
+ */
+export type ApprovalSpeechWording = "precise" | "natural";
+
+/**
+ * A server-called tool whose calls the user decides on.
+ */
+export type ApprovalToolInfo = {
+  /**
+   * `user_decision` (Ask, Always or Never) or `every_call`, which asks
+   * every time and offers no Always.
+   */
+  approval: string;
+  /**
+   * The action facet action ids the tool carries out, such as
+   * `outlook.reply`: a client's own decisions for these actions now follow
+   * the tool's decision.
+   */
+  client_actions?: string[];
+  label?: ToolCallLabel;
+  /**
+   * `namespace/name`, the key of its stored decision.
+   */
+  qualified_name: string;
+  /**
+   * What the tool does, in the package's words. A client that can name the
+   * change from `label` in the user's language shows that instead.
+   */
+  title: string;
+};
+
+export type ApprovalVoiceCommand = {
+  /**
+   * For `repeat` without a piece: the fields the words fit equally, for
+   * asking which one is meant instead of guessing.
+   */
+  candidates?: string[];
+  decision?: ApprovalVoiceDecision;
+  meaning: ApprovalVoiceMeaning;
+  /**
+   * For `repeat` and `read_text`: the piece meant. Null when the words do
+   * not say which and the card has no single candidate.
+   */
+  piece_id?: null | undefined;
+  source: ApprovalVoiceCommandSource;
+};
+
+export type ApprovalVoiceCommandRequest = {
+  /**
+   * The approval the card asks about; deciding by voice needs it.
+   */
+  approval_id?: string;
+  /**
+   * The piece being spoken, or the last one spoken.
+   */
+  current_piece_id?: string;
+  /**
+   * The language of the words as a tag such as `de`: the language the
+   * card was spoken in. The user's language when omitted.
+   */
+  language?: string;
+  /**
+   * The spoken card's pieces in the order they are said, at most 16.
+   */
+  pieces: ApprovalCardPiece[];
+  question?: ApprovalVoiceQuestion;
+  /**
+   * The language the card on screen is shown in, when it differs from
+   * `language`: its confirmation phrase approves too, as read from the
+   * screen.
+   */
+  screen_language?: string;
+  signals?: ApprovalVoiceSignals;
+  /**
+   * What the user said, as transcribed. At most 300 characters.
+   */
+  transcript: string;
+};
+
+/**
+ * Where the meaning came from.
+ */
+export type ApprovalVoiceCommandSource = "rules" | "model" | "none";
+
+export type ApprovalVoiceDecision = {
+  /**
+   * With `accepted`: the receipt the decision carries as `voice_receipt`.
+   */
+  receipt?: string;
+  status: ApprovalVoiceDecisionStatus;
+};
+
+export type ApprovalVoiceDecisionStatus =
+  | "accepted"
+  | "phrase_needed"
+  | "screen_only"
+  | "not_yet"
+  | "say_again";
+
+export type ApprovalVoiceMeaning =
+  | "skip"
+  | "rest"
+  | "repeat"
+  | "read_text"
+  | "stop"
+  | "change"
+  | "new_request"
+  | "approve"
+  | "reject"
+  | "noise"
+  | "unclear";
+
+/**
+ * What the voice just asked about the card, when the user's words may
+ * answer it.
+ */
+export type ApprovalVoiceQuestion = "which_text" | "which_field";
+
+/**
+ * What the device measured about the recording the words came from. Times
+ * are milliseconds since the Unix epoch on the device's clock.
+ */
+export type ApprovalVoiceSignals = {
+  /**
+   * The first detector frame heard as speech.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  first_speech_at_ms?: number;
+  /**
+   * The recording was opened while the voice spoke.
+   */
+  over_voice?: boolean;
+  /**
+   * All detector frames of the recording, in milliseconds.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  recorded_ms: number;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  recording_ended_at_ms: number;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  recording_started_at_ms: number;
+  /**
+   * When the card's request to decide was heard in full.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  request_heard_at_ms?: number;
+  /**
+   * Detector frames heard as speech, in milliseconds.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  speech_ms: number;
+  /**
+   * When the voice last stopped speaking before the recording.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  voice_stopped_at_ms: number;
 };
 
 /**
@@ -148,6 +584,8 @@ export type Assistant = {
    * This is true for the owner and users with an editor share grant.
    */
   can_edit: boolean;
+  can_share: boolean;
+  can_transfer_ownership: boolean;
   /**
    * When this assistant was created
    *
@@ -190,12 +628,14 @@ export type Assistant = {
    * The system prompt used by the assistant
    */
   prompt: string;
+  starter_prompts: AssistantStarterPrompt[];
   /**
    * When this assistant was last updated
    *
    * @format date-time
    */
   updated_at: string;
+  welcome_message?: string | null | undefined;
 };
 
 /**
@@ -207,6 +647,10 @@ export type AssistantFile = {
    * Null when file contents are unavailable for the current user due to missing permissions.
    */
   download_url?: string | null | undefined;
+  /**
+   * External Exchange Web Services ID for deep linking to the original item.
+   */
+  external_id_ews_id?: string;
   file_capability: FileCapability;
   /**
    * Indicates that file contents are unavailable for the current user due to missing permissions.
@@ -224,6 +668,7 @@ export type AssistantFile = {
    * True when this file is stored in Sharepoint
    */
   is_sharepoint_file: boolean;
+  outlook_provenance?: OutlookFileProvenance;
   /**
    * Proxied URL for inline preview without forcing download when available.
    */
@@ -243,10 +688,12 @@ export type AssistantHubAssistantSnapshot = {
   mcp_server_ids?: string[] | null | undefined;
   name: string;
   prompt: string;
+  starter_prompts: AssistantStarterPrompt[];
   /**
    * @format date-time
    */
   updated_at: string;
+  welcome_message?: string | null | undefined;
 };
 
 export type AssistantHubAudienceGrantInput = {
@@ -277,13 +724,53 @@ export type AssistantHubConfigResponse = {
   default_share_with_whole_organization: boolean;
   enable_categories: boolean;
   enabled: boolean;
+  force_whole_organization_audience: boolean;
   rating_mode: string;
+  validate_version_semver_format: boolean;
 };
 
 export type AssistantHubCreator = {
   display_name: string;
   email?: null | undefined;
   id: string;
+};
+
+export type AssistantHubHistoryEvent = {
+  action: string;
+  actor_display_name: string;
+  /**
+   * @format uuid
+   */
+  actor_user_id: string;
+  /**
+   * @format date-time
+   */
+  created_at: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  /**
+   * @format uuid
+   */
+  version_id?: string;
+  version_number?: string;
+};
+
+export type AssistantHubHistoryLink = {
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
+};
+
+export type AssistantHubHistoryPage = {
+  events: AssistantHubHistoryEvent[];
+  /**
+   * @format uuid
+   */
+  next_cursor?: string;
 };
 
 export type AssistantHubReviewRequest = {
@@ -360,6 +847,9 @@ export type AssistantHubVersion = {
   assistant: AssistantHubAssistantSnapshot;
   assistant_id: string;
   audience_grants: ShareGrant[];
+  can_make_current: boolean;
+  can_publish: boolean;
+  can_unpublish: boolean;
   category_ids: string[];
   /**
    * @format date-time
@@ -372,6 +862,7 @@ export type AssistantHubVersion = {
   hub_assistant_id: string;
   is_current_published_version: boolean;
   is_published: boolean;
+  is_submission_owner: boolean;
   keywords: string[];
   long_description: string;
   /**
@@ -411,12 +902,38 @@ export type AssistantHubVersion = {
   withdrawn_at?: string | null | undefined;
 };
 
+export type AssistantHubVersionErrorCode =
+  | "invalid_version_format"
+  | "version_not_increasing";
+
+export type AssistantHubVersionErrorResponse = {
+  code: AssistantHubVersionErrorCode;
+  /**
+   * The highest comparable version already submitted for this assistant.
+   */
+  current_version?: string;
+};
+
 export type AssistantHubVersionResponse = {
   version: AssistantHubVersion;
 };
 
 export type AssistantHubVersionsResponse = {
   versions: AssistantHubVersion[];
+};
+
+export type AssistantPinsResponse = {
+  assistants: PinnedAssistant[];
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  limit: number;
+};
+
+export type AssistantStarterPrompt = {
+  name: string;
+  prompt: string;
 };
 
 export type AssistantUsage = {
@@ -445,6 +962,32 @@ export type AssistantWithFiles = Assistant & {
    * Files associated with this assistant
    */
   files: AssistantFile[];
+};
+
+export type AttemptState =
+  | "pending"
+  | "claimed"
+  | "ready"
+  | "continuing"
+  | "completed";
+
+export type AudioSynthesisMetadata = {
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  channels: number;
+  encoding: string;
+  input_text: string;
+  model: string;
+  provider_id: string;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  sample_rate: number;
+  segments: string[];
+  voice: string;
 };
 
 export type AudioTranscriptSegment = {
@@ -560,6 +1103,25 @@ export type AudioTranscriptionMetadata = {
 
 export type BudgetCurrency = "EUR" | "USD";
 
+export type BudgetLimitCode = "budget_limit_reached";
+
+export type BudgetLimitError = {
+  code: BudgetLimitCode;
+  message: string;
+};
+
+export type BudgetModelSpending = {
+  identifier: string;
+  label: string;
+  pricing_complete: boolean;
+  /**
+   * Known spending. Null when none of this model's usage could be priced.
+   *
+   * @format double
+   */
+  spending: number | null;
+};
+
 /**
  * Budget status information for the current user
  */
@@ -572,14 +1134,14 @@ export type BudgetStatusResponse = {
    */
   budget_limit?: number;
   /**
-   * Number of days in the current budget period
+   * Number of days in the rolling budget window
    *
    * @format int32
    * @minimum 0
    */
   budget_period_days?: number;
   /**
-   * Current spending in the budget period for the user (unit-less)
+   * Known spending in the rolling window for the user (unit-less)
    *
    * @format double
    */
@@ -588,6 +1150,7 @@ export type BudgetStatusResponse = {
    * Whether the budget feature is enabled
    */
   enabled: boolean;
+  user_settings?: BudgetUserSettings;
   /**
    * The warning threshold (0.0 to 1.0)
    *
@@ -596,12 +1159,146 @@ export type BudgetStatusResponse = {
   warn_threshold?: number;
 };
 
+export type BudgetTokenUsage = {
+  /**
+   * Reported cache reads included in `prompt_tokens`. Omitted when unreported.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  cached_input_tokens?: number;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  completion_tokens: number;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  prompt_tokens: number;
+  /**
+   * Breakdown of the completion tokens.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  reasoning_tokens?: number;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  total_tokens: number;
+};
+
+export type BudgetUserSettings = {
+  /**
+   * Extra allowance that becomes spendable in the next 24 hours with no new spend.
+   *
+   * @format double
+   */
+  allowance_freed_next_24h: number | null;
+  /**
+   * @format date-time
+   */
+  as_of: string;
+  models: BudgetModelSpending[];
+  pricing_complete: boolean;
+  /**
+   * @format date-time
+   */
+  window_start: string;
+};
+
+/**
+ * The chat and turn that own a call's client context, and the ones that made
+ * the call. Only grant calls carry it.
+ */
+export type CallLineage = {
+  approval_scope?: ApprovalScopeLineage;
+  /**
+   * Opaque client context version, from the owner turn's action-facet arguments.
+   */
+  context_ref?: string;
+  /**
+   * @format uuid
+   */
+  owner_chat_id: string;
+  /**
+   * @format uuid
+   */
+  owner_message_id: string;
+  /**
+   * @format uuid
+   */
+  requesting_chat_id: string;
+  /**
+   * @format uuid
+   */
+  requesting_message_id: string;
+};
+
+/**
+ * Body of the `409` `continuestream` answers to a decision that names no
+ * approval while the open card is the corrected call of a change request.
+ *
+ * A client that sends no `approval_id` may still show the card it replaced,
+ * on another tab or device, so its answer cannot be meant for this one. The
+ * client reloads the message and shows the card named here.
+ */
+export type CardChangedError = {
+  /**
+   * The approval that is open now.
+   */
+  approval_id: string;
+  /**
+   * Always `card_changed`.
+   */
+  code: string;
+};
+
+/**
+ * The accepted proposal a server-called operation follows.
+ */
+export type ChainedApprovalRef = {
+  /**
+   * The user decides on screen: the card needs a tick or a row choice, so
+   * it offers no Always and takes no decision by voice.
+   */
+  decide_on_screen: boolean;
+  proposal_call_id: string;
+  /**
+   * The host's short code for why it asks again after it found, while
+   * writing, that the user must confirm something, such as
+   * `whole_document`.
+   */
+  reason?: string;
+};
+
+export type ChangeShareGrantRoleRequest = {
+  role: string;
+};
+
 /**
  * @deprecated true
  */
 export type Chat = {
   id: string;
 };
+
+/**
+ * Surface a chat was created from, stored in `chats.created_via`.
+ */
+export type ChatCreatedVia =
+  | "legacy"
+  | "web"
+  | "outlook"
+  | "word"
+  | "excel"
+  | "powerpoint"
+  | "office_addin"
+  | "ms_teams_tab"
+  | "ms_teams_bot";
 
 /**
  * A single chat, for surfaces that open one directly rather than picking it
@@ -642,6 +1339,7 @@ export type ChatDetail = {
    * Delegated runs only: the limits the delegate was told to work within.
    */
   constraints?: string;
+  created_via: ChatCreatedVia;
   /**
    * MCP servers the user switched off for this chat; their tools are not
    * offered to the model.
@@ -661,6 +1359,14 @@ export type ChatDetail = {
    * Whether this chat is pinned by its owner.
    */
   is_pinned: boolean;
+  /**
+   * Provider used by the latest active-thread generation.
+   */
+  last_chat_provider_id?: string;
+  /**
+   * Enabled facets of the latest active-thread generation.
+   */
+  last_selected_facets?: string[];
   /**
    * Whether the model may be offered MCP write tools and client actions
    * in this chat. Off, only tools the server marks read-only are offered.
@@ -686,6 +1392,9 @@ export type ChatDetail = {
    * from this value.
    */
   provenance_kind?: string;
+  reasoning_efforts?: {
+    [key: string]: ModelReasoningEffort;
+  };
   /**
    * Title of the chat as generated by summary automation.
    */
@@ -715,10 +1424,15 @@ export type ChatMessage = {
    * The action facet ID supplied with this user message, if any
    */
   action_facet_id?: string;
+  allow_assistant_discovery?: boolean;
   /**
    * The ID of the chat this message belongs to
    */
   chat_id: string;
+  /**
+   * Historical display name for the provider that generated this message.
+   */
+  chat_provider_display_name?: string;
   /**
    * The chat provider used to generate this message, if available.
    */
@@ -747,6 +1461,7 @@ export type ChatMessage = {
    * The unique ID of the message
    */
   id: string;
+  initiator?: GenerationInitiator;
   /**
    * The IDs of the files that were used to generate this message
    */
@@ -792,6 +1507,8 @@ export type ChatMessage = {
    * The unique ID of the sibling message, if any
    */
   sibling_message_id?: string;
+  submission_outcome?: SubmissionOutcome;
+  task_result?: TaskResultInput;
   /**
    * When the message was last updated
    *
@@ -860,6 +1577,161 @@ export type ChatModel = {
    * Optional icon identifier of the model shown to users
    */
   model_icon?: string | null | undefined;
+  reasoning_effort_default?: null | ModelReasoningEffort;
+  reasoning_effort_options?: ModelReasoningEffort[];
+};
+
+/**
+ * The gated call a delegated child parked on, copied onto the parent's
+ * approval item so the card renders without reading the child's chat.
+ */
+export type ChildApprovalRef = {
+  /**
+   * The child's own `allow_always`. The part's flag describes the part's own
+   * call, which on a `client_tool` part is never bound by the MCP policy.
+   */
+  allow_always?: boolean | null | undefined;
+  annotations: ToolApprovalAnnotations;
+  approval_scope?: null | ApprovalScope;
+  /**
+   * @format uuid
+   */
+  child_chat_id: string;
+  /**
+   * @format uuid
+   */
+  child_message_id: string;
+  child_tool_call_id: string;
+  display?: null | ToolDisplayMetadata;
+  input: Value;
+  kind?: null | ToolApprovalKind;
+  mcp_server_id: string;
+  preset: string;
+  requested_at: string;
+  tool_name: string;
+  waiting_for?: null | ChildWaitingFor;
+};
+
+/**
+ * The durable client operation a waiting child is parked on.
+ */
+export type ChildWaitingFor = {
+  /**
+   * The child's parked attempt; the item settles only once it completed.
+   *
+   * @format uuid
+   */
+  attempt_id: string;
+  /**
+   * The `host_context.kind` of the binding the call waits for, e.g.
+   * `outlook_mailbox`.
+   */
+  host_context: string;
+};
+
+/**
+ * Body of the `409` `continuestream` answers to an empty body while the
+ * parked row waits only for task children that wait for a client: nothing is
+ * left to decide, and the turn continues on its own once they finish.
+ */
+export type ChildrenWaitingError = {
+  /**
+   * Always `children_waiting`.
+   */
+  code: string;
+};
+
+export type ClaimClientOperationRequest = {
+  binding: ExecutorBinding;
+  user_confirmed?: boolean;
+};
+
+export type ClaimClientOperationResponse = {
+  /**
+   * @format uuid
+   */
+  claim_token: string;
+  /**
+   * @format date-time
+   */
+  expires_at: string;
+};
+
+export type ClientOperationResponse = {
+  state: AttemptState;
+};
+
+export type ClientOperationView = {
+  request: OperationRequest;
+  state: AttemptState;
+};
+
+/**
+ * A user's standing decision for one client tool, keyed by its qualified
+ * `namespace/name`. Tools without a decision keep their default behaviour.
+ */
+export type ClientToolDecision = "never_allow" | "ask" | "always_allow";
+
+/**
+ * Opaque host-owned correction handle; it grants no permission to apply an artifact.
+ */
+export type ClientToolDraftReference = {
+  id: string;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  revision: number;
+};
+
+/**
+ * Default handling of files retrieved by client tools before they leave the device.
+ */
+export type ClientToolFileApproval = "never_allow" | "ask" | "always_allow";
+
+export type ClientToolParkRequest = {
+  /**
+   * The chat whose generation waits for the call.
+   *
+   * @format uuid
+   * @example 00000000-0000-0000-0000-000000000000
+   */
+  chat_id: string;
+  /**
+   * The assistant message whose generation emitted the client tool call.
+   *
+   * @format uuid
+   * @example 00000000-0000-0000-0000-000000000000
+   */
+  message_id: string;
+  /**
+   * The `tool_call_id` from the `client_tool_call` event.
+   */
+  tool_call_id: string;
+};
+
+export type ClientToolParkResponse = {
+  /**
+   * True if the generation that waits for the call took the request (on
+   * another replica: was sent it); it then parks the call as its durable
+   * operation. False if no generation waits for the call as an operation
+   * that can park, so it stays live. Either way the client answers the
+   * call through `clienttoolresult` once it has a result.
+   */
+  requested: boolean;
+};
+
+/**
+ * Metadata-only suspension marker. Input and approved output use the normal
+ * ToolUse part; this marker is never replayed as model context.
+ */
+export type ClientToolPending = {
+  /**
+   * @format uuid
+   */
+  attempt_id: string;
+  pending_tool_calls: PendingToolCall[];
+  tool_call_id: string;
 };
 
 export type ClientToolResultRequest = {
@@ -876,6 +1748,13 @@ export type ClientToolResultRequest = {
    */
   error?: string;
   /**
+   * Uploaded files to attach to the assistant message with rich previews and
+   * read with the normal file processor for this tool result. Each file is
+   * authorized before reading or attaching. Duplicate IDs are ignored; at
+   * most min(frontend.max_files, 20) unique files are considered.
+   */
+  file_upload_ids?: string[];
+  /**
    * The id of the assistant message whose generation emitted the client
    * tool call. Disambiguates a result from a task that has since been
    * replaced by a concurrent generation on the same chat.
@@ -885,10 +1764,17 @@ export type ClientToolResultRequest = {
    */
   message_id: string;
   result?: Value;
+  submission_feedback?: null | ClientToolSubmissionFeedback;
   /**
    * The `tool_call_id` from the `client_tool_call` event being answered.
    */
   tool_call_id: string;
+  /**
+   * Parser diagnostics for a rejected submission. Nonempty diagnostics are
+   * a failure even if a result is also supplied. Messages should be concise;
+   * the backend retains at most 16 issues with bounded field lengths.
+   */
+  validation_errors?: ClientToolValidationIssue[];
 };
 
 export type ClientToolResultResponse = {
@@ -897,15 +1783,82 @@ export type ClientToolResultResponse = {
    * benign no-op (already delivered, timed out, aborted, or unknown id).
    */
   delivered: boolean;
+  /**
+   * True if this result settled a parked client operation, which the
+   * sender then continues.
+   */
+  stored: boolean;
+};
+
+/**
+ * Rejection metadata, distinct from a successful submission result.
+ */
+export type ClientToolSubmissionFeedback = {
+  draft?: null | ClientToolDraftReference;
+  recovery?: SubmissionRecovery;
+  /**
+   * Ends an opt-in submission turn without accepting an artifact.
+   */
+  terminal?: boolean;
+};
+
+/**
+ * Compact, parser-owned diagnostics. `path` is a JSON Pointer into the tool
+ * arguments (empty for the root); `code` is a stable validator error identifier.
+ */
+export type ClientToolValidationIssue = {
+  code: string;
+  message: string;
+  path: string;
+};
+
+export type CompactChatRequest = {
+  /**
+   * @format uuid
+   */
+  expected_tip_message_id: string;
+  /**
+   * @format uuid
+   */
+  operation_id: string;
+  selected_facet_ids?: string[];
+  /**
+   * Conversation model used for estimates and the soft target, not the summarizer.
+   */
+  target_chat_provider_id?: string;
+};
+
+export type CompactChatResponse = {
+  compaction: ContentPartCompactionMarker;
+  /**
+   * @format uuid
+   */
+  message_id: string;
+};
+
+export type CompleteClientOperationRequest = {
+  /**
+   * @format uuid
+   */
+  claim_token: string;
+  result: OperationResult;
 };
 
 export type CompleteMcpServerOauthResponse = {
   connection_status: McpServerStatusValue;
 };
 
+export type ConsentPolicy = "none" | "ask";
+
 export type ContentPart =
+  | (ContentPartCompactionMarker & {
+      content_type: "compaction_marker";
+    })
   | (ContentPartText & {
       content_type: "text";
+    })
+  | (ContentPartSpoken & {
+      content_type: "spoken";
     })
   | (ContentPartReasoning & {
       content_type: "reasoning";
@@ -915,6 +1868,9 @@ export type ContentPart =
     })
   | (ContentPartToolApprovalRequest & {
       content_type: "tool_approval_request";
+    })
+  | (ClientToolPending & {
+      content_type: "client_tool_pending";
     })
   | (ContentPartToolApproval & {
       content_type: "tool_approval";
@@ -928,6 +1884,9 @@ export type ContentPart =
   | (ContentPartImageFilePointer & {
       content_type: "image_file_pointer";
     })
+  | (ContentPartAudioFilePointer & {
+      content_type: "audio_file_pointer";
+    })
   | {
       base64_data: string;
       content_type: "image";
@@ -937,6 +1896,12 @@ export type ContentPart =
     })
   | (ContentPartDelegationPreambleMarker & {
       content_type: "delegation_preamble_marker";
+    })
+  | (ContentPartTurnInstructionMarker & {
+      content_type: "turn_instruction_marker";
+    })
+  | (ContentPartTaskResult & {
+      content_type: "task_result";
     });
 
 export type ContentPartActionFacetMarker = {
@@ -954,6 +1919,51 @@ export type ContentPartActionFacetMarker = {
   facet_id: string;
 };
 
+export type ContentPartAudioFilePointer = {
+  download_url?: string | null | undefined;
+  /**
+   * @format uuid
+   */
+  file_upload_id: string;
+};
+
+/**
+ * A durable context boundary. Its replacement snapshot is authoritative;
+ * this metadata is only for display and retry identification.
+ */
+export type ContentPartCompactionMarker = {
+  /**
+   * @minimum 0
+   */
+  after_files: number;
+  /**
+   * @minimum 0
+   */
+  after_tokens: number;
+  /**
+   * @minimum 0
+   */
+  before_files: number;
+  /**
+   * @minimum 0
+   */
+  before_tokens: number;
+  dropped_file_ids: string[];
+  mode: string;
+  /**
+   * @format uuid
+   */
+  operation_id: string;
+  retained_file_ids: string[];
+  summarizer_chat_provider_id: string;
+  target_chat_provider_id: string;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  version: number;
+};
+
 /**
  * The structured-brief fields of a delegated run, copied from the chat's
  * provenance envelope at composition time. The preamble template itself is
@@ -962,7 +1972,7 @@ export type ContentPartActionFacetMarker = {
 export type ContentPartDelegationPreambleMarker = {
   constraints?: null | undefined;
   expected_output?: null | undefined;
-  run_mode?: null | DelegationRunMode;
+  run_mode?: null | ProvenanceRunMode;
 };
 
 export type ContentPartImage = {
@@ -994,6 +2004,66 @@ export type ContentPartReasoning = {
   text?: string;
 };
 
+export type ContentPartSpoken = {
+  text: string;
+};
+
+/**
+ * A delivered task result, as it sits in the conversation.
+ *
+ * `summary` is the child's own answer, already bounded to
+ * `delegation.result_max_chars`, and is the only untrusted field here: the
+ * rest is written by the server. It is stored RAW — the untrusted-data frame
+ * and the safety guidance are applied when the conversation is composed for
+ * the model, so the UI can render the answer plainly.
+ */
+export type ContentPartTaskResult = {
+  /**
+   * The child chat that produced this result; the link the UI offers.
+   *
+   * @format uuid
+   */
+  child_chat_id: string;
+  model?: TaskModelReport;
+  /**
+   * The `delegate_task` call in the origin turn that started it.
+   */
+  parent_tool_call_id: string;
+  reason?: string;
+  /**
+   * How many times this same result was delivered again after the origin
+   * branched away from an earlier delivery of it. `0` on every first-time
+   * delivery, including a parked run's follow-up answer.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  redeliveries?: number;
+  /**
+   * Which delivery for this task this is. `0` is the first, and every
+   * further delivery of the same run bumps it — including the answer a
+   * parked `async` run delivers after its card is decided, which is a
+   * SECOND result and not the first one repeated. `redeliveries` is the
+   * field that says "you have seen this before".
+   *
+   * @format int32
+   * @minimum 0
+   */
+  sequence: number;
+  /**
+   * Terminal status of the run, from the D-K vocabulary.
+   */
+  status: string;
+  /**
+   * The child's answer, bounded. Untrusted.
+   */
+  summary: string;
+  /**
+   * Whether `summary` was shortened to fit.
+   */
+  truncated: boolean;
+};
+
 export type ContentPartText = {
   text: string;
 };
@@ -1010,12 +2080,25 @@ export type ContentPartTextFilePointer = {
  */
 export type ContentPartToolApproval = {
   always_allow?: boolean;
+  approval_id?: null | undefined;
   approved_at: string;
+  /**
+   * @format uuid
+   */
+  child_chat_id?: null | undefined;
+  covers?: null | ApprovalScopeCovers;
+  /**
+   * The approval row that decision made.
+   *
+   * @format uuid
+   */
+  scope_approval_id?: null | undefined;
   tool_call_id: string;
   /**
    * @format uuid
    */
   user_tool_approval_setting_id?: null | undefined;
+  voice?: VoiceDecisionRecord;
 };
 
 /**
@@ -1028,8 +2111,19 @@ export type ContentPartToolApprovalRequest = {
    */
   allow_always: boolean;
   annotations: ToolApprovalAnnotations;
+  approval_scope?: null | ApprovalScope;
+  /**
+   * Every decision this stop covers. An `mcp_tool` or `client_tool` stop
+   * carries its own call first, described by the flat fields above too,
+   * followed by any task children that parked in the same batch, each with
+   * `child` set. Readers must branch per item, not on `kind` alone.
+   */
+  approvals?: ApprovalItem[];
+  display?: null | ToolDisplayMetadata;
   input: Value;
+  kind?: ToolApprovalKind;
   mcp_server_id: string;
+  pending_tool_calls?: PendingToolCall[];
   preset: string;
   requested_at: string;
   tool_call_id: string;
@@ -1040,21 +2134,107 @@ export type ContentPartToolApprovalRequest = {
  * Records a user rejection in the assistant message lifecycle.
  */
 export type ContentPartToolRejection = {
+  approval_id?: null | undefined;
+  /**
+   * The user's words when `reason` is `change_requested`.
+   */
+  change_request?: string | null | undefined;
+  /**
+   * @format uuid
+   */
+  child_chat_id?: null | undefined;
+  /**
+   * Both fields default, so rejections stored before standing denials
+   * existed still parse.
+   */
+  never_allow?: boolean;
+  /**
+   * Why the call was rejected when the user did not simply deny it:
+   * `withdrawn` when the user took the question back, `change_requested`
+   * when they asked for the call to be different.
+   */
+  reason?: string | null | undefined;
   rejected_at: string;
   tool_call_id: string;
+  /**
+   * @format uuid
+   */
+  user_tool_approval_setting_id?: null | undefined;
+  voice?: VoiceDecisionRecord;
+};
+
+export type ContentPartTurnInstructionMarker = {
+  /**
+   * The instruction type, e.g. `spoken_reply`.
+   */
+  kind: string;
+  /**
+   * For `spoken_language`: the code of the language the user spoke.
+   */
+  language?: string;
 };
 
 /**
- * Rehydrates a generation that was deliberately stopped for MCP tool approval.
+ * Rehydrates a generation that was deliberately stopped for tool approval.
+ *
+ * A stop can cover several decisions, so the body names each one. The legacy
+ * shape `{ message_id, decision }` carries no `approval_id` and is therefore
+ * accepted only while exactly one approval is open — otherwise it would have
+ * to guess which call the user answered.
  */
 export type ContinueStreamRequest = {
-  decision: ToolApprovalDecision;
+  /**
+   * Read the continued answer back, as `conversational_audio_back` does on
+   * a submitted message.
+   */
+  conversational_audio_back?: boolean;
+  decision?: null | ToolApprovalDecision;
+  decisions?: ApprovalDecisionItem[];
   /**
    * The assistant message/generation that contains the pending approval request.
    *
    * @format uuid
    */
   message_id: string;
+  /**
+   * Whether the client shows each task child an `mcp_tool` or `client_tool`
+   * part carries as an item of its own. Decisions on such a part are refused
+   * without it while a child is open: an older client shows only the turn's
+   * own call and would answer the children unseen.
+   */
+  shows_child_items?: boolean;
+  /**
+   * Whether the client also shows each task child a `tool_call_limit` or
+   * `builtin_tool` part carries as an item of its own. Those parts carry
+   * children since later than `shows_child_items` says, and a client that
+   * predates them sends that flag while it shows the limit's choice, or a
+   * generic card for a kind it does not know, alone and answers every open
+   * item with it. Decisions on such a part are refused without both flags
+   * while a child is open.
+   */
+  shows_limit_and_builtin_child_items?: boolean;
+};
+
+export type Coverage = "complete" | "partial" | "unavailable";
+
+/**
+ * Body of the `409` `continuestream` answers on a delegated child whose
+ * request is currently being asked about in the chat that started it.
+ *
+ * `parent_message_id` is where the question actually is: the client follows it
+ * rather than telling the user their own chat is broken.
+ */
+export type CoveredByParentError = {
+  /**
+   * Always `covered_by_parent`.
+   */
+  code: string;
+  /**
+   * The origin row whose approval part carries this child's request.
+   *
+   * @format uuid
+   */
+  parent_message_id: string;
 };
 
 /**
@@ -1097,6 +2277,8 @@ export type CreateAssistantRequest = {
    * Optional list of share grants to create with the assistant
    */
   share_grants?: null | undefined;
+  starter_prompts?: AssistantStarterPrompt[] | null | undefined;
+  welcome_message?: string | null | undefined;
 };
 
 /**
@@ -1170,6 +2352,8 @@ export type CreateUserToolApprovalSettingRequest = {
   tool_name: string;
 };
 
+export type DayOfWeek = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
 /**
  * How a delegated child run relates to the turn that spawned it: `wait`
  * blocks the turn on the child and feeds the result back into it,
@@ -1177,6 +2361,16 @@ export type CreateUserToolApprovalSettingRequest = {
  * turn.
  */
 export type DelegationRunMode = "wait" | "background";
+
+export type DeliveryChannelInfo = {
+  channel: string;
+  status: DeliveryChannelStatus;
+};
+
+/**
+ * Whether a delivery channel can reach the user.
+ */
+export type DeliveryChannelStatus = "connected" | "not_set_up" | "unavailable";
 
 export type DesktopSidecarDistributionFileResponse = {
   download_filename: string;
@@ -1209,6 +2403,30 @@ export type DesktopSidecarDistributionTargetResponse = {
 
 export type DesktopSidecarOrganizationConfiguration = {
   /**
+   * Whether the desktop sidecar pins the Erato Outlook add-in in Outlook, so
+   * users find its buttons without pinning them themselves.
+   *
+   * When unset, the sidecar uses its user configuration or built-in default,
+   * which is off, so a deployment opts in. Turning it off again stops further
+   * pinning and leaves existing pins in place.
+   */
+  outlook_addin_autopin?: boolean | null | undefined;
+  /**
+   * Whether `outlook_addin_autopin` also pins the add-in's task panes in
+   * classic Outlook for Windows, which then open by themselves.
+   *
+   * When unset, the sidecar uses its user configuration or built-in default.
+   */
+  outlook_addin_autopin_panes?: boolean | null | undefined;
+  /**
+   * The Erato Outlook add-in's manifest id, which the sidecar needs to find
+   * the add-in in classic Outlook for Windows.
+   *
+   * Normally left unset: the organization configuration endpoint then sends
+   * `integrations.ms_office.addin.addin_id` while the Office add-in is enabled.
+   */
+  outlook_addin_id?: string | null | undefined;
+  /**
    * Whether the desktop sidecar should show its system tray icon.
    *
    * When unset, the sidecar uses its user configuration or built-in default.
@@ -1216,9 +2434,65 @@ export type DesktopSidecarOrganizationConfiguration = {
   show_tray_icon?: boolean | null | undefined;
 };
 
+/**
+ * Derived wire configuration; policy guides have only one configuration source.
+ */
+export type DesktopSidecarOrganizationConfigurationResponse =
+  DesktopSidecarOrganizationConfiguration & {
+    policy_guides: PolicyGuidesConfig;
+  };
+
+export type DesktopSidecarUiPackageTokenResponse = {
+  /**
+   * Manifest digest of the package currently served.
+   */
+  digest: string;
+  /**
+   * RFC 3339 expiry of the token.
+   */
+  expires_at: string;
+  /**
+   * The host API the package targets.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  host_api: number;
+  /**
+   * Bearer token for both package requests. Deployment-level, not a user
+   * credential; authorizes nothing else.
+   */
+  token: string;
+  /**
+   * Root-relative URL of the package archive; `<url>/manifest.json` is the
+   * manifest. Resolve it against the origin this response came from.
+   */
+  url: string;
+};
+
+export type Disclaimer = {
+  content: string;
+  id: string;
+  title: string;
+};
+
+export type DisclaimersResponse = {
+  disclaimers: Disclaimer[];
+};
+
 export type DisconnectMcpServerOauthResponse = {
   connection_status: McpServerStatusValue;
 };
+
+/**
+ * The status the Scheduled page shows, the same for every item type.
+ */
+export type DisplayStatus =
+  | "scheduled"
+  | "snoozed"
+  | "done"
+  | "failed"
+  | "cancelled";
 
 /**
  * A drive accessible to the user (OneDrive, Sharepoint, etc.)
@@ -1319,6 +2593,10 @@ export type DriveItemsResponse = {
 export type EditMessageRequest = {
   action_facet?: null | ActionFacetRequest;
   /**
+   * Allow this message to search for assistants to delegate to.
+   */
+  allow_assistant_discovery?: boolean;
+  /**
    * The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.
    *
    * @example primary
@@ -1384,15 +2662,86 @@ export type EditMessageStreamingResponseMessage =
       message_type: "user_message_saved";
     });
 
+export type EffortChoice = null | ModelReasoningEffort;
+
+export type ExecutionRealm = "frontend" | "office-addin" | "desktop-sidecar";
+
+/**
+ * Client-asserted routing identity, not attestation. Kinds may require stronger proof.
+ */
+export type ExecutorBinding = {
+  device_id: string;
+  host_context?: null | HostContext;
+  realm: ExecutionRealm;
+};
+
+export type ExecutorStreamClientToolCall = {
+  /**
+   * @format uuid
+   */
+  chat_id: string;
+  /**
+   * When the server stops waiting for this call's result, by the server's
+   * clock.
+   *
+   * @format date-time
+   */
+  expires_at?: string;
+  input: OperationPayload;
+  lineage?: CallLineage;
+  /**
+   * @format uuid
+   */
+  message_id: string;
+  /**
+   * Milliseconds left until `expires_at` when this event was delivered.
+   * A client times the call from this, not from `expires_at`, so its own
+   * clock does not matter.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  timeout_ms?: number;
+  tool_call_id: string;
+  tool_name: string;
+};
+
+export type ExecutorStreamEvent =
+  | (ExecutorStreamClientToolCall & {
+      message_type: "client_tool_call";
+    })
+  | (ExecutorStreamOperationAvailable & {
+      message_type: "client_operation_available";
+    });
+
+export type ExecutorStreamOperationAvailable = {
+  /**
+   * @format uuid
+   */
+  attempt_id: string;
+};
+
 export type FacetInfo = {
   default_enabled: boolean;
   display_name: string;
   icon?: string;
   id: string;
+  reasoning_effort?: null | ModelReasoningEffort;
+  /**
+   * Whether this facet's indicator shows its display name. Absent: follow
+   * `show_facet_indicator_with_display_name` of the global settings.
+   */
+  show_indicator_with_display_name?: boolean;
 };
 
 export type FacetsResponse = {
   action_facets?: ActionFacetInfo[];
+  /**
+   * The tools the server calls to apply a change the user approves, which
+   * the listed facets can reach. Clients list them in the user's tool
+   * settings, and offer the server's decision flow where one is listed.
+   */
+  approval_tools?: ApprovalToolInfo[];
   facets: FacetInfo[];
   global_facet_settings: GlobalFacetSettings;
 };
@@ -1432,6 +2781,10 @@ export type FileCapability = {
    * Operations that can be performed on matching files
    */
   operations: FileOperation[];
+  /**
+   * Whether this file type may be uploaded under the active deployment policy.
+   */
+  upload_allowed?: boolean;
 };
 
 /**
@@ -1453,11 +2806,16 @@ export type FileReference = {
  * Response for file upload
  */
 export type FileUploadItem = {
+  audio_synthesis?: AudioSynthesisMetadata;
   audio_transcription?: AudioTranscriptionMetadata;
   /**
    * Pre-signed URL for downloading the file directly from storage
    */
   download_url: string;
+  /**
+   * External Exchange Web Services ID for deep linking to the original item.
+   */
+  external_id_ews_id?: string;
   file_capability: FileCapability;
   /**
    * Indicates that file contents are unavailable for the current user due to missing permissions.
@@ -1475,6 +2833,7 @@ export type FileUploadItem = {
    * Indicates the file is stored in Sharepoint
    */
   is_sharepoint_file: boolean;
+  outlook_provenance?: OutlookFileProvenance;
   /**
    * Proxied URL for inline preview without forcing download when available
    */
@@ -1489,7 +2848,13 @@ export type FileUploadResponse = {
    * The list of uploaded files with their IDs and filenames
    */
   files: FileUploadItem[];
+  /**
+   * Filenames skipped by the configured operation policy.
+   */
+  rejected_files?: string[];
 };
+
+export type Frequency = "daily" | "weekdays" | "weekly" | "monthly";
 
 /**
  * An assistant with its associated files
@@ -1527,6 +2892,7 @@ export type GeneratingChat = {
    * @format date-time
    */
   ended_at?: string;
+  initiator?: GenerationInitiator;
   /**
    * When the generation started
    *
@@ -1539,6 +2905,13 @@ export type GeneratingChat = {
    * generated summary title), when one exists
    */
   title?: string;
+  /**
+   * Set on an `action_required` chat that has nothing for the user to
+   * decide: it waits for a connected app or for its tasks. A wait for a
+   * review in the Erato desktop app also reads this way, because only the
+   * browser that opened the review knows about it.
+   */
+  waiting_only?: boolean;
 };
 
 /**
@@ -1615,12 +2988,53 @@ export type GenerationErrorType =
       error_type: "hallucination_loop";
     }
   | {
+      error_description: string;
+      error_type: "budget_limit_reached";
+    }
+  | {
       /**
        * Description of the internal error.
        */
       error_description: string;
       error_type: "internal_error";
     };
+
+/**
+ * Who started a generation.
+ *
+ * Absent means a person did, so rows written before this existed keep their
+ * meaning without a migration.
+ */
+export type GenerationInitiator = "user" | "task_result";
+
+/**
+ * Body of the `409` a streaming route answers when the chat's generation
+ * lease is already held.
+ *
+ * `code` is what the client discriminates on: the same status is also used
+ * for archived chats and for live delegated runs, which stay plain text.
+ */
+export type GenerationRunningError = {
+  /**
+   * The chat whose lease is held.
+   *
+   * @format uuid
+   */
+  chat_id: string;
+  /**
+   * Always `generation_running`.
+   */
+  code: string;
+  /**
+   * Who started the generation holding the lease. Always `user` until
+   * system-initiated deliveries persist their own marker.
+   */
+  initiator: string;
+  /**
+   * When the holding generation started, RFC 3339, when the row records it.
+   */
+  started_at?: null | undefined;
+};
 
 export type GlobalFacetSettings = {
   /**
@@ -1632,6 +3046,44 @@ export type GlobalFacetSettings = {
    */
   show_facet_indicator_with_display_name: boolean;
 };
+
+export type HostContext = {
+  identity: string;
+  kind: string;
+};
+
+export type InboxAction = "dismiss";
+
+export type InboxItem = {
+  actions: InboxAction[];
+  body: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  kind: string;
+  title: string;
+};
+
+export type InclusionMode = "full" | "preview" | "reference_only";
+
+/**
+ * The most recent occurrence that is over.
+ */
+export type LastDelivery = {
+  /**
+   * @format date-time
+   */
+  delivered_at?: string | null | undefined;
+  due: OccurrenceTime;
+  outcome: LastDeliveryOutcome;
+  /**
+   * Why it failed or was not sent.
+   */
+  reason?: string | null | undefined;
+};
+
+export type LastDeliveryOutcome = "delivered" | "failed" | "cancelled";
 
 /**
  * Request to link an external file (SharePoint, Google Drive, etc.)
@@ -1646,6 +3098,28 @@ export type LinkFileRequest = {
    * The source/provider type: "sharepoint" (future: "google_drive", etc.)
    */
   source: string;
+};
+
+export type LinkedChat = {
+  /**
+   * @format uuid
+   */
+  id: string;
+  title: string;
+};
+
+export type ListClientOperationsResponse = {
+  account_id: string;
+  /**
+   * @format uuid
+   */
+  after?: string;
+  enabled: boolean;
+  /**
+   * Whether `GET /me/client-operations/stream` serves executor streams.
+   */
+  executor_stream_enabled: boolean;
+  operations: ClientOperationView[];
 };
 
 export type ListMcpServerToolsResponse = {
@@ -1682,9 +3156,43 @@ export type ListShareGrantsResponse = {
   grants: ShareGrant[];
 };
 
+/**
+ * A tool's interactive view (MCP Apps), for the web app to show in a
+ * sandboxed frame loaded from `sandbox_origin`, with the tool call's
+ * `input` and `output`.
+ */
+export type McpAppViewResponse = {
+  /**
+   * The view document (`text/html;profile=mcp-app`), at most 8 MiB with
+   * `ui`. Only ever shown inside the frame on `sandbox_origin`, never on
+   * Erato's own origin.
+   */
+  html: string;
+  /**
+   * The origin this server's views are loaded from
+   * (`mcp_servers.<id>.mcp_apps.sandbox_origin`).
+   */
+  sandbox_origin: string;
+  /**
+   * The resource's `_meta.ui` as the server declared it: `csp`
+   * (`connectDomains`, `resourceDomains`, `frameDomains`,
+   * `baseUriDomains`), `permissions`, `domain` and `prefersBorder`.
+   * Absent when the server declared none: the view then gets no network.
+   */
+  ui?: Record<string, any>;
+  /**
+   * The view's `ui://` URI.
+   */
+  uri: string;
+};
+
 export type McpServerStatus = {
   authentication_mode: string;
   connection_status: McpServerStatusValue;
+  /**
+   * The operator's name for the server, else its id tidied up.
+   */
+  display_name: string;
   id: string;
 };
 
@@ -1728,14 +3236,15 @@ export type McpServerTool = {
  */
 export type McpServerToolAnnotations = {
   /**
-   * Whether the server declared any hints at all. Defaults are the
-   * pessimistic reading, so an unannotated tool is not read-only.
+   * Whether effective annotations are present, from the server or operator
+   * configuration. This flag does not describe their source.
    */
   annotated: boolean;
   destructive_hint: boolean;
   idempotent_hint: boolean;
   open_world_hint: boolean;
   read_only_hint: boolean;
+  sources: McpToolAnnotationSources;
 };
 
 /**
@@ -1752,6 +3261,29 @@ export type McpServerToolUserDecision =
   | "always_allow"
   | "ask"
   | "denied";
+
+/**
+ * The winning declaration for one effective MCP tool hint.
+ */
+export type McpToolAnnotationSource =
+  | "tool_override"
+  | "server_override"
+  | "global_override"
+  | "server_supplied"
+  | "tool_default"
+  | "server_default"
+  | "global_default"
+  | "protocol_default";
+
+/**
+ * Sources are independent: a tool can inherit each hint from a different scope.
+ */
+export type McpToolAnnotationSources = {
+  destructive_hint: McpToolAnnotationSource;
+  idempotent_hint: McpToolAnnotationSource;
+  open_world_hint: McpToolAnnotationSource;
+  read_only_hint: McpToolAnnotationSource;
+};
 
 /**
  * What actually happens when the tool is called, once the user's stored
@@ -1776,6 +3308,55 @@ export type MentionedAssistant = {
 export type Message = {
   id: string;
 };
+
+export type MessageExplainCompleted = Record<string, any>;
+
+export type MessageExplainFailed = Record<string, any>;
+
+/**
+ * Request to explain a passage of a message. The server keeps nothing, so a
+ * follow-up question carries the whole small chat so far.
+ */
+export type MessageExplainRequest = {
+  /**
+   * Language of the user interface, as a language tag such as `de`.
+   */
+  language?: string;
+  /**
+   * The text the user marked in the message.
+   */
+  selected_text: string;
+  /**
+   * Empty for the first explanation; otherwise the explanations and
+   * follow-up questions so far, ending with the question to answer.
+   */
+  turns?: MessageExplainTurn[];
+};
+
+export type MessageExplainStreamingResponseMessage =
+  | (MessageExplainTextDelta & {
+      message_type: "text_delta";
+    })
+  | (MessageExplainCompleted & {
+      message_type: "completed";
+    })
+  | (MessageExplainFailed & {
+      message_type: "failed";
+    });
+
+export type MessageExplainTextDelta = {
+  text: string;
+};
+
+/**
+ * One entry of the small chat an explanation opened.
+ */
+export type MessageExplainTurn = {
+  role: MessageExplainTurnRole;
+  text: string;
+};
+
+export type MessageExplainTurnRole = "user" | "assistant";
 
 /**
  * Message feedback response
@@ -1818,6 +3399,10 @@ export type MessageFeedbackRequest = {
 export type MessageSubmitRequest = {
   action_facet?: null | ActionFacetRequest;
   /**
+   * Allow this message to search for assistants to delegate to.
+   */
+  allow_assistant_discovery?: boolean;
+  /**
    * Optional assistant ID to associate with the chat when creating a new chat.
    * If provided with an existing_chat_id, this field is ignored.
    *
@@ -1831,6 +3416,10 @@ export type MessageSubmitRequest = {
    * @example primary
    */
   chat_provider_id?: string;
+  /**
+   * Generate speech only for a conversational request with audio-back enabled.
+   */
+  conversational_audio_back?: boolean;
   delegation_run_mode?: DelegationRunMode;
   /**
    * MCP servers a newly created chat starts with switched off; their tools
@@ -1879,10 +3468,20 @@ export type MessageSubmitRequest = {
    * @example 00000000-0000-0000-0000-000000000000
    */
   previous_message_id?: null | undefined;
+  reasoning_efforts?: Record<string, EffortChoice> | null;
   /**
    * IDs of facets selected by the user for this generation.
    */
   selected_facet_ids?: string[];
+  /**
+   * The language the user spoke this message in, in conversational audio
+   * mode, as the transcription decided it: a code such as `de`. Stored on
+   * the message and never shown; the voice of the reply follows it. A
+   * value that is not a language code is ignored.
+   *
+   * @example de
+   */
+  spoken_language?: string;
   /**
    * Optional user-specified display name for a newly created chat.
    * Ignored when existing_chat_id is provided.
@@ -1943,6 +3542,46 @@ export type MessageSubmitStreamingResponseError = GenerationErrorType & {
 };
 
 export type MessageSubmitStreamingResponseMessage =
+  | {
+      audio: string;
+      /**
+       * @format uuid
+       */
+      message_id: string;
+      message_type: "audio_delta";
+      /**
+       * @format int32
+       * @minimum 0
+       */
+      sample_rate: number;
+      /**
+       * @format int64
+       * @minimum 0
+       */
+      sequence: number;
+      /**
+       * On the first chunk of each passage the voice speaks, the passage's
+       * text: what the voice says from this chunk on.
+       */
+      text?: string;
+    }
+  | {
+      /**
+       * @format uuid
+       */
+      message_id: string;
+      message_type: "audio_error";
+    }
+  | (MessageSubmitStreamingResponseMessageTextDelta & {
+      message_type: "spoken_delta";
+    })
+  | {
+      /**
+       * @format uuid
+       */
+      message_id: string;
+      message_type: "spoken_end";
+    }
   | (MessageSubmitStreamingResponseChatCreated & {
       message_type: "chat_created";
     })
@@ -2022,10 +3661,12 @@ export type MessageSubmitStreamingResponseToolCallProposed = {
 };
 
 export type MessageSubmitStreamingResponseToolCallUpdate = {
+  allowed_by?: ToolAllowedBy;
   /**
    * @minimum 0
    */
   content_index: number;
+  display?: ToolDisplayMetadata;
   input?: null | Value;
   /**
    * @format uuid
@@ -2037,6 +3678,7 @@ export type MessageSubmitStreamingResponseToolCallUpdate = {
    */
   progress?: number;
   progress_message?: string;
+  result_details?: ToolResultDetails;
   status: ToolCallStatus;
   tool_call_id: string;
   tool_name: string;
@@ -2054,13 +3696,243 @@ export type MessageSubmitStreamingResponseUserMessageSaved = {
   message_id: string;
 };
 
+export type ModelReasoningEffort =
+  | "none"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high";
+
 export type MultipartFormFile = {
   /**
    * @format binary
    */
   file: Blob;
   name: string;
+  /**
+   * Optional version 1 OutlookFileProvenance JSON text (maximum 64 KiB).
+   * Send exactly once, before all file parts; applies to every file in this request.
+   * Files with different origins must be uploaded in separate requests.
+   */
+  outlook_provenance?: string;
 };
+
+export type MyAssistantHubVersionsResponse = {
+  shared_history: AssistantHubHistoryLink[];
+  versions: AssistantHubVersion[];
+};
+
+/**
+ * Body of the `409` answers that mean "not this run".
+ *
+ * Distinct from [`GenerationRunningError`] for the reason 781-B's
+ * `NothingToReactError` is: that one says "not now", this one says "not this
+ * run". `code` is what the client discriminates on.
+ */
+export type NotRetryableError = {
+  /**
+   * The child run the client asked to retry.
+   *
+   * @format uuid
+   */
+  chat_id: string;
+  /**
+   * Always `not_retryable`.
+   */
+  code: string;
+  message?: null | undefined;
+  state: NotRetryableState;
+};
+
+/**
+ * Why a run cannot be retried. A closed vocabulary, because the client
+ * switches on it to choose between hiding the control, linking to the run
+ * that already replaced this one, and showing a reason.
+ */
+export type NotRetryableState =
+  | "retry_in_flight"
+  | "completed"
+  | "working"
+  | "not_a_task_run"
+  | "brief_unavailable"
+  | "concurrency_cap"
+  | "launch_refused";
+
+/**
+ * Body of the `409` `/react` answers when there is nothing to react to.
+ *
+ * Distinct from [`GenerationRunningError`] because the two are different
+ * decisions: that one says "not now", this one says "not this row, ever".
+ * `code` is what the client discriminates on; `reason` is what it uses to
+ * choose between suppressing the affordance and offering a re-anchor.
+ */
+export type NothingToReactError = {
+  /**
+   * @format uuid
+   */
+  chat_id: string;
+  /**
+   * Always `nothing_to_react`.
+   */
+  code: string;
+  /**
+   * One of `not_a_task_result`, `not_delivered`, `already_reacted`,
+   * `tip_moved`.
+   */
+  reason: string;
+  /**
+   * @format uuid
+   */
+  task_result_message_id: string;
+};
+
+export type OccurrenceTime = {
+  /**
+   * @format date-time
+   */
+  at: string;
+  /**
+   * The wall-clock time in the item's zone.
+   *
+   * @example 2026-11-13T10:00:00
+   */
+  local: string;
+};
+
+/**
+ * What an Office add-in pane runs on, sent once when the pane has started and signed in.
+ */
+export type OfficeHostReportRequest = {
+  /**
+   * PowerPoint only: the highest PowerPoint API set the pane detected, or `none`.
+   */
+  api_set?: string;
+  /**
+   * `Office.HostType` as `Office.onReady` reports it, e.g. `PowerPoint`.
+   */
+  host: string;
+  /**
+   * `Office.PlatformType`, e.g. `PC`, `Mac` or `OfficeOnline`.
+   */
+  platform?: string;
+  /**
+   * PowerPoint only: the pane's read tier, `full`, `basic` or `none`.
+   */
+  tier?: string;
+};
+
+export type OperationError = {
+  code: string;
+  /**
+   * Executor text, at most 1024 characters. Only a kind validator may forward it.
+   */
+  message?: string;
+  validation?: OperationValidation;
+};
+
+export type OperationOutcome = "succeeded" | "rejected" | "failed" | "unknown";
+
+/**
+ * JSON transport shape only: every payload still requires its compiled kind's
+ * validator. An explicit schema keeps generated clients from treating JSON as void.
+ */
+export type OperationPayload =
+  | null
+  | boolean
+  | number
+  | string
+  | OperationPayload[]
+  | {
+      [key: string]: OperationPayload;
+    };
+
+/**
+ * A parked call as the server stored it. Clients only receive it; it is read
+ * leniently so that a key a newer release adds does not break a replica that
+ * still runs this one.
+ */
+export type OperationRequest = {
+  /**
+   * @format uuid
+   */
+  account_id: string;
+  /**
+   * @format uuid
+   */
+  attempt_id: string;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  base_revision?: number;
+  binding: ExecutorBinding;
+  /**
+   * @format uuid
+   */
+  chat_id: string;
+  consent: ConsentPolicy;
+  /**
+   * @format date-time
+   */
+  expires_at: string;
+  input: OperationPayload;
+  kind: string;
+  lineage?: CallLineage;
+  /**
+   * @format uuid
+   */
+  message_id: string;
+  operation_id: string;
+  realm: ExecutionRealm;
+  tool_call_id: string;
+};
+
+export type OperationResult = {
+  /**
+   * @format uuid
+   */
+  attempt_id: string;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  base_revision?: number;
+  error?: null | OperationError;
+  executor: ExecutorBinding;
+  operation_id: string;
+  outcome: OperationOutcome;
+  result?: null | OperationValue;
+};
+
+/**
+ * Bounded client-tool diagnostics; only the Word host family forwards them.
+ */
+export type OperationValidation = {
+  feedback?: ClientToolSubmissionFeedback;
+  issues: ClientToolValidationIssue[];
+};
+
+export type OperationValue =
+  | {
+      /**
+       * Files the tool uploaded for its result, sent only when there are
+       * any so that a result without files keeps its earlier shape.
+       */
+      file_upload_ids?: string[];
+      type: "value";
+      value: OperationPayload;
+    }
+  | {
+      /**
+       * @format uuid
+       */
+      reference: string;
+      type: "reference";
+    }
+  | {
+      receipt: OperationPayload;
+      type: "receipt";
+    };
 
 /**
  * An organization group
@@ -2109,7 +3981,7 @@ export type OrganizationUser = {
   /**
    * The email address of the user
    */
-  mail?: null | undefined;
+  mail?: string | null | undefined;
   /**
    * The subject type ID to use when creating a share grant (always "organization_user_id")
    */
@@ -2124,6 +3996,124 @@ export type OrganizationUsersResponse = {
    * List of users in the organization
    */
   users: OrganizationUser[];
+};
+
+export type OutlookExternalId = {
+  key: string;
+  value: string;
+};
+
+export type OutlookFileOrigin = {
+  document?: OutlookMessageReference;
+  topLevelParent?: OutlookMessageReference;
+};
+
+export type OutlookFileProvenance = {
+  /**
+   * All distinct origins, including multiple containing emails for identical bytes.
+   *
+   * @minItems 1
+   */
+  origins: OutlookFileOrigin[];
+  /**
+   * Contract version. Only version 1 is supported.
+   *
+   * @format int32
+   * @maximum 1
+   * @minimum 1
+   */
+  version: number;
+};
+
+export type OutlookMailboxReference = {
+  /**
+   * SMTP address of the owning mailbox, including shared mailboxes.
+   */
+  emailAddress?: string;
+  /**
+   * Local mailbox ID, never a Graph mailbox identifier.
+   */
+  mailboxId?: string;
+  profileName?: string;
+};
+
+export type OutlookMessageReference = {
+  /**
+   * Local catalog UUID, scoped to its originating sidecar installation.
+   */
+  documentId?: string;
+  external_ids: OutlookExternalId[];
+  mailbox?: OutlookMailboxReference;
+};
+
+/**
+ * A call of the parked batch that was never popped. The parked part is the
+ * only record of these, so the continuation has to replay them from here.
+ */
+export type PendingToolCall = {
+  call_id: string;
+  fn_arguments: Value;
+  fn_name: string;
+};
+
+export type PhraseMatchKind = "exact" | "variant";
+
+export type PinnedAssistant = {
+  /**
+   * @format uuid
+   */
+  hub_assistant_id?: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
+};
+
+export type PolicyGuideConfig = {
+  /**
+   * Describes the false predicate: content is allowed under this policy.
+   */
+  choice_allow: string;
+  /**
+   * Describes the true predicate: content should be refused under this policy.
+   */
+  choice_refuse: string;
+  /**
+   * Highest priority first. Only the first provider is used, after replacement resolution.
+   */
+  decision_providers: string[];
+  /**
+   * Explicit opt-in; disabled definitions are still sent to the sidecar.
+   */
+  enabled: boolean;
+  /**
+   * Arbitrary JSON values; forwarded verbatim, never added to model instructions.
+   */
+  metadata: {
+    [key: string]: unknown;
+  };
+  question: string;
+};
+
+export type PolicyGuidesConfig = {
+  policies: {
+    [key: string]: PolicyGuideConfig;
+  };
+};
+
+export type ProgressSpeechRequest = {
+  /**
+   * The language the line is worded in, a code such as `de`; the user's
+   * language when omitted.
+   *
+   * @example de
+   */
+  language?: string;
+  /**
+   * The line, composed by the client from the tool call's label.
+   */
+  text: string;
 };
 
 /**
@@ -2145,6 +4135,72 @@ export type PromptOptimizerResponse = {
    */
   optimized_prompt: string;
 };
+
+/**
+ * How a delegated run's result gets back to the turn that started it, as
+ * persisted on [`crate::models::chat::ChatProvenance`].
+ *
+ * A superset of [`DelegationRunMode`], deliberately kept as its own type: the
+ * request wire stays at two variants, so `"async"` in a submit, edit or
+ * regenerate body is a deserialization failure rather than a mode a client can
+ * ask for. `Wait` is never written - absence means it - so every envelope
+ * stored before this type existed deserializes unchanged.
+ */
+export type ProvenanceRunMode = "wait" | "background" | "async";
+
+/**
+ * What a client asks `/react` to answer.
+ */
+export type ReactToTaskResultRequest = {
+  /**
+   * The delivered `task_result` user row to react to.
+   *
+   * @format uuid
+   * @example 00000000-0000-0000-0000-000000000000
+   */
+  task_result_message_id: string;
+};
+
+/**
+ * One event of a read aloud stream. The stream ends after `done` or `error`.
+ */
+export type ReadAloudStreamEvent =
+  | {
+      audio: string;
+      message_type: "audio_delta";
+      /**
+       * The piece of a spoken approval card the audio belongs to; absent
+       * when a message is read aloud.
+       *
+       * @format int32
+       * @minimum 0
+       */
+      piece?: number;
+      /**
+       * @format int32
+       * @minimum 0
+       */
+      sample_rate: number;
+      /**
+       * @format int64
+       * @minimum 0
+       */
+      sequence: number;
+    }
+  | {
+      message_type: "piece_done";
+      /**
+       * @format int32
+       * @minimum 0
+       */
+      piece: number;
+    }
+  | {
+      message_type: "done";
+    }
+  | {
+      message_type: "error";
+    };
 
 export type RecentChat = {
   /**
@@ -2175,6 +4231,7 @@ export type RecentChat = {
    * this may include collaborators/roles/policy-based permissions.
    */
   can_edit: boolean;
+  created_via: ChatCreatedVia;
   /**
    * Terminal outcome of a delegated run: `completed` when the run landed a
    * clean assistant answer, `failed` when it did not (unanswered, errored,
@@ -2186,6 +4243,13 @@ export type RecentChat = {
    * @example completed
    */
   delegated_run_outcome?: string;
+  /**
+   * Whether any async delegated run spawned from this chat is still owed
+   * back to it — unfinished, or holding an undelivered result. Clients use
+   * this to keep the generation-status poll alive while a detached run is
+   * outstanding. Always present.
+   */
+  delegated_runs_in_flight: boolean;
   /**
    * MCP servers the user switched off for this chat; their tools are not
    * offered to the model.
@@ -2240,6 +4304,11 @@ export type RecentChat = {
    */
   origin_chat_title?: string;
   /**
+   * Set with `pending_tool_approval_at` when the stop has nothing for the
+   * user to decide: it waits for a connected app or for its tasks.
+   */
+  pending_approval_waiting_only?: boolean;
+  /**
    * Present while the chat's generation is stopped on an MCP tool approval
    * awaiting the user's decision
    *
@@ -2254,13 +4323,21 @@ export type RecentChat = {
   provenance_kind?: string;
   /**
    * How a delegated run was dispatched. Present only for delegation
-   * provenance, and only as `background` — the mark of a detached run
-   * whose result never flowed back to the origin turn. An awaited run
+   * provenance, and only for a detached run: `background`, whose result
+   * never flows back to the origin turn, or `async`, whose result is
+   * delivered into the origin chat later as its own row. An awaited run
    * omits it, since its answer already returned inline.
    *
    * @example background
    */
   provenance_run_mode?: string;
+  /**
+   * The failed delegated run this one was started to replace. Present only
+   * on a retry child. Clients use it to swap a failed run's retry button for
+   * a link to the run that replaced it, durably - it survives a reload,
+   * where component state would not.
+   */
+  retry_of?: string;
   /**
    * Title of the chat as generated by summary automation.
    */
@@ -2323,6 +4400,10 @@ export type RecentChatsResponse = {
 export type RegenerateMessageRequest = {
   action_facet?: null | ActionFacetRequest;
   /**
+   * Allow this message to search for assistants to delegate to.
+   */
+  allow_assistant_discovery?: boolean;
+  /**
    * The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.
    *
    * @example primary
@@ -2373,6 +4454,83 @@ export type RegenerateMessageStreamingResponseMessage =
       message_type: "error";
     });
 
+export type RepeatEnd =
+  | {
+      kind: "never";
+    }
+  | {
+      /**
+       * @format date
+       */
+      date: string;
+      kind: "on_date";
+    }
+  | {
+      /**
+       * @format int32
+       * @minimum 0
+       */
+      count: number;
+      kind: "after_count";
+    };
+
+export type RepeatRule = {
+  ends?: RepeatEnd;
+  frequency: Frequency;
+  /**
+   * The first day an occurrence may fall on.
+   *
+   * @format date
+   */
+  starts_on: string;
+  /**
+   * Local time of day, `HH:MM`.
+   *
+   * @example 09:00
+   */
+  time: string;
+  /**
+   * The days of a weekly rule; empty for the other frequencies.
+   */
+  weekdays?: DayOfWeek[];
+};
+
+export type ReplySpeechStyleResponse = {
+  /**
+   * The audience whose value applies, by its display name.
+   */
+  audience?: string;
+  /**
+   * Whether the chat shows what the voice said: the spoken text, folded,
+   * and a play button where the recording was kept. The caller may always
+   * choose it for themselves: it changes only what they see.
+   */
+  show_in_chat: boolean;
+  show_in_chat_source: ReplySpeechStyleSource;
+  source: ReplySpeechStyleSource;
+  /**
+   * Whether replies are spoken in conversational audio mode.
+   */
+  spoken: boolean;
+  spoken_source: ReplySpeechStyleSource;
+  /**
+   * Whether the caller may choose their own wording and whether replies
+   * are spoken.
+   */
+  user_choice: boolean;
+  wording: ReplySpeechWording;
+};
+
+/**
+ * Where the caller's reply wording comes from.
+ */
+export type ReplySpeechStyleSource = "deployment" | "audience" | "user";
+
+/**
+ * How a reply in conversational audio mode is spoken.
+ */
+export type ReplySpeechWording = "natural" | "precise";
+
 export type ResolveShareLinkResponse = {
   owner_display_name?: null | undefined;
   owner_picture?: null | undefined;
@@ -2388,6 +4546,206 @@ export type ResumeStreamRequest = {
    * @example 00000000-0000-0000-0000-000000000000
    */
   chat_id: string;
+};
+
+export type RetryDelegatedRunRequest = {
+  kind: RetryKind;
+};
+
+export type RetryDelegatedRunResponse = {
+  /**
+   * The new child run started to replace the failed one.
+   */
+  child_chat_id: string;
+};
+
+/**
+ * What a client asks to have retried.
+ *
+ * Exactly ONE variant, deliberately. The Foundations contract also describes
+ * retrying a stuck result *delivery*, but that half is not built, so
+ * `"delivery"` must be an unknown serde variant - a `422` the client can act
+ * on - rather than a value this route accepts and then refuses with a `409`
+ * that would read like a transient condition. Adding a variant here without
+ * the rest of the work is what `retry_with_an_unknown_kind_is_422` exists to
+ * catch.
+ */
+export type RetryKind = "task";
+
+export type ScheduledItem = {
+  /**
+   * When the user marked the last delivery done on its card. Set once the
+   * card has a Done button (ERMAIN-1112).
+   *
+   * @format date-time
+   */
+  acknowledged_at?: string | null | undefined;
+  channel: string;
+  channel_status: DeliveryChannelStatus;
+  /**
+   * @format date-time
+   */
+  created_at: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  last_delivery?: null | LastDelivery;
+  linked_chat?: null | LinkedChat;
+  /**
+   * The body of what arrives.
+   */
+  message: string;
+  /**
+   * Shown in the list and as the title when it arrives.
+   */
+  name: string;
+  next_occurrence?: null | OccurrenceTime;
+  /**
+   * How many occurrences there were, including the coming one.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  occurrence_count: number;
+  status: DisplayStatus;
+  /**
+   * The IANA zone the trigger's times are in.
+   */
+  time_zone: string;
+  trigger: Trigger;
+  type: ScheduledItemType;
+  /**
+   * @format date-time
+   */
+  updated_at: string;
+};
+
+/**
+ * A refusal the form can show: `code` to branch on, `message` in English.
+ */
+export type ScheduledItemError = {
+  code: ScheduledItemErrorCode;
+  message: string;
+};
+
+export type ScheduledItemErrorCode =
+  | "not_found"
+  | "invalid_request"
+  | "type_not_available"
+  | "invalid_trigger"
+  | "trigger_in_past"
+  | "linked_chat_not_found"
+  | "channel_unknown"
+  | "channel_unavailable"
+  | "channel_not_set_up"
+  | "limit_reached"
+  | "finished"
+  | "in_flight"
+  | "nothing_to_snooze"
+  | "next_occurrence_first"
+  | "not_finished"
+  | "internal";
+
+/**
+ * One body for create and edit, as the form sends it.
+ */
+export type ScheduledItemRequest = {
+  /**
+   * Defaults to `teams_personal`, the only channel today.
+   */
+  channel?: string;
+  /**
+   * One of the user's chats; the delivered message links to it.
+   *
+   * @format uuid
+   */
+  linked_chat_id?: string | null | undefined;
+  message: string;
+  name: string;
+  trigger: Trigger;
+  type?: ScheduledItemType;
+};
+
+export type ScheduledItemType = "reminder" | "scheduled_task";
+
+export type ScheduledItemsResponse = {
+  /**
+   * Every delivery channel and whether it reaches the user.
+   */
+  channels: DeliveryChannelInfo[];
+  items: ScheduledItem[];
+  /**
+   * How many upcoming items a user may have.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  max_upcoming: number;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  past_count: number;
+  /**
+   * The zone a new item's times are entered in.
+   */
+  time_zone: string;
+  time_zone_source: TimeZoneSource;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  upcoming_count: number;
+};
+
+export type ScheduledItemsTab = "upcoming" | "past";
+
+/**
+ * A template on the Scheduled page's empty state; it opens the form
+ * prefilled with `name` and `message`.
+ */
+export type ScheduledTemplate = {
+  /**
+   * A short line shown with the button; may be empty.
+   */
+  description: string;
+  id: string;
+  /**
+   * May be empty.
+   */
+  message: string;
+  name: string;
+  /**
+   * The label of the template's button.
+   */
+  title: string;
+  type: ScheduledItemType;
+};
+
+export type ScheduledTemplatesResponse = {
+  templates: ScheduledTemplate[];
+};
+
+/**
+ * A drive item (file or folder)
+ */
+export type SearchFileHit = DriveItem & {
+  drive_id: string;
+  drive_name: string;
+  /**
+   * Parent folder path relative to the drive. None means Graph did not supply a usable path.
+   */
+  parent_path?: string;
+  site_name?: string;
+};
+
+export type SetAssistantPinRequest = {
+  /**
+   * @format uuid
+   */
+  assistant_id: string;
+  pinned: boolean;
 };
 
 export type SetShareLinkRequest = {
@@ -2508,6 +4866,75 @@ export type SharepointProviderMetadata = {
   item_id: string;
 };
 
+export type SharepointSearchResponse = {
+  drives: Drive[];
+  files: SearchFileHit[];
+  /**
+   * Some discovery/search calls failed or timed out; successful hits are still usable.
+   */
+  partial: boolean;
+  /**
+   * A discovery, pagination, or result budget was reached. Refine the query.
+   */
+  truncated: boolean;
+};
+
+export type SnoozeScheduledItemRequest = {
+  /**
+   * When the current occurrence should arrive instead. The next one keeps
+   * its regular time.
+   *
+   * @format date-time
+   */
+  until: string;
+};
+
+export type SpokenLanguageResponse = {
+  /**
+   * The languages people may speak here; empty means any.
+   */
+  allowed: string[];
+  /**
+   * The caller's app language as a language code: their main language
+   * while they list none.
+   */
+  app_language: string;
+  /**
+   * The audience whose value applies, by its display name.
+   */
+  audience?: string;
+  /**
+   * The languages the voice chooses among, `main` first, as ISO 639-1
+   * codes. Empty means any language. Also the recognizer's expected
+   * languages when not empty.
+   */
+  candidates: string[];
+  /**
+   * Whether the voice follows the language the caller speaks. Off, it
+   * always speaks `main`; the candidates still tell the recognizer what
+   * the caller may say.
+   */
+  follow_speaker: boolean;
+  /**
+   * The language the voice speaks when the caller's language is unclear.
+   */
+  main: string;
+  /**
+   * The caller's own languages as stored, also where they do not apply.
+   */
+  own: string[];
+  source: SpokenLanguageSource;
+  /**
+   * Whether the caller may list their own languages.
+   */
+  user_choice: boolean;
+};
+
+/**
+ * Where the caller's languages come from.
+ */
+export type SpokenLanguageSource = "deployment" | "audience" | "user";
+
 export type StartMcpServerOauthResponse = {
   authorization_url: string;
 };
@@ -2561,6 +4988,105 @@ export type StartingAssistantResponse = {
  * Where a resolved starting assistant came from.
  */
 export type StartingAssistantSource = "user_pick" | "audience_pin";
+
+export type SubmissionOutcome = {
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  attempts_used: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  max_attempts: number;
+  reason?: null | SubmissionReason;
+  status: SubmissionStatus;
+};
+
+export type SubmissionReason =
+  | "validation_failed"
+  | "attempts_exhausted"
+  | "model_stopped"
+  | "recovery_reads_exhausted"
+  | "part_calls_exhausted"
+  | "terminal_validation"
+  | "context_unavailable"
+  | "capability_unavailable"
+  | "provider_error"
+  | "timeout"
+  | "cancelled"
+  | "user_requested_answer"
+  | "user_stopped";
+
+export type SubmissionRecovery =
+  | "repair_arguments"
+  | "read_current_context"
+  | "cannot_continue";
+
+export type SubmissionStatus = "correcting" | "accepted" | "unresolved";
+
+/**
+ * The model a delegated run runs on, as its result reports it.
+ */
+export type TaskModelReport = {
+  chat_provider_id: string;
+  display_name?: string;
+  /**
+   * Tells the origin model about a fallback, so its answer can say the
+   * task did not run on the model it was configured for.
+   */
+  note?: string;
+  /**
+   * The model the run was set up for but the user may not use, so it ran
+   * on `chat_provider_id` instead.
+   */
+  unavailable_chat_provider_id?: string;
+};
+
+/**
+ * The marker on a delivered task result's user row.
+ *
+ * Deliberately not the same shape as `ContentPartTaskResult`: that one is the
+ * rendered artifact the UI shows, this one is the bookkeeping that ties the
+ * row back to the delivery record on the child chat.
+ */
+export type TaskResultInput = {
+  /**
+   * @format uuid
+   */
+  child_chat_id: string;
+  /**
+   * Matches `ResultDelivery::delivery_id`; the idempotency key that makes
+   * "has this already been delivered?" answerable with a query.
+   *
+   * @format uuid
+   */
+  delivery_id: string;
+  reason?: string;
+  /**
+   * The child's assistant row this result came from. Absent when the run
+   * finished but its answer row is gone (`reason = "result_missing"`): the
+   * delivery still happens, because the origin model has to learn the task
+   * failed, but there is no row to point at.
+   *
+   * @format uuid
+   */
+  result_message_id?: string;
+  /**
+   * Whether the delivery was meant to provoke a reaction turn. A `silent`
+   * result is folded into the user's next message instead.
+   */
+  scheduling: string;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  sequence: number;
+  status: string;
+};
+
+export type TimeZoneSource = "user" | "deployment_default";
 
 export type TokenUsageFileInput = {
   /**
@@ -2668,14 +5194,25 @@ export type TokenUsageResponse = {
  * Token usage details for an individual file
  */
 export type TokenUsageResponseFileItem = {
+  coverage?: Coverage;
   /**
    * The original filename of the file
    */
   filename: string;
   /**
+   * @minimum 0
+   */
+  full_token_count?: number;
+  /**
    * The unique ID of the file
    */
   id: string;
+  /**
+   * @minimum 0
+   */
+  included_token_count?: number;
+  inclusion_mode?: InclusionMode;
+  reason?: string;
   /**
    * Number of tokens used for this file's content
    *
@@ -2761,6 +5298,11 @@ export type TokenUsageVirtualFile = {
 };
 
 /**
+ * What let an MCP call run without asking the user.
+ */
+export type ToolAllowedBy = "policy" | "always_allow" | "other";
+
+/**
  * Snapshot of the MCP annotations used to decide whether a tool call needs
  * user approval. The values are normalized to the MCP defaults so an absent
  * annotation remains auditable as the pessimistic interpretation.
@@ -2774,12 +5316,1039 @@ export type ToolApprovalAnnotations = {
 
 /**
  * Decision submitted for a generation stopped at an MCP approval gate.
+ *
+ * `RejectAlways` needs no policy flag the way `ApproveAlways` needs
+ * `allow_always`: a denial is more restrictive than anything the policy does.
  */
-export type ToolApprovalDecision = "approve" | "reject" | "approve_always";
+export type ToolApprovalDecision =
+  | "approve"
+  | "reject"
+  | "approve_always"
+  | "reject_always"
+  | "withdraw"
+  | "approve_context"
+  | "request_change";
 
-export type ToolCallStatus = "in_progress" | "success" | "error";
+/**
+ * Which surface a durable approval stop belongs to. `McpTool` is the
+ * default so rows written before the other kinds existed keep parsing.
+ */
+export type ToolApprovalKind =
+  | "mcp_tool"
+  | "delegated_task"
+  | "task_plan"
+  | "tool_call_limit"
+  | "client_tool"
+  | "builtin_tool";
+
+/**
+ * How the readable view shows one argument.
+ */
+export type ToolArgumentKind =
+  | "group"
+  | "list"
+  | "id"
+  | "machine_id"
+  | "text"
+  | "value";
+
+/**
+ * One argument in the readable view. A member's name is the last segment of
+ * its path; the value is read from `input` at `path`. Both are raw: the
+ * reader unescapes the segment and cleans and caps both like other server text.
+ */
+export type ToolArgumentNode = {
+  /**
+   * A group's members or a list's entries, in argument order.
+   */
+  children?: ToolArgumentNode[];
+  kind: ToolArgumentKind;
+  /**
+   * The member's own name is a machine identifier, which a card does not show.
+   */
+  machine_name?: boolean;
+  /**
+   * Members or entries left out of `children`.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  omitted?: number;
+  /**
+   * A JSON pointer into `input`; the empty pointer is the whole input.
+   */
+  path: string;
+};
+
+/**
+ * What a call does. Reads, and anything none of the verbs fits, are `other`.
+ */
+export type ToolCallAction =
+  | "create"
+  | "update"
+  | "delete"
+  | "move"
+  | "send"
+  | "comment"
+  | "share"
+  | "run"
+  | "upsert"
+  | "archive"
+  | "upload"
+  | "read"
+  | "other";
+
+/**
+ * Several rows in one call.
+ */
+export type ToolCallBatch = {
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  deletions?: number;
+  /**
+   * What each field does across the rows, the first ones the batch writes.
+   */
+  fields?: ToolCallBatchField[];
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  fields_omitted?: number;
+  name: string;
+  /**
+   * Rows per operation, when rows name their own.
+   */
+  operations?: ToolCallBatchOperation[];
+  path: string;
+  /**
+   * Every row was read. Only then may a card say what no row does.
+   */
+  read_all?: boolean;
+  /**
+   * The first rows, deletions first, each with its number in the call.
+   */
+  rows?: ToolCallBatchRow[];
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  rows_emptying?: number;
+  /**
+   * Rows that remove items from a list, on the tool's word.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  rows_removing_from_lists?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  rows_replacing_lists?: number;
+  /**
+   * Every row writes the same values, ignoring what identifies a row.
+   */
+  same_change?: boolean;
+  /**
+   * The one change every row makes, when `same_change`.
+   */
+  shared?: ToolCallEffect[];
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  total: number;
+};
+
+/**
+ * What one field does across all of a batch's rows.
+ */
+export type ToolCallBatchField = {
+  /**
+   * How many different values the rows write.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  distinct: number;
+  /**
+   * `distinct` stopped counting at its cap.
+   */
+  distinct_capped?: boolean;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  emptied?: number;
+  /**
+   * Rows whose list the tool says has its items added.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  lists_added?: number;
+  /**
+   * Rows whose list the tool says has its items removed.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  lists_removed?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  lists_replaced?: number;
+  name: string;
+  raw_name: string;
+  /**
+   * Rows that write the field.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  rows: number;
+  /**
+   * The first different values, as examples.
+   */
+  samples?: ToolCallEffectValue[];
+};
+
+export type ToolCallBatchOperation = {
+  action: ToolCallAction;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  count: number;
+};
+
+export type ToolCallBatchRow = {
+  action?: ToolCallAction;
+  effects?: ToolCallEffect[];
+  /**
+   * Fields of the row past the cap, which the card counts.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  effects_omitted?: number;
+  /**
+   * What it is called; absent when only a machine ID identifies it.
+   */
+  name?: string;
+  /**
+   * `name` came from an earlier result naming a machine ID, not the call.
+   */
+  name_from_earlier?: boolean;
+  /**
+   * The row's position in the call, from 1.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  number: number;
+};
+
+/**
+ * What a call changes, described the same way for every server and computed
+ * by code from the call's real arguments next to its label: what each value
+ * does, how far it reaches, what is lost, and what the card cannot know.
+ * Shown only: it never decides whether a call needs approval.
+ */
+export type ToolCallChange = {
+  batch?: ToolCallBatch;
+  /**
+   * Every value was read and classified. Only then may a card state what
+   * the part it does not show cannot hold.
+   */
+  complete?: boolean;
+  /**
+   * The call set an approval value of its own, which is left out.
+   */
+  consent_left_out?: boolean;
+  counts?: ToolCallEffectCounts;
+  /**
+   * Every value the call writes, in the call's order. Capped; `counts`
+   * counts them all, and `complete` says whether everything was read.
+   */
+  effects?: ToolCallEffect[];
+  filter?: ToolCallFilter;
+  /**
+   * Boolean arguments that change what the call does; only those set.
+   */
+  flags?: ToolCallFlag[];
+  notes?: ToolCallChangeNote[];
+  /**
+   * Content the card cannot read: SQL, shell, code or an instruction.
+   */
+  opaque?: ToolCallOpaque[];
+  /**
+   * Statements past the cap, which the card counts.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  opaque_omitted?: number;
+  /**
+   * Where the record lives when no target says so, such as its project
+   * or repository, joined when the call names several; never its table.
+   */
+  place?: string;
+  recipients?: ToolCallRecipients;
+  /**
+   * The one record the call acts on is named only by a machine ID that no
+   * result in this chat held, every result read whole: a card says the
+   * record was not read here and where its ID is.
+   */
+  record_unread?: boolean;
+  /**
+   * The table or type the record is one of, as the call names it, when
+   * that says more than the label's kind: a card reads it as part of the
+   * kind ("account row", "Namespace"), never as where the record goes.
+   */
+  table?: string;
+  /**
+   * Long text the call writes, shown as a block.
+   */
+  texts?: ToolCallTextChange[];
+  /**
+   * Long texts past the cap, which the card counts.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  texts_omitted?: number;
+};
+
+/**
+ * What a card says in a closed sentence: what the tool claims, always as the
+ * tool's claim, and what nobody can know.
+ */
+export type ToolCallChangeNote =
+  | "marked_destructive"
+  | "operator_marked_destructive"
+  | "delete_outcome_unknown"
+  | "tool_says_permanent"
+  | "tool_says_restorable"
+  | "tool_says_replaces_list"
+  | "tool_says_adds_to_list"
+  | "list_replace_unknown"
+  | "tool_says_ignored_if_missing"
+  | "row_count_unknown"
+  | "instruction_outcome_unknown"
+  | "old_values_from_earlier"
+  | "nothing_changes"
+  | "other";
+
+/**
+ * One value a call writes and what happens to what is there.
+ */
+export type ToolCallEffect = {
+  /**
+   * What a replaced list gains, where an earlier result showed the list.
+   */
+  added?: ToolCallEffectValue[];
+  effect: ToolCallEffectKind;
+  /**
+   * What a replaced list keeps, where an earlier result showed the list.
+   */
+  kept?: ToolCallEffectValue[];
+  /**
+   * The value only links to another record.
+   */
+  link?: boolean;
+  /**
+   * The value is a list, whichever effect it has.
+   */
+  list?: boolean;
+  /**
+   * A readable name, display-cleaned.
+   */
+  name: string;
+  /**
+   * The value sits in an object inside the record, such as a record
+   * created with it: its name and codes belong to that object, so spoken
+   * names never apply to it.
+   */
+  nested?: boolean;
+  /**
+   * A name the call gives a record nobody read in this chat (see
+   * `record_unread`): a card reads it as a new value, never as the name of
+   * the record being changed.
+   */
+  new_name?: boolean;
+  old?: ToolCallEffectValue;
+  /**
+   * List values past the cap.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  omitted?: number;
+  /**
+   * Where the value sits in `input`.
+   */
+  path: string;
+  /**
+   * The member as written, display-cleaned; the card shows it under see more.
+   */
+  raw_name: string;
+  /**
+   * What a replaced list loses, where an earlier result showed the list.
+   */
+  removed?: ToolCallEffectValue[];
+  /**
+   * The new value, or a list's new values; empty when the value is emptied.
+   */
+  values?: ToolCallEffectValue[];
+};
+
+/**
+ * How many values a call writes, by effect, including those past the caps.
+ */
+export type ToolCallEffectCounts = {
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  changed?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  emptied?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  list_added?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  list_removed?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  list_replaced?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  set?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  unchanged?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  unreadable?: number;
+};
+
+/**
+ * What happens to a value, ranked from most to least to lose.
+ */
+export type ToolCallEffectKind =
+  | "emptied"
+  | "list_replaced"
+  | "list_removed"
+  | "list_added"
+  | "changed"
+  | "set"
+  | "unchanged"
+  | "unreadable";
+
+/**
+ * One value as a card shows it.
+ */
+export type ToolCallEffectValue = {
+  /**
+   * A machine identifier: the card shows `text`, or a phrase when it is empty.
+   */
+  machine_id?: boolean;
+  meaning?: ToolCallValueMeaning;
+  /**
+   * Display-cleaned and capped. For a machine identifier: the name of the
+   * record it stands for, or empty when no result names it.
+   */
+  text?: string;
+  truncated?: boolean;
+};
+
+/**
+ * How a call failed when Erato, not the tool, wrote its error.
+ */
+export type ToolCallFailure =
+  | "no_answer"
+  | "answer_unreadable"
+  | "not_run"
+  | "other";
+
+/**
+ * What a filter selects, in words.
+ */
+export type ToolCallFilter = {
+  /**
+   * The filter is empty: every record.
+   */
+  every_record?: boolean;
+  /**
+   * Conditions past the cap, which the card counts.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  omitted?: number;
+  parts?: ToolCallFilterPart[];
+  path: string;
+  text?: ToolCallEffectValue;
+};
+
+export type ToolCallFilterPart = {
+  /**
+   * The condition asks for an empty value.
+   */
+  is_empty?: boolean;
+  name: string;
+  value: ToolCallEffectValue;
+};
+
+export type ToolCallFlag = {
+  /**
+   * It asks for a dry run: the call says what it would do without doing it.
+   */
+  dry_run?: boolean;
+  name: string;
+  path: string;
+  raw_name: string;
+};
+
+/**
+ * What a tool call does to what, and where, read from its arguments by code.
+ * The verb and the kind come from closed lists, never from argument text, and
+ * every value keeps the pointer it was read through. Shown only: it never
+ * decides whether a call needs approval or which decisions a card offers.
+ */
+export type ToolCallLabel = {
+  action: ToolCallAction;
+  arguments?: ToolArgumentNode;
+  change?: ToolCallChange;
+  /**
+   * What the call acts on; empty on a `generic` label.
+   */
+  items?: ToolCallLabelItem[];
+  object_kind: ToolCallObjectKind;
+  read?: ToolCallRead;
+  source: ToolCallLabelSource;
+  /**
+   * What people call this call's fields, coded values and tables, by
+   * language tag, from the server's spoken vocabularies, for words spoken
+   * aloud. Keyed by the names as this label carries them: an effect's
+   * `raw_name` and its values' `text`, a read condition's `column` and its
+   * values' `text` (as `table.column` when the condition names one of
+   * several tables; a coded value of an unnamed table has none), a read's
+   * table. No card reads it.
+   */
+  spoken_names?: {
+    [key: string]: ToolCallSpokenNames;
+  };
+  warnings?: ToolCallLabelWarning[];
+};
+
+/**
+ * One thing a call acts on, each part read through its own pointer.
+ */
+export type ToolCallLabelItem = {
+  after?: ToolCallLabelSlot;
+  before?: ToolCallLabelSlot;
+  /**
+   * Key values worth showing, each with its argument's `name`.
+   */
+  fields?: ToolCallLabelSlot[];
+  id?: ToolCallLabelSlot;
+  target?: ToolCallLabelSlot;
+  title?: ToolCallLabelSlot;
+};
+
+/**
+ * The values one pointer reached in a call's arguments.
+ */
+export type ToolCallLabelSlot = {
+  /**
+   * The argument's name, display-cleaned; set on fields.
+   */
+  name?: string;
+  /**
+   * Values the pointer reached beyond those kept.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  omitted?: number;
+  /**
+   * A JSON pointer into the call's `input` where `*` stands for every
+   * element. A lookup key, never shown.
+   */
+  pointer: string;
+  values?: ToolCallLabelValue[];
+};
+
+/**
+ * Who chose a label's pointers. Values are always read by code.
+ */
+export type ToolCallLabelSource = "own_mapping" | "rules" | "model" | "generic";
+
+/**
+ * One value as the call wrote it.
+ */
+export type ToolCallLabelValue = {
+  /**
+   * A machine identifier (see `tool_display::label::machine_id`): a card
+   * never shows `text`, only `resolved` if a name is known, and Technical
+   * details keeps it.
+   */
+  machine_id?: boolean;
+  /**
+   * Where the value sits in `input`, with indices in place of `*`.
+   */
+  path: string;
+  /**
+   * What earlier results in the chat say about this value, never what the
+   * call itself says: on `id`, `target` and `before` the name of the record
+   * the value identifies; on a field of an update, the value the field held
+   * in the record the item's `id` names, where an earlier link shows as its
+   * record's name and never as a raw ID. Absent when no result has it.
+   */
+  resolved?: string;
+  /**
+   * Display-cleaned and capped; an object reads as compact JSON.
+   */
+  text: string;
+  truncated?: boolean;
+};
+
+/**
+ * Something the card says next to a label.
+ */
+export type ToolCallLabelWarning =
+  | "arguments_truncated"
+  | "hidden_characters"
+  | "other";
+
+/**
+ * What kind of thing a call acts on.
+ */
+export type ToolCallObjectKind =
+  | "page"
+  | "row"
+  | "database"
+  | "folder"
+  | "note"
+  | "comment"
+  | "paragraph"
+  | "document"
+  | "email"
+  | "message"
+  | "event"
+  | "file"
+  | "task"
+  | "other";
+
+/**
+ * Content whose effect only reading it could tell.
+ */
+export type ToolCallOpaque = {
+  /**
+   * Risky words found in it, as written in the closed lists. Findings
+   * only: never the verb.
+   */
+  found?: string[];
+  kind: ToolCallOpaqueKind;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  lines: number;
+  name: string;
+  path: string;
+  raw_name: string;
+  /**
+   * Its start, display-cleaned; the card reads the rest from `input`.
+   */
+  text: string;
+  truncated?: boolean;
+  /**
+   * A write found in a statement that opens like a read.
+   */
+  write_inside_read?: boolean;
+};
+
+export type ToolCallOpaqueKind = "sql" | "shell" | "instruction" | "code";
+
+/**
+ * A call that only reads, by the rules alone and only where every check a
+ * label passes agrees: a search when `item.title` holds the text it looks
+ * for, one or a few items when `item.id` names them, otherwise a list.
+ * Values are read and resolved as on a label, so a machine ID is named only
+ * by `resolved`, and a consent flag or a name the model typed next to an ID
+ * is never in it. Its verb, `read`, is in the closed list of actions but is
+ * never sent on a label: a read's label keeps `other`.
+ */
+export type ToolCallRead = {
+  /**
+   * Conditions narrow what it reads beyond the item, other than paging or
+   * sorting.
+   */
+  filtered?: boolean;
+  item?: ToolCallLabelItem;
+  object_kind: ToolCallObjectKind;
+  query?: ToolCallReadQuery;
+  warnings?: ToolCallLabelWarning[];
+};
+
+export type ToolCallReadCondition = {
+  column: string;
+  operator: ToolCallReadOperator;
+  /**
+   * The table the column belongs to, when the statement reads several
+   * and names it.
+   */
+  table?: string;
+  /**
+   * The values it compares with, read as label values: a machine ID is
+   * named only by `resolved`. `between` has two.
+   */
+  values?: ToolCallLabelValue[];
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  values_omitted?: number;
+};
+
+export type ToolCallReadOperator =
+  | "equals"
+  | "not_equals"
+  | "less"
+  | "at_most"
+  | "greater"
+  | "at_least"
+  | "contains"
+  | "starts_with"
+  | "ends_with"
+  | "is_empty"
+  | "is_not_empty"
+  | "in"
+  | "not_in"
+  | "between"
+  | "other";
+
+/**
+ * The parts of a plain SQL read the voice says: the tables, the conditions
+ * simple enough to say, and a limit. Names are as the statement wrote them,
+ * display-cleaned.
+ */
+export type ToolCallReadQuery = {
+  /**
+   * Conditions joined by AND that compare one column with values, in the
+   * statement's order.
+   */
+  conditions?: ToolCallReadCondition[];
+  /**
+   * Conditions it applies beyond `conditions`: past the cap, or not a
+   * simple comparison.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  conditions_omitted?: number;
+  /**
+   * The most rows it returns, from TOP, LIMIT or FETCH.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  limit?: number;
+  tables?: string[];
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  tables_omitted?: number;
+};
+
+export type ToolCallRecipientGroup = {
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  count: number;
+  kind?: ToolCallRecipientKind;
+  name: string;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  omitted?: number;
+  raw_name: string;
+  /**
+   * Every address as written, capped; machine IDs are counted, not listed.
+   */
+  values?: string[];
+};
+
+/**
+ * How a group of recipients is addressed.
+ */
+export type ToolCallRecipientKind = "to" | "cc" | "bcc";
+
+/**
+ * Who a call reaches. Group addresses count as one and are never expanded.
+ */
+export type ToolCallRecipients = {
+  /**
+   * One group per recipient member: to, cc, bcc and the like.
+   */
+  groups: ToolCallRecipientGroup[];
+  /**
+   * Addresses outside the organisation, as written.
+   */
+  outside?: string[];
+  /**
+   * Whether `outside` was computed: the signed-in user's domain is known.
+   */
+  outside_known?: boolean;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  outside_omitted?: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  total: number;
+  /**
+   * Recipients with no address to check, such as a number or an ID.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  unchecked?: number;
+};
+
+/**
+ * One language's words for the names a call uses. A name without an entry
+ * is not here and is spoken as the card shows it.
+ */
+export type ToolCallSpokenNames = {
+  /**
+   * By field, then by value.
+   */
+  choices?: {
+    [key: string]: {
+      [key: string]: string;
+    };
+  };
+  fields?: {
+    [key: string]: string;
+  };
+  /**
+   * A field's own natural sentence variants, by sentence type (`changed`,
+   * `set`, `updated`) and then by field, keyed like `fields`.
+   */
+  sentences?: {
+    [key: string]: {
+      [key: string]: string;
+    };
+  };
+  /**
+   * What the records of a table are called, in the plural.
+   */
+  tables?: {
+    [key: string]: string;
+  };
+};
+
+export type ToolCallStatus = "preparing" | "in_progress" | "success" | "error";
+
+/**
+ * Long text a call writes.
+ */
+export type ToolCallTextChange = {
+  before?: ToolCallEffectValue;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  chars: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  lines: number;
+  name: string;
+  /**
+   * See [`ToolCallEffect::nested`].
+   */
+  nested?: boolean;
+  path: string;
+  raw_name: string;
+  /**
+   * Its start, display-cleaned; the card reads the rest from `input`.
+   */
+  text: string;
+  truncated?: boolean;
+};
+
+/**
+ * What a coded value stands for, and whose word that is.
+ */
+export type ToolCallValueMeaning = {
+  /**
+   * Display-cleaned and capped.
+   */
+  label: string;
+  source: ToolCallValueMeaningSource;
+};
+
+/**
+ * Whose word a value's meaning is; a card marks every meaning but the
+ * glossary's as the tool's claim, an earlier result's included.
+ */
+export type ToolCallValueMeaningSource =
+  | "glossary"
+  | "earlier"
+  | "tool"
+  | "other";
+
+/**
+ * Inert display text for a tool call, captured with the call: the tool
+ * descriptor's text, the server's name and the call's label. Never used to
+ * select a tool, evaluate policy or execute a call.
+ */
+export type ToolDisplayMetadata = {
+  /**
+   * Whether the tool says it reaches nothing outside its server
+   * (`openWorldHint: false`) by the annotations the approval policy read
+   * for this call. Unknown counts as open. Set on MCP calls only.
+   */
+  closed_world?: boolean;
+  description?: string | null | undefined;
+  description_truncated: boolean;
+  label?: ToolCallLabel;
+  /**
+   * Whether the call is `read_only` and nothing in it or its label does
+   * more than read, so the voice may say that it looks something up on
+   * `server_name`. Set on MCP calls only.
+   */
+  plain_read?: boolean;
+  /**
+   * Whether the tool is read-only by the annotations the approval policy
+   * read for this call and does not also call itself destructive. Set on
+   * MCP calls only.
+   */
+  read_only?: boolean;
+  /**
+   * The MCP server as the operator named it, else its id tidied up; never
+   * text from the server itself. Absent on client tools and older rows.
+   */
+  server_name?: string;
+  title: string;
+  /**
+   * The tool's own name on its MCP server, set only when the model calls
+   * it by a name qualified with the server because another server or one
+   * of Erato's own tools has the same name. The call's `tool_name` is then
+   * that qualified name; show this one instead.
+   */
+  tool_name?: string;
+};
+
+/**
+ * What a tool row keeps of an MCP result besides `output`: at most ten of its
+ * links. Its structured content and embedded resources are not kept.
+ */
+export type ToolResultDetails = {
+  failure?: ToolCallFailure;
+  links?: ToolResultLink[];
+  view?: ToolResultView;
+  /**
+   * Set instead of `view` when the tool declares a view and its server
+   * enables `mcp_apps`, but the view was refused or could not be read.
+   */
+  view_unavailable?: boolean;
+};
+
+/**
+ * A resource link from the result. Only `https` links with a host, without
+ * user info and at most 512 bytes long are kept; the name and title are
+ * display-cleaned and capped like a tool title.
+ */
+export type ToolResultLink = {
+  /**
+   * The link's host as the URL parser reads it: lowercase, and punycode for
+   * a non-ASCII name, so a lookalike host reads as `xn--…`.
+   */
+  host: string;
+  /**
+   * Whether `host` is the host of the MCP server's configured URL, ignoring
+   * case and port. Never true for a server without a URL.
+   */
+  matches_server_host: boolean;
+  name?: string;
+  title?: string;
+  uri: string;
+};
+
+/**
+ * Where the web app gets a call's view: `GET
+ * /api/v1beta/me/mcp_servers/{server_id}/app_view?uri=` answers with its
+ * HTML and its `_meta.ui`. The view is shown with the call's `input`, its
+ * `output`, `structured_content` and `meta`.
+ */
+export type ToolResultView = {
+  /**
+   * The result's `_meta` as the server returned it, which the view gets
+   * unchanged with the result. Kept only here, for the view, like
+   * `structured_content`: the model never reads it.
+   */
+  meta?: Record<string, any>;
+  server_id: string;
+  /**
+   * The call's `structuredContent`, which a view takes its data from. Kept
+   * only here, for the view: the model reads the call's `output`.
+   */
+  structured_content?: Record<string, any>;
+  /**
+   * The view's `ui://` URI, as the tool declares it.
+   */
+  uri: string;
+};
 
 export type ToolUse = {
+  /**
+   * @default null
+   */
+  allowed_by?: ToolAllowedBy;
+  /**
+   * Token usage reported by this call.
+   *
+   * @default null
+   */
+  budget_usage?: {
+    [key: string]: BudgetTokenUsage;
+  };
+  /**
+   * @default null
+   */
+  display?: null | ToolDisplayMetadata;
   /**
    * @default null
    */
@@ -2804,6 +6373,10 @@ export type ToolUse = {
   /**
    * @default null
    */
+  result_details?: ToolResultDetails;
+  /**
+   * @default null
+   */
   started_at?: null | undefined;
   /**
    * @default in_progress
@@ -2823,6 +6396,43 @@ export type ToolUse = {
    */
   total?: number;
 };
+
+export type TransferOwnershipRequest = {
+  /**
+   * @format uuid
+   */
+  recipient_user_id: string;
+};
+
+export type TransferRecipient = {
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
+};
+
+/**
+ * What makes an item happen. Times are local to the zone stored with the
+ * item; event-driven triggers will be further variants.
+ */
+export type Trigger =
+  | {
+      /**
+       * @format date
+       */
+      date: string;
+      kind: "once";
+      /**
+       * Local time of day, `HH:MM`.
+       *
+       * @example 10:00
+       */
+      time: string;
+    }
+  | (RepeatRule & {
+      kind: "repeat";
+    });
 
 /**
  * Response from the unarchive chat endpoint
@@ -2870,6 +6480,8 @@ export type UpdateAssistantRequest = {
    * Optional new prompt for the assistant
    */
   prompt?: null | undefined;
+  starter_prompts?: AssistantStarterPrompt[] | null | undefined;
+  welcome_message?: string | null | undefined;
 };
 
 /**
@@ -2905,6 +6517,7 @@ export type UpdateChatRequest = {
    * and client-action proposals are withheld.
    */
   mcp_write_tools_enabled?: boolean | null | undefined;
+  reasoning_efforts?: Record<string, EffortChoice> | null;
   /**
    * Optional user-provided title update.
    * - `\"some title\"` sets the title
@@ -2955,6 +6568,29 @@ export type UpdateChatResponse = {
 
 export type UpdateProfilePreferencesRequest = {
   /**
+   * Replaces all per-tool client tool decisions, keyed by qualified `namespace/name`.
+   */
+  client_tool_decisions?: {
+    [key: string]: ClientToolDecision;
+  };
+  client_tool_file_approval?: null | ClientToolFileApproval;
+  /**
+   * How much approval cards say aloud: `full` or `short`. Explicit
+   * `null` follows the organisation again. Kept even where the user may
+   * not choose, and then not used.
+   */
+  preference_approval_speech_amount?: string | null | undefined;
+  /**
+   * Whether approval cards are read aloud in conversation; `null` follows
+   * the organisation again.
+   */
+  preference_approval_speech_spoken?: boolean | null | undefined;
+  /**
+   * How approval cards are worded aloud: `precise` or `natural`, like the
+   * amount.
+   */
+  preference_approval_speech_wording?: string | null | undefined;
+  /**
    * Additional contextual information about the user for the assistant.
    */
   preference_assistant_additional_information?: string | null | undefined;
@@ -2971,9 +6607,37 @@ export type UpdateProfilePreferencesRequest = {
    */
   preference_job_title?: string | null | undefined;
   /**
+   * The client's UI language as a BCP 47 tag, reported like the time zone.
+   *
+   * @example de
+   */
+  preference_language?: string;
+  /**
    * Preferred name to address the user with.
    */
   preference_nickname?: string | null | undefined;
+  /**
+   * Whether the chat shows what the voice said in conversation; `null`
+   * follows the organisation again.
+   */
+  preference_reply_speech_show_in_chat?: boolean | null | undefined;
+  /**
+   * Whether replies are spoken in conversation; `null` follows the
+   * organisation again.
+   */
+  preference_reply_speech_spoken?: boolean | null | undefined;
+  /**
+   * How replies are spoken in conversation: `natural` or `precise`, like
+   * the amount.
+   */
+  preference_reply_speech_wording?: string | null | undefined;
+  /**
+   * The languages the user speaks in conversation, up to three ISO 639-1
+   * codes (`hi`, `en-GB`), first = main; `null` or `[]` follows the app
+   * language again. Any language code is taken, except one outside the
+   * allowed languages (see `GET /me/spoken-language`).
+   */
+  preference_spoken_languages?: string[] | null | undefined;
   /**
    * Set `true` to explicitly clear the start screen (welcome screen even
    * though an audience pin exists), `false` to inherit again. Clearing
@@ -2993,6 +6657,20 @@ export type UpdateProfilePreferencesRequest = {
    * returns to inheriting any audience pin.
    */
   preference_starting_hub_assistant_id?: string | null | undefined;
+  /**
+   * The client's IANA time zone (the browser's
+   * `Intl.DateTimeFormat().resolvedOptions().timeZone`). Clients report it
+   * when it differs from the profile's `preference_time_zone`; anything
+   * that is not an IANA zone name is rejected with 422.
+   *
+   * @example Europe/Berlin
+   */
+  preference_time_zone?: string;
+  /**
+   * What the voice says while the user waits: `normal`, `long_only` or
+   * `off`, like the amount.
+   */
+  preference_wait_lines_amount?: string | null | undefined;
 };
 
 export type UsageBucket = {
@@ -3012,14 +6690,20 @@ export type UsageBucket = {
 
 export type UserProfile = {
   /**
+   * Per-tool decisions keyed by qualified `namespace/name`; absent tools keep their default.
+   */
+  client_tool_decisions?: {
+    [key: string]: ClientToolDecision;
+  };
+  client_tool_file_approval?: ClientToolFileApproval;
+  /**
    * The user's email address. Shouldn't be used as a unique identifier, as it may change.
    */
   email?: string;
   /**
    * List of groups the user belongs to.
    *
-   * This is derived from the `groups` claim in the ID token.
-   * If the claim is not present, this will be an empty list.
+   * Derived from the ID token's `groups` claim, or Microsoft Graph for Entra overage.
    */
   groups: string[];
   id: string;
@@ -3028,7 +6712,7 @@ export type UserProfile = {
    */
   name?: string;
   /**
-   * Organization group IDs from the `groups` claim.
+   * Organization membership IDs from the token or Entra overage resolution.
    *
    * These can be used as subject_id when creating share grants
    * with subject_id_type "organization_group_id".
@@ -3045,6 +6729,13 @@ export type UserProfile = {
    * The user's profile picture URL.
    */
   picture?: string;
+  preference_approval_speech_amount?: ApprovalSpeechAmount;
+  /**
+   * Whether approval cards are read aloud in conversation, as the user
+   * chose; absent follows the organisation.
+   */
+  preference_approval_speech_spoken?: boolean;
+  preference_approval_speech_wording?: ApprovalSpeechWording;
   /**
    * Additional contextual information about the user for the assistant.
    */
@@ -3062,9 +6753,30 @@ export type UserProfile = {
    */
   preference_job_title?: string;
   /**
+   * The language (BCP 47) the user's client last reported, used for
+   * messages Erato sends later, such as reminders.
+   */
+  preference_language?: string;
+  /**
    * Preferred name to address the user with.
    */
   preference_nickname?: string;
+  /**
+   * Whether the chat shows what the voice said, as the user chose; absent
+   * follows the organisation.
+   */
+  preference_reply_speech_show_in_chat?: boolean;
+  /**
+   * Whether replies are spoken in conversation, as the user chose; absent
+   * follows the organisation.
+   */
+  preference_reply_speech_spoken?: boolean;
+  preference_reply_speech_wording?: ReplySpeechWording;
+  /**
+   * The languages the user speaks, first = main, as ISO 639-1 codes;
+   * absent follows the app language.
+   */
+  preference_spoken_languages?: string[];
   /**
    * True when the user explicitly cleared their start screen. This is
    * deliberately distinct from "never set": a clear must keep suppressing
@@ -3084,6 +6796,13 @@ export type UserProfile = {
    * resolved per request by `GET /me/starting-assistant`.
    */
   preference_starting_hub_assistant_id?: string;
+  /**
+   * The IANA time zone the user's client last reported (web app or
+   * Teams). Local times the user enters, such as a reminder's date and
+   * time, are resolved in it.
+   */
+  preference_time_zone?: string;
+  preference_wait_lines_amount?: WaitLinesAmount;
   /**
    * The user's preferred language.
    *
@@ -3125,3 +6844,239 @@ export type UserToolApprovalSettingsResponse = {
 export type UserToolDecision = "always_allow" | "ask" | "denied";
 
 export type Value = void;
+
+export type VoiceDecisionOutcome = "approved" | "refused";
+
+/**
+ * A piece of the spoken card and what the user had heard of it.
+ */
+export type VoiceDecisionPiece = {
+  id: string;
+  role: ApprovalCardPieceRole;
+  state: ApprovalCardPieceState;
+};
+
+/**
+ * How a decision was given by voice, kept with the decision for audits and
+ * for tuning. Never the audio. Times are RFC 3339: `matched_at` by the
+ * server's clock, the others by the device's.
+ */
+export type VoiceDecisionRecord = {
+  /**
+   * From the request heard to the first speech of the answer.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  answer_latency_ms?: number;
+  approval_id: string;
+  /**
+   * What the card asked about: the call's tool and arguments, hashed.
+   */
+  card_digest: string;
+  language: string;
+  match_kind?: PhraseMatchKind;
+  matched_at: string;
+  /**
+   * The words as matched: the phrase folded, a refusal in lower case,
+   * at most 100 characters.
+   */
+  matched_words: string;
+  outcome: VoiceDecisionOutcome;
+  pieces: VoiceDecisionPiece[];
+  recording_ended_at: string;
+  recording_started_at: string;
+  request_heard_at?: string;
+  /**
+   * The phrase an approval needed, by its id.
+   */
+  required_phrase?: string;
+  /**
+   * The share of the recording's detector frames heard as speech, in
+   * thousandths.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  speech_frames_permille: number;
+  /**
+   * How long the speech detector heard speech in the recording.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  speech_ms: number;
+  user_id: string;
+  voice_stopped_at: string;
+};
+
+/**
+ * Body of the `409` `continuestream` answers to a decision by voice whose
+ * `voice_receipt` is unknown, used, expired, or for another card or
+ * decision. Nothing was decided; the card waits on screen.
+ */
+export type VoiceReceiptRefusedError = {
+  /**
+   * Always `voice_receipt_refused`.
+   */
+  code: string;
+};
+
+/**
+ * One fixed line, ready to play.
+ */
+export type WaitLineAudio = {
+  /**
+   * Base64 of signed 16-bit little-endian mono PCM.
+   */
+  audio: string;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  sample_rate: number;
+  slot: WaitLineSlot;
+  text: string;
+};
+
+/**
+ * The slots of a language's lines.
+ */
+export type WaitLineSlot = "opener" | "opener_short" | "still" | "long";
+
+/**
+ * Templates for a running tool call's line. `search` holds `{search}`;
+ * `items` and `list` hold `{table}`; `server` holds `{server}`, for a
+ * read-only call the others cannot name. Absent ones say nothing.
+ */
+export type WaitLineToolTemplates = {
+  items?: string;
+  list?: string;
+  search?: string;
+  server?: string;
+};
+
+/**
+ * How much the voice says while the user waits.
+ */
+export type WaitLinesAmount = "normal" | "long_only" | "off";
+
+export type WaitLinesResponse = {
+  amount: WaitLinesAmount;
+  /**
+   * The audience whose value applies, by its display name.
+   */
+  audience?: string;
+  /**
+   * A configured line could not be said and is missing from `lines`. A
+   * client then asks again without `known`, so the line is tried again.
+   */
+  incomplete: boolean;
+  /**
+   * The language the lines are in: the language the voice speaks to the
+   * caller.
+   */
+  language: string;
+  /**
+   * Empty when the amount is `off`, in a language without lines, or when
+   * the voice could not say them.
+   */
+  lines: WaitLineAudio[];
+  source: WaitLinesSource;
+  timing: WaitLinesTiming;
+  tools: WaitLineToolTemplates;
+  /**
+   * The caller already has this `version`: `lines` is left empty and
+   * nothing is synthesised.
+   */
+  unchanged: boolean;
+  /**
+   * Whether the caller may choose their own amount.
+   */
+  user_choice: boolean;
+  /**
+   * Changes whenever anything here changes: the voice, the language, the
+   * words, the timings or the amount. A client keeps its lines only as
+   * long as this stays the same.
+   */
+  version: string;
+  /**
+   * Changes whenever the voice that says the lines changes.
+   */
+  voice: string;
+};
+
+/**
+ * Where the caller's amount comes from.
+ */
+export type WaitLinesSource = "deployment" | "audience" | "user";
+
+/**
+ * When lines are due, in milliseconds from the end of the user's speech
+ * unless said otherwise.
+ */
+export type WaitLinesTiming = {
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  first_after_ms: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  long_after_ms: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  max_per_turn: number;
+  /**
+   * From the end of one line to the start of the next.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  min_gap_ms: number;
+  /**
+   * @format int32
+   * @minimum 0
+   */
+  still_after_ms: number;
+  /**
+   * Silence before the "still on it" line, from the end of the last line.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  still_quiet_ms: number;
+  /**
+   * How many "still on it" lines at most after the long line.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  still_repeat_max: number;
+  /**
+   * After the long line, between "still on it" lines; `0` says it no more.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  still_repeat_ms: number;
+  /**
+   * Turns with an opener before the opener comes from the short set; `0`
+   * never shortens.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  taper_after_turns: number;
+  /**
+   * From the start of a tool call.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  tool_after_ms: number;
+};

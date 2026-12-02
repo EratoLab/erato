@@ -1,3 +1,4 @@
+use super::replay_policy::ToolReplayPolicy;
 use super::traits::{FileResolver, MessageRepository, PromptProvider};
 use crate::config::{ChatProviderConfig, PromptSourceSpecification};
 use crate::db::entity::prelude::*;
@@ -8,6 +9,7 @@ use crate::policy::prelude::*;
 use crate::server::api::v1beta::message_streaming::FileContentsForGeneration;
 use crate::services::file_processing_cached;
 use crate::services::file_storage::{SharepointContext, is_missing_permissions_error};
+use crate::services::template_rendering::contexts::system_prompt::SystemPromptContext;
 use crate::state::AppState;
 use async_trait::async_trait;
 use eyre::{Context, ContextCompat, OptionExt, Report};
@@ -142,8 +144,10 @@ impl<'a> FileResolver for AppStateFileResolver<'a> {
         use base64::{Engine as _, engine::general_purpose};
         let base64_data = general_purpose::STANDARD.encode(&file_bytes);
 
-        // Determine MIME type from extension
-        let content_type = get_mime_type_from_extension(&file.filename);
+        // Only a native image, told by its leading bytes, is image input.
+        let content_type = file_processing_cached::native_image_mime_type(&file_bytes)
+            .wrap_err("File is not an image a model takes")?
+            .to_string();
 
         tracing::debug!(
             "Successfully encoded image from file pointer {}: {} (size: {} bytes, content_type: {})",
@@ -246,21 +250,24 @@ impl<'a> PromptProvider for AppStatePromptProvider<'a> {
     async fn get_system_prompt(
         &self,
         chat_provider_config: &ChatProviderConfig,
-        preferred_language: Option<&str>,
-        user_preference_nickname: Option<&str>,
-        user_preference_job_title: Option<&str>,
-        user_preference_assistant_custom_instructions: Option<&str>,
-        user_preference_assistant_additional_information: Option<&str>,
+        mut ctx: SystemPromptContext<'_>,
     ) -> Result<Option<String>, Report> {
-        self.app_state
-            .get_system_prompt(
-                chat_provider_config,
-                preferred_language,
-                user_preference_nickname,
-                user_preference_job_title,
-                user_preference_assistant_custom_instructions,
-                user_preference_assistant_additional_information,
+        // The chat owner's zone, so the "now" placeholders show their local
+        // date and time.
+        ctx.time_zone = match Uuid::parse_str(self.subject.user_id()) {
+            Ok(user_id) => crate::models::user_preference::user_time_zone(
+                &self.app_state.db,
+                &user_id,
             )
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "Could not read the user's time zone for the system prompt");
+                None
+            }),
+            Err(_) => None,
+        };
+        self.app_state
+            .get_system_prompt(chat_provider_config, &ctx)
             .await
     }
 
@@ -330,6 +337,10 @@ impl<'a> PromptProvider for AppStatePromptProvider<'a> {
     ) -> Result<String, Report> {
         self.app_state.resolve_prompt_source(spec).await
     }
+
+    fn tool_replay_policy(&self) -> ToolReplayPolicy {
+        ToolReplayPolicy::from_client_tools(&self.app_state.config.client_tools)
+    }
 }
 
 // Helper functions (copied from message_streaming.rs for encapsulation)
@@ -348,20 +359,41 @@ fn format_successful_file_content(filename: &str, file_id: Uuid, text: &str) -> 
     content
 }
 
-fn get_mime_type_from_extension(filename: &str) -> String {
-    if let Some(extension) = filename.rsplit('.').next() {
-        match extension.to_lowercase().as_str() {
-            "jpg" | "jpeg" => "image/jpeg".to_string(),
-            "png" => "image/png".to_string(),
-            "gif" => "image/gif".to_string(),
-            "webp" => "image/webp".to_string(),
-            "bmp" => "image/bmp".to_string(),
-            "svg" => "image/svg+xml".to_string(),
-            "tiff" | "tif" => "image/tiff".to_string(),
-            "ico" => "image/x-icon".to_string(),
-            _ => "application/octet-stream".to_string(),
+/// Unsaved draft/checkpoint overlays used by estimates and compaction. All
+/// ancestry access, including reasoning replay, sees the same overlay.
+pub(crate) struct OverlayMessageRepository<'a> {
+    pub base: DatabaseMessageRepository<'a>,
+    pub overlays: std::collections::HashMap<Uuid, messages::Model>,
+}
+
+#[async_trait]
+impl MessageRepository for OverlayMessageRepository<'_> {
+    async fn get_message_by_id(&self, id: &Uuid) -> Result<messages::Model, Report> {
+        if let Some(message) = self.overlays.get(id) {
+            return Ok(message.clone());
         }
-    } else {
-        "application/octet-stream".to_string()
+        self.base.get_message_by_id(id).await
+    }
+    async fn get_generation_input_messages(
+        &self,
+        id: &Uuid,
+        limit: usize,
+    ) -> Result<Vec<messages::Model>, Report> {
+        let mut rows = Vec::new();
+        let mut cursor = Some(*id);
+        let mut visited = std::collections::HashSet::new();
+        while let Some(id) = cursor {
+            if rows.len() >= limit {
+                break;
+            }
+            if !visited.insert(id) {
+                return Err(eyre::eyre!("Cycle in message lineage"));
+            }
+            let row = self.get_message_by_id(&id).await?;
+            cursor = row.previous_message_id;
+            rows.push(row);
+        }
+        rows.reverse();
+        Ok(rows)
     }
 }

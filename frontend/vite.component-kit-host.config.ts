@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { lingui } from "@lingui/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, esmExternalRequirePlugin, type Plugin } from "vite";
 
 import { libraryBuildStatusPlugin } from "./library-build-status";
 import {
@@ -14,6 +14,7 @@ import {
   iconCatalogManualChunk,
   iconCatalogPlugin,
 } from "./vite.icon-catalogs";
+import { ERATO_SHARED_SURFACE_MINOR } from "./src/shared/surfaceVersion";
 
 const componentKitHostManifestPlugin = (): Plugin => ({
   name: "component-kit-host-manifest",
@@ -35,7 +36,13 @@ const componentKitHostManifestPlugin = (): Plugin => ({
     this.emitFile({
       type: "asset",
       fileName: IMPORT_MAP_MANIFEST_FILE_NAME,
-      source: JSON.stringify({ imports }, null, 2),
+      // A desktop UI package records this, so a backend can compare it with
+      // the web app it serves.
+      source: JSON.stringify(
+        { imports, sharedSurfaceMinor: ERATO_SHARED_SURFACE_MINOR },
+        null,
+        2,
+      ),
     });
   },
 });
@@ -67,6 +74,8 @@ export default defineConfig({
     }),
     lingui(),
     iconCatalogPlugin({ rootDir: __dirname }),
+    // CommonJS dependencies must import external peers in browser ESM.
+    esmExternalRequirePlugin(),
     browserOnlyBuildPlugin(),
     componentKitHostManifestPlugin(),
     libraryBuildStatusPlugin({
@@ -95,15 +104,23 @@ export default defineConfig({
       ),
       formats: ["es"],
     },
-    rollupOptions: {
+    rolldownOptions: {
       external,
-      preserveEntrySignatures: "strict",
+      // Keep every public export while allowing Rolldown to share explicit chunks.
+      preserveEntrySignatures: "allow-extension",
       output: {
         entryFileNames: "[name].mjs",
         chunkFileNames: "chunks/[name]-[hash].mjs",
         assetFileNames: "assets/[name]-[hash][extname]",
-        onlyExplicitManualChunks: true,
-        manualChunks: iconCatalogManualChunk,
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              debugName: "icon-catalogs",
+              name: (id) => iconCatalogManualChunk(id) ?? null,
+            },
+          ],
+        },
       },
     },
   },

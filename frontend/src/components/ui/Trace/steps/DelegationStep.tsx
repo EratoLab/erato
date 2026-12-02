@@ -1,17 +1,30 @@
 import { t } from "@lingui/core/macro";
 
-import { OpenNewWindowIcon } from "@/components/ui/icons";
 import { useDelegatedRunLiveStatus } from "@/hooks/chat/useDelegatedRunLiveStatus";
+import {
+  OpenDelegatedRunLink,
+  RetryTaskControl,
+  resultPreview,
+} from "@/lib/delegation/delegatedRunControls";
+import { DELEGATE_TASK_TOOL_NAME } from "@/lib/delegation/delegationEnvelope";
+import {
+  delegationReasonLabel,
+  waitingForHostLabel,
+} from "@/lib/delegation/delegationLabels";
+import {
+  TASK_BRIEF_PREVIEW_CHARS,
+  taskBriefFromInput,
+} from "@/lib/delegation/taskBrief";
+import { useWaitingHost } from "@/lib/delegation/waitingHosts";
 import { useSidecarLocalTrace } from "@/lib/desktopSidecar/localTraceStore";
-import { useDelegatedRunOpener } from "@/providers/DelegatedRunOpenProvider";
-import { getChatUrl } from "@/utils/chat/urlUtils";
 
 import { NestedTraceView } from "../NestedTraceView";
 import { TraceStep } from "../TraceStep";
 import { railIconFor } from "../icons";
+import { ToolDecisionRow } from "./ToolDecisionRow";
 import { SettledInfoPill, ToolStatusPill } from "./ToolStatusPill";
 
-import type { ToolApprovalStatus } from "../Trace";
+import type { ToolDecision } from "../Trace";
 import type { BaseStepProps, TraceStepStatus } from "../types";
 import type { DelegationEnvelope } from "@/lib/delegation/delegationEnvelope";
 import type { ToolUse } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -20,11 +33,8 @@ import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 interface DelegationStepProps extends BaseStepProps {
   part: ToolUse & { content_type: "tool_use" };
   envelope: DelegationEnvelope;
-  approvalStatus?: ToolApprovalStatus;
+  decision?: ToolDecision;
 }
-
-/** The delegate's answer is quoted, not reproduced — the run itself is a click away. */
-const RESULT_PREVIEW_CHARS = 280;
 
 const stepLabel = (id: string): string =>
   id === "answer"
@@ -37,7 +47,28 @@ const headline = (summary: string): string =>
     message: `Delegated run: ${summary}`,
   });
 
-const stepTitle = (name: string | undefined, isRunning: boolean): string => {
+/**
+ * What the step says it is doing. The route is read off the tool name, never
+ * off the envelope's identity: under the default persona a task child speaks
+ * as the origin chat's assistant, so it carries an assistant name exactly
+ * like an @-mention run and the two are indistinguishable by identity alone.
+ */
+const stepTitle = (
+  toolName: string | undefined,
+  name: string | undefined,
+  isRunning: boolean,
+  isQueued: boolean,
+): string => {
+  if (toolName === DELEGATE_TASK_TOOL_NAME) {
+    // A queued slot has no child yet, so neither the running nor the past
+    // tense is true of it. Only the task route can queue.
+    if (isQueued) {
+      return t({ id: "trace.delegation.task.queued", message: "Task queued" });
+    }
+    return isRunning
+      ? t({ id: "trace.delegation.task.running", message: "Running a task" })
+      : t({ id: "trace.delegation.task.done", message: "Ran a task" });
+  }
   if (name === undefined) {
     return isRunning
       ? t({
@@ -54,13 +85,27 @@ const stepTitle = (name: string | undefined, isRunning: boolean): string => {
     : t({ id: "trace.delegation.done", message: `Delegated to ${name}` });
 };
 
-/** Outcomes worth spelling out; a completed run is already said by the rail. */
-const outcomeLabel = (status: string): string | undefined => {
+/**
+ * Outcomes worth spelling out; a completed run is already said by the rail. A
+ * run that failed because its chat was archived says that, so a folded step
+ * names the archive too.
+ */
+const outcomeLabel = (
+  status: string,
+  reason: string | undefined,
+): string | undefined => {
+  if (status === "failed" && reason === "archived")
+    return t({ id: "trace.delegation.status.archived", message: "Archived" });
   switch (status) {
     case "completed":
+    case "dispatched":
       return undefined;
+    case "working":
+      return t({ id: "trace.tool.running", message: "Running" });
     case "failed":
       return t({ id: "trace.tool.failed", message: "Failed" });
+    // Retired in favour of `cancelled` + `reason: "timeout"`, but parts
+    // persisted before that change replay forever and keep their own word.
     case "timeout":
       return t({ id: "trace.delegation.status.timeout", message: "Timed out" });
     case "cancelled":
@@ -70,6 +115,38 @@ const outcomeLabel = (status: string): string | undefined => {
       });
     default:
       return status;
+  }
+};
+
+/**
+ * Pill for a run that is neither in flight nor finished — states the rail has
+ * no glyph for. `stepStatusFor` deliberately keeps those steps out of the
+ * error tone, so the pill is what carries the news.
+ */
+const pendingPill = (
+  status: string,
+  reason: string | undefined,
+  host: string | undefined,
+): { label: string; toneClassName?: string } | undefined => {
+  switch (status) {
+    case "queued":
+      return {
+        label: t({ id: "trace.delegation.status.queued", message: "Queued" }),
+      };
+    case "input_required":
+      // Nothing to decide: the task goes on by itself once its call ran.
+      if (reason === "client_pending") {
+        return { label: waitingForHostLabel(host) };
+      }
+      return {
+        label: t({
+          id: "trace.delegation.status.inputRequired",
+          message: "Needs your decision",
+        }),
+        toneClassName: "bg-theme-warning-bg text-theme-warning-fg",
+      };
+    default:
+      return undefined;
   }
 };
 
@@ -85,7 +162,30 @@ const stepStatusFor = (
   if (envelope.status === undefined) {
     return status;
   }
-  return envelope.status === "completed" ? "done" : "error";
+  switch (envelope.status) {
+    case "completed":
+    case "dispatched":
+      return "done";
+    case "failed":
+    case "cancelled":
+    case "timeout":
+      return "error";
+    // Alive, or waiting on someone. None of these is a failure, so they
+    // inherit the step's own status and say what they are in the pill
+    // instead. `working` and `queued` inherit `interrupted` too: an unsettled
+    // slot on a chat with no writer left is exactly the orphan the
+    // interrupted rule exists to name.
+    case "working":
+    case "queued":
+      return status;
+    // A run parked on a decision is waiting for the user, not abandoned — the
+    // park outlives the turn by design. The pill carries the news; the rail
+    // keeps the neutral glyph it had before the interrupted rule existed.
+    case "input_required":
+      return status === "interrupted" ? "done" : status;
+    default:
+      return status;
+  }
 };
 
 /**
@@ -137,58 +237,6 @@ const backgroundPill = (
   }
 };
 
-const resultPreview = (result: string | undefined): string | undefined => {
-  const text = result?.trim();
-  if (!text) {
-    return undefined;
-  }
-  const characters = [...text];
-  return characters.length > RESULT_PREVIEW_CHARS
-    ? `${characters.slice(0, RESULT_PREVIEW_CHARS).join("")}…`
-    : text;
-};
-
-const OpenDelegatedRunLink = ({
-  chatId,
-  assistantId,
-}: {
-  chatId: string;
-  assistantId: string | undefined;
-}) => {
-  const openRun = useDelegatedRunOpener();
-  const label = t({
-    id: "trace.delegation.openRun",
-    message: "Open delegated run",
-  });
-  if (openRun) {
-    return (
-      <button
-        type="button"
-        onClick={() => openRun(chatId)}
-        aria-label={label}
-        title={label}
-        data-testid="delegation-open-run"
-        className="focus-ring-tight inline-flex size-5 shrink-0 items-center justify-center rounded-[var(--theme-radius-base)] text-theme-fg-muted hover:text-theme-fg-primary"
-      >
-        <OpenNewWindowIcon className="size-3.5" />
-      </button>
-    );
-  }
-  return (
-    <a
-      href={getChatUrl(chatId, assistantId)}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={label}
-      title={label}
-      data-testid="delegation-open-run"
-      className="focus-ring-tight inline-flex size-5 shrink-0 items-center justify-center rounded-[var(--theme-radius-base)] text-theme-fg-muted hover:text-theme-fg-primary"
-    >
-      <OpenNewWindowIcon className="size-3.5" />
-    </a>
-  );
-};
-
 /**
  * A `delegate_to_assistant` call: the delegate's own steps nested under the
  * step that started them, plus a way into the run itself. The steps arrive on
@@ -201,7 +249,7 @@ export const DelegationStep = ({
   isStreaming,
   isCollapsed,
   isLastStep,
-  approvalStatus,
+  decision,
   envelope,
 }: DelegationStepProps) => {
   const trace = useSidecarLocalTrace(
@@ -212,13 +260,58 @@ export const DelegationStep = ({
   const liveStatus = useDelegatedRunLiveStatus(
     envelope.background ? envelope.delegateChatId : undefined,
   );
+  const waitingHost = useWaitingHost(part.tool_call_id);
   const stepStatus = stepStatusFor(envelope, status);
-  const isRunning = stepStatus === "running" && isStreaming;
+  // A queued slot inherits the rail's "running", because the rail has only
+  // three states — but nothing about it is in flight, so it must not pulse
+  // or call itself running in the title.
+  const isQueued = envelope.status === "queued";
+  const isRunning = stepStatus === "running" && isStreaming && !isQueued;
   const nested = trace && trace.steps.length > 0 ? trace : undefined;
   const outcome =
-    envelope.status !== undefined ? outcomeLabel(envelope.status) : undefined;
+    envelope.status !== undefined
+      ? outcomeLabel(envelope.status, envelope.reason)
+      : undefined;
+  const pending =
+    envelope.status !== undefined
+      ? pendingPill(envelope.status, envelope.reason, waitingHost)
+      : undefined;
+  // Only the task route: a mention step already names the assistant it
+  // delegated to, and its brief would just repeat the conversation.
+  const brief =
+    part.tool_name === DELEGATE_TASK_TOOL_NAME
+      ? taskBriefFromInput(part.input, TASK_BRIEF_PREVIEW_CHARS)
+      : undefined;
   const preview = resultPreview(envelope.result);
-  const hasSummary = preview !== undefined || envelope.truncated;
+  // Any reason the backend sends is shown. A `completed` run is exactly where
+  // the interesting ones ride — a run that answered nothing, or one that
+  // stopped at its budget with a partial answer — and those are the cases the
+  // rail's green check would otherwise report as an unqualified success.
+  const why =
+    envelope.reason !== undefined
+      ? delegationReasonLabel(envelope.reason)
+      : undefined;
+  // Only the task route can be retried — a mention child is bound to the
+  // assistant it was addressed to, and the endpoint refuses it. The failure
+  // may be stated by the frozen envelope itself, or, for a detached dispatch
+  // whose slot says nothing, only by what this client knows of the run. A
+  // slot failed because its run was archived is not retried: the run is still
+  // parked in its archived chat, and the endpoint refuses it.
+  const retryableChildChatId =
+    part.tool_name === DELEGATE_TASK_TOOL_NAME &&
+    ((envelope.status === "failed" && envelope.reason !== "archived") ||
+      liveStatus === "error")
+      ? envelope.delegateChatId
+      : undefined;
+  const model = envelope.model;
+  const modelName = model?.displayName ?? model?.chatProviderId;
+  const hasSummary =
+    preview !== undefined ||
+    envelope.truncated ||
+    why !== undefined ||
+    brief !== undefined ||
+    modelName !== undefined ||
+    retryableChildChatId !== undefined;
 
   const body =
     nested !== undefined || hasSummary ? (
@@ -236,6 +329,31 @@ export const DelegationStep = ({
             className="space-y-0.5 pb-1 pl-2.5 text-xs text-theme-fg-muted"
             data-testid="delegation-result"
           >
+            {brief !== undefined && (
+              <p
+                className="italic text-theme-fg-muted"
+                data-testid="delegation-brief"
+              >
+                {brief}
+              </p>
+            )}
+            {modelName !== undefined && (
+              <p data-testid="delegation-model">
+                {t({
+                  id: "trace.delegation.model",
+                  message: `Model: ${modelName}`,
+                })}
+              </p>
+            )}
+            {model?.unavailableChatProviderId !== undefined && (
+              <p data-testid="delegation-model-unavailable">
+                {t({
+                  id: "trace.delegation.model.unavailable",
+                  message: `The model set up for this task is not available to you, so it ran on ${modelName}.`,
+                })}
+              </p>
+            )}
+            {why !== undefined && <p data-testid="delegation-reason">{why}</p>}
             {preview !== undefined && (
               <p className="whitespace-pre-wrap">{preview}</p>
             )}
@@ -246,6 +364,12 @@ export const DelegationStep = ({
                   message: "Result truncated",
                 })}
               </p>
+            )}
+            {retryableChildChatId !== undefined && (
+              <RetryTaskControl
+                childChatId={retryableChildChatId}
+                testIdPrefix="delegation"
+              />
             )}
           </div>
         )}
@@ -258,21 +382,30 @@ export const DelegationStep = ({
       data-tool-name={part.tool_name ?? ""}
       data-tool-status={part.status}
     >
+      <ToolDecisionRow part={part} decision={decision} />
       <TraceStep
         railIcon={railIconFor(part.content_type, stepStatus)}
         hasTrailingRailLine={!isLastStep}
-        title={stepTitle(envelope.assistantName, isRunning)}
+        title={stepTitle(
+          part.tool_name,
+          envelope.assistantName,
+          isRunning,
+          isQueued,
+        )}
         titleSlot={
           envelope.background ? (
-            // The detachment is the one thing worth saying about this step —
-            // it outranks even an approval decision.
+            // The detachment is the one thing worth saying about this step.
             <SettledInfoPill {...backgroundPill(liveStatus)} />
+          ) : stepStatus === "interrupted" ? (
+            // The envelope is frozen at whatever the dying writer last wrote,
+            // so "Queued" or "Running a task" is exactly the claim that is no
+            // longer true. The interrupted pill outranks it: a stale
+            // self-description is worse here than no description.
+            <ToolStatusPill status={stepStatus} />
+          ) : pending !== undefined ? (
+            <SettledInfoPill {...pending} />
           ) : (
-            <ToolStatusPill
-              status={stepStatus}
-              approvalStatus={approvalStatus}
-              label={outcome}
-            />
+            <ToolStatusPill status={stepStatus} label={outcome} />
           )
         }
         headerSlot={
@@ -280,6 +413,11 @@ export const DelegationStep = ({
             <OpenDelegatedRunLink
               chatId={envelope.delegateChatId}
               assistantId={envelope.assistantId}
+              label={t({
+                id: "trace.delegation.openRun",
+                message: "Open delegated run",
+              })}
+              testId="delegation-open-run"
             />
           ) : undefined
         }

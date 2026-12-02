@@ -1,5 +1,8 @@
+import { i18n, setupI18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,16 +17,27 @@ import {
   ThemeProvider,
   type ThemeMode,
 } from "@/components/providers/ThemeProvider";
+import { BUDGET_QUERY_KEY } from "@/hooks/budget/useBudgetStatus";
 import { profileQuery } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import {
+  clearMcpAuthorization,
+  useMcpAuthorizationStore,
+} from "@/lib/mcpAuthorization";
 import { getMcpOauthServerId } from "@/lib/mcpOauthCallback";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
 import { useAudioInputDeviceStore } from "@/state/audioInputDeviceStore";
+import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 
 import { UserPreferencesDialog } from "./UserPreferencesDialog";
+import { toast, Toaster } from "../Toast";
 
 import type { UserProfile } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type React from "react";
 import type { ReactNode } from "react";
+
+vi.mock("@/lib/systemTextSize", () => ({
+  systemTextScale: () => 1,
+}));
 
 const mockNavigate = vi.fn();
 const localStorageValues = new Map<string, string>();
@@ -39,9 +53,22 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
+vi.mock("./VoiceOutputSetting", () => ({
+  VoiceOutputSetting: () => <h2>Voice</h2>,
+}));
+
 vi.mock("../Feedback/Alert", () => ({
-  Alert: ({ children }: { children: ReactNode }) => (
-    <div role="alert">{children}</div>
+  Alert: ({
+    children,
+    action,
+  }: {
+    children: ReactNode;
+    action?: ReactNode;
+  }) => (
+    <div role="alert">
+      {children}
+      {action}
+    </div>
   ),
 }));
 
@@ -98,11 +125,12 @@ function renderDialog({
   initialTab,
   mcpServersTabEnabled = true,
   desktopSidecarTabEnabled = false,
+  budgetTabEnabled = false,
+  disclaimersTabEnabled = false,
   dataTabEnabled = true,
   audioTranscriptionEnabled = false,
+  conversationalVoice = false,
   assistantsEnabled = false,
-  onMcpOauthCallbackHandled,
-  pendingMcpOauthCallback = null,
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, refetchOnWindowFocus: false },
@@ -112,6 +140,7 @@ function renderDialog({
   profile = userProfile,
   themeMode = "light",
   userPreferencesEnabled = true,
+  formatLocale,
 }: {
   initialEntries?: string[];
   initialTab?:
@@ -119,26 +148,28 @@ function renderDialog({
     | "appearance"
     | "audio"
     | "serversTools"
-    | "data";
+    | "budget"
+    | "data"
+    | "disclaimers";
   mcpServersTabEnabled?: boolean;
   desktopSidecarTabEnabled?: boolean;
+  budgetTabEnabled?: boolean;
+  disclaimersTabEnabled?: boolean;
   dataTabEnabled?: boolean;
   audioTranscriptionEnabled?: boolean;
+  /** Conversation mode with a voice, and no other audio feature. */
+  conversationalVoice?: boolean;
   assistantsEnabled?: boolean;
-  onMcpOauthCallbackHandled?: () => void;
-  pendingMcpOauthCallback?: {
-    code: string;
-    iss?: string;
-    serverId: string;
-    state: string;
-  } | null;
   queryClient?: QueryClient;
   onClose?: () => void;
-  profile?: UserProfile;
+  /** `null` opens the dialog before the profile has loaded. */
+  profile?: UserProfile | null;
   themeMode?: ThemeMode;
   userPreferencesEnabled?: boolean;
+  formatLocale?: string;
 } = {}) {
-  return render(
+  const locale = formatLocale ? setupI18n({ locale: formatLocale }) : i18n;
+  const tree = (shownProfile: UserProfile | null, isOpen: boolean) => (
     <MemoryRouter initialEntries={initialEntries}>
       <StaticFeatureConfigProvider
         config={{
@@ -147,9 +178,16 @@ function renderDialog({
             dataTabEnabled,
             mcpServersTabEnabled,
             desktopSidecarTabEnabled,
+            budgetTabEnabled,
+            disclaimersTabEnabled,
           },
           audioTranscription: {
             enabled: audioTranscriptionEnabled,
+            maxRecordingDurationSeconds: 1200,
+          },
+          audioConversational: {
+            enabled: conversationalVoice,
+            speechEnabled: conversationalVoice,
             maxRecordingDurationSeconds: 1200,
           },
           assistants: { enabled: assistantsEnabled },
@@ -162,18 +200,32 @@ function renderDialog({
         >
           <QueryClientProvider client={queryClient}>
             <UserPreferencesDialog
-              isOpen={true}
+              isOpen={isOpen}
               initialTab={initialTab}
-              onMcpOauthCallbackHandled={onMcpOauthCallbackHandled}
               onClose={onClose}
-              pendingMcpOauthCallback={pendingMcpOauthCallback}
-              userProfile={profile}
+              userProfile={shownProfile ?? undefined}
             />
+            {/* Connection outcomes are toasts, as they are in the app. */}
+            <Toaster />
           </QueryClientProvider>
         </ThemeProvider>
       </StaticFeatureConfigProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  const view = render(tree(profile, true), {
+    wrapper: ({ children }) => (
+      <I18nProvider i18n={locale}>{children}</I18nProvider>
+    ),
+  });
+  return Object.assign(view, {
+    update: (next: { profile?: UserProfile | null; isOpen?: boolean }) =>
+      view.rerender(
+        tree(
+          "profile" in next ? (next.profile ?? null) : profile,
+          next.isOpen ?? true,
+        ),
+      ),
+  });
 }
 
 beforeEach(() => {
@@ -198,7 +250,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const serverId of Object.keys(
+    useMcpAuthorizationStore.getState().phases,
+  ))
+    clearMcpAuthorization(serverId);
   cleanup();
+  toast.clear();
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -210,6 +267,173 @@ afterEach(() => {
 });
 
 describe("UserPreferencesDialog", () => {
+  it("opens the default tab when a link requests unavailable disclaimers", () => {
+    renderDialog({ initialTab: "disclaimers", disclaimersTabEnabled: false });
+
+    expect(screen.queryByRole("tab", { name: "Disclaimers" })).toBeNull();
+    expect(
+      screen.getByRole("tab", { name: "Personalization" }),
+    ).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("hides the Budget tab by default", () => {
+    renderDialog({ initialTab: "budget" });
+    expect(screen.queryByRole("tab", { name: "Budget" })).toBeNull();
+  });
+
+  it("loads the Budget tab on demand, retries, and keeps stale figures after a failed refresh", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 0 } },
+    });
+    const report = {
+      enabled: true,
+      budget_period_days: 7,
+      current_spending: 1234.56,
+      budget_limit: 1000,
+      budget_currency: "EUR",
+      user_settings: {
+        as_of: "2026-10-25T12:00:00Z",
+        window_start: "2026-10-18T12:00:00Z",
+        models: [
+          {
+            identifier: "chat",
+            label: "Chat Model",
+            spending: 1234.56,
+            pricing_complete: true,
+          },
+        ],
+        pricing_complete: true,
+        allowance_freed_next_24h: 0,
+      },
+    };
+    const budgetFetch = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementation(async () => createJsonResponse({}, 500));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).endsWith("/me/budget")
+        ? budgetFetch()
+        : createJsonResponse([]),
+    );
+
+    renderDialog({
+      budgetTabEnabled: true,
+      formatLocale: "de-DE",
+      queryClient,
+    });
+    expect(budgetFetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
+    const panel = within(screen.getByRole("tabpanel", { name: "Budget" }));
+    expect(panel.getByRole("status")).toHaveTextContent("Loading budget");
+    const retry = await panel.findByRole("button", { name: "Retry" });
+    budgetFetch.mockResolvedValueOnce(createJsonResponse(report));
+    fireEvent.click(retry);
+
+    expect(
+      await panel.findByText("Spending over the last 7 days"),
+    ).toBeVisible();
+    expect(panel.getByText("Chat Model").closest("tr")).toHaveTextContent(
+      "1.234,56 €",
+    );
+    expect(
+      panel.getByText("Remaining allowance").parentElement,
+    ).toHaveTextContent("0,00 €");
+    expect(
+      panel.getByText("Budget freeing up in the next 24 hours").parentElement,
+    ).toHaveTextContent("0,00 €");
+
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: BUDGET_QUERY_KEY }),
+    );
+    expect(await panel.findByText(/figures may be out of date/)).toBeVisible();
+    expect(panel.getByText("Chat Model")).toBeVisible();
+
+    budgetFetch.mockResolvedValueOnce(
+      createJsonResponse({
+        ...report,
+        user_settings: {
+          ...report.user_settings,
+          pricing_complete: false,
+          allowance_freed_next_24h: null,
+          models: [
+            ...report.user_settings.models,
+            {
+              identifier: "image",
+              label: "Image Tool",
+              spending: null,
+              pricing_complete: false,
+            },
+          ],
+        },
+      }),
+    );
+    fireEvent.click(panel.getByRole("button", { name: "Retry" }));
+    expect(await panel.findByText("Image Tool")).toBeVisible();
+    expect(panel.getByText("Image Tool").closest("tr")).toHaveTextContent(
+      "Unavailable",
+    );
+    expect(panel.getByText("Partial")).toBeVisible();
+    expect(panel.getAllByText("Unavailable")).toHaveLength(4);
+  });
+
+  it("loads Markdown on the final tab and retries a failed request", async () => {
+    const fetchDisclaimers = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(createJsonResponse({}, 500))
+      .mockResolvedValueOnce(
+        createJsonResponse({
+          disclaimers: [
+            {
+              id: "ai_policy",
+              title: "Organization AI policy",
+              content:
+                "Verify **answers**.\n\n- Read the [policy](https://example.com/policy).",
+            },
+            {
+              id: "privacy",
+              title: "Privacy",
+              content: "Read the privacy notice.",
+            },
+          ],
+        }),
+      );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).endsWith("/me/disclaimers")
+        ? fetchDisclaimers()
+        : createJsonResponse([]),
+    );
+
+    renderDialog({ disclaimersTabEnabled: true });
+    const tablist = screen.getByRole("tablist", { name: "Preferences" });
+    const disclaimersTab = within(tablist).getByRole("tab", {
+      name: "Disclaimers",
+    });
+    expect(within(tablist).getAllByRole("tab").at(-1)).toBe(disclaimersTab);
+    expect(fetchDisclaimers).not.toHaveBeenCalled();
+
+    const firstTab = within(tablist).getByRole("tab", {
+      name: "Personalization",
+    });
+    firstTab.focus();
+    fireEvent.keyDown(firstTab, { key: "End" });
+    expect(disclaimersTab).toHaveFocus();
+    expect(disclaimersTab).toHaveAttribute("aria-selected", "true");
+    const panel = within(screen.getByRole("tabpanel", { name: "Disclaimers" }));
+    fireEvent.click(await panel.findByRole("button", { name: "Retry" }));
+
+    expect(
+      await panel.findByRole("heading", { name: "Organization AI policy" }),
+    ).toBeVisible();
+    expect(
+      panel.getAllByRole("heading").map((heading) => heading.textContent),
+    ).toEqual(["Organization AI policy", "Privacy"]);
+    expect(panel.getByText("answers").tagName).toBe("STRONG");
+    expect(panel.getByRole("link", { name: "policy" })).toHaveAttribute(
+      "href",
+      "https://example.com/policy",
+    );
+    expect(fetchDisclaimers).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the servers & tools tab when either capability is enabled", () => {
     // Sidecar alone is enough for the merged tab.
     renderDialog({
@@ -244,6 +468,47 @@ describe("UserPreferencesDialog", () => {
     expect(
       within(control).getByRole("tab", { name: "Default" }),
     ).toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each([null, '"unknown"', "invalid JSON"])(
+    "persists activity display with stored value %s",
+    (stored) => {
+      if (stored !== null)
+        localStorage.setItem("activity-while-responding", stored);
+      renderDialog({ initialTab: "appearance" });
+      expect(screen.getByRole("tab", { name: "Detailed" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      fireEvent.click(screen.getByRole("tab", { name: "Compact" }));
+      expect(localStorage.getItem("activity-while-responding")).toBe(
+        '"compact"',
+      );
+
+      cleanup();
+      renderDialog({ initialTab: "appearance" });
+      expect(screen.getByRole("tab", { name: "Compact" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    },
+  );
+
+  it("leaves the text size to the device inside an app", () => {
+    installHostShell({});
+    try {
+      renderDialog();
+      fireEvent.click(screen.getByRole("tab", { name: "Appearance" }));
+
+      expect(
+        screen.queryByRole("tablist", { name: "Text size" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("tablist", { name: "Activity while responding" }),
+      ).toBeVisible();
+    } finally {
+      removeHostShell();
+    }
   });
 
   it("renders accessible vertical tabs and linked tabpanels", () => {
@@ -459,6 +724,16 @@ describe("UserPreferencesDialog", () => {
     ).toBeNull();
   });
 
+  it("shows the Audio tab for conversation mode alone, the voice before the microphone", async () => {
+    renderDialog({ conversationalVoice: true, initialTab: "audio" });
+    const audioPanel = await screen.findByRole("tabpanel", { name: "Audio" });
+    expect(
+      within(audioPanel)
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Voice", "Microphone"]);
+  });
+
   it("shows an Audio tab when audio transcription is enabled and persists the selected microphone", async () => {
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -530,16 +805,19 @@ describe("UserPreferencesDialog", () => {
         servers: [
           {
             id: "notion",
+            display_name: "notion",
             authentication_mode: "oauth2",
             connection_status: "NEEDS_AUTHENTICATION",
           },
           {
             id: "slack",
+            display_name: "slack",
             authentication_mode: "forwarded",
             connection_status: "SUCCESS",
           },
           {
             id: "legacy",
+            display_name: "legacy",
             authentication_mode: "fixed",
             connection_status: "FAILURE",
           },
@@ -600,6 +878,7 @@ describe("UserPreferencesDialog", () => {
             servers: [
               {
                 id: "notion",
+                display_name: "notion",
                 authentication_mode: "oauth2",
                 connection_status: "NEEDS_AUTHENTICATION",
               },
@@ -619,6 +898,7 @@ describe("UserPreferencesDialog", () => {
             servers: [
               {
                 id: "notion",
+                display_name: "notion",
                 authentication_mode: "oauth2",
                 connection_status: "SUCCESS",
               },
@@ -668,6 +948,7 @@ describe("UserPreferencesDialog", () => {
             servers: [
               {
                 id: "notion",
+                display_name: "notion",
                 authentication_mode: "oauth2",
                 connection_status: connected
                   ? "SUCCESS"
@@ -756,67 +1037,6 @@ describe("UserPreferencesDialog", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Search pages")).not.toBeInTheDocument();
   });
-
-  it.each([undefined, "https://issuer.example.com"])(
-    "completes an OAuth callback with issuer %s",
-    async (iss) => {
-      const callbackUrl = `/api/v1beta/me/mcp_servers/notion/oauth/callback?code=oauth-code&state=oauth-state${iss ? `&iss=${encodeURIComponent(iss)}` : ""}`;
-      const onMcpOauthCallbackHandled = vi.fn();
-      const fetchMock = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input, init) => {
-          const url = String(input);
-          const method = init?.method ?? "GET";
-
-          if (url === "/api/v1beta/me/mcp_servers" && method === "GET") {
-            return createJsonResponse({
-              servers: [
-                {
-                  id: "notion",
-                  authentication_mode: "oauth2",
-                  connection_status: "SUCCESS",
-                },
-              ],
-            });
-          }
-
-          if (url === callbackUrl && method === "GET") {
-            return createJsonResponse({
-              connection_status: "SUCCESS",
-            });
-          }
-
-          throw new Error(`Unexpected request: ${method} ${url}`);
-        });
-
-      renderDialog({
-        initialTab: "serversTools",
-        onMcpOauthCallbackHandled,
-        pendingMcpOauthCallback: {
-          code: "oauth-code",
-          iss,
-          serverId: "notion",
-          state: "oauth-state",
-        },
-      });
-
-      await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledWith(
-          callbackUrl,
-          expect.objectContaining({
-            method: "GET",
-          }),
-        );
-      });
-
-      expect(
-        await screen.findByText(
-          "Authorization complete. The server is ready to use.",
-        ),
-      ).toBeInTheDocument();
-      expect(onMcpOauthCallbackHandled).toHaveBeenCalled();
-    },
-  );
 
   it("archives chats, refreshes recent chats, and redirects to a new chat", async () => {
     const queryClient = new QueryClient({
@@ -908,7 +1128,7 @@ describe("UserPreferencesDialog", () => {
           "Prefer concise bullet points and highlight risks first.",
         preference_assistant_additional_information:
           "I work with enterprise customers in regulated industries.",
-        preference_default_chat_provider: null,
+        // An unchanged model is omitted so a resolved archived ID is not rewritten.
         // Always sent explicitly, even while the start-screen section is
         // hidden: omitting any of them would let a save wipe the stored state.
         preference_starting_hub_assistant_id: null,
@@ -1199,6 +1419,86 @@ describe("UserPreferencesDialog", () => {
     });
   });
 
+  it("can be closed while saving, and a save that fails afterwards still reports in a toast", async () => {
+    let respond!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input) === "/api/v1beta/me/profile/preferences"
+        ? new Promise<Response>((resolve) => {
+            respond = resolve;
+          })
+        : Promise.resolve(createJsonResponse([])),
+    );
+    const onClose = vi.fn();
+    renderDialog({ onClose });
+
+    fireEvent.change(screen.getByLabelText("Nickname"), {
+      target: { value: "Maximilian" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: "Saving..." });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    respond(createJsonResponse({ message: "boom" }, 500));
+
+    expect(
+      await within(screen.getByLabelText("Notifications")).findByText(
+        "Could not save preferences. Please try again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("stays on the open tab and keeps unsaved edits when the profile refreshes", () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(createJsonResponse([]));
+    const dialog = renderDialog();
+
+    fireEvent.change(screen.getByLabelText("Nickname"), {
+      target: { value: "Unsaved edit" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "MCP & Apps" }));
+    dialog.update({
+      profile: { ...userProfile, client_tool_file_approval: "always_allow" },
+    });
+
+    expect(screen.getByRole("tab", { name: "MCP & Apps" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Personalization" }));
+    expect(screen.getByLabelText("Nickname")).toHaveValue("Unsaved edit");
+  });
+
+  it("fills the fields from a profile that arrives after the dialog opened", () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(createJsonResponse([]));
+    const dialog = renderDialog({ profile: null });
+    expect(screen.getByLabelText("Nickname")).toHaveValue("");
+
+    dialog.update({ profile: userProfile });
+
+    expect(screen.getByLabelText("Nickname")).toHaveValue("Max");
+  });
+
+  it("reads the profile again, on the default tab, when reopened", () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(createJsonResponse([]));
+    const dialog = renderDialog();
+    fireEvent.change(screen.getByLabelText("Nickname"), {
+      target: { value: "Unsaved edit" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "MCP & Apps" }));
+
+    dialog.update({ isOpen: false });
+    dialog.update({
+      isOpen: true,
+      profile: { ...userProfile, preference_nickname: "Maximilian" },
+    });
+
+    expect(
+      screen.getByRole("tab", { name: "Personalization" }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Nickname")).toHaveValue("Maximilian");
+  });
+
   it("shows a save error when updating preferences fails", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       createJsonResponse({ message: "boom" }, 500),
@@ -1216,5 +1516,133 @@ describe("UserPreferencesDialog", () => {
         screen.getByText("Could not save preferences. Please try again."),
       ).toBeInTheDocument();
     });
+  });
+});
+
+describe("UserPreferencesDialog on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 639.98px)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => {},
+    }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      createJsonResponse([]),
+    );
+  });
+
+  it("lists the tabs as pages, opens one and goes back to the list", () => {
+    renderDialog();
+
+    const dialog = screen.getByRole("dialog", { name: "Preferences" });
+    expect(dialog).toHaveAttribute("data-placement", "fullscreen");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Back to Preferences" }),
+    ).toBeNull();
+    const list = screen.getByRole("list", { name: "Preferences" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((row) => row.textContent),
+    ).toEqual(["Personalization", "Appearance", "MCP & Apps", "Data"]);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+    fireEvent.click(within(list).getByRole("button", { name: "Appearance" }));
+
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeVisible();
+    const back = screen.getByRole("button", { name: "Back to Preferences" });
+    expect(back).toHaveFocus();
+    expect(screen.queryByRole("list", { name: "Preferences" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Color mode" })).toBeVisible();
+    expect(screen.getByLabelText("Nickname")).not.toBeVisible();
+    // The hook the in-app grouped look paints; no tab panel without tabs.
+    const page = screen
+      .getByRole("heading", { name: "Color mode" })
+      .closest("section[id]");
+    expect(page).toHaveAttribute("data-ui", "settings-page");
+    expect(page).not.toHaveAttribute("role");
+
+    fireEvent.click(back);
+
+    expect(screen.getByRole("dialog", { name: "Preferences" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Appearance" })).toHaveFocus();
+    expect(screen.queryByRole("heading", { name: "Color mode" })).toBeNull();
+  });
+
+  it("keeps focus in the dialog after a tap, on the dialog rather than a button", () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }), {
+      detail: 1,
+    });
+
+    const page = screen.getByRole("dialog", { name: "Appearance" });
+    expect(page).toHaveFocus();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to Preferences" }),
+      { detail: 1 },
+    );
+
+    expect(screen.getByRole("dialog", { name: "Preferences" })).toHaveFocus();
+  });
+
+  it("keeps unsaved edits across the list and shows Save on their page only", () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: "Personalization" }));
+    fireEvent.change(screen.getByLabelText("Nickname"), {
+      target: { value: "Max" },
+    });
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to Preferences" }),
+    );
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Personalization" }));
+    expect(screen.getByLabelText("Nickname")).toHaveValue("Max");
+  });
+
+  it("names a page once, in the title", () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: "MCP & Apps" }));
+
+    expect(screen.getAllByRole("heading", { name: "MCP & Apps" })).toHaveLength(
+      1,
+    );
+  });
+
+  it("opens on the page a link asks for, with the list one step back", () => {
+    renderDialog({ initialTab: "data" });
+
+    expect(screen.getByRole("dialog", { name: "Data" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Archive all chats" }),
+    ).toBeVisible();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to Preferences" }),
+    );
+    expect(screen.getByRole("list", { name: "Preferences" })).toBeVisible();
+  });
+
+  it("starts on the list again each time it opens", () => {
+    const view = renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+
+    view.update({ isOpen: false });
+    view.update({ isOpen: true });
+
+    expect(screen.getByRole("dialog", { name: "Preferences" })).toBeVisible();
+    expect(screen.getByRole("list", { name: "Preferences" })).toBeVisible();
   });
 });

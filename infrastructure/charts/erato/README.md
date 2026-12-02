@@ -1,6 +1,6 @@
 # erato
 
-![Version: 0.6.2](https://img.shields.io/badge/Version-0.6.2-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.2](https://img.shields.io/badge/AppVersion-0.6.2-informational?style=flat-square)
+![Version: 0.9.0](https://img.shields.io/badge/Version-0.9.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.9.0](https://img.shields.io/badge/AppVersion-0.9.0-informational?style=flat-square)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/erato)](https://artifacthub.io/packages/helm/erato/erato)
 
 Helm chart for the Erato chat application
@@ -362,6 +362,49 @@ required `ReferenceGrant` in the Gateway namespace. Gateway listeners, including
 termination and their certificates, are configured on the Gateway rather than in this
 chart.
 
+### Microsoft Teams bot
+
+The Teams bot endpoint `/api/integrations/ms_teams/messages` must bypass oauth2-proxy:
+oauth2-proxy strips client `Authorization` headers on every route, including routes in
+`skip_auth_regex`, and the backend verifies the Bot Connector token itself. Enable the
+direct route, which adds an exact-path rule to the Ingress or HTTPRoute that targets the
+Erato application Service, and allow the ingress controller or Gateway pods through the
+backend NetworkPolicy:
+
+```yaml
+msTeamsBot:
+  directRoute:
+    enabled: true
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+```
+
+### Desktop UI package
+
+Desktop sidecars that host the desktop UI download the deployment's UI package from
+`/api/v1beta/desktop-sidecar/ui-package` and `/api/v1beta/desktop-sidecar/ui-package/manifest.json`
+with a package token in the `Authorization` header, which oauth2-proxy strips. Enable
+the direct route, which adds exact-path rules for the two endpoints to the Ingress or
+HTTPRoute that target the Erato application Service, and allow the ingress controller
+or Gateway pods through the backend NetworkPolicy (the peers default to
+`msTeamsBot.directRoute.ingressFrom`):
+
+```yaml
+desktopSidecar:
+  uiPackage:
+    directRoute:
+      enabled: true
+      ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+```
+
+The backend verifies the package token itself and serves the endpoints only while
+its desktop sidecar distribution ships a `ui` artifact.
+
 ## Requirements
 
 | Repository | Name | Version |
@@ -449,6 +492,8 @@ chart.
 | backend.service.type | string | `"ClusterIP"` | Backend service type |
 | commonAnnotations | object | `{}` | Annotations to add to all deployed objects |
 | commonLabels | object | `{}` | Labels to add to all deployed objects |
+| desktopSidecar.uiPackage.directRoute.enabled | bool | `false` | Route the desktop UI package endpoints (`/api/v1beta/desktop-sidecar/ui-package` and `/api/v1beta/desktop-sidecar/ui-package/manifest.json`, exact paths) straight to the backend Service instead of through oauth2-proxy, which strips the sidecar's `Authorization` header. The backend verifies the package token itself. Only relevant while oauth2-proxy is enabled; required for desktop sidecars that host the desktop UI. |
+| desktopSidecar.uiPackage.directRoute.ingressFrom | list | `[]` | NetworkPolicy peers (for example the ingress controller or Gateway pods) allowed to reach the backend port for this direct route. Empty falls back to `msTeamsBot.directRoute.ingressFrom`; one of the two is required while `backend.networkPolicy.enabled` is true, and these peers reach every backend route on that port. Example: ingressFrom:   - namespaceSelector:       matchLabels:         kubernetes.io/metadata.name: ingress-nginx |
 | gatewayApi.annotations | object | `{}` | Additional annotations for the HTTPRoute resource |
 | gatewayApi.enabled | bool | `false` | Enable Gateway API HTTPRoute generation. Requires an existing Gateway API v1 Gateway. |
 | gatewayApi.extraRules | list | `[]` | Additional HTTPRoute rules, rendered with tpl for advanced matches, filters, redirects, rewrites, or backends. Example: extraRules:   - matches:       - path:           type: PathPrefix           value: /custom-path |
@@ -463,9 +508,20 @@ chart.
 | ingress.host | string | `"app.erato.internal"` | Default host for the ingress record |
 | ingress.tls.enabled | bool | `false` | Enable TLS configuration for the host defined at ingress.host |
 | ingress.tls.secretName | string | `""` | Secret containing TLS certificate |
+| msTeamsBot.appPassword.existingSecret | object | `{"key":"","name":""}` | Existing Secret holding the bot's client secret, passed to the backend as `integrations.ms_office.teams.bot.app_password`. The bot uses the add-in's Entra app registration by default, so this can point at the secret the oauth2-proxy client secret already lives in; no new credential is needed. Example: existingSecret:   name: erato-secrets   key: OAUTH2_PROXY_CLIENT_SECRET |
+| msTeamsBot.appPassword.existingSecret.key | string | `""` | Key within the Secret |
+| msTeamsBot.appPassword.existingSecret.name | string | `""` | Name of the Secret |
+| msTeamsBot.directRoute.enabled | bool | `false` | Route the Microsoft Teams bot endpoint (`/api/integrations/ms_teams/messages`, exact path) straight to the backend Service instead of through oauth2-proxy, which strips the Bot Connector's `Authorization` header. The backend verifies that token itself. Only relevant while oauth2-proxy is enabled; enable together with `integrations.ms_office.teams.bot` in the Erato configuration. |
+| msTeamsBot.directRoute.ingressFrom | list | `[]` | NetworkPolicy peers (for example the ingress controller or Gateway pods) allowed to reach the backend port for the direct route and `msTeamsBot.publicIngress`. Required while `backend.networkPolicy.enabled` is true; keep it narrow, because these peers reach every backend route on that port. Example: ingressFrom:   - namespaceSelector:       matchLabels:         kubernetes.io/metadata.name: ingress-nginx |
+| msTeamsBot.publicIngress.annotations | object | `{}` | Annotations for the public Ingress, for example rate limits or a body size limit of about 256 KB Example (ingress-nginx): annotations:   nginx.ingress.kubernetes.io/proxy-body-size: 256k   nginx.ingress.kubernetes.io/limit-rps: "20" |
+| msTeamsBot.publicIngress.className | string | `""` | IngressClass for the public Ingress, for example a controller in a DMZ. Defaults to `ingress.className`. |
+| msTeamsBot.publicIngress.enabled | bool | `false` | Render a separate Ingress that routes only the exact path `/api/integrations/ms_teams/messages` (the backend accepts only POST there) on a public hostname, for deployments whose main host is internal-only. Azure Bot Service must reach the messaging endpoint from the internet; everything else on this host returns 404. Set `integrations.ms_office.teams.bot.messaging_endpoint` to the same hostname. Requires `msTeamsBot.directRoute.ingressFrom` while `backend.networkPolicy.enabled` is true. |
+| msTeamsBot.publicIngress.host | string | `""` | Public hostname of the messaging endpoint |
+| msTeamsBot.publicIngress.tls.enabled | bool | `false` | Enable TLS for the public hostname. Azure Bot Service requires a certificate from a publicly trusted CA. |
+| msTeamsBot.publicIngress.tls.secretName | string | `""` | Secret containing the TLS certificate |
 | nameOverride | string | `""` | String to partially override common.names.fullname |
 | namespaceOverride | string | `""` | String to fully override the namespace for all chart resources |
-| oauth2Proxy.config | string | `"# Example configuration - replace with your own\n# http_address = \"0.0.0.0:4180\"\n# upstreams = [\"http://localhost:8080\"]\n# email_domains = [\"*\"]\n# cookie_secret = \"\"\n# cookie_secure = true\n# skip_auth_regex = [\"^/health\", \"^/metrics\"]\n"` | Full configuration file content for oauth2-proxy |
+| oauth2Proxy.config | string | `"# Example configuration - replace with your own\n# http_address = \"0.0.0.0:4180\"\n# upstreams = [\"http://localhost:8080\"]\n# email_domains = [\"*\"]\n# cookie_secret = \"\"\n# cookie_secure = true\n# skip_auth_regex = [\"^/health\", \"^/metrics\"]\n# The Teams bot and desktop UI package endpoints cannot be exempted here\n# (oauth2-proxy strips the Authorization header on every route); use\n# `msTeamsBot.directRoute` and `desktopSidecar.uiPackage.directRoute` instead.\n"` | Full configuration file content for oauth2-proxy |
 | oauth2Proxy.deploymentAnnotations | object | `{}` | Annotations to add to the oauth2-proxy deployment |
 | oauth2Proxy.deploymentStrategy | object | `{}` | Optional deployment strategy for oauth2-proxy (e.g., RollingUpdate/Recreate). Example: deploymentStrategy:   type: RollingUpdate   rollingUpdate:     maxUnavailable: 25%     maxSurge: 25% |
 | oauth2Proxy.enabled | bool | `true` | Enable OAuth2 Proxy for authentication |

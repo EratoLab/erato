@@ -1,3 +1,4 @@
+use super::spoken_language_settings::{self, SpokenLanguageResponse};
 use crate::db::entity::file_uploads;
 use crate::models;
 use crate::models::file_upload::{
@@ -5,28 +6,30 @@ use crate::models::file_upload::{
 };
 use crate::policy::engine::PolicyEngine;
 use crate::server::api::v1beta::me_profile_middleware::MeProfile;
+use crate::services::audio_transcription::{
+    AudioTranscriber, AudioTranscriptionClient, AudioTranscriptionErrorCode,
+    AudioTranscriptionProviderError, AudioTranscriptionRequest, Transcription,
+};
+use crate::services::file_storage::FileStorage;
+use crate::services::spoken_language::{self, Candidates, SpokenLanguageInput};
 use crate::services::template_rendering::contexts::chat_provider_headers::ChatProviderHeadersContext;
 use crate::state::{AppState, ChatProviderConfigWithId};
 use axum::Extension;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::IntoResponse;
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use eyre::{OptionExt, Report, WrapErr};
 use futures::{SinkExt, StreamExt};
-use genai::chat::{
-    ChatMessage as GenAiChatMessage, ChatOptions, ChatRequest, ContentPart as GenAiContentPart,
-    MessageContent, ReasoningEffort,
-};
 use opendal::Writer;
 use sea_orm::prelude::Uuid;
+use sea_orm::sea_query::LockType;
+use sea_orm::{DatabaseTransaction, EntityTrait, QuerySelect, TransactionTrait};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::sleep;
-use tracing::{debug, instrument, trace, warn};
+use tracing::{debug, instrument, warn};
 
 const CANONICAL_AUDIO_CONTENT_TYPE: &str = "audio/wav";
 const CANONICAL_SAMPLE_RATE_HZ: u32 = 16_000;
@@ -48,7 +51,7 @@ impl AudioFeature {
         match self {
             Self::Transcription => &config.audio_transcription,
             Self::Dictation => &config.audio_dictation,
-            Self::Conversational => &config.audio_conversational,
+            Self::Conversational => &config.audio_conversational.transcription,
         }
     }
 
@@ -153,6 +156,10 @@ enum DictationClientControlFrame {
         chunk_duration_ms: Option<u64>,
         #[serde(default)]
         mode: DictationMode,
+        /// The chat a conversational turn is spoken in, if it exists yet:
+        /// its language is kept when the turn's is unclear.
+        #[serde(default)]
+        chat_id: Option<String>,
     },
     ChunkMetadata {
         chunk_index: usize,
@@ -182,73 +189,126 @@ enum DictationServerControlFrame {
         error: String,
         error_code: AudioTranscriptionErrorCode,
     },
-    Completed,
+    Completed {
+        /// A conversational turn's spoken language, a code such as `de`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spoken_language: Option<String>,
+    },
     Error {
         error: String,
     },
 }
 
-/// Why a chunk could not be transcribed, in a form the client can translate and the
-/// user can quote. The snake_case literals are part of the socket protocol.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum AudioTranscriptionErrorCode {
-    ProviderContentBlocked,
-    ProviderError,
-    TranscriptionFailed,
+/// What a conversational turn heard, piece by piece, to decide its language
+/// when it ends.
+#[derive(Default)]
+struct ConversationalTurn {
+    conversational: bool,
+    /// Each piece's words and the language the recognizer heard in it.
+    pieces: BTreeMap<usize, (String, Option<String>)>,
+    /// The languages the voice may speak to the user, resolved when the turn
+    /// starts, so a changed setting applies from the next turn.
+    languages: Option<SpokenLanguageResponse>,
+    /// The chat's spoken language when the turn starts, where still allowed.
+    chat_language: Option<String>,
 }
 
-impl AudioTranscriptionErrorCode {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::ProviderContentBlocked => "provider_content_blocked",
-            Self::ProviderError => "provider_error",
-            Self::TranscriptionFailed => "transcription_failed",
-        }
+impl ConversationalTurn {
+    fn text(&self) -> String {
+        self.pieces
+            .values()
+            .map(|(text, _)| text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
-}
 
-/// Provider-side transcription failure. The raw response is logged where it is
-/// classified; the Display text is the short, user-safe message sent to the client.
-#[derive(Debug)]
-struct AudioTranscriptionProviderError {
-    code: AudioTranscriptionErrorCode,
-    block_reason: Option<String>,
-}
-
-impl AudioTranscriptionProviderError {
-    fn from_response_body(response_body: &serde_json::Value) -> Self {
-        let block_reason = response_body
-            .pointer("/promptFeedback/blockReason")
-            .and_then(|value| value.as_str())
-            .map(str::to_string);
-        Self {
-            code: if block_reason.is_some() {
-                AudioTranscriptionErrorCode::ProviderContentBlocked
-            } else {
-                AudioTranscriptionErrorCode::ProviderError
-            },
-            block_reason,
-        }
-    }
-}
-
-impl std::fmt::Display for AudioTranscriptionProviderError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match (self.code, self.block_reason.as_deref()) {
-            (AudioTranscriptionErrorCode::ProviderContentBlocked, Some(reason)) => write!(
-                f,
-                "The AI provider's content filter blocked this passage (reason: {reason})"
-            ),
-            (AudioTranscriptionErrorCode::ProviderContentBlocked, None) => {
-                write!(f, "The AI provider's content filter blocked this passage")
+    /// The languages to tell the recognizer to expect, the chat's first: a
+    /// short answer ("ja, bitte") carries too little sound for the recognizer
+    /// to tell the language on its own. None outside conversation mode, or
+    /// where any language may come and the chat has none yet.
+    fn expected_languages(&self) -> Vec<String> {
+        let mut expected: Vec<String> = self.chat_language.iter().cloned().collect();
+        let allowed = self
+            .languages
+            .as_ref()
+            .and_then(SpokenLanguageResponse::recognizer_hint)
+            .unwrap_or_default();
+        for language in allowed {
+            if !expected.contains(language) {
+                expected.push(language.clone());
             }
-            _ => write!(f, "The AI provider could not transcribe this passage"),
+        }
+        expected
+    }
+
+    /// The language the recognizer heard in most of the turn's words; none
+    /// when the pieces tie or none says.
+    fn recognizer_language(&self) -> Option<String> {
+        let mut weights: BTreeMap<String, usize> = BTreeMap::new();
+        for (text, language) in self.pieces.values() {
+            if let Some(code) = language.as_deref().and_then(spoken_language::language_code) {
+                *weights.entry(code).or_default() += text.chars().count().max(1);
+            }
+        }
+        let mut ranked: Vec<(String, usize)> = weights.into_iter().collect();
+        ranked.sort_by_key(|(_, weight)| std::cmp::Reverse(*weight));
+        match ranked.as_slice() {
+            [] => None,
+            [(only, _)] => Some(only.clone()),
+            [(first, a), (_, b), ..] => (a > b).then(|| first.clone()),
         }
     }
 }
 
-impl std::error::Error for AudioTranscriptionProviderError {}
+/// The turn's spoken language, from what it heard, the chat's language and
+/// the user's own; none for a turn without words, which is not sent.
+async fn decide_spoken_language(
+    app_state: &AppState,
+    me_user: &MeProfile,
+    turn: &ConversationalTurn,
+) -> Option<String> {
+    let text = turn.text();
+    if text.is_empty() {
+        return None;
+    }
+    let languages = match &turn.languages {
+        Some(languages) => languages.clone(),
+        None => spoken_language_settings::resolve_for(app_state, me_user).await,
+    };
+    let candidates = match languages.candidates.as_slice() {
+        [] => Candidates::Any,
+        list => Candidates::Only(list),
+    };
+    let recognizer_language = turn.recognizer_language();
+    let decision = spoken_language::decide(SpokenLanguageInput {
+        text: &text,
+        recognizer_language: recognizer_language.as_deref(),
+        candidates,
+        chat_language: turn.chat_language.as_deref(),
+        main_language: &languages.main,
+        follow_speaker: languages.follow_speaker,
+    });
+    decision.log();
+    Some(decision.language)
+}
+
+/// The chat's spoken language, unless the chat began in one that is no
+/// longer allowed.
+async fn allowed_chat_language(
+    app_state: &AppState,
+    me_user: &MeProfile,
+    chat_id: Uuid,
+    languages: &SpokenLanguageResponse,
+) -> Option<String> {
+    spoken_language::of_chat(&app_state.db, chat_id, &me_user.id)
+        .await
+        .unwrap_or_else(|error| {
+            warn!(%error, "Cannot read the chat's spoken language");
+            None
+        })
+        .filter(|code| languages.candidates.is_empty() || languages.candidates.contains(code))
+}
 
 /// Maps any transcription failure to a protocol code and a short message.
 fn classify_transcription_failure(error: &Report) -> (AudioTranscriptionErrorCode, String) {
@@ -285,6 +345,8 @@ struct ValidatedAudioChunk {
 
 struct TranscribedChunk {
     transcript: String,
+    /// The language the recognizer heard, when it says.
+    language: Option<String>,
     attempts: usize,
 }
 
@@ -397,6 +459,7 @@ async fn handle_dictation_socket(app_state: AppState, me_user: MeProfile, socket
     let mut audio_feature: Option<AudioFeature> = None;
     let mut next_chunk_index = 0usize;
     let mut pending_chunk: Option<PendingChunk> = None;
+    let mut turn = ConversationalTurn::default();
     let chat_provider_headers_context =
         ChatProviderHeadersContext::new(&me_user.id, &me_user.id_token_claims);
 
@@ -414,6 +477,8 @@ async fn handle_dictation_socket(app_state: AppState, me_user: MeProfile, socket
             {
                 Ok(control_frame) => handle_dictation_control_frame(
                     &app_state,
+                    &me_user,
+                    &mut turn,
                     &mut audio_feature,
                     &mut chunk_duration_ms,
                     &mut next_chunk_index,
@@ -431,6 +496,7 @@ async fn handle_dictation_socket(app_state: AppState, me_user: MeProfile, socket
                 handle_dictation_audio_bytes(
                     &app_state,
                     &chat_provider_headers_context,
+                    &mut turn,
                     audio_feature,
                     chunk_duration_ms,
                     &mut next_chunk_index,
@@ -465,8 +531,11 @@ async fn handle_dictation_socket(app_state: AppState, me_user: MeProfile, socket
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_dictation_control_frame(
     app_state: &AppState,
+    me_user: &MeProfile,
+    turn: &mut ConversationalTurn,
     audio_feature: &mut Option<AudioFeature>,
     chunk_duration_ms: &mut Option<u64>,
     next_chunk_index: &mut usize,
@@ -477,9 +546,10 @@ async fn handle_dictation_control_frame(
         DictationClientControlFrame::Start {
             chunk_duration_ms: requested_chunk_duration_ms,
             mode,
+            chat_id,
         } => {
             let selected_audio_feature = mode.audio_feature();
-            ensure_audio_feature_enabled(app_state, selected_audio_feature)?;
+            ensure_audio_feature_enabled(app_state, selected_audio_feature).await?;
             let resolved_chunk_duration_ms = requested_chunk_duration_ms.unwrap_or_else(|| {
                 selected_audio_feature
                     .config(app_state)
@@ -487,6 +557,25 @@ async fn handle_dictation_control_frame(
                     * 1000
             });
             *audio_feature = Some(selected_audio_feature);
+            let conversational = matches!(mode, DictationMode::Conversational);
+            let chat_id = chat_id.as_deref().and_then(|id| Uuid::parse_str(id).ok());
+            let languages = if conversational {
+                Some(spoken_language_settings::resolve_for_turn(app_state, me_user).await)
+            } else {
+                None
+            };
+            let chat_language = match (chat_id, &languages) {
+                (Some(chat_id), Some(languages)) => {
+                    allowed_chat_language(app_state, me_user, chat_id, languages).await
+                }
+                _ => None,
+            };
+            *turn = ConversationalTurn {
+                conversational,
+                pieces: BTreeMap::new(),
+                languages,
+                chat_language,
+            };
             *chunk_duration_ms = Some(resolved_chunk_duration_ms);
             *next_chunk_index = 0;
             *pending_chunk = None;
@@ -525,14 +614,23 @@ async fn handle_dictation_control_frame(
         }
         DictationClientControlFrame::Finish => {
             (*chunk_duration_ms).ok_or_eyre("Start audio dictation before finishing")?;
-            Ok(Some(DictationServerControlFrame::Completed))
+            let spoken_language = if turn.conversational {
+                decide_spoken_language(app_state, me_user, turn).await
+            } else {
+                None
+            };
+            Ok(Some(DictationServerControlFrame::Completed {
+                spoken_language,
+            }))
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_dictation_audio_bytes(
     app_state: &AppState,
     chat_provider_headers_context: &ChatProviderHeadersContext<'_>,
+    turn: &mut ConversationalTurn,
     audio_feature: Option<AudioFeature>,
     chunk_duration_ms: Option<u64>,
     next_chunk_index: &mut usize,
@@ -570,6 +668,7 @@ async fn handle_dictation_audio_bytes(
         Some(chat_provider_headers_context),
         &pending,
         validated_chunk.provider_audio_bytes,
+        turn.expected_languages(),
     )
     .await
     {
@@ -596,6 +695,15 @@ async fn handle_dictation_audio_bytes(
         }
     };
     *next_chunk_index += 1;
+    if turn.conversational {
+        turn.pieces.insert(
+            pending.chunk_index,
+            (
+                transcribed_chunk.transcript.clone(),
+                transcribed_chunk.language.clone(),
+            ),
+        );
+    }
 
     Ok(vec![
         ack,
@@ -645,6 +753,8 @@ async fn handle_control_frame(
                 filename,
                 app_state.default_file_storage_provider_id(),
                 file_storage_path,
+                None,
+                None,
             )
             .await
             .wrap_err("Failed to create audio transcription file upload")?;
@@ -689,7 +799,7 @@ async fn handle_control_frame(
             .await?;
             let metadata = models::file_upload::get_audio_transcription_metadata(&file_upload)
                 .ok_or_eyre("File upload is not an audio transcription upload")?;
-            let provider = app_state.default_file_storage_provider();
+            let provider = audio_storage(app_state, &file_upload)?;
             let stored_offset = provider
                 .stat_object(&file_upload.file_storage_path)
                 .await
@@ -720,8 +830,7 @@ async fn handle_control_frame(
                 .await?;
                 let metadata = models::file_upload::get_audio_transcription_metadata(&file_upload)
                     .ok_or_eyre("File upload is not an audio transcription upload")?;
-                let stored_offset = app_state
-                    .default_file_storage_provider()
+                let stored_offset = audio_storage(app_state, &file_upload)?
                     .stat_object(&file_upload.file_storage_path)
                     .await
                     .map(|metadata| metadata.size_bytes)
@@ -814,13 +923,14 @@ async fn handle_control_frame(
             let session = session
                 .as_mut()
                 .ok_or_eyre("Start or resume audio transcription before finishing")?;
+            let upload_lock = lock_audio_upload(app_state, &session.file_upload).await?;
             close_audio_storage_writer(session)
                 .await
                 .wrap_err("Failed to close audio transcription upload writer")?;
-            app_state
-                .default_file_storage_provider()
+            audio_storage(app_state, &session.file_upload)?
                 .finalize_resumable_upload(&session.file_upload.file_storage_path)
                 .await?;
+            upload_lock.commit().await?;
             session.metadata.status = if session
                 .metadata
                 .chunks
@@ -922,6 +1032,7 @@ async fn handle_audio_bytes(
         Some(chat_provider_headers_context),
         &pending,
         validated_chunk.provider_audio_bytes,
+        Vec::new(),
     )
     .await
     {
@@ -1019,11 +1130,15 @@ fn ensure_audio_transcription_enabled(app_state: &AppState) -> Result<(), Report
     }
 }
 
-fn ensure_audio_feature_enabled(
+async fn ensure_audio_feature_enabled(
     app_state: &AppState,
     audio_feature: AudioFeature,
 ) -> Result<(), Report> {
-    if audio_feature.config(app_state).enabled {
+    let enabled = match audio_feature {
+        AudioFeature::Conversational => app_state.voice_switches().await.conversational,
+        _ => audio_feature.config(app_state).enabled,
+    };
+    if enabled {
         Ok(())
     } else {
         Err(eyre::eyre!("{} is not enabled", audio_feature.config_key()))
@@ -1105,6 +1220,35 @@ async fn persist_session_metadata(
     .await
 }
 
+fn audio_storage<'a>(
+    app_state: &'a AppState,
+    file: &file_uploads::Model,
+) -> Result<&'a FileStorage, Report> {
+    app_state
+        .file_storage_providers
+        .get(&file.file_storage_provider_id)
+        .ok_or_eyre("Audio transcription storage provider is unavailable")
+}
+
+// An open websocket can cache a file across a purge. Recheck and hold the
+// upload row for every operation that can publish bytes, including close.
+async fn lock_audio_upload(
+    app_state: &AppState,
+    file: &file_uploads::Model,
+) -> Result<DatabaseTransaction, Report> {
+    let txn = app_state.db.begin().await?;
+    file_uploads::Entity::find_by_id(file.id)
+        .lock(LockType::KeyShare)
+        .one(&txn)
+        .await?
+        .filter(|current| {
+            current.file_storage_provider_id == file.file_storage_provider_id
+                && current.file_storage_path == file.file_storage_path
+        })
+        .ok_or_eyre("Audio transcription upload is no longer available")?;
+    Ok(txn)
+}
+
 async fn write_audio_storage_bytes(
     app_state: &AppState,
     session: &mut AudioSession,
@@ -1120,10 +1264,11 @@ async fn write_audio_storage_bytes(
         ));
     }
 
+    let upload_lock = lock_audio_upload(app_state, &session.file_upload).await?;
+    let storage = audio_storage(app_state, &session.file_upload)?;
     if session.storage_writer.is_none() {
         let existing_bytes = if expected_offset > 0 {
-            app_state
-                .default_file_storage_provider()
+            storage
                 .read_file_to_bytes(&session.file_upload.file_storage_path)
                 .await
                 .wrap_err("Failed to read committed audio bytes for resumed upload")?
@@ -1139,8 +1284,7 @@ async fn write_audio_storage_bytes(
             ));
         }
 
-        let mut writer = app_state
-            .default_file_storage_provider()
+        let mut writer = storage
             .upload_file_writer(
                 &session.file_upload.file_storage_path,
                 Some(CANONICAL_AUDIO_CONTENT_TYPE),
@@ -1165,6 +1309,7 @@ async fn write_audio_storage_bytes(
         .await
         .wrap_err("Failed to write audio transcription bytes")?;
 
+    upload_lock.commit().await?;
     Ok(())
 }
 
@@ -1445,6 +1590,7 @@ async fn transcribe_audio_chunk_with_retry(
     chat_provider_headers_context: Option<&ChatProviderHeadersContext<'_>>,
     pending: &PendingChunk,
     audio_bytes: Vec<u8>,
+    expected_languages: Vec<String>,
 ) -> Result<TranscribedChunk, Report> {
     let config = audio_feature.config(app_state);
     let max_attempts = config.max_attempts.max(1);
@@ -1465,10 +1611,14 @@ async fn transcribe_audio_chunk_with_retry(
             chat_provider_headers_context,
             pending,
             audio_bytes.clone(),
+            expected_languages.clone(),
         )
         .await
         {
-            Ok(transcript) => {
+            Ok(Transcription {
+                text: transcript,
+                language,
+            }) => {
                 if looks_like_hallucination_loop(config, &transcript) {
                     warn!(
                         chunk_index = pending.chunk_index,
@@ -1487,6 +1637,7 @@ async fn transcribe_audio_chunk_with_retry(
                     );
                     return Ok(TranscribedChunk {
                         transcript,
+                        language,
                         attempts: attempt,
                     });
                 }
@@ -1525,7 +1676,8 @@ async fn transcribe_audio_chunk(
     chat_provider_headers_context: Option<&ChatProviderHeadersContext<'_>>,
     pending: &PendingChunk,
     audio_bytes: Vec<u8>,
-) -> Result<String, Report> {
+    expected_languages: Vec<String>,
+) -> Result<Transcription, Report> {
     let provider = audio_provider(app_state, audio_feature)?;
     debug!(
         chunk_index = pending.chunk_index,
@@ -1535,15 +1687,28 @@ async fn transcribe_audio_chunk(
         audio_bytes = audio_bytes.len(),
         "Selected audio transcription provider"
     );
-    transcribe_audio_chunk_genai(
+    let client = AudioTranscriptionClient::new(
         app_state,
-        audio_feature,
-        &provider,
+        &provider.chat_provider_config,
         chat_provider_headers_context,
-        pending,
-        audio_bytes,
-    )
-    .await
+    )?;
+    let transcription = client
+        .transcribe(AudioTranscriptionRequest {
+            audio_bytes,
+            filename: format!("audio-chunk-{}.wav", pending.chunk_index),
+            max_output_tokens: max_output_tokens_for_chunk(app_state, audio_feature, pending),
+            expected_languages,
+        })
+        .await?;
+    let text = transcription.text.trim().to_string();
+    if is_punctuation_only_transcript(&text) {
+        Ok(Transcription::default())
+    } else {
+        Ok(Transcription {
+            text,
+            language: transcription.language,
+        })
+    }
 }
 
 fn audio_provider(
@@ -1553,6 +1718,7 @@ fn audio_provider(
     let config = audio_feature.config(app_state);
     let config_key = audio_feature.config_key();
     if let Some(provider_id) = config.chat_provider_id.as_deref() {
+        let provider_id = app_state.config.resolve_chat_provider_id(provider_id)?;
         let provider = app_state.config.get_chat_provider(provider_id);
         if !provider.model_capabilities.supports_audio_input {
             return Err(eyre::eyre!(
@@ -1584,7 +1750,8 @@ fn audio_provider(
                     .providers
                     .get(*provider_id)
                     .is_some_and(|provider| {
-                        provider.model_capabilities.supports_audio_input
+                        !provider.archived
+                            && provider.model_capabilities.supports_audio_input
                             && audio_provider_kind_supports_binary_audio(&provider.provider_kind)
                     })
             })
@@ -1613,121 +1780,6 @@ fn audio_provider(
 
 fn audio_provider_kind_supports_binary_audio(provider_kind: &str) -> bool {
     !matches!(provider_kind, "openai_responses" | "azure_openai_responses")
-}
-
-async fn transcribe_audio_chunk_genai(
-    app_state: &AppState,
-    audio_feature: AudioFeature,
-    provider: &ChatProviderConfigWithId,
-    chat_provider_headers_context: Option<&ChatProviderHeadersContext<'_>>,
-    pending: &PendingChunk,
-    audio_bytes: Vec<u8>,
-) -> Result<String, Report> {
-    let client = app_state.genai_for_chat_provider_config_with_headers_context(
-        provider.chat_provider_config.clone(),
-        chat_provider_headers_context,
-    )?;
-    let max_output_tokens = max_output_tokens_for_chunk(app_state, audio_feature, pending);
-    let audio_data_range = validate_canonical_wav(&audio_bytes).ok();
-    let audio_pcm_bytes = audio_data_range
-        .as_ref()
-        .map(|range| range.end.saturating_sub(range.start));
-    trace!(
-        chunk_index = pending.chunk_index,
-        start_ms = pending.start_ms,
-        end_ms = pending.end_ms,
-        provider_id = %provider.chat_provider_id,
-        model_name = %provider.chat_provider_config.model_name,
-        audio_bytes = audio_bytes.len(),
-        audio_pcm_bytes,
-        max_output_tokens,
-        "Building genai audio transcription request"
-    );
-    let b64_audio = STANDARD.encode(audio_bytes);
-    let user_content = MessageContent::from_parts(vec![
-        GenAiContentPart::Text(
-            "Transcribe the provided audio excerpt verbatim. Return only spoken words as plain text. The excerpt may start or end mid-sentence, so transcribe any audible partial speech. Do not summarize, add commentary, timestamps, markdown, speaker labels, or inferred missing words. Return an empty string only when there is no audible speech."
-                .to_string(),
-        ),
-        GenAiContentPart::from_binary_base64(
-            CANONICAL_AUDIO_CONTENT_TYPE,
-            Arc::from(b64_audio.as_str()),
-            Some(format!("audio-chunk-{}.wav", pending.chunk_index)),
-        ),
-    ]);
-    let chat_request = ChatRequest::new(vec![GenAiChatMessage::user(user_content)])
-        .with_system("You are a strict audio transcription engine.");
-    let reasoning_effort = audio_transcription_reasoning_effort(
-        &provider.chat_provider_config.provider_kind,
-        &provider.chat_provider_config.model_name,
-    );
-    let chat_options = ChatOptions::default()
-        .with_capture_content(true)
-        .with_capture_raw_body(true)
-        .with_temperature(0.0)
-        .with_reasoning_effort(reasoning_effort)
-        .with_max_tokens(max_output_tokens);
-    let response = match client
-        .exec_chat("PLACEHOLDER_MODEL", chat_request, Some(&chat_options))
-        .await
-    {
-        Ok(response) => response,
-        Err(genai::Error::ChatResponseGeneration {
-            model_iden,
-            response_body,
-            cause,
-            ..
-        }) => {
-            // The default rendering of this error embeds the whole request payload,
-            // including the base64 audio. Log the provider's raw response and the cause
-            // on their own; only the classification travels to the client.
-            let provider_error =
-                AudioTranscriptionProviderError::from_response_body(&response_body);
-            warn!(
-                chunk_index = pending.chunk_index,
-                model = %model_iden,
-                error_code = provider_error.code.as_str(),
-                cause = %cause,
-                response_body = %response_body,
-                "Audio transcription provider returned an unusable response"
-            );
-            return Err(Report::new(provider_error));
-        }
-        Err(error) => {
-            warn!(
-                chunk_index = pending.chunk_index,
-                error = %error,
-                "Audio transcription provider call failed"
-            );
-            return Err(Report::new(AudioTranscriptionProviderError {
-                code: AudioTranscriptionErrorCode::ProviderError,
-                block_reason: None,
-            }));
-        }
-    };
-    let transcript = response.first_text().unwrap_or_default().trim().to_string();
-    let transcript = if is_punctuation_only_transcript(&transcript) {
-        if !transcript.is_empty() {
-            debug!(
-                chunk_index = pending.chunk_index,
-                raw_transcript = %transcript,
-                "Discarding punctuation-only transcript as a silence hallucination"
-            );
-        }
-        String::new()
-    } else {
-        transcript
-    };
-    debug!(
-        chunk_index = pending.chunk_index,
-        provider_id = %provider.chat_provider_id,
-        model_name = %provider.chat_provider_config.model_name,
-        transcript_chars = transcript.chars().count(),
-        transcript_empty = transcript.is_empty(),
-        "Received genai audio transcription response"
-    );
-
-    Ok(transcript)
 }
 
 /// Audio models reliably hallucinate on (near-)silent excerpts despite the
@@ -1822,8 +1874,7 @@ async fn retry_failed_chunks(
         let byte_end = chunk
             .byte_end
             .ok_or_eyre("Cannot retry failed audio chunk without byte_end")?;
-        let bytes = app_state
-            .default_file_storage_provider()
+        let bytes = audio_storage(app_state, &session.file_upload)?
             .read_range(&session.file_upload.file_storage_path, byte_start, byte_end)
             .await?;
         let provider_audio_bytes = if byte_start == 0 {
@@ -1850,6 +1901,7 @@ async fn retry_failed_chunks(
             Some(chat_provider_headers_context),
             &pending,
             provider_audio_bytes,
+            Vec::new(),
         )
         .await
         {
@@ -1926,27 +1978,6 @@ async fn retry_failed_chunks(
     persist_session_metadata(app_state, session).await?;
 
     Ok(session_state_frame(session))
-}
-
-fn audio_transcription_reasoning_effort(provider_kind: &str, model_name: &str) -> ReasoningEffort {
-    if !matches!(provider_kind, "gemini" | "vertex_ai") {
-        return ReasoningEffort::None;
-    }
-
-    // Gemini 3 cannot disable thinking. Low maps to thinkingLevel=LOW in the
-    // Gemini adapter, whereas Budget(0) sends an unsupported zero thinkingBudget.
-    // Accept resource-qualified model names used by Vertex AI as well.
-    if model_name
-        .rsplit('/')
-        .next()
-        .unwrap_or(model_name)
-        .starts_with("gemini-3")
-    {
-        ReasoningEffort::Low
-    } else {
-        // Preserve the existing extraction behavior for earlier Gemini models.
-        ReasoningEffort::Budget(0)
-    }
 }
 
 #[cfg(test)]
@@ -2034,38 +2065,6 @@ mod tests {
     }
 
     #[test]
-    fn gemini_3_audio_uses_a_supported_thinking_level() {
-        for provider_kind in ["gemini", "vertex_ai"] {
-            for model_name in [
-                "gemini-3.8-flash",
-                "gemini-3-flash-preview",
-                "publishers/google/models/gemini-3.8-flash",
-            ] {
-                assert!(matches!(
-                    audio_transcription_reasoning_effort(provider_kind, model_name),
-                    ReasoningEffort::Low
-                ));
-            }
-        }
-    }
-
-    #[test]
-    fn audio_thinking_preserves_other_provider_behavior() {
-        assert!(matches!(
-            audio_transcription_reasoning_effort("gemini", "gemini-2.5-flash"),
-            ReasoningEffort::Budget(0)
-        ));
-        assert!(matches!(
-            audio_transcription_reasoning_effort("vertex_ai", "gemini-2.5-flash"),
-            ReasoningEffort::Budget(0)
-        ));
-        assert!(matches!(
-            audio_transcription_reasoning_effort("openai", "gpt-4o-audio-preview"),
-            ReasoningEffort::None
-        ));
-    }
-
-    #[test]
     fn validates_canonical_wav() {
         let wav = build_wav_from_pcm(&[0u8; 320]);
         validate_canonical_wav(&wav).expect("canonical WAV should validate");
@@ -2118,9 +2117,11 @@ mod tests {
             DictationClientControlFrame::Start {
                 chunk_duration_ms,
                 mode,
+                chat_id,
             } => {
                 assert_eq!(chunk_duration_ms, Some(5000));
                 assert!(matches!(mode, DictationMode::Dictation));
+                assert_eq!(chat_id, None);
             }
             _ => panic!("expected dictation start frame"),
         }
@@ -2129,7 +2130,7 @@ mod tests {
     #[test]
     fn parses_audio_dictation_start_with_conversational_mode() {
         let frame: DictationClientControlFrame = serde_json::from_str(
-            r#"{"type":"start","chunk_duration_ms":5000,"mode":"conversational"}"#,
+            r#"{"type":"start","chunk_duration_ms":5000,"mode":"conversational","chat_id":"c"}"#,
         )
         .expect("dictation start should parse");
 
@@ -2137,12 +2138,92 @@ mod tests {
             DictationClientControlFrame::Start {
                 chunk_duration_ms,
                 mode,
+                chat_id,
             } => {
                 assert_eq!(chunk_duration_ms, Some(5000));
                 assert!(matches!(mode, DictationMode::Conversational));
+                assert_eq!(chat_id.as_deref(), Some("c"));
             }
             _ => panic!("expected dictation start frame"),
         }
+    }
+
+    #[test]
+    fn a_turn_takes_the_recognizer_language_of_most_of_its_words() {
+        let turn = |pieces: &[(&str, Option<&str>)]| ConversationalTurn {
+            conversational: true,
+            languages: None,
+            chat_language: None,
+            pieces: pieces
+                .iter()
+                .enumerate()
+                .map(|(index, (text, language))| {
+                    (index, (text.to_string(), language.map(str::to_string)))
+                })
+                .collect(),
+        };
+        let mixed = turn(&[
+            ("Zeig mir bitte die Angebote", Some("de")),
+            ("okay", Some("en")),
+            ("", None),
+        ]);
+        assert_eq!(mixed.recognizer_language().as_deref(), Some("de"));
+        assert_eq!(mixed.text(), "Zeig mir bitte die Angebote okay");
+        assert_eq!(turn(&[("ja", None)]).recognizer_language(), None);
+        assert_eq!(
+            turn(&[("abc", Some("de")), ("xyz", Some("en"))]).recognizer_language(),
+            None
+        );
+    }
+
+    #[test]
+    fn the_recognizer_expects_the_chats_language_first() {
+        let languages = |candidates: &[&str]| SpokenLanguageResponse {
+            follow_speaker: true,
+            candidates: candidates.iter().map(|code| code.to_string()).collect(),
+            main: candidates.first().unwrap_or(&"en").to_string(),
+            allowed: Vec::new(),
+            own: Vec::new(),
+            app_language: "en".into(),
+            source: spoken_language_settings::SpokenLanguageSource::Deployment,
+            audience: None,
+            user_choice: true,
+        };
+        let turn = |candidates: &[&str], chat: Option<&str>| ConversationalTurn {
+            conversational: true,
+            languages: Some(languages(candidates)),
+            chat_language: chat.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(turn(&[], Some("de")).expected_languages(), ["de"]);
+        assert_eq!(
+            turn(&["en", "de", "fr"], Some("de")).expected_languages(),
+            ["de", "en", "fr"]
+        );
+        assert_eq!(turn(&["en", "de"], None).expected_languages(), ["en", "de"]);
+        assert!(turn(&[], None).expected_languages().is_empty());
+        assert!(
+            ConversationalTurn::default()
+                .expected_languages()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_completed_conversational_turn_carries_its_language() {
+        let value = serde_json::to_value(DictationServerControlFrame::Completed {
+            spoken_language: Some("de".into()),
+        })
+        .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"type": "completed", "spoken_language": "de"})
+        );
+        let dictation = serde_json::to_value(DictationServerControlFrame::Completed {
+            spoken_language: None,
+        })
+        .unwrap();
+        assert_eq!(dictation, serde_json::json!({"type": "completed"}));
     }
 
     #[test]
@@ -2155,11 +2236,14 @@ mod tests {
                 max_recording_duration_seconds: 5,
                 ..Default::default()
             },
-            audio_conversational: crate::config::AudioTranscriptionConfig {
-                enabled: true,
-                chunk_duration_seconds: 30,
-                max_attempts: 4,
-                max_recording_duration_seconds: 20,
+            audio_conversational: crate::config::AudioConversationalConfig {
+                transcription: crate::config::AudioTranscriptionConfig {
+                    enabled: true,
+                    chunk_duration_seconds: 30,
+                    max_attempts: 4,
+                    max_recording_duration_seconds: 20,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..Default::default()

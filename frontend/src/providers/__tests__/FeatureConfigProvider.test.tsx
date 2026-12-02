@@ -24,6 +24,7 @@ import {
   useSidebarFeature,
   useUserPreferencesFeature,
   useTraceFeature,
+  useScheduledFeature,
 } from "../FeatureConfigProvider";
 
 import type { ReactNode } from "react";
@@ -41,6 +42,54 @@ function createWrapper(
 }
 
 describe("FeatureConfigProvider", () => {
+  it("maps the Tools dropdown setting from the environment", () => {
+    mockEnv.mockReturnValue({ ...env(), keepToolsDropdownOpen: true });
+    const { result } = renderHook(() => useChatInputFeature(), {
+      wrapper: createWrapper(),
+    });
+    expect(result.current.keepToolsDropdownOpen).toBe(true);
+  });
+
+  it("maps the AI usage advisory opt-in from the environment", () => {
+    mockEnv.mockReturnValue({ ...env(), showUsageAdvisory: true });
+    const { result } = renderHook(() => useChatInputFeature(), {
+      wrapper: createWrapper(),
+    });
+    expect(result.current.showUsageAdvisory).toBe(true);
+  });
+
+  it("maps the actions on marked message text, each on its own flag", () => {
+    mockEnv.mockReturnValue({ ...env(), messageTextExplainEnabled: true });
+    const { result } = renderHook(() => useFeatureConfig(), {
+      wrapper: createWrapper(),
+    });
+    expect(result.current.messageTextActions).toEqual({
+      quoteEnabled: false,
+      explainEnabled: true,
+    });
+  });
+
+  it("maps deployment UI controls independently from message feedback", () => {
+    mockEnv.mockReturnValue({
+      ...vi.mocked(env)(),
+      messageEditingEnabled: false,
+      messageRegenerationEnabled: false,
+      readAloudEnabled: true,
+      chatHistoryFiltersEnabled: false,
+      messageFeedbackEnabled: true,
+    });
+    const { result } = renderHook(() => useFeatureConfig(), {
+      wrapper: createWrapper(),
+    });
+    expect(result.current.messageActions).toEqual({
+      editingEnabled: false,
+      regenerationEnabled: false,
+      readAloudEnabled: true,
+    });
+    expect(result.current.sidebar.chatHistoryFiltersEnabled).toBe(false);
+    expect(result.current.messageFeedback.enabled).toBe(true);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -79,6 +128,8 @@ describe("FeatureConfigProvider", () => {
       errorReportEnvironment: "test",
       userPreferencesEnabled: true,
       userPreferencesDataTabEnabled: true,
+      disclaimersTabEnabled: true,
+      budgetTabEnabled: true,
       messageFeedbackEditTimeLimitSeconds: null,
       maxUploadSizeBytes: 52428800, // 50 MB - matches backend default
       audioTranscriptionEnabled: false,
@@ -92,10 +143,15 @@ describe("FeatureConfigProvider", () => {
       sidebarLogoDarkPath: null,
       sidebarChatHistoryShowMetadata: true,
       chatSharingEnabled: false,
+      messageEditingEnabled: true,
+      messageRegenerationEnabled: true,
+      chatHistoryFiltersEnabled: true,
       msalClientId: null,
       msalAuthority: null,
       maskReasoningTraceText: false,
       desktopSidecarSettingsTabEnabled: false,
+      scheduledEnabled: false,
+      teamsAppName: null,
     });
   });
 
@@ -131,9 +187,11 @@ describe("FeatureConfigProvider", () => {
           maxSizeFormatted: "50 MB",
         },
         chatInput: {
+          mcpServersEnabled: false,
           autofocus: true,
+          keepToolsDropdownOpen: false,
           emptyStateLayout: "centered",
-          showUsageAdvisory: true,
+          showUsageAdvisory: false,
           maxFiles: 10,
         },
         audioTranscription: {
@@ -146,8 +204,12 @@ describe("FeatureConfigProvider", () => {
           maxRecordingDurationSeconds: 1200,
         },
         audioConversational: {
+          speechEnabled: false,
+          voiceCommandsEnabled: false,
+          voiceDecisionsEnabled: false,
           enabled: false,
           maxRecordingDurationSeconds: 1200,
+          talkOverVoice: false,
         },
         chatSharing: {
           enabled: false,
@@ -156,13 +218,20 @@ describe("FeatureConfigProvider", () => {
           showLogout: true,
         },
         assistants: {
+          mcpServersEnabled: false,
           enabled: false,
+          discoveryEnabled: false,
           delegationEnabled: false,
           delegationAllowBackground: false,
+          delegationDedicatedPicker: false,
+          delegationTasksEnabled: false,
+          delegationTasksAllowAsync: false,
           enableEditSharing: true,
+          enableDirectOrganizationSharing: true,
           usageViewEnabled: false,
           showRecentItems: false,
           showRecentItemsCollapsible: false,
+          toolsMenuDescriptionDisplay: "truncated",
           contextWarningThreshold: 0.5,
           contextFileContributorThreshold: 0.05,
           maxSystemPromptLength: null,
@@ -174,13 +243,22 @@ describe("FeatureConfigProvider", () => {
         userPreferences: {
           enabled: true,
           dataTabEnabled: true,
+          disclaimersTabEnabled: true,
+          budgetTabEnabled: true,
           mcpServersTabEnabled: false,
           desktopSidecarTabEnabled: false,
         },
         cloudProviders: {
           availableProviders: [],
           sharepointShowDisclaimer: false,
+          sharepointFileSearchEnabled: true,
         },
+        messageActions: {
+          editingEnabled: true,
+          regenerationEnabled: true,
+          readAloudEnabled: false,
+        },
+        messageTextActions: { quoteEnabled: false, explainEnabled: false },
         messageFeedback: {
           enabled: false,
           commentsEnabled: false,
@@ -198,6 +276,8 @@ describe("FeatureConfigProvider", () => {
           logoPath: null,
           logoDarkPath: null,
           chatHistoryShowMetadata: true,
+          chatHistoryFiltersEnabled: true,
+          chatHistorySources: [],
         },
         pinnedChats: {
           enabled: false,
@@ -205,6 +285,10 @@ describe("FeatureConfigProvider", () => {
         },
         trace: {
           maskReasoningText: false,
+        },
+        scheduled: {
+          enabled: false,
+          teamsAppName: null,
         },
       });
     });
@@ -281,7 +365,7 @@ describe("FeatureConfigProvider", () => {
 
       expect(result.current.upload.enabled).toBe(true);
       expect(result.current.chatInput.autofocus).toBe(false);
-      expect(result.current.chatInput.showUsageAdvisory).toBe(true);
+      expect(result.current.chatInput.showUsageAdvisory).toBe(false);
       expect(result.current.chatInput.maxFiles).toBe(7);
       expect(result.current.auth.showLogout).toBe(true);
     });
@@ -294,7 +378,9 @@ describe("FeatureConfigProvider", () => {
       });
 
       expect(result.current.chatInput).toEqual({
+        mcpServersEnabled: false,
         autofocus: true,
+        keepToolsDropdownOpen: false,
         emptyStateLayout: "centered",
         showUsageAdvisory: false,
         maxFiles: 10,
@@ -590,9 +676,11 @@ describe("FeatureConfigProvider", () => {
       });
 
       expect(result.current).toEqual({
+        mcpServersEnabled: false,
         autofocus: true,
+        keepToolsDropdownOpen: false,
         emptyStateLayout: "centered",
-        showUsageAdvisory: true,
+        showUsageAdvisory: false,
         maxFiles: 10,
       });
     });
@@ -790,8 +878,12 @@ describe("FeatureConfigProvider", () => {
       });
 
       expect(result.current).toEqual({
+        speechEnabled: false,
+        voiceCommandsEnabled: false,
+        voiceDecisionsEnabled: false,
         enabled: false,
         maxRecordingDurationSeconds: 1200,
+        talkOverVoice: false,
       });
     });
 
@@ -799,6 +891,9 @@ describe("FeatureConfigProvider", () => {
       mockEnv.mockReturnValue({
         audioConversationalEnabled: true,
         audioConversationalMaxRecordingDurationSeconds: 600,
+        approvalVoiceCommandsEnabled: true,
+        audioConversationalTalkOverVoice: true,
+        audioConversationalTalkOverVoiceMinSpeechMs: 700,
       });
 
       const { result } = renderHook(() => useAudioConversationalFeature(), {
@@ -806,8 +901,13 @@ describe("FeatureConfigProvider", () => {
       });
 
       expect(result.current).toEqual({
+        speechEnabled: false,
+        voiceCommandsEnabled: true,
+        voiceDecisionsEnabled: false,
         enabled: true,
         maxRecordingDurationSeconds: 600,
+        talkOverVoice: true,
+        talkOverVoiceMinSpeechMs: 700,
       });
     });
   });
@@ -869,6 +969,37 @@ describe("FeatureConfigProvider", () => {
     });
   });
 
+  describe("MCP surface configuration", () => {
+    it.each([
+      [false, undefined, undefined, false, false],
+      [true, undefined, undefined, true, true],
+      [true, false, undefined, false, true],
+      [true, undefined, false, true, false],
+      [false, true, undefined, true, false],
+      [false, undefined, true, false, true],
+    ])(
+      "resolves tab=%s chat=%s editor=%s with Office overrides",
+      (tab, chat, editor, expectedChat, expectedEditor) => {
+        mockEnv.mockReturnValue({
+          ...env(),
+          mcpServersTabEnabled: tab,
+          mcpServersInChatInputEnabled: chat,
+          mcpServersInAssistantEditorEnabled: editor,
+        });
+        // The Office add-in overrides chat advisory visibility in its shared shell.
+        const { result } = renderHook(() => useFeatureConfig(), {
+          wrapper: createWrapper({ chatInput: { showUsageAdvisory: false } }),
+        });
+        expect(result.current.userPreferences.mcpServersTabEnabled).toBe(tab);
+        expect(result.current.chatInput.mcpServersEnabled).toBe(expectedChat);
+        expect(result.current.assistants.mcpServersEnabled).toBe(
+          expectedEditor,
+        );
+        expect(result.current.chatInput.showUsageAdvisory).toBe(false);
+      },
+    );
+  });
+
   describe("useAssistantsFeature", () => {
     it("should return assistants config with the default context warning threshold", () => {
       const { result } = renderHook(() => useAssistantsFeature(), {
@@ -876,13 +1007,20 @@ describe("FeatureConfigProvider", () => {
       });
 
       expect(result.current).toEqual({
+        mcpServersEnabled: false,
         enabled: false,
+        discoveryEnabled: false,
         delegationEnabled: false,
         delegationAllowBackground: false,
+        delegationDedicatedPicker: false,
+        delegationTasksEnabled: false,
+        delegationTasksAllowAsync: false,
         enableEditSharing: true,
+        enableDirectOrganizationSharing: true,
         usageViewEnabled: false,
         showRecentItems: false,
         showRecentItemsCollapsible: false,
+        toolsMenuDescriptionDisplay: "truncated",
         contextWarningThreshold: 0.5,
         contextFileContributorThreshold: 0.05,
         maxSystemPromptLength: null,
@@ -903,8 +1041,10 @@ describe("FeatureConfigProvider", () => {
         disableChatInputAutofocus: false,
         disableLogout: false,
         assistantsEnabled: true,
+        assistantsEnableDirectOrganizationSharing: false,
         assistantsShowRecentItems: true,
         assistantsShowRecentItemsCollapsible: true,
+        assistantsToolsMenuDescriptionDisplay: "full",
         assistantContextWarningThreshold: 0.1,
         assistantContextFileContributorThreshold: 0.02,
         assistantsMaxSystemPromptLength: 10000,
@@ -928,12 +1068,18 @@ describe("FeatureConfigProvider", () => {
 
       expect(result.current).toEqual({
         enabled: true,
+        discoveryEnabled: false,
         delegationEnabled: false,
         delegationAllowBackground: false,
+        delegationDedicatedPicker: false,
+        delegationTasksEnabled: false,
+        delegationTasksAllowAsync: false,
         enableEditSharing: true,
+        enableDirectOrganizationSharing: false,
         usageViewEnabled: false,
         showRecentItems: true,
         showRecentItemsCollapsible: true,
+        toolsMenuDescriptionDisplay: "full",
         contextWarningThreshold: 0.1,
         contextFileContributorThreshold: 0.02,
         maxSystemPromptLength: 10000,
@@ -997,7 +1143,21 @@ describe("FeatureConfigProvider", () => {
       expect(result.current).toEqual({
         availableProviders: ["sharepoint"],
         sharepointShowDisclaimer: true,
+        sharepointFileSearchEnabled: true,
       });
+    });
+
+    it("honors disabled SharePoint file search from the backend environment", () => {
+      mockEnv.mockReturnValue({
+        ...vi.mocked(env)(),
+        sharepointEnabled: true,
+        sharepointFileSearchEnabled: false,
+      });
+      const { result } = renderHook(() => useCloudProvidersFeature(), {
+        wrapper: createWrapper(),
+      });
+      expect(result.current.sharepointFileSearchEnabled).toBe(false);
+      expect(result.current.availableProviders).toContain("sharepoint");
     });
   });
 
@@ -1128,6 +1288,8 @@ describe("FeatureConfigProvider", () => {
         logoPath: null,
         logoDarkPath: null,
         chatHistoryShowMetadata: true,
+        chatHistoryFiltersEnabled: true,
+        chatHistorySources: [],
       });
     });
 
@@ -1316,6 +1478,22 @@ describe("FeatureConfigProvider", () => {
       });
 
       expect(result.current.maskReasoningText).toBe(true);
+    });
+  });
+
+  describe("useScheduledFeature", () => {
+    it("carries the deployment's Teams app name from the environment", () => {
+      mockEnv.mockReturnValue({
+        ...env(),
+        scheduledEnabled: true,
+        teamsAppName: "Hugo",
+      });
+
+      const { result } = renderHook(() => useScheduledFeature(), {
+        wrapper: createWrapper(),
+      });
+
+      expect(result.current).toEqual({ enabled: true, teamsAppName: "Hugo" });
     });
   });
 });

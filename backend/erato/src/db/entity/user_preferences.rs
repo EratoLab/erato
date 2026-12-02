@@ -22,6 +22,27 @@ pub struct Model {
     pub starting_hub_assistant_id: Option<Uuid>,
     pub starting_assistant_id: Option<Uuid>,
     pub starting_assistant_cleared: bool,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub client_tool_file_approval: Option<String>,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub client_tool_decisions: Json,
+    pub teams_nudges_opted_out_at: Option<DateTimeWithTimeZone>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub time_zone: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub language: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub approval_speech_amount: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub approval_speech_wording: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub wait_lines_amount: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub reply_speech_wording: Option<String>,
+    pub reply_speech_show_in_chat: Option<bool>,
+    pub reply_speech_spoken: Option<bool>,
+    pub approval_speech_spoken: Option<bool>,
+    pub spoken_languages: Option<Vec<String>>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

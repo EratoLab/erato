@@ -3,15 +3,15 @@ use crate::distribution::runtime::McpAppState;
 use crate::models::user_tool_approval_setting::{UserToolDecision, decision_of};
 use crate::policy::engine::PolicyEngine;
 use crate::server::api::v1beta::me_profile_middleware::MeProfile;
-use crate::services::display_text::{
-    MAX_DISPLAY_DESCRIPTION_CHARS, MAX_DISPLAY_NAME_CHARS, sanitize_display_text,
-};
 use crate::services::mcp_manager::McpRequestAuthContext;
 use crate::services::mcp_oauth::{
     CompleteOauthAuthorizationParams, complete_oauth_authorization, disconnect_oauth_authorization,
     start_oauth_authorization,
 };
-use crate::services::mcp_session_manager::{McpServerConnectionStatus, is_tool_allowed_to_wait};
+use crate::services::mcp_session_manager::{
+    ENUMERATION_CHAT_ID, McpServerConnectionStatus, is_tool_allowed_to_wait,
+};
+use crate::services::mcp_tool_annotations::{McpToolAnnotationSources, ResolvedMcpTool};
 use crate::services::mcp_tool_approval::{
     McpToolEffectiveState, effective_mcp_tool_state, evaluate_mcp_tool_approval,
 };
@@ -19,6 +19,7 @@ use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
+use futures::{StreamExt, stream};
 use sea_orm::prelude::Uuid;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -35,6 +36,8 @@ pub enum McpServerStatusValue {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct McpServerStatus {
     pub id: String,
+    /// The operator's name for the server, else its id tidied up.
+    pub display_name: String,
     pub authentication_mode: String,
     pub connection_status: McpServerStatusValue,
 }
@@ -66,9 +69,11 @@ pub struct McpServerToolAnnotations {
     pub destructive_hint: bool,
     pub idempotent_hint: bool,
     pub open_world_hint: bool,
-    /// Whether the server declared any hints at all. Defaults are the
-    /// pessimistic reading, so an unannotated tool is not read-only.
+    /// Whether effective annotations are present, from the server or operator
+    /// configuration. This flag does not describe their source.
     pub annotated: bool,
+    /// The winning declaration for each hint, resolved by the backend.
+    pub sources: McpToolAnnotationSources,
 }
 
 /// What the configured approval policy does before running the tool.
@@ -144,6 +149,34 @@ pub struct ListMcpServerToolsResponse {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct McpAppViewQuery {
+    pub uri: String,
+}
+
+/// A tool's interactive view (MCP Apps), for the web app to show in a
+/// sandboxed frame loaded from `sandbox_origin`, with the tool call's
+/// `input` and `output`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct McpAppViewResponse {
+    /// The view's `ui://` URI.
+    pub uri: String,
+    /// The view document (`text/html;profile=mcp-app`), at most 8 MiB with
+    /// `ui`. Only ever shown inside the frame on `sandbox_origin`, never on
+    /// Erato's own origin.
+    pub html: String,
+    /// The resource's `_meta.ui` as the server declared it: `csp`
+    /// (`connectDomains`, `resourceDomains`, `frameDomains`,
+    /// `baseUriDomains`), `permissions`, `domain` and `prefersBorder`.
+    /// Absent when the server declared none: the view then gets no network.
+    #[schema(nullable = false, value_type = Object)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui: Option<serde_json::Value>,
+    /// The origin this server's views are loaded from
+    /// (`mcp_servers.<id>.mcp_apps.sandbox_origin`).
+    pub sandbox_origin: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct McpOauthCallbackQuery {
     pub code: String,
     pub state: String,
@@ -171,21 +204,28 @@ pub async fn list_mcp_servers(
     let auth_context = auth_context(&app_state, &me_user, user_id);
     let server_ids = authorized_server_ids(&mcp, &me_user, &policy).await?;
 
-    let mut servers = Vec::with_capacity(server_ids.len());
-    for server_id in server_ids {
-        let Some(config) = mcp.config.mcp_servers.get(&server_id) else {
-            continue;
-        };
-        let connection_status = mcp
-            .servers
-            .probe_connection(&server_id, &auth_context)
-            .await;
-        servers.push(McpServerStatus {
-            id: server_id,
-            authentication_mode: authentication_mode_name(&config.authentication).to_string(),
-            connection_status: map_status(connection_status),
-        });
-    }
+    let probes: Vec<_> = server_ids
+        .into_iter()
+        .filter_map(|server_id| {
+            let config = mcp.config.mcp_servers.get(&server_id)?;
+            let authentication_mode = authentication_mode_name(&config.authentication).to_string();
+            let display_name = mcp.config.mcp_server_display_name(&server_id);
+            let servers = &mcp.servers;
+            let auth_context = &auth_context;
+            Some(async move {
+                let connection_status = servers.probe_connection(&server_id, auth_context).await;
+                McpServerStatus {
+                    id: server_id,
+                    display_name,
+                    authentication_mode,
+                    connection_status: map_status(connection_status),
+                }
+            })
+        })
+        .collect();
+    // A slow server must not prevent other checks from starting or completing.
+    let mut servers: Vec<_> = stream::iter(probes).buffer_unordered(4).collect().await;
+    servers.sort_by(|a, b| a.id.cmp(&b.id));
 
     Ok(Json(ListMcpServersResponse { servers }))
 }
@@ -236,7 +276,7 @@ pub async fn list_mcp_server_tools(
         .tools
         .iter()
         .map(|tool| {
-            let name = tool.name.as_ref();
+            let name = tool.tool.name.as_ref();
             project_mcp_server_tool(
                 &global.approval,
                 tool,
@@ -256,43 +296,84 @@ pub async fn list_mcp_server_tools(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/me/mcp_servers/{server_id}/app_view",
+    params(
+        ("server_id" = String, Path, description = "Configured MCP server ID"),
+        ("uri" = String, Query, description = "The view's ui:// URI, as a tool call's result_details.view names it")
+    ),
+    responses(
+        (status = OK, body = McpAppViewResponse),
+        (status = FORBIDDEN, description = "The user is not authorized to access the MCP server"),
+        (status = NOT_FOUND, description = "The server is not configured or does not enable MCP Apps"),
+        (status = BAD_GATEWAY, description = "No tool of the server declares the view, or the view could not be read or was refused"),
+        (status = UNAUTHORIZED, description = "When no valid JWT token is provided")
+    ),
+    security(
+        ("bearer_auth" = [])
+    )
+)]
+pub async fn get_mcp_server_app_view(
+    State(app_state): State<AppState>,
+    Path(server_id): Path<String>,
+    Query(query): Query<McpAppViewQuery>,
+    Extension(me_user): Extension<MeProfile>,
+    Extension(policy): Extension<PolicyEngine>,
+) -> Result<Json<McpAppViewResponse>, StatusCode> {
+    let mcp = app_state.mcp_state().await;
+    let user_id = parse_user_id(&me_user)?;
+    let config = authorized_server_config(&mcp, &me_user, &policy, &server_id).await?;
+    let Some(sandbox_origin) = config
+        .mcp_apps
+        .sandbox_origin
+        .filter(|_| config.mcp_apps.enabled)
+    else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+    let auth_context = auth_context(&app_state, &me_user, user_id);
+    // Read outside any chat, like the server's tool listing; the view itself
+    // is kept per server and URI.
+    let view = mcp
+        .servers
+        .read_app_view(ENUMERATION_CHAT_ID, &server_id, &query.uri, &auth_context)
+        .await
+        .map_err(|error| {
+            tracing::warn!(server_id, uri = %query.uri, error = %error, "MCP Apps view not available");
+            StatusCode::BAD_GATEWAY
+        })?;
+    Ok(Json(McpAppViewResponse {
+        uri: view.uri.clone(),
+        html: view.html.clone(),
+        ui: view.ui.clone(),
+        sandbox_origin,
+    }))
+}
+
 /// Project one declared tool for a client. Decisions, the wait list and the
 /// call gates are all keyed by the name the server uses, so `name` leaves
 /// here untouched and only the display text is cleaned.
 fn project_mcp_server_tool(
     approval: &crate::config::McpToolApprovalConfig,
-    tool: &rmcp::model::Tool,
+    resolved: &ResolvedMcpTool,
     user_decision: Option<UserToolDecision>,
     is_wait_tool: bool,
 ) -> McpServerTool {
-    let verdict = evaluate_mcp_tool_approval(approval, tool);
+    let tool = &resolved.tool;
+    let verdict = evaluate_mcp_tool_approval(approval, tool, resolved.approval_argument.as_deref());
     let name = tool.name.to_string();
-    let title = [
-        tool.title.as_deref(),
-        tool.annotations
-            .as_ref()
-            .and_then(|annotations| annotations.title.as_deref()),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|candidate| sanitize_display_text(candidate, MAX_DISPLAY_NAME_CHARS).text)
-    .find(|candidate| !candidate.is_empty())
-    .unwrap_or_else(|| sanitize_display_text(&name, MAX_DISPLAY_NAME_CHARS).text);
-    let description = tool
-        .description
-        .as_deref()
-        .map(|value| sanitize_display_text(value, MAX_DISPLAY_DESCRIPTION_CHARS))
-        .filter(|value| !value.text.is_empty());
+    let display = crate::services::tool_display::tool_display_metadata(tool);
     McpServerTool {
-        title,
-        description_truncated: description.as_ref().is_some_and(|value| value.truncated),
-        description: description.map(|value| value.text),
+        title: display.title,
+        description_truncated: display.description_truncated,
+        description: display.description,
         annotations: McpServerToolAnnotations {
             read_only_hint: verdict.annotations.read_only_hint,
             destructive_hint: verdict.annotations.destructive_hint,
             idempotent_hint: verdict.annotations.idempotent_hint,
             open_world_hint: verdict.annotations.open_world_hint,
             annotated: verdict.annotated,
+            sources: resolved.sources,
         },
         policy: if verdict.requires_approval {
             McpServerToolPolicy::Ask
@@ -300,7 +381,7 @@ fn project_mcp_server_tool(
             McpServerToolPolicy::Auto
         },
         user_decision: user_decision.into(),
-        effective: effective_mcp_tool_state(approval, &verdict, user_decision),
+        effective: effective_mcp_tool_state(approval, &verdict, user_decision).0,
         is_wait_tool,
         name,
     }
@@ -484,6 +565,7 @@ fn auth_context<'a>(
         user_id: Some(user_id),
         oidc_token: Some(&me_user.oidc_token),
         access_token: me_user.access_token.as_deref(),
+        ..Default::default()
     }
 }
 
@@ -589,6 +671,7 @@ fn oauth_callback_url(headers: &HeaderMap) -> Result<String, StatusCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::display_text::MAX_DISPLAY_NAME_CHARS;
 
     fn tool_row(name: &str, title: &str) -> McpServerTool {
         McpServerTool {
@@ -602,6 +685,7 @@ mod tests {
                 idempotent_hint: false,
                 open_world_hint: true,
                 annotated: false,
+                sources: Default::default(),
             },
             policy: McpServerToolPolicy::Auto,
             user_decision: McpServerToolUserDecision::None,
@@ -634,7 +718,17 @@ mod tests {
             preset: crate::config::McpToolApprovalPreset::Restrictive,
             allow_always: true,
         };
-        project_mcp_server_tool(&approval, &tool, Some(UserToolDecision::Denied), false)
+        let config = serde_json::from_value(serde_json::json!({
+            "transport_type": "streamable_http", "url": "https://example.com/mcp"
+        }))
+        .unwrap();
+        let resolved = crate::services::mcp_tool_annotations::resolve_tool_annotations(
+            tool,
+            &config,
+            &Default::default(),
+            &Default::default(),
+        );
+        project_mcp_server_tool(&approval, &resolved, Some(UserToolDecision::Denied), false)
     }
 
     #[test]

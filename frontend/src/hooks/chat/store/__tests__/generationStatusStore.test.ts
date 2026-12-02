@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   seedGenerationStatusFromListing,
   selectAttentionCount,
+  selectAwaitingDeliveryCount,
   selectPollDriverCount,
   selectRunningCount,
   useGenerationStatusStore,
+  waitsOnly,
 } from "../generationStatusStore";
 
 import type { GeneratingChat } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -40,6 +42,7 @@ describe("generationStatusStore", () => {
     useGenerationStatusStore.setState({
       statusByChatId: {},
       currentChatId: null,
+      awaitingDeliveryChatIds: {},
     });
   });
 
@@ -396,22 +399,60 @@ describe("generationStatusStore", () => {
       expect(store().statusByChatId).toEqual({});
       expect(store().currentChatId).toBeNull();
     });
+
+    // Both halves below were added by this PR and neither was pinned: the only
+    // clearStatus test used a chat with no delivery entry, and `beforeEach`
+    // resets through `setState` rather than `reset()`, so the new field in
+    // `reset` was unreachable from any test. Reverting `clearStatus` to its old
+    // body and dropping `awaitingDeliveryChatIds: {}` from `reset` left the
+    // whole frontend suite green.
+    //
+    // Most callers self-heal, because `seedGenerationStatusFromListing` clears
+    // the flag for every row it sees. The case that cannot is a chat archived
+    // under a non-"all" status filter: it is dropped from every listing, so no
+    // later seed can ever reach it, and a stale entry holds the poll open at its
+    // fast cadence forever for a chat the store has otherwise forgotten.
+    it("takes the delivery flag with it, per chat and on reset", () => {
+      store().seedRunning("chat-1", iso(0));
+      store().setAwaitingDelivery("chat-1", true);
+      expect(selectAwaitingDeliveryCount(store())).toBe(1);
+
+      store().clearStatus("chat-1");
+      expect(statusOf("chat-1")).toBeUndefined();
+      expect(selectAwaitingDeliveryCount(store())).toBe(0);
+
+      store().setAwaitingDelivery("chat-2", true);
+      expect(selectAwaitingDeliveryCount(store())).toBe(1);
+
+      store().reset();
+      expect(store().awaitingDeliveryChatIds).toEqual({});
+    });
   });
 
   describe("seedGenerationStatusFromListing", () => {
     it("seeds running and parked rows but never an archived one", () => {
       seedGenerationStatusFromListing([
-        { id: "running", active_generation_started_at: iso(0) },
-        { id: "parked", pending_tool_approval_at: iso(0) },
+        {
+          id: "running",
+          active_generation_started_at: iso(0),
+          delegated_runs_in_flight: false,
+        },
+        {
+          id: "parked",
+          pending_tool_approval_at: iso(0),
+          delegated_runs_in_flight: false,
+        },
         {
           id: "archived-running",
           active_generation_started_at: iso(0),
           archived_at: iso(1000),
+          delegated_runs_in_flight: false,
         },
         {
           id: "archived-parked",
           pending_tool_approval_at: iso(0),
           archived_at: iso(1000),
+          delegated_runs_in_flight: false,
         },
       ]);
 
@@ -419,6 +460,53 @@ describe("generationStatusStore", () => {
       expect(statusOf("parked")?.kind).toBe("action_required");
       expect(statusOf("archived-running")).toBeUndefined();
       expect(statusOf("archived-parked")).toBeUndefined();
+    });
+
+    it("counts an awaited delivery as a poll driver without touching the run state", () => {
+      // An origin can be running its own turn while a delegated run still
+      // owes it a result: two reasons to poll, but one chat.
+      seedGenerationStatusFromListing([
+        {
+          id: "origin",
+          active_generation_started_at: iso(0),
+          delegated_runs_in_flight: true,
+        },
+      ]);
+      expect(selectPollDriverCount(store())).toBe(1);
+      expect(statusOf("origin")?.kind).toBe("running");
+      expect(store().awaitingDeliveryChatIds.origin).toBe(true);
+
+      // The false edge really clears, and clearing it leaves the generation
+      // state alone — the two state spaces are orthogonal.
+      seedGenerationStatusFromListing([
+        {
+          id: "origin",
+          active_generation_started_at: iso(0),
+          delegated_runs_in_flight: false,
+        },
+      ]);
+      expect(store().awaitingDeliveryChatIds.origin).toBeUndefined();
+      expect(statusOf("origin")?.kind).toBe("running");
+      expect(selectPollDriverCount(store())).toBe(1);
+
+      // A chat with no generation markers at all still drives the poll while
+      // it is owed a result, and gains no generation status for it.
+      seedGenerationStatusFromListing([
+        { id: "other", delegated_runs_in_flight: true },
+      ]);
+      expect(selectPollDriverCount(store())).toBe(2);
+      expect(selectAwaitingDeliveryCount(store())).toBe(1);
+      expect(statusOf("other")).toBeUndefined();
+
+      // A row from a cached page written before the field existed carries
+      // `undefined`, which must read as "not in flight".
+      seedGenerationStatusFromListing([
+        { id: "legacy" } as Parameters<
+          typeof seedGenerationStatusFromListing
+        >[0][number],
+      ]);
+      expect(store().awaitingDeliveryChatIds.legacy).toBeUndefined();
+      expect(selectPollDriverCount(store())).toBe(2);
     });
   });
 
@@ -430,6 +518,58 @@ describe("generationStatusStore", () => {
       chat_id: chatId,
       state: "action_required",
       started_at: iso(pendingAtOffsetMs),
+    });
+
+    it("records a stop with nothing to decide, from the listing and the poll", () => {
+      seedGenerationStatusFromListing([
+        {
+          id: "chat-1",
+          pending_tool_approval_at: iso(0),
+          pending_approval_waiting_only: true,
+          delegated_runs_in_flight: false,
+        },
+      ]);
+      expect(statusOf("chat-1")).toMatchObject({
+        kind: "action_required",
+        waitingOnly: true,
+      });
+      store().applyPollSnapshot([
+        { ...pendingEntry("chat-2"), waiting_only: true },
+      ]);
+      expect(statusOf("chat-2")).toMatchObject({
+        kind: "action_required",
+        waitingOnly: true,
+      });
+    });
+
+    it("follows the same park when its task starts to ask, and back", () => {
+      store().applyPollSnapshot([
+        { ...pendingEntry("chat-1"), waiting_only: true },
+      ]);
+      const seenAt = statusOf("chat-1");
+      store().applyPollSnapshot([pendingEntry("chat-1")]);
+      expect(statusOf("chat-1")).toMatchObject({
+        kind: "action_required",
+        waitingOnly: false,
+        startedAt: seenAt?.startedAt,
+      });
+      store().applyPollSnapshot([
+        { ...pendingEntry("chat-1"), waiting_only: true },
+      ]);
+      expect(statusOf("chat-1")).toMatchObject({ waitingOnly: true });
+    });
+
+    it("reads a park as waiting only from its entry alone", () => {
+      store().applyPollSnapshot([
+        { ...pendingEntry("waits"), waiting_only: true },
+        pendingEntry("asks"),
+        runningEntry("runs"),
+      ]);
+      expect(waitsOnly(statusOf("waits"))).toBe(true);
+      // Not a park that asks, a running chat or a chat the store does not know.
+      expect(waitsOnly(statusOf("asks"))).toBe(false);
+      expect(waitsOnly(statusOf("runs"))).toBe(false);
+      expect(waitsOnly(statusOf("unknown"))).toBe(false);
     });
 
     it("seeds a durable action-required entry", () => {
@@ -492,6 +632,28 @@ describe("generationStatusStore", () => {
       // A genuinely newer park shows up again.
       store().seedActionRequired("chat-1", iso(60_000));
       expect(statusOf("chat-1")).toMatchObject({ kind: "action_required" });
+    });
+
+    it("restoreStatus puts back what a prompt seeded over, unless the entry changed since", () => {
+      store().seedRunning("chat-1", iso(0));
+      const saved = statusOf("chat-1");
+      store().seedActionRequired("chat-1", iso(5_000));
+      const seeded = statusOf("chat-1");
+      store().restoreStatus("chat-1", seeded, saved);
+      expect(statusOf("chat-1")).toBe(saved);
+
+      store().seedActionRequired("chat-1", iso(6_000));
+      const prompted = statusOf("chat-1");
+      store().applyPollSnapshot([pendingEntry("chat-1", 7_000)]);
+      store().restoreStatus("chat-1", prompted, saved);
+      expect(statusOf("chat-1")).toMatchObject({
+        kind: "action_required",
+        startedAt: iso(7_000),
+      });
+
+      store().seedActionRequired("chat-2", iso(0));
+      store().restoreStatus("chat-2", statusOf("chat-2"), undefined);
+      expect(statusOf("chat-2")).toBeUndefined();
     });
 
     it("poll snapshot flips a running chat to action required", () => {

@@ -22,6 +22,23 @@
     overscroll-behavior: none;
   }
 
+  /* Erato's own route links (root-relative, opened in place): holding one on
+     iOS opens a preview of the target page, which inside an app's web view
+     loads without the session and shows the sign-in page. Without the
+     preview the hold selects the label instead, so touch screens drop that
+     too. Links in answers open a new tab or an /api/ file and keep the
+     system menu. */
+  a[href^="/"]:not([target], [href^="/api/"]) {
+    -webkit-touch-callout: none;
+  }
+
+  @media (pointer: coarse) {
+    a[href^="/"]:not([target], [href^="/api/"]) {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  }
+
   /* Native checkboxes/radios ignore border/background utilities; accent-color
      is the only themable knob without replacing the control. */
   input[type="checkbox"],
@@ -164,6 +181,10 @@
   --theme-fg-secondary: #374151;
   --theme-fg-muted: #6b7280;
   --theme-fg-accent: #1f2937; /* Monochrome accent text */
+  --theme-diff-added-fg: #1c6640;
+  --theme-diff-added-bg: #e6f3eb;
+  --theme-diff-removed-fg: #91354b;
+  --theme-diff-removed-bg: #fbe9ed;
 
   /* Primary action */
   --theme-action-primary-bg: #1f2937;
@@ -219,6 +240,7 @@
     black 6%
   );
   --theme-message-controls: var(--theme-bg-secondary);
+  --theme-highlight-mark: #e2e8f0;
   --theme-code-inline-bg: #f3f4f6;
   --theme-code-inline-fg: #1f2937;
   --theme-code-inline-border: #e5e7eb;
@@ -290,6 +312,9 @@
   --theme-layout-attachment-tile-medium-media-size: 7rem;
   --theme-layout-attachment-tile-medium-doc-max-width: 18rem;
   --theme-layout-attachment-tile-staged-max-height: 12rem;
+  --theme-layout-composer-context-chip-height: calc(3.25rem + 2px);
+  --theme-layout-composer-context-area-max-height: 16.5rem;
+  --theme-layout-composer-context-detail-width: 24rem;
   --theme-layout-sidebar-width: 17.5rem;
   --theme-layout-sidebar-slim-width: 4rem;
   --theme-layout-dropdown-min-width: 12rem;
@@ -364,6 +389,15 @@
   --theme-starter-prompt-icon-fg: var(--theme-fg-primary);
   --theme-starter-prompt-title-fg: var(--theme-fg-primary);
   --theme-starter-prompt-subtitle-fg: var(--theme-fg-secondary);
+
+  /* Selectable rows. Not in theme.json's radius/spacing maps: a theme.css
+     sets them. The rules repeat these values as fallbacks. */
+  --theme-radius-selectable-row: 0;
+  --theme-spacing-window-gutter: 1.5rem;
+  --theme-spacing-selectable-row-height: 2.25rem;
+  --theme-spacing-selectable-row-padding-y: 0.4375rem;
+  --theme-spacing-selectable-row-padding-x: var(--theme-spacing-window-gutter);
+  --theme-selectable-row-selected-bg: var(--theme-bg-secondary);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -387,6 +421,10 @@
     --theme-fg-secondary: #e5e7eb;
     --theme-fg-muted: #9ca3af;
     --theme-fg-accent: #e5e7eb; /* Monochrome accent text */
+    --theme-diff-added-fg: #a7f3d0;
+    --theme-diff-added-bg: #143e2d;
+    --theme-diff-removed-fg: #fecdd3;
+    --theme-diff-removed-bg: #51212e;
 
     /* Primary action */
     --theme-action-primary-bg: #1f2937;
@@ -442,6 +480,7 @@
       white 8%
     );
     --theme-message-controls: var(--theme-bg-secondary);
+    --theme-highlight-mark: rgba(255, 255, 255, 0.16);
     --theme-code-inline-bg: #374151;
     --theme-code-inline-fg: #f3f4f6;
     --theme-code-inline-border: #4b5563;
@@ -503,7 +542,7 @@ body {
    Rings are keyed to :focus-visible only, so mouse clicks never leave a
    lingering ring; keyboard navigation still gets the full indicator. */
 .focus-ring {
-  @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-focus focus-visible:ring-offset-2;
+  @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-focus focus-visible:ring-offset-2 focus-visible:ring-offset-theme-bg-primary;
 }
 
 .focus-ring-tight {
@@ -562,6 +601,20 @@ body {
     border-radius: var(--theme-radius-control);
   }
 
+  /* A card's own row of buttons in a slim pane takes the compact size, under a
+     mouse only: a finger keeps the full target. The buttons stay size "sm" so
+     a theme's data-geometry rules still reach them; two classes outrank the
+     button's own geometry and type scale. */
+  @media (max-width: 639.98px) and (hover: hover) and (pointer: fine) {
+    .card-actions .btn-geometry-sm {
+      padding-block: 0.25rem;
+      min-height: 0;
+      min-width: 0;
+      font-size: var(--theme-font-size-xs);
+      line-height: var(--theme-line-height-xs);
+    }
+  }
+
   /* The capsule/circle dialect. A capsule is a text label plus inline padding
      and reads the pill token; a circle is an intrinsic square with no label
      and declares 50%, so a theme softening the pill radius — which is what
@@ -596,6 +649,140 @@ body {
     padding: var(--theme-spacing-dropdown-chrome-padding);
   }
 
+  /* A phone held in the hand (narrow, no hovering pointer; the condition of
+     useIsNarrowTouchScreen): controls reach the 44 pt tap size iOS uses by
+     default, never below a larger theme size. The composer keeps its own
+     sizes: its bar is at least that tall, and a 44 pt row of buttons inside
+     it would make the one-line field taller than Messages' bar. */
+  @media (max-width: 639.98px) {
+    @media not all and (hover: hover) and (pointer: fine) {
+      :is(.btn-geometry-icon-sm, .btn-geometry-sm):where(
+          :not([data-ui="chat-input-controls"] *)
+        ) {
+        --touch-control-box: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height) - 0.25rem
+        );
+      }
+
+      .btn-geometry-icon-sm:where(:not([data-ui="chat-input-controls"] *)) {
+        width: var(--touch-control-box);
+        height: var(--touch-control-box);
+      }
+
+      .btn-geometry-sm:where(:not([data-ui="chat-input-controls"] *)) {
+        min-height: var(--touch-control-box);
+        min-width: var(--touch-control-box);
+      }
+
+      .btn-geometry-icon-md:where(:not([data-ui="chat-input-controls"] *)) {
+        width: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height)
+        );
+        height: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height)
+        );
+      }
+
+      .btn-geometry-md:where(:not([data-ui="chat-input-controls"] *)) {
+        min-height: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height)
+        );
+        min-width: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height)
+        );
+      }
+
+      .btn-geometry-icon-lg:where(:not([data-ui="chat-input-controls"] *)) {
+        width: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height) + 0.25rem
+        );
+        height: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height) + 0.25rem
+        );
+      }
+
+      .btn-geometry-lg:where(:not([data-ui="chat-input-controls"] *)) {
+        min-height: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height) + 0.25rem
+        );
+        min-width: max(
+          var(--touch-target-min),
+          var(--theme-spacing-control-min-height) + 0.25rem
+        );
+      }
+
+      .modal-close-geometry {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: var(--touch-target-min);
+        min-height: var(--touch-target-min);
+      }
+
+      .dropdown-item-geometry {
+        min-height: var(--touch-target-min);
+      }
+    }
+  }
+
+  /* Inside an app with system glass (see the glass section at the end) the
+     platform shapes buttons: capsules, and circles for icon buttons, whatever
+     the theme's radius. 9999px rather than the pill token, which a theme's
+     legacy borderRadius overwrites. A theme keeps its own corners with
+     `shapes: "theme"`. */
+  :where(html[data-system-glass]:not([data-theme-shapes="theme"]))
+    :is(.btn-geometry-sm, .btn-geometry-md, .btn-geometry-lg) {
+    border-radius: 9999px;
+  }
+
+  :where(html[data-system-glass]:not([data-theme-shapes="theme"]))
+    :is(.btn-geometry-icon-sm, .btn-geometry-icon-md, .btn-geometry-icon-lg) {
+    border-radius: 50%;
+  }
+
+  /* There the composer at the foot of a chat floats over the list, which
+     runs on under it down to the screen's edge and pads its end by the
+     overlap (MessageList). ChatEmptyStateLayout publishes the composer's
+     height; the bottom safe area is the app viewport's padding, which the
+     list reaches into by the same overlap. Not while a notice stands below
+     the composer: the list would run under it, and it paints no surface. */
+  html[data-system-glass]
+    [data-ui="chat-conversation-shell"]:has(> [data-ui="welcome-below"]:empty) {
+    --chat-composer-overlap: calc(
+      var(--chat-composer-height, 0px) + var(--safe-area-bottom)
+    );
+  }
+
+  html[data-system-glass]
+    [data-ui="chat-conversation-shell"]:has(> [data-ui="welcome-below"]:empty)
+    [data-ui="chat-body"] {
+    scroll-padding-bottom: var(--chat-composer-overlap);
+  }
+
+  html[data-system-glass]
+    [data-ui="chat-conversation-shell"]:has(> [data-ui="welcome-below"]:empty)
+    > [data-ui="composer-cluster"] {
+    position: relative;
+    z-index: 10;
+    margin-top: calc(-1 * var(--chat-composer-overlap));
+    pointer-events: none;
+  }
+
+  html[data-system-glass]
+    [data-ui="chat-conversation-shell"]:has(> [data-ui="welcome-below"]:empty)
+    > [data-ui="composer-cluster"]
+    :is(form > *, [data-ui="delegated-runs-section"]) {
+    pointer-events: auto;
+  }
+
   /* Popover panel shape, keyed on the two shape attributes rather than
      compounded onto .popover-panel-geometry, the class a panel carries
      alongside them: a bare attribute selector stays one specificity step below
@@ -622,6 +809,12 @@ body {
 
   [data-popover-position="absolute"] {
     position: absolute;
+  }
+
+  /* After the `fixed` rule and at its specificity, so it only lifts the floor
+     that rule sets. */
+  [data-popover-floor="none"] {
+    min-width: 0;
   }
 
   /* The card family. A card is a frame carrying .card-geometry and one inset,
@@ -737,6 +930,16 @@ body {
     min-height: var(--theme-spacing-input-min-height);
   }
 
+  [data-ui="chat-input-controls"] {
+    container: composer-controls / inline-size;
+  }
+
+  @container composer-controls (max-width: 639px) {
+    .assistant-picker-label {
+      display: none;
+    }
+  }
+
   .chat-input-controls-geometry {
     gap: calc(var(--theme-spacing-control-gap) / 2);
   }
@@ -764,6 +967,12 @@ body {
     border: 0;
     background: transparent;
     color: inherit;
+  }
+
+  /* The passage an open Explain card belongs to. Painted through the CSS
+     Custom Highlight API, so the rendered markdown stays untouched. */
+  ::highlight(erato-explain-passage) {
+    background-color: var(--theme-highlight-mark);
   }
 
   pre.message-content-raw-block {
@@ -833,6 +1042,28 @@ body {
   /* A notice stands in a row of chips, so it takes the chip corner rather than
      a token of its own and follows a card that reshapes them. */
   .attachment-notice-geometry {
+    border-radius: var(--attachment-tile-radius, var(--theme-radius-base));
+  }
+
+  /* Composer context chips stand in the same rows as file tiles and share
+     their anatomy, so they read the tile corner and default to a document
+     tile's height: two lines, its padding and its border. */
+  .composer-context-chip-geometry {
+    height: var(--theme-layout-composer-context-chip-height);
+    border-radius: var(--attachment-tile-radius, var(--theme-radius-base));
+  }
+
+  /* "+N more" and "Show less" are controls rather than items, so they stay
+     one line high and wear the chip corner. */
+  .composer-context-more-geometry {
+    height: 2rem;
+    border-radius: var(--attachment-tile-radius, var(--theme-radius-base));
+  }
+
+  /* The always-visible (x)/(+): a 24px target (WCAG 2.5.8) inside the chip. */
+  .composer-context-control-geometry {
+    width: 1.5rem;
+    height: 1.5rem;
     border-radius: var(--attachment-tile-radius, var(--theme-radius-base));
   }
 
@@ -941,10 +1172,251 @@ body {
       transform: rotate(360deg);
     }
   }
+
+  /* A list with a detail pane, in a declared class so a theme has one stable
+     hook for it. MASTER_DETAIL_OVERLAY_QUERY repeats the breakpoint for script;
+     a test keeps the two equal. */
+  .master-detail-geometry {
+    position: relative;
+    display: grid;
+    flex: 1 1 0%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .master-detail-geometry[data-detail-open] {
+    grid-template-columns: minmax(0, 1fr) var(--master-detail-width, 24rem);
+  }
+
+  @media (max-width: 40rem) {
+    .master-detail-geometry[data-detail-open] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .master-detail-geometry > [data-ui="master-detail-detail"] {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      width: min(100%, var(--master-detail-width, 24rem));
+      box-shadow: var(--theme-elevation-modal);
+    }
+  }
+
+  /* A row that frames a checkbox (SelectableRow). Every cell is always
+     rendered, so the grid areas hold whichever slots a row leaves empty. The
+     divider colour comes from .selectable-row-skin. The end column fits a
+     medium date with a short time in every shipped locale (en is the widest,
+     about 143px in Geist at text-sm); a longer value truncates. */
+  .selectable-row-geometry {
+    display: grid;
+    grid-template-columns:
+      1.5rem 1rem minmax(0, 1fr) var(--selectable-row-meta-width, 9.5rem)
+      var(--selectable-row-end-width, 9.25rem) 1.375rem;
+    grid-template-areas: "check icon title meta end trailing";
+    column-gap: 0.625rem;
+    align-items: center;
+    min-height: var(--theme-spacing-selectable-row-height, 2.25rem);
+    padding: var(--theme-spacing-selectable-row-padding-y, 0.4375rem)
+      var(--theme-spacing-selectable-row-padding-x, 1.5rem);
+    border-radius: var(--theme-radius-selectable-row, 0);
+    border-block-start-width: 1px;
+    border-block-start-style: solid;
+  }
+
+  /* Beside a detail pane the row's title keeps the room. */
+  .master-detail-geometry[data-detail-open] .selectable-row-geometry {
+    --selectable-row-meta-width: 6.5rem;
+    --selectable-row-end-width: 6rem;
+  }
+
+  /* Stacked: the title spans the second line's two cells. Meta takes only its
+     own width (and truncates first), so "· end" follows it inline instead of
+     sitting at the far edge. */
+  .selectable-row-geometry[data-layout="stacked"] {
+    grid-template-columns:
+      1.5rem 1rem minmax(0, max-content) minmax(max-content, 1fr)
+      1.375rem;
+    grid-template-areas:
+      "check icon title title trailing"
+      "check icon meta end trailing";
+    row-gap: 0.125rem;
+  }
+
+  .selectable-row-geometry > [data-ui="selectable-row-check"] {
+    grid-area: check;
+  }
+
+  .selectable-row-geometry > [data-ui="selectable-row-icon"] {
+    grid-area: icon;
+  }
+
+  .selectable-row-geometry > [data-ui="selectable-row-title"] {
+    grid-area: title;
+  }
+
+  .selectable-row-geometry > [data-ui="selectable-row-meta"] {
+    grid-area: meta;
+  }
+
+  .selectable-row-geometry > [data-ui="selectable-row-end"] {
+    grid-area: end;
+  }
+
+  .selectable-row-geometry > [data-ui="selectable-row-trailing"] {
+    grid-area: trailing;
+  }
+
+  .selectable-row-geometry[data-layout="stacked"]
+    > [data-ui="selectable-row-end"] {
+    text-align: start;
+  }
+
+  .selectable-row-geometry[data-layout="stacked"]
+    > [data-ui="selectable-row-meta"]:not(:empty)
+    + [data-ui="selectable-row-end"]:not(:empty)::before {
+    content: "\00B7";
+    content: "\00B7" / "";
+    margin-inline-end: 0.375rem;
+  }
+
+  /* Determinate progress. Colours come from .progress-skin. */
+  .progress-geometry {
+    display: block;
+    overflow: hidden;
+    block-size: 0.5rem;
+    border-radius: var(--theme-radius-pill);
+  }
+
+  .progress-geometry[data-size="sm"] {
+    block-size: 0.25rem;
+  }
+
+  /* The page beside the sidebar. On a narrow screen the open sidebar pushes
+     it aside by the sidebar's width, and it shows as a card over the
+     sidebar, from the screen's top to its bottom: two unblurred copies of
+     its box, shifted by the system bars' heights, fill their strips with the
+     colour the body shows there, and the card's outline clips the page and
+     them. The stacking holds whenever the page can be pushed; the shape
+     only while it is pushed or moving ([data-sidebar-moving] while it
+     follows a finger or settles after one), so the closed page keeps its
+     square edges. */
+  .sidebar-page-geometry[data-sidebar-pushable] {
+    position: relative;
+    /* Over the sidebar (z-40), which paints round the card's corners. */
+    z-index: 41;
+  }
+
+  .sidebar-page-geometry[data-sidebar-pushed],
+  .sidebar-page-geometry[data-sidebar-moving] {
+    box-shadow:
+      0 calc(-1 * var(--sidebar-page-top-reach, var(--safe-area-top, 0px))) 0 0
+        var(--theme-shell-page),
+      0 var(--safe-area-bottom, 0px) 0 0 var(--theme-shell-page);
+    clip-path: inset(
+      calc(-1 * var(--sidebar-page-top-reach, var(--safe-area-top, 0px))) 0
+        calc(-1 * var(--safe-area-bottom, 0px)) 0 round
+        var(--sidebar-page-radius, var(--theme-radius-card))
+    );
+  }
+
+  /* The pushed page reaches past the screen's right edge; clipped there, it
+     gives a scrollIntoView inside it nothing to scroll sideways. Only
+     sideways: the card reaches under the system bars. */
+  :has(
+    > .sidebar-page-geometry[data-sidebar-pushed],
+    > .sidebar-page-geometry[data-sidebar-moving]
+  ) {
+    overflow-x: clip;
+  }
+
+  /* The layer over the pushed page (data-ui="sidebar-scrim") moves and rounds
+     with it. */
+  .sidebar-scrim-geometry {
+    border-radius: var(--sidebar-page-radius, var(--theme-radius-card));
+  }
+
+  .sidebar-page-geometry[data-sidebar-pushed],
+  .sidebar-scrim-geometry[data-sidebar-pushed] {
+    transform: translateX(
+      var(--sidebar-width-override, var(--theme-layout-sidebar-width))
+    );
+  }
 }
 
 .theme-transition {
   @apply transition-[background-color,border-color,color,fill,stroke,opacity,box-shadow,transform] duration-150 ease-in-out motion-reduce:transition-none;
+}
+
+/* Where the page reaches the screen edges (viewport-fit=cover), the system
+   reports what its bars and display cutouts cover. An embedding shell can
+   re-declare these. */
+:root {
+  /* iOS's default tap size and the gap its bar buttons keep from the screen
+     edge, used by the phone rules below. px, so Erato's own smaller text size
+     cannot shrink a target. */
+  --touch-target-min: 44px;
+  --phone-edge-inset: 1rem;
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+}
+
+/* The app's outer box. 100vh is the browser's tallest viewport on a phone
+   and runs under its toolbar; dvh is what is visible. */
+.app-viewport {
+  height: 100dvh;
+  padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom)
+    var(--safe-area-left);
+}
+
+/* The box paints nothing, so its padding shows the body. Safari also tints
+   its status bar with the body's colour. */
+body:has(.app-viewport) {
+  background: var(--theme-shell-page);
+}
+
+/* A phone's on-screen keyboard does not resize the page
+   (useVirtualKeyboardViewport). With "open" the box and the fixed layers over
+   it take what is left visible; with "covers" (useKeyboardCoversPage) only the
+   fixed layers do, and the page keeps its size under the keyboard. The
+   keyboard covers the bottom safe area of whatever stops at its top. */
+:root[data-virtual-keyboard="open"] {
+  --safe-area-bottom: 0px;
+}
+
+:root[data-virtual-keyboard="open"] .app-viewport {
+  position: relative;
+  top: var(--visual-viewport-page-top, 0px);
+  height: var(--visual-viewport-height, 100dvh);
+}
+
+:root[data-virtual-keyboard="covers"]
+  :is(
+    .modal-overlay-skin,
+    .viewport-layer,
+    .viewport-layer-top,
+    .viewport-layer-bottom
+  ) {
+  --safe-area-bottom: 0px;
+}
+
+:root[data-virtual-keyboard] :is(.modal-overlay-skin, .viewport-layer) {
+  top: var(--visual-viewport-offset-top, 0px);
+  bottom: auto;
+  height: var(--visual-viewport-height, 100dvh);
+}
+
+/* Fixed layers that hug one edge and take their content's height (toasts). */
+:root[data-virtual-keyboard] .viewport-layer-top {
+  top: var(--visual-viewport-offset-top, 0px);
+}
+
+:root[data-virtual-keyboard] .viewport-layer-bottom {
+  bottom: calc(
+    100% - var(--visual-viewport-offset-top, 0px) -
+      var(--visual-viewport-height, 100%)
+  );
 }
 
 /* Surfaces for the remaining documented data-ui hooks. Same reasoning and the
@@ -973,10 +1445,161 @@ body {
   box-shadow: var(--theme-elevation-input);
 }
 
+/* The gap around the chat's composer, which the one-line composer below
+   offsets its own position from. */
+[data-ui="composer-cluster"] {
+  --chat-composer-gutter: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  [data-ui="composer-cluster"] {
+    --chat-composer-gutter: 1rem;
+  }
+}
+
+/* The one-line composer (ChatInput sets data-layout on a narrow screen
+   without a hovering pointer). Weighted like the hook alone through :where()
+   and placed after the skin: it wins over the skin, and a later theme.css rule
+   on the hook wins over it. */
+[data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  /* The small icon buttons' size (.btn-geometry-icon-sm). */
+  --chat-input-line-height: calc(
+    var(--theme-spacing-control-min-height) - 0.25rem
+  );
+  /* Half the one-line height, its 1px border included. */
+  --chat-input-capsule-radius: calc(
+    var(--chat-input-line-height) / 2 +
+      var(--theme-spacing-input-compact-padding-x) + 1px
+  );
+  padding-block: var(--theme-spacing-input-compact-padding-x);
+  /* Up to a capsule. A larger theme radius would make a taller composer a
+     stadium. */
+  border-radius: min(
+    var(--theme-radius-input),
+    var(--chat-input-capsule-radius)
+  );
+}
+
+/* With system glass the platform's capsule, whatever the theme's radius; it
+   keeps those ends when the text grows to more lines. */
+:where(html[data-system-glass]:not([data-theme-shapes="theme"]))
+  [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  border-radius: var(--chat-input-capsule-radius);
+}
+
+/* One text line (1.5rem) as tall as the buttons beside it. Audio mode's state
+   stands where the field was, at the same height. */
+[data-ui="chat-input-shell"]:where([data-layout="one-line"]) textarea,
+[data-ui="chat-input-shell"]:where([data-layout="one-line"])
+  :where([data-ui="chat-input-audio-mode-status"]) {
+  min-height: var(--chat-input-line-height);
+  padding-block: calc((var(--chat-input-line-height) - 1.5rem) / 2);
+}
+
+/* At the foot of a chat it floats as low as the system's own bottom bars and
+   as far from the sides as from the bottom, so its corners follow the
+   screen's. The side gap reads env() itself: an open keyboard zeroes
+   --safe-area-bottom, and the composer keeps its width. */
+:where(
+    :not([data-ui="chat-empty-state-centered-shell"])
+      > [data-ui="composer-cluster"]
+  )
+  [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  /* How far the system's own bottom bars reach into the bottom safe area. */
+  --bottom-bar-safe-area-overlap: 6px;
+  width: auto;
+  margin-inline: calc(
+    max(
+        var(--chat-composer-gutter),
+        env(safe-area-inset-bottom, 0px) - var(--bottom-bar-safe-area-overlap)
+      ) -
+      var(--chat-composer-gutter)
+  );
+  margin-bottom: calc(
+    max(
+        var(--chat-composer-gutter),
+        var(--safe-area-bottom) - var(--bottom-bar-safe-area-overlap)
+      ) -
+      var(--safe-area-bottom) - var(--chat-composer-gutter)
+  );
+}
+
+/* Glyph sizes on a phone held in the hand. The composer's +, microphone and
+   send arrow draw about 17 pt and the message actions about 14 pt, as iOS
+   apps do, with a heavier line; the desktop sizes drew them at 9 to 12 pt.
+   Icon buttons only, and only their line icons (an SVG with its own stroke
+   width), so a labelled chip, a waveform, a spinner or a filled icon keep
+   their sizes; the slot grows with the glyph, which a theme's smaller
+   composer buttons cap. Pixels, like the tap size: Erato's own text size
+   setting does not shrink them. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :root {
+      --phone-glyph-composer: 28px;
+      --phone-glyph-inline: 22px;
+    }
+
+    :where([data-ui="chat-input-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]:has(
+        > :is(svg[stroke-width], svg:has(> [stroke-width]), span > svg)
+      ) {
+      --phone-glyph: min(
+        var(--phone-glyph-composer),
+        var(--theme-spacing-control-min-height) - 0.75rem
+      );
+      width: var(--phone-glyph);
+      height: var(--phone-glyph);
+    }
+
+    :where([data-ui="message-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]:has(
+        > :is(svg[stroke-width], svg:has(> [stroke-width]))
+      ) {
+      --phone-glyph: var(--phone-glyph-inline);
+      width: var(--phone-glyph);
+      height: var(--phone-glyph);
+    }
+
+    :where(
+        :is([data-ui="chat-input-controls"], [data-ui="message-controls"])
+          [data-geometry^="icon-"]
+          > [data-slot="icon"]
+      )
+      :is(svg[stroke-width], svg:has(> [stroke-width])) {
+      width: var(--phone-glyph);
+      height: var(--phone-glyph);
+      flex-shrink: 0;
+    }
+
+    :where([data-ui="chat-input-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]
+      :is(svg[stroke-width], svg > [stroke-width]) {
+      stroke-width: 2;
+    }
+
+    :where([data-ui="message-controls"] [data-geometry^="icon-"])
+      > [data-slot="icon"]
+      :is(svg[stroke-width], svg > [stroke-width]) {
+      stroke-width: 1.75;
+    }
+
+    /* The "+" button's count stays in its corner as the glyph grows. */
+    :where([data-ui="chat-input-controls"])
+      [data-ui="chat-input-add-menu-badge"] {
+      inset-inline-end: -0.25rem;
+      top: -0.25rem;
+    }
+  }
+}
+
 .chat-message-skin {
   border-radius: var(--theme-radius-message);
   padding: var(--theme-spacing-message-padding-y)
     var(--theme-spacing-message-padding-x);
+}
+
+.chat-message-skin[data-continues-turn] {
+  padding-top: 0;
 }
 
 .modal-overlay-skin {
@@ -984,13 +1607,134 @@ body {
   backdrop-filter: blur(var(--theme-layout-modal-backdrop-blur));
   /* Viewport gutter, held here rather than on the shell so a consumer's
      max-w-* utility on contentClassName cannot eat into it. */
-  padding: var(--theme-layout-modal-viewport-margin);
+  --modal-overlay-gutter: var(
+    --modal-viewport-margin,
+    var(--theme-layout-modal-viewport-margin)
+  );
+  padding: max(var(--modal-overlay-gutter), var(--safe-area-top))
+    max(var(--modal-overlay-gutter), var(--safe-area-right))
+    max(var(--modal-overlay-gutter), var(--safe-area-bottom))
+    max(var(--modal-overlay-gutter), var(--safe-area-left));
+}
+
+/* A full-screen dialog is the page: what shows around it inside the safe
+   areas (under the status bar, beside the home bar) is the dialog's own
+   paint, not a dimmed and blurred chat. */
+.modal-overlay-skin[data-placement="fullscreen"] {
+  background-color: var(--theme-shell-modal);
+  backdrop-filter: none;
+}
+
+/* Scrim beside a drawer: the add-in's history drawer and the host sidebar
+   on a narrow screen. Deliberately NOT the modal overlay skin: its backdrop
+   blur re-filters the region behind the scrim on every frame while the panel
+   slides over it (the main drawer-jank source in the Office webviews), and
+   the panel's edge already carries the depth cue. */
+.drawer-overlay-skin {
+  background-color: var(--theme-overlay-modal);
+}
+
+/* Over the page the open sidebar pushes aside on a narrow screen: it takes
+   the tap that closes the sidebar and draws the card's edge. Clear, so the
+   page reads as it is; a theme can tint it. */
+:root {
+  --sidebar-page-shadow: 0 0 32px rgb(0 0 0 / 0.18);
+}
+
+:root[data-theme="dark"] {
+  --sidebar-page-shadow: 0 0 32px rgb(0 0 0 / 0.6);
+}
+
+.sidebar-scrim-skin {
+  box-shadow: var(--sidebar-page-shadow);
+}
+
+/* Behind the pushed page's rounded corners the sidebar's own paint carries on
+   past its edge. Painting the body there instead repaints the whole screen
+   when a drag starts. */
+.sidebar-skin[data-pushes-page]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 100%;
+  width: var(--sidebar-page-radius, var(--theme-radius-card));
+  pointer-events: none;
+  background: inherit;
 }
 
 .modal-shell-skin {
   background-color: var(--theme-shell-modal);
   border-radius: var(--theme-radius-modal);
   box-shadow: var(--theme-elevation-modal);
+}
+
+.modal-shell-skin[data-placement="fullscreen"] {
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+/* On a phone (narrow, no hovering pointer) every dialog that does not fill
+   the screen is a sheet (ModalBase's `data-sheet`): it rises from the bottom
+   edge at full width, rounds its top corners only and runs on under the home
+   indicator, which its own padding keeps clear; with the keyboard open the
+   overlay ends at the keyboard and that padding is gone. Short dialogs take
+   their content's height, long ones the whole screen below the status bar.
+   The size sits on the skin, not the frame geometry: a geometry class stays
+   in @layer components and loses to a caller's max-w-*, which must not
+   narrow a sheet. `:where` holds each rule at its class's weight, so a
+   theme.css rule on the same class still wins. */
+.modal-overlay-skin:where([data-sheet]) {
+  padding: calc(var(--safe-area-top) + 0.5rem) var(--safe-area-right) 0
+    var(--safe-area-left);
+  animation: modal-scrim-in 250ms ease-out;
+}
+
+.modal-shell-skin:where([data-sheet]) {
+  max-width: none;
+  max-height: 100%;
+  padding-bottom: var(--safe-area-bottom);
+  border-radius: var(--theme-radius-modal) var(--theme-radius-modal) 0 0;
+  animation: modal-sheet-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The drag that closes a sheet starts here; without this a browser that has
+   begun its own pan stops letting the drag hold the page still. */
+.modal-shell-skin:where([data-sheet]) > [data-ui="modal-header"] {
+  touch-action: none;
+}
+
+/* iOS's grabber: 36 by 5 pt, 5 pt below the sheet's edge, over the header's
+   padding. */
+[data-ui="modal-grabber"] {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  z-index: 1;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--theme-fg-muted) 45%, transparent);
+  pointer-events: none;
+}
+
+@keyframes modal-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes modal-scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay-skin:where([data-sheet]),
+  .modal-shell-skin:where([data-sheet]) {
+    animation: none;
+  }
 }
 
 /* The card surface. This is the only rule in the family that sets a final
@@ -1038,14 +1782,28 @@ body {
    the two, and a hover tint over it reads as a third state. The exclusions sit
    inside :where() so they cost no specificity — a theme rule keyed on the hook
    and :hover still meets this one on level ground and wins on order. */
-.card-skin[data-variant="interactive"]:hover:where(
-    :not([data-selected], [data-disabled], :disabled)
-  ),
-.card-skin[data-variant="selectable"]:hover:where(
-    :not([data-selected], [data-disabled], :disabled)
-  ) {
-  --card-bg: var(--theme-bg-hover);
-  --card-border: var(--theme-border-focus);
+@media (hover: hover) and (pointer: fine) {
+  .card-skin[data-variant="interactive"]:hover:where(
+      :not([data-selected], [data-disabled], :disabled)
+    ),
+  .card-skin[data-variant="selectable"]:hover:where(
+      :not([data-selected], [data-disabled], :disabled)
+    ) {
+    --card-bg: var(--theme-bg-hover);
+    --card-border: var(--theme-border-focus);
+  }
+}
+
+@media not all and (hover: hover) and (pointer: fine) {
+  .card-skin[data-variant="interactive"]:active:where(
+      :not([data-selected], [data-disabled], :disabled)
+    ),
+  .card-skin[data-variant="selectable"]:active:where(
+      :not([data-selected], [data-disabled], :disabled)
+    ) {
+    --card-bg: var(--theme-bg-hover);
+    --card-border: var(--theme-border-focus);
+  }
 }
 
 .card-skin[data-selected] {
@@ -1101,6 +1859,170 @@ body {
 
 .attachment-notice-label-skin {
   color: var(--attachment-notice-label, var(--theme-fg-primary));
+}
+
+/* Composer context chips. State and tone move variables rather than final
+   values, so one rule reaches the frame and every part of the face, and a
+   kit's own face can read the same variables. Muted states are carried by the
+   fill, the border and the glyph, never by text below 4.5:1: the label and
+   meta stay on --theme-fg-secondary or stronger. */
+.composer-context-chip-skin {
+  /* The plate under the glyph takes the glyph's colour, as a file tile's
+     takes its type's. */
+  --attachment-tile-icon-tint: var(
+    --composer-context-chip-icon,
+    var(--theme-fg-secondary)
+  );
+  border-width: 1px;
+  border-style: var(--composer-context-chip-border-style, solid);
+  border-color: var(
+    --composer-context-chip-border,
+    var(--theme-border-attachment)
+  );
+  background-color: var(--composer-context-chip-bg, var(--theme-bg-secondary));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .composer-context-chip-skin:hover {
+    border-color: var(
+      --composer-context-chip-border,
+      var(--theme-border-focus)
+    );
+  }
+}
+
+@media not all and (hover: hover) and (pointer: fine) {
+  .composer-context-chip-skin:active {
+    border-color: var(
+      --composer-context-chip-border,
+      var(--theme-border-focus)
+    );
+  }
+}
+
+/* Drawn inside the frame: the staged area clips anything past its edges. */
+.composer-context-chip-skin:focus-visible {
+  outline: 2px solid var(--theme-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Without :has() the open button rings itself; with it, the whole chip
+   does, so the ring also frames the (x)/(+). */
+.composer-context-chip-skin
+  > [data-ui="composer-context-chip-open"]:focus-visible {
+  outline: 2px solid var(--theme-focus-ring);
+  outline-offset: -2px;
+}
+
+@supports selector(:has(*)) {
+  .composer-context-chip-skin
+    > [data-ui="composer-context-chip-open"]:focus-visible {
+    outline: none;
+  }
+
+  .composer-context-chip-skin:has(
+      > [data-ui="composer-context-chip-open"]:focus-visible
+    ) {
+    outline: 2px solid var(--theme-focus-ring);
+    outline-offset: -2px;
+  }
+}
+
+.composer-context-chip-skin[data-state="suggested"] {
+  --composer-context-chip-border-style: dashed;
+  --composer-context-chip-border: var(--theme-border-strong);
+  --composer-context-chip-bg: transparent;
+  --composer-context-chip-label: var(--theme-fg-secondary);
+  --composer-context-chip-label-weight: 450;
+  --composer-context-chip-icon: var(--theme-fg-muted);
+}
+
+.composer-context-chip-skin[data-state="superseded"] {
+  --composer-context-chip-bg: transparent;
+  --composer-context-chip-label: var(--theme-fg-secondary);
+  --composer-context-chip-label-weight: 450;
+  --composer-context-chip-icon: var(--theme-fg-muted);
+  --composer-context-chip-meta-style: italic;
+}
+
+.composer-context-chip-skin[data-tone="warning"] {
+  --composer-context-chip-border: var(--theme-warning-border);
+  --composer-context-chip-bg: var(--theme-warning-bg);
+  --composer-context-chip-icon: var(--theme-warning-fg);
+  --composer-context-chip-meta: var(--theme-warning-fg);
+}
+
+.composer-context-chip-skin[data-tone="error"] {
+  --composer-context-chip-border: var(--theme-error-border);
+  --composer-context-chip-bg: var(--theme-error-bg);
+  --composer-context-chip-icon: var(--theme-error-fg);
+  --composer-context-chip-meta: var(--theme-error-fg);
+}
+
+/* A suggested chip keeps its tone's border but not its fill: it is not part
+   of the send, so it must not read as a filled, included one. */
+.composer-context-chip-skin[data-state="suggested"][data-tone] {
+  --composer-context-chip-bg: transparent;
+}
+
+/* The shared staged area cuts a file tile at its cap; while more follows
+   below, that tile fades into the pinned "Remove all" row. */
+[data-ui="composer-staged-area"][data-overflow-below]
+  [data-ui="attachment-bulk-controls"]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 1.5rem;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--theme-shell-chat-input),
+    transparent
+  );
+}
+
+/* A dark shell is lighter than an included chip's fill, so a transparent
+   superseded chip would read as raised: its frame and glyph step back
+   instead, since its text cannot. */
+:root[data-theme="dark"] .composer-context-chip-skin[data-state="superseded"] {
+  --composer-context-chip-border: color-mix(
+    in srgb,
+    var(--theme-border-attachment) 55%,
+    transparent
+  );
+  --composer-context-chip-icon-opacity: 0.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])
+    .composer-context-chip-skin[data-state="superseded"] {
+    --composer-context-chip-border: color-mix(
+      in srgb,
+      var(--theme-border-attachment) 55%,
+      transparent
+    );
+    --composer-context-chip-icon-opacity: 0.6;
+  }
+}
+
+.composer-context-chip-skin [data-ui="composer-context-chip-icon"] {
+  color: var(--composer-context-chip-icon, var(--theme-fg-secondary));
+  opacity: var(--composer-context-chip-icon-opacity, 1);
+}
+
+.composer-context-chip-skin [data-ui="composer-context-chip-label"] {
+  color: var(--composer-context-chip-label, var(--theme-fg-primary));
+  font-weight: var(--composer-context-chip-label-weight, 500);
+}
+
+.composer-context-chip-skin [data-ui="composer-context-chip-meta"] {
+  color: var(--composer-context-chip-meta, var(--theme-fg-secondary));
+  font-style: var(--composer-context-chip-meta-style, normal);
+}
+
+.composer-context-chip-skin [data-ui="composer-context-chip-lock"] {
+  color: var(--theme-fg-secondary);
 }
 
 /* The sidebar's own width stays inline — it is computed from slim/expanded
@@ -1239,12 +2161,71 @@ body {
   min-height: var(--sidebar-icon-col-content);
 }
 
+/* On a phone in the hand the small icon control is the tap target of the
+   phone block in @layer components, so the band and the rail column account
+   for that box instead. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    .sidebar-band-geometry {
+      min-height: calc(
+        max(
+            var(--touch-target-min),
+            var(--theme-spacing-control-min-height) - 0.25rem,
+            2rem
+          ) +
+          2 * var(--theme-spacing-shell-compact-padding-y) + 1px
+      );
+    }
+
+    .sidebar-icon-col-geometry {
+      margin-left: calc(
+        var(--theme-layout-sidebar-slim-width) / 2 -
+          var(--theme-spacing-shell-compact-padding-x) -
+          max(
+            var(--touch-target-min),
+            var(--theme-spacing-control-min-height) - 0.25rem,
+            var(--sidebar-icon-col-content)
+          ) /
+          2
+      );
+    }
+  }
+}
+
 /* The hidden-mode sidebar toggle floats at 0.5rem + a small icon button
    (control-min-height - 0.25rem) + a 0.25rem gap. */
 :root {
   --chat-top-bar-toggle-column: calc(
     var(--theme-spacing-control-min-height) + 0.5rem
   );
+}
+
+/* On a phone in the hand the toggle is a 44 pt control 1rem from the edge
+   (ChatHistorySidebar), which the column makes room for. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :root {
+      --chat-top-bar-toggle-column: calc(
+        max(
+            var(--touch-target-min),
+            var(--theme-spacing-control-min-height) - 0.25rem
+          ) +
+          var(--phone-edge-inset) + 0.5rem
+      );
+    }
+
+    /* iOS reads body text at 17 pt and lists menu choices at the same size,
+       or larger where the theme sets larger text. After the utilities, at
+       hook weight, so a theme.css rule on the hook still wins. */
+    [data-ui="message-content"] {
+      font-size: max(1.0625rem, var(--theme-font-size-base));
+    }
+
+    [data-ui="menu-item"] {
+      font-size: max(1.0625rem, var(--theme-font-size-sm));
+      line-height: 1.3;
+    }
+  }
 }
 
 /* Sidebar chat rows. Same reasoning as .anchored-popover-skin: held inline,
@@ -1267,6 +2248,142 @@ body {
    Unlayered, so a customer theme.css rule wins without a specificity fight. */
 .list-row-geometry {
   border-radius: var(--card-child-radius, var(--theme-radius-control));
+}
+
+/* SelectableRow surfaces. State moves variables, the base rule paints, as in
+   .card-skin. Tone follows selection on purpose: a flagged row that is also
+   selected keeps its warning fill. */
+.selectable-row-skin {
+  color: var(--selectable-row-fg, var(--theme-fg-primary));
+  background-color: var(--selectable-row-bg, transparent);
+  border-block-start-color: var(
+    --selectable-row-divider,
+    var(--theme-border-subtle)
+  );
+}
+
+.selectable-row-skin [data-ui="selectable-row-meta"],
+.selectable-row-skin [data-ui="selectable-row-end"] {
+  color: var(--selectable-row-meta, var(--theme-fg-muted));
+}
+
+.selectable-row-skin [data-ui="selectable-row-icon"] {
+  color: var(
+    --selectable-row-icon,
+    var(--selectable-row-meta, var(--theme-fg-muted))
+  );
+}
+
+/* Meta steps up to fg-secondary on the hover and selected fills: fg-muted on
+   them falls below 4.5:1 (3.9:1 light, 3:1 dark on the hover fill). */
+@media (hover: hover) and (pointer: fine) {
+  .selectable-row-skin:hover:where(
+      :not([data-tone="warning"], [data-tone="error"], [data-disabled])
+    ) {
+    --selectable-row-bg: var(--theme-bg-hover);
+    --selectable-row-meta: var(--theme-fg-secondary);
+  }
+}
+
+@media not all and (hover: hover) and (pointer: fine) {
+  .selectable-row-skin:active:where(
+      :not([data-tone="warning"], [data-tone="error"], [data-disabled])
+    ) {
+    --selectable-row-bg: var(--theme-bg-hover);
+    --selectable-row-meta: var(--theme-fg-secondary);
+  }
+}
+
+.selectable-row-skin[data-selected] {
+  --selectable-row-bg: var(
+    --theme-selectable-row-selected-bg,
+    var(--theme-bg-secondary)
+  );
+  --selectable-row-meta: var(--theme-fg-secondary);
+}
+
+.selectable-row-skin[data-tone="warning"] {
+  --selectable-row-bg: var(--theme-warning-bg);
+  --selectable-row-fg: var(--theme-warning-fg);
+  --selectable-row-meta: var(--theme-warning-fg);
+  --selectable-row-divider: var(--theme-warning-border);
+}
+
+.selectable-row-skin[data-tone="error"] {
+  --selectable-row-bg: var(--theme-error-bg);
+  --selectable-row-fg: var(--theme-error-fg);
+  --selectable-row-meta: var(--theme-error-fg);
+  --selectable-row-divider: var(--theme-error-border);
+}
+
+/* The divider under a toned row is the toned row's lower edge. */
+.selectable-row-skin[data-tone="warning"] + .selectable-row-skin {
+  --selectable-row-divider: var(--theme-warning-border);
+}
+
+.selectable-row-skin[data-tone="error"] + .selectable-row-skin {
+  --selectable-row-divider: var(--theme-error-border);
+}
+
+.selectable-row-skin[data-disabled] {
+  --selectable-row-fg: var(--theme-fg-muted);
+  --selectable-row-meta: var(--theme-fg-muted);
+}
+
+/* The row rings itself when its checkbox has keyboard focus, so the checkbox
+   drops its own ring; without :has() the checkbox keeps it. */
+@supports selector(:has(*)) {
+  .selectable-row-skin:has(
+      > [data-ui="selectable-row-check"] input:focus-visible
+    ) {
+    outline: 2px solid var(--theme-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .selectable-row-skin > [data-ui="selectable-row-check"] input:focus-visible {
+    outline: none;
+  }
+}
+
+/* Forced colors drop the fills, so a toned or current row keeps an edge. An
+   outline, not a border, so the grid does not move. */
+@media (forced-colors: active) {
+  .selectable-row-skin[data-tone="warning"],
+  .selectable-row-skin[data-tone="error"],
+  .selectable-row-skin[data-current] {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}
+
+.progress-skin {
+  background-color: var(--progress-track, var(--theme-bg-accent));
+}
+
+.progress-skin[data-tone="warning"] {
+  --progress-fill: var(--theme-warning-fg);
+}
+
+.progress-fill-skin {
+  background-color: var(--progress-fill, var(--theme-fg-accent));
+  transition: inline-size 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill-skin {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .progress-skin {
+    outline: 1px solid CanvasText;
+  }
+
+  .progress-fill-skin {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
 }
 
 /* Drag affordance on the expanded sidebar's right edge. The cursor is
@@ -1332,6 +2449,12 @@ body {
   border-bottom-width: 0;
 }
 
+/* A header carrying pinned actions wraps the disclosure, so it says so
+   itself. */
+.attachment-group-header-geometry[data-collapsed] {
+  border-bottom-width: 0;
+}
+
 .attachment-group-items-geometry {
   padding: 0.5rem var(--card-inset) var(--card-inset);
 }
@@ -1374,6 +2497,17 @@ body {
 
 :root[data-text-size="x-large"] {
   font-size: 125%;
+}
+
+/* Inside an app the device's text size setting decides (ThemeProvider). */
+:root[data-text-size="system"] {
+  font-size: calc(100% * var(--system-text-scale, 1));
+}
+
+/* A smaller device text size would take the composer's field below 16px,
+   where iOS zooms the page into a field that gets focus. */
+:root[data-text-size="system"] [data-ui="chat-input-shell"] textarea {
+  font-size: max(16px, 1rem);
 }
 
 /* Surface for AnchoredPopover panels (dropdown menus, the chat "+" menu).
@@ -1475,6 +2609,28 @@ body {
   background: var(--theme-bg-secondary);
 }
 
+/* The viewer fits the slide to the viewport's padding box, so side padding
+   pushes the fitted slide past the right edge. */
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-viewport {
+  padding-inline: 0;
+}
+
+/* The narrow preview is as tall as its slide; until the slide is there, this
+   keeps room for the loading state. */
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-stage {
+  min-height: 12rem;
+}
+
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-toolbar {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding-inline: 8px;
+}
+
+.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-toolbar__count {
+  min-width: 48px;
+}
+
 /* Footnote reference styling - add square brackets and remove underline */
 a[data-footnote-ref="true"] {
   text-decoration: none;
@@ -1514,4 +2670,414 @@ section[data-footnotes="true"] > .sr-only {
 
 .data-footnote-backref {
   display: none;
+}
+.text-comparison {
+  min-width: 0;
+  color: var(--theme-fg-primary);
+}
+.text-comparison [role="tabpanel"] {
+  padding-block: var(--theme-spacing-message-padding-y);
+}
+.text-comparison__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block: var(--theme-spacing-message-gap);
+}
+.text-comparison__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--theme-spacing-message-gap);
+}
+.text-comparison__hint,
+.text-comparison__break {
+  color: var(--theme-fg-secondary);
+}
+.text-comparison__text del,
+.text-comparison__removed {
+  background: var(--theme-diff-removed-bg);
+  color: var(--theme-diff-removed-fg);
+  text-decoration: line-through;
+}
+.text-comparison__text ins,
+.text-comparison__added {
+  background: var(--theme-diff-added-bg);
+  color: var(--theme-diff-added-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Glass on the navigation layer, only where the page runs inside an app that
+   draws floating glass controls itself (`systemGlass` capability; main.tsx
+   sets the attribute before the first paint). A web page cannot use the
+   system's own material, so this is a frosted look made from the theme's
+   colours. Controls that float over the chat, menus and the round dialog
+   buttons take it; messages, cards, dialogs and the sidebar stay solid, as
+   glass belongs to the navigation layer, not the content. The paint rules
+   carry the weight of the hook or class alone, so a theme.css rule on it
+   still wins, as do hover and focus utilities on the controls. */
+html[data-system-glass] {
+  --glass-blur: blur(16px) saturate(180%);
+  --glass-edge: color-mix(in srgb, var(--theme-fg-primary) 12%, transparent);
+  /* Typed text stays at 4.5:1 or more over white and over black content for
+     the shipped themes at this value, before the blur. */
+  --glass-opacity: 0.75;
+}
+
+:where(html[data-system-glass])
+  :where([data-ui="chat-conversation-shell"])
+  [data-ui="chat-input-shell"],
+:where(html[data-system-glass]) .floating-control-skin,
+:where(html[data-system-glass]) .modal-close-skin,
+:where(html[data-system-glass]) .anchored-popover-skin {
+  --glass-surface: var(--theme-shell-chat-input);
+  background: transparent;
+  border-color: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+:where(html[data-system-glass]) .anchored-popover-skin {
+  --glass-surface: var(--theme-shell-dropdown);
+}
+
+:where(html[data-system-glass]) .modal-close-skin {
+  position: relative;
+  border: 1px solid var(--glass-edge);
+}
+
+/* The fill: the theme's surface laid over the chat's background, as it looks
+   today, then let through at --glass-opacity. Mixing the theme colour with
+   transparency instead would multiply a see-through theme colour's own alpha
+   and leave the control almost clear. Below the control's content (the
+   backdrop filter makes the control a stacking context). */
+:where(html[data-system-glass])
+  :where([data-ui="chat-conversation-shell"])
+  [data-ui="chat-input-shell"]::before,
+:where(html[data-system-glass]) .floating-control-skin::before,
+:where(html[data-system-glass]) .modal-close-skin::before,
+:where(html[data-system-glass]) .anchored-popover-skin::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(var(--glass-surface), var(--glass-surface)),
+    var(--theme-shell-chat-body);
+  opacity: var(--glass-opacity);
+  pointer-events: none;
+}
+
+/* Hints on the glass (the composer's placeholder, a menu's muted labels):
+   with content showing through, the theme's muted colour falls below 4.5:1
+   over a white picture in light mode and a black one in dark. They move
+   towards the theme's own text colour, by the share the shipped themes need;
+   the dark composer needs the most, as dark themes draw it lighter than the
+   chat. Only the text field in the composer: its chips and cards keep their
+   own solid surfaces. Mixed from the page's muted colour, so a menu inside a
+   menu does not mix twice. */
+html[data-system-glass] {
+  --glass-fg-muted-base: var(--theme-fg-muted);
+  --glass-hint-keep: 55%;
+}
+
+html[data-system-glass][data-theme="dark"] {
+  --glass-hint-keep: 60%;
+}
+
+:where(html[data-system-glass][data-theme="dark"])
+  :where([data-ui="chat-conversation-shell"] [data-ui="chat-input-shell"])
+  textarea {
+  --glass-hint-keep: 25%;
+}
+
+:where(html[data-system-glass])
+  :where([data-ui="chat-conversation-shell"] [data-ui="chat-input-shell"])
+  textarea,
+:where(html[data-system-glass]) .anchored-popover-skin {
+  --theme-fg-muted: color-mix(
+    in srgb,
+    var(--glass-fg-muted-base) var(--glass-hint-keep),
+    var(--theme-fg-primary)
+  );
+}
+
+/* The two round controls float like the composer and take its shadow. */
+:where(html[data-system-glass]) .floating-control-skin,
+:where(html[data-system-glass]) .modal-close-skin {
+  box-shadow: var(--theme-elevation-input);
+}
+
+/* Closer to the system's own glass, as far as a page can go. The round
+   controls carry only a glyph, so they let more of the chat through than the
+   composer and menus, whose text needs the fuller fill; a stronger blur keeps
+   busy text behind them calm. Every glass surface gets the light the system
+   draws on its rim, brighter along the top edge, and a round control swells
+   a little while it is pressed, as the system's glass buttons do. Increase
+   Contrast fills them solid again (below). */
+html[data-system-glass] {
+  --glass-control-opacity: 0.55;
+  --glass-control-blur: blur(24px) saturate(200%);
+  --glass-rim-top: color-mix(in srgb, white 60%, transparent);
+  --glass-rim: color-mix(in srgb, white 16%, transparent);
+}
+
+/* Dark surfaces need more fill for the glyph to keep 3:1 over a light
+   picture scrolled behind. */
+html[data-system-glass][data-theme="dark"] {
+  --glass-control-opacity: 0.7;
+  --glass-rim-top: color-mix(in srgb, white 28%, transparent);
+  --glass-rim: color-mix(in srgb, white 8%, transparent);
+}
+
+:where(html[data-system-glass]) .floating-control-skin,
+:where(html[data-system-glass]) .modal-close-skin {
+  --glass-opacity: var(--glass-control-opacity);
+  --glass-blur: var(--glass-control-blur);
+}
+
+/* The swell rides the controls' own transition (theme-transition). Button
+   keeps data-pressed for a moment after a tap, which a quick tap needs to
+   show it at all. */
+:where(html[data-system-glass])
+  :where(.floating-control-skin, .modal-close-skin):is(
+    :active,
+    [data-pressed="true"]
+  ) {
+  transform: scale(1.08);
+}
+
+:where(html[data-system-glass])
+  :where([data-ui="chat-conversation-shell"])
+  [data-ui="chat-input-shell"]::after,
+:where(html[data-system-glass]) .floating-control-skin::after,
+:where(html[data-system-glass]) .modal-close-skin::after,
+:where(html[data-system-glass]) .anchored-popover-skin::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 0.5px var(--glass-rim-top),
+    inset 0 0 0 0.5px var(--glass-rim);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(html[data-system-glass])
+    :where(.floating-control-skin, .modal-close-skin):is(
+      :active,
+      [data-pressed="true"]
+    ) {
+    transform: none;
+  }
+}
+
+/* Inside the one-line glass capsule the framed icon buttons beside the text
+   drop their frames until pressed; send and voice keep the theme's fill. */
+:where(html[data-system-glass])
+  :where([data-ui="chat-conversation-shell"])
+  [data-ui="chat-input-shell"]:where([data-layout="one-line"])
+  [data-ui="chat-input-controls"]
+  [data-variant="secondary"]:not([type="submit"], :active) {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* The top edge in the app on a phone: a chat runs on up under the status bar
+   and its top buttons float over it, as the composer floats over its foot.
+   The page reaches into the top safe area (the app viewport's padding), the
+   bar lies over the list at the safe area's edge, and the list pads its top
+   by both (MessageList, --chat-top-overlap), so its first line starts below
+   the buttons and scrolls up under them. A band, solid under the status bar,
+   fades the text out below it, so the clock stays readable. Only the list's top padding
+   changes: scrolling and auto-scroll are as they were. The bar's height
+   comes from Chat (--chat-top-bar-height); without a bar the floating
+   sidebar button alone takes the same row. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :where(
+      html[data-system-glass]
+        [data-ui="chat-conversation-dropzone"]:has(
+          > [data-ui="chat-conversation-shell"]
+        )
+    ) {
+      /* At least the floating sidebar button's row, which a short or empty
+         accessory row would not clear. */
+      --chat-top-reach: calc(
+        var(--safe-area-top) +
+          max(
+            var(--chat-top-bar-height, 0px),
+            max(
+                var(--touch-target-min),
+                var(--theme-spacing-control-min-height) - 0.25rem
+              ) +
+              1rem
+          )
+      );
+      --chat-top-overlap: var(--chat-top-reach);
+      /* The pushed sidebar card's corners and strip start at its own top. */
+      --sidebar-page-top-reach: 0px;
+      margin-top: calc(-1 * var(--safe-area-top));
+    }
+
+    :where(
+        html[data-system-glass]
+          [data-ui="chat-conversation-dropzone"]:has(
+            > [data-ui="chat-conversation-shell"]
+          )
+      )
+      > [data-ui="chat-top-bar"] {
+      position: absolute;
+      top: var(--safe-area-top);
+      inset-inline: 0;
+      z-index: 30;
+      pointer-events: none;
+    }
+
+    :where(
+        html[data-system-glass]
+          [data-ui="chat-conversation-dropzone"]:has(
+            > [data-ui="chat-conversation-shell"]
+          )
+      )
+      > [data-ui="chat-top-bar"]
+      > *
+      > * {
+      pointer-events: auto;
+    }
+
+    /* A notice above the list (an archived chat, a run's header, a shared
+       chat's title) starts below the buttons, and the list under it keeps
+       its own top. */
+    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
+      [data-ui="chat-top-content"] {
+      padding-top: calc(var(--chat-top-reach, 0px) + 0.75rem);
+    }
+
+    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
+      [data-ui="welcome-above"]:has(> [data-ui="chat-top-content"]) {
+      --chat-top-overlap: 0px;
+    }
+
+    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
+      [data-ui="chat-body"] {
+      scroll-padding-top: var(--chat-top-overlap, 0px);
+    }
+
+    :where(
+        html[data-system-glass]
+          [data-ui="chat-conversation-dropzone"]
+          > [data-ui="chat-conversation-shell"]
+      )
+      > [data-ui="welcome-above"]::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      z-index: 1;
+      height: calc(var(--safe-area-top) + 1.25rem);
+      background: var(--theme-shell-chat-body);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      -webkit-mask-image: linear-gradient(
+        black calc(100% - 1.25rem),
+        transparent
+      );
+      mask-image: linear-gradient(black calc(100% - 1.25rem), transparent);
+      pointer-events: none;
+    }
+
+    /* The two round top buttons draw their glyphs at about 17 pt, as an iOS
+       bar button does. */
+    :where(html[data-system-glass])
+      :is(
+        [data-ui="sidebar-toggle"][data-surface="floating"],
+        [data-ui="chat-share-button"].floating-control-skin
+      )
+      :is(svg[stroke-width], svg:has(> [stroke-width])) {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    :where(html[data-system-glass])
+      :is(
+        [data-ui="sidebar-toggle"][data-surface="floating"],
+        [data-ui="chat-share-button"].floating-control-skin
+      )
+      :is(svg[stroke-width], svg > [stroke-width]) {
+      stroke-width: 1.75;
+    }
+  }
+}
+
+/* Increase Contrast keeps the shapes and makes the fill solid. */
+@media (prefers-contrast: more) {
+  html[data-system-glass],
+  html[data-system-glass][data-theme="dark"] {
+    --glass-opacity: 1;
+    --glass-control-opacity: 1;
+  }
+}
+
+/* The same app's shapes for menus, dialogs and the floating sidebar button
+   (buttons and the composer above). The tokens are re-declared above the
+   theme's :root, which they have to outrank; menu rows stay concentric
+   through --dropdown-item-radius. */
+html[data-system-glass]:not([data-theme-shapes="theme"]) {
+  --theme-radius-dropdown: 26px;
+  --theme-radius-modal: 28px;
+  /* The card of the page the open sidebar pushes aside follows the screen's
+     own corners: those of the iPhones with Face ID. An iPhone SE's square
+     screen shows it rounded. */
+  --sidebar-page-radius: 55px;
+}
+
+:where(html[data-system-glass]:not([data-theme-shapes="theme"]))
+  .floating-control-skin {
+  border-radius: 50%;
+}
+
+/* In the same app the settings pages look like the phone's own settings:
+   grouped sections on the theme's secondary background, the title level
+   with the round buttons and no line under it, larger rows. Only there: a phone browser keeps the plain page. The
+   overlay paints the safe-area strips, so it takes the same fill; its rule
+   matches the fullscreen overlay's weight, the shell's stays at its class. */
+:where(html[data-system-glass])
+  .modal-overlay-skin[data-placement="fullscreen"],
+:where(html[data-system-glass])
+  .modal-shell-skin:where([data-placement="fullscreen"]) {
+  background-color: var(--theme-bg-secondary);
+}
+
+:where(html[data-system-glass])
+  [data-placement="fullscreen"]
+  > [data-ui="modal-header"] {
+  align-items: center;
+  border-bottom-color: transparent;
+}
+
+:where(html[data-system-glass]) {
+  --settings-group-radius: var(--theme-radius-card);
+}
+
+:where(html[data-system-glass]:not([data-theme-shapes="theme"])) {
+  --settings-group-radius: 26px;
+}
+
+:where(html[data-system-glass]) [data-ui="settings-page-list"] {
+  --card-radius: var(--settings-group-radius);
+}
+
+:where(html[data-system-glass])
+  [data-ui="settings-page-list"]
+  [data-settings-page] {
+  min-height: 52px;
+}
+
+:where(html[data-system-glass]) [data-ui="settings-page"] {
+  padding: 1rem;
+  border-radius: var(--settings-group-radius);
+  background-color: var(--theme-bg-primary);
 }

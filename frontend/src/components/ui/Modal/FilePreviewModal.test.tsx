@@ -1,7 +1,13 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { OutlookSourceNavigationProvider } from "@/providers/OutlookSourceNavigationProvider";
+import {
+  fileFetch,
+  installHostShell,
+  removeHostShell,
+} from "@/test/hostShellStub";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
 import { FilePreviewModal } from "./FilePreviewModal";
@@ -60,6 +66,44 @@ const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeProvider enableCustomTheme={false}>{ui}</ThemeProvider>);
 
 describe("FilePreviewModal", () => {
+  it("offers a saved source on a reloaded file and withholds it without file permission", () => {
+    const file = makeFile({
+      outlook_provenance: {
+        version: 1,
+        origins: [
+          {
+            topLevelParent: {
+              external_ids: [{ key: "ews_id", value: "saved-parent" }],
+            },
+          },
+        ],
+      },
+    });
+    const renderFile = (missingPermissions: boolean) => (
+      <ThemeProvider enableCustomTheme={false}>
+        <OutlookSourceNavigationProvider
+          navigator={{ canOpen: () => true, open: vi.fn() }}
+        >
+          <FilePreviewModal
+            isOpen
+            onClose={vi.fn()}
+            file={{
+              ...file,
+              file_contents_unavailable_missing_permissions: missingPermissions,
+            }}
+          />
+        </OutlookSourceNavigationProvider>
+      </ThemeProvider>
+    );
+    const { rerender } = render(renderFile(false));
+    expect(
+      screen.getByRole("button", { name: "Open in Outlook" }),
+    ).toBeInTheDocument();
+    rerender(renderFile(true));
+    expect(
+      screen.queryByRole("button", { name: "Open in Outlook" }),
+    ).not.toBeInTheDocument();
+  });
   it("previews PDF files from the preview URL", async () => {
     renderWithTheme(
       <FilePreviewModal isOpen={true} onClose={vi.fn()} file={makeFile()} />,
@@ -260,6 +304,64 @@ describe("FilePreviewModal", () => {
     );
   });
 
+  describe("Download File", () => {
+    const csv = () =>
+      makeFile({
+        filename: "cities.csv",
+        download_url: "https://storage.example.com/cities.csv?sig=1",
+        preview_url: "/api/v1beta/files/file_123/preview",
+        file_capability: FileTypeUtil.createMockFileCapability("cities.csv"),
+      });
+
+    afterEach(() => {
+      removeHostShell();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("opens the download link in a browser", () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      renderWithTheme(
+        <FilePreviewModal isOpen onClose={vi.fn()} file={csv()} />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Download File" }));
+
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        "https://storage.example.com/cities.csv?sig=1",
+        "_blank",
+      );
+    });
+
+    it("hands the file, read from the server's preview, to a host app", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const fetchSpy = fileFetch("city\nBern\n", "text/csv");
+      vi.stubGlobal("fetch", fetchSpy);
+      const request = installHostShell({ files: 1 });
+      renderWithTheme(
+        <FilePreviewModal isOpen onClose={vi.fn()} file={csv()} />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Download File" }));
+
+      await waitFor(() => {
+        expect(request).toHaveBeenCalledExactlyOnceWith(
+          "files.save",
+          expect.objectContaining({
+            fileName: "cities.csv",
+            contentType: "text/csv",
+            data: globalThis.btoa("city\nBern\n"),
+          }),
+        );
+      });
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1beta/files/file_123/preview",
+        expect.anything(),
+      );
+      expect(open).not.toHaveBeenCalled();
+    });
+  });
+
   it("shows a permission warning instead of preview actions for inaccessible files", () => {
     renderWithTheme(
       <FilePreviewModal
@@ -282,5 +384,106 @@ describe("FilePreviewModal", () => {
       screen.queryByRole("button", { name: "Download File" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByTestId("file-preview-pdf")).not.toBeInTheDocument();
+  });
+
+  it("titles a file by the name its caller supplies, else its filename", () => {
+    const { rerender } = renderWithTheme(
+      <FilePreviewModal isOpen onClose={vi.fn()} file={makeFile()} />,
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Preview: shared-report.pdf" }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ThemeProvider enableCustomTheme={false}>
+        <FilePreviewModal
+          isOpen
+          onClose={vi.fn()}
+          file={
+            {
+              ...makeFile({ filename: "teams-file-1a2b3c4d-roadmap-q1.pdf" }),
+              displayName: "roadmap-q1.pdf",
+            } as FileUploadItem
+          }
+        />
+      </ThemeProvider>,
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Preview: roadmap-q1.pdf" }),
+    ).toBeInTheDocument();
+  });
+
+  describe("a staged recording", () => {
+    const recording = (audio_transcription: Record<string, unknown>) =>
+      makeFile({
+        filename: "audio-recording-20261020-1200.wav",
+        preview_url: undefined,
+        file_capability: FileTypeUtil.createMockFileCapability(
+          "audio-recording-20261020-1200.wav",
+        ),
+        audio_transcription,
+      });
+
+    const section = () =>
+      document.querySelector<HTMLElement>(
+        '[data-ui="file-preview-audio-transcription"]',
+      );
+
+    it("shows its status and the transcript so far", () => {
+      renderWithTheme(
+        <FilePreviewModal
+          isOpen
+          onClose={vi.fn()}
+          file={recording({
+            status: "processing",
+            chunks: [
+              { status: "completed", end_ms: 20_000, transcript: "Hello" },
+              { status: "pending", end_ms: 42_000 },
+            ],
+          })}
+        />,
+      );
+      expect(section()).toHaveAttribute("data-status", "transcribing");
+      expect(section()).toHaveTextContent("Transcribing · 0:42");
+      expect(screen.getByTestId("message-audio-transcript")).toHaveTextContent(
+        "Hello",
+      );
+    });
+
+    it("says where the transcript will appear while there is none", () => {
+      renderWithTheme(
+        <FilePreviewModal
+          isOpen
+          onClose={vi.fn()}
+          file={recording({ status: "uploading" })}
+        />,
+      );
+      expect(section()).toHaveTextContent(
+        "The transcript appears here once it is ready.",
+      );
+      expect(screen.queryByTestId("message-audio-transcript")).toBeNull();
+    });
+
+    it("shows the error of a failed one", () => {
+      renderWithTheme(
+        <FilePreviewModal
+          isOpen
+          onClose={vi.fn()}
+          file={recording({ status: "failed", error: "Provider timed out." })}
+        />,
+      );
+      expect(section()).toHaveTextContent("Couldn't transcribe");
+      expect(section()).toHaveTextContent("Provider timed out.");
+      expect(section()).not.toHaveTextContent(
+        "The transcript appears here once it is ready.",
+      );
+    });
+
+    it("adds nothing for any other file", () => {
+      renderWithTheme(
+        <FilePreviewModal isOpen onClose={vi.fn()} file={makeFile()} />,
+      );
+      expect(section()).toBeNull();
+    });
   });
 });

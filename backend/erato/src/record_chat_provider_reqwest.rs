@@ -42,12 +42,13 @@ async fn async_main() -> Result<(), Report> {
         Err(err) => return Err(err),
     };
     let scenario = Scenario::get(&args.scenario_id)?;
-    let provider_config = config.get_chat_provider(&args.provider_id).clone();
+    let provider_id = config.resolve_chat_provider_id(&args.provider_id)?;
+    let provider_config = config.get_chat_provider(provider_id).clone();
 
     let recorder = ReqwestTraceRecorder::new(
         args.output_dir.clone(),
         RecordingMetadata {
-            chat_provider_id: args.provider_id.clone(),
+            chat_provider_id: provider_id.to_string(),
             provider_kind: provider_config.provider_kind.clone(),
             model_name: provider_config.model_name.clone(),
             scenario_id: scenario.id.to_string(),
@@ -75,6 +76,7 @@ async fn async_main() -> Result<(), Report> {
             ChatStreamEvent::End(_) => break,
             ChatStreamEvent::Chunk(_)
             | ChatStreamEvent::Start
+            | ChatStreamEvent::Heartbeat
             | ChatStreamEvent::ToolCallChunk(_)
             | ChatStreamEvent::ReasoningChunk(_)
             | ChatStreamEvent::ThoughtSignatureChunk(_) => {}
@@ -381,10 +383,9 @@ fn parse_reqwest_verbose_message(message: &str) -> Option<(String, Direction, Ve
         (Direction::Read, payload)
     } else if let Some(payload) = rest.strip_prefix("write: ") {
         (Direction::Write, payload)
-    } else if let Some(payload) = rest.strip_prefix("write (vectored): ") {
-        (Direction::Write, payload)
     } else {
-        return None;
+        let payload = rest.strip_prefix("write (vectored): ")?;
+        (Direction::Write, payload)
     };
 
     let bytes = parse_debug_byte_strings(payload)?;

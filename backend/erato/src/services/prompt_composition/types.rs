@@ -1,8 +1,43 @@
-use crate::models::message::{GenerationInputMessages, InputMessage};
+use super::replay_policy::ToolReplayPolicy;
+use crate::config::TurnInstructionKind;
+use crate::models::message::{
+    BuiltinTurnInstruction, GenerationInputMessages, InputMessage, StoredTurnInstructionKind,
+};
 use genai::chat::ChatRequest;
 use sea_orm::prelude::Uuid;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+
+/// A turn instruction placed right before the user's words: one configured
+/// under `turn_instructions.<type>`, or one whose text is built in. The
+/// configured ones come first.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TurnInstruction {
+    Configured(TurnInstructionKind),
+    Builtin(BuiltinTurnInstruction),
+    /// The language the user spoke this turn in, as a code such as `de`.
+    SpokenLanguage(String),
+}
+
+impl TurnInstruction {
+    pub fn stored(&self) -> StoredTurnInstructionKind {
+        match self {
+            Self::Configured(kind) => StoredTurnInstructionKind::Known(*kind),
+            Self::Builtin(kind) => StoredTurnInstructionKind::Builtin(*kind),
+            Self::SpokenLanguage(_) => {
+                StoredTurnInstructionKind::Known(TurnInstructionKind::SpokenLanguage)
+            }
+        }
+    }
+
+    /// The language a [`TurnInstruction::SpokenLanguage`] names.
+    pub fn language(&self) -> Option<&str> {
+        match self {
+            Self::SpokenLanguage(code) => Some(code),
+            _ => None,
+        }
+    }
+}
 
 /// Contains the latest user input data for prompt composition.
 ///
@@ -18,6 +53,8 @@ pub struct PromptCompositionUserInput {
     /// The ID of the chat provider requested by the user for this generation.
     /// If None, the system will use the default provider based on configuration.
     pub requested_chat_provider_id: Option<String>,
+    /// Apply per-chat picker settings for an interactive turn or revision.
+    pub use_reasoning_effort_picker: bool,
 
     /// IDs of files attached to the newly submitted user message.
     /// These are file references that will be resolved to actual content
@@ -30,9 +67,13 @@ pub struct PromptCompositionUserInput {
     /// Optional action facet requested by the user for this generation.
     pub action_facet: Option<ActionFacetUserInput>,
 
+    /// Turn instructions that apply to this turn. The set's order is the
+    /// order they are placed in.
+    pub turn_instructions: BTreeSet<TurnInstruction>,
+
+    /// The effective discovery opt-in for this turn.
+    pub allow_assistant_discovery: bool,
     /// Validated delegation targets from the user's assistant mentions.
-    /// Non-empty only on mention-carrying turns; drives the request-scoped
-    /// `delegate_to_assistant` tool offer.
     pub delegation_targets: Vec<crate::services::delegation::DelegationTarget>,
 
     /// Effective run mode of any delegated runs this turn dispatches — the
@@ -40,6 +81,12 @@ pub struct PromptCompositionUserInput {
     /// tool offer's wording so the model briefs a background delegate whose
     /// answer never comes back accordingly.
     pub delegation_run_mode: crate::models::message::DelegationRunMode,
+
+    /// Withhold the `erato/delegate_task` offer from this turn even where it
+    /// would otherwise be made. Set for a task-result reaction turn: it runs in
+    /// the ORIGIN chat, so the delegated-run suppression does not reach it, and
+    /// a reaction that plans its own tasks is a loop nothing bounds.
+    pub suppress_task_offer: bool,
 }
 
 /// Action facet input for prompt composition.
@@ -57,6 +104,10 @@ pub struct ActionFacetUserInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AbstractChatSequence {
     pub parts: Vec<AbstractChatSequencePart>,
+    /// How tool calls from earlier user turns replay. Read from configuration
+    /// on every composition rather than persisted with the sequence.
+    #[serde(skip)]
+    pub replay_policy: ToolReplayPolicy,
 }
 
 /// Individual parts that make up an abstract chat sequence.
@@ -71,7 +122,7 @@ pub enum AbstractChatSequencePart {
     /// Assistant-specific system prompt
     AssistantPrompt { spec: PromptSpec },
 
-    /// Global facet prompt template (rendered with facet metadata)
+    /// Normal facet template, rendered with metadata as a User-role reminder.
     FacetPromptTemplate {
         spec: PromptSpec,
         facet_id: String,
@@ -79,9 +130,12 @@ pub enum AbstractChatSequencePart {
         facet_tools_list: Vec<String>,
     },
 
-    /// Facet-specific additional system prompt. Also used for hidden baseline
-    /// facets (`hidden = true`), which are injected as always-on system prompts
-    /// at conversation start rather than via user selection.
+    /// Newly activated normal facet directive, placed at the current tip as a
+    /// User-role reminder. Persisted as rendered text with the existing lifetime.
+    NormalFacetAdditionalPrompt { spec: PromptSpec, facet_id: String },
+
+    /// Hidden baseline facet prompt, injected as a System-role instruction at
+    /// conversation start (or deliberate rebase), then replayed from history.
     FacetAdditionalSystemPrompt { spec: PromptSpec, facet_id: String },
 
     /// Action-facet directive (request-scoped, parameterized). Carries the
@@ -93,6 +147,11 @@ pub enum AbstractChatSequencePart {
         args: HashMap<String, String>,
     },
 
+    /// Turn instruction of one type (request-scoped). A marker like
+    /// `ActionFacetPrompt`: the text is rendered in the resolver step from
+    /// `turn_instructions.<type>`.
+    TurnInstruction { kind: TurnInstruction },
+
     /// Run directive of a delegated chat, carrying the structured-brief fields
     /// and the run mode off the chat's provenance envelope. Rendered in the
     /// resolver step from the configured template, for the same reason as
@@ -100,7 +159,19 @@ pub enum AbstractChatSequencePart {
     DelegationPreamble {
         expected_output: Option<String>,
         constraints: Option<String>,
-        run_mode: Option<crate::models::message::DelegationRunMode>,
+        run_mode: Option<crate::models::message::ProvenanceRunMode>,
+    },
+
+    /// The result of a finished `async` delegated task, delivered into this
+    /// chat as a user row.
+    ///
+    /// Unlike the two directive markers above, this is history: it stays in
+    /// every later turn's context, because the conversation genuinely contains
+    /// it. Rendered in the resolver step so the configured result template and
+    /// the untrusted-data frame are applied at request-build time rather than
+    /// baked into what was stored.
+    TaskResult {
+        part: crate::models::message::ContentPartTaskResult,
     },
 
     /// File attached to the current user input
@@ -152,7 +223,10 @@ pub struct ConcreteChatRequest {
 impl AbstractChatSequence {
     /// Create a new empty abstract sequence
     pub fn new() -> Self {
-        Self { parts: Vec::new() }
+        Self {
+            parts: Vec::new(),
+            replay_policy: ToolReplayPolicy::default(),
+        }
     }
 
     /// Add a part to the sequence

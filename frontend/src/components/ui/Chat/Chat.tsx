@@ -1,7 +1,14 @@
 import { t } from "@lingui/core/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { FilePreviewModal } from "@/components/ui/Modal/FilePreviewModal";
 import {
@@ -14,15 +21,24 @@ import {
   useModelSwitches,
   useStandardMessageActions,
 } from "@/hooks/chat";
+import { useCompactionStore } from "@/hooks/chat/store/compactionStore";
 import { useChatCanEdit } from "@/hooks/chat/useChatCanEdit";
+import { useApplyComposerPreset } from "@/hooks/chat/useComposerPreset";
 import { useMessageFeedback } from "@/hooks/chat/useMessageFeedback";
 import { useConversationDropzone } from "@/hooks/files/useConversationDropzone";
 import { useFileUploadWithTokenCheck } from "@/hooks/files/useFileUploadWithTokenCheck";
+import { useSharedItemsIntoComposer } from "@/hooks/files/useSharedItemsIntoComposer";
 import { useSidebar, useFilePreviewModal } from "@/hooks/ui";
+import { useMergedRef } from "@/hooks/ui/useMergedRef";
 import { useChatShareLink } from "@/hooks/useChatShareLink";
 import { useProfile } from "@/hooks/useProfile";
-import { chatMessagesQuery } from "@/lib/generated/v1betaApi/v1betaApiComponents";
-import { useChatContext } from "@/providers/ChatProvider";
+import { useIsNarrowTouchScreen } from "@/hooks/useResponsive";
+import {
+  chatMessagesQuery,
+  useChatDetail,
+} from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useSystemGlass } from "@/lib/shellSystemGlass";
+import { useChatSession, useChatTranscript } from "@/providers/ChatProvider";
 import {
   useChatInputFeature,
   useChatSharingFeature,
@@ -30,7 +46,7 @@ import {
   useSidebarFeature,
   useUploadFeature,
 } from "@/providers/FeatureConfigProvider";
-import { isPromptInjectionFilterDetails } from "@/types/chat";
+import { isMessageBlockedByPromptInjection } from "@/types/chat";
 import { mapRecentChatToSession } from "@/utils/chat/recentChatSession";
 import { createLogger } from "@/utils/debugLogger";
 
@@ -39,14 +55,18 @@ import { ChatHistorySidebar } from "./ChatHistorySidebar";
 import { ChatInput } from "./ChatInput";
 import {
   ChatInputControlsProvider,
+  type AppendToDraftOptions,
   type ChatInputControlsHandle,
+  type DraftMessageOptions,
 } from "./ChatInputControlsContext";
 import { ChatMessage as ChatMessageComponent } from "./ChatMessage";
 import { ChatShareDialog } from "./ChatShareDialog";
 import { ChatUsageAdvisory } from "./ChatUsageAdvisory";
 import { DelegatedRunsSection } from "./DelegatedRunsSection";
 import { EditChatTitleDialog } from "./EditChatTitleDialog";
-import { notifyUnarchiveFailed } from "./unarchiveFeedback";
+import { FloatingShareButton } from "./FloatingShareButton";
+import { dismissChatActionFailure, runChatAction } from "./chatActionFeedback";
+import { useSidebarPage } from "./sidebarPage";
 import { Button } from "../Controls/Button";
 import { ChatErrorBoundary } from "../Feedback/ChatErrorBoundary";
 import { FeedbackCommentDialog } from "../Feedback/FeedbackCommentDialog";
@@ -56,7 +76,8 @@ import { MessageEditProvider } from "../MessageList/MessageEditContext";
 import { MessageList } from "../MessageList/MessageList";
 import { DocumentIcon, ShareIcon } from "../icons";
 
-import type { ChatMessage } from "../MessageList/MessageList";
+import type { ChatMessage, MessageListProps } from "../MessageList/MessageList";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -78,13 +99,14 @@ const logger = createLogger("UI", "Chat");
 
 export interface ChatProps {
   /**
-   * Messages to display
+   * Messages to display. Omit both to read them from the ChatProvider, which
+   * keeps the rest of the chat from re-rendering on every streamed token.
    */
-  messages: Record<string, ChatMessage>;
+  messages?: Record<string, ChatMessage>;
   /**
    * Order of message IDs
    */
-  messageOrder: string[];
+  messageOrder?: string[];
   className?: string;
   /**
    * Layout configuration
@@ -150,13 +172,59 @@ export interface ChatProps {
   readOnly?: boolean;
 }
 
+type ChatTranscriptListProps = Omit<
+  MessageListProps,
+  "messages" | "messageOrder" | "modelSwitches" | "onMessageAction"
+> & {
+  messages?: Record<string, ChatMessage>;
+  messageOrder?: string[];
+  availableModels: Parameters<typeof useModelSwitches>[2];
+  messageActions: Omit<
+    Parameters<typeof useStandardMessageActions>[0],
+    "messages"
+  >;
+};
+
+/** The part of `Chat` that needs the messages, and so renders per streamed token. */
+function ChatTranscriptList({
+  messages: messagesProp,
+  messageOrder: messageOrderProp,
+  availableModels,
+  messageActions,
+  ...listProps
+}: ChatTranscriptListProps) {
+  const transcript = useChatTranscript();
+  const messages = messagesProp ?? transcript.messages;
+  const messageOrder = messageOrderProp ?? transcript.messageOrder;
+  const modelSwitches = useModelSwitches(
+    messages,
+    messageOrder,
+    availableModels,
+  );
+  const onMessageAction = useStandardMessageActions({
+    messages,
+    ...messageActions,
+  });
+
+  return (
+    <MessageList
+      {...listProps}
+      messages={messages}
+      messageOrder={messageOrder}
+      modelSwitches={modelSwitches}
+      onMessageAction={onMessageAction}
+      useVirtualization={messageOrder.length > 30}
+    />
+  );
+}
+
 /**
  * Main Chat component that integrates chat UI, history, and messaging functionality.
  * This is the top-level component that coordinates all chat-related components.
  */
 export const Chat = ({
-  messages,
-  messageOrder,
+  messages: messagesProp,
+  messageOrder: messageOrderProp,
   className,
   layout = "default",
   maxWidth,
@@ -196,8 +264,11 @@ export const Chat = ({
   const chatInputControlsRef = useRef<ChatInputControlsHandle | null>(null);
   const chatInputControls = useMemo(
     () => ({
-      setDraftMessage: (message: string, options?: { focus?: boolean }) => {
+      setDraftMessage: (message: string, options?: DraftMessageOptions) => {
         chatInputControlsRef.current?.setDraftMessage(message, options);
+      },
+      appendToDraft: (block: string, options?: AppendToDraftOptions) => {
+        chatInputControlsRef.current?.appendToDraft?.(block, options);
       },
       focusInput: () => {
         chatInputControlsRef.current?.focusInput();
@@ -214,12 +285,16 @@ export const Chat = ({
       addUploadedFiles: (files: FileUploadItem[]) => {
         chatInputControlsRef.current?.addUploadedFiles(files);
       },
+      removeUploadedFiles: (fileIds: string[]) => {
+        chatInputControlsRef.current?.removeUploadedFiles(fileIds);
+      },
       clearQueuedMessage: () => {
         chatInputControlsRef.current?.clearQueuedMessage();
       },
     }),
     [],
   );
+  useApplyComposerPreset(chatInputControlsRef);
 
   // Resolve message controls from registry if not explicitly provided
   const resolvedMessageControls = useMemo(
@@ -266,7 +341,9 @@ export const Chat = ({
     hasNextHistoryPage,
     isFetchingNextHistoryPage,
     currentChatLastModel,
-  } = useChatContext();
+    hasMessages: sessionHasMessages,
+    isLastMessageBlockedByPromptInjection: sessionLastMessageBlocked,
+  } = useChatSession();
 
   const { availableModels, selectedModel, setSelectedModel, isSelectionReady } =
     useActiveModelSelection({
@@ -286,7 +363,11 @@ export const Chat = ({
     },
   );
 
-  const { maxSizeBytes, maxSizeFormatted } = useUploadFeature();
+  const {
+    enabled: uploadsEnabled,
+    maxSizeBytes,
+    maxSizeFormatted,
+  } = useUploadFeature();
 
   const { profile } = useProfile();
   const { enabled: chatSharingEnabled } = useChatSharingFeature();
@@ -307,36 +388,28 @@ export const Chat = ({
     [pinnedChatHistory],
   );
 
-  // Pinned chats are excluded from the regular history listing.
-  const currentChat = useMemo(
-    () =>
-      pinnedChatHistory.find((chat) => chat.id === currentChatId) ??
-      (Array.isArray(chatHistory)
-        ? chatHistory.find((chat) => chat.id === currentChatId)
-        : undefined),
-    [chatHistory, pinnedChatHistory, currentChatId],
+  const { data: currentChat } = useChatDetail(
+    currentChatId ? { pathParams: { chatId: currentChatId } } : skipToken,
   );
   // Edit, regenerate and Share are writes, so they follow the composer's lock:
   // a run its delegate is still writing refuses them exactly as it refuses a send.
   const canEditForCurrentChat =
     useChatCanEdit(currentChatId) && !composerDisabled;
-  const modelSwitches = useModelSwitches(
-    messages,
-    messageOrder,
-    availableModels,
+  const isCompacting = useCompactionStore(
+    (state) => !!currentChatId && state.pending[currentChatId] === true,
   );
-  const lastMessage =
-    messageOrder.length > 0
-      ? messages[messageOrder[messageOrder.length - 1]]
-      : undefined;
+  // A host passing its own transcript gets the same derived state from it.
+  const hasMessages = messageOrderProp
+    ? messageOrderProp.length > 0
+    : sessionHasMessages;
   const isLastMessageBlockedByPromptInjection =
-    lastMessage?.role === "assistant" &&
-    lastMessage.error?.error_type === "content_filter" &&
-    isPromptInjectionFilterDetails(lastMessage.error.filter_details);
+    messagesProp && messageOrderProp
+      ? isMessageBlockedByPromptInjection(
+          messagesProp[messageOrderProp[messageOrderProp.length - 1]],
+        )
+      : sessionLastMessageBlocked;
   const { shareLink: currentChatShareLink } = useChatShareLink(
-    chatSharingEnabled && currentChatId && messageOrder.length > 0
-      ? currentChatId
-      : null,
+    chatSharingEnabled && currentChatId && hasMessages ? currentChatId : null,
   );
 
   const currentChatLastSelectedFacets = currentChat?.last_selected_facets;
@@ -384,6 +457,7 @@ export const Chat = ({
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
+      reasoningEfforts?: ReasoningEfforts,
     ) => {
       logger.log("[CHAT_FLOW] Chat - handleSendMessage called", {
         files: inputFileIds,
@@ -408,6 +482,7 @@ export const Chat = ({
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        ...(reasoningEfforts ? [reasoningEfforts] : []),
       ).catch((error) => {
         logger.log("[CHAT_FLOW] Error sending message:", error);
       });
@@ -429,7 +504,6 @@ export const Chat = ({
       // The queued follow-up was written against the branch this edit
       // supersedes, so it must not auto-send into the new one.
       chatInputControlsRef.current?.clearQueuedMessage();
-      setEditingMessageId(null);
       // `action_facet` is deliberately not passed: the backend restores the
       // edited message's own stored facet, while the composer holds whatever
       // is currently selected.
@@ -438,6 +512,8 @@ export const Chat = ({
         newContent,
         replaceInputFileIds,
         activeSelectedFacetIds,
+        undefined,
+        () => setEditingMessageId(null),
       );
     },
     [activeSelectedFacetIds, editMessage, isPendingResponse],
@@ -479,30 +555,40 @@ export const Chat = ({
   }, [refreshChats]);
 
   // Handle session select with void return type
-  const handleSessionSelectWrapper = (sessionId: string) => {
-    logger.log(
-      `[CHAT_FLOW] Handling session select in Chat component for session: ${sessionId}`,
-    );
-    // Call handleSessionSelect or directly use switchSession if that's not working
-    if (customSessionSelect) {
-      customSessionSelect(sessionId);
-    } else {
+  const handleSessionSelectWrapper = useCallback(
+    (sessionId: string) => {
       logger.log(
-        `[CHAT_FLOW] Directly calling switchSession with ID: ${sessionId}`,
+        `[CHAT_FLOW] Handling session select in Chat component for session: ${sessionId}`,
       );
-      switchSession(sessionId);
-    }
-  };
+      // Call handleSessionSelect or directly use switchSession if that's not working
+      if (customSessionSelect) {
+        customSessionSelect(sessionId);
+      } else {
+        logger.log(
+          `[CHAT_FLOW] Directly calling switchSession with ID: ${sessionId}`,
+        );
+        switchSession(sessionId);
+      }
+    },
+    [customSessionSelect, switchSession],
+  );
 
   // Handle archiving a session
-  const handleArchiveSession = (sessionId: string) => {
-    // Use void to explicitly ignore the promise returned by archiveChat
-    void archiveChat(sessionId);
-  };
+  const handleArchiveSession = useCallback(
+    (sessionId: string) => {
+      void runChatAction("archive", sessionId, () => archiveChat(sessionId));
+    },
+    [archiveChat],
+  );
 
-  const handleUnarchiveSession = (sessionId: string) => {
-    void unarchiveChat(sessionId).catch(notifyUnarchiveFailed);
-  };
+  const handleUnarchiveSession = useCallback(
+    (sessionId: string) => {
+      void runChatAction("unarchive", sessionId, () =>
+        unarchiveChat(sessionId),
+      );
+    },
+    [unarchiveChat],
+  );
 
   const [titleDialogChatId, setTitleDialogChatId] = useState<string | null>(
     null,
@@ -519,8 +605,11 @@ export const Chat = ({
 
   const handleCloseEditTitleDialog = useCallback(() => {
     if (isUpdatingChatTitle) return;
+    if (titleDialogChatId) {
+      dismissChatActionFailure("rename", titleDialogChatId);
+    }
     setTitleDialogChatId(null);
-  }, [isUpdatingChatTitle]);
+  }, [isUpdatingChatTitle, titleDialogChatId]);
   const handleOpenShareDialog = useCallback((chatId: string) => {
     setShareDialogChatId(chatId);
   }, []);
@@ -529,8 +618,11 @@ export const Chat = ({
   }, []);
 
   const activeTitleDialogSession = useMemo(
-    () => sessions.find((session) => session.id === titleDialogChatId) ?? null,
-    [sessions, titleDialogChatId],
+    () =>
+      pinnedSessions.find((session) => session.id === titleDialogChatId) ??
+      sessions.find((session) => session.id === titleDialogChatId) ??
+      null,
+    [pinnedSessions, sessions, titleDialogChatId],
   );
 
   const handleSubmitEditTitleDialog = useCallback(
@@ -543,8 +635,13 @@ export const Chat = ({
         setIsUpdatingChatTitle(true);
         // updateChatTitle already invalidates the recent-chats query, which
         // refetches every loaded page — no extra refetch needed here.
-        await updateChatTitle(titleDialogChatId, title);
-        setTitleDialogChatId(null);
+        if (
+          await runChatAction("rename", titleDialogChatId, () =>
+            updateChatTitle(titleDialogChatId, title),
+          )
+        ) {
+          setTitleDialogChatId(null);
+        }
       } finally {
         setIsUpdatingChatTitle(false);
       }
@@ -576,6 +673,23 @@ export const Chat = ({
       logger.log("[CHAT_FLOW] Error creating new chat:", error);
     }
   }, [onNewChat, createChat]);
+
+  // The sidebar is memoized; per-render handlers would re-render it, and every
+  // history row with it, on each streamed token.
+  const handleSidebarNewChat = useCallback(() => {
+    void handleNewChat();
+  }, [handleNewChat]);
+  const handleSessionPin = useCallback(
+    (sessionId: string, isPinned: boolean) => {
+      void runChatAction(isPinned ? "pin" : "unpin", sessionId, () =>
+        pinChat(sessionId, isPinned),
+      );
+    },
+    [pinChat],
+  );
+  const handleLoadMoreSessions = useCallback(() => {
+    void fetchNextHistoryPage();
+  }, [fetchNextHistoryPage]);
 
   // Use the file preview modal hook
   const {
@@ -618,15 +732,14 @@ export const Chat = ({
     onFeedbackSuccess: handleFeedbackSuccess,
   });
 
-  const standardMessageActionHandler = useStandardMessageActions({
-    messages,
+  const messageActions = {
     onBeginEdit: setEditingMessageId,
     handleRegenerate,
     handleFeedbackSubmit,
     feedbackConfig,
     openFeedbackDialog,
     onUnhandledAction: handleMessageAction,
-  });
+  };
 
   // Restore placeholder definitions for props passed to MessageList
   const hasOlderMessages = false;
@@ -663,9 +776,24 @@ export const Chat = ({
     maxSizeFormatted,
   });
 
+  useSharedItemsIntoComposer({
+    ready:
+      !readOnly &&
+      !composerDisabled &&
+      !isLastMessageBlockedByPromptInjection &&
+      !chatLoading &&
+      !isUploading,
+    uploadFiles,
+    addUploadedFiles: chatInputControls.addUploadedFiles,
+    appendToDraft: chatInputControls.appendToDraft,
+    uploadsEnabled,
+    maxSizeBytes,
+    maxSizeFormatted,
+  });
+
   if (process.env.NODE_ENV === "development") {
     logger.log(
-      `Chat.tsx rendering. chatLoading: ${chatLoading}, currentChatId: ${currentChatId ?? ""}, sidebarCollapsed: ${sidebarCollapsed}, messagesCount: ${Object.keys(messages).length}`,
+      `Chat.tsx rendering. chatLoading: ${chatLoading}, currentChatId: ${currentChatId ?? ""}, sidebarCollapsed: ${sidebarCollapsed}, hasMessages: ${hasMessages}`,
     );
   }
 
@@ -673,7 +801,7 @@ export const Chat = ({
   // that cannot send, and the centered layout hides `topContent` with it.
   const showEmptyState =
     !!emptyStateComponent &&
-    messageOrder.length === 0 &&
+    !hasMessages &&
     !chatLoading &&
     !isPendingResponse &&
     !composerDisabled &&
@@ -690,8 +818,34 @@ export const Chat = ({
   const canShareCurrentChat =
     chatSharingEnabled &&
     !!currentChatId &&
-    messageOrder.length > 0 &&
+    hasMessages &&
     canEditForCurrentChat;
+  // In the app on a phone the top buttons float over the chat as round glass
+  // controls, the share button as an icon like the sidebar's on the left.
+  const systemGlass = useSystemGlass();
+  const isNarrowTouchScreen = useIsNarrowTouchScreen();
+  const floatsTopBar =
+    systemGlass && isNarrowTouchScreen && layoutMode === "conversation";
+  const topBarRef = useRef<HTMLDivElement>(null);
+  const hasTopBar = Boolean(TopLeftAccessory) || canShareCurrentChat;
+
+  // The list pads its top by the floating bar's height (globals.css); CSS
+  // cannot read it, and a theme's accessory may be taller than one row.
+  useLayoutEffect(() => {
+    const bar = topBarRef.current;
+    const page = bar?.parentElement;
+    if (!floatsTopBar || !bar || !page) return;
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      page.style.setProperty("--chat-top-bar-height", `${bar.offsetHeight}px`);
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      page.style.removeProperty("--chat-top-bar-height");
+    };
+  }, [floatsTopBar, hasTopBar]);
+
   const currentShareButtonLabel = currentChatShareLink?.enabled
     ? t({
         id: "chat.share.button.shared",
@@ -711,9 +865,10 @@ export const Chat = ({
       handleFileAttachments={handleFileAttachments}
       chatId={currentChatId}
       assistantId={assistantId}
-      className="p-2 sm:p-4"
+      className="p-[var(--chat-composer-gutter)]"
       isLoading={chatLoading}
       disabled={composerDisabled || isLastMessageBlockedByPromptInjection}
+      editingMessage={editingMessageId !== null}
       showControls
       maxFiles={maxFiles}
       onRegenerate={onRegenerate}
@@ -731,13 +886,17 @@ export const Chat = ({
       controlledIsAudioMode={isAudioMode}
       onControlledIsAudioModeChange={setIsAudioMode}
       renderUsageAdvisory={false}
+      centered={centeredEmpty}
     />
   );
 
   const aboveComposerContent = (
     <>
       {!centeredEmpty && topContent ? (
-        <div className="shrink-0 border-b border-theme-border bg-[var(--theme-shell-page)] p-3 sm:px-4">
+        <div
+          className="shrink-0 border-b border-theme-border bg-[var(--theme-shell-page)] p-3 sm:px-4"
+          data-ui="chat-top-content"
+        >
           {topContent}
         </div>
       ) : null}
@@ -748,9 +907,11 @@ export const Chat = ({
         </>
       ) : (
         <MessageEditProvider value={messageEditValue}>
-          <MessageList
-            messages={messages}
-            messageOrder={messageOrder}
+          <ChatTranscriptList
+            messages={messagesProp}
+            messageOrder={messageOrderProp}
+            availableModels={availableModels}
+            messageActions={messageActions}
             loadOlderMessages={loadOlderMessages}
             hasOlderMessages={hasOlderMessages}
             isPending={chatLoading}
@@ -765,17 +926,14 @@ export const Chat = ({
             messageRenderer={resolvedMessageRenderer}
             controlsContext={{
               ...controlsContext,
-              canEdit: canEditForCurrentChat,
+              canEdit: canEditForCurrentChat && !isCompacting,
             }}
-            onMessageAction={standardMessageActionHandler}
             className={layout}
-            useVirtualization={messageOrder.length > 30}
             virtualizationThreshold={30}
             onScrollToBottomRef={handleMessageListRef}
             onFilePreview={openPreviewModal}
             onViewFeedback={openFeedbackViewDialog}
             assistantFiles={assistantFiles}
-            modelSwitches={modelSwitches}
           />
         </MessageEditProvider>
       )}
@@ -799,6 +957,17 @@ export const Chat = ({
     </>
   );
 
+  const { ref: sidebarPageRef, ...sidebarPageProps } = useSidebarPage(
+    sidebarCollapsed,
+    collapsedMode,
+  );
+  const { ref: dropzoneRootRef, ...dropzoneRootProps } =
+    getConversationDropzoneRootProps();
+  const pageRef = useMergedRef(
+    sidebarPageRef,
+    dropzoneRootRef as React.ForwardedRef<HTMLDivElement>,
+  );
+
   return (
     <ChatInputControlsProvider value={chatInputControls}>
       <div
@@ -806,10 +975,9 @@ export const Chat = ({
         data-ui="app-shell"
       >
         <ChatHistorySidebar
+          pageRef={sidebarPageRef}
           collapsed={sidebarCollapsed}
-          onNewChat={() => {
-            void handleNewChat();
-          }}
+          onNewChat={handleSidebarNewChat}
           onToggleCollapse={onToggleCollapse}
           sessions={sessions}
           currentSessionId={currentChatId ?? ""}
@@ -819,13 +987,7 @@ export const Chat = ({
           onSessionEditTitle={handleEditTitleSession}
           pinnedSessions={pinnedSessions}
           pinnedChatsLimit={pinnedChatsLimit}
-          onSessionPin={
-            pinnedChatsEnabled
-              ? (sessionId, isPinned) => {
-                  void pinChat(sessionId, isPinned);
-                }
-              : undefined
-          }
+          onSessionPin={pinnedChatsEnabled ? handleSessionPin : undefined}
           onSessionShare={
             chatSharingEnabled ? handleOpenShareDialog : undefined
           }
@@ -833,9 +995,7 @@ export const Chat = ({
           isLoading={chatHistoryLoading}
           hasMoreSessions={hasNextHistoryPage}
           isLoadingMoreSessions={isFetchingNextHistoryPage}
-          onLoadMoreSessions={() => {
-            void fetchNextHistoryPage();
-          }}
+          onLoadMoreSessions={handleLoadMoreSessions}
           error={
             chatHistoryError instanceof Error ? chatHistoryError : undefined
           }
@@ -843,22 +1003,13 @@ export const Chat = ({
         />
         <ChatErrorBoundary onReset={handleErrorReset}>
           <div
-            {...getConversationDropzoneRootProps()}
+            {...dropzoneRootProps}
+            {...sidebarPageProps}
+            ref={pageRef}
             className={clsx(
               "page-shell-skin relative flex h-full min-w-0 flex-1 flex-col",
               "sm:mt-0",
-              // Add left margin based on sidebar state to prevent overlap with fixed sidebar
-              // Transition margin to match sidebar animation (300ms)
-              "transition-[margin] duration-300 ease-in-out motion-reduce:transition-none",
-              // When expanded: the user-resize override, else the theme width
-              !sidebarCollapsed &&
-                "sm:ml-[var(--sidebar-width-override,var(--theme-layout-sidebar-width))]",
-              // When collapsed in slim mode: narrow width (64px)
-              sidebarCollapsed &&
-                collapsedMode === "slim" &&
-                "sm:ml-[var(--theme-layout-sidebar-slim-width)]",
-              // When collapsed in hidden mode: no margin (sidebar is off-screen)
-              // (default, no class needed)
+              sidebarPageProps.className,
               className,
             )}
             role="region"
@@ -902,8 +1053,9 @@ export const Chat = ({
                 </div>
               </div>
             )}
-            {TopLeftAccessory || canShareCurrentChat ? (
+            {hasTopBar ? (
               <div
+                ref={topBarRef}
                 className={clsx(
                   "flex min-w-0 shrink-0 items-center",
                   // In hidden mode the sidebar's toggle floats over this corner.
@@ -924,17 +1076,33 @@ export const Chat = ({
                   ) : null}
                 </div>
                 {canShareCurrentChat ? (
-                  <div className="shrink-0 py-2 pr-3 sm:pr-4">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<ShareIcon className="size-4" />}
-                      onClick={() => {
-                        handleOpenShareDialog(currentChatId);
-                      }}
-                    >
-                      {currentShareButtonLabel}
-                    </Button>
+                  <div
+                    className={clsx(
+                      "shrink-0 py-2",
+                      floatsTopBar
+                        ? "pr-[var(--phone-edge-inset)]"
+                        : "pr-3 sm:pr-4",
+                    )}
+                  >
+                    {floatsTopBar ? (
+                      <FloatingShareButton
+                        label={currentShareButtonLabel}
+                        shared={currentChatShareLink?.enabled === true}
+                        onShare={() => handleOpenShareDialog(currentChatId)}
+                      />
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<ShareIcon className="size-4" />}
+                        data-ui="chat-share-button"
+                        onClick={() => {
+                          handleOpenShareDialog(currentChatId);
+                        }}
+                      >
+                        {currentShareButtonLabel}
+                      </Button>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -969,6 +1137,7 @@ export const Chat = ({
               : false
           }
           error={feedbackViewDialogState.error}
+          isRemoving={feedbackViewDialogState.isRemoving}
         />
 
         {/* Render the Feedback Comment Dialog */}

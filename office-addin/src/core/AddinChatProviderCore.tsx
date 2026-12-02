@@ -1,16 +1,20 @@
 import {
-  ChatContext,
+  ChatContextProviders,
   chatDetailQuery,
+  DesktopSidecarConfigurationSync,
   getSupportedFileTypes,
   mapMessageToUiMessage,
   recentChatsQuery,
   removeArchivedChatFromLists,
   seedGenerationStatusFromListing,
+  setClientPlatform,
   useArchiveChatEndpoint,
   useAssistantsFeature,
   useBudgetStatus,
   useChatHistoryFilterFoldback,
+  useChatHistoryListFilters,
   useChatMessaging,
+  useFeatureConfig,
   useFileCapabilitiesContext,
   useFileDropzone,
   useFileUploadStore,
@@ -19,9 +23,13 @@ import {
   useMessagingStore,
   useModelHistory,
   usePersistedState,
+  useStableChatMessages,
+  useStableValue,
   useUnarchiveChat,
   useUpdateChatTitle,
+  type ArchiveChatResponse,
   type ChatContextValue,
+  type ChatDetail,
   type Message,
   type PersistedStateOptions,
   type RecentChatsListFilters,
@@ -63,6 +71,11 @@ export interface AddinSessionControllerProps {
 
 type RecentChatsResult = ReturnType<typeof useInfiniteRecentChats>;
 
+// The pane has no pinned chats. Module constants, because the chat value is
+// rebuilt on every streamed chunk and the session is compared field by field.
+const NO_PINNED_CHATS: ChatContextValue["pinnedChats"] = [];
+const pinNothing: ChatContextValue["pinChat"] = async () => {};
+
 // The server-default listing shape (every type, archived and delegated runs
 // excluded).
 const SESSION_LISTING_FILTERS: RecentChatsListFilters = {
@@ -81,20 +94,29 @@ export function AddinChatProviderCore({
   platform: string;
   SessionController?: ComponentType<AddinSessionControllerProps>;
 }) {
+  // Requests outside the messaging hook (e.g. the silent chat created for a
+  // file upload) record the host as where the chat was created.
+  useEffect(() => {
+    setClientPlatform(platform);
+  }, [platform]);
   const filterStore = getAddinChatHistoryFilterStore(platform);
   const { enabled: assistantsEnabled, delegationEnabled } =
     useAssistantsFeature();
+  const { chatHistorySources, chatHistoryFiltersEnabled } =
+    useFeatureConfig().sidebar;
   useChatHistoryFilterFoldback(
-    { assistantsEnabled, delegationEnabled },
+    {
+      enabled: chatHistoryFiltersEnabled,
+      assistantsEnabled,
+      delegationEnabled,
+      availableSources: chatHistorySources,
+    },
     filterStore,
   );
 
-  const typeFilter = filterStore((state) => state.typeFilter);
-  const statusFilter = filterStore((state) => state.statusFilter);
-  const delegatedFilter = filterStore((state) => state.delegatedFilter);
-  const filters = useMemo<RecentChatsListFilters>(
-    () => ({ typeFilter, statusFilter, delegatedFilter }),
-    [typeFilter, statusFilter, delegatedFilter],
+  const filters = useChatHistoryListFilters(
+    chatHistoryFiltersEnabled,
+    filterStore,
   );
   const history = useInfiniteRecentChats({ filters });
   const chats = history.chats;
@@ -113,6 +135,8 @@ export function AddinChatProviderCore({
 
   return (
     <AddinHistoryFilterStoreContext.Provider value={filterStore}>
+      {/* Offers the deployment's desktop UI package, as the web app does. */}
+      <DesktopSidecarConfigurationSync />
       <SessionController chats={sessionHistory.chats}>
         {(session) => (
           <AddinChatDataProvider
@@ -235,25 +259,37 @@ function AddinChatDataProvider({
   );
   const archiveChat = useCallback(
     async (chatId: string) => {
+      let archived: ArchiveChatResponse;
       if (filters.statusFilter === "all") {
         // The archived-inclusive result set does not shrink, which is what
         // makes refetch-driven offset skew impossible — plain invalidate.
-        await archiveChatMutation({ pathParams: { chatId }, body: {} });
+        archived = await archiveChatMutation({
+          pathParams: { chatId },
+          body: {},
+        });
         void queryClient.invalidateQueries({
           queryKey: recentChatsQuery({}).queryKey,
         });
       } else {
         const rollback = await removeArchivedChatFromLists(queryClient, chatId);
         try {
-          await archiveChatMutation({ pathParams: { chatId }, body: {} });
+          archived = await archiveChatMutation({
+            pathParams: { chatId },
+            body: {},
+          });
         } catch (error) {
           rollback();
           throw error;
         }
       }
-      void queryClient.invalidateQueries({
-        queryKey: chatDetailQuery({ pathParams: { chatId } }).queryKey,
-      });
+      const detailKey = chatDetailQuery({ pathParams: { chatId } }).queryKey;
+      // Seeded before the refetch starts: leaving the open chat aborts it, and
+      // query-core then restores what the cache held when it began.
+      queryClient.setQueryData<ChatDetail>(
+        detailKey,
+        (detail) => detail && { ...detail, archived_at: archived.archived_at },
+      );
+      void queryClient.invalidateQueries({ queryKey: detailKey });
       // An archived chat carries no marker; cleared only on success so a
       // failed archive keeps the row's marker.
       useGenerationStatusStore.getState().clearStatus(chatId);
@@ -286,6 +322,7 @@ function AddinChatDataProvider({
     messages,
     isLoading: isMessagingLoading,
     isStreaming,
+    pendingLabel,
     isPendingResponse,
     isFinalizing,
     streamingContent,
@@ -342,49 +379,66 @@ function AddinChatDataProvider({
     [session.newChatCounter],
   );
 
+  // Unchanged messages keep their objects across streamed updates, and the
+  // order stays the same array, so consumers can skip them.
+  const transformedMessages = useStableChatMessages(
+    useMemo(
+      () =>
+        Object.entries(messages || {}).reduce(
+          (accumulator, [messageId, message]) => {
+            const isStreamingMessage =
+              message.role === "assistant" &&
+              ((isStreaming && message.status === "sending") ||
+                (!isStreaming &&
+                  message.status === "complete" &&
+                  message.id.includes("temp-")));
+
+            if (isStreamingMessage) {
+              const isOptimisticPlaceholder =
+                !isStreaming &&
+                message.status === "sending" &&
+                message.id.startsWith("temp-assistant-");
+              accumulator[messageId] = {
+                ...message,
+                sender: message.role,
+                authorId: "assistant_id",
+                loading: {
+                  state: isOptimisticPlaceholder
+                    ? "thinking"
+                    : isStreaming
+                      ? "typing"
+                      : "done",
+                  ...(pendingLabel && message.id.startsWith("temp-assistant-")
+                    ? { context: pendingLabel }
+                    : {}),
+                },
+              };
+            } else {
+              accumulator[messageId] = mapMessageToUiMessage(message);
+            }
+            return accumulator;
+          },
+          {} as Record<string, AddinChatMessage>,
+        ),
+      [messages, isStreaming, pendingLabel],
+    ),
+  );
+  const messageOrder = useStableValue(
+    useMemo(
+      () =>
+        Object.keys(transformedMessages).sort(
+          (left, right) =>
+            new Date(transformedMessages[left].createdAt).getTime() -
+            new Date(transformedMessages[right].createdAt).getTime(),
+        ),
+      [transformedMessages],
+    ),
+  );
+
   const contextValue = useMemo<ChatContextValue>(() => {
-    const transformedMessages = Object.entries(messages || {}).reduce(
-      (accumulator, [messageId, message]) => {
-        const isStreamingMessage =
-          message.role === "assistant" &&
-          ((isStreaming && message.status === "sending") ||
-            (!isStreaming &&
-              message.status === "complete" &&
-              message.id.includes("temp-")));
-
-        if (isStreamingMessage) {
-          const isOptimisticPlaceholder =
-            !isStreaming &&
-            message.status === "sending" &&
-            message.id.startsWith("temp-assistant-");
-          accumulator[messageId] = {
-            ...message,
-            sender: message.role,
-            authorId: "assistant_id",
-            loading: {
-              state: isOptimisticPlaceholder
-                ? "thinking"
-                : isStreaming
-                  ? "typing"
-                  : "done",
-            },
-          };
-        } else {
-          accumulator[messageId] = mapMessageToUiMessage(message);
-        }
-        return accumulator;
-      },
-      {} as Record<string, AddinChatMessage>,
-    );
-    const messageOrder = Object.keys(transformedMessages).sort(
-      (left, right) =>
-        new Date(transformedMessages[left].createdAt).getTime() -
-        new Date(transformedMessages[right].createdAt).getTime(),
-    );
-
     return {
       chats,
-      pinnedChats: [],
+      pinnedChats: NO_PINNED_CHATS,
       currentChatId: session.currentChatId,
       isHistoryLoading,
       historyError,
@@ -392,7 +446,7 @@ function AddinChatDataProvider({
       archiveChat,
       unarchiveChat,
       updateChatTitle,
-      pinChat: async () => {},
+      pinChat: pinNothing,
       navigateToChat,
       refetchHistory,
       fetchNextHistoryPage,
@@ -445,7 +499,7 @@ function AddinChatDataProvider({
     isPendingResponse,
     isStreaming,
     isUploading,
-    messages,
+    messageOrder,
     messagingError,
     mountKey,
     navigateToChat,
@@ -457,6 +511,7 @@ function AddinChatDataProvider({
     session.newChatCounter,
     silentChatId,
     streamingContent,
+    transformedMessages,
     unarchiveChat,
     updateChatTitle,
     uploadError,
@@ -465,6 +520,6 @@ function AddinChatDataProvider({
   ]);
 
   return (
-    <ChatContext.Provider value={contextValue}>{children}</ChatContext.Provider>
+    <ChatContextProviders value={contextValue}>{children}</ChatContextProviders>
   );
 }

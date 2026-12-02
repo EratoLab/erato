@@ -1,323 +1,86 @@
-use std::collections::BTreeMap;
+//! Erato's configuration reference and application-specific serialization rules.
+use eyre::Result;
+use facet::{Facet, Shape};
+use serde_json::Value;
 
-use eyre::{Result, eyre};
-use facet::{Def, Facet, Field, Shape, StructType, Type, UserType};
-use serde_json::{Map, Value, json};
+use crate::config::{AppConfig, PromptSourceSpecification};
+use crate::spoken_readings::SpokenReading;
+pub use erato_config_schema::validate_config_reference;
+use erato_config_schema::{ReferenceOptions, generate_reference_with_options};
 
-use crate::config::AppConfig;
-use crate::config_facet_attrs;
-
-pub fn generate_config_reference() -> Value {
-    let mut entries = BTreeMap::new();
-    collect_paths(AppConfig::SHAPE, &mut Vec::new(), &mut entries);
-
-    serde_json::to_value(entries).expect("config reference is serializable")
+pub fn generate_config_reference() -> Result<Value> {
+    generate_reference_with_options(
+        AppConfig::SHAPE,
+        &ReferenceOptions {
+            map_key_placeholder,
+            custom_leaf_paths,
+        },
+    )
 }
 
-pub fn validate_config_reference(reference: &Value) -> Result<()> {
-    let object = reference
-        .as_object()
-        .ok_or_else(|| eyre!("config reference must be a JSON object"))?;
-
-    for (key, entry) in object {
-        let replacement_key = entry
-            .get("deprecated")
-            .and_then(Value::as_object)
-            .and_then(|deprecated| deprecated.get("replacement_key"))
-            .and_then(Value::as_str);
-
-        if let Some(replacement_key) = replacement_key
-            && !object.contains_key(replacement_key)
-        {
-            return Err(eyre!(
-                "Config key '{}' declares replacement_key '{}' but that key is not present in the generated config reference",
-                key,
-                replacement_key
-            ));
-        }
+fn custom_leaf_paths(shape: &Shape) -> Option<&'static [&'static str]> {
+    // PromptSourceSpecification's custom Serde implementation accepts both a
+    // scalar and tagged object forms that differ from its Rust representation.
+    if shape == PromptSourceSpecification::SHAPE {
+        return Some(&["", "source", "prompt_name", "label", "prompt", "fallback"]);
     }
-
-    Ok(())
+    // A reading is written as its spoken text alone or as a table.
+    (shape == SpokenReading::SHAPE).then_some(&["", "spoken", "sentence_final"])
 }
 
-fn collect_paths(
-    shape: &'static Shape,
-    path: &mut Vec<String>,
-    entries: &mut BTreeMap<String, Value>,
-) {
-    match &shape.def {
-        Def::Option(option_def) => collect_paths(option_def.t, path, entries),
-        Def::List(list_def) => {
-            path.push("[]".to_string());
-            collect_paths(list_def.t, path, entries);
-            path.pop();
-        }
-        Def::Array(array_def) => {
-            path.push("[]".to_string());
-            collect_paths(array_def.t, path, entries);
-            path.pop();
-        }
-        Def::Map(map_def) => {
-            path.push(map_key_placeholder(path.last().map(String::as_str)));
-            collect_paths(map_def.v, path, entries);
-            path.pop();
-        }
-        Def::Set(set_def) => {
-            path.push("[]".to_string());
-            collect_paths(set_def.t, path, entries);
-            path.pop();
-        }
-        Def::Pointer(pointer_def) => {
-            if let Some(pointee) = pointer_def.pointee {
-                collect_paths(pointee, path, entries);
-            } else if !path.is_empty() {
-                ensure_entry(entries, path.join("."));
-            }
-        }
-        Def::DynamicValue(_) | Def::Scalar | Def::Undefined | Def::Slice(_) | Def::NdArray(_) => {
-            collect_from_type(shape, path, entries);
-        }
-        Def::Result(result_def) => {
-            collect_paths(result_def.t, path, entries);
-            collect_paths(result_def.e, path, entries);
-        }
-        _ => {
-            if let Some(inner) = shape.inner {
-                collect_paths(inner, path, entries);
-            } else {
-                collect_from_type(shape, path, entries);
-            }
-        }
-    }
-}
+/// Sections that hold language data by language tag.
+const KEYED_BY_LANGUAGE: &[&[&str]] = &[
+    &["approval_voice_commands", "words"],
+    &["approval_speech", "words"],
+    &["spoken_readings"],
+    &["approval_voice_decisions", "phrases"],
+    &["audio_conversational", "hesitations"],
+    &["audio_conversational", "wait_lines", "phrases"],
+    &["approval_speech", "sentences"],
+    &["spoken_number_words"],
+];
 
-fn collect_from_type(
-    shape: &'static Shape,
-    path: &mut Vec<String>,
-    entries: &mut BTreeMap<String, Value>,
-) {
-    if shape.type_identifier == "PromptSourceSpecification" {
-        collect_prompt_source_specification(path, entries);
-        return;
-    }
-
-    match shape.ty {
-        Type::User(UserType::Struct(struct_type)) => {
-            collect_struct_fields(&struct_type, path, entries)
-        }
-        Type::User(UserType::Enum(enum_type)) => {
-            if shape.is_untagged() {
-                for variant in enum_type.variants {
-                    collect_struct_fields(&variant.data, path, entries);
-                }
-                return;
-            }
-
-            if let Some(tag) = shape.tag {
-                path.push(tag.to_string());
-                ensure_entry(entries, path.join("."));
-                path.pop();
-            }
-
-            if let Some(content) = shape.content {
-                path.push(content.to_string());
-                ensure_entry(entries, path.join("."));
-                path.pop();
-            }
-
-            for variant in enum_type.variants {
-                collect_struct_fields(&variant.data, path, entries);
-            }
-        }
-        _ => {
-            if !path.is_empty() {
-                ensure_entry(entries, path.join("."));
-            }
-        }
-    }
-}
-
-fn collect_prompt_source_specification(
-    path: &mut Vec<String>,
-    entries: &mut BTreeMap<String, Value>,
-) {
-    if path.is_empty() {
-        return;
-    }
-
-    ensure_entry(entries, path.join("."));
-
-    for segment in ["source", "prompt_name", "label", "prompt", "fallback"] {
-        path.push(segment.to_string());
-        ensure_entry(entries, path.join("."));
-        path.pop();
-    }
-}
-
-fn collect_struct_fields(
-    struct_type: &StructType,
-    path: &mut Vec<String>,
-    entries: &mut BTreeMap<String, Value>,
-) {
-    if struct_type.fields.is_empty() {
-        if !path.is_empty() {
-            ensure_entry(entries, path.join("."));
-        }
-        return;
-    }
-
-    for field in struct_type.fields {
-        collect_field(field, path, entries);
-    }
-}
-
-fn collect_field(field: &Field, path: &mut Vec<String>, entries: &mut BTreeMap<String, Value>) {
-    let field_shape = field.shape.get();
-
-    if field.is_flattened() {
-        collect_paths(field_shape, path, entries);
-        return;
-    }
-
-    path.push(field.rename.unwrap_or(field.name).to_string());
-    collect_paths(field_shape, path, entries);
-    apply_field_metadata(field, path, entries);
-    collect_deprecated_alias(field, path, entries);
-    path.pop();
-}
-
-fn collect_deprecated_alias(field: &Field, path: &[String], entries: &mut BTreeMap<String, Value>) {
-    let Some(config_facet_attrs::Attr::DeprecatedAlias(alias)) = field
-        .get_attr(Some("erato"), "deprecated_alias")
-        .and_then(|attr| attr.get_as::<config_facet_attrs::Attr>())
-    else {
-        return;
-    };
-
-    let canonical_key = path.join(".");
-    let canonical_prefix = format!("{canonical_key}.");
-    let mut alias_path = path.to_vec();
-    *alias_path.last_mut().expect("field path is not empty") = alias.name.to_string();
-    let alias_key = alias_path.join(".");
-
-    // Copy every emitted descendant, including map placeholders and list items.
-    // Keep aliases in the machine-readable reference while documenting the
-    // canonical keys and the migration note in the user-facing docs.
-    let aliases = entries
+fn is_keyed_by_language(path: &[String]) -> bool {
+    KEYED_BY_LANGUAGE
         .iter()
-        .filter(|(key, _)| *key == &canonical_key || key.starts_with(&canonical_prefix))
-        .map(|(key, metadata)| {
-            let mut metadata = metadata.clone();
-            metadata["hide_in_docs"] = json!(true);
-            metadata["deprecated"] = json!({
-                "note": format!("Please use `{key}` instead."),
-                "replacement_key": key,
-            });
-            (
-                format!("{alias_key}{}", &key[canonical_key.len()..]),
-                metadata,
-            )
-        })
-        .collect::<Vec<_>>();
-    entries.extend(aliases);
+        .any(|keyed| keyed.iter().copied().eq(path.iter().map(String::as_str)))
 }
 
-fn apply_field_metadata(field: &Field, path: &[String], entries: &mut BTreeMap<String, Value>) {
-    let key = path.join(".");
-    let mut has_deprecation = None;
-    let mut should_hide = false;
-    let mut needs_scoped_replacement_flag = false;
-
-    if let Some(attr) = field.get_attr(Some("erato"), "deprecated")
-        && let Some(config_facet_attrs::Attr::Deprecated(deprecated)) =
-            attr.get_as::<config_facet_attrs::Attr>()
-    {
-        let mut deprecated_entry = Map::new();
-        deprecated_entry.insert(
-            "note".to_string(),
-            Value::String(deprecated.note.to_string()),
-        );
-        if let Some(replacement_key) = deprecated.replacement_key {
-            deprecated_entry.insert(
-                "replacement_key".to_string(),
-                Value::String(replacement_key.to_string()),
-            );
-        }
-        if let Some(planned_removal_version) = deprecated.planned_removal_version {
-            deprecated_entry.insert(
-                "planned_removal_version".to_string(),
-                Value::String(planned_removal_version.to_string()),
-            );
-        }
-
-        has_deprecation = Some(deprecated_entry);
-    }
-
-    if let Some(config_facet_attrs::Attr::HideInDocs(hide_in_docs)) = field
-        .get_attr(Some("erato"), "hide_in_docs")
-        .and_then(|attr| attr.get_as::<config_facet_attrs::Attr>())
-        && hide_in_docs.hidden
-    {
-        should_hide = true;
-    }
-
-    if let Some(config_facet_attrs::Attr::NeedsScopedReplacement(needs_scoped_replacement)) = field
-        .get_attr(Some("erato"), "needs_scoped_replacement")
-        .and_then(|attr| attr.get_as::<config_facet_attrs::Attr>())
-        && needs_scoped_replacement.enabled
-    {
-        needs_scoped_replacement_flag = true;
-    }
-
-    if should_hide {
-        mark_descendant_keys_hidden(entries, &key);
-    }
-
-    let Some(Value::Object(entry)) = entries.get_mut(&key) else {
-        return;
-    };
-
-    if should_hide {
-        entry.insert("hide_in_docs".to_string(), Value::Bool(true));
-    }
-
-    if let Some(deprecated_entry) = has_deprecation {
-        entry.insert("deprecated".to_string(), json!(deprecated_entry));
-    }
-
-    if needs_scoped_replacement_flag {
-        entry.insert("needs_scoped_replacement".to_string(), Value::Bool(true));
-    }
-}
-
-fn mark_descendant_keys_hidden(entries: &mut BTreeMap<String, Value>, key: &str) {
-    let prefix = format!("{key}.");
-
-    for (entry_key, entry) in entries.iter_mut() {
-        if (entry_key == key || entry_key.starts_with(&prefix))
-            && let Value::Object(entry_obj) = entry
-        {
-            entry_obj.insert("hide_in_docs".to_string(), Value::Bool(true));
-        }
-    }
-}
-
-fn ensure_entry(entries: &mut BTreeMap<String, Value>, key: String) {
-    entries
-        .entry(key)
-        .or_insert_with(|| Value::Object(Map::new()));
-}
-
-fn map_key_placeholder(parent_segment: Option<&str>) -> String {
-    match parent_segment {
+fn map_key_placeholder(path: &[String]) -> String {
+    match path.last().map(String::as_str) {
         Some("facets") => "<facet-id>".to_string(),
         Some("file_storage_providers") => "<provider-id>".to_string(),
         Some("localized_prompts") => "<locale>".to_string(),
+        Some(_) if is_keyed_by_language(path) => "<language>".to_string(),
+        Some("<language>") if path.len() == 2 && path[0] == "spoken_readings" => {
+            "<written-form>".to_string()
+        }
         Some("mcp_servers") => "<server-id>".to_string(),
+        Some("model_rates") if path.len() == 2 && path[0] == "budget" => {
+            "<model-identifier>".to_string()
+        }
+        Some("tools") if path.len() == 3 && path[0] == "mcp_servers" => "<tool-name>".to_string(),
+        Some("field_names" | "choice_labels")
+            if path.first().map(String::as_str) == Some("mcp_servers") =>
+        {
+            "<field-name>".to_string()
+        }
+        Some(key) if path.len() == 5 && key.starts_with('<') && path[3] == "choice_labels" => {
+            "<choice-value>".to_string()
+        }
+        Some("surfaces") if path.first().map(String::as_str) == Some("mcp_servers_global") => {
+            "<surface>".to_string()
+        }
         Some("prompt_patterns") => "<pattern-id>".to_string(),
         Some("prompts") => "<prompt-id>".to_string(),
-        Some("providers") => "<provider-id>".to_string(),
+        Some("providers" | "provider") => "<provider-id>".to_string(),
+        Some("policies") if path.len() == 2 && path[0] == "policy_guides" => {
+            "<policy-id>".to_string()
+        }
         Some("rules") => "<rule-name>".to_string(),
+        Some("templates") if path.len() == 3 && path[0] == "scheduled" => {
+            "<template-id>".to_string()
+        }
         _ => "<key>".to_string(),
     }
 }
@@ -327,8 +90,38 @@ mod tests {
     use super::{generate_config_reference, validate_config_reference};
 
     #[test]
+    fn only_conversational_audio_and_read_aloud_expose_speech_provider() {
+        let reference = generate_config_reference().unwrap();
+        let keys = reference.as_object().unwrap();
+        assert!(keys.contains_key("audio_conversational.speech_provider"));
+        assert_eq!(
+            keys.keys()
+                .filter(|key| key.starts_with("audio_read_aloud."))
+                .collect::<Vec<_>>(),
+            [
+                "audio_read_aloud.enabled",
+                "audio_read_aloud.speech_provider"
+            ]
+        );
+        assert!(!keys.contains_key("audio_dictation.speech_provider"));
+        assert!(!keys.contains_key("audio_transcription.speech_provider"));
+        for key in keys
+            .keys()
+            .filter_map(|key| key.strip_prefix("audio_transcription."))
+        {
+            assert!(keys.contains_key(&format!("audio_conversational.{key}")));
+            assert!(keys.contains_key(&format!("audio_dictation.{key}")));
+        }
+        assert!(
+            !keys
+                .keys()
+                .any(|key| key.starts_with("audio_conversational.transcription."))
+        );
+    }
+
+    #[test]
     fn emits_expected_example_paths() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let keys = generated
             .as_object()
             .expect("config reference is a flat object")
@@ -343,13 +136,26 @@ mod tests {
         assert!(keys.contains(&"integrations.entra_id.enabled".to_string()));
         assert!(keys.contains(&"model_permissions.rules.<rule-name>.rule_type".to_string()));
         assert!(keys.contains(&"server.encryption_key".to_string()));
+        assert!(
+            keys.contains(
+                &"mcp_servers_global.default_tool_annotations.read_only_hint".to_string()
+            )
+        );
+        assert!(keys.contains(
+            &"mcp_servers.<server-id>.override_tool_annotations.destructive_hint".to_string()
+        ));
+        assert!(keys.contains(&"mcp_servers.<server-id>.tools.<tool-name>.default_tool_annotations.open_world_hint".to_string()));
+        assert!(keys.contains(&"mcp_servers.<server-id>.surface_hints".to_string()));
+        assert!(keys.contains(&"mcp_servers.<server-id>.mcp_apps.sandbox_origin".to_string()));
+        assert!(keys.contains(&"mcp_servers_global.surfaces.<surface>.accept.[]".to_string()));
+        assert!(keys.contains(&"client_tools.tools.<key>.name".to_string()));
         assert!(keys.contains(&"chat_providers.priority_order.[]".to_string()));
         assert!(keys.windows(2).all(|window| window[0] <= window[1]));
     }
 
     #[test]
     fn includes_both_scalar_and_object_prompt_forms() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let object = generated
             .as_object()
             .expect("config reference is a flat object");
@@ -361,7 +167,7 @@ mod tests {
 
     #[test]
     fn includes_deprecation_metadata_for_deprecated_keys() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let object = generated
             .as_object()
             .expect("config reference is a flat object");
@@ -382,7 +188,7 @@ mod tests {
 
     #[test]
     fn deprecated_aliases_preserve_all_descendants_with_replacements() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let object = generated.as_object().unwrap();
 
         for (canonical, alias) in [
@@ -420,13 +226,60 @@ mod tests {
 
     #[test]
     fn validates_replacement_keys() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         validate_config_reference(&generated).expect("replacement keys should exist");
     }
 
     #[test]
+    fn unreviewed_metadata_inherits_independently() {
+        let generated = generate_config_reference().unwrap();
+        for (key, stability, relevance, default_security) in [
+            (
+                "server.encryption_key",
+                "unreviewed",
+                "unreviewed",
+                "unreviewed",
+            ),
+            ("desktop_sidecar.strict_mode", "alpha", "high", "unreviewed"),
+            (
+                "frontend.keep_tools_dropdown_open",
+                "beta",
+                "none",
+                "unknown_none",
+            ),
+        ] {
+            assert_eq!(generated[key]["stability"], stability, "{key}");
+            assert_eq!(generated[key]["security_relevance"], relevance, "{key}");
+            assert_eq!(
+                generated[key]["default_value_security"], default_security,
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn custom_token_exchange_metadata_is_hidden_and_unstable() {
+        let generated = generate_config_reference().unwrap();
+        let prefix = "mcp_servers.<server-id>.authentication.forwarded.custom_token_exchange";
+        for field in [
+            ".enabled",
+            ".subject_credential",
+            ".token_endpoint",
+            ".grant_type",
+            ".client_id",
+            ".client_secret",
+            ".scope",
+        ] {
+            let value = &generated[format!("{prefix}{field}")];
+            assert_eq!(value["hide_in_docs"], true, "{field}");
+            assert_eq!(value["stability"], "unstable", "{field}");
+            assert_eq!(value["introduced_in"], "0.9.0", "{field}");
+        }
+    }
+
+    #[test]
     fn includes_hide_in_docs_metadata() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let object = generated
             .as_object()
             .expect("config reference is a flat object");
@@ -436,7 +289,7 @@ mod tests {
 
     #[test]
     fn hide_in_docs_markers_propagate_to_descendants() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let object = generated
             .as_object()
             .expect("config reference is a flat object");
@@ -450,7 +303,7 @@ mod tests {
 
     #[test]
     fn includes_needs_scoped_replacement_metadata() {
-        let generated = generate_config_reference();
+        let generated = generate_config_reference().unwrap();
         let object = generated
             .as_object()
             .expect("config reference is a flat object");

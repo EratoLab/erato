@@ -3,7 +3,8 @@ import clsx from "clsx";
 import { useMemo, useState } from "react";
 
 import { useTheme } from "@/components/providers/ThemeProvider";
-import { FILE_TYPES, getFileTypeIcon } from "@/utils/fileTypes";
+import { removeAttachmentLabel } from "@/utils/attachmentLabels";
+import { FILE_TYPES, getFileTypeIcon, type FileType } from "@/utils/fileTypes";
 
 import {
   getFileName,
@@ -13,7 +14,9 @@ import {
   type FileResource,
 } from "./FilePreviewBase";
 import { InteractiveContainer } from "../Container/InteractiveContainer";
+import { Button } from "../Controls/Button";
 import { ExpandMediaButton } from "../Controls/ExpandMediaButton";
+import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 import { CloseIcon, ResolvedIcon } from "../icons";
 
 import type React from "react";
@@ -41,6 +44,43 @@ export interface AttachmentTileValidation {
   reason?: string;
 }
 
+/**
+ * A file still being worked on (a recording that transcribes) or one that
+ * failed: a spinner in the icon plate, error colours, and one action drawn
+ * inside the frame beside the activation, never inside it.
+ */
+export interface AttachmentTileStatus {
+  busy?: boolean;
+  tone?: "error";
+  /** Shown on hover under the file name, e.g. the error. */
+  title?: string;
+  action?: {
+    label: string;
+    /** Names the button when the label alone does not say which file. */
+    accessibleName?: string;
+    onSelect: () => void;
+    disabled?: boolean;
+  };
+  /** What the remove control does instead, e.g. canceling a transcription. */
+  remove?: { label: string; accessibleName: string };
+  /**
+   * Draws a recording by its words instead of its generated file name, which
+   * stays the tooltip and accessible name. With neither an excerpt nor a
+   * placeholder the meta line stands alone.
+   */
+  transcript?: {
+    /** The first words, clamped to two lines. */
+    excerpt?: string;
+    /** Holds the excerpt's two lines until words arrive. */
+    placeholder?: string;
+    /**
+     * A button beside the meta line that opens the preview, drawn only with
+     * an excerpt and an `onActivate`; the rest of the tile still opens it.
+     */
+    more?: { label: string; accessibleName: string };
+  };
+}
+
 /** Sizes are tokens so a theme can retune them; the plate stays proportional chrome. */
 const TILE_GEOMETRY = {
   compact: {
@@ -57,10 +97,157 @@ const TILE_GEOMETRY = {
   },
 } as const satisfies Record<AttachmentTileSize, Record<string, string>>;
 
+const TITLE_TYPE = "text-sm font-medium text-[var(--theme-fg-primary)]";
+
+export interface AttachmentTileTitleProps {
+  children: React.ReactNode;
+  /** Kept in view after the truncating text, e.g. a lock mark. */
+  end?: React.ReactNode;
+  /**
+   * `2` holds two lines from the start and ends the second with an ellipsis,
+   * for words rather than a name (a recording's transcript).
+   */
+  lines?: 1 | 2;
+  /** Muted italic: stands in for words that have not arrived yet. */
+  placeholder?: boolean;
+  /** Names the element that carries the text. */
+  "data-ui"?: string;
+}
+
+/** Line one of a tile: the name, cut with an ellipsis. */
+export const AttachmentTileTitle = ({
+  children,
+  end,
+  lines = 1,
+  placeholder = false,
+  "data-ui": hook,
+}: AttachmentTileTitleProps) =>
+  lines === 2 ? (
+    <span
+      data-ui={hook}
+      data-placeholder={placeholder || undefined}
+      className={clsx(
+        // Running words, so the name's weight would make two lines heavy.
+        "line-clamp-2 h-10 break-words text-sm leading-5",
+        placeholder
+          ? "italic text-[var(--theme-fg-muted)]"
+          : "text-[var(--theme-fg-primary)]",
+      )}
+    >
+      {children}
+    </span>
+  ) : end ? (
+    <span className={clsx("flex min-w-0 items-center gap-1", TITLE_TYPE)}>
+      <span data-ui={hook} className="min-w-0 truncate">
+        {children}
+      </span>
+      {end}
+    </span>
+  ) : (
+    <span data-ui={hook} className={clsx("block truncate", TITLE_TYPE)}>
+      {children}
+    </span>
+  );
+
+export interface AttachmentTileFaceProps {
+  size?: AttachmentTileSize;
+  /** The plate's glyph, hidden from assistive tech; omitted, no plate is drawn. */
+  icon?: React.ReactNode;
+  /** A spinner in the plate instead of the glyph. */
+  busy?: boolean;
+  /** Line one, usually an `AttachmentTileTitle`. */
+  title: React.ReactNode;
+  /** Line two: the type and size, or what the item is doing. */
+  meta?: React.ReactNode;
+  /** Kept in view at the end of line two, e.g. a "More". */
+  metaEnd?: React.ReactNode;
+  /** Error colours on line two. */
+  tone?: "error";
+  /** Below line two, e.g. why the file cannot be sent. */
+  note?: React.ReactNode;
+  /** Hook names for the plate and line two, so a host keeps its own. */
+  parts?: { icon?: string; meta?: string };
+}
+
+/**
+ * The anatomy every tile in an attachment row shares: a tinted plate, the
+ * name on line one, the meta on line two. Spans only, so a host can draw it
+ * inside its own button; the caller lays the two parts out in a row.
+ */
+export const AttachmentTileFace = ({
+  size = "compact",
+  icon,
+  busy = false,
+  title,
+  meta,
+  metaEnd,
+  tone,
+  note,
+  parts,
+}: AttachmentTileFaceProps) => {
+  const geometry = TILE_GEOMETRY[size];
+  return (
+    <>
+      {icon !== undefined && (
+        <span
+          data-ui={parts?.icon ?? "attachment-tile-icon"}
+          className={clsx(
+            geometry.iconBox,
+            "attachment-tile-icon-geometry attachment-tile-icon-skin flex shrink-0 items-center justify-center",
+          )}
+        >
+          {busy ? <SpinnerIcon size="md" aria-hidden="true" /> : icon}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        {title}
+        {(Boolean(meta) || Boolean(metaEnd)) && (
+          <span
+            data-ui={parts?.meta ?? "attachment-tile-meta"}
+            className={clsx(
+              "text-xs",
+              metaEnd ? "flex items-baseline gap-2" : "block truncate",
+              tone === "error"
+                ? "text-[var(--theme-error-fg)]"
+                : "text-[var(--theme-fg-muted)]",
+            )}
+          >
+            {metaEnd ? (
+              <>
+                <span className="min-w-0 truncate">{meta}</span>
+                {metaEnd}
+              </>
+            ) : (
+              meta
+            )}
+          </span>
+        )}
+        {note}
+      </span>
+    </>
+  );
+};
+
+/** A custom face uses host metadata and image failure handling. */
+export interface AttachmentTilePresentation {
+  filename: string;
+  imageProps: React.ImgHTMLAttributes<HTMLImageElement> | null;
+}
+
 export interface AttachmentTileProps {
   file: FileResource;
   /** Without it every file renders as a document tile. */
   previewUrl?: string | null;
+  /**
+   * Overrides extension-based media detection, e.g. an API image capability.
+   * `true` also gives the tile the image icon and family label, for a file
+   * whose display name carries no extension.
+   */
+  isImage?: boolean;
+  /** Replaces the face and its chrome, retaining activation/removal/selection. */
+  renderContent?: (presentation: AttachmentTilePresentation) => React.ReactNode;
+  /** Replaces the default remove badge classes; its behaviour stays with the host. */
+  removeButtonClassName?: string;
   size?: AttachmentTileSize;
   variant?: AttachmentTileVariant;
   onRemove?: () => void;
@@ -76,6 +263,8 @@ export interface AttachmentTileProps {
   hideIcon?: boolean;
   /** Replaces the derived meta line. An empty string removes it. */
   metaLabel?: string;
+  /** Document tiles only; a thumbnail draws no status. */
+  status?: AttachmentTileStatus;
   showType?: AttachmentTileTypeLabel;
   showSize?: boolean;
   /** Filename under a media tile; document tiles carry it inline. */
@@ -95,7 +284,9 @@ const RemoveButton: React.FC<{
   onRemove: () => void;
   filename: string;
   disabled: boolean;
-}> = ({ onRemove, filename, disabled }) => (
+  className?: string;
+  label?: AttachmentTileStatus["remove"];
+}> = ({ onRemove, filename, disabled, className, label }) => (
   <button
     type="button"
     onClick={(event) => {
@@ -104,16 +295,20 @@ const RemoveButton: React.FC<{
     }}
     disabled={disabled}
     data-ui="attachment-remove"
-    aria-label={`${t({ id: "common.remove", message: "Remove" })} ${filename}`}
-    className={clsx(
-      // Overhangs enough to clear its own tile without reaching the next one.
-      "attachment-badge-geometry absolute -right-1 -top-1 z-10 inline-flex size-5 items-center justify-center",
-      "border border-[var(--theme-border)] bg-[var(--theme-bg-primary)] text-[var(--theme-fg-muted)] shadow-sm",
-      "hover:text-[var(--theme-fg-primary)] disabled:cursor-not-allowed",
-      // Hidden until hover or focus, but always shown where there is no hover.
-      "opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
-      "[@media(hover:none)]:opacity-100",
-    )}
+    aria-label={label?.accessibleName ?? removeAttachmentLabel(filename)}
+    title={label?.label}
+    className={
+      className ??
+      clsx(
+        // Overhangs enough to clear its own tile without reaching the next one.
+        "attachment-badge-geometry absolute -right-1 -top-1 z-10 inline-flex size-5 items-center justify-center",
+        "border border-[var(--theme-border)] bg-[var(--theme-bg-primary)] text-[var(--theme-fg-muted)] shadow-sm",
+        "hover:text-[var(--theme-fg-primary)] disabled:cursor-not-allowed",
+        // Hidden until hover or focus, but always shown where there is no hover.
+        "opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
+        "no-hover:opacity-100",
+      )
+    }
   >
     <CloseIcon className="size-3" />
   </button>
@@ -123,6 +318,9 @@ const RemoveButton: React.FC<{
 export const AttachmentTile: React.FC<AttachmentTileProps> = ({
   file,
   previewUrl,
+  isImage,
+  renderContent,
+  removeButtonClassName,
   size = "compact",
   variant = "tile",
   onRemove,
@@ -134,6 +332,7 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
   icon,
   hideIcon = false,
   metaLabel,
+  status,
   showType = "extension",
   showSize = true,
   showCaption = false,
@@ -147,7 +346,10 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
   const [expanded, setExpanded] = useState(false);
 
   const filename = useMemo(() => getFileName(file), [file]);
-  const fileType = useMemo(() => getFileType(filename), [filename]);
+  const fileType = useMemo<FileType>(
+    () => (isImage === true ? "image" : getFileType(filename)),
+    [isImage, filename],
+  );
   const iconId = useMemo(
     () => icon ?? getFileTypeIcon(fileType, iconMappings?.fileTypes),
     [icon, fileType, iconMappings],
@@ -164,11 +366,15 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
       return labelOverride;
     }
     const familyName = FILE_TYPES[fileType].displayName || t`File`;
-    if (showType === "family") {
-      return familyName.toUpperCase();
-    }
     const { extension } = splitFilenameForDisplay(filename);
-    return extension ? extension.slice(1).toUpperCase() : familyName;
+    const label =
+      showType === "family"
+        ? familyName.toUpperCase()
+        : extension
+          ? extension.slice(1).toUpperCase()
+          : familyName;
+    // A display name such as "Image" already says it.
+    return label.toLowerCase() === filename.trim().toLowerCase() ? null : label;
   }, [showType, labelOverride, filename, fileType]);
   // The API type carries no size, so the separator has to survive its absence.
   const meta = useMemo(() => {
@@ -189,14 +395,34 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
     variant === "tile" &&
     !selection &&
     Boolean(previewUrl) &&
-    fileType === "image" &&
+    (isImage ?? fileType === "image") &&
     !imageFailed;
   // A tile has no room inside it for a control, so the badge overhangs a
   // corner; a row draws the caller's inline, where a disabled one stays visible.
   const inlineRemoveControl = isMedia ? null : removeControl;
-  const activationName = meta
-    ? `${activateLabel ?? t({ id: "chat.file.preview_attachment", message: "Preview attachment" })} ${filename}, ${meta}`
-    : `${activateLabel ?? t({ id: "chat.file.preview_attachment", message: "Preview attachment" })} ${filename}`;
+  const failed = !isMedia && status?.tone === "error";
+  const busy = !isMedia && Boolean(status?.busy);
+  const statusAttr = failed ? "error" : busy ? "busy" : undefined;
+  const tileAction =
+    !isMedia && !selection && !renderContent ? status?.action : undefined;
+  const hoverTitle =
+    !isMedia && status?.title ? `${filename}\n${status.title}` : filename;
+  const transcriptFace = isMedia ? undefined : status?.transcript;
+  const excerpt = transcriptFace?.excerpt;
+  const excerptPlaceholder = excerpt ? undefined : transcriptFace?.placeholder;
+  const excerptText = excerpt ?? excerptPlaceholder;
+  const more =
+    transcriptFace?.excerpt && onActivate ? transcriptFace.more : undefined;
+  // A custom face draws its own More, and a selectable row wraps the face in
+  // its own activation, which a button cannot sit inside.
+  const moreButton = Boolean(more) && !renderContent && !selection;
+  const activationName = more
+    ? meta
+      ? `${more.accessibleName}, ${meta}`
+      : more.accessibleName
+    : meta
+      ? `${activateLabel ?? t({ id: "chat.file.preview_attachment", message: "Preview attachment" })} ${filename}, ${meta}`
+      : `${activateLabel ?? t({ id: "chat.file.preview_attachment", message: "Preview attachment" })} ${filename}`;
 
   // Splitting the extension into its own node survives a truncating stem, but
   // a whole-name query joins the direct text children of one element only — so
@@ -207,45 +433,79 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
   );
   const nameNode =
     showType !== "extension" ? (
-      <span className="flex min-w-0 max-w-full items-baseline text-sm font-medium text-[var(--theme-fg-primary)]">
+      <span
+        className={clsx("flex min-w-0 max-w-full items-baseline", TITLE_TYPE)}
+      >
         <span className="min-w-0 truncate">{nameParts.stem}</span>
         {nameParts.extension && (
           <span className="shrink-0">{nameParts.extension}</span>
         )}
       </span>
     ) : (
-      <span className="block truncate text-sm font-medium text-[var(--theme-fg-primary)]">
-        {filename}
-      </span>
+      <AttachmentTileTitle>{filename}</AttachmentTileTitle>
     );
 
-  const body = (
-    <>
-      {!hideIcon && (
-        <span
-          data-ui="attachment-tile-icon"
-          className={clsx(
-            geometry.iconBox,
-            "attachment-tile-icon-geometry attachment-tile-icon-skin flex shrink-0 items-center justify-center",
-          )}
-        >
+  const imageProps: React.ImgHTMLAttributes<HTMLImageElement> = {
+    src: previewUrl ?? undefined,
+    alt: onActivate ? "" : filename,
+    onError: () => setImageFailed(true),
+  };
+  const customContent = renderContent?.({
+    filename,
+    imageProps: isMedia ? imageProps : null,
+  });
+
+  const body = customContent ?? (
+    <AttachmentTileFace
+      size={size}
+      icon={
+        hideIcon ? undefined : (
           <ResolvedIcon iconId={iconId} className={geometry.icon} aria-hidden />
-        </span>
-      )}
-      <span className="min-w-0 flex-1">
-        {nameNode}
-        {meta && (
-          <span className="block truncate text-xs text-[var(--theme-fg-muted)]">
-            {meta}
-          </span>
-        )}
-        {invalid && validation.reason && (
+        )
+      }
+      busy={busy}
+      title={
+        transcriptFace
+          ? excerptText && (
+              <AttachmentTileTitle
+                lines={2}
+                placeholder={!excerpt}
+                data-ui="attachment-tile-excerpt"
+              >
+                {excerptText}
+              </AttachmentTileTitle>
+            )
+          : nameNode
+      }
+      meta={meta}
+      metaEnd={
+        moreButton &&
+        more &&
+        onActivate && (
+          <Button
+            variant="link"
+            data-ui="attachment-tile-more"
+            onClick={onActivate}
+            title={hoverTitle}
+            aria-label={activationName}
+            // Stretched over the tile, which stays one control that opens the
+            // preview wherever it is clicked.
+            className="ml-auto shrink-0 after:absolute after:inset-0"
+          >
+            {more.label}
+          </Button>
+        )
+      }
+      tone={failed ? "error" : undefined}
+      note={
+        invalid &&
+        validation.reason && (
           <span className="mt-0.5 block text-xs text-[var(--theme-error-fg)]">
             {validation.reason}
           </span>
-        )}
-      </span>
-    </>
+        )
+      }
+    />
   );
 
   const documentFaceProps = {
@@ -254,17 +514,24 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
     "data-media": "document",
     "data-selected": selection ? selection.selected || undefined : undefined,
     "data-invalid": invalid || undefined,
+    "data-status": statusAttr,
     title: selection ? filename : undefined,
-    className: clsx(
-      "attachment-tile-geometry flex w-full items-center gap-2 text-left",
-      variant !== "bare" &&
-        "border border-[var(--theme-border-attachment)] bg-[var(--theme-bg-secondary)] p-2",
-      variant !== "bare" &&
-        onActivate &&
-        !selection &&
-        "transition-colors group-hover:border-[var(--theme-border-focus)] group-hover:bg-[var(--theme-bg-accent)]",
-      selection && !selection.selected && "opacity-50",
-    ),
+    className: renderContent
+      ? undefined
+      : clsx(
+          "attachment-tile-geometry flex w-full gap-2 text-left",
+          tileAction ? "flex-col items-stretch" : "items-center",
+          variant !== "bare" &&
+            (failed
+              ? "border border-[var(--theme-error-border)] bg-[var(--theme-error-bg)] p-2"
+              : "border border-[var(--theme-border-attachment)] bg-[var(--theme-bg-secondary)] p-2"),
+          variant !== "bare" &&
+            onActivate &&
+            !selection &&
+            !failed &&
+            "transition-colors group-hover:border-[var(--theme-border-focus)] group-hover:bg-[var(--theme-bg-accent)]",
+          selection && !selection.selected && "opacity-50",
+        ),
   };
   const documentFaceInner = (
     <>
@@ -297,29 +564,30 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
   // A `label` forwards clicks to its control, so a chip that is selectable and
   // activatable would preview and deselect at once; there the frame stays plain.
   const face = isMedia ? (
-    // Inside an activatable tile the button already names the file, so alt text
-    // would announce it twice; standalone, the alt text is the only carrier.
-    <img
-      src={previewUrl ?? undefined}
-      alt={onActivate ? "" : filename}
-      onError={() => setImageFailed(true)}
-      data-ui="attachment-tile"
-      data-variant={variant}
-      data-media="image"
-      style={
-        expanded
-          ? {
-              maxWidth: "var(--theme-layout-chat-image-preview-max-width)",
-              maxHeight: "var(--theme-layout-chat-image-preview-max-height)",
-            }
-          : { width: geometry.mediaSize, height: geometry.mediaSize }
-      }
-      className={clsx(
-        "attachment-tile-geometry border [border-color:var(--theme-border-media)]",
-        // Cropping suits a thumbnail, not an image opened to be looked at.
-        expanded ? "w-full object-contain" : "object-cover",
-      )}
-    />
+    (customContent ?? (
+      // Inside an activatable tile the button already names the file, so alt text
+      // would announce it twice; standalone, the alt text is the only carrier.
+      <img
+        {...imageProps}
+        alt={imageProps.alt}
+        data-ui="attachment-tile"
+        data-variant={variant}
+        data-media="image"
+        style={
+          expanded
+            ? {
+                maxWidth: "var(--theme-layout-chat-image-preview-max-width)",
+                maxHeight: "var(--theme-layout-chat-image-preview-max-height)",
+              }
+            : { width: geometry.mediaSize, height: geometry.mediaSize }
+        }
+        className={clsx(
+          "attachment-tile-geometry border [border-color:var(--theme-border-media)]",
+          // Cropping suits a thumbnail, not an image opened to be looked at.
+          expanded ? "w-full object-contain" : "object-cover",
+        )}
+      />
+    ))
   ) : selection && !onActivate ? (
     <label {...documentFaceProps}>{documentFaceInner}</label>
   ) : (
@@ -327,8 +595,48 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
   );
 
   let content: React.ReactNode;
-  if (selection) {
-    // Activation lives inside the frame, beside the checkbox, not wrapping both.
+  if (tileAction) {
+    // The frame wraps both buttons, so the action is never nested in the
+    // activation (a control inside a button is unreachable).
+    const actionButton = (
+      <Button
+        size="sm"
+        variant="secondary"
+        data-ui="attachment-tile-action"
+        aria-label={tileAction.accessibleName}
+        disabled={tileAction.disabled}
+        onClick={tileAction.onSelect}
+        // Positioned, so it stays above a stretched More.
+        className="relative self-start"
+      >
+        {tileAction.label}
+      </Button>
+    );
+    content = (
+      <div {...documentFaceProps}>
+        {moreButton ? (
+          <div className="flex min-w-0 items-center gap-2">{body}</div>
+        ) : onActivate ? (
+          <button
+            type="button"
+            onClick={onActivate}
+            title={hoverTitle}
+            aria-label={activationName}
+            className="attachment-tile-geometry flex w-full min-w-0 cursor-pointer items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-focus focus-visible:ring-offset-2"
+          >
+            {body}
+          </button>
+        ) : (
+          <div title={hoverTitle} className="flex min-w-0 items-center gap-2">
+            {body}
+          </div>
+        )}
+        {inlineRemoveControl}
+        {actionButton}
+      </div>
+    );
+  } else if (selection || moreButton) {
+    // Activation lives inside the frame: beside the checkbox, or in More.
     content = face;
   } else if (onActivate) {
     content = (
@@ -336,14 +644,16 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
       <button
         type="button"
         onClick={onActivate}
-        title={filename}
+        title={hoverTitle}
         aria-label={activationName}
         className={clsx(
           "attachment-tile-geometry block w-full cursor-pointer text-left",
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-focus focus-visible:ring-offset-2",
           // A bare chip has no face to tint, so hover lives on the button.
-          variant === "bare" && "hover:bg-[var(--theme-bg-accent)]",
-          isMedia && "hover:opacity-90",
+          !renderContent &&
+            variant === "bare" &&
+            "hover:bg-[var(--theme-bg-accent)]",
+          !renderContent && isMedia && "hover:opacity-90",
         )}
       >
         {face}
@@ -351,8 +661,19 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
     );
   } else {
     // Not interactive: the title serves hover, the alt text assistive tech.
-    content = <div title={filename}>{face}</div>;
+    content = <div title={hoverTitle}>{face}</div>;
   }
+
+  const tileWidth: React.CSSProperties | undefined =
+    !renderContent && variant === "tile" && !isMedia
+      ? excerptText
+        ? {
+            // Two lines of words need more room than a file name does, and a
+            // fixed width keeps arriving words from widening it.
+            width: `min(100%, calc(${geometry.docMaxWidth} * 1.5))`,
+          }
+        : { maxWidth: geometry.docMaxWidth }
+      : undefined;
 
   return (
     <div
@@ -366,9 +687,7 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
       )}
       style={
         {
-          ...(variant === "tile" && !isMedia
-            ? { maxWidth: geometry.docMaxWidth }
-            : undefined),
+          ...tileWidth,
           // Handed down as a variable rather than set on the plate, where an
           // inline value would outrank the theme rule the hook exists to accept.
           "--attachment-tile-icon-tint": iconColor,
@@ -391,6 +710,8 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
           onRemove={onRemove}
           filename={filename}
           disabled={disabled}
+          className={removeButtonClassName}
+          label={status?.remove}
         />
       )}
 

@@ -1,9 +1,11 @@
 import {
   ApiProvider,
   DesktopSidecarProvider,
+  DesktopSidecarClientTools,
   FeatureConfigProvider,
   GenerationStatusPoller,
   I18nProvider,
+  McpAuthorizationToasts,
   ThemeProvider,
   Toaster,
   type SidecarClientInfo,
@@ -69,6 +71,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           and a background run launched before the last reload appears in no
           listing the pane reads. `isAuthenticated` stays true across
           transient refresh failures, so this does not remount and re-seed. */}
+      <DesktopSidecarClientTools />
       <GenerationStatusPoller seedOnMount />
     </>
   );
@@ -85,6 +88,12 @@ type FeatureConfigOverrides = NonNullable<
  */
 export const SHARED_ADDIN_FEATURE_CONFIG = {
   chatInput: { showUsageAdvisory: false },
+  // Read aloud stays off in the task panes until audio output is verified
+  // there (Word and Outlook for Windows); remove this line to offer it.
+  messageActions: { readAloudEnabled: false },
+  // The panes list no pinned chats; with the server's setting on, every
+  // chat-history hook would also ask for the pinned list.
+  pinnedChats: { enabled: false },
 } satisfies FeatureConfigOverrides;
 
 /**
@@ -111,6 +120,9 @@ export function SharedAddinShell({
             <ApiProvider enableDevtools={false}>
               {children}
               <Toaster placement="bottom-center" />
+              {/* The browser owns the OAuth round-trip, so its outcome can
+                  land long after the task pane's settings were closed. */}
+              <McpAuthorizationToasts />
             </ApiProvider>
           </FeatureConfigProvider>
         </ThemeProvider>

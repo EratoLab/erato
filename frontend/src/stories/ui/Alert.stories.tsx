@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Button } from "../../components/ui/Controls/Button";
 import { Alert } from "../../components/ui/Feedback/Alert";
 import { CheckCircleIcon } from "../../components/ui/icons";
 
@@ -167,7 +168,7 @@ export const BudgetWarning: Story = {
     type: "warning",
     title: "Approaching Budget Limit",
     children:
-      "You are using 75% of your budget ($750.00 of $1,000.00). This is for your 30-day budget period.",
+      "You are using 75% of your budget ($750.00 of $1,000.00). This covers spending over the last 30 days.",
   },
 };
 
@@ -179,7 +180,7 @@ export const BudgetError: Story = {
     type: "error",
     title: "Budget Limit Reached",
     children:
-      "You have reached or exceeded your budget limit of $1,000.00. Current spending: $1,050.00. This is for your 30-day budget period.",
+      "You have reached or exceeded your budget limit of $1,000.00. Current spending: $1,050.00. This covers spending over the last 30 days.",
   },
 };
 
@@ -216,6 +217,25 @@ export const CustomIcon: Story = {
     title: "Custom Icon",
     children: "This alert uses a custom icon instead of the default.",
     icon: <CheckCircleIcon className="size-5" />,
+  },
+};
+
+/**
+ * Alert with an action under the message, for a failure the user can follow up
+ */
+export const WithAction: Story = {
+  args: {
+    type: "error",
+    title: "1 item could not be carried out",
+    children:
+      "The reminder “Check the customs clearance status” was due Tue, 3 Nov, 09:00 and could not be delivered.",
+    action: (
+      <Button variant="secondary" size="sm">
+        Show it in Past
+      </Button>
+    ),
+    dismissible: true,
+    onDismiss: () => undefined,
   },
 };
 
@@ -319,8 +339,8 @@ export const ChatExamples: Story = {
             dismissible
             onDismiss={() => setAlerts({ ...alerts, budget: false })}
           >
-            You are using 72% of your budget ($720.00 of $1,000.00). This is for
-            your 30-day budget period.
+            You are using 72% of your budget ($720.00 of $1,000.00). This covers
+            spending over the last 30 days.
           </Alert>
         )}
 

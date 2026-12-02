@@ -12,6 +12,7 @@ use erato::state::AppState;
 use mocktail::prelude::*;
 use mocktail::server::MockServerConfig;
 use serde_json::{Value, json};
+use std::fmt::Display;
 use std::fs;
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr};
@@ -19,6 +20,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::{Builder, NamedTempFile};
+
+/// Build the tool call ID exposed for one model-generated call in a message.
+pub fn generated_tool_call_id(
+    assistant_message_id: impl Display,
+    turn: usize,
+    provider_call_id: &str,
+) -> String {
+    format!("{assistant_message_id}:{turn}:{provider_call_id}")
+}
 
 // ============================================================================
 // Configuration Helpers
@@ -58,6 +68,13 @@ pub fn create_temp_config_file(content: &str) -> NamedTempFile {
 
     temp_file
 }
+
+/// What a client tool result says about an image file, on every delivery path.
+pub const CLIENT_TOOL_IMAGE_NOTICE: &str = "This file is an image. When it is shown to you, it follows this tool result as image input. If no image follows, it is not in view.";
+
+/// A 1x1 PNG, small enough for a recorded provider request to hold whole.
+pub const TINY_PNG_BASE64: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 
 /// Read a fixture from `tests/integration_tests/test_files`.
 pub fn read_integration_test_file_bytes(filename: &str) -> Vec<u8> {
@@ -167,6 +184,7 @@ pub struct JwtTokenBuilder {
     tenant_preferred_language: Option<String>,
     organization_user_id: Option<String>,
     groups: Vec<String>,
+    extra_claims: serde_json::Map<String, Value>,
 }
 
 impl Default for JwtTokenBuilder {
@@ -181,6 +199,7 @@ impl Default for JwtTokenBuilder {
             tenant_preferred_language: None,
             organization_user_id: None,
             groups: Vec::new(),
+            extra_claims: Default::default(),
         }
     }
 }
@@ -248,6 +267,12 @@ impl JwtTokenBuilder {
         self
     }
 
+    /// Add or override a raw claim, including distributed-claim overage markers.
+    pub fn claim(mut self, name: &str, value: Value) -> Self {
+        self.extra_claims.insert(name.to_owned(), value);
+        self
+    }
+
     /// Build and encode the JWT token
     pub fn build(self) -> String {
         let mut claims = json!({
@@ -288,6 +313,7 @@ impl JwtTokenBuilder {
             claims["groups"] = Value::Array(self.groups.into_iter().map(Value::String).collect());
         }
 
+        claims.as_object_mut().unwrap().extend(self.extra_claims);
         let header = Header::new(Algorithm::HS256);
         encode(&header, &claims, &EncodingKey::from_secret(TEST_JWT_SECRET))
             .expect("Failed to encode JWT token")
@@ -597,6 +623,39 @@ impl Default for MockLlmConfig {
     }
 }
 
+/// Mocks for a provider that streams part of an answer and then goes quiet for
+/// `stall` without closing the connection.
+///
+/// This is the shape of a wedged upstream, and it is deliberately not an
+/// error: nothing arrives to tell the turn that anything is wrong, which is
+/// why the turn has to bound the silence itself.
+///
+/// The first chunk carries real text on purpose. An empty delta is swallowed
+/// by the adapter and would never surface as an item, so the stall would land
+/// before the turn had ever received anything — testing only the opening wait
+/// and never the per-item budget that has to restart after real content.
+pub fn stalling_llm_mocks(stall: Duration) -> MockSet {
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions");
+        then.status(axum::http::StatusCode::OK)
+            .headers([
+                ("Content-Type", "text/event-stream"),
+                ("Cache-Control", "no-cache"),
+                ("Connection", "keep-alive"),
+            ])
+            .bytes_stream_with_delays(vec![
+                BodyAction::Bytes(build_openai_chat_chunk("", None).into()),
+                BodyAction::Bytes(build_openai_chat_chunk(STALLING_MOCK_FIRST_CHUNK, None).into()),
+                BodyAction::Delay(stall),
+            ]);
+    });
+    mocks
+}
+
+/// The text `stalling_llm_mocks` streams before going quiet.
+pub const STALLING_MOCK_FIRST_CHUNK: &str = "Partial answer before the stall";
+
 /// Sets up a mock LLM server and returns an AppConfig configured to use it.
 ///
 /// This utility function creates a mock OpenAI-compatible server that streams responses
@@ -891,9 +950,29 @@ pub fn build_openai_narrated_tool_calls_streaming_response(
     actions
 }
 
+/// Like [`build_openai_narrated_tool_calls_streaming_response`], with `pause`
+/// between the preamble and the tool calls.
+pub fn build_openai_paused_tool_calls_streaming_response(
+    preamble: &str,
+    pause: Duration,
+    tool_calls: &[(&str, &str, Value)],
+) -> Vec<BodyAction> {
+    let mut actions = build_openai_narrated_tool_calls_streaming_response(preamble, tool_calls);
+    actions.insert(2, BodyAction::Delay(pause));
+    actions
+}
+
 /// Builds an OpenAI-compatible SSE stream for a plain text assistant turn.
 pub fn build_openai_text_streaming_response(chunks: &[&str]) -> Vec<BodyAction> {
     build_delayed_streaming_response(chunks.to_vec(), 0)
+}
+
+/// Like [`build_openai_text_streaming_response`], with `delay` after each chunk.
+pub fn build_openai_delayed_text_streaming_response(
+    chunks: &[&str],
+    delay: Duration,
+) -> Vec<BodyAction> {
+    build_delayed_streaming_response(chunks.to_vec(), delay.as_millis() as u64)
 }
 
 fn request_body_string(req: &Request) -> String {

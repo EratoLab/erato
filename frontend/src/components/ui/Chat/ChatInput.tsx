@@ -10,16 +10,86 @@ import {
   useImperativeHandle,
 } from "react";
 
+import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import { FileAttachmentsPreview } from "@/components/ui/FileUpload";
 import { FileUploadWithTokenCheck } from "@/components/ui/FileUpload/FileUploadWithTokenCheck";
+import {
+  audioTranscriptionTileStatus,
+  isAudioTranscriptionComplete,
+} from "@/components/ui/FileUpload/audioTranscriptionStatus";
 import { ConfirmationDialog } from "@/components/ui/Modal/ConfirmationDialog";
 import { componentRegistry } from "@/config/componentRegistry";
-import { useAudioDictationRecorder } from "@/hooks/audio/useAudioDictationRecorder";
+import { noteApprovalWordsEnded } from "@/hooks/audio/approvalListening";
+import {
+  stopApprovalSpeech,
+  useApprovalSpeech,
+} from "@/hooks/audio/approvalSpeech";
+import {
+  DEFAULT_CARD_MIN_SPEECH_MS,
+  resolveMinSpeechMs,
+} from "@/hooks/audio/audioTuning";
+import {
+  noteDictatedTranscript,
+  settleDictation,
+} from "@/hooks/audio/dictatedTurns";
+import {
+  hesitationMatcher,
+  hesitationWordsFor,
+} from "@/hooks/audio/hesitations";
+import {
+  classifyOverVoiceTurn,
+  repeatsWaitLine,
+} from "@/hooks/audio/overVoiceTurn";
+import {
+  configureVoiceOutput,
+  configureVoiceStart,
+  holdConversationAudio,
+  lowerVoice,
+  openConversationAudio,
+} from "@/hooks/audio/pcmPlayback";
+import { setReadAloudAudioModeActive } from "@/hooks/audio/readAloud";
+import { takeSpeechEnd } from "@/hooks/audio/speechEnd";
+import {
+  unlockSpeechPlayback,
+  pauseSpeechPlayback,
+  replySoundedAtPause,
+  resumeSpeechPlayback,
+  stopSpeechPlayback,
+  useSpeechPlayback,
+  voiceTextAtPause,
+} from "@/hooks/audio/speechPlayback";
+import {
+  dropUnsentSpokenLanguage,
+  mainLanguage,
+  noteSpokenTurnLanguage,
+  useSpokenLanguage,
+} from "@/hooks/audio/spokenLanguage";
+import { deploymentNumberWords } from "@/hooks/audio/spokenStyle";
+import { useApprovalCardListening } from "@/hooks/audio/useApprovalCardListening";
+import { useApprovalChangeOutcome } from "@/hooks/audio/useApprovalChangeOutcome";
+import {
+  DEFAULT_CARD_END_OF_TURN_SILENCE_MS,
+  resolveEndOfTurnSilenceMs,
+  useAudioDictationRecorder,
+} from "@/hooks/audio/useAudioDictationRecorder";
 import { useAudioTranscriptionRecorder } from "@/hooks/audio/useAudioTranscriptionRecorder";
+import { refreshVoiceTraces } from "@/hooks/audio/voiceTraces";
+import {
+  prepareWaitLines,
+  waitLinePlaying,
+  waitLinesSounding,
+} from "@/hooks/audio/waitLines";
 import { useTokenManagement, useActiveModelSelection } from "@/hooks/chat";
+import {
+  holdComposeReload,
+  registerComposeReloadOptions,
+  takeComposeReloadOptions,
+} from "@/hooks/chat/composeReloadState";
+import { useComposeSessionStore } from "@/hooks/chat/store/composeSessionStore";
 import {
   useConfirmationRegistryStore,
   useHasPendingConfirmation,
+  useOnlyWaitingConfirmations,
 } from "@/hooks/chat/store/confirmationRegistryStore";
 import {
   useMessageQueueStore,
@@ -27,6 +97,7 @@ import {
 } from "@/hooks/chat/store/messageQueueStore";
 import { useMessagingStore } from "@/hooks/chat/store/messagingStore";
 import { useBrowsableMcpServers } from "@/hooks/chat/useBrowsableMcpServers";
+import { useChatCompaction } from "@/hooks/chat/useChatCompaction";
 import { useChatDisabledMcpServers } from "@/hooks/chat/useChatDisabledMcpServers";
 import { useChatDisabledMcpTools } from "@/hooks/chat/useChatDisabledMcpTools";
 import { useChatMcpWriteTools } from "@/hooks/chat/useChatMcpWriteTools";
@@ -38,18 +109,67 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
+import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import { UnsupportedFileTypeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
-import { useOptionalTranslation } from "@/hooks/i18n";
 import { useChatInputHandlers } from "@/hooks/ui";
-import { useOpenMcpServersSettings } from "@/hooks/ui/useOpenMcpServersSettings";
-import { useIsMobile } from "@/hooks/useResponsive";
+import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
+import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
+import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
+import { useDocumentHidden } from "@/hooks/useDocumentHidden";
+import {
+  useIsMobile,
+  useIsNarrowTouchScreen,
+  useIsTouchPointer,
+} from "@/hooks/useResponsive";
 import {
   fetchGetFile,
   useFacets,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
-import { useChatContext } from "@/providers/ChatProvider";
+import {
+  composerControls,
+  composerPhases,
+  selectedToolCount,
+} from "@/lib/shell/composer/composerControls";
+import { ComposerNoticesContext } from "@/lib/shell/composer/composerNotices";
+import {
+  audioModeChoiceLabel,
+  audioModeChoiceTitle,
+  audioModeStatusText,
+  audioMuteButtonLabel,
+  cancelQueuedLabel,
+  dictationButtonLabel,
+  editQueuedLabel,
+  heldHesitationText,
+  queueButtonLabel,
+  queuedMessagePreview,
+  queuedMessageStatus,
+  recordingButtonLabel,
+  sendButtonLabel,
+  stopButtonLabel,
+} from "@/lib/shell/composer/composerTexts";
+import {
+  chipChoice,
+  COMPOSER_NOTICE_ACTION,
+  COMPOSER_NOTICE_ID,
+  describeComposerBar,
+} from "@/lib/shell/composer/describeComposerBar";
+import {
+  drawsComposerBarAudioMenu,
+  drawsComposerBarMute,
+  offersComposerBar,
+  useComposerBar,
+} from "@/lib/shell/composer/useComposerBar";
+import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
+import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
+import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
+import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
+import { useAccentColors } from "@/lib/shell/useThemeColors";
+import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
+import { playHaptic } from "@/lib/shellHaptics";
+import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
+import { useChatSession } from "@/providers/ChatProvider";
 import {
   useUploadFeature,
   useChatInputFeature,
@@ -58,56 +178,94 @@ import {
   useAudioConversationalFeature,
   useAssistantsFeature,
 } from "@/providers/FeatureConfigProvider";
+import { useUIStore } from "@/state/uiStore";
 import {
   applyMentionSelection,
+  selectedMention,
+  moveSelectedMentions,
   detectMentionTrigger,
   pruneTrackedMentions,
-  resolveMentionedAssistantIds,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
+import { appendBlockToDraft } from "@/utils/chat/markdownQuote";
 import { resolveChatSendErrorMessage } from "@/utils/chatSendErrorMessage";
+import { readClipboardSelection } from "@/utils/clipboardSelection";
 import { createLogger } from "@/utils/debugLogger";
 import { disambiguatePastedImageFileNames } from "@/utils/file/disambiguatePastedImageFileNames";
 import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
+import { getFileTypeIcon } from "@/utils/fileTypes";
 import { DEFAULT_MAX_FILES_PER_MESSAGE } from "@/utils/fileUploadLimits";
+import { isImeComposing } from "@/utils/isImeComposing";
 
-import {
-  ArrowUpIcon,
-  CloseIcon,
-  EditIcon,
-  StopIcon,
-  VoiceIcon,
-} from "../icons";
+import { AtSignIcon, CloseIcon, EditIcon, MicrophoneMuteIcon } from "../icons";
+import { ApprovalHeardStatus } from "./ApprovalHeardStatus";
 import { AssistantBrowserModal } from "./AssistantBrowserModal";
 import { AssistantMentionBackdrop } from "./AssistantMentionBackdrop";
 import { AssistantMentionPopover } from "./AssistantMentionPopover";
 import { ChatInputAddControls } from "./ChatInputAddControls";
 import { ChatInputAudioModeButton } from "./ChatInputAudioModeButton";
 import { ChatInputTokenUsage } from "./ChatInputTokenUsage";
-import { ChatUsageAdvisory } from "./ChatUsageAdvisory";
+import { ChatUsageAdvisory, useUsageAdvisory } from "./ChatUsageAdvisory";
+import { ComposerContextArea } from "./ComposerContext/ComposerContextArea";
+import { ComposerModeChips } from "./ComposerContext/ComposerModeChips";
+import { ComposerNoticeView } from "./ComposerContext/ComposerNoticeView";
+import {
+  claimedFileIdsOf,
+  includedEstimatesOf,
+  includedUploadItemsOf,
+  unclaimedFiles,
+} from "./ComposerContext/composerLaneFiles";
+import { findComposerSendLimit } from "./ComposerContext/composerSendLimit";
+import { useStableFileList } from "./ComposerContext/useStableFileList";
+import { ComposerToolChips } from "./ComposerToolChips";
 import { DelegationRunModePopover } from "./DelegationRunModePopover";
 import { FacetSelector } from "./FacetSelector";
 import { McpToolsBrowserModal } from "./McpToolsBrowserModal";
 import { ModelSelector } from "./ModelSelector";
+import { VoiceActivityHint } from "./VoiceActivityHint";
 import { WaveformButton } from "./WaveformButton";
 import { buildAssistantMentionSection } from "./assistantMentionSection";
-import { buildMcpToolsSection } from "./mcpToolsSection";
+import { buildMcpToolsSection, describeAllowChanges } from "./mcpToolsSection";
+import { useAudioTranscriptionAnnouncements } from "./useAudioTranscriptionAnnouncements";
 import { Button } from "../Controls/Button";
 import { Alert } from "../Feedback/Alert";
 import { BudgetWarning } from "../Feedback/ChatWarnings/BudgetWarning";
+import { ConnectionWarning } from "../Feedback/ChatWarnings/ConnectionWarning";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
+import { getFileType } from "../FileUpload/FilePreviewBase";
 import { toast } from "../Toast/toast";
+import { useToastStore } from "../Toast/toastStore";
 
 import type { AssistantMentionPopoverHandle } from "./AssistantMentionPopover";
-import type { ChatInputControlsHandle } from "./ChatInputControlsContext";
+import type { ChatInputAddMenuForBar } from "./ChatInputAddControls";
+import type {
+  AppendToDraftOptions,
+  ChatInputControlsHandle,
+  DraftMessageOptions,
+} from "./ChatInputControlsContext";
+import type { ChatInputAudioTranscriptionControls } from "../FileUpload/FileAttachmentsPreview";
+import type { AudioTranscriptionState } from "../FileUpload/audioTranscriptionStatus";
+import type {
+  ComposerContextItem,
+  ComposerMode,
+  ComposerNotice,
+} from "./ComposerContext/types";
 import type { ToastAction } from "../Toast/types";
 import type { AudioDictationTranscriptChunk } from "@/hooks/audio/useAudioDictationRecorder";
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
   DelegationRunMode,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type {
+  ComposerAudioStatus,
+  ComposerQueueWait,
+  ComposerSendLimit,
+} from "@/lib/shell/composer/composerTexts";
+import type { ComposerBarState } from "@/lib/shell/composer/describeComposerBar";
+import type { ComposerBarHandlers } from "@/lib/shell/composer/useComposerBar";
 import type {
   AssistantMention,
   MentionTrigger,
@@ -115,6 +273,7 @@ import type {
 import type { FileType } from "@/utils/fileTypes";
 import type {
   ClipboardEvent as ReactClipboardEvent,
+  FocusEvent as ReactFocusEvent,
   FormEvent,
   Ref,
 } from "react";
@@ -122,104 +281,20 @@ import type {
 const logger = createLogger("UI", "ChatInput");
 const AUDIO_TRANSCRIPTION_STATUS_POLL_INTERVAL_MS = 1000;
 const AUDIO_MODE_SELECTOR_TOAST_ID = "chat-input-audio-mode-selector-toast";
+/* eslint-disable lingui/no-unlocalized-strings -- the warnings' names */
+/** The warnings that tell the composer bar their notices, in the page's order. */
+const PLACED_NOTICES = new Set([
+  "connection",
+  "compactionSuggestion",
+  "tokens",
+  "budget",
+]);
+/* eslint-enable lingui/no-unlocalized-strings */
 const AUDIO_MODE_SELECTOR_DEDUPE_KEY = "chat-input-audio-mode-selector";
 const CONVERSATIONAL_AUTO_SEND_EMPTY_TRANSCRIPT_TIMEOUT_MS = 8000;
 
-type AudioTranscriptionAttachment = {
-  fileId: string;
-  filename: string;
-  status: string;
-  transcript?: string | null;
-  error?: string | null;
-  progress?: number | null;
-  chunks?:
-    | {
-        index: number;
-        start_ms: number | null;
-        end_ms: number | null;
-        byte_start: number | null;
-        byte_end: number | null;
-        status: string;
-        transcript?: string | null;
-        attempts: number;
-        error?: string | null;
-      }[]
-    | null;
-};
-
-function getCompletedChunkTranscript(
-  chunks?: AudioTranscriptionAttachment["chunks"],
-): string | undefined {
-  if (!chunks || chunks.length === 0) {
-    return undefined;
-  }
-
-  const completedChunkText = chunks
-    .filter((chunk) => chunk.status.toLowerCase() === "completed")
-    .map((chunk) => chunk.transcript?.trim())
-    .filter((transcript): transcript is string => Boolean(transcript))
-    .join(" ");
-
-  return completedChunkText.length > 0 ? completedChunkText : undefined;
-}
-
-function isAudioTranscriptionComplete(
-  status?: string,
-  chunks?: AudioTranscriptionAttachment["chunks"],
-): boolean {
-  const normalizedStatus = status?.toLowerCase();
-
-  if (normalizedStatus) {
-    return normalizedStatus === "completed";
-  }
-
-  if (!chunks || chunks.length === 0) {
-    return false;
-  }
-
-  return chunks.every((chunk) => chunk.status.toLowerCase() === "completed");
-}
-
-function getDisplayTranscript(
-  transcript?: string | null,
-  chunks?: AudioTranscriptionAttachment["chunks"],
-): string | undefined {
-  if (transcript?.trim()) {
-    return transcript;
-  }
-
-  return getCompletedChunkTranscript(chunks);
-}
-
-function getDisplayAudioTranscriptionStatus(status: string) {
-  const normalizedStatus = status.toLowerCase();
-
-  switch (normalizedStatus) {
-    case "completed":
-      return t`Completed`;
-    case "failed":
-      return t`Failed`;
-    case "recording":
-      return t`Recording`;
-    case "uploading":
-      return t`Uploading`;
-    case "transcribing":
-      return t`Transcribing`;
-    case "canceled":
-      return t`Canceled`;
-    default:
-      return status;
-  }
-}
-
 function isAudioTranscriptionAttachment(file: FileUploadItem): boolean {
   return Boolean(file.audio_transcription);
-}
-
-function isAudioTranscriptionInProgress(status: string) {
-  const normalizedStatus = status.toLowerCase();
-
-  return !["completed", "failed", "canceled"].includes(normalizedStatus);
 }
 
 function areFacetIdListsEqual(a: string[], b: string[]) {
@@ -240,6 +315,22 @@ export interface ComposerSizeLimit {
   formatted: string;
   kind: "size" | "count";
 }
+
+/**
+ * The languages the user is likely to speak: the last one spoken, their own
+ * and those of the browser. At most three.
+ */
+const likelySpokenLanguages = (): string[] => {
+  const browser = typeof navigator === "undefined" ? [] : navigator.languages;
+  const languages = [
+    useSpokenLanguage.getState().turn,
+    mainLanguage(),
+    ...browser,
+  ]
+    .filter((language): language is string => Boolean(language))
+    .map(primaryLanguage);
+  return [...new Set(languages)].slice(0, 3);
+};
 
 interface ChatInputProps {
   onSendMessage: (
@@ -269,9 +360,16 @@ interface ChatInputProps {
      * before the chat existed; absent when none were.
      */
     disabledMcpTools?: string[],
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onRegenerate?: () => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
+  /**
+   * Called with the files the next send would carry after every change, a
+   * draft switch or a queue restore included, before the browser paints.
+   * Pass a stable callback.
+   */
+  onStagedFilesChange?: (files: FileUploadItem[]) => void;
   isLoading?: boolean;
   disabled?: boolean;
   className?: string;
@@ -285,12 +383,38 @@ interface ChatInputProps {
   initialFiles?: FileUploadItem[];
   /**
    * Inline `File`s that should count toward the token estimate without
-   * being persisted as uploads. The Outlook add-in passes its previewed
-   * email body here. Pass a memoized array — the underlying React Query
-   * cache derives a digest from each file's metadata, so an unstable
+   * being persisted as uploads. Pass a memoized array — the underlying React
+   * Query cache derives a digest from each file's metadata, so an unstable
    * reference will thrash the cache.
+   *
+   * @deprecated Give the context item an `estimate`.
    */
   virtualFiles?: File[];
+  /**
+   * Host context shown as chips inside the composer, before staged files.
+   * Rendered as given: hosts derive each state from the resolver that builds
+   * the send. Ambient items come in the design's fixed order (selection,
+   * draft, document or thread, comment, open comments), user items in the
+   * order added. Pass a memoized array. Omitted, the composer renders exactly
+   * as before.
+   */
+  contextItems?: ComposerContextItem[];
+  /**
+   * A one-off send prompt above the chips. Pass `null` while there is none,
+   * so its live region is already in place when one arrives; omitted, nothing
+   * renders.
+   */
+  composerNotice?: ComposerNotice | null;
+  /**
+   * Modes the next send runs in (the host's resolver decides), drawn after
+   * the add controls. Omitted, nothing renders.
+   */
+  composerModes?: ComposerMode[];
+  /**
+   * A sent message is being edited: a host app's composer bar steps aside
+   * and the web composer shows.
+   */
+  editingMessage?: boolean;
   /** Show file type in previews */
   showFileTypes?: boolean;
   // Add prop for preview callback
@@ -313,8 +437,10 @@ interface ChatInputProps {
   uploadError?: Error | string | null;
   /**
    * Blocks sending (and queuing/draining) the way a token overrun does,
-   * for owners that stage files the composer cannot see. The web passes
-   * nothing.
+   * for owners that stage files the composer cannot see. Wins over the
+   * check the composer runs itself while a host passes `contextItems`: its
+   * staged files plus the included items whose estimate is an upload,
+   * against the upload size and the per-message file count.
    */
   sizeLimitExceeded?: ComposerSizeLimit | null;
   onSelectedChatProviderIdChange?: (chatProviderId: string | null) => void;
@@ -337,6 +463,12 @@ interface ChatInputProps {
    */
   renderUsageAdvisory?: boolean;
   /**
+   * The composer sits in the middle of an empty chat. The host app's bar
+   * stays there while its keyboard is up, which then covers the page's
+   * lower part instead of moving the page.
+   */
+  centered?: boolean;
+  /**
    * Whether this host proposes actions of its own that the per-chat write
    * switch pauses too (the Outlook add-in's Reply and Send). Only the
    * toggle's description changes; the switch stays one control.
@@ -348,6 +480,21 @@ interface DictationTarget {
   sessionId: string;
   nextChunkIndex: number;
   chunkTranscripts: Map<number, string>;
+  hasAppendedVisibleText: boolean;
+  /**
+   * Listening for a waiting approval card: what is heard goes to the card,
+   * never into the composer, and the end of the turn sends nothing.
+   */
+  card?: { key: string; words: string; ended: boolean };
+}
+
+function isScrolledToEnd(element: HTMLElement): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= 4;
+}
+
+function fitTextareaHeight(textarea: HTMLTextAreaElement) {
+  textarea.style.height = "auto";
+  textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
 }
 
 function appendDictationText(current: string, transcript: string): string {
@@ -388,9 +535,12 @@ function mergeComposeDrafts(
     ),
     mentionedAssistants: [
       ...primary.mentionedAssistants,
-      ...secondary.mentionedAssistants.filter(
-        (mention) => !mentionedIds.has(mention.id),
-      ),
+      ...moveSelectedMentions(
+        secondary.message,
+        message,
+        Math.max(0, message.length - secondary.message.length),
+        secondary.mentionedAssistants,
+      ).filter((mention) => !mentionedIds.has(mention.id)),
     ],
   };
 }
@@ -406,6 +556,7 @@ export const ChatInput = ({
   onSendMessage,
   onRegenerate: _onRegenerate,
   handleFileAttachments,
+  onStagedFilesChange,
   isLoading: propIsLoading,
   disabled = false,
   className = "",
@@ -415,6 +566,10 @@ export const ChatInput = ({
   acceptedFileTypes = [],
   initialFiles = [],
   virtualFiles,
+  contextItems,
+  composerNotice,
+  composerModes,
+  editingMessage = false,
   showFileTypes = false,
   // Destructure the new props
   onFilePreview,
@@ -436,6 +591,7 @@ export const ChatInput = ({
   controlledIsAudioMode,
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
+  centered = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
 }: ChatInputPropsWithRef) => {
@@ -445,6 +601,9 @@ export const ChatInput = ({
     getDraft: getComposeDraftBySessionId,
     saveDraft: saveComposeDraftBySessionId,
   } = useComposeSession({ chatId });
+  const refusedDraft = useComposeSessionStore(
+    (state) => state.refusedDraftsBySessionId[composeSessionId],
+  );
   const [message, setMessage] = useState("");
   const [internalIsAudioMode, setInternalIsAudioMode] = useState(false);
   const [conversationStartSignal, setConversationStartSignal] = useState(0);
@@ -467,8 +626,17 @@ export const ChatInput = ({
     },
     [onControlledIsAudioModeChange],
   );
+  // The conversation's microphone is off while the conversation goes on:
+  // nothing is heard, and listening waits until it is on again. The recorder
+  // keeps its stream with the tracks off, so a conversation muted with the
+  // phone locked can listen again there.
+  const [audioMuted, setAudioMuted] = useState(false);
+  useEffect(() => {
+    if (!isAudioMode) setAudioMuted(false);
+  }, [isAudioMode]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const composerShellRef = useRef<HTMLDivElement>(null);
   // Latched intent for conversational audio mode: VAD decided the user's
   // turn ended, and the dictated text should be submitted after the final
   // dictation chunk lands.
@@ -480,7 +648,9 @@ export const ChatInput = ({
   const shouldRestartAudioModeAfterResponseRef = useRef(false);
   const audioModeRestartSawPendingResponseRef = useRef(false);
   const dictationTargetRef = useRef<DictationTarget | null>(null);
+  const scrollTextareaToEndRef = useRef(false);
   // Add state for file button processing
+  const [isPastingFiles, setIsPastingFiles] = useState(false);
   const [isFileButtonProcessing, setIsFileButtonProcessing] = useState(false);
   const pendingSelectedFacetIdsRef = useRef<string[] | null>(null);
   // Compose session for which the user interactively chose facets. Once set,
@@ -501,7 +671,7 @@ export const ChatInput = ({
     isUploading,
     cancelMessage,
     messagingError,
-  } = useChatContext();
+  } = useChatSession();
   const setMessagingError = useMessagingStore((state) => state.setError);
   const silentChatId = useFileUploadStore((state) => state.silentChatId);
   const uploadedFiles = useFileUploadStore((state) => state.uploadedFiles);
@@ -523,16 +693,54 @@ export const ChatInput = ({
   }, []);
 
   const handleConversationVadAutoStop = useCallback(() => {
+    const card = dictationTargetRef.current?.card;
+    if (card) {
+      card.ended = true;
+      noteApprovalWordsEnded(card.key);
+      return;
+    }
     clearPendingAutoSendTimeout();
     pendingAutoSendRef.current = true;
     setConversationAutoSendSignal((signal) => signal + 1);
   }, [clearPendingAutoSendTimeout]);
 
+  // The turn's words are dropped and the conversation listens again once
+  // what holds it back is over, as after an answer.
+  const dropTurnAndListenAgain = useCallback(() => {
+    shouldRestartAudioModeAfterResponseRef.current = true;
+    audioModeRestartSawPendingResponseRef.current = true;
+    clearPendingAutoSendTimeout();
+    pendingAutoSendRef.current = false;
+    dictationTargetRef.current = null;
+    setMessage("");
+  }, [clearPendingAutoSendTimeout]);
+  // Hiding the page, as a phone lock does, ended the turn without an error.
+  // Listening again waits until the page is shown: a hidden page cannot open
+  // the microphone.
+  const pageHidden = useDocumentHidden();
+  const listensWhenShownRef = useRef(false);
+  const handleStoppedByHiddenPage = useCallback(() => {
+    if (!isAudioMode || dictationTargetRef.current?.card) return;
+    listensWhenShownRef.current = true;
+    dropTurnAndListenAgain();
+  }, [dropTurnAndListenAgain, isAudioMode]);
+  /** Read live: the hook's state may lag behind the event that hid the page. */
+  const restartWaitsForPage = useCallback(() => {
+    if (!listensWhenShownRef.current) return false;
+    if (document.visibilityState === "hidden") return true;
+    listensWhenShownRef.current = false;
+    return false;
+  }, []);
+
   // Combine loading states
   const isLoading = propIsLoading ?? isMessagingLoading;
 
   // Get feature configurations
-  const { enabled: uploadEnabled } = useUploadFeature();
+  const {
+    enabled: uploadEnabled,
+    maxSizeBytes: maxUploadBytes,
+    maxSizeFormatted: maxUploadFormatted,
+  } = useUploadFeature();
   const {
     enabled: audioTranscriptionEnabled,
     maxRecordingDurationSeconds,
@@ -544,10 +752,78 @@ export const ChatInput = ({
   } = useAudioDictationFeature();
   const {
     enabled: audioConversationalEnabled,
+    speechEnabled,
+    voiceCommandsEnabled,
     maxRecordingDurationSeconds: maxConversationalDurationSeconds,
+    endOfTurnSilenceMs,
+    cardEndOfTurnSilenceMs,
+    minSpeechMs,
+    cardMinSpeechMs,
+    voiceStartBufferMs,
+    voiceStartMaxWaitMs,
+    hesitationWords,
+    hesitationsByLanguage,
+    talkOverVoice,
+    talkOverVoiceMinSpeechMs,
+    voiceMediaStreamOutput,
+    shellVoice,
   } = useAudioConversationalFeature();
-  const { autofocus: shouldAutofocus } = useChatInputFeature();
-  const aiUsageAdvisory = useOptionalTranslation("chat.ai_usage_advisory");
+  const speech = useSpeechPlayback();
+  // Hesitations sound like the language the user spoke last.
+  const hesitationLanguage =
+    useSpokenLanguage((state) => state.turn) ?? mainLanguage();
+  const isHesitationOnly = useMemo(
+    () =>
+      hesitationMatcher(
+        hesitationWordsFor(
+          hesitationLanguage,
+          hesitationWords,
+          hesitationsByLanguage,
+        ),
+      ),
+    [hesitationLanguage, hesitationWords, hesitationsByLanguage],
+  );
+  useEffect(() => {
+    configureVoiceStart({
+      bufferMs: voiceStartBufferMs,
+      maxWaitMs: voiceStartMaxWaitMs,
+    });
+  }, [voiceStartBufferMs, voiceStartMaxWaitMs]);
+  useEffect(() => {
+    configureVoiceOutput({ mediaStream: voiceMediaStreamOutput, shellVoice });
+  }, [voiceMediaStreamOutput, shellVoice]);
+  useEffect(() => {
+    if (!isAudioMode) return;
+    return holdConversationAudio();
+  }, [isAudioMode]);
+  useEffect(() => {
+    useSpeechPlayback.setState({
+      conversational: isAudioMode && Boolean(speechEnabled),
+    });
+    if (!isAudioMode) {
+      stopSpeechPlayback();
+      dropUnsentSpokenLanguage();
+    }
+    // Asked again each time audio mode starts, so a changed voice brings
+    // lines in that voice; in each language the user may speak, so the
+    // first turn in one already has its lines.
+    if (isAudioMode && speechEnabled)
+      for (const language of likelySpokenLanguages())
+        prepareWaitLines(language).catch(() => {});
+  }, [isAudioMode, speechEnabled]);
+  useEffect(
+    () => () => {
+      useSpeechPlayback.setState({ conversational: false });
+      stopSpeechPlayback();
+    },
+    [],
+  );
+  const {
+    autofocus: shouldAutofocus,
+    maxFiles: maxFilesPerMessage,
+    keepToolsDropdownOpen,
+  } = useChatInputFeature();
+  const usageAdvisory = useUsageAdvisory();
 
   // Use local model selection hook
   const {
@@ -560,6 +836,7 @@ export const ChatInput = ({
   });
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
+  const efforts = useReasoningEfforts(chatId, availableModels);
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
   const isSelectionReady =
     controlledIsModelSelectionReady ?? internalIsSelectionReady;
@@ -583,24 +860,8 @@ export const ChatInput = ({
     resetTokenLimits,
     resetTokenLimitsOnFileRemoval,
   } = useTokenManagement();
-  const isComposerBlocked =
-    isAnyTokenLimitExceeded || sizeLimitExceeded !== null;
-  const sizeLimitPlaceholder = (() => {
-    if (!sizeLimitExceeded) {
-      return null;
-    }
-    const limit = sizeLimitExceeded.formatted;
-    if (sizeLimitExceeded.kind === "count") {
-      return t`Cannot send: a message can carry at most ${limit} files. Remove some to send.`;
-    }
-    const names = sizeLimitExceeded.names.join(", ");
-    return plural(sizeLimitExceeded.names.length, {
-      one: `Cannot send: ${names} exceeds the ${limit} limit. Remove it to send.`,
-      other: `Cannot send: ${names} exceed the ${limit} limit. Remove them to send.`,
-    });
-  })();
-
   // Use the custom hook for chat input handling
+
   const {
     attachedFiles,
     fileError,
@@ -611,6 +872,82 @@ export const ChatInput = ({
     setAttachedFiles,
     createSubmitHandler,
   } = useChatInputHandlers(maxFiles, handleFileAttachments, initialFiles);
+
+  // A host that passes context items may stage uploads the file row does not
+  // show (an email thread, a dropped email); the server checks those with the
+  // staged files, per file against the upload size and together against its
+  // per-message count, so the composer refuses what the server would.
+  const includedUploads = useMemo(
+    () => includedUploadItemsOf(contextItems),
+    [contextItems],
+  );
+  // The verdict names a chip as the lane does, not by its upload's filename.
+  const laneSendLimit = useMemo(
+    () =>
+      contextItems === undefined
+        ? null
+        : findComposerSendLimit(
+            includedUploads.map((item) => ({
+              name: item.label,
+              size: item.estimate.size,
+            })),
+            attachedFiles,
+            {
+              maxBytes: maxUploadBytes,
+              maxFormatted: maxUploadFormatted,
+              maxFiles: Math.min(maxFiles, maxFilesPerMessage),
+            },
+          ),
+    [
+      attachedFiles,
+      contextItems,
+      includedUploads,
+      maxFiles,
+      maxFilesPerMessage,
+      maxUploadBytes,
+      maxUploadFormatted,
+    ],
+  );
+  const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
+  const isComposerBlocked =
+    isPastingFiles ||
+    efforts.saving ||
+    isAnyTokenLimitExceeded ||
+    effectiveSizeLimit !== null;
+  const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
+    ? "tokens"
+    : effectiveSizeLimit?.kind;
+  const sizeLimitPlaceholder = (() => {
+    if (!effectiveSizeLimit) {
+      return null;
+    }
+    const limit = effectiveSizeLimit.formatted;
+    if (effectiveSizeLimit.kind === "count") {
+      return t({
+        id: "chat.input.sendLimit.count",
+        message: `Cannot send: a message can carry at most ${limit} files. Remove some to send.`,
+      });
+    }
+    const names = effectiveSizeLimit.names.join(", ");
+    const count = effectiveSizeLimit.names.length;
+    return t({
+      id: "chat.input.sendLimit.size",
+      message: plural(count, {
+        one: `Cannot send: ${names} exceeds the ${limit} limit. Remove it to send.`,
+        other: `Cannot send: ${names} exceed the ${limit} limit. Remove them to send.`,
+      }),
+    });
+  })();
+
+  // Layout, so a host chip built from this list never paints a frame that
+  // disagrees with the file row.
+  useLayoutEffect(() => {
+    onStagedFilesChange?.(attachedFiles);
+  }, [attachedFiles, onStagedFilesChange]);
+  const attachedFilesRef = useRef(attachedFiles);
+  useLayoutEffect(() => {
+    attachedFilesRef.current = attachedFiles;
+  }, [attachedFiles]);
 
   const hasComposeContent =
     message.trim().length > 0 || attachedFiles.length > 0;
@@ -623,6 +960,8 @@ export const ChatInput = ({
     setRecordingError,
     recordingBars,
     retryingAudioFileId,
+    recordedDurationsMs,
+    liveRecordingDuration,
     retryAudioTranscription,
     removeRecordedAudioFile,
     clearRecordedAudioFiles,
@@ -642,6 +981,70 @@ export const ChatInput = ({
     setAttachedFiles,
   });
 
+  const hasPendingConfirmation = useHasPendingConfirmation(chatId);
+  const onlyWaitingConfirmations = useOnlyWaitingConfirmations(chatId);
+  // A card asks the user something. Conversational mode then keeps the
+  // microphone closed: words spoken now would be sent as a new message and
+  // take the turn away from the card.
+  const decisionWaiting = hasPendingConfirmation && !onlyWaitingConfirmations;
+  const queueWait: ComposerQueueWait = onlyWaitingConfirmations
+    ? "tasks"
+    : hasPendingConfirmation
+      ? "decision"
+      : "reply";
+  const cardSpeaking = useApprovalSpeech((state) => state.speaking);
+  // Talking over the voice: the microphone may open while a reply's voice
+  // speaks (or a spoken reply is still coming) and waits there for confirmed
+  // speech. A card's voice is not talked over: the microphone stays closed
+  // while a card waits, and its own listening opens once the card is quiet.
+  const overVoiceAllowed =
+    isAudioMode &&
+    !audioMuted &&
+    Boolean(talkOverVoice) &&
+    Boolean(speechEnabled) &&
+    speech.enabled;
+  const overVoiceSpeaking =
+    overVoiceAllowed &&
+    (speech.playing ||
+      cardSpeaking ||
+      (isPendingResponse && !decisionWaiting && !speech.spokenPartDone));
+  // A reply the user talked over: whether that was a turn or only a sound
+  // is known once the recording has ended.
+  const interruptedReplyRef = useRef(false);
+  // That turn held the user's words: they are the next message now, and the
+  // reply still coming stops where it is.
+  const sendsNowRef = useRef(false);
+  const stoppingReplyRef = useRef(false);
+  /** The voice talked over was a wait line, not the reply's own. */
+  const overWaitLineRef = useRef(false);
+  const handleSpeechOverVoice = useCallback(() => {
+    // A card listens only while its voice is quiet; another voice sounding
+    // then falls silent, and the card's own reading is left as it is.
+    if (dictationTargetRef.current?.card) {
+      stopSpeechPlayback();
+      return;
+    }
+    sendsNowRef.current = false;
+    stoppingReplyRef.current = false;
+    // Before the pause stops it: whether a wait line was what sounded.
+    overWaitLineRef.current = waitLinePlaying();
+    // The reply's voice pauses; a card the reply stops on is still said.
+    pauseSpeechPlayback();
+    stopApprovalSpeech();
+    interruptedReplyRef.current = true;
+    // Whatever the recording turns out to hold, the conversation listens
+    // again afterwards: an empty turn must not leave it silent.
+    shouldRestartAudioModeAfterResponseRef.current = true;
+    audioModeRestartSawPendingResponseRef.current = true;
+  }, []);
+
+  const handleTurnLanguage = useCallback((language: string) => {
+    // Words to a card are no turn of their own.
+    if (dictationTargetRef.current?.card) return;
+    noteSpokenTurnLanguage(language);
+    prepareWaitLines(language).catch(() => {});
+  }, []);
+
   const appendDictationTranscript = useCallback(
     ({ chunkIndex, transcript }: AudioDictationTranscriptChunk) => {
       const target = dictationTargetRef.current;
@@ -657,7 +1060,31 @@ export const ChatInput = ({
         target.chunkTranscripts.delete(target.nextChunkIndex);
         target.nextChunkIndex += 1;
 
+        if (target.card) {
+          // Words to a card are no turn: the wait of a later turn must not
+          // count from them.
+          takeSpeechEnd();
+          target.card.words = appendDictationText(
+            target.card.words,
+            nextTranscript,
+          );
+          continue;
+        }
+        noteDictatedTranscript(target.sessionId, nextTranscript);
+
         if (target.sessionId === getActiveSessionId()) {
+          if (nextTranscript.trim()) {
+            // The first chunk always reveals where dictated text lands; later
+            // ones follow only if the user has not scrolled up to reread.
+            const textarea = textareaRef.current;
+            if (
+              !target.hasAppendedVisibleText ||
+              (textarea && isScrolledToEnd(textarea))
+            ) {
+              scrollTextareaToEndRef.current = true;
+            }
+            target.hasAppendedVisibleText = true;
+          }
           setMessage((current) => appendDictationText(current, nextTranscript));
           continue;
         }
@@ -684,7 +1111,12 @@ export const ChatInput = ({
     dictationError,
     setDictationError,
     dictationBars,
+    isListeningOverVoice,
+    heldHesitation,
     toggleDictation,
+    cancelDictation,
+    readRecordingSignals,
+    spokeOnAfterVoice,
   } = useAudioDictationRecorder({
     enabled: audioDictationEnabled || audioConversationalEnabled,
     mode: isAudioMode ? "conversational" : "dictation",
@@ -694,7 +1126,28 @@ export const ChatInput = ({
     onTranscriptChunk: appendDictationTranscript,
     vadAutoStopEnabled: audioConversationalEnabled && isAudioMode,
     onVadAutoStop: handleConversationVadAutoStop,
+    endOfTurnSilenceMs,
+    minSpeechMs,
+    isHesitationOnly,
+    voiceSpeaking: overVoiceSpeaking,
+    overVoiceMinSpeechMs: talkOverVoiceMinSpeechMs,
+    onSpeechOverVoice: handleSpeechOverVoice,
+    onVoiceLowered: lowerVoice,
+    chatId,
+    onTurnLanguage: handleTurnLanguage,
+    onStoppedByHiddenPage: handleStoppedByHiddenPage,
+    microphoneMuted: audioMuted,
   });
+
+  const ownsAudio =
+    isAudioMode || isDictating || isDictationStarting || isRecording;
+  const showsListening =
+    (isCapturingAudio && isDictating) || isListeningOverVoice;
+  useEffect(() => {
+    if (!ownsAudio) return;
+    setReadAloudAudioModeActive(true);
+    return () => setReadAloudAudioModeActive(false);
+  }, [ownsAudio]);
 
   const toggleDictationForCurrentTarget = useCallback(() => {
     if (!isDictating) {
@@ -702,11 +1155,19 @@ export const ChatInput = ({
         sessionId: getActiveSessionId(),
         nextChunkIndex: 0,
         chunkTranscripts: new Map(),
+        hasAppendedVisibleText: false,
       };
     }
 
     toggleDictation();
   }, [getActiveSessionId, isDictating, toggleDictation]);
+
+  // Only the person's own taps: the conversation also starts and stops
+  // dictation by itself on every turn.
+  const toggleDictationByHand = useCallback(() => {
+    playHaptic("light");
+    toggleDictationForCurrentTarget();
+  }, [toggleDictationForCurrentTarget]);
 
   const { data: facetsData, error: facetsError } = useFacets({});
   const { fetcherOptions: fileFetchOptions } = useV1betaApiContext();
@@ -729,12 +1190,14 @@ export const ChatInput = ({
     startIndex: number;
     text: string;
   } | null>(null);
+  const assistantBrowserOpener = useRef<HTMLButtonElement | null>(null);
   const [isAssistantBrowserOpen, setIsAssistantBrowserOpen] = useState(false);
   const [isMcpToolsBrowserOpen, setIsMcpToolsBrowserOpen] = useState(false);
   const mentionPopoverRef = useRef<AssistantMentionPopoverHandle>(null);
   const {
     isAvailable: canMentionAssistants,
     suggested: suggestedAssistants,
+    suggestedFromUsage,
     all: mentionableAssistants,
   } = useMentionableAssistants(assistantId);
 
@@ -742,7 +1205,7 @@ export const ChatInput = ({
   // Gated like the mentions: on a host-injected feature flag plus a live
   // listing, never on env — the add-in gets the group through the same hook.
   const { isAvailable: canBrowseMcpTools, servers: mcpServers } =
-    useBrowsableMcpServers();
+    useBrowsableMcpServers({ assistantId, chatId });
   const mcpWriteTools = useChatMcpWriteTools({
     chatId,
     isAvailable: canBrowseMcpTools,
@@ -755,9 +1218,6 @@ export const ChatInput = ({
     chatId,
     isAvailable: canBrowseMcpTools,
   });
-  // A server awaiting authorization connects in the settings dialog; hosts
-  // without that chrome get the tool browser, which states the status.
-  const openMcpServersSettings = useOpenMcpServersSettings();
 
   // --- Wait-or-background for mentioned sends ------------------------------
   // Gated on the feature flags rather than `canMentionAssistants`: a restored
@@ -766,10 +1226,22 @@ export const ChatInput = ({
   // `allow_background` gate there is no popover at all — offering a choice the
   // server would downgrade to "wait" is worse than not asking.
   const {
+    delegationDedicatedPicker,
+    toolsMenuDescriptionDisplay,
     enabled: assistantsFeatureEnabled,
     delegationEnabled,
+    discoveryEnabled,
     delegationAllowBackground,
   } = useAssistantsFeature();
+  const resolveTurnMentions = useCallback(
+    (text: string, tracked: AssistantMention[]) =>
+      resolveMentionedAssistants(text, tracked).filter(
+        (mention) =>
+          !mention.kind ||
+          (assistantsFeatureEnabled && delegationEnabled && discoveryEnabled),
+      ),
+    [assistantsFeatureEnabled, delegationEnabled, discoveryEnabled],
+  );
   const canChooseDelegationRunMode = Boolean(
     assistantsFeatureEnabled && delegationEnabled && delegationAllowBackground,
   );
@@ -787,8 +1259,8 @@ export const ChatInput = ({
   const shouldAskDelegationRunMode = useCallback(
     (candidateMessage: string, tracked: AssistantMention[]) =>
       canChooseDelegationRunMode &&
-      resolveMentionedAssistantIds(candidateMessage, tracked).length > 0,
-    [canChooseDelegationRunMode],
+      resolveTurnMentions(candidateMessage, tracked).length > 0,
+    [canChooseDelegationRunMode, resolveTurnMentions],
   );
 
   // --- Queue-the-next-message (ERMAIN-470) ---------------------------------
@@ -814,7 +1286,74 @@ export const ChatInput = ({
   const [queueReplacePending, setQueueReplacePending] = useState<
     false | { runMode?: DelegationRunMode }
   >(false);
-  const hasPendingConfirmation = useHasPendingConfirmation(chatId);
+
+  const openCardListening = useCallback(
+    (key: string) => {
+      dictationTargetRef.current = {
+        sessionId: getActiveSessionId(),
+        nextChunkIndex: 0,
+        chunkTranscripts: new Map(),
+        hasAppendedVisibleText: false,
+        card: { key, words: "", ended: false },
+      };
+      toggleDictation({
+        endOfTurnSilenceMs: resolveEndOfTurnSilenceMs(
+          cardEndOfTurnSilenceMs,
+          DEFAULT_CARD_END_OF_TURN_SILENCE_MS,
+        ),
+        minSpeechMs: resolveMinSpeechMs(
+          cardMinSpeechMs,
+          DEFAULT_CARD_MIN_SPEECH_MS,
+        ),
+        // The card's own rules answer a lone "äh" as listening.
+        keepHesitations: true,
+      });
+    },
+    [
+      cardEndOfTurnSilenceMs,
+      cardMinSpeechMs,
+      getActiveSessionId,
+      toggleDictation,
+    ],
+  );
+  // The card's target stays after a close: a late error is still known to be
+  // the card's. Its words are not wanted any more and are not transcribed.
+  const closeCardListening = useCallback(() => {
+    if (isDictating || isDictationStarting) cancelDictation();
+  }, [cancelDictation, isDictating, isDictationStarting]);
+  const readCardTurn = useCallback(() => {
+    const card = dictationTargetRef.current?.card;
+    if (!card) return { words: "", ended: false };
+    const recording = readRecordingSignals();
+    return recording ? { ...card, recording } : card;
+  }, [readRecordingSignals]);
+  // A card listens only once its voice is quiet, as without talking over:
+  // nothing said over a card's voice can reach it.
+  useApprovalCardListening({
+    enabled:
+      isAudioMode &&
+      !audioMuted &&
+      decisionWaiting &&
+      audioConversationalEnabled &&
+      Boolean(voiceCommandsEnabled) &&
+      Boolean(speechEnabled) &&
+      speech.enabled &&
+      speech.cards,
+    recorderOpen: isDictating || isDictationStarting,
+    recorderIdle:
+      !isDictating && !isDictationStarting && !isDictationCompleting,
+    open: openCardListening,
+    close: closeCardListening,
+    readTurn: readCardTurn,
+  });
+  // A change asked for by voice is answered before the microphone opens for
+  // a new message: by its corrected card, or by a sentence about what came.
+  const { holding: changeAwaited } = useApprovalChangeOutcome({
+    enabled: isAudioMode && Boolean(speechEnabled) && speech.enabled,
+    responding: isPendingResponse,
+    decisionWaiting,
+    voicePlaying: speech.playing,
+  });
 
   // Enter-while-a-turn-is-generating queues the draft instead of sending.
   // Gated on isPendingResponse specifically (a turn is in flight) — not the
@@ -857,6 +1396,8 @@ export const ChatInput = ({
         setQueueReplacePending({ runMode: decidedDelegation?.runMode });
         return true;
       }
+      playHaptic("light");
+      settleDictation(composeSessionId, trimmedMessage);
       setQueuedBySessionId(composeSessionId, {
         message: trimmedMessage,
         attachedFiles,
@@ -895,9 +1436,11 @@ export const ChatInput = ({
   const commitQueueReplace = useCallback(() => {
     const trimmedMessage = message.trim();
     if (trimmedMessage || attachedFiles.length > 0) {
+      playHaptic("light");
       const runMode = queueReplacePending
         ? queueReplacePending.runMode
         : undefined;
+      settleDictation(composeSessionId, trimmedMessage);
       setQueuedBySessionId(composeSessionId, {
         message: trimmedMessage,
         attachedFiles,
@@ -1038,9 +1581,24 @@ export const ChatInput = ({
     ],
   );
 
+  const selectedFacets = useMemo(() => {
+    const selected = new Set(selectedFacetIds);
+    return availableFacets.filter((facet) => selected.has(facet.id));
+  }, [availableFacets, selectedFacetIds]);
+
+  const focusAddMenuTrigger = useCallback(() => {
+    formRef.current
+      ?.querySelector<HTMLElement>(
+        '[data-testid="chat-input-add-menu-trigger"]',
+      )
+      ?.focus();
+  }, []);
+
   const setDraftMessage = useCallback(
-    (nextMessage: string, options?: { focus?: boolean }) => {
-      setMessage(nextMessage);
+    (nextMessage: string, options?: DraftMessageOptions) => {
+      setMessage((current) =>
+        options?.onlyIfEmpty && current.trim() !== "" ? current : nextMessage,
+      );
       if (options?.focus ?? true) {
         textareaRef.current?.focus();
       }
@@ -1048,9 +1606,51 @@ export const ChatInput = ({
     [],
   );
 
+  const barFocusRef = useRef<(() => Promise<boolean>) | null>(null);
   const focusInput = useCallback(() => {
+    if (barFocusRef.current) {
+      void barFocusRef.current();
+      return;
+    }
     textareaRef.current?.focus();
   }, []);
+
+  const restoreFocusAfterBudgetDismiss = useCallback(() => {
+    const shell = composerShellRef.current;
+    if (!shell) return;
+    const ownerDocument = shell.ownerDocument;
+    focusInput();
+    if (textareaRef.current === ownerDocument.activeElement) return;
+
+    const controls = shell.querySelectorAll<HTMLElement>(
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS selector
+      "button, a[href], input, select, textarea, [tabindex]",
+    );
+    for (const control of controls) {
+      if (
+        control.tabIndex < 0 ||
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS selector
+        control.matches(":disabled, [aria-disabled='true']")
+      ) {
+        continue;
+      }
+      control.focus();
+      if (control === ownerDocument.activeElement) return;
+    }
+    shell.focus();
+  }, [focusInput]);
+
+  // The handle is built above the pending-caret hook, whose layout effect has
+  // to stay behind the auto-resize one, so the method reaches it through a ref.
+  const appendToDraftRef = useRef<
+    (block: string, options?: AppendToDraftOptions) => void
+  >(() => {});
+  const appendToDraft = useCallback(
+    (block: string, options?: AppendToDraftOptions) => {
+      appendToDraftRef.current(block, options);
+    },
+    [],
+  );
 
   const applySelectedChatProviderId = useCallback(
     (chatProviderId: string) => {
@@ -1072,23 +1672,58 @@ export const ChatInput = ({
     [availableModels, setSelectedModel],
   );
 
+  // A host call, so not gated by the compose lock: a host replacing files
+  // calls it in the same tick its upload resolves, while this closure can
+  // still read `isUploading`. The user's own paths keep their lock.
+  const removeUploadedFiles = useCallback(
+    (fileIds: string[]) => {
+      const ids = new Set(fileIds);
+      if (ids.size === 0) {
+        return;
+      }
+      for (const fileId of ids) {
+        removeRecordedAudioFile(fileId);
+        handleRemoveFile(fileId);
+      }
+      resetTokenLimitsOnFileRemoval(
+        attachedFilesRef.current.filter((file) => !ids.has(file.id)).length,
+        message.trim().length,
+      );
+    },
+    [
+      handleRemoveFile,
+      message,
+      removeRecordedAudioFile,
+      resetTokenLimitsOnFileRemoval,
+    ],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
       setDraftMessage,
+      appendToDraft,
       focusInput,
-      setSelectedFacetIds: applySelectedFacetIds,
+      // Like a pick in the menu, so the selection outlives the new chat
+      // getting its id.
+      setSelectedFacetIds: (facetIds: string[]) => {
+        userSelectedFacetsSessionRef.current = composeSessionId;
+        applySelectedFacetIds(facetIds);
+      },
       setSelectedChatProviderId: applySelectedChatProviderId,
       toggleFacetId,
       addUploadedFiles: handleFilesUploaded,
+      removeUploadedFiles,
       clearQueuedMessage: () => clearQueuedBySessionId(composeSessionId),
     }),
     [
       clearQueuedBySessionId,
       composeSessionId,
       handleFilesUploaded,
+      removeUploadedFiles,
       applySelectedChatProviderId,
       applySelectedFacetIds,
+      appendToDraft,
       focusInput,
       setDraftMessage,
       toggleFacetId,
@@ -1137,6 +1772,28 @@ export const ChatInput = ({
 
   const hasPersistedInitialDraftRef = useRef(false);
 
+  useLayoutEffect(() => {
+    if (isUploading) return holdComposeReload();
+  }, [isUploading]);
+
+  useLayoutEffect(
+    () =>
+      registerComposeReloadOptions(composeSessionId, () => ({
+        selectedFacetIds,
+        selectedChatProviderId: selectedModel?.chat_provider_id,
+      })),
+    [composeSessionId, selectedFacetIds, selectedModel],
+  );
+
+  useLayoutEffect(() => {
+    const options = takeComposeReloadOptions(composeSessionId);
+    if (!options) return;
+    userSelectedFacetsSessionRef.current = composeSessionId;
+    applySelectedFacetIds(options.selectedFacetIds);
+    if (options.selectedChatProviderId)
+      applySelectedChatProviderId(options.selectedChatProviderId);
+  }, [composeSessionId, applySelectedFacetIds, applySelectedChatProviderId]);
+
   // Persist draft state for the currently active session.
   useEffect(() => {
     // The mount write only echoes the draft we seeded from, and on a remount
@@ -1165,7 +1822,12 @@ export const ChatInput = ({
   // phase, and seeding any earlier would read the draft before it folds its
   // queued message in.
   useLayoutEffect(() => {
-    const draft = getComposeDraftBySessionId(activeComposeSessionIdRef.current);
+    const sessionId = activeComposeSessionIdRef.current;
+    const stored = getComposeDraftBySessionId(sessionId);
+    const refused = useComposeSessionStore
+      .getState()
+      .takeRefusedDraft(sessionId);
+    const draft = refused ? mergeComposeDrafts(refused, stored) : stored;
     if (draft.message) {
       setMessage(draft.message);
     }
@@ -1231,7 +1893,11 @@ export const ChatInput = ({
       setIsDrainArmed(false);
       setQueueReplacePending(false);
     }
-    const incoming = getComposeDraftBySessionId(composeSessionId);
+    const stored = getComposeDraftBySessionId(composeSessionId);
+    const refused = useComposeSessionStore
+      .getState()
+      .takeRefusedDraft(composeSessionId);
+    const incoming = refused ? mergeComposeDrafts(refused, stored) : stored;
     activeComposeSessionIdRef.current = composeSessionId;
     setMessage(incoming.message);
     setAttachedFiles(incoming.attachedFiles);
@@ -1245,6 +1911,29 @@ export const ChatInput = ({
     saveComposeDraftBySessionId,
     getQueuedBySessionId,
     clearQueuedBySessionId,
+    setAttachedFiles,
+  ]);
+
+  useEffect(() => {
+    if (!refusedDraft) return;
+    const draft = useComposeSessionStore
+      .getState()
+      .takeRefusedDraft(composeSessionId);
+    if (!draft) return;
+    const merged = mergeComposeDrafts(draft, {
+      message,
+      attachedFiles,
+      mentionedAssistants,
+    });
+    setMessage(merged.message);
+    setAttachedFiles(merged.attachedFiles);
+    setMentionedAssistants(merged.mentionedAssistants);
+  }, [
+    attachedFiles,
+    composeSessionId,
+    mentionedAssistants,
+    message,
+    refusedDraft,
     setAttachedFiles,
   ]);
 
@@ -1428,32 +2117,6 @@ export const ChatInput = ({
     };
   }, [attachedFiles, incompleteAudioTranscriptionFileIds, setAttachedFiles]);
 
-  const audioTranscriptionAttachments = useMemo(
-    (): AudioTranscriptionAttachment[] =>
-      attachedFiles.flatMap((file) => {
-        const audioTranscription = file.audio_transcription;
-        if (!audioTranscription) {
-          return [];
-        }
-
-        return [
-          {
-            fileId: file.id,
-            filename: file.filename,
-            status: audioTranscription.status ?? "unknown",
-            transcript: getDisplayTranscript(
-              audioTranscription.transcript,
-              audioTranscription.chunks,
-            ),
-            progress: audioTranscription.progress,
-            chunks: audioTranscription.chunks,
-            error: audioTranscription.error,
-          },
-        ];
-      }),
-    [attachedFiles],
-  );
-
   // Create the submit handler
   // Use isPendingResponse instead of isStreaming to block submission immediately when send is clicked
   //
@@ -1464,6 +2127,18 @@ export const ChatInput = ({
   // fresh values every render so that `formRef.current?.requestSubmit()`
   // (fired from a post-commit effect) sees the just-committed state.
   // Memoizing this silently breaks auto-send.
+  const compaction = useChatCompaction({
+    chatId,
+    previousMessageId,
+    chatProviderId: selectedModel?.chat_provider_id,
+    selectedFacetIds,
+    disabled: disabled || isLoading || isPendingResponse,
+  });
+  const compactionDescription = t({
+    id: "chat.compaction.description",
+    message:
+      "Future replies will use a summary of this chat. Some details may be lost.",
+  });
   const handleSubmit = createSubmitHandler(
     message,
     attachedFiles,
@@ -1478,8 +2153,11 @@ export const ChatInput = ({
       if (isDictationCompleting) {
         return;
       }
+      // A conversation's turns go by themselves, often with the phone put away.
+      if (!isAudioMode) playHaptic("light");
 
-      const resolvedMentions = resolveMentionedAssistants(
+      settleDictation(composeSessionId, messageContent);
+      const resolvedMentions = resolveTurnMentions(
         messageContent,
         mentionedAssistants,
       );
@@ -1498,7 +2176,9 @@ export const ChatInput = ({
         files: inputFileIds,
         model: selectedModel?.chat_provider_id,
         selectedFacetIds,
-        mentionedAssistantIds: resolvedMentions.map((mention) => mention.id),
+        mentionedAssistantIds: resolvedMentions
+          .filter((mention) => !mention.kind)
+          .map((mention) => mention.id),
         delegationRunMode,
         mcpWriteToolsSeed,
         disabledMcpServersSeed,
@@ -1506,7 +2186,7 @@ export const ChatInput = ({
       });
       // The trailing arguments are only passed when set: hosts compare the
       // call shape, and a chat that takes the defaults must look unchanged.
-      if (disabledMcpToolsSeed !== undefined) {
+      if (efforts.seed || disabledMcpToolsSeed !== undefined) {
         onSendMessage(
           messageContent,
           inputFileIds,
@@ -1517,6 +2197,7 @@ export const ChatInput = ({
           mcpWriteToolsSeed,
           disabledMcpServersSeed,
           disabledMcpToolsSeed,
+          ...(efforts.seed ? [efforts.seed] : []),
         );
       } else if (disabledMcpServersSeed !== undefined) {
         onSendMessage(
@@ -1560,6 +2241,7 @@ export const ChatInput = ({
     },
     isLoading ||
       isPendingResponse ||
+      compaction.isPending ||
       // Refused before the handler clears the draft, so it survives.
       isComposerBlocked ||
       hasIncompleteAudioTranscription ||
@@ -1570,14 +2252,33 @@ export const ChatInput = ({
     () => setMessage(""),
   );
 
-  // Auto-resize textarea
-  useEffect(() => {
+  // Auto-resize textarea. A layout effect, and ahead of the pending caret, so
+  // the caret is placed in a box that already has its final height.
+  useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (textarea) {
-      textarea.style.height = "auto";
-      textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
+      fitTextareaHeight(textarea);
+      if (scrollTextareaToEndRef.current) {
+        textarea.scrollTop = textarea.scrollHeight;
+      }
     }
+    scrollTextareaToEndRef.current = false;
   }, [message]);
+
+  const placeCaret = usePendingCaret(textareaRef);
+
+  useEffect(() => {
+    appendToDraftRef.current = (block, options) => {
+      const next = appendBlockToDraft(
+        textareaRef.current?.value ?? "",
+        block,
+        options,
+      );
+      scrollTextareaToEndRef.current = true;
+      setMessage(next);
+      placeCaret(next, next.length);
+    };
+  }, [placeCaret]);
 
   useEffect(() => {
     const wasPendingResponse = wasPendingResponseRef.current;
@@ -1592,8 +2293,27 @@ export const ChatInput = ({
       if (getQueuedBySessionId(composeSessionId)) {
         setIsDrainArmed(true);
       }
+      // Refocus only when focus is nowhere or already in the composer. The
+      // textarea stays live during a turn, so a dialog or menu opened
+      // meanwhile keeps focus.
       requestAnimationFrame(() => {
-        textareaRef.current?.focus();
+        const active = document.activeElement;
+        // A keyboard user walking the context chips keeps their place.
+        if (active?.closest('[data-ui="composer-context-lane"]')) {
+          return;
+        }
+        // Text selected in the page (focus stays on the body) would be lost
+        // to the focus. A textarea's own selection reports as collapsed.
+        if (document.getSelection()?.isCollapsed === false) {
+          return;
+        }
+        if (
+          active === null ||
+          active === document.body ||
+          formRef.current?.contains(active)
+        ) {
+          textareaRef.current?.focus();
+        }
       });
     }
   }, [isPendingResponse, getQueuedBySessionId, composeSessionId]);
@@ -1641,9 +2361,9 @@ export const ChatInput = ({
     if (disabled) {
       return;
     }
-    // Same hold for an owner-reported size or count overrun: the effect
-    // re-runs when the owner clears it.
-    if (sizeLimitExceeded) {
+    // Same hold for a size or count overrun: the effect re-runs when it
+    // clears.
+    if (effectiveSizeLimit) {
       return;
     }
     // Defer past this commit's post-render effects (a just-completed add-in
@@ -1673,7 +2393,7 @@ export const ChatInput = ({
         stillQueued.attachedFiles.length > 0
           ? stillQueued.attachedFiles.map((file) => file.id)
           : undefined;
-      const queuedMentionedAssistants = resolveMentionedAssistants(
+      const queuedMentionedAssistants = resolveTurnMentions(
         stillQueued.message,
         stillQueued.mentionedAssistants,
       );
@@ -1699,11 +2419,12 @@ export const ChatInput = ({
     return () => clearTimeout(timer);
   }, [
     isDrainArmed,
+    resolveTurnMentions,
     isPendingResponse,
     messagingError,
     hasPendingConfirmation,
     disabled,
-    sizeLimitExceeded,
+    effectiveSizeLimit,
     getQueuedBySessionId,
     composeSessionId,
     chatId,
@@ -1732,73 +2453,147 @@ export const ChatInput = ({
 
   // Split so the composer stays live during generation (ERMAIN-466): only
   // sendLocked gates Send/Enter; composeLocked gates the draft surfaces.
-  const sendLocked = isLoading || isPendingResponse;
+  const sendLocked = isLoading || isPendingResponse || compaction.isPending;
   const composeLocked =
+    compaction.isPending ||
     disabled ||
     isUploading ||
     isFileButtonProcessing ||
+    isPastingFiles ||
     isRecording ||
     isRecordingUpload;
   const isDisabled = composeLocked || sendLocked;
+  const audioTranscriptionControls = useMemo(
+    (): ChatInputAudioTranscriptionControls => ({
+      canRetry: hasRecordedAudioFile,
+      retryingFileId: retryingAudioFileId,
+      onRetry: (fileId) => void retryAudioTranscription(fileId),
+      disabled: isDisabled || isRecordingUpload,
+      cancelable: true,
+    }),
+    [
+      hasRecordedAudioFile,
+      retryingAudioFileId,
+      retryAudioTranscription,
+      isDisabled,
+      isRecordingUpload,
+    ],
+  );
+  const audioStatusAnnouncement = useAudioTranscriptionAnnouncements(
+    attachedFiles,
+    chatId,
+  );
+  const showAudioStatusLive =
+    audioTranscriptionEnabled ||
+    attachedFiles.some(isAudioTranscriptionAttachment);
 
   const handleTextareaPaste = useCallback(
-    (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
-      if (composeLocked || !externalUploadFiles) {
-        return;
-      }
-
-      const imageFiles = Array.from(event.clipboardData.items)
-        .filter(
-          (item) =>
-            item.kind === "file" &&
-            // eslint-disable-next-line lingui/no-unlocalized-strings
-            item.type.startsWith("image/"),
-        )
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-
-      if (imageFiles.length === 0) {
-        return;
-      }
-
-      // Image paste should attach files, not insert text/HTML into the input.
+    async (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+      if (composeLocked) return;
+      const selection = readClipboardSelection(event.clipboardData);
+      if (!selection) return;
       event.preventDefault();
-      const existingFileNames = [
-        ...uploadedFiles.map((file) => file.filename),
-        ...attachedFiles.map((file) => file.filename),
-      ];
-      void uploadFiles(
-        disambiguatePastedImageFileNames(imageFiles, existingFileNames),
+
+      const field = event.currentTarget;
+      const { selectionStart, selectionEnd, value } = field;
+      const resources = selection.resources.flatMap(({ file }) =>
+        file ? [file] : [],
       );
+      const availableSlots = Math.max(0, maxFiles - attachedFiles.length);
+      const files = disambiguatePastedImageFileNames(
+        resources.slice(0, availableSlots),
+        [
+          ...uploadedFiles.map((file) => file.filename),
+          ...attachedFiles.map((file) => file.filename),
+        ],
+      );
+      const references = new Map<File, FileUploadItem>();
+      let uploaded: FileUploadItem[] | undefined;
+      if (externalUploadFiles && files.length) {
+        setIsPastingFiles(true);
+        try {
+          uploaded = await externalUploadFiles(files);
+        } catch (error) {
+          logger.error("Clipboard upload failed", error);
+        } finally {
+          setIsPastingFiles(false);
+        }
+      }
+      if (
+        field !== textareaRef.current ||
+        activeComposeSessionIdRef.current !== composeSessionId
+      )
+        return;
+      if (uploaded?.length) {
+        handleFilesUploaded(uploaded);
+        const remaining = [...uploaded];
+        files.forEach((file, index) => {
+          const match = remaining.findIndex(
+            (item) => item.filename === file.name,
+          );
+          if (match >= 0)
+            references.set(resources[index], remaining.splice(match, 1)[0]);
+        });
+      }
+      if (
+        selection.resources.some(({ file }) => !file || !references.has(file))
+      ) {
+        setFileError(
+          t({
+            id: "chat.input.pasteAttachmentFailed",
+            message: "Some pasted attachments could not be added.",
+          }),
+        );
+      }
+      const text = selection.markdown(references);
+      if (!text) return;
+      const start =
+        field.value === value ? selectionStart : field.selectionStart;
+      const end = field.value === value ? selectionEnd : field.selectionEnd;
+      const next = field.value.slice(0, start) + text + field.value.slice(end);
+      const caret = start + text.length;
+      const previous = field.value;
+      setMentionedAssistants((tracked) =>
+        moveSelectedMentions(previous, next, caret, tracked),
+      );
+      setMessage(next);
+      placeCaret(next, caret);
     },
     [
       attachedFiles,
       composeLocked,
+      composeSessionId,
       externalUploadFiles,
+      handleFilesUploaded,
+      maxFiles,
+      placeCaret,
+      setFileError,
       uploadedFiles,
-      uploadFiles,
     ],
   );
 
   // Keep the caret-derived trigger current: typing moves it, and so does a
   // plain caret move, which can leave or re-enter a half-typed mention.
-  const syncMentionTrigger = useCallback(
-    (element: HTMLTextAreaElement) => {
+  const syncMentionTriggerAt = useCallback(
+    (value: string, caret: number) => {
       if (!canMentionAssistants) {
         return;
       }
-      const trigger = detectMentionTrigger(
-        element.value.slice(0, element.selectionStart),
-      );
+      const trigger = detectMentionTrigger(value.slice(0, caret));
       const dismissed = dismissedMentionRef.current;
       const isDismissed =
         trigger !== null &&
         dismissed !== null &&
         dismissed.startIndex === trigger.startIndex &&
-        dismissed.text === element.value;
+        dismissed.text === value;
       setMentionTrigger(isDismissed ? null : trigger);
     },
     [canMentionAssistants],
+  );
+  const syncMentionTrigger = useCallback(
+    (element: HTMLTextAreaElement) =>
+      syncMentionTriggerAt(element.value, element.selectionStart),
+    [syncMentionTriggerAt],
   );
 
   // Escape and click-outside dismiss the picker for one fragment. Without
@@ -1824,28 +2619,43 @@ export const ChatInput = ({
         ? (textareaRef.current?.selectionStart ?? text.length)
         : text.length;
       const trigger = mentionTrigger ?? { query: "", startIndex: text.length };
-      const next = applyMentionSelection(text, caret, trigger, assistant.name);
+      // Quote a real assistant named Any to distinguish it from discovery in saved text.
+      const name =
+        assistant.name === "Any" &&
+        !assistant.kind &&
+        mentionableAssistants.some((row) => row.kind === "discovery")
+          ? JSON.stringify(assistant.name)
+          : assistant.name;
+      const next = applyMentionSelection(text, caret, trigger, name);
+      const selection = selectedMention(
+        name === assistant.name
+          ? assistant
+          : { ...assistant, token: `@${name}` },
+        next.text,
+        trigger.startIndex,
+      );
 
       setMessage(next.text);
-      setMentionedAssistants((tracked) =>
-        tracked.some(
+      setMentionedAssistants((previous) => {
+        const tracked = moveSelectedMentions(
+          text,
+          next.text,
+          next.caret,
+          previous,
+        );
+        if (selection.kind === "discovery")
+          return [...tracked.filter((m) => !m.kind), selection];
+        return tracked.some(
           (mention) =>
-            mention.id === assistant.id && mention.name === assistant.name,
+            mention.id === selection.id && mention.name === selection.name,
         )
           ? tracked
-          : [...tracked, { id: assistant.id, name: assistant.name }],
-      );
-      setMentionTrigger(null);
-      requestAnimationFrame(() => {
-        const textarea = textareaRef.current;
-        if (!textarea) {
-          return;
-        }
-        textarea.focus();
-        textarea.setSelectionRange(next.caret, next.caret);
+          : [...tracked, selection];
       });
+      setMentionTrigger(null);
+      placeCaret(next.text, next.caret);
     },
-    [message, mentionTrigger],
+    [message, mentionTrigger, placeCaret, mentionableAssistants],
   );
 
   // A typed query searches everything accessible; an empty one shows the
@@ -1871,21 +2681,28 @@ export const ChatInput = ({
     !isAssistantBrowserOpen &&
     mentionMatches.length > 0;
 
+  const assistantPickerLabel = t({
+    id: "chatInput.mentions.sectionHeader",
+    message: "Assistants",
+  });
+  const showDedicatedPicker = canMentionAssistants && delegationDedicatedPicker;
+  const showAssistantMenuRow =
+    canMentionAssistants && !delegationDedicatedPicker;
   const assistantMentionSection = useMemo(
     () =>
-      canMentionAssistants
+      showAssistantMenuRow
         ? buildAssistantMentionSection({
-            assistants: suggestedAssistants,
-            onSelect: insertAssistantMention,
-            onBrowse: () => setIsAssistantBrowserOpen(true),
+            suggested: suggestedAssistants,
+            suggestedFromUsage,
+            onOpen: () => setIsAssistantBrowserOpen(true),
             disabled: composeLocked,
           })
         : undefined,
     [
-      canMentionAssistants,
+      showAssistantMenuRow,
       composeLocked,
-      insertAssistantMention,
       suggestedAssistants,
+      suggestedFromUsage,
     ],
   );
 
@@ -1893,40 +2710,64 @@ export const ChatInput = ({
     () =>
       canBrowseMcpTools
         ? buildMcpToolsSection({
-            writeToolsEnabled: mcpWriteTools.enabled,
-            onToggleWriteTools: mcpWriteTools.toggle,
-            onBrowse: () => setIsMcpToolsBrowserOpen(true),
             servers: mcpServers,
             disabledServerIds: disabledMcpServers.disabledServerIds,
-            onToggleServer: disabledMcpServers.toggleServer,
-            serverSwitchesLocked: !disabledMcpServers.isReady,
-            disabledToolPatterns: disabledMcpTools.disabledToolPatterns,
-            onConnect:
-              openMcpServersSettings ?? (() => setIsMcpToolsBrowserOpen(true)),
-            disabled:
-              composeLocked ||
-              mcpWriteTools.isSaving ||
-              disabledMcpServers.isSaving ||
-              disabledMcpTools.isSaving,
-            pausesHostActions: pausesHostActionsWhenWritesOff,
+            writeToolsEnabled: mcpWriteTools.enabled,
+            onOpen: () => setIsMcpToolsBrowserOpen(true),
+            disabled: composeLocked,
           })
         : undefined,
     [
       canBrowseMcpTools,
       composeLocked,
       disabledMcpServers.disabledServerIds,
-      disabledMcpServers.isReady,
-      disabledMcpServers.isSaving,
-      disabledMcpServers.toggleServer,
-      disabledMcpTools.disabledToolPatterns,
-      disabledMcpTools.isSaving,
       mcpServers,
+      mcpWriteTools.enabled,
+    ],
+  );
+
+  // With changes off, the composer says so where the next send's modes are
+  // drawn, so a paused document edit is never a mystery; ending the mode
+  // turns changes back on.
+  const readOnlyMode = useMemo<ComposerMode | null>(
+    () =>
+      canBrowseMcpTools && !mcpWriteTools.enabled
+        ? {
+            id: "connectors.read-only",
+            label: t({
+              id: "chatInput.connectors.readOnlyMode.label",
+              message: "Read only",
+            }),
+            icon: "lock",
+            description: describeAllowChanges({
+              enabled: false,
+              pausesHostActions: pausesHostActionsWhenWritesOff,
+            }),
+            endLabel: t({
+              id: "chatInput.connectors.readOnlyMode.end",
+              message: "Allow changes again",
+            }),
+            onEnd: mcpWriteTools.toggle,
+            endedAnnouncement: t({
+              id: "chatInput.connectors.readOnlyMode.ended",
+              message: "Changes allowed again.",
+            }),
+            locked: composeLocked || mcpWriteTools.isSaving,
+          }
+        : null,
+    [
+      canBrowseMcpTools,
+      composeLocked,
       mcpWriteTools.enabled,
       mcpWriteTools.isSaving,
       mcpWriteTools.toggle,
-      openMcpServersSettings,
       pausesHostActionsWhenWritesOff,
     ],
+  );
+  const visibleComposerModes = useMemo(
+    () =>
+      readOnlyMode ? [...(composerModes ?? []), readOnlyMode] : composerModes,
+    [composerModes, readOnlyMode],
   );
 
   // Collapse the file-upload button and the Tools dropdown into a single "+"
@@ -1945,9 +2786,20 @@ export const ChatInput = ({
     (canUploadFiles ||
       hasFacets ||
       hasAddMenuExtraContent ||
-      canMentionAssistants ||
+      showAssistantMenuRow ||
+      (showDedicatedPicker && compaction.available) ||
       canBrowseMcpTools);
 
+  const isNarrowTouchScreen = useIsNarrowTouchScreen();
+  const isTouchPointer = useIsTouchPointer();
+  const oneLineComposer =
+    showControls && useUnifiedMobileMenu && isNarrowTouchScreen;
+  // The layout changes the field's width and padding under a kept draft.
+  useLayoutEffect(() => {
+    if (textareaRef.current) {
+      fitTextareaHeight(textareaRef.current);
+    }
+  }, [oneLineComposer]);
   // Add token limit exceeded to disabled state for the send button
   const isSendDisabled =
     isDisabled ||
@@ -1961,9 +2813,15 @@ export const ChatInput = ({
   const handleRemoveFileById = useCallback(
     (fileId: string) => {
       const fileToRemove = attachedFiles.find((file) => file.id === fileId);
+      // A recording still being worked on has no transcript to lose: its
+      // remove control is "Cancel transcription".
+      const cancelsTranscription = Boolean(
+        fileToRemove && audioTranscriptionTileStatus(fileToRemove)?.busy,
+      );
       if (
         fileToRemove &&
         isAudioTranscriptionAttachment(fileToRemove) &&
+        !cancelsTranscription &&
         !window.confirm(
           t`Removing this audio attachment will also clear its transcription. Continue?`,
         )
@@ -2002,6 +2860,170 @@ export const ChatInput = ({
     resetTokenLimits,
     message,
   ]);
+
+  // Files a context chip stands for are drawn by that chip, not the file row,
+  // but stay staged: they still count against `maxFiles` and still send. So
+  // only a chip that says it sends them (included, or loading) may hide them;
+  // under any other state they show in the row, which is what goes out.
+  const claimedFileIds = useMemo(
+    () => claimedFileIdsOf(contextItems),
+    [contextItems],
+  );
+
+  const warnedClaimsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!import.meta.env.DEV || !contextItems) {
+      return;
+    }
+    const staged = new Set(attachedFiles.map((file) => file.id));
+    for (const item of contextItems) {
+      if (
+        item.state !== "included" &&
+        item.state !== "loading" &&
+        item.claimsFileIds?.some((fileId) => staged.has(fileId)) &&
+        !warnedClaimsRef.current.has(item.id)
+      ) {
+        warnedClaimsRef.current.add(item.id);
+        console.warn(
+          `[ChatInput] "${item.id}" is ${item.state} but its claimed files are still staged, so they send and show in the file row. Unstage them when the item stops being sent.`,
+        );
+      }
+    }
+  }, [contextItems, attachedFiles]);
+
+  const overLimitItemIds = useMemo(
+    () =>
+      new Set(
+        includedUploads
+          .filter((item) => item.estimate.size > maxUploadBytes)
+          .map((item) => item.id),
+      ),
+    [includedUploads, maxUploadBytes],
+  );
+
+  // While the composer is locked (an upload, a compaction, a recording) the
+  // file row cannot change, so neither can a chip standing for some of it.
+  // A chip whose upload is over the size limit shows that it blocks Send.
+  const laneItems = useMemo(() => {
+    if (
+      contextItems === undefined ||
+      (!composeLocked && overLimitItemIds.size === 0)
+    ) {
+      return contextItems;
+    }
+    return contextItems.map((item) => {
+      let next = item;
+      if (overLimitItemIds.has(item.id)) {
+        const limit = maxUploadFormatted;
+        const reason = t({
+          id: "chat.input.sendLimit.chipMeta",
+          message: `Over the ${limit} limit`,
+        });
+        next = {
+          ...next,
+          tone: "error",
+          toneIcon: "tone",
+          meta: next.meta ? `${reason} · ${next.meta}` : reason,
+        };
+      }
+      if (composeLocked && next.claimsFileIds?.length && !next.locked) {
+        next = { ...next, locked: true };
+      }
+      return next;
+    });
+  }, [contextItems, composeLocked, overLimitItemIds, maxUploadFormatted]);
+  const stagedFiles = useMemo(
+    () =>
+      attachedFiles.map((file) => {
+        if (!file.audio_transcription) {
+          return file;
+        }
+        const length: Pick<
+          AudioTranscriptionState,
+          "recorded_duration_ms" | "recording_elapsed_ms"
+        > | null =
+          file.id in recordedDurationsMs
+            ? { recorded_duration_ms: recordedDurationsMs[file.id] }
+            : liveRecordingDuration?.fileUploadId === file.id
+              ? { recording_elapsed_ms: liveRecordingDuration.durationMs }
+              : null;
+        if (!length) {
+          return file;
+        }
+        const audioTranscription: NonNullable<
+          FileUploadItem["audio_transcription"]
+        > &
+          AudioTranscriptionState = {
+          ...file.audio_transcription,
+          ...length,
+        };
+        return { ...file, audio_transcription: audioTranscription };
+      }),
+    [attachedFiles, recordedDurationsMs, liveRecordingDuration],
+  );
+  const slotFiles = useMemo(
+    () => unclaimedFiles(stagedFiles, claimedFileIds),
+    [stagedFiles, claimedFileIds],
+  );
+
+  // One token reset for the batch: per-file removal would read a stale count
+  // on every call and ask the audio confirmation once per file.
+  const handleRemoveFilesByIds = useCallback(
+    (fileIds: string[]) => {
+      if (composeLocked) {
+        return;
+      }
+      const ids = new Set(fileIds);
+      const removing = attachedFiles.filter((file) => ids.has(file.id));
+      if (removing.length === 0) {
+        return;
+      }
+      for (const file of removing) {
+        removeRecordedAudioFile(file.id);
+        handleRemoveFile(file.id);
+      }
+      resetTokenLimitsOnFileRemoval(
+        attachedFiles.length - removing.length,
+        message.trim().length,
+      );
+    },
+    [
+      attachedFiles,
+      composeLocked,
+      handleRemoveFile,
+      message,
+      removeRecordedAudioFile,
+      resetTokenLimitsOnFileRemoval,
+    ],
+  );
+
+  // The lane is memoized; a handler that changed with every keystroke would
+  // re-render every chip on every keystroke.
+  const removeClaimedFilesRef = useRef(handleRemoveFilesByIds);
+  useLayoutEffect(() => {
+    removeClaimedFilesRef.current = handleRemoveFilesByIds;
+  }, [handleRemoveFilesByIds]);
+  const removeClaimedFiles = useCallback(
+    (fileIds: string[]) => removeClaimedFilesRef.current(fileIds),
+    [],
+  );
+
+  // "Remove all" only touches the files the row shows.
+  const handleRemoveUnclaimedFiles = useCallback(
+    () => handleRemoveFilesByIds(slotFiles.map((file) => file.id)),
+    [handleRemoveFilesByIds, slotFiles],
+  );
+
+  const includedEstimates = useStableFileList(
+    useMemo(() => includedEstimatesOf(contextItems), [contextItems]),
+  );
+  const effectiveVirtualFiles = useMemo(
+    () =>
+      includedEstimates.length === 0
+        ? virtualFiles
+        : [...(virtualFiles ?? []), ...includedEstimates],
+    [virtualFiles, includedEstimates],
+  );
 
   // Callback for file button processing state change
   const handleFileButtonProcessingChange = useCallback(
@@ -2108,23 +3130,51 @@ export const ChatInput = ({
   const shouldShowAudioModeSelector =
     audioConversationalEnabled && audioTranscriptionEnabled;
 
+  const { microphone: microphonePhase, recording: recordingPhase } =
+    composerPhases({
+      isDictating,
+      isDictationStarting,
+      isDictationCompleting,
+      isCapturingAudio,
+      isRecording,
+      isRecordingCapturingAudio,
+      isRecordingUpload,
+    });
   // The send button slot becomes the audio entry point when the compose
   // input is clean. If both audio paths are enabled, it asks the user which
-  // mode to start; otherwise it starts the one available audio flow.
-  const showAudioModeButton =
-    (audioConversationalEnabled || audioTranscriptionEnabled) &&
-    (isAudioMode ||
-      // Don't offer to START an audio mode while a response streams — the
-      // trailing slot is Stop (+ Send/Queue). An already-active session keeps
-      // its own live control (render further up). (ERMAIN-470)
-      (!isPendingResponse &&
-        !hasComposeContent &&
-        !isRecording &&
-        !isRecordingUpload &&
-        !isCapturingAudio &&
-        !isDictating &&
-        !isDictationStarting &&
-        !isDictationCompleting));
+  // mode to start; otherwise it starts the one available audio flow. A host
+  // app's composer bar draws the same buttons.
+  const controls = composerControls({
+    replyPending: isPendingResponse,
+    hasContent: hasComposeContent,
+    canQueue: canQueueMessage,
+    audioMode:
+      audioConversationalEnabled || audioTranscriptionEnabled
+        ? { on: isAudioMode }
+        : undefined,
+    recording: audioTranscriptionEnabled
+      ? { phase: recordingPhase }
+      : undefined,
+    microphone: microphonePhase,
+    dictation: Boolean(audioDictationEnabled),
+  });
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a button's name
+  const audioBesideStop = controls.includes("audioWhileReply");
+  // Beside the button that ends a conversation: its microphone off and on
+  // again while it goes on, filled while off.
+  const muteButton = controls.includes("mute") && (
+    <Button
+      type="button"
+      variant={audioMuted ? "primary" : "secondary"}
+      size="sm"
+      geometry="icon"
+      icon={<MicrophoneMuteIcon className="size-5" />}
+      onClick={() => setConversationMuted(!audioMuted)}
+      aria-pressed={audioMuted}
+      aria-label={audioMuteButtonLabel(false)}
+      data-testid="chat-input-audio-mute"
+    />
+  );
   const isAudioModeButtonDisabled =
     disabled ||
     isLoading ||
@@ -2140,6 +3190,18 @@ export const ChatInput = ({
     if (!audioConversationalEnabled) {
       return;
     }
+    playHaptic("light");
+    // Before the unlock: where the app shell takes the conversation's audio,
+    // the page creates none of its own.
+    void openConversationAudio();
+
+    if (speechEnabled) {
+      // Resume playback from the user gesture, before microphone startup,
+      // also with replies off: the user may turn them on during the mode.
+      void unlockSpeechPlayback();
+      // The settings as they are now, also after an earlier failed answer.
+      void refreshVoiceTraces();
+    }
 
     toast.dismiss(AUDIO_MODE_SELECTOR_TOAST_ID);
     clearPendingAutoSendTimeout();
@@ -2154,6 +3216,7 @@ export const ChatInput = ({
     clearPendingAutoSendTimeout,
     isAudioMode,
     setIsAudioMode,
+    speechEnabled,
   ]);
 
   useEffect(() => {
@@ -2164,7 +3227,17 @@ export const ChatInput = ({
       pendingConversationalStartRef.current = false;
       return;
     }
-    if (!isAudioMode) {
+    if (!isAudioMode || audioMuted) {
+      return;
+    }
+    // A card waits: the conversation listens once it is decided and what
+    // follows has been said, as after any reply. Kept here, the start would
+    // fire the moment the card goes, also while the answer to a change
+    // request is still on its way and read aloud.
+    if (decisionWaiting) {
+      pendingConversationalStartRef.current = false;
+      shouldRestartAudioModeAfterResponseRef.current = true;
+      audioModeRestartSawPendingResponseRef.current = true;
       return;
     }
     if (
@@ -2192,7 +3265,9 @@ export const ChatInput = ({
   }, [
     attachedFiles.length,
     audioConversationalEnabled,
+    audioMuted,
     conversationStartSignal,
+    decisionWaiting,
     disabled,
     hasIncompleteAudioTranscription,
     isAnyTokenLimitExceeded,
@@ -2214,6 +3289,7 @@ export const ChatInput = ({
     if (!audioTranscriptionEnabled || isRecording || isRecordingUpload) {
       return;
     }
+    playHaptic("light");
 
     toast.dismiss(AUDIO_MODE_SELECTOR_TOAST_ID);
     clearPendingAutoSendTimeout();
@@ -2236,7 +3312,7 @@ export const ChatInput = ({
     if (audioConversationalEnabled) {
       actions.push({
         id: "conversation",
-        label: t`Conversational`,
+        label: audioModeChoiceLabel("conversation"),
         variant: "primary",
         onClick: startConversationalAudioMode,
       });
@@ -2245,7 +3321,7 @@ export const ChatInput = ({
     if (audioTranscriptionEnabled) {
       actions.push({
         id: "transcript",
-        label: t`Transcript`,
+        label: audioModeChoiceLabel("transcript"),
         variant: audioConversationalEnabled ? "secondary" : "primary",
         onClick: startTranscriptAudioMode,
       });
@@ -2260,7 +3336,7 @@ export const ChatInput = ({
       variant: "info",
       hideIcon: true,
       dedupeKey: AUDIO_MODE_SELECTOR_DEDUPE_KEY,
-      title: t`Choose audio mode`,
+      title: audioModeChoiceTitle(),
       description: t`Use conversational mode for auto-send after a pause, or transcript mode for a manual audio attachment.`,
       actions,
     });
@@ -2276,16 +3352,7 @@ export const ChatInput = ({
   // session and returns to the normal composer so the dictated text can be
   // reviewed or sent explicitly.
   const handleAudioModeButtonToggle = useCallback(() => {
-    if (isConversationalAudioActive) {
-      clearPendingAutoSendTimeout();
-      pendingAutoSendRef.current = false;
-      pendingConversationalStartRef.current = false;
-      toggleDictationForCurrentTarget();
-      setIsAudioMode(false);
-      return;
-    }
-
-    if (shouldShowAudioModeSelector && !isAudioMode) {
+    if (shouldShowAudioModeSelector) {
       showAudioModeChoiceToast();
       return;
     }
@@ -2298,32 +3365,44 @@ export const ChatInput = ({
     startTranscriptAudioMode();
   }, [
     audioConversationalEnabled,
-    clearPendingAutoSendTimeout,
-    isConversationalAudioActive,
-    isAudioMode,
-    setIsAudioMode,
     showAudioModeChoiceToast,
     shouldShowAudioModeSelector,
     startConversationalAudioMode,
     startTranscriptAudioMode,
-    toggleDictationForCurrentTarget,
   ]);
 
+  const stopAudioRecordingByHand = useCallback(() => {
+    playHaptic("light");
+    toggleAudioRecording();
+  }, [toggleAudioRecording]);
+
+  // Ends conversational audio mode from any state: the microphone closes,
+  // the voice and a card being read fall silent, and nothing listens again
+  // after the answer. Words dictated for a message stay in the composer to
+  // review; words said to a card are dropped.
   const exitAudioMode = useCallback(() => {
+    playHaptic("light");
     clearPendingAutoSendTimeout();
     pendingAutoSendRef.current = false;
     pendingConversationalStartRef.current = false;
     toast.dismiss(AUDIO_MODE_SELECTOR_TOAST_ID);
     shouldRestartAudioModeAfterResponseRef.current = false;
     audioModeRestartSawPendingResponseRef.current = false;
+    interruptedReplyRef.current = false;
+    sendsNowRef.current = false;
+    stoppingReplyRef.current = false;
     if (isDictating || isDictationStarting) {
-      toggleDictationForCurrentTarget();
+      if (dictationTargetRef.current?.card) cancelDictation();
+      else toggleDictationForCurrentTarget();
     }
     if (isRecording) {
       toggleAudioRecording();
     }
+    stopSpeechPlayback();
+    stopApprovalSpeech();
     setIsAudioMode(false);
   }, [
+    cancelDictation,
     clearPendingAutoSendTimeout,
     isDictating,
     isDictationStarting,
@@ -2332,6 +3411,41 @@ export const ChatInput = ({
     toggleAudioRecording,
     toggleDictationForCurrentTarget,
   ]);
+
+  // Mutes or unmutes the conversation. Muted while it listens, what it heard
+  // of the turn is dropped; unmuted, it listens again once the voice and the
+  // answer let it, as after a reply.
+  const setConversationMuted = useCallback(
+    (muted: boolean) => {
+      if (!isAudioMode) return;
+      playHaptic("light");
+      setAudioMuted(muted);
+      const listening =
+        (isDictating || isDictationStarting) &&
+        !dictationTargetRef.current?.card;
+      if (muted && listening) {
+        cancelDictation();
+        dropTurnAndListenAgain();
+      } else if (
+        !muted &&
+        !isDictating &&
+        !isDictationStarting &&
+        !isDictationCompleting &&
+        !pendingConversationalStartRef.current
+      ) {
+        shouldRestartAudioModeAfterResponseRef.current = true;
+        audioModeRestartSawPendingResponseRef.current = true;
+      }
+    },
+    [
+      cancelDictation,
+      dropTurnAndListenAgain,
+      isAudioMode,
+      isDictating,
+      isDictationCompleting,
+      isDictationStarting,
+    ],
+  );
 
   // Surface any audio error as a "drop the pending auto-send"
   // signal so the user has to consciously retry — otherwise a silent
@@ -2342,6 +3456,9 @@ export const ChatInput = ({
       clearPendingAutoSendTimeout();
       pendingAutoSendRef.current = false;
       pendingConversationalStartRef.current = false;
+      // A card's own recording failing ends listening for that card only;
+      // the conversation still listens again after the card's answer.
+      if (!recordingError && dictationTargetRef.current?.card) return;
       shouldRestartAudioModeAfterResponseRef.current = false;
       audioModeRestartSawPendingResponseRef.current = false;
     }
@@ -2353,6 +3470,70 @@ export const ChatInput = ({
     };
   }, [clearPendingAutoSendTimeout]);
 
+  // When a turn ends: the wait lines sounding as its speech began, or just
+  // before, taken now while its recording is still the last one. The turn is
+  // judged against these, whatever the voice says while it waits to be sent.
+  const turnWaitLinesRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    if (!pendingAutoSendRef.current) return;
+    const onset = readRecordingSignals()?.firstSpeechAt ?? null;
+    turnWaitLinesRef.current = onset === null ? [] : waitLinesSounding(onset);
+  }, [conversationAutoSendSignal, readRecordingSignals]);
+
+  // The recording over a reply has ended. Before the auto-send looks at it:
+  // - words are the user's next message, sent at once, whatever they are;
+  // - words that only repeat the voice are its echo: dropped, and the voice
+  //   goes on where it was cut;
+  // - no words (a cough, a noise): the voice goes on.
+  // A hesitation alone ("äh") ends no turn: the voice waits for what follows.
+  // Words over a reply that has since stopped on a card are left to the
+  // auto-send, which shows them as not sent.
+  useEffect(() => {
+    if (
+      !interruptedReplyRef.current ||
+      isDictating ||
+      isDictationStarting ||
+      isDictationCompleting ||
+      hasIncompleteAudioTranscription
+    ) {
+      return;
+    }
+    interruptedReplyRef.current = false;
+    if (decisionWaiting || cardSpeaking) {
+      stopSpeechPlayback();
+      return;
+    }
+    const turn = classifyOverVoiceTurn(message, {
+      voiceText: voiceTextAtPause(),
+      spokeOn: spokeOnAfterVoice(),
+      numberWords: deploymentNumberWords(hesitationLanguage),
+      waitLines: turnWaitLinesRef.current,
+      overWaitLine: overWaitLineRef.current,
+    });
+    overWaitLineRef.current = false;
+    if (turn === "message") {
+      stopSpeechPlayback();
+      // Only words said over the reply's own voice stop the reply, and only
+      // a turn the auto-send will send: words over a wait line wait for the
+      // answer, and one cut off by the time limit stays in the composer.
+      sendsNowRef.current = pendingAutoSendRef.current && replySoundedAtPause();
+      return;
+    }
+    if (turn === "echo") dropTurnAndListenAgain();
+    resumeSpeechPlayback();
+  }, [
+    cardSpeaking,
+    decisionWaiting,
+    dropTurnAndListenAgain,
+    hasIncompleteAudioTranscription,
+    hesitationLanguage,
+    isDictating,
+    isDictationCompleting,
+    isDictationStarting,
+    message,
+    spokeOnAfterVoice,
+  ]);
+
   // Auto-send latch: VAD marks the spoken turn complete, then dictation
   // finishes its final chunk. Only then do we submit the text draft.
   useEffect(() => {
@@ -2362,6 +3543,7 @@ export const ChatInput = ({
     if (!isAudioMode) {
       clearPendingAutoSendTimeout();
       pendingAutoSendRef.current = false;
+      sendsNowRef.current = false;
       return;
     }
     if (
@@ -2372,7 +3554,66 @@ export const ChatInput = ({
     ) {
       return;
     }
+    // The voice's own wait line heard back ("Einen Moment"): a turn that
+    // began over the line or just after it, made only of its words, is no
+    // turn of the person's. Sent, it would be answered, and
+    // that answer's wait line heard back in turn.
+    if (
+      message.trim() &&
+      repeatsWaitLine(
+        message,
+        turnWaitLinesRef.current,
+        deploymentNumberWords(hesitationLanguage),
+      )
+    ) {
+      turnWaitLinesRef.current = [];
+      sendsNowRef.current = false;
+      stoppingReplyRef.current = false;
+      dropTurnAndListenAgain();
+      return;
+    }
     if (isPendingResponse) {
+      // Said over the reply, or after the voice was stopped by voice: the
+      // reply stops where it is, and the words go out once it has.
+      // Never while an action runs: it would be shown as stopped though it
+      // may have run. The words go out once it has reported back.
+      if (
+        overVoiceAllowed &&
+        sendsNowRef.current &&
+        !speech.actionRunning &&
+        !decisionWaiting &&
+        message.trim() &&
+        !stoppingReplyRef.current
+      ) {
+        stoppingReplyRef.current = true;
+        cancelMessage();
+      }
+      return;
+    }
+    // Nothing is sent over a card that waits for a decision; the words stay
+    // in the composer.
+    if (decisionWaiting) {
+      clearPendingAutoSendTimeout();
+      pendingAutoSendRef.current = false;
+      sendsNowRef.current = false;
+      stoppingReplyRef.current = false;
+      // Said over the reply before its card came: not sent and not the
+      // card's, but shown; the conversation listens again after the decision.
+      const words = message.trim();
+      if (overVoiceAllowed && words) {
+        toast.info({
+          title: t({
+            id: "chat.input.audio.notSentCardWaiting",
+            message: "Not sent: a confirmation is waiting",
+          }),
+          description: `“${words}”`,
+          duration: Number.POSITIVE_INFINITY,
+          dedupeKey: "chat-input-audio-not-sent",
+        });
+        setMessage("");
+        shouldRestartAudioModeAfterResponseRef.current = true;
+        audioModeRestartSawPendingResponseRef.current = true;
+      }
       return;
     }
     if (
@@ -2387,6 +3628,7 @@ export const ChatInput = ({
     if (attachedFiles.length > 0) {
       clearPendingAutoSendTimeout();
       pendingAutoSendRef.current = false;
+      sendsNowRef.current = false;
       return;
     }
     if (!message.trim()) {
@@ -2400,6 +3642,8 @@ export const ChatInput = ({
     }
     clearPendingAutoSendTimeout();
     pendingAutoSendRef.current = false;
+    sendsNowRef.current = false;
+    stoppingReplyRef.current = false;
     shouldRestartAudioModeAfterResponseRef.current = true;
     audioModeRestartSawPendingResponseRef.current = false;
     formRef.current?.requestSubmit();
@@ -2410,6 +3654,7 @@ export const ChatInput = ({
     isDictationStarting,
     isDictationCompleting,
     isPendingResponse,
+    decisionWaiting,
     disabled,
     isLoading,
     isUploading,
@@ -2419,6 +3664,11 @@ export const ChatInput = ({
     attachedFiles.length,
     conversationAutoSendSignal,
     clearPendingAutoSendTimeout,
+    overVoiceAllowed,
+    cancelMessage,
+    speech.actionRunning,
+    dropTurnAndListenAgain,
+    hesitationLanguage,
   ]);
 
   useEffect(() => {
@@ -2427,15 +3677,49 @@ export const ChatInput = ({
     }
   }, [isPendingResponse]);
 
+  // A card that appears while the microphone listens closes it; it opens
+  // again once the card is decided and the answer has played. What it heard
+  // is dropped: in audio mode nobody sees the composer, and words left there
+  // would keep the microphone from opening again.
   useEffect(() => {
-    if (!shouldRestartAudioModeAfterResponseRef.current) {
+    if (!isAudioMode || !decisionWaiting) {
       return;
     }
-    if (!isPendingResponse) {
+    if (!isDictating && !isDictationStarting) {
+      return;
+    }
+    // The microphone listens for the card itself.
+    if (dictationTargetRef.current?.card) {
+      return;
+    }
+    cancelDictation();
+    dropTurnAndListenAgain();
+  }, [
+    cancelDictation,
+    decisionWaiting,
+    dropTurnAndListenAgain,
+    isAudioMode,
+    isDictating,
+    isDictationStarting,
+  ]);
+
+  useEffect(() => {
+    if (
+      !shouldRestartAudioModeAfterResponseRef.current ||
+      restartWaitsForPage()
+    ) {
+      return;
+    }
+    if (
+      !isPendingResponse ||
+      (speechEnabled && speech.enabled) ||
+      decisionWaiting
+    ) {
       return;
     }
     if (
       !isAudioMode ||
+      audioMuted ||
       disabled ||
       isLoading ||
       isUploading ||
@@ -2458,6 +3742,8 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [
     attachedFiles.length,
+    audioMuted,
+    decisionWaiting,
     disabled,
     hasIncompleteAudioTranscription,
     isAnyTokenLimitExceeded,
@@ -2469,6 +3755,11 @@ export const ChatInput = ({
     isFileButtonProcessing,
     isLoading,
     isPendingResponse,
+    pageHidden,
+    restartWaitsForPage,
+    speech.enabled,
+    speech.playing,
+    speechEnabled,
     isRecording,
     isRecordingUpload,
     isUploading,
@@ -2477,13 +3768,29 @@ export const ChatInput = ({
   ]);
 
   useEffect(() => {
-    if (!shouldRestartAudioModeAfterResponseRef.current) {
+    if (
+      !shouldRestartAudioModeAfterResponseRef.current ||
+      restartWaitsForPage()
+    ) {
       return;
     }
     if (!audioModeRestartSawPendingResponseRef.current) {
       return;
     }
-    if (!isAudioMode || isPendingResponse) {
+    // Over the voice the microphone opens right away and waits there; a
+    // paused voice may go on, and must be heard as the voice when it does.
+    if (
+      !isAudioMode ||
+      audioMuted ||
+      speech.paused ||
+      // Once the spoken part is said, the microphone listens while the
+      // written answer still streams; the words are sent after it.
+      (!overVoiceAllowed &&
+        ((isPendingResponse && !speech.spokenPartDone) || speech.playing)) ||
+      cardSpeaking ||
+      changeAwaited ||
+      decisionWaiting
+    ) {
       return;
     }
     if (
@@ -2510,6 +3817,12 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [
     attachedFiles.length,
+    audioMuted,
+    cardSpeaking,
+    changeAwaited,
+    overVoiceAllowed,
+    speech.paused,
+    decisionWaiting,
     disabled,
     hasIncompleteAudioTranscription,
     isAnyTokenLimitExceeded,
@@ -2521,6 +3834,12 @@ export const ChatInput = ({
     isFileButtonProcessing,
     isLoading,
     isPendingResponse,
+    pageHidden,
+    restartWaitsForPage,
+    speech.enabled,
+    speech.playing,
+    speech.spokenPartDone,
+    speechEnabled,
     isRecording,
     isRecordingUpload,
     isUploading,
@@ -2570,99 +3889,583 @@ export const ChatInput = ({
     maxWidth: "var(--theme-layout-chat-input-max-width)",
   } as const;
 
-  return (
+  const toolsLockReason = t({
+    id: "chat.toolChips.lockReason",
+    message: "This assistant sets the tools for its chats.",
+  });
+
+  const shownHesitation = isDictating ? heldHesitation : null;
+  // Audio mode's microphone is not delivering audio yet.
+  const audioModeStarting = isConversationalAudioActive && !showsListening;
+  const audioStatus: ComposerAudioStatus =
+    speech.playing || cardSpeaking
+      ? "speaking"
+      : showsListening
+        ? "listening"
+        : isPendingResponse || isDictationCompleting
+          ? "thinking"
+          : audioMuted
+            ? "muted"
+            : "on";
+  // The running conversation where a host app shows it outside the page
+  // (the Lock Screen): its buttons mute, unmute and end it as the page's do.
+  const voiceActivityShown = useVoiceActivity({
+    active: isAudioMode && audioConversationalEnabled,
+    name: t({ id: "branding.assistant_name", message: "Assistant" }),
+    // Only a microphone starting up listens already; otherwise "on" says
+    // nothing listens (a card waits for a tap, words wait in the composer).
+    status:
+      audioStatus === "on" && audioModeStarting ? "listening" : audioStatus,
+    muted: audioMuted,
+    onMute: () => setConversationMuted(true),
+    onUnmute: () => setConversationMuted(false),
+    onEnd: exitAudioMode,
+  });
+  // On one line the audio-mode button alone does not say what is happening,
+  // so the state is written where the text field was. Hidden from screen
+  // readers: the button announces whether it listens, and the voice itself
+  // is heard. A held hesitation already says it is still listening.
+  const audioModeStatusField = isAudioMode &&
+    oneLineComposer &&
+    !shownHesitation && (
+      <span
+        aria-hidden="true"
+        className="chat-input-textarea-geometry min-w-0 flex-1 truncate text-base text-theme-fg-secondary"
+        data-ui="chat-input-audio-mode-status"
+        data-testid="chat-input-audio-mode-status"
+      >
+        {audioModeStatusText(audioStatus)}
+      </span>
+    );
+
+  const fieldPlaceholder = isAnyTokenLimitExceeded
+    ? t`Message exceeds token limit. Please reduce length or remove files.`
+    : (sizeLimitPlaceholder ?? placeholder);
+
+  const textareaField = !isAudioMode && (
+    // isolate keeps the backdrop's negative layer above the shell's own
+    // background instead of behind it; flex keeps the textarea from
+    // gaining an inline-block descender now that it is wrapped.
+    <div
+      className={clsx(
+        "relative isolate flex",
+        /^\|(?: *:?-{3,}:? *\|)+$/m.test(message) && "font-mono",
+        oneLineComposer ? "min-w-[50%] flex-1" : "w-full",
+      )}
+    >
+      {/* Gated on the tracked list, not on the mention affordances: the
+                  list is restored from the draft and outlives the assistant
+                  query, and whatever it holds is what submit delegates to. */}
+      {mentionedAssistants.length > 0 && (
+        <AssistantMentionBackdrop
+          text={message}
+          tracked={mentionedAssistants}
+          textareaRef={textareaRef}
+          dimmed={composeLocked}
+        />
+      )}
+      <textarea
+        ref={textareaRef}
+        value={message}
+        onChange={(e) => {
+          const { value, selectionStart } = e.target;
+          setMentionedAssistants((tracked) =>
+            moveSelectedMentions(message, value, selectionStart, tracked),
+          );
+          setMessage(value);
+          syncMentionTrigger(e.target);
+        }}
+        onSelect={(e) => syncMentionTrigger(e.currentTarget)}
+        onClick={(e) => syncMentionTrigger(e.currentTarget)}
+        onKeyUp={(e) => syncMentionTrigger(e.currentTarget)}
+        onPaste={(event) => void handleTextareaPaste(event)}
+        onKeyDown={(e) => {
+          if (isImeComposing(e)) {
+            return;
+          }
+          // The open picker owns Enter, Tab and the arrows — it has to
+          // run before Enter reaches send/queue.
+          if (mentionPopoverRef.current?.handleComposerKeyDown(e)) {
+            return;
+          }
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            // While a turn is generating, Enter queues the draft to
+            // auto-send when the turn finishes (ERMAIN-470); otherwise it
+            // submits normally.
+            if (enqueueCurrentMessage()) {
+              return;
+            }
+            handleComposerSubmit(e);
+          }
+        }}
+        placeholder={fieldPlaceholder}
+        rows={1}
+        disabled={composeLocked}
+        tabIndex={0}
+        // Under a finger focus opens the on-screen keyboard, and the field
+        // mounts again when audio mode ends, inside the tap that ended it.
+        autoFocus={shouldAutofocus && !isTouchPointer} // eslint-disable-line jsx-a11y/no-autofocus -- Controlled by feature config to prevent unwanted scrolling
+        className={clsx(
+          "w-full resize-none overflow-y-auto",
+          "chat-input-textarea-geometry",
+          "bg-transparent",
+          "text-[var(--theme-fg-primary)]",
+          "focus:outline-none",
+          "disabled:cursor-not-allowed disabled:opacity-50",
+          "max-h-[200px]",
+          "text-base",
+          "scrollbar-auto-hide",
+          // One placeholder colour at a time: with both classes the
+          // stylesheet order, not the condition, picks the winner.
+          isComposerBlocked
+            ? "border-[var(--theme-error-border)] placeholder:text-[var(--theme-error-fg)]"
+            : "placeholder:text-[var(--theme-fg-muted)]",
+        )}
+      />
+    </div>
+  );
+
+  const compactionErrorText = t({
+    id: "chat.compaction.error",
+    message:
+      "Could not compact chat history. Please retry; if the chat changed, refresh it first.",
+  });
+  const compactionPendingText = t({
+    id: "chat.compaction.pending",
+    message: "Compacting chat history…",
+  });
+
+  // Stopping never auto-sends: return any queued draft to the composer, then
+  // abort. Clearing the queue here also means the completion edge won't arm
+  // a drain. (ERMAIN-470)
+  const stopReply = () => {
+    const queued = getQueuedBySessionId(composeSessionId);
+    if (queued) {
+      restoreQueuedToComposer(queued);
+    }
+    cancelMessage();
+  };
+
+  // A host app's own bar for the composer, on a phone where it offers one.
+  // It draws what the web composer would, from the same values; any state it
+  // does not cover keeps the web composer, whole.
+  // The native bar has no dedicated assistant button. Use the web controls
+  // while that button is offered so it stays reachable.
+  const barOffered =
+    oneLineComposer && !showDedicatedPicker && offersComposerBar();
+  const barDrawsMute = barOffered && drawsComposerBarMute();
+  const barDrawsAudioMenu = barOffered && drawsComposerBarAudioMenu();
+  const barColors = useAccentColors(barOffered);
+  const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
+    null,
+  );
+  const [reportedNotices, setReportedNotices] = useState<
+    Partial<Record<string, ComposerNotice>>
+  >({});
+  const reportNotice = useCallback(
+    (source: string, notice: ComposerNotice | null) =>
+      setReportedNotices((before) => {
+        if (notice) return { ...before, [source]: notice };
+        if (!(source in before)) return before;
+        const rest = { ...before };
+        delete rest[source];
+        return rest;
+      }),
+    [],
+  );
+  // The store's flag, as `useSidebar().isOpen` reads it.
+  const sidebarCollapsed = useUIStore((state) => state.isSidebarOpen);
+  // On a phone (the one-line composer's screen) the web drawer, open, pushes
+  // the page aside with its composer.
+  const webDrawerOpen = !sidebarCollapsed;
+  // Not while the drawer has the page pushed aside: the box would be there.
+  const barSlot = useComposerSlot(
+    barOffered && !webDrawerOpen,
+    composerShellRef,
+  );
+  // A dialog or settings page over the chat: the bar would float on top.
+  const pageCovered = usePageCovered(barOffered, composerShellRef);
+  const audioModeChoiceOpen = useToastStore((state) =>
+    state.toasts.some((entry) => entry.id === AUDIO_MODE_SELECTOR_TOAST_ID),
+  );
+  const iconMappings = useOptionalTheme()?.iconMappings;
+  const sendErrorReportOptions = useMemo(() => ({ chatId }), [chatId]);
+  const sendErrorReport = useFrontendErrorReport(
+    sendErrorText ? (messagingError ?? undefined) : undefined,
+    sendErrorReportOptions,
+  );
+  const fileErrorText = fileError ? getFileErrorMessage() : null;
+  const speechBlockedText = t({
+    id: "chat.audio_blocked",
+    message: "Autoplay blocked. Replay the completed response below.",
+  });
+  const speechFailedText = t({
+    id: "chat.audio_failed",
+    message: "Audio unavailable. Your text response is still available.",
+  });
+  const facetsErrorText = t({
+    id: "chat.facets.loadError",
+    message: "Failed to load tools for this workspace.",
+  });
+  const speechShown = isAudioMode && speechEnabled;
+  const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
+  const dictationDisabled =
+    disabled ||
+    isLoading ||
+    isUploading ||
+    isFileButtonProcessing ||
+    isAnyTokenLimitExceeded;
+  const recordingStopDisabled = disabled || isLoading;
+  /* eslint-disable lingui/no-unlocalized-strings -- the notices' ids */
+  const barNotices: ComposerNotice[] = [
+    ...(composerNotice ? [composerNotice] : []),
+    ...["connection", "compactionSuggestion", "tokens"].flatMap((source) => {
+      const notice = reportedNotices[source];
+      return notice ? [notice] : [];
+    }),
+    ...(compaction.error
+      ? [
+          {
+            id: "compactionError",
+            tone: "error" as const,
+            text: compactionErrorText,
+          },
+        ]
+      : []),
+    ...(compaction.isPending
+      ? [
+          {
+            id: "compactionPending",
+            tone: "info" as const,
+            text: compactionPendingText,
+            busy: true,
+          },
+        ]
+      : []),
+    ...(reportedNotices.budget ? [reportedNotices.budget] : []),
+    ...(speechShown && speech.blocked
+      ? [
+          {
+            id: "speechBlocked",
+            tone: "warning" as const,
+            text: speechBlockedText,
+          },
+        ]
+      : []),
+    ...(speechShown && speech.failed
+      ? [
+          {
+            id: "speechFailed",
+            tone: "warning" as const,
+            text: speechFailedText,
+          },
+        ]
+      : []),
+    ...(facetsError
+      ? [{ id: "facetsError", tone: "error" as const, text: facetsErrorText }]
+      : []),
+    // A warning that tells one and has no place above goes last, not lost.
+    ...Object.entries(reportedNotices).flatMap(([source, notice]) =>
+      notice && !PLACED_NOTICES.has(source) ? [notice] : [],
+    ),
+    ...(fileErrorText
+      ? [
+          {
+            id: "fileError",
+            tone: "error" as const,
+            text: fileErrorText,
+            onDismiss: handleDismissFileError,
+          },
+        ]
+      : []),
+    ...(sendErrorText
+      ? [
+          {
+            id: "sendError",
+            tone: "error" as const,
+            text: sendErrorText,
+            onDismiss: () => setMessagingError(null),
+          },
+        ]
+      : []),
+    ...((dictationError ?? recordingError)
+      ? [
+          {
+            id: "audioError",
+            tone: "error" as const,
+            text: dictationError ?? recordingError ?? "",
+            onDismiss: () => {
+              setDictationError(null);
+              setRecordingError(null);
+            },
+          },
+        ]
+      : []),
+  ];
+  const barWebOnly: ComposerBarState["webOnly"] = isMentionPickerOpen
+    ? "mentionPicker"
+    : audioModeChoiceOpen
+      ? "audioModeChoice"
+      : delegationRunModeIntent !== null
+        ? "runModeChoice"
+        : editingMessage
+          ? "editingMessage"
+          : ChatInputAttachmentPreview
+            ? "kitChips"
+            : contextItems !== undefined
+              ? "hostContext"
+              : isAssistantBrowserOpen ||
+                  isMcpToolsBrowserOpen ||
+                  queueReplacePending ||
+                  barAddMenu?.dialogOpen
+                ? "dialog"
+                : sendErrorReport
+                  ? "errorReport"
+                  : undefined;
+  /* eslint-enable lingui/no-unlocalized-strings */
+  const barDescription =
+    barOffered &&
+    barColors &&
+    barAddMenu &&
+    !webDrawerOpen &&
+    !pageCovered &&
+    barSlot
+      ? describeComposerBar({
+          webOnly: barWebOnly,
+          muteDrawn: barDrawsMute,
+          placeholder: fieldPlaceholder,
+          sendLimit,
+          locked: composeLocked ? {} : undefined,
+          canSend: canSendNow,
+          replyPending: isPendingResponse,
+          hasContent: hasComposeContent,
+          canQueue: canQueueMessage,
+          audioMode:
+            audioConversationalEnabled || audioTranscriptionEnabled
+              ? isAudioMode
+                ? {
+                    on: true,
+                    muted: audioMuted,
+                    starting: audioModeStarting,
+                    status: shownHesitation
+                      ? { heldHesitation: shownHesitation }
+                      : audioStatus,
+                  }
+                : {
+                    on: false,
+                    disabled: isAudioModeButtonDisabled,
+                    choice: barDrawsAudioMenu && shouldShowAudioModeSelector,
+                  }
+              : undefined,
+          recording: audioTranscriptionEnabled
+            ? { phase: recordingPhase, disabled: recordingStopDisabled }
+            : undefined,
+          microphone: microphonePhase,
+          dictation: Boolean(audioDictationEnabled),
+          dictationDisabled,
+          add: {
+            menu: barAddMenu.menu,
+            busy: barAddMenu.busy,
+            disabled: barAddMenu.disabled,
+          },
+          files: stagedFiles.map((file) => ({
+            id: file.id,
+            filename: file.filename,
+            iconId: getFileTypeIcon(
+              getFileType(file.filename),
+              iconMappings?.fileTypes,
+            ),
+            audio_transcription: file.audio_transcription ?? undefined,
+            retryable: audioTranscriptionControls.canRetry(file.id),
+            retrying: audioTranscriptionControls.retryingFileId === file.id,
+            locked: audioTranscriptionControls.disabled,
+          })),
+          modes: visibleComposerModes ?? [],
+          notices: barNotices,
+          queued: queuedMessage
+            ? {
+                message: queuedMessage.message,
+                attachedFiles: queuedMessage.attachedFiles,
+                waitsFor: queueWait,
+              }
+            : undefined,
+          colors: barColors,
+          slot: barSlot,
+        })
+      : null;
+
+  // A send the bar asked for before the page heard its last text waits for it.
+  const barSendPending = useRef(false);
+  const sendFromBar = () => {
+    // As Enter does: while a turn generates the draft is queued.
+    if (enqueueCurrentMessage()) return;
+    formRef.current?.requestSubmit();
+  };
+  const sendFromBarRef = useRef(sendFromBar);
+  useLayoutEffect(() => {
+    sendFromBarRef.current = sendFromBar;
+  });
+  useEffect(() => {
+    if (!barSendPending.current) return;
+    barSendPending.current = false;
+    sendFromBarRef.current();
+  }, [message]);
+  const barCaret = useRef(0);
+
+  const barHandlers: ComposerBarHandlers = {
+    text: (typed, selection) => {
+      barCaret.current = selection.start;
+      setMessage(typed);
+      syncMentionTriggerAt(typed, selection.start);
+    },
+    send: (typed) => {
+      if (typed !== message) {
+        barSendPending.current = true;
+        setMessage(typed);
+        return;
+      }
+      sendFromBar();
+    },
+    stop: stopReply,
+    mute: setConversationMuted,
+    audio: (on) => {
+      if (controls.includes("recording")) {
+        if (!on) stopAudioRecordingByHand();
+      } else if (isAudioMode) {
+        if (!on) exitAudioMode();
+      } else if (on) {
+        handleAudioModeButtonToggle();
+      }
+    },
+    dictation: (on) => {
+      if (on !== (microphonePhase !== "off")) toggleDictationByHand();
+    },
+    chosen: (itemId) => barAddMenu?.choose(itemId),
+    audioModeChosen: (mode) => {
+      if (mode === "conversation") startConversationalAudioMode();
+      else startTranscriptAudioMode();
+    },
+    toggled: (itemId, on) => barAddMenu?.toggle(itemId, on),
+    chipRemoved: (chipId) => {
+      const choice = chipChoice(chipId);
+      if (choice && "file" in choice) {
+        handleRemoveFileById(choice.file);
+        return;
+      }
+      const mode = choice
+        ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
+        : undefined;
+      if (mode && !mode.locked) mode.onEnd();
+    },
+    chipAction: (chipId) => {
+      const choice = chipChoice(chipId);
+      if (choice && "file" in choice) void retryAudioTranscription(choice.file);
+    },
+    noticeAction: (noticeId, actionId) => {
+      if (noticeId === COMPOSER_NOTICE_ID.queued) {
+        if (actionId === COMPOSER_NOTICE_ACTION.editQueued && queuedMessage) {
+          restoreQueuedToComposer(queuedMessage);
+        }
+        return;
+      }
+      barNotices
+        .find((notice) => notice.id === noticeId)
+        ?.actions?.find((action) => action.id === actionId)
+        ?.onSelect();
+    },
+    noticeDismissed: (noticeId) => {
+      if (noticeId === COMPOSER_NOTICE_ID.queued) {
+        cancelQueuedMessage();
+        return;
+      }
+      barNotices.find((notice) => notice.id === noticeId)?.onDismiss?.();
+    },
+  };
+  const composerBar = useComposerBar({
+    bar: barDescription,
+    addEntries: barAddMenu?.entries ?? [],
+    text: message,
+    draftId: composeSessionId,
+    handlers: barHandlers,
+  });
+  useLayoutEffect(() => {
+    barFocusRef.current = composerBar.active ? composerBar.focus : null;
+  });
+  useKeyboardCoversPage(composerBar.active && centered);
+  const focusBarInstead = (event: ReactFocusEvent) => {
+    if (event.target instanceof HTMLElement) event.target.blur();
+    void composerBar.focus();
+  };
+  // The "@" picker is the web composer's: it takes over at the bar's caret.
+  // Back, the bar takes the focus the web composer had.
+  const barWasActive = useRef(false);
+  useEffect(() => {
+    const steppedAside = barWasActive.current && !composerBar.active;
+    const cameBack = !barWasActive.current && composerBar.active;
+    barWasActive.current = composerBar.active;
+    const focused = document.activeElement;
+    if (
+      cameBack &&
+      focused instanceof HTMLElement &&
+      formRef.current?.contains(focused)
+    ) {
+      focused.blur();
+      void barFocusRef.current?.();
+      return;
+    }
+    if (!steppedAside || !isMentionPickerOpen) return;
+    const field = textareaRef.current;
+    field?.focus();
+    field?.setSelectionRange(barCaret.current, barCaret.current);
+  }, [composerBar.active, isMentionPickerOpen]);
+
+  const composerView = (
     <div className="mx-auto w-full" style={shellWrapperStyle}>
       <form
         ref={formRef}
         className={clsx("w-full ", className, {
-          "pb-0 sm:pb-0": renderUsageAdvisory && aiUsageAdvisory,
+          "pb-0 sm:pb-0": renderUsageAdvisory && usageAdvisory,
+          // The app's bar draws the composer; the page's keeps its place.
+          invisible: composerBar.active,
         })}
+        aria-hidden={composerBar.active || undefined}
+        onFocusCapture={composerBar.active ? focusBarInstead : undefined}
         onSubmit={handleComposerSubmit}
       >
+        <ConnectionWarning />
+        <VoiceActivityHint
+          conversation={voiceActivityShown}
+          speaking={audioStatus === "speaking"}
+        />
+
         {/* Token usage warnings */}
         <ChatInputTokenUsage
           message={message}
           attachedFiles={attachedFiles}
-          virtualFiles={virtualFiles}
+          virtualFiles={effectiveVirtualFiles}
           chatId={chatId}
           assistantId={assistantId}
           previousMessageId={previousMessageId}
           chatProviderId={selectedModel?.chat_provider_id}
           disabled={composeLocked}
+          onCompact={compaction.available ? compaction.compact : undefined}
+          compactionPending={compaction.isPending}
           onLimitExceeded={handleMessageTokenLimitExceeded}
         />
 
-        {/* Budget warning - shows when user approaches spending limit */}
-        <BudgetWarning />
-
-        {audioTranscriptionAttachments.length > 0 && (
-          <div className="mb-2 space-y-2">
-            {audioTranscriptionAttachments.map((attachment) =>
-              (() => {
-                const displayStatus = getDisplayAudioTranscriptionStatus(
-                  attachment.status,
-                );
-
-                return (
-                  <div
-                    key={attachment.fileId}
-                    className="message-frame-geometry mb-0 border bg-theme-bg-primary text-theme-fg-primary [border-color:var(--theme-border-attachment)]"
-                    role="status"
-                    data-testid={`chat-audio-transcription-${attachment.fileId}`}
-                  >
-                    <p
-                      className={clsx(
-                        "flex items-center gap-2 text-sm font-medium",
-                        isAudioTranscriptionInProgress(attachment.status) &&
-                          "animate-pulse",
-                      )}
-                    >
-                      <VoiceIcon
-                        className="size-4 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {t`Audio recording - Status: ${displayStatus}`}
-                      </span>
-                    </p>
-                    {attachment.transcript?.trim() && (
-                      <p className="mt-2 whitespace-pre-wrap rounded-md border border-theme-border bg-theme-bg-secondary p-2 text-sm">
-                        {attachment.transcript}
-                      </p>
-                    )}
-                    {attachment.error?.trim() && (
-                      <p className="mt-1 text-sm text-theme-error-fg">
-                        {attachment.error}
-                      </p>
-                    )}
-                    {attachment.status.toLowerCase() === "failed" &&
-                      hasRecordedAudioFile(attachment.fileId) && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            retryAudioTranscription(attachment.fileId)
-                          }
-                          disabled={
-                            retryingAudioFileId === attachment.fileId ||
-                            isDisabled ||
-                            isRecordingUpload
-                          }
-                          className="mt-2"
-                          data-testid={`chat-input-retry-audio-${attachment.fileId}`}
-                        >
-                          {retryingAudioFileId === attachment.fileId
-                            ? t`Retrying...`
-                            : t`Retry transcription`}
-                        </Button>
-                      )}
-                  </div>
-                );
-              })(),
-            )}
-          </div>
+        {compaction.error && (
+          <Alert type="error" geometryVariant="message">
+            {compactionErrorText}
+          </Alert>
         )}
+        {compaction.isPending && (
+          <Alert type="info" geometryVariant="message">
+            {compactionPendingText}
+          </Alert>
+        )}
+
+        <BudgetWarning onDismiss={restoreFocusAfterBudgetDismiss} />
 
         {/* File error message */}
         {fileError && (
@@ -2689,11 +4492,7 @@ export const ChatInput = ({
             data-testid="chat-send-error"
           >
             <p>{sendErrorText}</p>
-            <CopyErrorButton
-              error={messagingError}
-              reportOptions={{ chatId }}
-              className="mt-3"
-            />
+            <CopyErrorButton report={sendErrorReport} className="mt-3" />
           </Alert>
         )}
         {(dictationError ?? recordingError) && (
@@ -2728,25 +4527,19 @@ export const ChatInput = ({
             {/* flex-auto, not flex-1: a zero basis would collapse the message
                 to nothing in the add-in's ~320px pane. */}
             <span className="min-w-0 truncate text-theme-fg-muted">
-              {hasPendingConfirmation
-                ? t`Queued — sends after you respond to the confirmation`
-                : t`Queued — sends when response finishes`}
+              {queuedMessageStatus(queueWait)}
             </span>
             <button
               type="button"
               onClick={() => restoreQueuedToComposer(queuedMessage)}
               className="theme-transition focus-ring-tight flex min-w-0 flex-auto items-center gap-1 text-left text-theme-fg-primary hover:underline"
-              aria-label={t`Edit queued message`}
-              title={t`Edit queued message`}
+              aria-label={editQueuedLabel()}
+              title={editQueuedLabel()}
               data-testid="chat-input-queued-message-edit"
             >
               <EditIcon className="size-3.5 shrink-0" />
               <span className="truncate">
-                {queuedMessage.message.trim() ||
-                  plural(queuedMessage.attachedFiles.length, {
-                    one: "# attachment ready to send",
-                    other: "# attachments ready to send",
-                  })}
+                {queuedMessagePreview(queuedMessage)}
               </span>
             </button>
             <Button
@@ -2754,7 +4547,7 @@ export const ChatInput = ({
               size="sm"
               icon={<CloseIcon className="size-4" />}
               onClick={cancelQueuedMessage}
-              aria-label={t`Cancel queued message`}
+              aria-label={cancelQueuedLabel()}
               className="shrink-0"
               data-testid="chat-input-queued-message-cancel"
             />
@@ -2778,13 +4571,18 @@ export const ChatInput = ({
         {canMentionAssistants && (
           <AssistantBrowserModal
             isOpen={isAssistantBrowserOpen}
-            onClose={() => {
+            onClose={(reason) => {
               setIsAssistantBrowserOpen(false);
-              // Dismissing the dialog leaves focus nowhere; a pick lands the
-              // caret after the inserted token instead.
-              focusInput();
+              const opener = assistantBrowserOpener.current;
+              assistantBrowserOpener.current = null;
+              if (reason === "dismiss") {
+                if (opener?.isConnected) opener.focus();
+                else focusInput();
+              }
             }}
             assistants={mentionableAssistants}
+            suggested={suggestedAssistants}
+            descriptionDisplay={toolsMenuDescriptionDisplay}
             onSelect={insertAssistantMention}
           />
         )}
@@ -2805,6 +4603,16 @@ export const ChatInput = ({
               disabledMcpTools.isSaving
             }
             disabledServerIds={disabledMcpServers.disabledServerIds}
+            onToggleServer={disabledMcpServers.toggleServer}
+            serverSwitchesLocked={
+              composeLocked ||
+              !disabledMcpServers.isReady ||
+              disabledMcpServers.isSaving
+            }
+            writeToolsEnabled={mcpWriteTools.enabled}
+            onToggleWriteTools={mcpWriteTools.toggle}
+            writeSwitchLocked={composeLocked || mcpWriteTools.isSaving}
+            pausesHostActions={pausesHostActionsWhenWritesOff}
           />
         )}
 
@@ -2818,6 +4626,16 @@ export const ChatInput = ({
             "chat-input-shell-skin",
           )}
           data-ui="chat-input-shell"
+          data-layout={oneLineComposer ? "one-line" : undefined}
+          ref={composerShellRef}
+          tabIndex={-1}
+          // The bar's place: as tall as the bar, whatever the hidden field
+          // holds, so its wrapping moves nothing.
+          style={
+            composerBar.active && composerBar.height > 0
+              ? { height: composerBar.height, overflow: "hidden" }
+              : undefined
+          }
         >
           {/* Out of flow on purpose: the shell is a gapped flex column, so an
               in-flow anchor would add a row of spacing to every composer. */}
@@ -2856,100 +4674,100 @@ export const ChatInput = ({
             </div>
           )}
 
+          {composerNotice !== undefined && (
+            <ComposerNoticeView
+              notice={composerNotice}
+              onFocusLost={focusInput}
+            />
+          )}
+
           {/* Staged attachments belong inside the shell, above the textarea:
               they are part of what is about to be sent, not a separate card
-              floating over the composer. The shell's own gap spaces them. */}
+              floating over the composer. The shell's own gap spaces them.
+              Context chips are drawn here rather than through the slot, so a
+              kit replacing the slot cannot hide what is being sent. */}
           {(() => {
             const StagedAttachments =
               ChatInputAttachmentPreview ?? FileAttachmentsPreview;
+            if (contextItems === undefined) {
+              return (
+                <StagedAttachments
+                  attachedFiles={stagedFiles}
+                  maxFiles={maxFiles}
+                  onRemoveFile={handleRemoveFileById}
+                  onRemoveAllFiles={handleRemoveAllFilesWithTokenReset}
+                  onFilePreview={onFilePreview}
+                  disabled={composeLocked}
+                  showFileTypes={showFileTypes}
+                  audioTranscription={audioTranscriptionControls}
+                />
+              );
+            }
+            const someClaimed = claimedFileIds.size > 0;
+            const slotProps = {
+              attachedFiles: slotFiles,
+              maxFiles,
+              onRemoveFile: handleRemoveFileById,
+              onRemoveAllFiles: someClaimed
+                ? handleRemoveUnclaimedFiles
+                : handleRemoveAllFilesWithTokenReset,
+              onFilePreview,
+              disabled: composeLocked,
+              showFileTypes,
+              sharedHeightCap: true,
+              audioTranscription: audioTranscriptionControls,
+            };
             return (
-              <StagedAttachments
-                attachedFiles={attachedFiles}
-                maxFiles={maxFiles}
-                onRemoveFile={handleRemoveFileById}
-                onRemoveAllFiles={handleRemoveAllFilesWithTokenReset}
-                onFilePreview={onFilePreview}
-                disabled={composeLocked}
-                showFileTypes={showFileTypes}
+              <ComposerContextArea
+                items={laneItems ?? contextItems}
+                hasFiles={slotFiles.length > 0}
+                onFocusComposer={focusInput}
+                onRemoveClaimedFiles={removeClaimedFiles}
+                files={
+                  ChatInputAttachmentPreview ? (
+                    <ChatInputAttachmentPreview {...slotProps} />
+                  ) : (
+                    <FileAttachmentsPreview
+                      {...slotProps}
+                      stagedCount={
+                        someClaimed ? attachedFiles.length : undefined
+                      }
+                    />
+                  )
+                }
               />
             );
           })()}
 
-          {!isAudioMode && (
-            // isolate keeps the backdrop's negative layer above the shell's own
-            // background instead of behind it; flex keeps the textarea from
-            // gaining an inline-block descender now that it is wrapped.
-            <div className="relative isolate flex w-full">
-              {/* Gated on the tracked list, not on the mention affordances: the
-                  list is restored from the draft and outlives the assistant
-                  query, and whatever it holds is what submit delegates to. */}
-              {mentionedAssistants.length > 0 && (
-                <AssistantMentionBackdrop
-                  text={message}
-                  tracked={mentionedAssistants}
-                  textareaRef={textareaRef}
-                  dimmed={composeLocked}
-                />
-              )}
-              <textarea
-                ref={textareaRef}
-                value={message}
-                onChange={(e) => {
-                  setMessage(e.target.value);
-                  syncMentionTrigger(e.target);
-                }}
-                onSelect={(e) => syncMentionTrigger(e.currentTarget)}
-                onClick={(e) => syncMentionTrigger(e.currentTarget)}
-                onKeyUp={(e) => syncMentionTrigger(e.currentTarget)}
-                onPaste={handleTextareaPaste}
-                onKeyDown={(e) => {
-                  // The open picker owns Enter, Tab and the arrows — it has to
-                  // run before Enter reaches send/queue.
-                  if (mentionPopoverRef.current?.handleComposerKeyDown(e)) {
-                    return;
-                  }
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    // While a turn is generating, Enter queues the draft to
-                    // auto-send when the turn finishes (ERMAIN-470); otherwise it
-                    // submits normally.
-                    if (enqueueCurrentMessage()) {
-                      return;
-                    }
-                    handleComposerSubmit(e);
-                  }
-                }}
-                placeholder={
-                  isAnyTokenLimitExceeded
-                    ? t`Message exceeds token limit. Please reduce length or remove files.`
-                    : (sizeLimitPlaceholder ?? placeholder)
-                }
-                rows={1}
-                disabled={composeLocked}
-                tabIndex={0}
-                autoFocus={shouldAutofocus} // eslint-disable-line jsx-a11y/no-autofocus -- Controlled by feature config to prevent unwanted scrolling
-                className={clsx(
-                  "w-full resize-none overflow-y-auto",
-                  "chat-input-textarea-geometry",
-                  "bg-transparent",
-                  "text-[var(--theme-fg-primary)] placeholder:text-[var(--theme-fg-muted)]",
-                  "focus:outline-none",
-                  "disabled:cursor-not-allowed disabled:opacity-50",
-                  "max-h-[200px]",
-                  "text-base",
-                  "scrollbar-auto-hide",
-                  isComposerBlocked &&
-                    "border-[var(--theme-error-border)] placeholder:text-[var(--theme-error-fg)]",
-                )}
-              />
-            </div>
-          )}
+          {!oneLineComposer && textareaField}
 
           <div
-            className="flex flex-wrap items-center justify-between gap-[calc(var(--theme-spacing-control-gap)/2)]"
+            className={clsx(
+              oneLineComposer
+                ? "flex gap-[var(--theme-spacing-control-gap)]"
+                : "flex flex-wrap justify-between gap-[calc(var(--theme-spacing-control-gap)/2)]",
+              useUnifiedMobileMenu ? "items-end" : "items-center",
+            )}
             data-ui="chat-input-controls"
           >
-            <div className="chat-input-controls-geometry flex min-w-0 flex-wrap items-center">
+            <div
+              className={clsx(
+                "chat-input-controls-geometry flex",
+                // Never narrower than its widest control: a wide right side
+                // (Exit audio mode) wraps to a line of its own rather than
+                // cutting the tool names. Top-aligned so + stays on the first
+                // chip row. On one line a mode chip shortens its label
+                // instead, so the field beside it keeps its share.
+                oneLineComposer
+                  ? "min-w-0 items-end"
+                  : useUnifiedMobileMenu
+                    ? "flex-1 flex-wrap items-start"
+                    : "min-w-0 flex-wrap items-center",
+              )}
+            >
+              {efforts.error && (
+                <span role="alert">{t`Could not save reasoning effort.`}</span>
+              )}
               {showControls &&
                 (useUnifiedMobileMenu ? (
                   <ChatInputAddControls
@@ -2971,14 +4789,104 @@ export const ChatInput = ({
                     facets={availableFacets}
                     selectedFacetIds={selectedFacetIds}
                     onToggleFacet={toggleFacetId}
-                    assistantSection={assistantMentionSection}
-                    mcpToolsSection={mcpToolsSection}
+                    menu={{
+                      onlySingleFacet:
+                        globalFacetSettings?.only_single_facet ?? false,
+                      // On one line no tool chip says why the tools are set.
+                      toolsLocked: enforceSelectedFacetIds
+                        ? {
+                            reason: oneLineComposer
+                              ? toolsLockReason
+                              : undefined,
+                          }
+                        : undefined,
+                      connectors: canBrowseMcpTools
+                        ? {
+                            servers: mcpServers,
+                            disabledServerIds:
+                              disabledMcpServers.disabledServerIds,
+                            writeToolsEnabled: mcpWriteTools.enabled,
+                          }
+                        : undefined,
+                      assistants: showAssistantMenuRow
+                        ? {
+                            suggested: suggestedAssistants,
+                            suggestedFromUsage,
+                          }
+                        : undefined,
+                      compaction: compaction.available
+                        ? {
+                            description: compactionDescription,
+                            pending: compaction.isPending,
+                          }
+                        : undefined,
+                      reasoningEfforts: efforts.enabled
+                        ? efforts.values
+                        : undefined,
+                      // The composer's own model picker shows unless on one line.
+                      model:
+                        oneLineComposer &&
+                        showModelSelector &&
+                        availableModels.length > 0
+                          ? {
+                              models: availableModels,
+                              selectedId:
+                                selectedModel?.chat_provider_id ?? null,
+                              ready:
+                                isSelectionReady &&
+                                (!efforts.enabled ||
+                                  (efforts.ready && !efforts.saving)),
+                            }
+                          : undefined,
+                    }}
+                    actions={{
+                      openConnectors: () => setIsMcpToolsBrowserOpen(true),
+                      openAssistants: () => setIsAssistantBrowserOpen(true),
+                      compact: compaction.compact,
+                      selectEffort: (model, effort) => {
+                        efforts.choose(model, effort);
+                        setSelectedModel(model);
+                      },
+                      selectModel: (chatProviderId) => {
+                        const model = availableModels.find(
+                          (candidate) =>
+                            candidate.chat_provider_id === chatProviderId,
+                        );
+                        if (model) setSelectedModel(model);
+                      },
+                    }}
                     disabled={composeLocked}
                     uploadDisabled={attachedFiles.length >= maxFiles}
-                    toolsDisabled={enforceSelectedFacetIds}
+                    composerBar={
+                      barOffered
+                        ? {
+                            active: composerBar.active,
+                            onAddMenu: setBarAddMenu,
+                          }
+                        : undefined
+                    }
+                    selectedToolCount={
+                      oneLineComposer
+                        ? selectedToolCount({
+                            facets: availableFacets,
+                            selectedFacetIds,
+                          })
+                        : undefined
+                    }
                   />
                 ) : (
                   <>
+                    {compaction.available && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={compaction.isPending}
+                        onClick={compaction.compact}
+                        title={compactionDescription}
+                      >
+                        {compactChatLabel()}
+                      </Button>
+                    )}
                     {/* File Upload Button with Token Check */}
                     {handleFileAttachments && uploadEnabled && (
                       <FileUploadWithTokenCheck
@@ -3004,6 +4912,7 @@ export const ChatInput = ({
                       assistantMentionSection !== undefined ||
                       mcpToolsSection !== undefined) && (
                       <FacetSelector
+                        keepOpenOnSelect={keepToolsDropdownOpen}
                         facets={availableFacets}
                         selectedFacetIds={selectedFacetIds}
                         assistantSection={assistantMentionSection}
@@ -3027,19 +4936,90 @@ export const ChatInput = ({
                     )}
                   </>
                 ))}
-              {useUnifiedMobileMenu && showModelSelector && (
-                <ModelSelector
-                  availableModels={availableModels}
-                  selectedModel={selectedModel}
-                  onModelChange={setSelectedModel}
-                  disabled={!isSelectionReady}
-                  align="left"
-                  className="ms-[var(--theme-spacing-control-gap)]"
+              {showControls && showDedicatedPicker && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={composeLocked}
+                  aria-label={assistantPickerLabel}
+                  title={assistantPickerLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={isAssistantBrowserOpen}
+                  onClick={(event) => {
+                    assistantBrowserOpener.current = event.currentTarget;
+                    setIsAssistantBrowserOpen(true);
+                  }}
+                >
+                  <AtSignIcon className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="assistant-picker-label">
+                    {assistantPickerLabel}
+                  </span>
+                </Button>
+              )}
+              {/* Mounted whenever a mode can appear, so the announcement
+                  after the last one ends is still read. */}
+              {(visibleComposerModes !== undefined || canBrowseMcpTools) && (
+                <ComposerModeChips
+                  modes={visibleComposerModes ?? []}
+                  onFocusComposer={focusInput}
                 />
               )}
+              {/* The unified "+" hides the Tools dropdown and its selected
+                  buttons, so the selection is drawn here instead. Mounted
+                  while tools exist, so the last chip's announcement is read. */}
+              {showControls &&
+                useUnifiedMobileMenu &&
+                !oneLineComposer &&
+                hasFacets && (
+                  <ComposerToolChips
+                    facets={selectedFacets}
+                    showFacetIndicatorWithDisplayName={
+                      globalFacetSettings?.show_facet_indicator_with_display_name ??
+                      false
+                    }
+                    onDeselect={toggleFacetId}
+                    locked={enforceSelectedFacetIds || composeLocked}
+                    lockReason={
+                      enforceSelectedFacetIds ? toolsLockReason : undefined
+                    }
+                    onFocusAfterLast={focusAddMenuTrigger}
+                  />
+                )}
+              {useUnifiedMobileMenu &&
+                !oneLineComposer &&
+                showModelSelector && (
+                  <ModelSelector
+                    effortControls={
+                      efforts.enabled
+                        ? {
+                            values: efforts.values,
+                            choose: efforts.choose,
+                            facets: selectedFacets,
+                          }
+                        : undefined
+                    }
+                    availableModels={availableModels}
+                    selectedModel={selectedModel}
+                    onModelChange={setSelectedModel}
+                    disabled={
+                      !isSelectionReady ||
+                      (efforts.enabled && (!efforts.ready || efforts.saving))
+                    }
+                    align="left"
+                    // Beside wrapped tool rows it lines up with Send, not +.
+                    className="ms-[var(--theme-spacing-control-gap)] min-h-9 self-end"
+                  />
+                )}
             </div>
 
-            <div className="relative flex min-w-0 flex-wrap items-center gap-[var(--theme-spacing-control-gap)]">
+            {oneLineComposer && (textareaField || audioModeStatusField)}
+            <div
+              className={clsx(
+                "relative flex min-w-0 flex-wrap items-center gap-[var(--theme-spacing-control-gap)]",
+                // On a line of its own it still ends at the right edge.
+                useUnifiedMobileMenu && "ms-auto",
+              )}
+            >
               {/* Out of flow like the mention popover's anchor: the popover
                   positions off a measurable element, and the right edge of
                   this cluster is where the Send/Queue button that triggered
@@ -3053,71 +5033,77 @@ export const ChatInput = ({
                   />
                 </div>
               )}
-              {isAudioMode && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={exitAudioMode}
-                  disabled={disabled || isLoading || isPendingResponse}
-                  data-testid="chat-input-exit-audio-mode"
-                  aria-label={t`Exit audio mode`}
+              {isAudioMode && speechEnabled && (
+                <>
+                  {speech.blocked && (
+                    <span role="status">{speechBlockedText}</span>
+                  )}
+                  {speech.failed && (
+                    <span role="status">{speechFailedText}</span>
+                  )}
+                  {/* After the buttons, so they do not move as it grows. */}
+                  {decisionWaiting && <ApprovalHeardStatus />}
+                </>
+              )}
+              {isAudioMode && shownHesitation && (
+                // Only a hesitation was heard: nothing was sent, and the
+                // microphone still listens for what follows.
+                <span
+                  role="status"
+                  className="max-w-64 truncate text-sm text-theme-fg-secondary"
+                  data-testid="chat-input-audio-hesitation"
+                  title={shownHesitation}
                 >
-                  {t`Exit audio mode`}
-                </Button>
+                  {heldHesitationText(shownHesitation)}
+                </span>
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
                 <ModelSelector
+                  effortControls={
+                    efforts.enabled
+                      ? {
+                          values: efforts.values,
+                          choose: efforts.choose,
+                          facets: selectedFacets,
+                        }
+                      : undefined
+                  }
                   availableModels={availableModels}
                   selectedModel={selectedModel}
                   onModelChange={setSelectedModel}
-                  disabled={!isSelectionReady}
+                  disabled={
+                    !isSelectionReady ||
+                    (efforts.enabled && (!efforts.ready || efforts.saving))
+                  }
                 />
               )}
-              {isAudioMode &&
-                isPendingResponse &&
-                isConversationalAudioActive &&
-                (isCapturingAudio && isDictating ? (
+              {audioBesideStop && muteButton}
+              {audioBesideStop && (
+                // Beside Stop while the answer comes: it ends audio mode,
+                // whether the microphone listens, starts up or is closed.
+                <ChatInputAudioModeButton
+                  isRecording
+                  recordingBars={dictationBars}
+                  isStarting={audioModeStarting}
+                  isQuiet={!isConversationalAudioActive && !showsListening}
+                  onToggle={exitAudioMode}
+                  listeningLabel={t`Listening for your next message`}
+                  testIds={{
+                    root: "chat-input-audio-mode-pending-recording",
+                    waveform:
+                      "chat-input-audio-mode-pending-recording-waveform",
+                    stopIcon:
+                      "chat-input-audio-mode-pending-recording-stop-icon",
+                  }}
+                />
+              )}
+              {controls.includes("recording") &&
+                recordingPhase === "capturing" && (
                   <WaveformButton
-                    onClick={handleAudioModeButtonToggle}
-                    bars={dictationBars}
-                    disabled={disabled || isLoading || isDictationCompleting}
-                    ariaLabel={t`Stop audio mode`}
-                    statusLabel={t`Listening for your next message`}
-                    testIds={{
-                      root: "chat-input-audio-mode-pending-recording",
-                      waveform:
-                        "chat-input-audio-mode-pending-recording-waveform",
-                      stopIcon:
-                        "chat-input-audio-mode-pending-recording-stop-icon",
-                    }}
-                  />
-                ) : (
-                  // Re-arming between turns: the mic is being re-acquired
-                  // and is not yet capturing — show the spinner, not a
-                  // live-looking waveform.
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    busy
-                    iconClassName="text-[var(--theme-fg-primary)]"
-                    onClick={handleAudioModeButtonToggle}
-                    disabled={disabled || isLoading || isDictationCompleting}
-                    data-testid="chat-input-audio-mode-pending-recording"
-                    aria-label={t`Stop audio mode`}
-                    title={t`Stop audio mode`}
-                  />
-                ))}
-              {audioTranscriptionEnabled &&
-                !isAudioMode &&
-                isRecording &&
-                isRecordingCapturingAudio && (
-                  <WaveformButton
-                    onClick={toggleAudioRecording}
+                    onClick={stopAudioRecordingByHand}
                     bars={recordingBars}
-                    disabled={disabled || isLoading}
-                    ariaLabel={t`Stop audio transcript recording`}
+                    disabled={recordingStopDisabled}
+                    ariaLabel={recordingButtonLabel(recordingPhase)}
                     statusLabel={t`Recording audio transcript`}
                     testIds={{
                       root: "chat-input-record-audio-transcript",
@@ -3126,10 +5112,8 @@ export const ChatInput = ({
                     }}
                   />
                 )}
-              {audioTranscriptionEnabled &&
-                !isAudioMode &&
-                (isRecordingUpload ||
-                  (isRecording && !isRecordingCapturingAudio)) && (
+              {controls.includes("recording") &&
+                recordingPhase !== "capturing" && (
                   // The spinner covers the session handshake AND the mic
                   // warm-up: the waveform appears only once real audio is
                   // flowing, so its appearance is the "speak now" cue.
@@ -3140,45 +5124,22 @@ export const ChatInput = ({
                     size="sm"
                     busy
                     iconClassName="text-[var(--theme-fg-primary)]"
-                    onClick={isRecording ? toggleAudioRecording : undefined}
+                    onClick={isRecording ? stopAudioRecordingByHand : undefined}
                     disabled={!isRecording}
                     data-testid="chat-input-record-audio-transcript"
-                    aria-label={
-                      isRecording
-                        ? t`Starting audio transcript recording`
-                        : t`Finishing audio transcript`
-                    }
-                    title={
-                      isRecording
-                        ? t`Starting audio transcript recording`
-                        : t`Finishing audio transcript`
-                    }
+                    aria-label={recordingButtonLabel(recordingPhase)}
+                    title={recordingButtonLabel(recordingPhase)}
                   />
                 )}
-              {audioDictationEnabled &&
-                !isAudioMode &&
-                !isRecording &&
-                !isRecordingUpload &&
-                // Keep the trailing controls at ≤2 (ERMAIN-470): while a
-                // response streams with composer content, the Send/Queue button
-                // takes this slot, so hide the idle dictation start — but keep
-                // the live waveform, which is its own stop control.
-                ((isCapturingAudio && isDictating) ||
-                  !(hasComposeContent && isPendingResponse)) &&
+              {controls.includes("dictation") &&
                 // Spinner until capture is live; the waveform appears only
                 // once real audio is flowing.
-                (isCapturingAudio && isDictating ? (
+                (microphonePhase === "capturing" ? (
                   <WaveformButton
-                    onClick={toggleDictationForCurrentTarget}
+                    onClick={toggleDictationByHand}
                     bars={dictationBars}
-                    disabled={
-                      disabled ||
-                      isLoading ||
-                      isUploading ||
-                      isFileButtonProcessing ||
-                      isAnyTokenLimitExceeded
-                    }
-                    ariaLabel={t`Stop dictation`}
+                    disabled={dictationDisabled}
+                    ariaLabel={dictationButtonLabel(microphonePhase)}
                     statusLabel={t`Dictating audio`}
                     testIds={{
                       root: "chat-input-record-audio",
@@ -3192,59 +5153,35 @@ export const ChatInput = ({
                     variant="secondary"
                     size="sm"
                     geometry="icon"
-                    busy={
-                      isDictationStarting ||
-                      isDictating ||
-                      isCapturingAudio ||
-                      isDictationCompleting
-                    }
+                    busy={microphonePhase !== "off"}
                     // Colours the slot, so the mic and the busy ring that
                     // replaces it read the same.
                     iconClassName="text-[var(--theme-fg-primary)]"
-                    icon={<VoiceIcon className="size-4" />}
-                    onClick={toggleDictationForCurrentTarget}
-                    disabled={
-                      disabled ||
-                      isLoading ||
-                      isUploading ||
-                      isFileButtonProcessing ||
-                      isDictationCompleting ||
-                      isAnyTokenLimitExceeded
-                    }
+                    icon={<COMPOSER_ICONS.dictation className="size-4" />}
+                    onClick={toggleDictationByHand}
+                    disabled={dictationDisabled || isDictationCompleting}
                     data-testid="chat-input-record-audio"
-                    aria-label={
-                      isDictationStarting || isDictating || isCapturingAudio
-                        ? t`Starting dictation`
-                        : isDictationCompleting
-                          ? t`Finishing dictation`
-                          : t`Start dictation`
-                    }
-                    title={
-                      isDictationStarting || isDictating || isCapturingAudio
-                        ? t`Starting dictation`
-                        : isDictationCompleting
-                          ? t`Finishing dictation`
-                          : t`Start dictation`
-                    }
+                    aria-label={dictationButtonLabel(microphonePhase)}
+                    title={dictationButtonLabel(microphonePhase)}
                   />
                 ))}
-              {isPendingResponse ? (
+              {controls.includes("stop") ? (
                 <>
                   {/* Queue the next message while the response streams — same
                       arrow as Send; the tooltip and the "Queued…" chip explain
                       the deferred behavior. Routes through enqueueCurrentMessage
                       (like Enter), NOT a submit, which handleSubmit would no-op
                       during streaming. (ERMAIN-470) */}
-                  {canQueueMessage && (
+                  {controls.includes("queue") && (
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
                       geometry="icon"
-                      icon={<ArrowUpIcon className="size-5" />}
+                      icon={<COMPOSER_ICONS.send className="size-5" />}
                       onClick={() => enqueueCurrentMessage()}
                       data-testid="chat-input-queue-message"
-                      aria-label={t`Queue message`}
+                      aria-label={queueButtonLabel()}
                       title={t`Queue — sends when the response finishes`}
                     />
                   )}
@@ -3253,34 +5190,33 @@ export const ChatInput = ({
                     variant="secondary"
                     size="sm"
                     geometry="icon"
-                    icon={<StopIcon />}
-                    onClick={() => {
-                      // Stopping never auto-sends: return any queued draft to the
-                      // composer, then abort. Clearing the queue here also means
-                      // the completion edge won't arm a drain. (ERMAIN-470)
-                      const queued = getQueuedBySessionId(composeSessionId);
-                      if (queued) {
-                        restoreQueuedToComposer(queued);
-                      }
-                      cancelMessage();
-                    }}
+                    icon={<COMPOSER_ICONS.stop />}
+                    onClick={stopReply}
                     data-testid="chat-input-stop-generation"
-                    aria-label={t`Stop`}
+                    aria-label={stopButtonLabel()}
                   />
                 </>
-              ) : showAudioModeButton ? (
-                isConversationalAudioActive ? (
-                  <ChatInputAudioModeButton
-                    isRecording
-                    recordingBars={dictationBars}
-                    // Spinner until capture is live; waveform once real audio flows.
-                    isStarting={!isCapturingAudio || !isDictating}
-                    onToggle={handleAudioModeButtonToggle}
-                    disabled={isAudioModeButtonDisabled}
-                  />
+              ) : controls.includes("audio") ? (
+                isAudioMode ? (
+                  <>
+                    {muteButton}
+                    {/* In audio mode this button ends the mode in every
+                        state: listening, starting up, the voice speaking, a
+                        card waiting. Never disabled, so the way out is always
+                        there. */}
+                    <ChatInputAudioModeButton
+                      isRecording
+                      recordingBars={dictationBars}
+                      // Spinner until capture is live; waveform once real audio flows.
+                      isStarting={audioModeStarting}
+                      isQuiet={!isConversationalAudioActive && !showsListening}
+                      onToggle={exitAudioMode}
+                    />
+                  </>
                 ) : (
                   <ChatInputAudioModeButton
                     isRecording={false}
+                    variant={oneLineComposer ? "primary" : "secondary"}
                     onToggle={handleAudioModeButtonToggle}
                     disabled={isAudioModeButtonDisabled}
                   />
@@ -3288,36 +5224,42 @@ export const ChatInput = ({
               ) : (
                 <Button
                   type="submit"
-                  variant="secondary"
+                  // On a phone send is the one filled control in the bar, as
+                  // iOS tints only a view's primary action.
+                  variant={oneLineComposer ? "primary" : "secondary"}
                   size="sm"
                   geometry="icon"
-                  icon={<ArrowUpIcon className="size-5" />}
-                  disabled={!canSendMessage || isSendDisabled}
+                  icon={<COMPOSER_ICONS.send className="size-5" />}
+                  disabled={!canSendNow}
                   data-testid="chat-input-send-message"
-                  aria-label={
-                    isAnyTokenLimitExceeded
-                      ? t`Cannot send: Token limit exceeded`
-                      : sizeLimitExceeded?.kind === "size"
-                        ? t`Cannot send: File size limit exceeded`
-                        : sizeLimitExceeded?.kind === "count"
-                          ? t`Cannot send: File count limit exceeded`
-                          : t`Send message`
-                  }
+                  aria-label={sendButtonLabel(sendLimit)}
                 />
               )}
             </div>
           </div>
           {facetsError && (
             <Alert type="error" className="mb-1">
-              {t({
-                id: "chat.facets.loadError",
-                message: "Failed to load tools for this workspace.",
-              })}
+              {facetsErrorText}
             </Alert>
           )}
         </div>
       </form>
+      {showAudioStatusLive && (
+        <div
+          className="sr-only"
+          aria-live="polite"
+          aria-atomic="true"
+          data-ui="chat-audio-status-live"
+        >
+          {audioStatusAnnouncement}
+        </div>
+      )}
       {renderUsageAdvisory ? <ChatUsageAdvisory /> : null}
     </div>
+  );
+  return (
+    <ComposerNoticesContext.Provider value={barOffered ? reportNotice : null}>
+      {composerView}
+    </ComposerNoticesContext.Provider>
   );
 };

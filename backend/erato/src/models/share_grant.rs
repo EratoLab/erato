@@ -5,7 +5,10 @@ use crate::models::assistant_hub;
 use crate::policy::prelude::*;
 use eyre::{ContextCompat, Report, WrapErr, eyre};
 use sea_orm::prelude::*;
-use sea_orm::{ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter, Set};
+use sea_orm::{
+    ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, Set,
+};
+use sea_orm::{IntoActiveModel, TransactionTrait};
 use serde::Serialize;
 use sqlx::types::Uuid;
 
@@ -48,7 +51,7 @@ impl From<share_grants::Model> for ShareGrantInfo {
 /// Create a new share grant
 ///
 /// This function verifies that the user has permission to share the resource
-/// by checking ownership of the resource.
+/// using the assistant sharing policy.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_share_grant(
     conn: &DatabaseConnection,
@@ -90,55 +93,41 @@ pub async fn create_share_grant_with_config(
     subject_id_value: String,
     role: String,
 ) -> Result<share_grants::Model, Report> {
-    // Rebuild policy data if needed
-    policy.rebuild_data_if_needed(conn, config).await?;
-
-    // Get the user ID from subject
-    let user_id_str = subject.user_id();
-    let user_uuid = Uuid::parse_str(user_id_str).wrap_err("Invalid user ID format")?;
-
-    // Verify the user owns the resource they're trying to share
-    match resource_type.as_str() {
-        "assistant" => {
-            let resource_uuid =
-                Uuid::parse_str(&resource_id).wrap_err("Invalid resource ID format")?;
-
-            // Check that the assistant exists and is owned by the user
-            let assistant = Assistants::find_by_id(resource_uuid)
-                .one(conn)
-                .await?
-                .wrap_err("Assistant not found")?;
-
-            if assistant.owner_user_id != user_uuid {
-                return Err(eyre!("Access denied: User does not own this resource"));
-            }
-
-            if role == "editor"
-                && assistant_hub::is_hub_version_assistant(conn, resource_uuid).await?
-            {
-                return Err(eyre!(
-                    "Assistant hub version assistants cannot be shared with edit access"
-                ));
-            }
-
-            // Authorize the share action
-            authorize!(
-                policy,
-                subject,
-                &Resource::Assistant(resource_id.clone()),
-                Action::Share
-            )?;
-        }
-        _ => {
-            return Err(eyre!(
-                "Unsupported resource type for sharing: {}",
-                resource_type
-            ));
-        }
+    let assistant_id =
+        authorize_direct_sharing(conn, policy, config, subject, &resource_type, &resource_id)
+            .await?;
+    if role == "editor" && assistant_hub::is_hub_version_assistant(conn, assistant_id).await? {
+        return Err(eyre!(
+            "Invalid role: Assistant hub version assistants cannot be shared with edit access"
+        ));
     }
 
-    // Validate role
-    if role != "viewer" && (role != "editor" || !config.assistants.enable_edit_sharing) {
+    insert_share_grant(
+        conn,
+        config.assistants.enable_edit_sharing,
+        resource_type,
+        resource_id,
+        subject_type,
+        subject_id_type,
+        subject_id_value,
+        role,
+    )
+    .await
+}
+
+/// Validate and insert a grant after the caller has authorized sharing.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn insert_share_grant(
+    conn: &impl ConnectionTrait,
+    enable_edit_sharing: bool,
+    resource_type: String,
+    resource_id: String,
+    subject_type: String,
+    subject_id_type: String,
+    subject_id_value: String,
+    role: String,
+) -> Result<share_grants::Model, Report> {
+    if role != "viewer" && (role != "editor" || !enable_edit_sharing) {
         return Err(eyre!(
             "Invalid role: {}. Only 'viewer' role is supported, and 'editor' requires assistant edit sharing to be enabled",
             role
@@ -208,39 +197,42 @@ pub async fn create_share_grant_with_config(
     Ok(created_grant)
 }
 
-/// List all share grants for a specific resource
-///
-/// Only the owner of the resource can list its share grants.
+async fn authorize_direct_sharing(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    config: &AppConfig,
+    subject: &Subject,
+    resource_type: &str,
+    resource_id: &str,
+) -> Result<Uuid, Report> {
+    if resource_type != "assistant" {
+        return Err(eyre!("Unsupported resource type: {}", resource_type));
+    }
+    let id = Uuid::parse_str(resource_id).wrap_err("Invalid resource ID format")?;
+    Assistants::find_by_id(id)
+        .one(conn)
+        .await?
+        .wrap_err("Assistant not found")?;
+    policy.rebuild_data_if_needed(conn, config).await?;
+    authorize!(
+        policy,
+        subject,
+        &Resource::Assistant(id.to_string()),
+        Action::Share
+    )
+    .wrap_err("Access denied: User cannot manage sharing")?;
+    Ok(id)
+}
+
 pub async fn list_share_grants_for_resource(
     conn: &DatabaseConnection,
-    _policy: &PolicyEngine,
+    policy: &PolicyEngine,
+    config: &AppConfig,
     subject: &Subject,
     resource_type: String,
     resource_id: String,
 ) -> Result<Vec<share_grants::Model>, Report> {
-    // Get the user ID from subject
-    let user_id_str = subject.user_id();
-    let user_uuid = Uuid::parse_str(user_id_str).wrap_err("Invalid user ID format")?;
-
-    // Verify the user owns the resource
-    match resource_type.as_str() {
-        "assistant" => {
-            let resource_uuid =
-                Uuid::parse_str(&resource_id).wrap_err("Invalid resource ID format")?;
-
-            let assistant = Assistants::find_by_id(resource_uuid)
-                .one(conn)
-                .await?
-                .wrap_err("Assistant not found")?;
-
-            if assistant.owner_user_id != user_uuid {
-                return Err(eyre!("Access denied: User does not own this resource"));
-            }
-        }
-        _ => {
-            return Err(eyre!("Unsupported resource type: {}", resource_type));
-        }
-    }
+    authorize_direct_sharing(conn, policy, config, subject, &resource_type, &resource_id).await?;
 
     // Query all share grants for the resource
     let grants = ShareGrants::find()
@@ -255,58 +247,84 @@ pub async fn list_share_grants_for_resource(
     Ok(grants)
 }
 
-/// Delete a share grant
-///
-/// Only the owner of the resource can delete its share grants.
-pub async fn delete_share_grant(
+async fn grant_for_management(
     conn: &DatabaseConnection,
     policy: &PolicyEngine,
+    config: &AppConfig,
     subject: &Subject,
     grant_id: Uuid,
-) -> Result<(), Report> {
-    // Rebuild policy data if needed
-    policy
-        .rebuild_data_if_needed(conn, &crate::config::AppConfig::default())
-        .await?;
-
-    // Get the user ID from subject
-    let user_id_str = subject.user_id();
-    let user_uuid = Uuid::parse_str(user_id_str).wrap_err("Invalid user ID format")?;
-
+) -> Result<share_grants::Model, Report> {
     // Find the share grant
     let grant = ShareGrants::find_by_id(grant_id)
         .one(conn)
         .await?
         .wrap_err("Share grant not found")?;
 
-    // Verify the user owns the resource
-    match grant.resource_type.as_str() {
-        "assistant" => {
-            let resource_uuid =
-                Uuid::parse_str(&grant.resource_id).wrap_err("Invalid resource ID format")?;
+    authorize_direct_sharing(
+        conn,
+        policy,
+        config,
+        subject,
+        &grant.resource_type,
+        &grant.resource_id,
+    )
+    .await?;
 
-            let assistant = Assistants::find_by_id(resource_uuid)
-                .one(conn)
-                .await?
-                .wrap_err("Assistant not found")?;
+    Ok(grant)
+}
 
-            if assistant.owner_user_id != user_uuid {
-                return Err(eyre!("Access denied: User does not own this resource"));
-            }
-
-            // Authorize the delete action
-            authorize!(
-                policy,
-                subject,
-                &Resource::ShareGrant(grant_id.to_string()),
-                Action::Delete
-            )?;
-        }
-        _ => {
-            return Err(eyre!("Unsupported resource type: {}", grant.resource_type));
-        }
+pub async fn change_share_grant_role(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    config: &AppConfig,
+    subject: &Subject,
+    grant_id: Uuid,
+    role: String,
+) -> Result<(), Report> {
+    let grant = grant_for_management(conn, policy, config, subject, grant_id).await?;
+    if role != "viewer"
+        && (role != "editor"
+            || !config.assistants.enable_edit_sharing
+            || assistant_hub::is_hub_version_assistant(conn, Uuid::parse_str(&grant.resource_id)?)
+                .await?)
+    {
+        return Err(eyre!("Invalid role for this assistant"));
     }
+    let tx = conn.begin().await?;
+    // The uniqueness constraint includes the role, so older subjects can have both.
+    ShareGrants::delete_many()
+        .filter(subject_condition(
+            &grant.resource_type,
+            &grant.resource_id,
+            ShareSubject {
+                subject_type: &grant.subject_type,
+                subject_id_type: &grant.subject_id_type,
+                subject_id: &grant.subject_id,
+            },
+        ))
+        .filter(share_grants::Column::Id.ne(grant_id))
+        .filter(share_grants::Column::Role.eq(&role))
+        .exec(&tx)
+        .await?;
+    let mut grant = grant.into_active_model();
+    grant.role = Set(role);
+    grant.updated_at = Set(chrono::Utc::now().into());
+    grant.update(&tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
 
+/// Delete a share grant
+///
+/// Authorize against the resource recorded on the grant.
+pub async fn delete_share_grant(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    config: &AppConfig,
+    subject: &Subject,
+    grant_id: Uuid,
+) -> Result<(), Report> {
+    grant_for_management(conn, policy, config, subject, grant_id).await?;
     // Delete the share grant
     ShareGrants::delete_by_id(grant_id).exec(conn).await?;
 
@@ -340,7 +358,7 @@ pub async fn get_resources_shared_with_subject(
 /// - Share grants with `subject_id_type = "id"` are matched against `subject_id`
 /// - Share grants with `subject_id_type = "organization_user_id"` are matched against `organization_user_id`
 pub async fn get_resources_shared_with_subject_and_groups(
-    conn: &DatabaseConnection,
+    conn: &impl ConnectionTrait,
     subject_id: &str,
     organization_user_id: Option<&str>,
     resource_type: &str,
@@ -391,6 +409,25 @@ pub async fn get_resources_shared_with_subject_and_groups(
     let grants = ShareGrants::find().filter(condition).all(conn).await?;
 
     Ok(grants)
+}
+
+/// Assistants the subject can use through an individual, group, or organization grant.
+pub async fn shared_assistant_ids(
+    db: &impl ConnectionTrait,
+    subject: &Subject,
+) -> Result<Vec<Uuid>, Report> {
+    Ok(get_resources_shared_with_subject_and_groups(
+        db,
+        subject.user_id(),
+        subject.organization_user_id(),
+        "assistant",
+        subject.organization_group_ids(),
+    )
+    .await?
+    .into_iter()
+    .filter(|grant| matches!(grant.role.as_str(), "viewer" | "editor"))
+    .filter_map(|grant| grant.resource_id.parse().ok())
+    .collect())
 }
 
 /// A share-grant subject to test a resource against: the

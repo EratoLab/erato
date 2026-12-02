@@ -7,22 +7,23 @@
 use crate::config::GenerationStatusConfig;
 use crate::metrics_constants::{
     POSTGRES_QUERY_DELEGATION_TIMEOUT_BACKSTOP, POSTGRES_QUERY_GENERATION_CLEANUP,
-    POSTGRES_QUERY_GENERATION_FINISH, POSTGRES_QUERY_GENERATION_HEARTBEAT,
+    POSTGRES_QUERY_GENERATION_DISPLACED, POSTGRES_QUERY_GENERATION_FINISH,
+    POSTGRES_QUERY_GENERATION_HEARTBEAT, POSTGRES_QUERY_GENERATION_LEASE_HOLDER,
     POSTGRES_QUERY_GENERATION_REAP, POSTGRES_QUERY_GENERATION_SHARED_CLEANUP,
     POSTGRES_QUERY_GENERATION_SHARED_COMMAND, POSTGRES_QUERY_GENERATION_SHARED_COMMAND_CONSUME,
     POSTGRES_QUERY_GENERATION_SHARED_COMMANDS, POSTGRES_QUERY_GENERATION_SHARED_EVENTS,
     POSTGRES_QUERY_GENERATION_SHARED_FINISH, POSTGRES_QUERY_GENERATION_SHARED_START,
-    POSTGRES_QUERY_GENERATION_START,
+    POSTGRES_QUERY_GENERATION_START, POSTGRES_QUERY_GENERATION_TRY_START,
 };
 use crate::models::message::ContentPart;
 use crate::query_metrics::named_statement_from_sql_and_values;
 use crate::server::api::v1beta::ChatMessage;
-use sea_orm::{ConnectionTrait, DatabaseConnection, JsonValue};
+use sea_orm::{ConnectionTrait, DatabaseConnection, JsonValue, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{Notify, RwLock, broadcast, oneshot};
 use tokio::task::JoinHandle;
@@ -33,8 +34,12 @@ use crate::services::client_tools::{ClientToolDelivery, ClientToolOutcome};
 const MAX_EVENT_HISTORY: usize = 10_000;
 const SHARED_COMMAND_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(200);
+const CLIENT_TRANSPORT_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const LIVE_SUBMISSION_RECONNECT_GRACE: Duration = Duration::from_secs(15);
+/// Shared command: a client asks the generation to park one of its calls.
+const CLIENT_TOOL_PARK_COMMAND: &str = "client_tool_park";
 
-fn owner_pod() -> String {
+pub(crate) fn owner_pod() -> String {
     std::env::var("POD_NAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "local".to_string())
@@ -74,6 +79,38 @@ impl TaskOutcome {
     }
 }
 
+/// Whether a lease acquisition may take over a chat parked on an MCP tool
+/// approval.
+///
+/// `awaiting_approval` is not a finished generation: a continuation is
+/// expected to resume it. A user write is allowed to abandon that and start a
+/// fresh turn, but a system-initiated delivery is not — appending underneath a
+/// mounted approval card would strand it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Takeover {
+    /// A user-initiated write: may take a parked lease.
+    TakeParked,
+    /// A system-initiated turn: leaves a parked lease alone.
+    RefuseParked,
+    /// Resumes the parked turn itself once nothing it waits for is open. Only
+    /// the generation that parked is taken: any newer turn has written a new
+    /// `active_generation_id`, and superseding it would cancel its operations.
+    /// `None` takes only a chat whose ended generation the heartbeat cleanup
+    /// has cleared, with no state and no generation; a newer turn would have
+    /// written one, or a message below this one.
+    ResumeParked { expected_generation: Option<Uuid> },
+}
+
+/// Why a lease acquisition was refused, with enough about the holder for the
+/// caller to build a typed 409.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeaseHeld {
+    /// The generation currently holding the chat, when the row records one.
+    pub active_generation_id: Option<Uuid>,
+    /// When the holding generation started, as an RFC 3339 string.
+    pub started_at: Option<String>,
+}
+
 /// Manager for background streaming tasks
 #[derive(Clone, Debug)]
 pub struct BackgroundTaskManager {
@@ -85,6 +122,16 @@ pub struct BackgroundTaskManager {
     db: Option<DatabaseConnection>,
     /// Handle to the heartbeat/reaper task, kept alive with the manager.
     _maintenance_task: Option<Arc<JoinHandle<()>>>,
+    /// Whether the heartbeat may only refresh a lease this process still
+    /// holds. Off keeps the historical behaviour, where the heartbeat
+    /// re-asserts `active_generation_id` from the in-memory map and so repairs
+    /// a lost start race. On makes the DB row the arbiter, which is what
+    /// `try_start_task` needs to mean anything — see `run_maintenance_task`.
+    /// Shared with the already-spawned maintenance loop, which reads it each
+    /// tick, so it can be set after construction.
+    lease_identity_guard: Arc<AtomicBool>,
+    /// Whether the maintenance loop removes stale executor stream rows.
+    executor_stream_cleanup: Arc<AtomicBool>,
 }
 
 impl BackgroundTaskManager {
@@ -100,11 +147,23 @@ impl BackgroundTaskManager {
     ) -> Self {
         let tasks: Arc<RwLock<HashMap<Uuid, Arc<StreamingTask>>>> =
             Arc::new(RwLock::new(HashMap::new()));
+        let lease_identity_guard = Arc::new(AtomicBool::new(false));
+        let executor_stream_cleanup = Arc::new(AtomicBool::new(false));
 
         let maintenance_task = db.clone().map(|db| {
             let tasks = Arc::clone(&tasks);
+            let lease_identity_guard = Arc::clone(&lease_identity_guard);
+            let executor_stream_cleanup = Arc::clone(&executor_stream_cleanup);
             Arc::new(tokio::spawn(async move {
-                Self::run_maintenance_task(db, tasks, config, delegation_run_timeout_secs).await;
+                Self::run_maintenance_task(
+                    db,
+                    tasks,
+                    config,
+                    delegation_run_timeout_secs,
+                    lease_identity_guard,
+                    executor_stream_cleanup,
+                )
+                .await;
             }))
         });
 
@@ -112,7 +171,26 @@ impl BackgroundTaskManager {
             tasks,
             db,
             _maintenance_task: maintenance_task,
+            lease_identity_guard,
+            executor_stream_cleanup,
         }
+    }
+
+    /// Make the DB lease row the arbiter of which generation owns a chat.
+    ///
+    /// Enabled together with `delegation.tasks.enabled`, because that is what
+    /// turns the lease from best-effort status reporting into admission
+    /// control. With it off, nothing about the historical behaviour changes.
+    pub fn with_lease_identity_guard(self, enabled: bool) -> Self {
+        self.lease_identity_guard.store(enabled, Ordering::Relaxed);
+        self
+    }
+
+    /// Remove stale executor stream presence and queue rows on each tick.
+    pub fn with_executor_stream_cleanup(self, enabled: bool) -> Self {
+        self.executor_stream_cleanup
+            .store(enabled, Ordering::Relaxed);
+        self
     }
 
     /// Start a new background task for the given chat
@@ -204,6 +282,323 @@ impl BackgroundTaskManager {
         (receiver, task)
     }
 
+    /// Claim the chat's generation lease, or refuse.
+    ///
+    /// Unlike [`Self::start_task`], which replaces whatever is there, this
+    /// only starts a generation when nothing else currently owns the chat.
+    /// "Owns" is decided by the `chats` row, not by this process's map, so the
+    /// answer holds across replicas.
+    ///
+    /// A lease is claimable when it was never started, ended, or went stale —
+    /// its heartbeat is older than `stale_after_secs`, which means the process
+    /// that held it is gone. `Takeover::TakeParked` additionally claims a chat
+    /// parked on a tool approval.
+    ///
+    /// The three statements run in one transaction behind a per-chat advisory
+    /// lock. Without it a loser can still delete the winner's
+    /// `temp_chat_generations` row on its way out, cutting the winner off from
+    /// its abort channel.
+    pub async fn try_start_task(
+        &self,
+        chat_id: Uuid,
+        message_id: Uuid,
+        takeover: Takeover,
+        stale_after_secs: u64,
+    ) -> Result<(broadcast::Receiver<StreamingEvent>, Arc<StreamingTask>), LeaseHeld> {
+        // A live task in this process's own map is decisive and cheaper than a
+        // round trip: it is this replica's half of the same answer.
+        //
+        // A task whose abort was requested is deliberately NOT treated as a
+        // live holder. Abort is cooperative, and not every await inside a turn
+        // observes it — MCP session discovery, guardrails and file parsing all
+        // run inside the lease with no timeout and no abort arm. Without this,
+        // a turn stuck in one of those holds the chat against every later
+        // write, from every replica, until the process restarts: the user
+        // presses Stop, gets a 200, and the chat answers 409 forever. Falling
+        // through to the CAS bounds that at `stale_after_secs`, because the
+        // heartbeat below stops refreshing the row at the same moment.
+        if let Some(existing) = self.get_task(&chat_id).await
+            && !existing.is_completed()
+            && !existing.is_abort_requested()
+        {
+            return Err(LeaseHeld {
+                active_generation_id: Some(existing.generation_id),
+                started_at: None,
+            });
+        }
+
+        let Some(db) = &self.db else {
+            // No persistence configured: there is no shared lease to contend
+            // for, so fall back to the in-memory path.
+            return Ok(self.start_task(chat_id, message_id).await);
+        };
+
+        let generation_id = Uuid::new_v4();
+
+        let txn = match db.begin().await {
+            Ok(txn) => txn,
+            Err(err) => {
+                tracing::warn!(chat_id = %chat_id, error = %err, "Failed to open lease transaction");
+                return Err(LeaseHeld {
+                    active_generation_id: None,
+                    started_at: None,
+                });
+            }
+        };
+
+        let claimed = Self::claim_lease_in_txn(
+            &txn,
+            chat_id,
+            message_id,
+            generation_id,
+            takeover,
+            stale_after_secs,
+        )
+        .await;
+
+        match claimed {
+            Ok(true) => {
+                if let Err(err) = txn.commit().await {
+                    tracing::warn!(chat_id = %chat_id, error = %err, "Failed to commit lease claim");
+                    return Err(LeaseHeld {
+                        active_generation_id: None,
+                        started_at: None,
+                    });
+                }
+            }
+            Ok(false) => {
+                let holder = Self::read_lease_holder(&txn, chat_id).await;
+                let _ = txn.rollback().await;
+                return Err(holder);
+            }
+            Err(err) => {
+                tracing::warn!(chat_id = %chat_id, error = %err, "Failed to claim generation lease");
+                let _ = txn.rollback().await;
+                return Err(LeaseHeld {
+                    active_generation_id: None,
+                    started_at: None,
+                });
+            }
+        }
+
+        // The row is ours. Publish the task only now, so a refused caller
+        // never leaves a map entry behind.
+        let task = Arc::new(
+            StreamingTask::new(message_id, generation_id)
+                .with_shared_state(self.db.clone(), chat_id),
+        );
+        let receiver = task.subscribe();
+
+        let displaced = {
+            let mut tasks =
+                crate::latency::stage("generation.registry_lock_wait", self.tasks.write()).await;
+            let _hold_timer = crate::latency::StageTimer::new("generation.registry_lock_hold");
+            tasks.insert(chat_id, Arc::clone(&task))
+        };
+
+        // Anything the insert displaced no longer owns the chat and will never
+        // be told so by the heartbeat, because it is no longer in the map to
+        // be checked. Tell it here.
+        if let Some(displaced) = displaced
+            && !displaced.is_completed()
+        {
+            tracing::info!(
+                chat_id = %chat_id,
+                displaced_generation_id = %displaced.generation_id,
+                generation_id = %generation_id,
+                "Aborting a generation displaced by a new lease holder"
+            );
+            displaced.request_abort();
+        }
+
+        let task_for_commands = Arc::clone(&task);
+        let db_for_commands = db.clone();
+        tokio::spawn(async move {
+            Self::run_command_listener(db_for_commands, task_for_commands).await;
+        });
+
+        Ok((receiver, task))
+    }
+
+    /// The CAS itself. Returns whether the lease was claimed.
+    async fn claim_lease_in_txn<C: ConnectionTrait>(
+        txn: &C,
+        chat_id: Uuid,
+        message_id: Uuid,
+        generation_id: Uuid,
+        takeover: Takeover,
+        stale_after_secs: u64,
+    ) -> Result<bool, sea_orm::DbErr> {
+        // Serialize same-chat contenders. Transaction-scoped, so it is
+        // released by the commit or rollback below whatever happens.
+        let lock_statement = named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_GENERATION_TRY_START,
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
+            [chat_id.to_string().into()],
+        );
+        txn.query_one_raw(lock_statement).await?;
+
+        if let Takeover::ResumeParked {
+            expected_generation,
+        } = takeover
+        {
+            let resume_statement = named_statement_from_sql_and_values(
+                sea_orm::DatabaseBackend::Postgres,
+                POSTGRES_QUERY_GENERATION_TRY_START,
+                r#"
+                UPDATE chats
+                SET active_generation_id = $1,
+                    generation_state = 'running',
+                    generation_started_at = now(),
+                    generation_heartbeat_at = now(),
+                    generation_ended_at = NULL
+                WHERE id = $2
+                  AND (
+                    (active_generation_id = $3
+                        AND generation_state IN ('awaiting_approval', 'errored'))
+                    OR ($3::uuid IS NULL
+                        AND active_generation_id IS NULL
+                        AND generation_state IS NULL)
+                  )
+                RETURNING id
+                "#,
+                [
+                    generation_id.into(),
+                    chat_id.into(),
+                    expected_generation.into(),
+                ],
+            );
+            if txn.query_one_raw(resume_statement).await?.is_none() {
+                return Ok(false);
+            }
+            // A turn written below the parked message is the user's: the
+            // parked one is no longer the chat's to resume.
+            let tip = crate::models::message::get_active_thread_tip(txn, &chat_id)
+                .await
+                .map_err(|error| sea_orm::DbErr::Custom(error.to_string()))?;
+            if tip.is_none_or(|tip| tip.id != message_id) {
+                return Ok(false);
+            }
+            return Self::finish_lease_claim(txn, chat_id, message_id, generation_id)
+                .await
+                .map(|()| true);
+        }
+        let take_parked = matches!(takeover, Takeover::TakeParked);
+
+        // `generation_heartbeat_at` is nullable, and NULL compares to NULL
+        // rather than to false, so a row left 'running' without one would
+        // never look stale and would wedge the chat forever.
+        let claim_statement = named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_GENERATION_TRY_START,
+            r#"
+            UPDATE chats
+            SET active_generation_id = $1,
+                generation_state = 'running',
+                generation_started_at = now(),
+                generation_heartbeat_at = now(),
+                generation_ended_at = NULL
+            WHERE id = $2
+              AND (
+                generation_state IS NULL
+                OR generation_state IN ('completed', 'errored')
+                OR (
+                    generation_state = 'running'
+                    AND COALESCE(generation_heartbeat_at, generation_started_at, 'epoch'::timestamptz)
+                        < now() - make_interval(secs => $3::double precision)
+                )
+                OR ($4::bool AND generation_state = 'awaiting_approval')
+              )
+            RETURNING id
+            "#,
+            [
+                generation_id.into(),
+                chat_id.into(),
+                (stale_after_secs as f64).into(),
+                take_parked.into(),
+            ],
+        );
+
+        if txn.query_one_raw(claim_statement).await?.is_none() {
+            return Ok(false);
+        }
+
+        Self::finish_lease_claim(txn, chat_id, message_id, generation_id).await?;
+        Ok(true)
+    }
+
+    /// What every claimed lease does inside the CAS transaction.
+    async fn finish_lease_claim<C: ConnectionTrait>(
+        txn: &C,
+        chat_id: Uuid,
+        message_id: Uuid,
+        generation_id: Uuid,
+    ) -> Result<(), sea_orm::DbErr> {
+        crate::services::client_operations::store::supersede_other_attempts(
+            txn, chat_id, message_id,
+        )
+        .await
+        .map_err(|error| sea_orm::DbErr::Custom(error.to_string()))?;
+
+        // Only now is the shared row ours to replace: doing this before the
+        // CAS would cut a live holder off from its abort channel.
+        let delete_statement = named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_GENERATION_TRY_START,
+            "DELETE FROM temp_chat_generations WHERE chat_id = $1",
+            [chat_id.into()],
+        );
+        txn.execute_raw(delete_statement).await?;
+
+        let shared_statement = named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_GENERATION_TRY_START,
+            r#"
+            INSERT INTO temp_chat_generations
+                (generation_id, chat_id, message_id, owner_pod)
+            VALUES ($1, $2, $3, $4)
+            "#,
+            [
+                generation_id.into(),
+                chat_id.into(),
+                message_id.into(),
+                owner_pod().into(),
+            ],
+        );
+        txn.execute_raw(shared_statement).await?;
+
+        Ok(())
+    }
+
+    /// Read who holds the lease, for the refusal body. Best-effort: a missing
+    /// row or a failed read still refuses, just with less detail.
+    async fn read_lease_holder<C: ConnectionTrait>(txn: &C, chat_id: Uuid) -> LeaseHeld {
+        let statement = named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_GENERATION_LEASE_HOLDER,
+            r#"
+            SELECT active_generation_id,
+                   to_char(generation_started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                       AS started_at
+            FROM chats
+            WHERE id = $1
+            "#,
+            [chat_id.into()],
+        );
+
+        match txn.query_one_raw(statement).await {
+            Ok(Some(row)) => LeaseHeld {
+                active_generation_id: row.try_get("", "active_generation_id").ok(),
+                started_at: row.try_get("", "started_at").ok(),
+            },
+            Ok(None) | Err(_) => LeaseHeld {
+                active_generation_id: None,
+                started_at: None,
+            },
+        }
+    }
+
     /// Get an existing task for the given chat
     ///
     /// Returns None if no task exists for this chat.
@@ -216,18 +611,6 @@ impl BackgroundTaskManager {
     /// outcome. Gated on `generation_id` so a stale wrapper finishing late
     /// cannot remove (or mark terminal) a replacement generation.
     pub async fn remove_task(&self, chat_id: &Uuid, generation_id: Uuid, outcome: TaskOutcome) {
-        {
-            let mut tasks =
-                crate::latency::stage("generation.registry_lock_wait", self.tasks.write()).await;
-            let _hold_timer = crate::latency::StageTimer::new("generation.registry_lock_hold");
-            if tasks
-                .get(chat_id)
-                .is_some_and(|task| task.generation_id == generation_id)
-            {
-                tasks.remove(chat_id);
-            }
-        }
-
         if let Some(db) = &self.db {
             let shared_statement = named_statement_from_sql_and_values(
                 sea_orm::DatabaseBackend::Postgres,
@@ -265,6 +648,21 @@ impl BackgroundTaskManager {
                     error = %err,
                     "Failed to persist generation outcome"
                 );
+            }
+        }
+
+        // Left in the map until the row says the generation ended: a decision
+        // that finds it there waits for that write instead of being refused by
+        // a row still reading 'running' (`claim_decision_lease`).
+        {
+            let mut tasks =
+                crate::latency::stage("generation.registry_lock_wait", self.tasks.write()).await;
+            let _hold_timer = crate::latency::StageTimer::new("generation.registry_lock_hold");
+            if tasks
+                .get(chat_id)
+                .is_some_and(|task| task.generation_id == generation_id)
+            {
+                tasks.remove(chat_id);
             }
         }
     }
@@ -362,29 +760,76 @@ impl BackgroundTaskManager {
                                 .ok()
                                 .flatten()
                                 .unwrap_or(JsonValue::Null);
-                            let outcome = match payload {
-                                JsonValue::Object(ref object) if object.get("error").is_some() => {
-                                    ClientToolOutcome::Error(
-                                        object
-                                            .get("error")
-                                            .and_then(|value| value.as_str())
-                                            .unwrap_or("client tool failed")
-                                            .to_string(),
+                            let executor = serde_json::from_value::<
+                                crate::services::client_operations::ExecutorBinding,
+                            >(
+                                payload["operation_executor"].clone()
+                            );
+                            // A task's granted operation settles only through a claim.
+                            let bound = match task.client_operation(&tool_call_id).await {
+                                Some(operation) => executor
+                                    .as_ref()
+                                    .is_ok_and(|binding| *binding == operation.binding)
+                                    && operation.consent
+                                        == crate::services::client_operations::ConsentPolicy::None
+                                    && operation.lineage.is_none(),
+                                None => true,
+                            } && task.executor_call(&tool_call_id).await.is_none_or(
+                                |handed_over| {
+                                    executor
+                                        .as_ref()
+                                        .is_ok_and(|binding| *binding == handed_over)
+                                },
+                            );
+                            if bound {
+                                let outcome = ClientToolOutcome::from_payload(&payload);
+                                let _ = task
+                                    .deliver_client_tool_result(&tool_call_id, outcome)
+                                    .await;
+                            } else {
+                                tracing::warn!(
+                                    %tool_call_id, generation_id = %task.generation_id,
+                                    "Discarding shared client result with a mismatched executor or consent policy"
+                                );
+                            }
+                        } else if command_type == CLIENT_TOOL_PARK_COMMAND {
+                            let tool_call_id =
+                                match command.try_get::<Option<String>>("", "tool_call_id") {
+                                    Ok(Some(value)) => value,
+                                    _ => continue,
+                                };
+                            let executor = command
+                                .try_get::<Option<JsonValue>>("", "payload")
+                                .ok()
+                                .flatten()
+                                .and_then(|payload| {
+                                    serde_json::from_value::<
+                                        crate::services::client_operations::ExecutorBinding,
+                                    >(
+                                        payload["operation_executor"].clone()
                                     )
+                                    .ok()
+                                });
+                            match task
+                                .request_client_tool_park(&tool_call_id, executor.as_ref())
+                                .await
+                            {
+                                ClientToolPark::Requested => {}
+                                // The requesting replica answered as taken; the
+                                // call stays live, so leave a trace.
+                                ClientToolPark::NotParkable => {
+                                    tracing::warn!(
+                                        %tool_call_id, generation_id = %task.generation_id,
+                                        "Discarding a shared park request for a call that cannot park; it stays live"
+                                    );
                                 }
-                                JsonValue::Object(ref object) if object.get("result").is_some() => {
-                                    ClientToolOutcome::Result(
-                                        object.get("result").cloned().unwrap_or(JsonValue::Null),
-                                    )
+                                ClientToolPark::BindingMismatch => {
+                                    tracing::warn!(
+                                        %tool_call_id, generation_id = %task.generation_id,
+                                        "Discarding a shared park request with a mismatched executor"
+                                    );
                                 }
-                                _ => ClientToolOutcome::Error(
-                                    "client tool returned neither a result nor an error"
-                                        .to_string(),
-                                ),
-                            };
-                            let _ = task
-                                .deliver_client_tool_result(&tool_call_id, outcome)
-                                .await;
+                            }
                         }
 
                         let consume_statement = named_statement_from_sql_and_values(
@@ -409,18 +854,66 @@ impl BackgroundTaskManager {
 
     /// Return the active shared generation for a chat, if one is registered.
     pub async fn get_shared_generation(&self, chat_id: &Uuid) -> Option<(Uuid, Option<Uuid>)> {
-        let db = self.db.as_ref()?;
+        self.try_get_shared_generation(chat_id).await.ok().flatten()
+    }
+
+    /// [`Self::get_shared_generation`] for a caller that must not read a
+    /// failed query as "nothing runs".
+    pub async fn try_get_shared_generation(
+        &self,
+        chat_id: &Uuid,
+    ) -> Result<Option<(Uuid, Option<Uuid>)>, sea_orm::DbErr> {
+        let Some(db) = self.db.as_ref() else {
+            return Ok(None);
+        };
         let statement = named_statement_from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             POSTGRES_QUERY_GENERATION_SHARED_START,
             "SELECT generation_id, message_id FROM temp_chat_generations WHERE chat_id = $1 AND state = 'running'",
             [(*chat_id).into()],
         );
-        let row = db.query_one_raw(statement).await.ok().flatten()?;
-        Some((
-            row.try_get("", "generation_id").ok()?,
-            row.try_get("", "message_id").ok()?,
-        ))
+        let Some(row) = db.query_one_raw(statement).await? else {
+            return Ok(None);
+        };
+        Ok(Some((
+            row.try_get("", "generation_id")?,
+            row.try_get("", "message_id")?,
+        )))
+    }
+
+    /// This replica's task for the chat, else a generation leased elsewhere.
+    pub async fn active_generation(&self, chat_id: &Uuid) -> Option<ActiveGeneration> {
+        self.try_active_generation(chat_id).await.ok().flatten()
+    }
+
+    /// [`Self::active_generation`], with a failed read of the shared lease as
+    /// an error.
+    pub async fn try_active_generation(
+        &self,
+        chat_id: &Uuid,
+    ) -> Result<Option<ActiveGeneration>, sea_orm::DbErr> {
+        if let Some(task) = self.get_task(chat_id).await {
+            return Ok(Some(ActiveGeneration::Local(task)));
+        }
+        Ok(self
+            .try_get_shared_generation(chat_id)
+            .await?
+            .map(|(generation_id, message_id)| ActiveGeneration::Shared {
+                generation_id,
+                message_id,
+            }))
+    }
+
+    pub async fn abort_generation(&self, generation: &ActiveGeneration) -> Result<(), String> {
+        match generation {
+            ActiveGeneration::Local(task) => {
+                task.request_abort();
+                Ok(())
+            }
+            ActiveGeneration::Shared { generation_id, .. } => {
+                self.enqueue_abort(*generation_id).await
+            }
+        }
     }
 
     /// Read persisted events after the given global event id.
@@ -473,6 +966,24 @@ impl BackgroundTaskManager {
         .await
     }
 
+    /// Asks the replica that runs `generation_id` to park `tool_call_id`; see
+    /// [`StreamingTask::request_client_tool_park`]. A replica that does not
+    /// know the command consumes it and keeps waiting for the call.
+    pub async fn enqueue_client_tool_park(
+        &self,
+        generation_id: Uuid,
+        tool_call_id: &str,
+        executor: Option<&crate::services::client_operations::ExecutorBinding>,
+    ) -> Result<(), String> {
+        self.enqueue_command(
+            generation_id,
+            CLIENT_TOOL_PARK_COMMAND,
+            Some(tool_call_id),
+            Some(serde_json::json!({ "operation_executor": executor })),
+        )
+        .await
+    }
+
     async fn enqueue_command(
         &self,
         generation_id: Uuid,
@@ -501,6 +1012,98 @@ impl BackgroundTaskManager {
         Ok(())
     }
 
+    /// Which of this process's generations should have their lease refreshed.
+    ///
+    /// A generation that has been asked to stop is excluded. Normally it winds
+    /// down in well under `stale_after_secs` and releases the lease itself, so
+    /// this changes nothing. It matters when the run is wedged in an await
+    /// that never observes the abort — MCP session discovery, guardrails and
+    /// file parsing all run inside the lease with no timeout and no abort arm.
+    /// Refreshing such a row forever would leave the chat refusing every write
+    /// from every replica until the process restarted, with Stop reporting
+    /// success and changing nothing. Letting it age is what bounds that at
+    /// `stale_after_secs`.
+    ///
+    /// Split out of the maintenance loop so the rule can be tested without
+    /// waiting on a timer.
+    fn heartbeat_targets(tasks: &HashMap<Uuid, Arc<StreamingTask>>) -> (Vec<Uuid>, Vec<Uuid>) {
+        tasks
+            .iter()
+            .filter(|(_, task)| !task.is_abort_requested())
+            .map(|(chat_id, task)| (*chat_id, task.generation_id))
+            .unzip()
+    }
+
+    /// Abort local generations the DB says someone else now owns.
+    ///
+    /// Only positive evidence counts: the chat is still `running` and its
+    /// `active_generation_id` names a generation other than ours. Treating "my
+    /// heartbeat did not land" as displacement would kill healthy generations
+    /// whose best-effort start write was swallowed, which is exactly the race
+    /// the un-guarded heartbeat exists to repair.
+    ///
+    /// The abort is cooperative, so the displaced run ends at its next check
+    /// rather than instantly; a wedged provider call is bounded by
+    /// `generation_status.provider_idle_timeout_secs`, not by this tick.
+    async fn abort_displaced_generations(
+        db: &DatabaseConnection,
+        tasks: &Arc<RwLock<HashMap<Uuid, Arc<StreamingTask>>>>,
+        chat_ids: Vec<Uuid>,
+        generation_ids: Vec<Uuid>,
+    ) {
+        let statement = named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_GENERATION_DISPLACED,
+            r#"
+            SELECT active.chat_id AS chat_id, active.generation_id AS generation_id
+            FROM (
+                SELECT unnest($1::uuid[]) AS chat_id,
+                       unnest($2::uuid[]) AS generation_id
+            ) active
+            JOIN chats ON chats.id = active.chat_id
+            WHERE chats.generation_state = 'running'
+              AND chats.active_generation_id IS DISTINCT FROM active.generation_id
+            "#,
+            [chat_ids.into(), generation_ids.into()],
+        );
+
+        let rows = match db.query_all_raw(statement).await {
+            Ok(rows) => rows,
+            Err(err) => {
+                tracing::warn!(error = %err, "Failed to look for displaced generations");
+                return;
+            }
+        };
+
+        for row in rows {
+            let (Ok(chat_id), Ok(generation_id)) = (
+                row.try_get::<Uuid>("", "chat_id"),
+                row.try_get::<Uuid>("", "generation_id"),
+            ) else {
+                continue;
+            };
+
+            let task = {
+                let tasks = tasks.read().await;
+                tasks
+                    .get(&chat_id)
+                    .filter(|task| task.generation_id == generation_id)
+                    .map(Arc::clone)
+            };
+
+            if let Some(task) = task
+                && !task.is_completed()
+            {
+                tracing::info!(
+                    chat_id = %chat_id,
+                    generation_id = %generation_id,
+                    "Aborting a generation whose lease was taken over"
+                );
+                task.request_abort();
+            }
+        }
+    }
+
     /// Periodically heartbeat all in-flight generations and reap rows whose
     /// heartbeat went stale (e.g. after a process died mid-generation).
     async fn run_maintenance_task(
@@ -508,6 +1111,8 @@ impl BackgroundTaskManager {
         tasks: Arc<RwLock<HashMap<Uuid, Arc<StreamingTask>>>>,
         config: GenerationStatusConfig,
         delegation_run_timeout_secs: Option<u64>,
+        lease_identity_guard: Arc<AtomicBool>,
+        executor_stream_cleanup: Arc<AtomicBool>,
     ) {
         let mut interval =
             tokio::time::interval(Duration::from_secs(config.heartbeat_interval_secs.max(1)));
@@ -517,36 +1122,70 @@ impl BackgroundTaskManager {
             // previous process are reaped right at startup.
             interval.tick().await;
 
-            let (chat_ids, generation_ids): (Vec<Uuid>, Vec<Uuid>) = {
-                let tasks = tasks.read().await;
-                tasks
-                    .iter()
-                    .map(|(chat_id, task)| (*chat_id, task.generation_id))
-                    .unzip()
-            };
+            let (chat_ids, generation_ids): (Vec<Uuid>, Vec<Uuid>) =
+                Self::heartbeat_targets(&*tasks.read().await);
+
+            let identity_guarded = lease_identity_guard.load(Ordering::Relaxed);
 
             if !chat_ids.is_empty() {
-                // The heartbeat also re-asserts the lease: two same-chat
-                // starts can race their start UPDATEs, and the map is this
-                // process's source of truth.
-                let statement = named_statement_from_sql_and_values(
-                    sea_orm::DatabaseBackend::Postgres,
-                    POSTGRES_QUERY_GENERATION_HEARTBEAT,
-                    r#"
-                    UPDATE chats
-                    SET generation_heartbeat_at = now(),
-                        active_generation_id = active.generation_id
-                    FROM (
-                        SELECT unnest($1::uuid[]) AS chat_id,
-                               unnest($2::uuid[]) AS generation_id
-                    ) active
-                    WHERE chats.id = active.chat_id
-                      AND chats.generation_state = 'running'
-                    "#,
-                    [chat_ids.into(), generation_ids.clone().into()],
-                );
+                // Two shapes, chosen by `lease_identity_guard`:
+                //
+                // Guard OFF (historical): the heartbeat also re-asserts the
+                // lease, because two same-chat starts can race their start
+                // UPDATEs and the map is this process's source of truth.
+                //
+                // Guard ON: the row decides who owns the chat, so refreshing
+                // a lease we no longer hold would silently undo a legitimate
+                // stale-lease takeover — the taker's own `remove_task` is
+                // identity-gated and would then never land, wedging the chat
+                // as 'running' until the reaper.
+                let statement = if identity_guarded {
+                    named_statement_from_sql_and_values(
+                        sea_orm::DatabaseBackend::Postgres,
+                        POSTGRES_QUERY_GENERATION_HEARTBEAT,
+                        r#"
+                        UPDATE chats
+                        SET generation_heartbeat_at = now()
+                        FROM (
+                            SELECT unnest($1::uuid[]) AS chat_id,
+                                   unnest($2::uuid[]) AS generation_id
+                        ) active
+                        WHERE chats.id = active.chat_id
+                          AND chats.generation_state = 'running'
+                          AND chats.active_generation_id = active.generation_id
+                        "#,
+                        [chat_ids.clone().into(), generation_ids.clone().into()],
+                    )
+                } else {
+                    named_statement_from_sql_and_values(
+                        sea_orm::DatabaseBackend::Postgres,
+                        POSTGRES_QUERY_GENERATION_HEARTBEAT,
+                        r#"
+                        UPDATE chats
+                        SET generation_heartbeat_at = now(),
+                            active_generation_id = active.generation_id
+                        FROM (
+                            SELECT unnest($1::uuid[]) AS chat_id,
+                                   unnest($2::uuid[]) AS generation_id
+                        ) active
+                        WHERE chats.id = active.chat_id
+                          AND chats.generation_state = 'running'
+                        "#,
+                        [chat_ids.clone().into(), generation_ids.clone().into()],
+                    )
+                };
                 if let Err(err) = db.execute_raw(statement).await {
                     tracing::warn!(error = %err, "Failed to heartbeat running generations");
+                }
+
+                if identity_guarded {
+                    Self::abort_displaced_generations(
+                        &db,
+                        &tasks,
+                        chat_ids.clone(),
+                        generation_ids.clone(),
+                    )
+                    .await;
                 }
 
                 let shared_statement = named_statement_from_sql_and_values(
@@ -569,7 +1208,10 @@ impl BackgroundTaskManager {
                 POSTGRES_QUERY_GENERATION_REAP,
                 r#"
                 UPDATE chats
-                SET generation_state = 'errored', generation_ended_at = now()
+                SET generation_state = CASE WHEN EXISTS (
+                    SELECT 1 FROM client_operation_attempts a
+                    WHERE a.chat_id = chats.id AND a.generation_id = chats.active_generation_id AND a.state <> 'completed'
+                ) THEN 'awaiting_approval' ELSE 'errored' END, generation_ended_at = now()
                 WHERE generation_state = 'running'
                   AND generation_heartbeat_at < now() - make_interval(secs => $1::double precision)
                 "#,
@@ -627,6 +1269,13 @@ impl BackgroundTaskManager {
             );
             if let Err(err) = db.execute_raw(shared_cleanup_statement).await {
                 tracing::warn!(error = %err, "Failed to clean up shared generation rows");
+            }
+
+            if executor_stream_cleanup.load(Ordering::Relaxed)
+                && let Err(error) =
+                    crate::services::client_operations::executor_stream::cleanup(&db).await
+            {
+                tracing::warn!(%error, "Failed to clean up executor stream rows");
             }
 
             if let Some(run_timeout_secs) = delegation_run_timeout_secs {
@@ -691,6 +1340,23 @@ impl BackgroundTaskManager {
     }
 }
 
+pub enum ActiveGeneration {
+    Local(Arc<StreamingTask>),
+    Shared {
+        generation_id: Uuid,
+        message_id: Option<Uuid>,
+    },
+}
+
+impl ActiveGeneration {
+    pub fn message_id(&self) -> Option<Uuid> {
+        match self {
+            Self::Local(task) => Some(task.message_id()),
+            Self::Shared { message_id, .. } => *message_id,
+        }
+    }
+}
+
 impl Default for BackgroundTaskManager {
     fn default() -> Self {
         Self::new(None, GenerationStatusConfig::default(), None)
@@ -746,11 +1412,26 @@ impl Drop for TaskCleanupGuard {
     }
 }
 
+/// What became of a client's request to park its call durably.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientToolPark {
+    /// The loop that waits for the call parks it.
+    Requested,
+    /// Nothing waits for the call as an operation that can park; it stays as
+    /// it is.
+    NotParkable,
+    /// The call's operation belongs to another executor binding.
+    BindingMismatch,
+}
+
 /// A streaming task that manages event broadcasting and history
 pub struct StreamingTask {
     /// Identity of this generation attempt, distinguishing it from other
     /// generations of the same chat in the map and the chats-row lease.
     pub generation_id: Uuid,
+    pub speech_enabled: AtomicBool,
+    /// The language spoken replies are prepared for, set together with `speech_enabled`.
+    pub speech_language: std::sync::OnceLock<crate::services::speech::spoken::SpeechLanguage>,
     chat_id: Uuid,
     db: Option<DatabaseConnection>,
     /// The id of the assistant message being generated. Set to a placeholder at
@@ -769,8 +1450,16 @@ pub struct StreamingTask {
     /// last content part; set by the completion paths, consumed by
     /// `derive_outcome`.
     awaiting_approval: Arc<AtomicBool>,
+    /// Whether this run refused one of its own tool calls because a per-task
+    /// budget ran out. Set by the agentic loop, read when a delegated run's
+    /// result envelope is built: a run that stopped at its budget finished
+    /// with a partial but usable answer, which is a different thing from one
+    /// that failed, and the refusal part itself is indistinguishable from any
+    /// other refusal.
+    tool_budget_exhausted: Arc<AtomicBool>,
     /// Whether the generation is complete
     completed: Arc<AtomicBool>,
+    completed_notify: Notify,
     /// Whether cancellation was requested by the user
     abort_requested: Arc<AtomicBool>,
     /// Notifies waiters when an abort is requested
@@ -781,6 +1470,20 @@ pub struct StreamingTask {
     /// memory only — a backend restart drops parked turns (returning client
     /// tools must be read/idempotent).
     pending_client_tools: Arc<RwLock<HashMap<String, oneshot::Sender<ClientToolOutcome>>>>,
+    client_operations:
+        RwLock<HashMap<String, crate::services::client_operations::OperationRequest>>,
+    /// Calls whose client asked to park them as their durable operation now
+    /// instead of being waited for inline, and the loop's wake-up for them.
+    client_tool_parks: RwLock<std::collections::HashSet<String>>,
+    client_tool_park_notify: Notify,
+    original_transport_id: Uuid,
+    original_transport_connected: AtomicBool,
+    shared_transport: AtomicBool,
+    shared_transport_ready: Arc<Notify>,
+    /// Calls handed to an executor stream, with the binding they were sent to.
+    executor_calls: RwLock<HashMap<String, crate::services::client_operations::ExecutorBinding>>,
+    /// Resumed streams of this chat on this replica.
+    local_streams: Arc<AtomicUsize>,
 }
 
 impl std::fmt::Debug for StreamingTask {
@@ -805,6 +1508,8 @@ impl StreamingTask {
 
         Self {
             generation_id,
+            speech_enabled: AtomicBool::new(false),
+            speech_language: std::sync::OnceLock::new(),
             chat_id: Uuid::nil(),
             db: None,
             message_id: std::sync::RwLock::new(message_id),
@@ -812,10 +1517,21 @@ impl StreamingTask {
             event_history: Arc::new(RwLock::new(Vec::new())),
             saw_error: Arc::new(AtomicBool::new(false)),
             awaiting_approval: Arc::new(AtomicBool::new(false)),
+            tool_budget_exhausted: Arc::new(AtomicBool::new(false)),
             completed: Arc::new(AtomicBool::new(false)),
+            completed_notify: Notify::new(),
             abort_requested: Arc::new(AtomicBool::new(false)),
             abort_notify: Arc::new(Notify::new()),
             pending_client_tools: Arc::new(RwLock::new(HashMap::new())),
+            client_operations: RwLock::new(HashMap::new()),
+            client_tool_parks: RwLock::new(std::collections::HashSet::new()),
+            client_tool_park_notify: Notify::new(),
+            original_transport_id: Uuid::new_v4(),
+            original_transport_connected: AtomicBool::new(false),
+            shared_transport: AtomicBool::new(false),
+            shared_transport_ready: Arc::new(Notify::new()),
+            executor_calls: RwLock::new(HashMap::new()),
+            local_streams: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -922,8 +1638,24 @@ impl StreamingTask {
 
     /// Record that the generation finalized on a pending tool approval, so
     /// its outcome parks the chat instead of completing it.
+    /// Record that this run refused a tool call on a per-task budget.
+    pub fn mark_tool_budget_exhausted(&self) {
+        self.tool_budget_exhausted.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether this run ever refused a tool call on a per-task budget.
+    pub fn tool_budget_exhausted(&self) -> bool {
+        self.tool_budget_exhausted.load(Ordering::SeqCst)
+    }
+
     pub fn mark_awaiting_approval(&self) {
         self.awaiting_approval.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether this run already has its outcome short of completing: it
+    /// stopped on an approval card or reported an error, and is only finishing.
+    pub fn parked_or_failed(&self) -> bool {
+        self.awaiting_approval.load(Ordering::SeqCst) || self.saw_error.load(Ordering::SeqCst)
     }
 
     /// Derive the terminal outcome of this task. An abort is a user-initiated
@@ -942,6 +1674,20 @@ impl StreamingTask {
     /// Mark the task as completed
     pub fn mark_completed(&self) {
         self.completed.store(true, Ordering::SeqCst);
+        self.completed_notify.notify_waiters();
+    }
+
+    /// Wait until the task is marked completed, which every path does only
+    /// after the final content is stored.
+    pub async fn wait_for_completion(&self) {
+        // Registered before the check, as in `wait_for_abort`.
+        let notified = self.completed_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.is_completed() {
+            return;
+        }
+        notified.await;
     }
 
     /// Check if the task is completed
@@ -1014,10 +1760,225 @@ impl StreamingTask {
         }
     }
 
+    /// Whether this task's loop still waits for this call's result.
+    pub async fn awaits_client_tool_result(&self, tool_call_id: &str) -> bool {
+        self.pending_client_tools
+            .read()
+            .await
+            .contains_key(tool_call_id)
+    }
+
     /// Drop any pending entry for a client tool call (on timeout/abort) so a
     /// late client result cannot be delivered to a finished or replaced turn.
     pub async fn remove_pending_client_tool(&self, tool_call_id: &str) {
         self.pending_client_tools.write().await.remove(tool_call_id);
+    }
+
+    pub fn client_stream_guard(self: &Arc<Self>) -> ClientStreamGuard {
+        self.original_transport_connected
+            .store(true, Ordering::Release);
+        ClientStreamGuard::new(
+            self.db.clone(),
+            self.generation_id,
+            self.original_transport_id,
+            Some(Arc::downgrade(self)),
+        )
+    }
+
+    pub async fn client_transport_connected(&self) -> bool {
+        if self.shared_transport.load(Ordering::Acquire)
+            && let Some(db) = &self.db
+        {
+            return match crate::services::client_operations::transport::owner(
+                db,
+                self.generation_id,
+            )
+            .await
+            {
+                Ok(owner) => matches!(owner, Some(Some(_))),
+                Err(error) => {
+                    tracing::warn!(%error, "Cannot determine client transport connectivity");
+                    true
+                }
+            };
+        }
+        self.original_transport_connected.load(Ordering::Acquire)
+    }
+
+    pub async fn wait_for_client_disconnect(&self) {
+        while self.client_transport_connected().await {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    pub async fn wait_for_client_transport_loss(&self) {
+        let mut disconnected_since = None;
+        loop {
+            if self.client_transport_connected().await {
+                disconnected_since = None;
+            } else if disconnected_since
+                .get_or_insert_with(tokio::time::Instant::now)
+                .elapsed()
+                >= LIVE_SUBMISSION_RECONNECT_GRACE
+            {
+                return;
+            }
+            // A running submission can still POST its result while SSE reconnects.
+            tokio::time::sleep(CLIENT_TRANSPORT_POLL_INTERVAL).await;
+        }
+    }
+
+    pub fn uses_shared_client_transport(&self) -> bool {
+        self.shared_transport.load(Ordering::Acquire)
+    }
+
+    pub async fn original_transport_can_execute(&self) -> bool {
+        if !self.shared_transport.load(Ordering::Acquire) {
+            return true;
+        }
+        match &self.db {
+            Some(db) => matches!(
+                crate::services::client_operations::transport::owner(db, self.generation_id).await,
+                Ok(Some(Some(owner))) if owner == self.original_transport_id
+            ),
+            None => self.original_transport_connected.load(Ordering::Acquire),
+        }
+    }
+
+    pub async fn initialize_client_transport(
+        &self,
+        binding: &crate::services::client_operations::ExecutorBinding,
+        operation_id: &str,
+    ) -> Result<(), eyre::Report> {
+        if self.shared_transport.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if let Some(db) = &self.db {
+            crate::services::client_operations::transport::initialize(
+                db,
+                self.chat_id,
+                self.generation_id,
+                binding,
+                operation_id,
+                self.original_transport_connected
+                    .load(Ordering::Acquire)
+                    .then_some(self.original_transport_id),
+            )
+            .await?;
+        }
+        self.shared_transport.store(true, Ordering::Release);
+        self.shared_transport_ready.notify_one();
+        // A disconnect can race initialization before there was a row to release.
+        if !self.original_transport_connected.load(Ordering::Acquire)
+            && let Some(db) = &self.db
+        {
+            crate::services::client_operations::transport::release(
+                db,
+                self.generation_id,
+                self.original_transport_id,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn register_client_operation(
+        &self,
+        request: crate::services::client_operations::OperationRequest,
+    ) -> Result<(), eyre::Report> {
+        if request.consent == crate::services::client_operations::ConsentPolicy::None {
+            self.initialize_client_transport(&request.binding, &request.operation_id)
+                .await?;
+        }
+        self.client_operations
+            .write()
+            .await
+            .insert(request.tool_call_id.clone(), request);
+        Ok(())
+    }
+
+    pub async fn client_operation(
+        &self,
+        call_id: &str,
+    ) -> Option<crate::services::client_operations::OperationRequest> {
+        self.client_operations.read().await.get(call_id).cloned()
+    }
+
+    /// Asks the loop that waits for `call_id` to park the call as its durable
+    /// operation now, as when its execution window ends. Only a call of the
+    /// user's own turn with a `consent: none` operation parks this way, and
+    /// only at the request of the binding the operation was registered for.
+    pub async fn request_client_tool_park(
+        &self,
+        call_id: &str,
+        executor: Option<&crate::services::client_operations::ExecutorBinding>,
+    ) -> ClientToolPark {
+        let Some(operation) = self.client_operation(call_id).await else {
+            return ClientToolPark::NotParkable;
+        };
+        if operation.lineage.is_some()
+            || operation.consent != crate::services::client_operations::ConsentPolicy::None
+        {
+            return ClientToolPark::NotParkable;
+        }
+        if executor != Some(&operation.binding) {
+            return ClientToolPark::BindingMismatch;
+        }
+        if !self.pending_client_tools.read().await.contains_key(call_id) {
+            return ClientToolPark::NotParkable;
+        }
+        self.client_tool_parks
+            .write()
+            .await
+            .insert(call_id.to_string());
+        self.client_tool_park_notify.notify_waiters();
+        ClientToolPark::Requested
+    }
+
+    /// Returns once the client asked to park `call_id`.
+    pub async fn wait_for_client_tool_park(&self, call_id: &str) {
+        loop {
+            // Registered before the check, as in `wait_for_abort`:
+            // `notify_waiters` stores no permit.
+            let notified = self.client_tool_park_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.client_tool_parks.read().await.contains(call_id) {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    pub async fn register_executor_call(
+        &self,
+        call_id: String,
+        binding: crate::services::client_operations::ExecutorBinding,
+    ) {
+        self.executor_calls.write().await.insert(call_id, binding);
+    }
+
+    pub async fn executor_call(
+        &self,
+        call_id: &str,
+    ) -> Option<crate::services::client_operations::ExecutorBinding> {
+        self.executor_calls.read().await.get(call_id).cloned()
+    }
+
+    pub async fn remove_executor_call(&self, call_id: &str) {
+        self.executor_calls.write().await.remove(call_id);
+    }
+
+    /// Counts a resumed stream of this chat on this replica while held.
+    pub fn local_stream_guard(&self) -> LocalStreamGuard {
+        self.local_streams.fetch_add(1, Ordering::AcqRel);
+        LocalStreamGuard(Arc::clone(&self.local_streams))
+    }
+
+    /// Whether a stream of this chat can take a live call. A resumed stream on
+    /// another replica is visible only through a shared transport row.
+    pub async fn client_stream_attached(&self) -> bool {
+        self.local_streams.load(Ordering::Acquire) > 0 || self.client_transport_connected().await
     }
 
     /// Get the number of active subscribers
@@ -1026,13 +1987,43 @@ impl StreamingTask {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 /// Events that can be streamed during message generation
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "message_type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum StreamingEvent {
+    AudioDelta {
+        message_id: Uuid,
+        sequence: u64,
+        audio: String,
+        sample_rate: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    AudioError {
+        message_id: Uuid,
+    },
+    /// New text of a reply's spoken part, for the voice.
+    #[serde(rename = "spoken_delta")]
+    SpokenDelta {
+        message_id: Uuid,
+        content_index: usize,
+        new_text: String,
+    },
+    /// A spoken part is complete; the written answer may still be streaming.
+    #[serde(rename = "spoken_end")]
+    SpokenEnd {
+        message_id: Uuid,
+    },
     /// A new chat was created
     #[serde(rename = "chat_created")]
-    ChatCreated { chat_id: Uuid },
+    ChatCreated {
+        chat_id: Uuid,
+    },
     /// User message was saved
     #[serde(rename = "user_message_saved")]
     UserMessageSaved {
@@ -1041,7 +2032,9 @@ pub enum StreamingEvent {
     },
     /// Assistant message generation started
     #[serde(rename = "assistant_message_started")]
-    AssistantMessageStarted { message_id: Uuid },
+    AssistantMessageStarted {
+        message_id: Uuid,
+    },
     /// A text delta was generated
     #[serde(rename = "text_delta")]
     TextDelta {
@@ -1073,6 +2066,8 @@ pub enum StreamingEvent {
         content_index: usize,
         tool_call_id: String,
         tool_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display: Option<crate::models::message::ToolDisplayMetadata>,
         #[serde(skip_serializing_if = "Option::is_none")]
         input: Option<JsonValue>,
         status: ToolCallStatus,
@@ -1084,6 +2079,18 @@ pub enum StreamingEvent {
         total: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         output: Option<JsonValue>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::models::message::readable_or_none"
+        )]
+        result_details: Option<crate::models::message::ToolResultDetails>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::models::message::readable_or_none"
+        )]
+        allowed_by: Option<crate::models::message::ToolAllowedBy>,
     },
     /// The model called a facet `client_tool`: the loop is now SUSPENDED
     /// awaiting the client to execute it and POST the result back. Distinct
@@ -1097,6 +2104,10 @@ pub enum StreamingEvent {
         tool_name: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         input: Option<JsonValue>,
+        // Kept in the shared log so a superseded stream cannot mistake an old
+        // owned call for a legacy call after its ownership row is replaced.
+        #[serde(default, skip_serializing_if = "is_false")]
+        requires_transport: bool,
     },
     /// Assistant message was completed
     #[serde(rename = "assistant_message_completed")]
@@ -1120,14 +2131,337 @@ pub enum StreamingEvent {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolCallStatus {
+    Preparing,
     InProgress,
     Success,
     Error,
 }
 
+pub struct LocalStreamGuard(Arc<AtomicUsize>);
+
+impl Drop for LocalStreamGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The lease belongs to a response body, never to the worker or its event log.
+pub struct ClientStreamGuard {
+    db: Option<DatabaseConnection>,
+    generation_id: Uuid,
+    transport_id: Uuid,
+    original: Option<std::sync::Weak<StreamingTask>>,
+    owned: Arc<AtomicBool>,
+    heartbeat: Option<JoinHandle<()>>,
+    local_stream: Option<LocalStreamGuard>,
+}
+
+struct ClientTransportClaim {
+    chat_id: Uuid,
+    /// The client's bindings, its `X-Erato-Executor` first. The transport row
+    /// names one of them, whichever served the turn's first durable tool.
+    bindings: Vec<crate::services::client_operations::ExecutorBinding>,
+    registered: Vec<String>,
+}
+
+impl ClientTransportClaim {
+    async fn acquire(
+        &self,
+        db: &DatabaseConnection,
+        generation_id: Uuid,
+        transport_id: Uuid,
+    ) -> Result<bool, eyre::Report> {
+        let mut failure = None;
+        for binding in &self.bindings {
+            match crate::services::client_operations::transport::acquire(
+                db,
+                self.chat_id,
+                generation_id,
+                binding,
+                &self.registered,
+                transport_id,
+            )
+            .await
+            {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(error) => failure = Some(error),
+            }
+        }
+        failure.map_or(Ok(false), Err)
+    }
+}
+
+impl ClientStreamGuard {
+    pub fn new(
+        db: Option<DatabaseConnection>,
+        generation_id: Uuid,
+        transport_id: Uuid,
+        original: Option<std::sync::Weak<StreamingTask>>,
+    ) -> Self {
+        let mut guard = Self {
+            db,
+            generation_id,
+            transport_id,
+            original,
+            owned: Arc::new(AtomicBool::new(false)),
+            heartbeat: None,
+            local_stream: None,
+        };
+        guard.start_heartbeat(None);
+        guard
+    }
+
+    pub fn with_local_stream(mut self, task: &StreamingTask) -> Self {
+        self.local_stream = Some(task.local_stream_guard());
+        self
+    }
+
+    pub async fn resume(
+        db: Option<DatabaseConnection>,
+        chat_id: Uuid,
+        generation_id: Uuid,
+        bindings: Vec<crate::services::client_operations::ExecutorBinding>,
+        registered: Vec<String>,
+    ) -> Self {
+        let bindings: Vec<_> = bindings
+            .into_iter()
+            .filter(|binding| binding.validate())
+            .collect();
+        let claim =
+            (!bindings.is_empty() && !registered.is_empty()).then_some(ClientTransportClaim {
+                chat_id,
+                bindings,
+                registered,
+            });
+        let mut guard = Self::new(
+            db.filter(|_| claim.is_some()),
+            generation_id,
+            Uuid::new_v4(),
+            None,
+        );
+        if let (Some(db), Some(claim)) = (&guard.db, &claim) {
+            match claim.acquire(db, generation_id, guard.transport_id).await {
+                Ok(owned) => guard.owned.store(owned, Ordering::Release),
+                Err(error) => {
+                    tracing::warn!(%error, "Client transport acquisition failed; will retry")
+                }
+            }
+        }
+        guard.start_heartbeat(claim);
+        guard
+    }
+
+    fn start_heartbeat(&mut self, claim: Option<ClientTransportClaim>) {
+        let Some(db) = self.db.clone() else {
+            return;
+        };
+        if self.original.is_none() && claim.is_none() {
+            return;
+        }
+        let original = self.original.clone();
+        let owned = self.owned.clone();
+        let generation_id = self.generation_id;
+        let transport_id = self.transport_id;
+        self.heartbeat = Some(tokio::spawn(async move {
+            let readiness = original
+                .as_ref()
+                .and_then(|task| task.upgrade())
+                .map(|task| {
+                    (
+                        task.shared_transport.load(Ordering::Acquire),
+                        task.shared_transport_ready.clone(),
+                    )
+                });
+            if let Some((ready, notification)) = readiness {
+                // Ordinary chats never arm a lease timer.
+                if !ready {
+                    notification.notified().await;
+                }
+                owned.store(true, Ordering::Release);
+            }
+            loop {
+                let interval = if owned.load(Ordering::Acquire) {
+                    crate::services::client_operations::transport::HEARTBEAT
+                } else {
+                    CLIENT_TRANSPORT_POLL_INTERVAL
+                };
+                tokio::time::sleep(interval).await;
+                if original
+                    .as_ref()
+                    .is_some_and(|task| task.upgrade().is_none_or(|task| task.is_completed()))
+                {
+                    break;
+                }
+                if owned.load(Ordering::Acquire) {
+                    match crate::services::client_operations::transport::renew(
+                        &db,
+                        generation_id,
+                        transport_id,
+                    )
+                    .await
+                    {
+                        Ok(renewed) => owned.store(renewed, Ordering::Release),
+                        Err(error) => tracing::warn!(%error, "Client transport heartbeat failed"),
+                    }
+                }
+                if !owned.load(Ordering::Acquire)
+                    && let Some(claim) = &claim
+                {
+                    match claim.acquire(&db, generation_id, transport_id).await {
+                        Ok(acquired) => owned.store(acquired, Ordering::Release),
+                        Err(error) => {
+                            tracing::warn!(%error, "Client transport acquisition failed; will retry")
+                        }
+                    }
+                }
+            }
+        }));
+    }
+
+    pub async fn allows_client_call(&self, requires_transport: bool) -> bool {
+        if !requires_transport {
+            return true;
+        }
+        match &self.db {
+            Some(db) => matches!(
+                crate::services::client_operations::transport::owner(db, self.generation_id).await,
+                Ok(Some(Some(owner))) if owner == self.transport_id
+            ),
+            None => false,
+        }
+    }
+}
+
+impl Drop for ClientStreamGuard {
+    fn drop(&mut self) {
+        if let Some(heartbeat) = &self.heartbeat {
+            heartbeat.abort();
+        }
+        if let Some(task) = self.original.as_ref().and_then(|task| task.upgrade()) {
+            task.original_transport_connected
+                .store(false, Ordering::Release);
+            if !task.shared_transport.load(Ordering::Acquire) {
+                return;
+            }
+        } else if !self.owned.load(Ordering::Acquire) {
+            return;
+        }
+        if let Some(db) = self.db.clone() {
+            let generation_id = self.generation_id;
+            let transport_id = self.transport_id;
+            tokio::spawn(async move {
+                if let Err(error) = crate::services::client_operations::transport::release(
+                    &db,
+                    generation_id,
+                    transport_id,
+                )
+                .await
+                {
+                    tracing::warn!(%error, "Client transport release failed");
+                }
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shared events are read back by every node; one with result details this
+    /// version cannot read must still replay.
+    #[test]
+    fn a_shared_tool_update_with_unreadable_result_details_still_reads() {
+        let event = |details: JsonValue| {
+            serde_json::from_value::<StreamingEvent>(serde_json::json!({
+                "message_type": "tool_call_update", "message_id": Uuid::nil(),
+                "content_index": 0, "tool_call_id": "call-1", "tool_name": "create_row",
+                "status": "success", "output": "Created.", "result_details": details,
+            }))
+            .expect("the event stays readable")
+        };
+        for details in [
+            serde_json::json!(5),
+            serde_json::json!({"links": [{"uri": "https://records.example.test/"}]}),
+        ] {
+            let StreamingEvent::ToolCallUpdate {
+                result_details,
+                output,
+                ..
+            } = event(details)
+            else {
+                panic!("expected a tool update");
+            };
+            assert_eq!(
+                (result_details, output),
+                (None, Some(serde_json::json!("Created.")))
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_tool_update_with_an_unreadable_decision_note_still_reads() {
+        let allowed_by = |note: JsonValue| {
+            let event = serde_json::from_value::<StreamingEvent>(serde_json::json!({
+                "message_type": "tool_call_update", "message_id": Uuid::nil(),
+                "content_index": 0, "tool_call_id": "call-1", "tool_name": "create_row",
+                "status": "in_progress", "progress_message": "Writing", "allowed_by": note,
+                "display": {"title": "Create row", "description_truncated": false,
+                            "read_only": note},
+            }))
+            .expect("the event stays readable");
+            let StreamingEvent::ToolCallUpdate {
+                allowed_by,
+                display,
+                progress_message,
+                ..
+            } = event
+            else {
+                panic!("expected a tool update");
+            };
+            assert_eq!(progress_message.as_deref(), Some("Writing"));
+            assert!(!display.unwrap().read_only);
+            allowed_by
+        };
+        for note in [
+            serde_json::json!(1),
+            serde_json::json!({"policy": true}),
+            serde_json::json!(null),
+        ] {
+            assert_eq!(allowed_by(note.clone()), None, "{note}");
+        }
+        assert_eq!(
+            allowed_by(serde_json::json!("granted_by_a_later_release")),
+            Some(crate::models::message::ToolAllowedBy::Other)
+        );
+        assert_eq!(
+            allowed_by(serde_json::json!("policy")),
+            Some(crate::models::message::ToolAllowedBy::Policy)
+        );
+    }
+
+    #[tokio::test]
+    async fn transport_lookup_error_does_not_signal_disconnect() {
+        let task = StreamingTask::new(Uuid::new_v4(), Uuid::new_v4())
+            .with_shared_state(Some(DatabaseConnection::default()), Uuid::new_v4());
+        task.shared_transport.store(true, Ordering::Release);
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(200),
+                task.wait_for_client_disconnect(),
+            )
+            .await
+            .is_err()
+        );
+        task.shared_transport.store(false, Ordering::Release);
+        tokio::time::timeout(
+            Duration::from_millis(200),
+            task.wait_for_client_disconnect(),
+        )
+        .await
+        .unwrap();
+    }
 
     #[tokio::test]
     async fn test_task_creation_and_subscription() {
@@ -1402,12 +2736,12 @@ mod tests {
         let delivery = task
             .deliver_client_tool_result(
                 "call-1",
-                ClientToolOutcome::Result(serde_json::json!({ "ok": true })),
+                ClientToolOutcome::Result(serde_json::json!({ "ok": true }), vec![]),
             )
             .await;
         assert_eq!(delivery, ClientToolDelivery::Delivered);
         match rx.try_recv() {
-            Ok(ClientToolOutcome::Result(value)) => {
+            Ok(ClientToolOutcome::Result(value, _)) => {
                 assert_eq!(value, serde_json::json!({ "ok": true }))
             }
             other => panic!("expected the delivered result, got {other:?}"),
@@ -1444,5 +2778,149 @@ mod tests {
             .deliver_client_tool_result("call-1", ClientToolOutcome::Error("x".to_string()))
             .await;
         assert_eq!(delivery, ClientToolDelivery::Unknown);
+    }
+
+    fn sidecar_operation(call_id: &str) -> crate::services::client_operations::OperationRequest {
+        use crate::services::client_operations::*;
+        OperationRequest {
+            attempt_id: Uuid::new_v4(),
+            operation_id: "desktop/search_sidecar_index".into(),
+            kind: client_tool::CLIENT_TOOL_KIND.into(),
+            realm: ExecutionRealm::DesktopSidecar,
+            chat_id: Uuid::new_v4(),
+            message_id: Uuid::new_v4(),
+            tool_call_id: call_id.into(),
+            account_id: Uuid::new_v4(),
+            binding: ExecutorBinding {
+                device_id: "installation".into(),
+                realm: ExecutionRealm::DesktopSidecar,
+                host_context: Some(HostContext {
+                    kind: "desktop_sidecar".into(),
+                    identity: "local".into(),
+                }),
+            },
+            base_revision: None,
+            consent: ConsentPolicy::None,
+            expires_at: chrono::Utc::now(),
+            input: serde_json::json!({}),
+            lineage: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_park_request_wakes_only_a_waiting_call_of_its_own_binding() {
+        let task = Arc::new(StreamingTask::new(Uuid::new_v4(), Uuid::new_v4()));
+        let operation = sidecar_operation("call-1");
+        let binding = operation.binding.clone();
+        // A call without an operation stays live.
+        assert_eq!(
+            task.request_client_tool_park("call-1", Some(&binding))
+                .await,
+            ClientToolPark::NotParkable
+        );
+        task.register_client_operation(operation).await.unwrap();
+        // Nothing waits for it yet.
+        assert_eq!(
+            task.request_client_tool_park("call-1", Some(&binding))
+                .await,
+            ClientToolPark::NotParkable
+        );
+        let _rx = task.register_client_tool_call("call-1".to_string()).await;
+        let mut other = binding.clone();
+        other.device_id = "another-installation".into();
+        for executor in [Some(&other), None] {
+            assert_eq!(
+                task.request_client_tool_park("call-1", executor).await,
+                ClientToolPark::BindingMismatch
+            );
+        }
+        let waiting = tokio::spawn({
+            let task = task.clone();
+            async move { task.wait_for_client_tool_park("call-1").await }
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        assert_eq!(
+            task.request_client_tool_park("call-1", Some(&binding))
+                .await,
+            ClientToolPark::Requested
+        );
+        tokio::time::timeout(Duration::from_secs(1), waiting)
+            .await
+            .expect("the waiting call wakes")
+            .unwrap();
+        // A request that came first is not lost on a later wait.
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            task.wait_for_client_tool_park("call-1"),
+        )
+        .await
+        .expect("the request is kept");
+    }
+
+    #[tokio::test]
+    async fn a_task_call_or_an_ask_operation_never_parks_on_request() {
+        let task = StreamingTask::new(Uuid::new_v4(), Uuid::new_v4());
+        let mut granted = sidecar_operation("granted");
+        granted.lineage = Some(
+            crate::services::client_operations::executor_stream::CallLineage {
+                owner_chat_id: Uuid::new_v4(),
+                owner_message_id: Uuid::new_v4(),
+                requesting_chat_id: Uuid::new_v4(),
+                requesting_message_id: Uuid::new_v4(),
+                context_ref: None,
+                approval_scope: None,
+            },
+        );
+        let mut asking = sidecar_operation("asking");
+        asking.consent = crate::services::client_operations::ConsentPolicy::Ask;
+        for operation in [granted, asking] {
+            let call_id = operation.tool_call_id.clone();
+            let binding = operation.binding.clone();
+            task.register_client_operation(operation).await.unwrap();
+            let _rx = task.register_client_tool_call(call_id.clone()).await;
+            assert_eq!(
+                task.request_client_tool_park(&call_id, Some(&binding))
+                    .await,
+                ClientToolPark::NotParkable,
+                "{call_id}"
+            );
+        }
+    }
+
+    /// A generation told to stop must not keep its own lease alive.
+    ///
+    /// Abort is cooperative and several awaits inside a turn never observe it,
+    /// so a wedged run would otherwise refresh its row forever and the chat
+    /// would refuse every write, from every replica, until the process
+    /// restarted — with Stop reporting success and doing nothing.
+    ///
+    /// Tested on the rule rather than on the timer: a sleeping test here would
+    /// be masked by `--retries`, which is exactly how a timing regression
+    /// slips through.
+    #[tokio::test]
+    async fn a_stopped_generation_is_not_heartbeated() {
+        let live_chat = Uuid::new_v4();
+        let stopped_chat = Uuid::new_v4();
+        let live = Arc::new(StreamingTask::new(Uuid::new_v4(), Uuid::new_v4()));
+        let stopped = Arc::new(StreamingTask::new(Uuid::new_v4(), Uuid::new_v4()));
+        stopped.request_abort();
+
+        let mut tasks = HashMap::new();
+        tasks.insert(live_chat, Arc::clone(&live));
+        tasks.insert(stopped_chat, Arc::clone(&stopped));
+
+        let (chat_ids, generation_ids) = BackgroundTaskManager::heartbeat_targets(&tasks);
+
+        assert_eq!(
+            chat_ids,
+            vec![live_chat],
+            "only the live run keeps its lease"
+        );
+        assert_eq!(generation_ids, vec![live.generation_id]);
+        assert!(
+            !chat_ids.contains(&stopped_chat),
+            "a stopped run must be left to age out"
+        );
     }
 }

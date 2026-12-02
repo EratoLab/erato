@@ -31,6 +31,7 @@ import {
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import {
   useAssistantsFeature,
+  useChatInputFeature,
   useUserPreferencesFeature,
 } from "@/providers/FeatureConfigProvider";
 import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
@@ -55,6 +56,8 @@ function buildFormData(
   return {
     name: initialData?.name ?? "",
     description: initialData?.description ?? "",
+    welcomeMessage: initialData?.welcomeMessage ?? "",
+    starterPrompts: initialData?.starterPrompts ?? [],
     prompt: initialData?.prompt ?? "",
     defaultModel: initialData?.defaultModel ?? null,
     facetIds: initialData?.facetIds ?? [],
@@ -67,6 +70,8 @@ function buildFormData(
 export interface AssistantFormData {
   name: string;
   description: string;
+  welcomeMessage: string;
+  starterPrompts: { name: string; prompt: string }[];
   prompt: string;
   defaultModel: ChatModel | null;
   facetIds: string[];
@@ -88,14 +93,6 @@ export interface AssistantFormProps {
    * Whether the form is in a submitting state
    */
   isSubmitting?: boolean;
-  /**
-   * Success message to display
-   */
-  successMessage?: string;
-  /**
-   * Error message to display
-   */
-  errorMessage?: string;
   /**
    * Callback when form is submitted
    */
@@ -149,8 +146,6 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
   initialData,
   availableModels = [],
   isSubmitting = false,
-  successMessage,
-  errorMessage,
   onSubmit,
   onCancel,
   mode = "create",
@@ -181,22 +176,24 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
   } = useFilePreviewModal();
   const promptOptimizer = usePromptOptimizer();
   const { data: facetsData } = useFacets({});
+  const { keepToolsDropdownOpen } = useChatInputFeature();
   const { mcpServersTabEnabled } = useUserPreferencesFeature();
-  // Deployments without the MCP settings surface have no per-user connect
-  // flow, so the attachment control would dead-end; skip the probe entirely.
-  const { data: mcpServersData } = useListMcpServers(
-    mcpServersTabEnabled ? {} : skipToken,
-    {
-      retry: false,
-      refetchOnWindowFocus: false,
-    },
-  );
   const {
+    mcpServersEnabled = mcpServersTabEnabled,
     contextWarningThreshold,
     contextFileContributorThreshold,
     maxSystemPromptLength,
     maxFiles,
   } = useAssistantsFeature();
+  const { data: listedMcpServersData } = useListMcpServers(
+    mcpServersEnabled ? {} : skipToken,
+    {
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+  );
+  // A disabled query may still return cached data; do not edit hidden selections.
+  const mcpServersData = mcpServersEnabled ? listedMcpServersData : undefined;
   const {
     estimateTokenUsageFromParts,
     lastEstimation,
@@ -288,7 +285,7 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
   const validateField = useCallback(
     (
       field: keyof AssistantFormData,
-      value: string | ChatModel | null | FileUploadItem[] | string[] | boolean,
+      value: AssistantFormData[keyof AssistantFormData],
     ): string => {
       switch (field) {
         case "name": {
@@ -362,6 +359,17 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
     newErrors.description = validateField("description", formData.description);
     newErrors.prompt = validateField("prompt", formData.prompt);
 
+    if (
+      formData.starterPrompts.length > 3 ||
+      formData.starterPrompts.some(
+        (item) => !item.name.trim() || !item.prompt.trim(),
+      )
+    ) {
+      newErrors.starterPrompts = t({
+        id: "assistant.form.starterPrompt.invalid",
+        message: "Enter a name and prompt for each starter prompt.",
+      });
+    }
     setErrors(newErrors);
 
     return !Object.values(newErrors).some((error) => error !== "");
@@ -371,7 +379,7 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
   const handleFieldChange = useCallback(
     (
       field: keyof AssistantFormData,
-      value: string | ChatModel | null | FileUploadItem[] | string[] | boolean,
+      value: AssistantFormData[keyof AssistantFormData],
     ) => {
       setFormData((prev) => ({ ...prev, [field]: value }));
 
@@ -677,12 +685,6 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
   return (
     <form onSubmit={handleSubmit} className={className}>
       <div className="space-y-6">
-        {/* Success message */}
-        {successMessage && <Alert type="success">{successMessage}</Alert>}
-
-        {/* Error message */}
-        {errorMessage && <Alert type="error">{errorMessage}</Alert>}
-
         {unavailableConfiguredFacets.length > 0 && (
           <Alert type="warning">
             {t({
@@ -764,6 +766,131 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
             })}
           />
         </FormField>
+
+        <FormField
+          label={t({
+            id: "assistant.form.welcomeMessage",
+            message: "Welcome message (Markdown)",
+          })}
+          htmlFor="assistant-welcome-message"
+        >
+          <MarkdownPreviewInput
+            id="assistant-welcome-message"
+            rows={4}
+            maxLength={10000}
+            value={formData.welcomeMessage}
+            disabled={isSubmitting}
+            onChange={(event) =>
+              setFormData((previous) => ({
+                ...previous,
+                welcomeMessage: event.target.value,
+              }))
+            }
+            tablistLabel={t({
+              id: "common.markdownEditor",
+              message: "Markdown editor",
+            })}
+            markdownTabLabel={t({ id: "common.markdown", message: "Markdown" })}
+            previewTabLabel={t({ id: "common.preview", message: "Preview" })}
+            emptyPreviewMessage={t({
+              id: "common.markdownPreviewEmpty",
+              message: "Nothing to preview yet.",
+            })}
+          />
+        </FormField>
+        <fieldset className="space-y-3" disabled={isSubmitting}>
+          <legend>
+            {t({
+              id: "assistant.form.starterPrompts",
+              message: "Starter prompts (up to 3)",
+            })}
+          </legend>
+          {formData.starterPrompts.map((item, index) => (
+            <div
+              key={index}
+              className="space-y-2 rounded border border-theme-border p-3"
+            >
+              <label className="block">
+                {t({
+                  id: "assistant.form.starterPrompt.name",
+                  message: "Name",
+                })}
+                <Input
+                  required
+                  maxLength={100}
+                  className="block w-full rounded border border-theme-border bg-theme-bg-primary p-2"
+                  value={item.name}
+                  onChange={(event) =>
+                    setFormData((previous) => ({
+                      ...previous,
+                      starterPrompts: previous.starterPrompts.map((p, i) =>
+                        i === index ? { ...p, name: event.target.value } : p,
+                      ),
+                    }))
+                  }
+                />
+              </label>
+              <label className="block">
+                {t({
+                  id: "assistant.form.starterPrompt.prompt",
+                  message: "Prompt",
+                })}
+                <Textarea
+                  required
+                  maxLength={10000}
+                  className="block w-full rounded border border-theme-border bg-theme-bg-primary p-2"
+                  value={item.prompt}
+                  onChange={(event) =>
+                    setFormData((previous) => ({
+                      ...previous,
+                      starterPrompts: previous.starterPrompts.map((p, i) =>
+                        i === index ? { ...p, prompt: event.target.value } : p,
+                      ),
+                    }))
+                  }
+                />
+              </label>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  setFormData((previous) => ({
+                    ...previous,
+                    starterPrompts: previous.starterPrompts.filter(
+                      (_, i) => i !== index,
+                    ),
+                  }))
+                }
+              >
+                {t({
+                  id: "assistant.form.starterPrompt.remove",
+                  message: "Remove prompt",
+                })}
+              </Button>
+            </div>
+          ))}
+          {errors.starterPrompts && <p role="alert">{errors.starterPrompts}</p>}
+          {formData.starterPrompts.length < 3 && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                setFormData((previous) => ({
+                  ...previous,
+                  starterPrompts: [
+                    ...previous.starterPrompts,
+                    { name: "", prompt: "" },
+                  ],
+                }))
+              }
+            >
+              {t({
+                id: "assistant.form.starterPrompt.add",
+                message: "Add starter prompt",
+              })}
+            </Button>
+          )}
+        </fieldset>
 
         {/* System Prompt field */}
         <FormField
@@ -861,6 +988,7 @@ export const AssistantForm: React.FC<AssistantFormProps> = ({
           >
             <div className="space-y-3">
               <FacetSelector
+                keepOpenOnSelect={keepToolsDropdownOpen}
                 facets={availableFacets}
                 selectedFacetIds={formData.facetIds}
                 onSelectionChange={(facetIds) =>

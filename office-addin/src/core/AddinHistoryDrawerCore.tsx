@@ -3,6 +3,7 @@ import {
   ChatHistoryList,
   ChatHistoryListSkeleton,
   ChatShareDialog,
+  dismissChatActionFailure,
   EditChatTitleDialog,
   NewChatItem,
   NoFilterMatchesRow,
@@ -14,13 +15,14 @@ import {
   SidebarToggle,
   hasActiveFilters,
   mapRecentChatToSession,
+  runChatAction,
   sidebarNavigationIconClassName,
-  toast,
   useAssistantsFeature,
-  useChatContext,
+  useChatSession,
   useChatSharingFeature,
   useFeatureConfig,
   useGroupedChatSessions,
+  useGroupedLoadMorePaused,
   useSanitizedChatHistoryFilters,
 } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
@@ -66,11 +68,9 @@ export function AddinHistoryDrawerCore({
   sectionsBeforeHistory,
   sectionsAfterHistory,
 }: AddinHistoryDrawerCoreProps) {
-  const chat = useChatContext();
-  // The context value gets a fresh identity on every streaming tick, but
-  // these members only change when the session changes. Handlers must key on
-  // them — depending on the whole value would re-mint every row callback per
-  // chunk and defeat ChatHistoryList's memo mid-stream.
+  const chat = useChatSession();
+  // Handlers key on these members, not the whole session value, so a row
+  // callback changes only when what it uses does.
   const {
     archiveChat,
     unarchiveChat,
@@ -82,13 +82,22 @@ export function AddinHistoryDrawerCore({
   const filterStore = useAddinHistoryFilterStore();
   const { enabled: assistantsEnabled, delegationEnabled } =
     useAssistantsFeature();
+  // Same source as the web sidebar: the backend's sidebar config.
+  const {
+    chatHistoryShowMetadata,
+    chatHistorySources,
+    chatHistoryFiltersEnabled,
+  } = useFeatureConfig().sidebar;
   const filters = useSanitizedChatHistoryFilters(
-    { assistantsEnabled, delegationEnabled },
+    {
+      enabled: chatHistoryFiltersEnabled,
+      assistantsEnabled,
+      delegationEnabled,
+      availableSources: chatHistorySources,
+    },
     filterStore,
   );
   const { enabled: sharingEnabled } = useChatSharingFeature();
-  // Same source as the web sidebar: the backend's sidebar metadata switch.
-  const { chatHistoryShowMetadata } = useFeatureConfig().sidebar;
 
   const panelRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -183,6 +192,11 @@ export function AddinHistoryDrawerCore({
       null,
     [groups, collapsedGroupKeys],
   );
+  const isLoadMorePaused = useGroupedLoadMorePaused(
+    groups,
+    collapsedGroupKeys,
+    chat.isFetchingNextHistoryPage,
+  );
 
   // Focus moves into the panel on open and back to where it came from on
   // close, so the trigger keeps its place in the tab order. Gated on the
@@ -212,22 +226,19 @@ export function AddinHistoryDrawerCore({
     onClose();
   }, [createNewChat, onClose]);
 
+  // The library's per-chat slots, shared with the archived-chat notice, so a
+  // failure retried from either surface shows once.
   const handleSubmitTitle = useCallback(
     async (title: string) => {
-      if (!titleDialogSessionId) return;
+      const sessionId = titleDialogSessionId;
+      if (!sessionId) return;
       setIsUpdatingTitle(true);
       try {
-        await updateChatTitle(titleDialogSessionId, title);
-        setTitleDialogSessionId(null);
-      } catch {
-        // The dialog stays open on purpose: the typed title survives for a
-        // retry.
-        toast.error({
-          title: t({
-            id: "officeAddin.historyDrawer.renameFailed",
-            message: "Couldn't rename the chat",
-          }),
-        });
+        // A failure keeps the dialog open, so the typed title survives a retry.
+        const renamed = await runChatAction("rename", sessionId, () =>
+          updateChatTitle(sessionId, title),
+        );
+        if (renamed) setTitleDialogSessionId(null);
       } finally {
         setIsUpdatingTitle(false);
       }
@@ -237,30 +248,16 @@ export function AddinHistoryDrawerCore({
 
   const handleArchive = useCallback(
     (sessionId: string) => {
-      // A failed archive rolls the row back silently (the mutation's
-      // rollback), so the toast is the only signal anything happened.
-      archiveChat(sessionId).catch(() => {
-        toast.error({
-          title: t({
-            id: "officeAddin.historyDrawer.archiveFailed",
-            message: "Couldn't archive the chat",
-          }),
-        });
-      });
+      void runChatAction("archive", sessionId, () => archiveChat(sessionId));
     },
     [archiveChat],
   );
 
   const handleUnarchive = useCallback(
     (sessionId: string) => {
-      unarchiveChat(sessionId).catch(() => {
-        toast.error({
-          title: t({
-            id: "officeAddin.historyDrawer.unarchiveFailed",
-            message: "Couldn't unarchive the chat",
-          }),
-        });
-      });
+      void runChatAction("unarchive", sessionId, () =>
+        unarchiveChat(sessionId),
+      );
     },
     [unarchiveChat],
   );
@@ -334,13 +331,14 @@ export function AddinHistoryDrawerCore({
     sessions.length === 0 &&
     !hasActiveFilters(filters);
 
-  const filterMenu = (
+  const filterMenu = chatHistoryFiltersEnabled ? (
     <ChatHistoryFilterMenu
       assistantsEnabled={assistantsEnabled}
       delegationEnabled={delegationEnabled}
+      availableSources={chatHistorySources}
       store={filterStore}
     />
-  );
+  ) : undefined;
   const emptyRow = (
     <p
       className="sidebar-content-col-geometry py-2 pr-3 text-xs text-theme-fg-muted"
@@ -479,7 +477,8 @@ export function AddinHistoryDrawerCore({
               </>
             ) : (
               groups.map((group, index) => {
-                const carriesLoadMore = group.key === lastExpandedGroupKey;
+                const carriesLoadMore =
+                  group.key === lastExpandedGroupKey && !isLoadMorePaused;
                 return (
                   <div key={group.key} data-ui="chat-history-group">
                     <SidebarCollapsibleSection
@@ -522,7 +521,12 @@ export function AddinHistoryDrawerCore({
         generatedTitle={activeTitleSession?.titleBySummary ?? ""}
         initialUserProvidedTitle={activeTitleSession?.titleByUserProvided}
         isSubmitting={isUpdatingTitle}
-        onClose={() => setTitleDialogSessionId(null)}
+        onClose={() => {
+          if (titleDialogSessionId) {
+            dismissChatActionFailure("rename", titleDialogSessionId);
+          }
+          setTitleDialogSessionId(null);
+        }}
         onSubmit={handleSubmitTitle}
       />
       <ChatShareDialog

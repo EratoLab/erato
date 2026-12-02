@@ -25,6 +25,9 @@ const spies = vi.hoisted(() => {
     updateChatTitle: vi.fn(async () => undefined),
     fetchNextHistoryPage: vi.fn(async () => undefined),
     toastError: vi.fn(),
+    runChatAction: vi.fn(),
+    /** What the Toaster would show, with the store's dedupe-slot rules. */
+    toasts: [] as Array<{ title?: string; dedupeKey?: string }>,
     chatContext: {
       chats: [] as { id: string }[],
       isLoading: false,
@@ -54,12 +57,16 @@ const spies = vi.hoisted(() => {
       current: null as {
         isOpen: boolean;
         generatedTitle: string;
+        onClose?: () => void;
         onSubmit?: (title: string) => Promise<void> | void;
       } | null,
     },
     filterMenuStore,
     sharingEnabled: { current: true },
     showMetadata: { current: true },
+    filtersEnabled: { current: true },
+    loadMorePaused: { current: false },
+    sanitizeCapabilities: [] as unknown[],
   };
 });
 
@@ -171,12 +178,44 @@ vi.mock("@erato/frontend/library", async () => {
     EditChatTitleDialog: (props: {
       isOpen: boolean;
       generatedTitle: string;
+      onClose?: () => void;
       onSubmit?: (title: string) => Promise<void> | void;
     }) => {
       spies.renameDialogProps.current = props;
       return props.isOpen ? <div data-testid="rename-dialog" /> : null;
     },
-    toast: { error: spies.toastError },
+    // Mirrors the library helper over a toast fake with the store's slot rules.
+    runChatAction: async (
+      action: string,
+      chatId: string,
+      perform: () => Promise<unknown>,
+    ) => {
+      spies.runChatAction(action, chatId);
+      const dedupeKey = `chat-${action}:${chatId}`;
+      const dismiss = () => {
+        spies.toasts = spies.toasts.filter(
+          (toast) => toast.dedupeKey !== dedupeKey,
+        );
+      };
+      dismiss();
+      try {
+        await perform();
+      } catch {
+        spies.toastError({ dedupeKey });
+        spies.toasts = [
+          ...spies.toasts.filter((toast) => toast.dedupeKey !== dedupeKey),
+          { dedupeKey },
+        ];
+        return false;
+      }
+      dismiss();
+      return true;
+    },
+    dismissChatActionFailure: (action: string, chatId: string) => {
+      spies.toasts = spies.toasts.filter(
+        (toast) => toast.dedupeKey !== `chat-${action}:${chatId}`,
+      );
+    },
     hasActiveFilters: (values: { typeFilter: string; statusFilter: string }) =>
       values.typeFilter !== "all" || values.statusFilter !== "active",
     mapRecentChatToSession: (chat: { id: string }) => ({ id: chat.id }),
@@ -193,7 +232,11 @@ vi.mock("@erato/frontend/library", async () => {
     }),
     useChatSharingFeature: () => ({ enabled: spies.sharingEnabled.current }),
     useFeatureConfig: () => ({
-      sidebar: { chatHistoryShowMetadata: spies.showMetadata.current },
+      sidebar: {
+        chatHistoryShowMetadata: spies.showMetadata.current,
+        chatHistoryFiltersEnabled: spies.filtersEnabled.current,
+        chatHistorySources: [],
+      },
     }),
     useGroupedChatSessions: (sessions: { id: string }[]) =>
       sessions.length === 0
@@ -202,7 +245,11 @@ vi.mock("@erato/frontend/library", async () => {
             { key: "a", label: "Group A", sessions: sessions.slice(0, 1) },
             { key: "b", label: "Group B", sessions: sessions.slice(1) },
           ].filter((group) => group.sessions.length > 0),
-    useSanitizedChatHistoryFilters: () => spies.filters,
+    useGroupedLoadMorePaused: () => spies.loadMorePaused.current,
+    useSanitizedChatHistoryFilters: (capabilities: unknown) => {
+      spies.sanitizeCapabilities.push(capabilities);
+      return spies.filters;
+    },
   });
 });
 
@@ -243,9 +290,13 @@ describe("AddinHistoryDrawerCore", () => {
     vi.clearAllMocks();
     spies.historyListProps.length = 0;
     spies.renameDialogProps.current = null;
+    spies.toasts = [];
     spies.filterMenuStore.current = null;
     spies.sharingEnabled.current = true;
     spies.showMetadata.current = true;
+    spies.filtersEnabled.current = true;
+    spies.loadMorePaused.current = false;
+    spies.sanitizeCapabilities.length = 0;
     spies.chatContext.chats = [{ id: "c1" }, { id: "c2" }];
     spies.chatContext.isLoading = false;
     spies.chatContext.isHistoryLoading = false;
@@ -318,6 +369,18 @@ describe("AddinHistoryDrawerCore", () => {
     expect(spies.fetchNextHistoryPage).toHaveBeenCalled();
   });
 
+  it("drops the pagination sentinel while loading older chats is paused", () => {
+    spies.chatContext.hasNextHistoryPage = true;
+    spies.loadMorePaused.current = true;
+    renderDrawer();
+
+    expect(spies.historyListProps.map((props) => props.hasMore)).toEqual([
+      false,
+      false,
+    ]);
+    expect(screen.queryByTestId("load-more")).toBeNull();
+  });
+
   it("closes on an element-scoped Escape", () => {
     const { onClose } = renderDrawer();
 
@@ -385,6 +448,20 @@ describe("AddinHistoryDrawerCore", () => {
   it("hands the platform's filter store to the filter menu", () => {
     renderDrawer();
     expect(spies.filterMenuStore.current).toBe(fakeFilterStore);
+  });
+
+  it("drops the filter menu and saved filters when the deployment disables them", () => {
+    spies.filtersEnabled.current = false;
+    spies.filters = {
+      typeFilter: "all",
+      statusFilter: "active",
+      groupBy: "none",
+    };
+    renderDrawer();
+    expect(screen.queryByTestId("filter-menu")).toBeNull();
+    expect(spies.sanitizeCapabilities.at(-1)).toMatchObject({
+      enabled: false,
+    });
   });
 
   it("withholds the share action when sharing is disabled", () => {
@@ -630,7 +707,7 @@ describe("AddinHistoryDrawerCore", () => {
     expect(spies.toastError).toHaveBeenCalledTimes(1);
   });
 
-  it("toasts when unarchiving fails", async () => {
+  it("toasts when unarchiving fails, in the slot the archived-chat notice uses", async () => {
     spies.unarchiveChat.mockRejectedValueOnce(new Error("unarchive failed"));
     renderDrawer();
 
@@ -638,6 +715,7 @@ describe("AddinHistoryDrawerCore", () => {
       spies.historyListProps[0]?.onSessionUnarchive?.("c1");
     });
 
+    expect(spies.runChatAction).toHaveBeenCalledWith("unarchive", "c1");
     expect(spies.toastError).toHaveBeenCalledTimes(1);
   });
 
@@ -652,5 +730,64 @@ describe("AddinHistoryDrawerCore", () => {
 
     expect(spies.toastError).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("rename-dialog")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["archive", "onSessionArchive", spies.archiveChat],
+    ["unarchive", "onSessionUnarchive", spies.unarchiveChat],
+  ] as const)(
+    "keeps one %s error on screen and clears it when a retry lands",
+    async (_action, handler, mutation) => {
+      mutation
+        .mockRejectedValueOnce(new Error("failed"))
+        .mockRejectedValueOnce(new Error("failed again"));
+      renderDrawer();
+      const run = () => spies.historyListProps[0]?.[handler]?.("c1");
+
+      await act(async () => run());
+      await act(async () => run());
+      expect(spies.toasts).toHaveLength(1);
+
+      await act(async () => run());
+      expect(spies.toasts).toHaveLength(0);
+    },
+  );
+
+  it("replaces a rename error on retry and drops it once the rename lands", async () => {
+    spies.updateChatTitle
+      .mockRejectedValueOnce(new Error("rename failed"))
+      .mockRejectedValueOnce(new Error("rename failed again"));
+    renderDrawer();
+    fireEvent.click(screen.getByTestId("rename-c1"));
+    const submit = () => spies.renameDialogProps.current?.onSubmit?.("New");
+
+    await act(async () => {
+      await submit();
+    });
+    await act(async () => {
+      await submit();
+    });
+    expect(spies.toasts).toHaveLength(1);
+
+    await act(async () => {
+      await submit();
+    });
+    expect(spies.toasts).toHaveLength(0);
+    expect(screen.queryByTestId("rename-dialog")).toBeNull();
+  });
+
+  it("drops the rename error when the rename is abandoned", async () => {
+    spies.updateChatTitle.mockRejectedValueOnce(new Error("rename failed"));
+    renderDrawer();
+    fireEvent.click(screen.getByTestId("rename-c1"));
+    await act(async () => {
+      await spies.renameDialogProps.current?.onSubmit?.("New");
+    });
+    expect(spies.toasts).toHaveLength(1);
+
+    act(() => spies.renameDialogProps.current?.onClose?.());
+
+    expect(spies.toasts).toHaveLength(0);
+    expect(screen.queryByTestId("rename-dialog")).toBeNull();
   });
 });

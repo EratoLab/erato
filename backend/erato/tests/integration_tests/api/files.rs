@@ -82,6 +82,279 @@ async fn upload_file_to_chat(
     upload_response.json()
 }
 
+/// Outlook metadata survives both upload modes and all resolved file response paths.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_file_outlook_metadata_roundtrip(pool: Pool<Postgres>) {
+    use erato::db::entity::{file_uploads, messages};
+    use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+
+    let (app_config, _mock_server) = setup_mock_llm_server(None).await;
+    let state = test_app_state(app_config, pool).await;
+    let app = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let chat_id = create_chat(&server).await;
+    let ews_id = "AAMkAGI+opaque/id==&value%";
+
+    let fixtures: Value = serde_json::from_str(include_str!(
+        "../../../../../desktop-sidecar-protocol/conformance/fixtures/outlook-file-provenance.json"
+    ))
+    .unwrap();
+    let provenances: Vec<Option<&Value>> = std::iter::once(None)
+        .chain(
+            fixtures["valid"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|fixture| Some(&fixture["value"])),
+        )
+        .collect();
+    for associate_chat in [false, true] {
+        for external_id in [None, Some(ews_id)] {
+            for provenance in &provenances {
+                let mut request = server
+                    .post("/api/v1beta/me/files")
+                    .with_bearer_token(TEST_JWT_TOKEN);
+                if associate_chat {
+                    request = request.add_query_param("chat_id", &chat_id);
+                }
+                if let Some(external_id) = external_id {
+                    request = request.add_query_param("external_id_ews_id", external_id);
+                }
+                let mut form = MultipartForm::new();
+                if let Some(provenance) = provenance {
+                    form = form.add_text(
+                        "outlook_provenance",
+                        serde_json::to_string(provenance).unwrap(),
+                    );
+                }
+                let response = request
+                    .multipart(
+                        form.add_part(
+                            "file",
+                            Part::bytes(b"Identical bytes with distinct Outlook origins".to_vec())
+                                .file_name("source.txt")
+                                .mime_type("text/plain"),
+                        ),
+                    )
+                    .await;
+                response.assert_status_ok();
+                let uploaded: Value = response.json();
+                let file = &uploaded["files"][0];
+                assert_eq!(file["external_id_ews_id"].as_str(), external_id);
+                assert_eq!(file.get("outlook_provenance"), *provenance);
+                let file_id = file["id"].as_str().unwrap();
+                let file_uuid = Uuid::parse_str(file_id).unwrap();
+                let stored = file_uploads::Entity::find_by_id(file_uuid)
+                    .one(&state.db)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(stored.external_id_ews_id.as_deref(), external_id);
+                assert_eq!(stored.outlook_provenance.as_ref(), *provenance);
+
+                // File pointers are resolved through this endpoint.
+                let resolved = server
+                    .get(&format!("/api/v1beta/files/{file_id}"))
+                    .with_bearer_token(TEST_JWT_TOKEN)
+                    .await;
+                resolved.assert_status_ok();
+                assert_eq!(
+                    resolved.json::<Value>()["external_id_ews_id"].as_str(),
+                    external_id
+                );
+
+                assert_eq!(
+                    resolved.json::<Value>().get("outlook_provenance"),
+                    *provenance
+                );
+
+                if associate_chat {
+                    messages::ActiveModel {
+                    id: Set(Uuid::new_v4()),
+                    chat_id: Set(Uuid::parse_str(&chat_id).unwrap()),
+                    raw_message: Set(
+                        json!({"role": "user", "content": [{"content_type": "text", "text": "See file"}]}),
+                    ),
+                    input_file_uploads: Set(Some(vec![file_uuid])),
+                    ..Default::default()
+                }
+                .insert(&state.db)
+                .await
+                .unwrap();
+                    let response = server
+                        .get(&format!("/api/v1beta/chats/{chat_id}/messages"))
+                        .with_bearer_token(TEST_JWT_TOKEN)
+                        .await;
+                    response.assert_status_ok();
+                    let response: Value = response.json();
+                    let attachment = response["messages"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .flat_map(|message| message["files"].as_array().unwrap())
+                        .find(|file| file["id"] == file_id)
+                        .unwrap();
+                    assert_eq!(attachment["external_id_ews_id"].as_str(), external_id);
+                    assert_eq!(attachment.get("outlook_provenance"), *provenance);
+                } else {
+                    let response = server.post("/api/v1beta/assistants")
+                    .with_bearer_token(TEST_JWT_TOKEN)
+                    .json(&json!({"name": "EWS test", "prompt": "Use the file", "file_ids": [file_id]}))
+                    .await;
+                    response.assert_status(StatusCode::CREATED);
+                    let assistant: Value = response.json();
+                    let assistant_id = assistant["id"].as_str().unwrap();
+                    let response = server
+                        .get(&format!("/api/v1beta/assistants/{assistant_id}"))
+                        .with_bearer_token(TEST_JWT_TOKEN)
+                        .await;
+                    response.assert_status_ok();
+                    let assistant: Value = response.json();
+                    assert_eq!(assistant["files"][0]["id"], file_id);
+                    assert_eq!(assistant["files"][0].get("outlook_provenance"), *provenance);
+                    assert_eq!(
+                        assistant["files"][0]["external_id_ews_id"].as_str(),
+                        external_id
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_file_outlook_metadata_rejects_invalid_parts(pool: Pool<Postgres>) {
+    use erato::db::entity::file_uploads;
+    use erato::models::outlook_provenance::MAX_OUTLOOK_PROVENANCE_BYTES;
+    use sea_orm::{EntityTrait, PaginatorTrait};
+
+    let state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let app = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let valid = r#"{"version":1,"origins":[{"topLevelParent":{"external_ids":[{"key":"ews_id","value":"parent-ews-id"}]}}]}"#;
+    for (form, status) in [
+        (
+            MultipartForm::new().add_text("outlook_provenance", "not json"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            MultipartForm::new().add_text(
+                "outlook_provenance",
+                valid.replace("\"version\":1", "\"version\":2"),
+            ),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            MultipartForm::new().add_text("outlook_provenance", r#"{"version":1,"origins":[]}"#),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            MultipartForm::new().add_text(
+                "outlook_provenance",
+                " ".repeat(MAX_OUTLOOK_PROVENANCE_BYTES + 1),
+            ),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            MultipartForm::new()
+                .add_text("outlook_provenance", valid)
+                .add_text("outlook_provenance", valid),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            MultipartForm::new().add_part(
+                "outlook_provenance",
+                Part::bytes(valid.as_bytes().to_vec()).file_name("metadata.json"),
+            ),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let response = server
+            .post("/api/v1beta/me/files")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .multipart(form.add_part(
+                "file",
+                Part::bytes(b"must not be stored".to_vec()).file_name("source.txt"),
+            ))
+            .await;
+        response.assert_status(status);
+        assert_eq!(
+            file_uploads::Entity::find().count(&state.db).await.unwrap(),
+            0
+        );
+    }
+    // Metadata alone is not an upload and cannot create a phantom attachment.
+    server
+        .post("/api/v1beta/me/files")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .multipart(MultipartForm::new().add_text("outlook_provenance", valid))
+        .await
+        .assert_status_bad_request();
+    assert_eq!(
+        file_uploads::Entity::find().count(&state.db).await.unwrap(),
+        0
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_file_outlook_metadata_batch_scope_and_access(pool: Pool<Postgres>) {
+    use crate::test_utils::JwtTokenBuilder;
+    let state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let app = router(state.clone()).split_for_parts().0.with_state(state);
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let provenance = json!({"version":1,"origins":[{"topLevelParent":{"external_ids":[{"key":"ews_id","value":"parent-ews-id"}]}}]});
+    let form = MultipartForm::new()
+        .add_text("outlook_provenance", provenance.to_string())
+        .add_part("file", Part::bytes(b"one".to_vec()).file_name("one.txt"))
+        .add_part("file", Part::bytes(b"two".to_vec()).file_name("two.txt"));
+    let response = server
+        .post("/api/v1beta/me/files")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .multipart(form)
+        .await;
+    response.assert_status_ok();
+    let uploaded: Value = response.json();
+    let files = uploaded["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    let other_user = JwtTokenBuilder::new()
+        .subject("unrelated-outlook-user")
+        .build();
+    for file in files {
+        assert_eq!(file["outlook_provenance"], provenance);
+        assert!(file.get("external_id_ews_id").is_none()); // Never copy a parent's EWS ID.
+        let denied = server
+            .get(&format!(
+                "/api/v1beta/files/{}",
+                file["id"].as_str().unwrap()
+            ))
+            .with_bearer_token(&other_user)
+            .await;
+        assert!(!denied.status_code().is_success());
+        assert!(!denied.text().contains("parent-ews-id"));
+    }
+
+    // A late metadata part must not retroactively change an earlier file's identity.
+    let response = server
+        .post("/api/v1beta/me/files")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .multipart(
+            MultipartForm::new()
+                .add_part(
+                    "file",
+                    Part::bytes(b"legacy".to_vec()).file_name("legacy.txt"),
+                )
+                .add_text("outlook_provenance", provenance.to_string()),
+        )
+        .await;
+    response.assert_status_bad_request();
+}
+
 /// Test file upload to a chat.
 ///
 /// # Test Categories
@@ -462,6 +735,88 @@ async fn test_eml_upload_supports_rfc822_and_octet_stream_content_types(pool: Po
             file_json["preview_url"],
             json!(format!("/api/v1beta/files/{file_id}/preview"))
         );
+    }
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_file_preview_security_headers_per_content_type(pool: Pool<Postgres>) {
+    let (mut app_config, _server) = setup_mock_llm_server(None).await;
+    app_config.file_uploads.upload_allowed_if_supports =
+        vec![erato::config::FileUploadOperationSelector::Any];
+    let app_state = test_app_state(app_config, pool).await;
+
+    let app: Router = router(app_state.clone())
+        .split_for_parts()
+        .0
+        .with_state(app_state);
+    let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
+
+    let chat_id = create_chat(&server).await;
+    let restrictive_policy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+    let svg_bytes = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#.to_vec();
+    let test_cases = [
+        (
+            "diagram.svg",
+            "image/svg+xml",
+            svg_bytes,
+            "image/svg+xml",
+            Some(restrictive_policy),
+        ),
+        (
+            "image_1.png",
+            "image/png",
+            read_integration_test_file_bytes("image_1.png"),
+            "image/png",
+            None,
+        ),
+    ];
+
+    for (filename, upload_mime_type, bytes, expected_content_type, expected_policy) in test_cases {
+        let upload_json =
+            upload_file_to_chat(&server, &chat_id, bytes.clone(), filename, upload_mime_type).await;
+        let preview_url = upload_json["files"][0]["preview_url"]
+            .as_str()
+            .expect("Expected preview URL")
+            .to_string();
+
+        let preview_response = server
+            .get(&preview_url)
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .await;
+
+        preview_response.assert_status_ok();
+        let headers = preview_response.headers();
+        let header = |name: http::header::HeaderName| {
+            headers
+                .get(name)
+                .map(|value| value.to_str().expect("Header should be ASCII"))
+        };
+        assert_eq!(
+            header(http::header::CONTENT_TYPE),
+            Some(expected_content_type),
+            "{filename}"
+        );
+        assert_eq!(
+            header(http::header::X_CONTENT_TYPE_OPTIONS),
+            Some("nosniff"),
+            "{filename}"
+        );
+        assert_eq!(
+            header(http::header::CONTENT_SECURITY_POLICY),
+            expected_policy,
+            "{filename}"
+        );
+        assert_eq!(
+            header(http::header::CACHE_CONTROL),
+            Some("private, no-store"),
+            "{filename}"
+        );
+        assert!(
+            header(http::header::CONTENT_DISPOSITION)
+                .is_some_and(|value| value.starts_with("inline; ")),
+            "{filename}"
+        );
+        assert_eq!(preview_response.as_bytes().to_vec(), bytes, "{filename}");
     }
 }
 
@@ -1125,4 +1480,610 @@ async fn test_file_upload_with_sharepoint_enabled(pool: Pool<Postgres>) {
         download_url.starts_with("http"),
         "Download URL should be a valid URL"
     );
+}
+
+/// Local client-tool attachments use the ordinary file processor and file policy.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_client_tool_files_extract_only_authorized_uploads(pool: Pool<Postgres>) {
+    use crate::test_utils::JwtTokenBuilder;
+    use erato::services::client_tools::ClientToolOutcome;
+
+    let (config, _llm) = setup_mock_llm_server(None).await;
+    let state = test_app_state(config, pool).await;
+    let app: Router = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let chat_id = create_chat(&server).await;
+    let uploaded = upload_file_to_chat(
+        &server,
+        &chat_id,
+        b"OWN-ATTACHMENT-CONTENT".to_vec(),
+        "note.txt",
+        "text/plain",
+    )
+    .await;
+    let own_id = uploaded["files"][0]["id"].as_str().unwrap();
+
+    let foreign_token = JwtTokenBuilder::new()
+        .subject("different-file-owner")
+        .build();
+    let foreign = server
+        .post("/api/v1beta/me/files")
+        .with_bearer_token(&foreign_token)
+        .multipart(
+            MultipartForm::new().add_part(
+                "file",
+                Part::bytes(b"FOREIGN-PRIVATE-CONTENT".to_vec())
+                    .file_name("private.txt")
+                    .mime_type("text/plain"),
+            ),
+        )
+        .await;
+    foreign.assert_status_ok();
+    let foreign: Value = foreign.json();
+    let foreign_id = foreign["files"][0]["id"].as_str().unwrap();
+
+    let message_id = Uuid::new_v4();
+    let (_events, task) = state
+        .background_tasks
+        .start_task(Uuid::parse_str(&chat_id).unwrap(), message_id)
+        .await;
+    let receiver = task.register_client_tool_call("local-read".into()).await;
+    let body = json!({
+        "chat_id": chat_id, "message_id": message_id, "tool_call_id": "local-read",
+        "result": { "body": "Conversation body" },
+        "file_upload_ids": [own_id, foreign_id, Uuid::new_v4()],
+    });
+    let response = server
+        .post("/api/v1beta/me/messages/clienttoolresult")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    response.assert_status_ok();
+    assert_eq!(response.json::<Value>()["delivered"], true);
+    let ClientToolOutcome::Result(result, file_ids) = receiver.await.unwrap() else {
+        panic!("expected a successful file result")
+    };
+    assert_eq!(file_ids, vec![Uuid::parse_str(own_id).unwrap()]);
+    assert_eq!(result["result"]["body"], "Conversation body");
+    assert!(
+        result["files"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("OWN-ATTACHMENT-CONTENT")
+    );
+    assert!(result["files"][1]["unavailableReason"].is_string());
+    assert!(result["files"][2]["unavailableReason"].is_string());
+    assert!(!result.to_string().contains("FOREIGN-PRIVATE-CONTENT"));
+    assert!(!result.to_string().contains("private.txt"));
+    let replay = server
+        .post("/api/v1beta/me/messages/clienttoolresult")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    replay.assert_status_ok();
+    assert_eq!(replay.json::<Value>()["delivered"], false);
+
+    // A mixed submission response must preserve diagnostics and skip file extraction.
+    state.file_contents_cache.invalidate_all();
+    state.file_contents_cache.run_pending_tasks().await;
+    let receiver = task
+        .register_client_tool_call("invalid-with-files".into())
+        .await;
+    let mut rejected = body.clone();
+    rejected["tool_call_id"] = json!("invalid-with-files");
+    rejected["validation_errors"] = json!([{
+        "path": "/body", "code": "invalid_reference", "message": "Select an existing message."
+    }]);
+    let response = server
+        .post("/api/v1beta/me/messages/clienttoolresult")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&rejected)
+        .await;
+    response.assert_status_ok();
+    assert_eq!(response.json::<Value>()["delivered"], true);
+    let ClientToolOutcome::ValidationFailed(issues, _) = receiver.await.unwrap() else {
+        panic!("validation diagnostics must take precedence over a result with files")
+    };
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].code, "invalid_reference");
+    state.file_contents_cache.run_pending_tasks().await;
+    assert_eq!(state.file_contents_cache.entry_count(), 0);
+}
+
+async fn client_tool_file_result(
+    server: &TestServer,
+    state: &erato::state::AppState,
+    chat_id: &str,
+    file_ids: &[Uuid],
+) -> Value {
+    use erato::services::client_tools::ClientToolOutcome;
+
+    let message_id = Uuid::new_v4();
+    let (_events, task) = state
+        .background_tasks
+        .start_task(Uuid::parse_str(chat_id).unwrap(), message_id)
+        .await;
+    let receiver = task.register_client_tool_call("file-read".into()).await;
+    let response = server
+        .post("/api/v1beta/me/messages/clienttoolresult")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "tool_call_id": "file-read",
+            "result": {},
+            "file_upload_ids": file_ids,
+        }))
+        .await;
+    response.assert_status_ok();
+    assert_eq!(response.json::<Value>()["delivered"], true);
+    let ClientToolOutcome::Result(result, file_ids) = receiver.await.unwrap() else {
+        panic!("expected a successful file result")
+    };
+    assert_eq!(file_ids.len(), result["files"].as_array().unwrap().len());
+    result
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_client_tool_picture_is_announced_after_the_text_limit(pool: Pool<Postgres>) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let (mut config, _llm) = setup_mock_llm_server(None).await;
+    config.file_uploads.upload_allowed_if_supports =
+        vec![erato::config::FileUploadOperationSelector::Any];
+    let state = test_app_state(config, pool).await;
+    let app: Router = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let chat_id = create_chat(&server).await;
+    let mut ids = Vec::new();
+    for (name, mime_type, bytes) in [
+        ("long.txt", "text/plain", "x".repeat(80_001).into_bytes()),
+        (
+            "picture.png",
+            "image/png",
+            STANDARD.decode(crate::test_utils::TINY_PNG_BASE64).unwrap(),
+        ),
+    ] {
+        let uploaded = upload_file_to_chat(&server, &chat_id, bytes, name, mime_type).await;
+        ids.push(Uuid::parse_str(uploaded["files"][0]["id"].as_str().unwrap()).unwrap());
+    }
+
+    let result = client_tool_file_result(&server, &state, &chat_id, &ids).await;
+    assert_eq!(result["files"][0]["truncated"], true);
+    let picture = &result["files"][1];
+    assert!(picture.get("unavailableReason").is_none(), "{picture}");
+    assert_eq!(
+        picture["contentNotice"],
+        crate::test_utils::CLIENT_TOOL_IMAGE_NOTICE,
+        "{picture}"
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_client_tool_files_deduplicate_before_limit(pool: Pool<Postgres>) {
+    let (mut config, _llm) = setup_mock_llm_server(None).await;
+    config.frontend.max_files = 2;
+    let state = test_app_state(config, pool).await;
+    let app: Router = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let chat_id = create_chat(&server).await;
+    let mut ids = Vec::new();
+    for name in ["first.txt", "second.txt", "third.txt"] {
+        let uploaded = upload_file_to_chat(
+            &server,
+            &chat_id,
+            name.as_bytes().to_vec(),
+            name,
+            "text/plain",
+        )
+        .await;
+        ids.push(Uuid::parse_str(uploaded["files"][0]["id"].as_str().unwrap()).unwrap());
+    }
+    for (file_ids, truncated) in [
+        (vec![ids[0], ids[0], ids[0], ids[1]], false),
+        (vec![ids[0], ids[0], ids[1], ids[1], ids[2]], true),
+    ] {
+        let result = client_tool_file_result(&server, &state, &chat_id, &file_ids).await;
+        assert_eq!(result["files"].as_array().unwrap().len(), 2);
+        assert_eq!(result["files"][0]["fileId"], json!(ids[0]));
+        assert_eq!(result["files"][1]["fileId"], json!(ids[1]));
+        assert!(
+            result["files"][1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("second.txt")
+        );
+        assert_eq!(result["filesTruncated"], truncated);
+    }
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_client_tool_files_use_audio_transcripts_and_report_pending(pool: Pool<Postgres>) {
+    use erato::models::file_upload::{
+        AudioTranscriptionMetadata, set_audio_transcription_metadata,
+    };
+
+    let (config, _llm) = setup_mock_llm_server(Some(MockLlmConfig {
+        supports_audio_input: true,
+        audio_transcription_enabled: true,
+        ..Default::default()
+    }))
+    .await;
+    let state = test_app_state(config, pool).await;
+    let app: Router = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let chat_id = create_chat(&server).await;
+    let mut ids = Vec::new();
+    for name in ["pending.mp3", "completed.mp3", "failed.mp3"] {
+        let uploaded = upload_file_to_chat(
+            &server,
+            &chat_id,
+            read_integration_test_file_bytes("audio_recordings/sales-summary-1-1.mp3"),
+            name,
+            "audio/mpeg",
+        )
+        .await;
+        assert_eq!(
+            uploaded["files"][0]["audio_transcription"]["status"],
+            "processing"
+        );
+        ids.push(Uuid::parse_str(uploaded["files"][0]["id"].as_str().unwrap()).unwrap());
+    }
+    set_audio_transcription_metadata(
+        &state.db,
+        &ids[1],
+        Some(AudioTranscriptionMetadata {
+            status: "completed".into(),
+            transcript: Some("A ready transcript".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    set_audio_transcription_metadata(
+        &state.db,
+        &ids[2],
+        Some(AudioTranscriptionMetadata {
+            status: "failed".into(),
+            error: Some("Transcription failed".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let result = client_tool_file_result(&server, &state, &chat_id, &ids).await;
+    assert!(
+        result["files"][0]["unavailableReason"]
+            .as_str()
+            .unwrap()
+            .contains("status = processing")
+    );
+    assert_eq!(result["files"][1]["text"], "A ready transcript");
+    assert_eq!(result["files"][1]["truncated"], false);
+    assert!(
+        result["files"][2]["unavailableReason"]
+            .as_str()
+            .unwrap()
+            .contains("Transcription failed")
+    );
+
+    set_audio_transcription_metadata(
+        &state.db,
+        &ids[1],
+        Some(AudioTranscriptionMetadata {
+            status: "completed".into(),
+            transcript: Some("é".repeat(80_001)),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let result = client_tool_file_result(&server, &state, &chat_id, &[ids[1]]).await;
+    assert_eq!(result["files"][0]["text"], "é".repeat(80_000));
+    assert_eq!(result["files"][0]["truncated"], true);
+}
+
+/// Upload admission is explicitly relaxed; processing must not change the default policy.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_admitted_unsupported_files_use_mime_and_text_fallback(pool: Pool<Postgres>) {
+    use crate::test_utils::{RequestBodyRecorder, build_openai_text_streaming_response};
+
+    let recorder = RequestBodyRecorder::new();
+    let request_recorder = recorder.clone();
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(request_recorder);
+        then.status(StatusCode::OK)
+            .headers([("Content-Type", "text/event-stream")])
+            .bytes_stream_with_delays(build_openai_text_streaming_response(&["Read the file."]));
+    });
+    let (mut config, _mock_server) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.file_uploads.upload_allowed_if_supports =
+        vec![erato::config::FileUploadOperationSelector::Any];
+    let state = test_app_state(config, pool).await;
+    let app = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+    let cases = [
+        (
+            "document",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            include_bytes!("../../../../../e2e-tests/test-files/minimal_libreoffice.docx").to_vec(),
+            Some("Foo bar"),
+        ),
+        (
+            "report",
+            "application/pdf",
+            read_integration_test_file_bytes("sample-report-compressed.pdf"),
+            Some("Multi-Page Report"),
+        ),
+        (
+            "html",
+            "Text/HTML; charset=utf-8",
+            b"<p>HTML marker</p>".to_vec(),
+            Some("HTML marker"),
+        ),
+        (
+            "json",
+            "application/json",
+            br#"{"value":"JSON marker"}"#.to_vec(),
+            Some("JSON marker"),
+        ),
+        (
+            "report.ldt",
+            "application/octet-stream",
+            b"LDT marker".to_vec(),
+            Some("LDT marker"),
+        ),
+        (
+            "report.ies",
+            "text/custom",
+            b"IES marker\0".to_vec(),
+            Some("IES marker"),
+        ),
+        (
+            "report.log",
+            "application/octet-stream",
+            b"Log marker".to_vec(),
+            Some("Log marker"),
+        ),
+        (
+            "report.yaml",
+            "application/yaml",
+            b"value: YAML marker".to_vec(),
+            Some("YAML marker"),
+        ),
+        (
+            "unknown",
+            "application/x-unknown",
+            b"Unknown marker".to_vec(),
+            Some("Unknown marker"),
+        ),
+        ("binary", "application/octet-stream", vec![0, 255, 0], None),
+        (
+            "pdf",
+            "application/pdf",
+            b"%PDF-1.7\nInvalid PDF with ASCII prefix".to_vec(),
+            None,
+        ),
+    ];
+    for (filename, mime, bytes, expected) in cases {
+        let chat_id = create_chat(&server).await;
+        let uploaded = upload_file_to_chat(&server, &chat_id, bytes, filename, mime).await;
+        let id = uploaded["files"][0]["id"].as_str().unwrap();
+        server
+            .post("/api/v1beta/me/messages/submitstream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(
+                &json!({"existing_chat_id": chat_id, "user_message": "Read this file",
+                "input_files_ids": [id]}),
+            )
+            .await
+            .assert_status_ok();
+        let bodies = recorder.bodies();
+        let body = bodies.last().expect("file content must reach the model");
+        if let Some(marker) = expected {
+            assert!(body.contains(marker), "{filename}: {body}");
+            if filename == "html" {
+                assert!(!body.contains("<p>"));
+            }
+        } else {
+            assert!(
+                body.contains(id),
+                "reference must remain model-visible: {body}"
+            );
+            assert!(!body.contains("Invalid PDF with ASCII prefix"), "{body}");
+        }
+    }
+}
+
+/// Uploads named or typed as images are image input only when their bytes
+/// are a PNG, JPEG, GIF or WebP. The others are read as text or kept as a
+/// reference, on the turn they are sent with and on a later one.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_only_native_image_uploads_are_image_input(pool: Pool<Postgres>) {
+    use crate::test_utils::{
+        RequestBodyRecorder, build_openai_text_streaming_response, parse_sse_events,
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let recorder = RequestBodyRecorder::new();
+    let request_recorder = recorder.clone();
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(request_recorder);
+        then.status(StatusCode::OK)
+            .headers([("Content-Type", "text/event-stream")])
+            .bytes_stream_with_delays(build_openai_text_streaming_response(&["Seen."]));
+    });
+    let (mut config, _mock_server) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.file_uploads.upload_allowed_if_supports =
+        vec![erato::config::FileUploadOperationSelector::Any];
+    // One message carries every case.
+    config.frontend.max_files = 11;
+    let state = test_app_state(config, pool).await;
+    let app = router(state.clone())
+        .split_for_parts()
+        .0
+        .with_state(state.clone());
+    let server = TestServer::new(app.into_make_service()).unwrap();
+
+    let png = STANDARD
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        )
+        .unwrap();
+    let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xd9".to_vec();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><title>SVG-UPLOAD-MARKER</title><rect width="10" height="10"/></svg>"#.to_vec();
+    let mut bmp = b"BM".to_vec();
+    bmp.extend([58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0]);
+    bmp.extend([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0]);
+    bmp.extend([0; 24]);
+    bmp.extend([0xff, 0xff, 0xff, 0]);
+    let tiff = b"II*\0\x08\0\0\0\0\0\0\0\0\0".to_vec();
+    let ico = b"\0\0\x01\0\x01\0\x01\x01\0\0\x01\0\x18\0\0\0\0\0\x16\0\0\0".to_vec();
+    // The name, the declared type, the bytes, and what the model is to get:
+    // an image of this type, this text, or neither.
+    let cases = [
+        ("photo.png", "image/png", png, Some("png"), None),
+        (
+            "anim.gif",
+            "image/gif",
+            b"GIF89a\x01\0\x01\0\0\0\0;".to_vec(),
+            Some("gif"),
+            None,
+        ),
+        (
+            "photo.webp",
+            "image/webp",
+            b"RIFF\x0c\0\0\0WEBPVP8 \0\0\0\0".to_vec(),
+            Some("webp"),
+            None,
+        ),
+        // The bytes decide the type, not the name.
+        ("jpeg-inside.png", "image/png", jpeg, Some("jpeg"), None),
+        (
+            "diagram.svg",
+            "image/svg+xml",
+            svg.clone(),
+            None,
+            Some("SVG-UPLOAD-MARKER"),
+        ),
+        (
+            "drawing",
+            "image/svg+xml",
+            svg,
+            None,
+            Some("SVG-UPLOAD-MARKER"),
+        ),
+        (
+            "misnamed.png",
+            "image/png",
+            b"MISNAMED-UPLOAD-MARKER".to_vec(),
+            None,
+            Some("MISNAMED-UPLOAD-MARKER"),
+        ),
+        ("pixel.bmp", "image/bmp", bmp, None, None),
+        ("scan.tiff", "image/tiff", tiff, None, None),
+        ("favicon.ico", "image/x-icon", ico, None, None),
+        ("empty.png", "image/png", Vec::new(), None, None),
+    ];
+
+    let chat_id = create_chat(&server).await;
+    let mut ids = Vec::new();
+    for (filename, mime, bytes, _, _) in &cases {
+        let uploaded = upload_file_to_chat(&server, &chat_id, bytes.clone(), filename, mime).await;
+        ids.push(uploaded["files"][0]["id"].as_str().unwrap().to_string());
+    }
+    let first = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(
+            &json!({"existing_chat_id": chat_id, "user_message": "Look at these files",
+                      "input_files_ids": ids}),
+        )
+        .await;
+    first.assert_status_ok();
+    let assistant_message_id = parse_sse_events(&first)
+        .iter()
+        .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
+        .find(|event| event["message_type"] == "assistant_message_completed")
+        .and_then(|event| event["message_id"].as_str().map(str::to_string))
+        .expect("the turn must end with an answer");
+    server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(
+            &json!({"existing_chat_id": chat_id, "previous_message_id": assistant_message_id,
+                      "user_message": "Look at them again"}),
+        )
+        .await
+        .assert_status_ok();
+
+    // The chat's title is asked for too; that request names no file.
+    let bodies: Vec<String> = recorder
+        .bodies()
+        .into_iter()
+        .filter(|body| body.contains("file name: photo.png"))
+        .collect();
+    assert_eq!(bodies.len(), 2, "the first turn and the later one");
+    let mut expected_images: Vec<String> = cases
+        .iter()
+        .filter_map(|(_, _, bytes, image, _)| {
+            image.map(|format| format!("data:image/{format};base64,{}", STANDARD.encode(bytes)))
+        })
+        .collect();
+    expected_images.sort();
+    for body in &bodies {
+        let request: Value = serde_json::from_str(body).unwrap();
+        let mut images: Vec<String> = request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|message| message["content"].as_array().into_iter().flatten())
+            .filter(|part| part["type"] == "image_url")
+            .map(|part| part["image_url"]["url"].as_str().unwrap().to_string())
+            .collect();
+        images.sort();
+        assert_eq!(images, expected_images, "{body}");
+        for ((filename, _, bytes, image, text), id) in cases.iter().zip(&ids) {
+            // Each file is named to the model, whatever it gets of it.
+            assert!(body.contains(&format!("file name: {filename}")), "{body}");
+            assert!(body.contains(id), "{filename}: {body}");
+            if let Some(text) = text {
+                assert!(body.contains(text), "{filename}: {body}");
+            }
+            if image.is_none() && !bytes.is_empty() {
+                assert!(
+                    !body.contains(&STANDARD.encode(bytes)),
+                    "{filename}: {body}"
+                );
+            }
+        }
+        // A raster of another format has no text: it is a reference only.
+        assert_eq!(
+            body.matches("Reference only. Erato could not extract text from this file.")
+                .count(),
+            3,
+            "{body}"
+        );
+    }
 }

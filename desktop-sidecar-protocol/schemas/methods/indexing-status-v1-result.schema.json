@@ -13,6 +13,28 @@
         },
         "organization_configuration": {
           "$ref": "../configuration/sidecar-configuration.schema.json"
+        },
+        "signed_in_user": {
+          "description": "The user signed in to the client, as its Entra ID identity. The sidecar enables by default the sources that read this work account. Null or absent means unknown; sources then keep their own defaults. Clients set it on every configure; older sidecars preserve it without applying it.",
+          "type": ["object", "null"],
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "Entra object id (oid)."
+            },
+            "tenant_id": {
+              "type": ["string", "null"],
+              "description": "Entra tenant id (tid), when known."
+            },
+            "email": {
+              "type": ["string", "null"]
+            },
+            "user_principal_name": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["user_id"],
+          "additionalProperties": true
         }
       },
       "required": ["user_configuration", "organization_configuration"],
@@ -64,7 +86,7 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
-      "description": "Absolute local filesystem path of the sidecar-managed indexing root, in the sidecar OS native path syntax (not a URI). Report it even before initialization or after reset, without creating the directory. Updated implementations must include it; optional in the wire schema for compatibility with older v1 servers."
+      "description": "Absolute local filesystem path of the sidecar-managed indexing root, in the sidecar OS native path syntax (not a URI). Report it even before initialization or after reset, without creating the directory. Updated implementations must include it, except strict-profile sidecars, which keep local paths native (DELEGATION.md); optional in the wire schema for compatibility with older v1 servers."
     }
   },
   "required": [
@@ -704,7 +726,8 @@
                 "const": "available"
               }
             },
-            "required": ["state"]
+            "required": ["state"],
+            "additionalProperties": true
           },
           "then": {
             "properties": {
@@ -719,7 +742,8 @@
               "unavailableReason": {
                 "type": "null"
               }
-            }
+            },
+            "additionalProperties": true
           },
           "else": {
             "properties": {
@@ -733,7 +757,8 @@
                 "type": "string",
                 "minLength": 1
               }
-            }
+            },
+            "additionalProperties": true
           }
         }
       ]
@@ -839,6 +864,12 @@
               "type": "null"
             }
           ]
+        },
+        "missingFromLocalCacheCurrent": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Current revisions whose body or attachment content is unavailable in the local cache. A separate terminal outcome from empty or unindexable. Older sidecars may omit this counter; null means unknown."
         }
       },
       "required": [
@@ -853,7 +884,7 @@
         "unavailableReason"
       ],
       "additionalProperties": true,
-      "description": "knownEligible is the sum of the five mutually exclusive revision states. stale means an older receipt exists, including an older failed receipt. pendingDeletions is separate. These counts do not imply discovery is complete."
+      "description": "knownEligible is the sum of indexedCurrent, emptyCurrent, unindexableCurrent, missingFromLocalCacheCurrent (when reported), stale and neverProcessed. pendingDeletions is separate. These counts do not imply discovery is complete."
     },
     "DepthBoundary": {
       "type": "object",
@@ -972,6 +1003,12 @@
               "type": "null"
             }
           ]
+        },
+        "missingFromLocalCacheDocuments": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Current-revision documents whose content is unavailable in the local cache. Older sidecars omit it."
         },
         "unavailableReason": {
           "anyOf": [
@@ -1119,7 +1156,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["email", "file"]
+          "enum": ["email", "file", "teams_message"]
         },
         "sourceId": {
           "anyOf": [
@@ -1316,7 +1353,14 @@
         },
         "state": {
           "type": "string",
-          "enum": ["notStarted", "scanning", "complete", "failed", "disabled"]
+          "enum": [
+            "notStarted",
+            "scanning",
+            "complete",
+            "failed",
+            "disabled",
+            "partial"
+          ]
         },
         "discoveryComplete": {
           "type": "boolean"
@@ -1368,6 +1412,57 @@
               "type": "null"
             }
           ]
+        },
+        "indexedRange": {
+          "$ref": "#/definitions/IndexedRange"
+        },
+        "lifecycle": {
+          "type": "string",
+          "enum": [
+            "scanning",
+            "indexing",
+            "current",
+            "disabled",
+            "stopped",
+            "unavailable",
+            "blocked",
+            "partial"
+          ],
+          "description": "Stable source lifecycle, independent of current scan attempts and worker occupancy. Optional for older v1 implementations; clients fall back to legacy derivation."
+        },
+        "lastEnumeratedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Durable inventory milestone. Enumeration reached the end; deletion reconciliation may still be deferred. Retained across scans and process restarts, cleared with a fresh catalog."
+        },
+        "health": {
+          "type": "object",
+          "properties": {
+            "failureSince": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "consecutiveFailures": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["failureSince", "consecutiveFailures"],
+          "additionalProperties": true
         }
       },
       "required": [
@@ -1382,7 +1477,158 @@
         "lastErrorCode"
       ],
       "additionalProperties": true,
-      "description": "discoveryComplete refers to the current inventory snapshot; a successful older scan does not imply a current scan is complete."
+      "description": "discoveryComplete refers to the current inventory snapshot; a successful older scan does not imply a current scan is complete. Older sidecars omit indexedRange."
+    },
+    "IndexedRangeBoundary": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "inclusive": {
+          "type": "boolean"
+        }
+      },
+      "required": ["at", "inclusive"],
+      "additionalProperties": true,
+      "description": "A document date bounding the indexed range; inclusive says whether documents dated exactly at it are inside the range."
+    },
+    "IndexedRange": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IndexedRangeBoundary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Oldest bound of the range. Null when no range can be claimed; unavailableReason says why."
+        },
+        "through": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IndexedRangeBoundary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Newest bound, set only while newer documents are still queued (pendingNewer). Null means the range reaches observedAt."
+        },
+        "observedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the sidecar last confirmed the local store: the end of a complete enumeration or a passed unchanged-store check. Null before the first complete enumeration."
+        },
+        "pendingNewer": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unprocessed dated documents newer than the range. Zero when through is null."
+        },
+        "olderPending": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unprocessed dated documents older than the range, or all of them when from is null."
+        },
+        "unsearchable": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Documents inside the range that ended unindexable or missing from the local cache. They do not break the range."
+        },
+        "undated": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Documents without a usable date, in any state. They are excluded from the range."
+        },
+        "dateBasis": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Which document date the bounds use, such as emailReceivedAtThenSentAt or teamsMessageTimestamp. Extensible."
+        },
+        "inventory": {
+          "type": "string",
+          "minLength": 1,
+          "description": "localStore when the sidecar enumerates a complete local store, syncCache when it enumerates the complete local cache of a synchronizing client, cacheObservations when it sees only what the application cached. Extensible; clients treat unknown values as cacheObservations."
+        },
+        "unavailableReason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why from is null, such as not_enumerated or no_searchable_documents. Null when a range is claimed."
+        },
+        "inventoryComplete": {
+          "type": "boolean",
+          "description": "Whether the latest inventory is complete. False means no contiguous date coverage is guaranteed; searchable documents remain usable."
+        },
+        "searchableDocuments": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Visible documents with indexed or empty receipts, including undated documents. Independent of inventory completeness and the known extraction backlog."
+        }
+      },
+      "required": [
+        "from",
+        "through",
+        "observedAt",
+        "pendingNewer",
+        "olderPending",
+        "unsearchable",
+        "undated",
+        "dateBasis",
+        "inventory",
+        "unavailableReason"
+      ],
+      "additionalProperties": true,
+      "description": "Period of this source's dated documents that search can rely on, measured in the active generation with search visibility rules. Every document dated inside the range is searchable or terminal."
     },
     "SearchStatistics": {
       "type": "object",

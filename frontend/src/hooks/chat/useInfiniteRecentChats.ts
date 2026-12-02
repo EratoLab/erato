@@ -10,6 +10,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
+import { refreshChatQueries } from "@/hooks/chat/refreshChatQueries";
 import {
   chatDetailQuery,
   fetchRecentChats,
@@ -25,11 +26,17 @@ import { createLogger } from "@/utils/debugLogger";
 
 import {
   CHAT_HISTORY_FILTER_DEFAULTS,
+  CHAT_HISTORY_SOURCE_CREATED_VIA,
+  isSourceFilterActive,
   type ChatHistoryFilterValues,
+  type ChatHistorySourceFilter,
 } from "./store/chatHistoryFilterStore";
 import { useGenerationStatusStore } from "./store/generationStatusStore";
 
-import type { RecentChat } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type {
+  ChatDetail,
+  RecentChat,
+} from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
 const logger = createLogger("HOOK", "useInfiniteRecentChats");
@@ -140,11 +147,16 @@ export async function removeArchivedChatFromLists(
   };
 }
 
-/** The filter-store values that reach the recent-chats request. */
+/**
+ * The filter-store values that reach the recent-chats request. The source
+ * filter is optional: listings that are not the filtered chat list (search,
+ * session lookups) leave it out.
+ */
 export type RecentChatsListFilters = Pick<
   ChatHistoryFilterValues,
   "typeFilter" | "statusFilter" | "delegatedFilter"
->;
+> &
+  Partial<Pick<ChatHistoryFilterValues, "sourceFilter">>;
 
 /**
  * Query params the list filters add to a recent-chats request. Key builders
@@ -156,13 +168,30 @@ export function buildRecentChatsFilterParams(
   filters: RecentChatsListFilters,
 ): Pick<
   RecentChatsQueryParams,
-  "type" | "include_archived" | "include_delegated"
+  | "type"
+  | "include_archived"
+  | "include_delegated"
+  | "created_via"
+  | "exclude_created_via"
 > {
   return {
     ...(filters.typeFilter === "all" ? {} : { type: filters.typeFilter }),
     ...(filters.statusFilter === "all" ? { include_archived: true } : {}),
     ...(filters.delegatedFilter === "shown" ? { include_delegated: true } : {}),
+    ...buildSourceFilterParams(filters.sourceFilter),
   };
+}
+
+function buildSourceFilterParams(
+  sourceFilter: ChatHistorySourceFilter | undefined,
+): Pick<RecentChatsQueryParams, "created_via" | "exclude_created_via"> {
+  if (!sourceFilter || !isSourceFilterActive(sourceFilter)) return {};
+  const createdVia = sourceFilter.sources
+    .flatMap((source) => CHAT_HISTORY_SOURCE_CREATED_VIA[source])
+    .join(",");
+  return sourceFilter.mode === "only"
+    ? { created_via: createdVia }
+    : { exclude_created_via: createdVia };
 }
 
 /**
@@ -275,6 +304,12 @@ export function useUnarchiveChat() {
         throw error;
       }
 
+      // Unlocks the open chat now rather than after the detail refetch below.
+      queryClient.setQueryData<ChatDetail>(
+        chatDetailQuery({ pathParams: { chatId } }).queryKey,
+        (detail) => detail && { ...detail, archived_at: undefined },
+      );
+
       // Deleted rather than tombstoned: a tombstone keeps the old startedAt,
       // which the returning generation's own seed would then lose against.
       useGenerationStatusStore.getState().clearStatus(chatId);
@@ -312,8 +347,6 @@ export function useUpdateChatTitle() {
 
   return useCallback(
     async (chatId: string, titleByUserProvided?: string) => {
-      const queryKey = recentChatsQuery({}).queryKey;
-
       try {
         const trimmedTitle = titleByUserProvided?.trim();
         await updateChatMutation({
@@ -323,7 +356,7 @@ export function useUpdateChatTitle() {
             : // Empty value removes custom title on backend.
               {},
         });
-        await queryClient.invalidateQueries({ queryKey });
+        await refreshChatQueries(queryClient);
       } catch (error) {
         logger.log(`Failed to update chat title for ${chatId}:`, error);
         throw error;

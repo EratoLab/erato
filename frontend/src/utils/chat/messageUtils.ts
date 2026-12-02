@@ -1,11 +1,23 @@
 import { extractTextFromContent } from "../adapters/contentPartAdapter";
 
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
+  ContentPart,
   DelegationRunMode,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
 import type { AssistantMention } from "@/utils/chat/assistantMentions";
+
+/** Grows with every streamed character and every new part. */
+export const contentSize = (content: readonly ContentPart[]): number =>
+  content.reduce(
+    (size, part) =>
+      size +
+      1 +
+      ("text" in part && typeof part.text === "string" ? part.text.length : 0),
+    0,
+  );
 
 /**
  * Creates an optimistic user message object to be added to the UI immediately.
@@ -30,9 +42,14 @@ export function createOptimisticUserMessage(
     createdAt: new Date(timestamp).toISOString(),
     status: "sending",
     input_files_ids: inputFileIds,
+    allow_assistant_discovery: mentionedAssistants?.some(
+      (mention) => mention.kind === "discovery",
+    )
+      ? true
+      : undefined,
     mentioned_assistants:
       mentionedAssistants && mentionedAssistants.length > 0
-        ? mentionedAssistants
+        ? mentionedAssistants.filter((mention) => !mention.kind)
         : undefined,
   };
 }
@@ -118,9 +135,13 @@ export function mergeDisplayMessages(
 }
 
 export interface SubmitStreamRequestBody {
+  conversational_audio_back?: boolean;
+  /** The language the message was spoken in, in conversational audio mode. */
+  spoken_language?: string;
   mcp_write_tools_enabled?: boolean;
   disabled_mcp_server_ids?: string[];
   disabled_mcp_tools?: string[];
+  reasoning_efforts?: ReasoningEfforts;
   user_message: string;
   previous_message_id?: string;
   existing_chat_id?: string;
@@ -130,6 +151,7 @@ export interface SubmitStreamRequestBody {
   selected_facet_ids?: string[];
   action_facet?: ActionFacetRequest;
   mentioned_assistant_ids?: string[];
+  allow_assistant_discovery?: boolean;
   delegation_run_mode?: DelegationRunMode;
 }
 

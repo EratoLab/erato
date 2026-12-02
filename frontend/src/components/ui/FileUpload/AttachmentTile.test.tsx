@@ -265,3 +265,414 @@ describe("AttachmentTile filename and type line", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("AttachmentTile custom face", () => {
+  it("retains preview and removal beside a custom image, including failure fallback", async () => {
+    const onActivate = vi.fn();
+    const onRemove = vi.fn();
+    const tile = (disabled: boolean) => (
+      <AttachmentTile
+        file={file("opaque-upload")}
+        previewUrl="blob:photo"
+        isImage
+        onActivate={onActivate}
+        onRemove={onRemove}
+        disabled={disabled}
+        removeButtonClassName="custom-badge"
+        renderContent={({ imageProps, filename }) =>
+          imageProps ? (
+            <img
+              {...imageProps}
+              alt={imageProps.alt}
+              data-testid="custom-image"
+            />
+          ) : (
+            <span>{filename}</span>
+          )
+        }
+      />
+    );
+    const { rerender } = await renderWithProviders(tile(true));
+    const preview = screen.getByRole("button", {
+      name: /Preview attachment opaque-upload/,
+    });
+    const remove = screen.getByRole("button", { name: "Remove opaque-upload" });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveClass("custom-badge");
+    expect(preview).not.toContainElement(remove);
+    fireEvent.click(preview);
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    fireEvent.error(screen.getByTestId("custom-image"));
+    expect(screen.queryByTestId("custom-image")).toBeNull();
+    expect(screen.getByText("opaque-upload")).toBeVisible();
+    // Keep the providers mounted while changing the mutation guard.
+    rerender(
+      <I18nProvider i18n={(await import("@lingui/core")).i18n}>
+        <ThemeProvider
+          enableCustomTheme={false}
+          initialThemeMode="light"
+          persistThemeMode={false}
+        >
+          {tile(false)}
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove opaque-upload" }),
+    );
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives an extensionless image the image family on a row", async () => {
+    await renderWithProviders(
+      <AttachmentTile
+        file={{
+          id: "1",
+          filename: "teams-img-abc.png",
+          displayName: "Whiteboard",
+        }}
+        isImage
+        variant="row"
+        showType="family"
+        previewUrl="blob:image"
+      />,
+    );
+
+    const wrapper = document.querySelector<HTMLElement>("[data-filetype]");
+    expect(wrapper).toHaveAttribute("data-filetype", "image");
+    expect(wrapper?.style.getPropertyValue("--attachment-tile-icon-tint")).toBe(
+      FILE_TYPES.image.iconColor,
+    );
+    expect(screen.getByText("IMAGE")).toBeVisible();
+    // A row is a list entry, so it stays an icon even with a preview URL.
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("leaves out a type label that repeats the display name", async () => {
+    await renderWithProviders(
+      <AttachmentTile
+        file={{ id: "1", filename: "teams-img-abc.png", displayName: "Image" }}
+        isImage
+        variant="row"
+        showType="family"
+        size="compact"
+      />,
+    );
+
+    expect(screen.getByText("Image")).toBeVisible();
+    expect(screen.queryByText("IMAGE")).toBeNull();
+  });
+
+  it("draws an isImage tile as media only when it has a preview URL", async () => {
+    const image = { id: "1", filename: "teams-img-abc", displayName: "Image" };
+    const { unmount } = await renderWithProviders(
+      <AttachmentTile file={image} isImage />,
+    );
+    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector("[data-filetype]")).toHaveAttribute(
+      "data-filetype",
+      "image",
+    );
+    unmount();
+
+    await renderWithProviders(
+      <AttachmentTile file={image} isImage previewUrl="blob:image" />,
+    );
+    expect(screen.getByRole("img", { name: "Image" })).toHaveAttribute(
+      "data-media",
+      "image",
+    );
+  });
+
+  describe("status", () => {
+    it("draws a busy file with a hidden spinner in its icon plate", async () => {
+      await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording.wav")}
+          metaLabel="Transcribing · 0:42"
+          status={{ busy: true }}
+          onActivate={vi.fn()}
+          onRemove={vi.fn()}
+        />,
+      );
+      const face = document.querySelector('[data-ui="attachment-tile"]');
+      expect(face).toHaveAttribute("data-status", "busy");
+      const spinner = document.querySelector(
+        '[data-ui="attachment-tile-icon"] [data-ui="spinner"]',
+      );
+      expect(spinner).not.toBeNull();
+      expect(spinner?.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect(
+        screen.getByRole("button", {
+          name: "Preview attachment audio-recording.wav, Transcribing · 0:42",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("marks a failed file in the error colours, with its error on hover", async () => {
+      await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording.wav")}
+          metaLabel="Couldn't transcribe"
+          status={{ tone: "error", title: "Provider timed out." }}
+          onActivate={vi.fn()}
+        />,
+      );
+      const face = document.querySelector('[data-ui="attachment-tile"]');
+      expect(face).toHaveAttribute("data-status", "error");
+      expect(face).toHaveClass(
+        "border-[var(--theme-error-border)]",
+        "bg-[var(--theme-error-bg)]",
+      );
+      expect(
+        document.querySelector('[data-ui="attachment-tile-meta"]'),
+      ).toHaveClass("text-[var(--theme-error-fg)]");
+      expect(
+        screen.getByRole("button", { name: /^Preview attachment/ }),
+      ).toHaveAttribute("title", "audio-recording.wav\nProvider timed out.");
+    });
+
+    it("draws its action inside the frame, beside the activation, never in it", async () => {
+      const onSelect = vi.fn();
+      const onActivate = vi.fn();
+      const onRemove = vi.fn();
+      const { rerender } = await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording.wav")}
+          metaLabel="Couldn't transcribe"
+          status={{
+            tone: "error",
+            action: {
+              label: "Retry transcription",
+              accessibleName: "Retry transcription: audio-recording.wav",
+              onSelect,
+            },
+          }}
+          onActivate={onActivate}
+          onRemove={onRemove}
+        />,
+      );
+      const face = document.querySelector<HTMLElement>(
+        '[data-ui="attachment-tile"]',
+      )!;
+      const action = screen.getByRole("button", {
+        name: "Retry transcription: audio-recording.wav",
+      });
+      const activation = screen.getByRole("button", {
+        name: "Preview attachment audio-recording.wav, Couldn't transcribe",
+      });
+      expect(action).toHaveAttribute("data-ui", "attachment-tile-action");
+      expect(face).toContainElement(action);
+      expect(face).toContainElement(activation);
+      expect(activation).not.toContainElement(action);
+      fireEvent.click(action);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onActivate).not.toHaveBeenCalled();
+      fireEvent.click(activation);
+      expect(onActivate).toHaveBeenCalledTimes(1);
+      // The corner badge still removes the file.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove audio-recording.wav" }),
+      );
+      expect(onRemove).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <I18nProvider i18n={(await import("@lingui/core")).i18n}>
+          <ThemeProvider
+            enableCustomTheme={false}
+            initialThemeMode="light"
+            persistThemeMode={false}
+          >
+            <AttachmentTile
+              file={file("audio-recording.wav")}
+              status={{
+                tone: "error",
+                action: { label: "Retrying…", onSelect, disabled: true },
+              }}
+              onActivate={onActivate}
+            />
+          </ThemeProvider>
+        </I18nProvider>,
+      );
+      expect(screen.getByRole("button", { name: "Retrying…" })).toBeDisabled();
+    });
+
+    it("draws a recording by its first words and a More button that opens the preview", async () => {
+      const onActivate = vi.fn();
+      await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording-20261028-1818.wav")}
+          metaLabel="Transcribing · 0:42"
+          status={{
+            busy: true,
+            transcript: {
+              excerpt: "Hello team, this is the first thing I said.",
+              more: {
+                label: "More",
+                accessibleName: "More: audio-recording-20261028-1818.wav",
+              },
+            },
+          }}
+          onActivate={onActivate}
+          onRemove={vi.fn()}
+        />,
+      );
+      expect(
+        screen.queryByText("audio-recording-20261028-1818.wav"),
+      ).toBeNull();
+      const excerpt = document.querySelector(
+        '[data-ui="attachment-tile-excerpt"]',
+      );
+      expect(excerpt).toHaveTextContent(
+        "Hello team, this is the first thing I said.",
+      );
+      expect(excerpt).toHaveClass("line-clamp-2");
+      expect(excerpt).not.toHaveAttribute("data-placeholder");
+      // More is the tile's one activation, a library Button rather than a
+      // label inside a button.
+      const more = screen.getByRole("button", {
+        name: "More: audio-recording-20261028-1818.wav, Transcribing · 0:42",
+      });
+      expect(more).toHaveAttribute("data-ui", "attachment-tile-more");
+      expect(more).toHaveAttribute("data-variant", "link");
+      expect(more).toHaveTextContent(/^More$/);
+      expect(more).toHaveAttribute(
+        "title",
+        "audio-recording-20261028-1818.wav",
+      );
+      expect(
+        screen
+          .getAllByRole("button")
+          .filter(
+            (button) => button.getAttribute("data-ui") !== "attachment-remove",
+          ),
+      ).toEqual([more]);
+      fireEvent.click(more);
+      expect(onActivate).toHaveBeenCalledTimes(1);
+    });
+
+    it("holds the excerpt's place with a placeholder until words arrive", async () => {
+      await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording-20261028-1818.wav")}
+          metaLabel="Recording · 0:07"
+          status={{
+            busy: true,
+            transcript: { placeholder: "The transcript appears here…" },
+          }}
+          onActivate={vi.fn()}
+        />,
+      );
+      expect(
+        screen.queryByText("audio-recording-20261028-1818.wav"),
+      ).toBeNull();
+      const excerpt = document.querySelector(
+        '[data-ui="attachment-tile-excerpt"]',
+      );
+      expect(excerpt).toHaveTextContent("The transcript appears here…");
+      expect(excerpt).toHaveAttribute("data-placeholder", "true");
+      expect(excerpt).toHaveClass("h-10");
+      expect(
+        document.querySelector('[data-ui="attachment-tile-more"]'),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", {
+          name: "Preview attachment audio-recording-20261028-1818.wav, Recording · 0:07",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("leaves a settled recording without words to its meta line, and drops More where nothing opens", async () => {
+      const { rerender } = await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording-20261028-1818.wav")}
+          metaLabel="Transcript ready · 0:07"
+          status={{ transcript: {} }}
+          onActivate={vi.fn()}
+        />,
+      );
+      expect(
+        screen.queryByText("audio-recording-20261028-1818.wav"),
+      ).toBeNull();
+      expect(
+        document.querySelector('[data-ui="attachment-tile-excerpt"]'),
+      ).toBeNull();
+      expect(
+        document.querySelector('[data-ui="attachment-tile-meta"]'),
+      ).toHaveTextContent(/^Transcript ready · 0:07$/);
+      expect(
+        screen.getByRole("button", {
+          name: "Preview attachment audio-recording-20261028-1818.wav, Transcript ready · 0:07",
+        }),
+      ).toBeInTheDocument();
+
+      rerender(
+        <I18nProvider i18n={(await import("@lingui/core")).i18n}>
+          <ThemeProvider
+            enableCustomTheme={false}
+            initialThemeMode="light"
+            persistThemeMode={false}
+          >
+            <AttachmentTile
+              file={file("audio-recording-20261028-1818.wav")}
+              metaLabel="Transcript ready · 0:42"
+              status={{
+                transcript: {
+                  excerpt: "All done.",
+                  more: { label: "More", accessibleName: "More: x" },
+                },
+              }}
+            />
+          </ThemeProvider>
+        </I18nProvider>,
+      );
+      expect(
+        document.querySelector('[data-ui="attachment-tile-excerpt"]'),
+      ).toHaveTextContent("All done.");
+      expect(
+        document.querySelector('[data-ui="attachment-tile-more"]'),
+      ).toBeNull();
+    });
+
+    it("keeps a failed recording's retry clickable beside its More", async () => {
+      const onActivate = vi.fn();
+      const onSelect = vi.fn();
+      await renderWithProviders(
+        <AttachmentTile
+          file={file("audio-recording.wav")}
+          metaLabel="Couldn't transcribe"
+          status={{
+            tone: "error",
+            action: {
+              label: "Retry transcription",
+              accessibleName: "Retry transcription: audio-recording.wav",
+              onSelect,
+            },
+            transcript: {
+              excerpt: "The first half made it.",
+              more: {
+                label: "More",
+                accessibleName: "More: audio-recording.wav",
+              },
+            },
+          }}
+          onActivate={onActivate}
+        />,
+      );
+      const action = screen.getByRole("button", {
+        name: "Retry transcription: audio-recording.wav",
+      });
+      expect(action).toHaveClass("relative");
+      fireEvent.click(action);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onActivate).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "More: audio-recording.wav, Couldn't transcribe",
+        }),
+      );
+      expect(onActivate).toHaveBeenCalledTimes(1);
+    });
+  });
+});

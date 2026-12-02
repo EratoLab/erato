@@ -4,7 +4,10 @@
 
 import type {
   ContentPart,
+  GenerationInitiator,
   MentionedAssistant,
+  TaskResultInput,
+  SubmissionOutcome,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 export type ContentFilterCategory =
@@ -41,19 +44,47 @@ export const isPromptInjectionFilterDetails = (
   "matched_text" in filterDetails &&
   typeof filterDetails.matched_text === "string";
 
+/** An assistant answer withheld by the prompt-injection guardrail. */
+export const isMessageBlockedByPromptInjection = (message?: Message) =>
+  message?.role === "assistant" &&
+  message.error?.error_type === "content_filter" &&
+  isPromptInjectionFilterDetails(message.error.filter_details);
+
 export interface MessageError {
   error_description: string;
   error_type: string;
   filter_details?: MessageErrorFilterDetails | null;
 }
 
+/** The card a host shows for one accepted (or still pending) submission. */
+export interface HostSubmittedCard {
+  toolCallId: string;
+  language: string;
+  content: string;
+  pending?: boolean;
+}
+
+const NO_SUBMITTED_CARDS: readonly HostSubmittedCard[] = [];
+
+/** A message's submitted cards: `submittedCards`, else `submittedCard` as one. */
+export const submittedCardsOf = (
+  artifact:
+    | Pick<HostArtifact, "submittedCard" | "submittedCards">
+    | null
+    | undefined,
+): readonly HostSubmittedCard[] =>
+  artifact?.submittedCards ??
+  (artifact?.submittedCard ? [artifact.submittedCard] : NO_SUBMITTED_CARDS);
+
 /**
- * Render hint set on an ASSISTANT message whose triggering user message carried
- * an Outlook action facet. Lets the renderer treat the response as an
- * insert/replace email artifact independent of whether the model emitted the
- * exact `erato-email` fence tag (newer models often drift the tag or omit it).
+ * Host-neutral artifact envelope: a render hint set on an ASSISTANT message
+ * whose triggering user message carried a host action facet (an Outlook
+ * compose/reply facet today; other hosts stamp their own). Lets the renderer
+ * treat the response as an insert/replace artifact independent of whether the
+ * model emitted the exact `erato-email` fence tag (newer models often drift
+ * the tag or omit it).
  *
- * Resolved by the Outlook add-in from the assistant message's
+ * Resolved by the host (e.g. the Outlook add-in) from the assistant message's
  * `previous_message_id` → the user message's `action_facet_id`/`action_facet_args`.
  * The web app never sets this, so its rendering is unchanged.
  *
@@ -61,11 +92,11 @@ export interface MessageError {
  * fields below, NOT by an id allowlist, so action facets added only in
  * `erato.toml` (no code change) render correctly.
  */
-export interface OutlookArtifact {
+export interface HostArtifact {
   /** The action facet id that produced this assistant message (free-form). */
   facetId: string;
   /**
-   * Output format the facet requested; drives HTML-vs-text rendering. Present
+   * The facet's `body_format` argument. Its value decides nothing. Present
    * exactly when the facet's output IS an email body (it carried a
    * `body_format` arg) — everything email-shaped keys off it: the drifted
    * fence-tag rescue and the unfenced whole-body email card. Absent for
@@ -74,6 +105,38 @@ export interface OutlookArtifact {
    * treated as an insertable email.
    */
   bodyFormat?: "text" | "html";
+  /**
+   * Fence tags that render as a host card (never as a code block) IN
+   * ADDITION to the shared `erato-appointment` fence, e.g. a document host's
+   * `erato-docx-edits`. A tag listed here is dispatched to the
+   * `HostCardCodeBlock` registry slot; while no renderer is registered there
+   * the fence stays an ordinary code block, so a stamp without a renderer
+   * never degrades to bare code in a card wrapper. Case-sensitive, matched
+   * against the fence tag as written.
+   */
+  cardFenceLanguages?: readonly string[];
+  /**
+   * Review hint only; the host still owns consent and live-state validation.
+   * `pending` shows the card while its call is still being written or
+   * checked, as for a draft the host fills in; otherwise only for an accepted
+   * call. Read as a one-item `submittedCards` when that is absent.
+   */
+  submittedCard?: HostSubmittedCard;
+  /**
+   * Every submission of the message that has a card, each shown after the
+   * step that made its call: an answer that makes several changes shows one
+   * card per change. Takes the place of `submittedCard` when set.
+   */
+  submittedCards?: readonly HostSubmittedCard[];
+  /**
+   * Replaces the default set of drifted fence tags rescued as the email
+   * artifact when `bodyFormat` is present (the default covers the tags
+   * newer models normalize `erato-email` to: `""`, `email`, `erato`,
+   * `erato-email-text`, `text`, `plaintext`, `plain`, `html`). Matched
+   * case-insensitively; list `""` to keep rescuing untagged fences. Absent
+   * means the default set — the Outlook add-in never stamps this.
+   */
+  driftedEmailFenceTags?: readonly string[];
   /**
    * How to treat the assistant's output:
    * - `"body"`: the whole response is a single insertable email body, so an
@@ -91,63 +154,49 @@ export interface OutlookArtifact {
    * actually implements.
    */
   allowedClientActions?: string[];
-  /**
-   * Actions the deployment enforces a per-use confirmation for (the facet's
-   * `client_actions_always_ask`). The client must not offer or honor a
-   * persistent "always allow" for these.
-   */
-  alwaysAskClientActions?: string[];
-  /**
-   * The client action the model proposed for this message via the
-   * `propose_client_action` tool, already validated by the add-in against
-   * {@link OutlookArtifact.allowedClientActions} and the tool-call status.
-   * Used as a render hint (e.g. which button is primary) — auto-surfaced
-   * only under `auto_prompt` presentation and the user's local approval
-   * preferences, never on history reloads.
-   */
+  /** Host-validated proposal; a rendering hint, never authorization to write. */
   proposedClientAction?: string;
   /**
-   * Producer-computed verdict (add-in only) for whether an UNFENCED whole
+   * Producer-computed verdict (host only) for whether an UNFENCED whole
    * `"body"`-mode response should render as the insertable email card. Stamped
    * only when it SUPPRESSES (`false`); absent is treated as `true`. Undefined on
    * the web app.
    */
   shouldRenderEmailCard?: boolean;
   /**
-   * The producing facet's `presentation` from `GET /me/facets`:
-   * `render_buttons` (default) or `auto_prompt`.
-   */
-  clientActionPresentation?: string;
-  /**
-   * Id of the assistant message this artifact was stamped from. Lets a
-   * fence renderer key once-per-message behavior (auto-prompt) stably
-   * across remounts.
+   * Id of the assistant message this artifact was stamped from, so a fence
+   * renderer finds its message and keeps its state stably across remounts.
    */
   messageId?: string;
   /**
    * True only when this assistant message finished streaming during the
    * current session (a status transition to complete was observed). False
-   * for messages loaded from history — auto-prompt must never fire for
-   * those.
+   * for messages loaded from history, whose send-time item is unknown.
    */
   isFreshCompletion?: boolean;
   /**
-   * The Outlook item identity captured when the user SENT the message that
-   * triggered this completion (fresh completions only). Send time is the
-   * guard's baseline — the user can switch emails while the response
-   * streams, so the item open at completion time proves nothing. Executors
-   * compare it against the CURRENT item before opening anything, so a draft
-   * never opens a reply on a different email than it was requested for.
+   * The host item identity (e.g. the open Outlook mail item) captured when
+   * the user SENT the message that triggered this completion (fresh
+   * completions only). Send time is the guard's baseline — the user can
+   * switch items while the response streams, so the item open at completion
+   * time proves nothing. Executors compare it against the CURRENT item before
+   * opening anything, so a draft never opens a reply on a different email
+   * than it was requested for.
    *
-   * A fresh completion ({@link OutlookArtifact.isFreshCompletion}) WITHOUT
+   * A fresh completion ({@link HostArtifact.isFreshCompletion}) WITHOUT
    * this field means no send-time identity was recorded (no open item at
    * send, or the completion could not be matched to a send): executors must
-   * fail closed — never auto-prompt, and treat the draft as stale rather
-   * than as unguarded. Absent together with `isFreshCompletion` for history
+   * fail closed and treat the draft as stale rather than as unguarded. Absent together with `isFreshCompletion` for history
    * messages, where the generation-time item is unknown.
    */
   itemIdentity?: string;
 }
+
+/**
+ * @deprecated Use {@link HostArtifact}. Kept as an alias for one release so
+ * component kits and hosts can migrate; removed afterwards.
+ */
+export type OutlookArtifact = HostArtifact;
 
 export interface Message {
   id: string;
@@ -155,6 +204,7 @@ export interface Message {
   role: "user" | "assistant" | "system";
   /** Chat provider used for the generation associated with this message. */
   chatProviderId?: string;
+  chatProviderDisplayName?: string;
   createdAt: string;
   /**
    * Last-modified timestamp from the backend (ISO-8601). Set on persisted
@@ -165,6 +215,7 @@ export interface Message {
   status?: "sending" | "complete" | "error";
   error?: MessageError;
   error_report?: string;
+  submission_outcome?: SubmissionOutcome;
   mcp_servers_unavailable?: string[];
   /**
    * MCP servers skipped for this generation only because the user has not
@@ -198,13 +249,27 @@ export interface Message {
    * from the composer's tracked mentions so the highlight needs no
    * round-trip.
    */
+  allow_assistant_discovery?: boolean;
   mentioned_assistants?: MentionedAssistant[];
+  /** Who started the generation this message belongs to. Server-derived, so
+   *  absent on optimistic rows and on anything written before delegated task
+   *  results existed. */
+  initiator?: GenerationInitiator;
+  /** Set on a user row the server appended to deliver a delegated task's
+   *  result. The row's own `task_result` content part is what renders; this is
+   *  the marker the `/react` trigger keys on. */
+  task_result?: TaskResultInput;
   /**
-   * Set on assistant messages produced under an Outlook action facet — drives
-   * insert/replace email-artifact rendering in {@link Message} content
-   * regardless of the model's fence tag. See {@link OutlookArtifact}.
+   * Set on assistant messages produced under a host action facet — drives
+   * insert/replace artifact rendering in {@link Message} content regardless
+   * of the model's fence tag. See {@link HostArtifact}.
    */
-  outlookArtifact?: OutlookArtifact;
+  hostArtifact?: HostArtifact;
+  /**
+   * @deprecated Use {@link Message.hostArtifact}. Read as a fallback for one
+   * release (`hostArtifact ?? outlookArtifact`); removed afterwards.
+   */
+  outlookArtifact?: HostArtifact;
 }
 
 // Metadata for a chat session

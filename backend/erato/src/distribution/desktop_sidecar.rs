@@ -12,17 +12,22 @@ use serde::Deserialize;
 use serde_json::json;
 use url::{Host, Origin, Url};
 
+#[path = "desktop_sidecar_intunewin.rs"]
+mod intunewin;
 #[path = "desktop_sidecar_macos.rs"]
 mod macos;
 #[path = "desktop_sidecar_tls.rs"]
 mod tls;
+#[path = "desktop_sidecar_msi.rs"]
+mod windows_msi;
 
+use crate::distribution::desktop_ui::DesktopUiArtifact;
 use erato_config::config::{DesktopSidecarConfig, DesktopSidecarTlsConfig};
 use tls::BootstrapTls;
 
 const MANIFEST_FILE_NAME: &str = "manifest.json";
 const BOOTSTRAP_FORMAT_VERSION: u16 = 1;
-pub const EMBEDDED_BOOTSTRAP_SLOT_CAPACITY: usize = 4096;
+pub const EMBEDDED_BOOTSTRAP_SLOT_CAPACITY: usize = 512 * 1024;
 const EMBEDDED_BOOTSTRAP_MAGIC: &[u8; 16] = b"ERATO_BOOTSTRAP!";
 const EMBEDDED_BOOTSTRAP_HEADER_BYTES: usize = 16 + 2 + 4 + 4;
 const MSI_BOOTSTRAP_CABINET_STREAM: &str = "bootstrap.cab";
@@ -33,6 +38,7 @@ pub struct DesktopSidecarDistribution {
     targets: Vec<DistributionTarget>,
     bootstrap: Arc<[u8]>,
     tls: Option<BootstrapTls>,
+    ui: Option<Arc<DesktopUiArtifact>>,
 }
 
 #[derive(Clone, Debug)]
@@ -60,6 +66,10 @@ pub struct DistributionArtifact {
     source: Arc<File>,
     bootstrap_transport: BootstrapTransport,
     macos_template: Option<macos::Template>,
+    macos_package: Option<Arc<[u8]>>,
+    msi_template: Option<Arc<[u8]>>,
+    intunewin_template: Option<intunewin::Template>,
+    msi_identity: windows_msi::Identity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,12 +77,21 @@ pub enum BootstrapTransport {
     None,
     WindowsExecutable { slot_offset: u64 },
     WindowsMsi,
+    WindowsIntunewin,
     MacosApplication,
+    MacosPackage,
 }
 
 #[derive(Debug, Deserialize)]
 struct DistributionManifest {
     targets: Vec<ManifestTarget>,
+    ui: Option<ManifestUi>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestUi {
+    path: String,
+    version: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,6 +122,13 @@ impl DesktopSidecarDistribution {
             .expect("bootstrap object")
             .extend(fields);
         distribution.bootstrap = serde_json::to_vec(&document)?.into();
+        for artifact in distribution
+            .targets
+            .iter_mut()
+            .flat_map(|target| &mut target.files)
+        {
+            artifact.msi_identity = windows_msi::Identity::from_config(config);
+        }
         // Check the final document including TLS and icon before exposing downloads.
         let bootstrap = distribution.bootstrap_for_download()?;
         if distribution
@@ -189,17 +215,21 @@ impl DesktopSidecarDistribution {
                     .len();
                 // Keep validated macOS ZIP bytes immutable. Concurrent downloads
                 // must not seek/read through cloned descriptors sharing one cursor.
-                let macos_template = if target.platform.os == "macos" {
-                    ensure!(
-                        artifact.kind == "application_archive",
-                        "macOS sidecar downloads must be application archives"
-                    );
-                    Some(macos::Template::load(&source)?)
+                let macos_template =
+                    if target.platform.os == "macos" && artifact.kind == "application_archive" {
+                        Some(macos::Template::load(&source)?)
+                    } else {
+                        None
+                    };
+                let macos_package = if target.platform.os == "macos" && macos_template.is_none() {
+                    Some(macos::load_package(&source, &artifact.kind)?)
                 } else {
                     None
                 };
                 let bootstrap_transport = if macos_template.is_some() {
                     Ok(BootstrapTransport::MacosApplication)
+                } else if macos_package.is_some() {
+                    Ok(BootstrapTransport::MacosPackage)
                 } else {
                     bootstrap_transport(&target.platform.os, &artifact.kind, &source)
                 }
@@ -210,6 +240,15 @@ impl DesktopSidecarDistribution {
                     )
                 })?;
 
+                let msi_template = if bootstrap_transport == BootstrapTransport::WindowsMsi {
+                    let mut reader = source.try_clone()?;
+                    reader.seek(SeekFrom::Start(0))?;
+                    let mut bytes = Vec::new();
+                    reader.read_to_end(&mut bytes)?;
+                    Some(Arc::<[u8]>::from(bytes))
+                } else {
+                    None
+                };
                 files.push(DistributionArtifact {
                     id: artifact.id,
                     kind: artifact.kind,
@@ -219,8 +258,41 @@ impl DesktopSidecarDistribution {
                     source: Arc::new(source),
                     bootstrap_transport,
                     macos_template,
+                    macos_package,
+                    msi_template,
+                    intunewin_template: None,
+                    msi_identity: windows_msi::Identity::default(),
                 });
             }
+
+            // Derived downloads wrap the personalized MSI; no additional release
+            // artifact or Windows process is needed on the backend.
+            let mut intunewin_files = Vec::new();
+            for file in &files {
+                if let Some(msi) = &file.msi_template {
+                    let mut derived = file.clone();
+                    derived.id = format!("{}.intunewin", file.id);
+                    ensure!(
+                        file_ids.insert(derived.id.clone()),
+                        "Derived Intune file ID '{}' conflicts in target '{}'",
+                        derived.id,
+                        target.id
+                    );
+                    derived.kind = "intunewin".into();
+                    let stem = file.download_filename.strip_suffix(".msi").ok_or_else(|| {
+                        eyre::eyre!("Windows MSI download filename must end in .msi")
+                    })?;
+                    derived.download_filename = format!("{stem}.intunewin");
+                    derived.media_type = "application/octet-stream".into();
+                    derived.bootstrap_transport = BootstrapTransport::WindowsIntunewin;
+                    derived.intunewin_template =
+                        Some(intunewin::Template::load(msi, &file.download_filename)?);
+                    // Like the MSI size, this is a template estimate; the download
+                    // response supplies the actual personalized Content-Length.
+                    intunewin_files.push(derived);
+                }
+            }
+            files.extend(intunewin_files);
 
             ensure!(
                 file_ids.contains(&target.default_file),
@@ -236,16 +308,33 @@ impl DesktopSidecarDistribution {
             });
         }
 
+        let ui = manifest
+            .ui
+            .map(|ui| {
+                validate_ui_path(&ui.path)?;
+                let path = validate_artifact_path(root, &ui.path)?;
+                open_regular_file(&path, "desktop UI archive")?;
+                DesktopUiArtifact::load(&path, &ui.version).map(Arc::new)
+            })
+            .transpose()?;
+
         Ok(Self {
             targets,
             bootstrap,
             tls,
+            ui,
         })
     }
 
     #[must_use]
     pub fn targets(&self) -> &[DistributionTarget] {
         &self.targets
+    }
+
+    /// The generic desktop UI bundle the artifact set ships, if any.
+    #[must_use]
+    pub fn ui(&self) -> Option<&Arc<DesktopUiArtifact>> {
+        self.ui.as_ref()
     }
 
     #[must_use]
@@ -289,6 +378,12 @@ impl DistributionArtifact {
         self.bootstrap_transport
     }
 
+    pub fn macos_package(&self) -> Result<Arc<[u8]>> {
+        self.macos_package
+            .clone()
+            .ok_or_else(|| eyre::eyre!("artifact is not a macOS package"))
+    }
+
     pub fn personalized_macos_application(&self, bootstrap: &[u8]) -> Result<Vec<u8>> {
         self.macos_template
             .as_ref()
@@ -300,20 +395,28 @@ impl DistributionArtifact {
 
     pub fn personalized_msi(&self, bootstrap: &[u8]) -> Result<Vec<u8>> {
         ensure!(
-            self.bootstrap_transport == BootstrapTransport::WindowsMsi,
+            matches!(
+                self.bootstrap_transport,
+                BootstrapTransport::WindowsMsi | BootstrapTransport::WindowsIntunewin
+            ),
             "artifact does not use the Windows MSI bootstrap transport"
         );
-        let mut template = Vec::new();
-        let mut source = self
-            .try_clone_source()
-            .wrap_err("Failed to clone MSI template")?;
-        source
-            .seek(SeekFrom::Start(0))
-            .wrap_err("Failed to seek MSI template")?;
-        source
-            .read_to_end(&mut template)
-            .wrap_err("Failed to read MSI template")?;
-        inject_msi(&template, bootstrap)
+        inject_msi_with_identity(
+            self.msi_template
+                .as_deref()
+                .expect("validated MSI template"),
+            bootstrap,
+            &self.msi_identity,
+        )
+    }
+
+    pub fn personalized_intunewin(&self, bootstrap: &[u8]) -> Result<Vec<u8>> {
+        let template = self
+            .intunewin_template
+            .as_ref()
+            .ok_or_else(|| eyre::eyre!("artifact is not an Intune package"))?;
+        let personalized = self.personalized_msi(bootstrap)?;
+        template.package(&personalized)
     }
 }
 
@@ -366,16 +469,14 @@ fn bootstrap_transport(
     }
 }
 
-pub fn encode_executable_bootstrap_slot(
-    bootstrap: &[u8],
-) -> Result<[u8; EMBEDDED_BOOTSTRAP_SLOT_CAPACITY]> {
+pub fn encode_executable_bootstrap_slot(bootstrap: &[u8]) -> Result<Vec<u8>> {
     let payload_capacity = EMBEDDED_BOOTSTRAP_SLOT_CAPACITY - EMBEDDED_BOOTSTRAP_HEADER_BYTES;
     ensure!(
         bootstrap.len() <= payload_capacity,
         "Desktop sidecar bootstrap is {} bytes; embedded capacity is {payload_capacity} bytes",
         bootstrap.len()
     );
-    let mut slot = [b' '; EMBEDDED_BOOTSTRAP_SLOT_CAPACITY];
+    let mut slot = vec![b' '; EMBEDDED_BOOTSTRAP_SLOT_CAPACITY];
     slot[..EMBEDDED_BOOTSTRAP_MAGIC.len()].copy_from_slice(EMBEDDED_BOOTSTRAP_MAGIC);
     slot[16..18].copy_from_slice(&BOOTSTRAP_FORMAT_VERSION.to_le_bytes());
     slot[18..22].copy_from_slice(&(bootstrap.len() as u32).to_le_bytes());
@@ -457,10 +558,12 @@ fn embedded_section_range(template: &[u8]) -> Result<(usize, usize)> {
     }
     match sections.as_slice() {
         [section] => Ok(*section),
-        _ => bail!(
-            "expected exactly one .erato section, found {}",
-            sections.len()
-        ),
+        _ => {
+            bail!(
+                "expected exactly one .erato section, found {}",
+                sections.len()
+            );
+        }
     }
 }
 
@@ -482,10 +585,20 @@ fn read_u32(bytes: &[u8], offset: usize) -> Result<u32> {
     ))
 }
 
+#[cfg(test)]
 fn inject_msi(template: &[u8], bootstrap: &[u8]) -> Result<Vec<u8>> {
+    inject_msi_with_identity(template, bootstrap, &windows_msi::Identity::default())
+}
+
+fn inject_msi_with_identity(
+    template: &[u8],
+    bootstrap: &[u8],
+    identity: &windows_msi::Identity,
+) -> Result<Vec<u8>> {
     let cabinet = build_bootstrap_cabinet(bootstrap)?;
     let mut package = msi::Package::open(Cursor::new(template.to_vec()))
         .wrap_err("Failed to open MSI template")?;
+    windows_msi::personalize(&mut package, bootstrap, identity)?;
     verify_msi_file_size(&mut package, None)?;
     let existing_cabinet = read_msi_stream(&mut package, MSI_BOOTSTRAP_CABINET_STREAM)?;
     read_bootstrap_cabinet(&existing_cabinet)?;
@@ -692,6 +805,17 @@ fn validate_media_type(media_type: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_ui_path(manifest_path: &str) -> Result<()> {
+    ensure!(
+        matches!(
+            manifest_path.split('/').collect::<Vec<_>>().as_slice(),
+            ["ui", file] if file.len() > ".tgz".len() && file.ends_with(".tgz")
+        ),
+        "Desktop UI archive path must be ui/<file>.tgz: {manifest_path}"
+    );
+    Ok(())
+}
+
 fn validate_artifact_path(root: &Path, manifest_path: &str) -> Result<PathBuf> {
     ensure!(
         !manifest_path.is_empty()
@@ -752,7 +876,7 @@ fn open_regular_file(path: &Path, description: &str) -> Result<File> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
 
     use serde_json::json;
@@ -767,6 +891,7 @@ mod tests {
         let mut config = DesktopSidecarConfig {
             port: Some(23124),
             directory_suffix: Some("-staging".into()),
+            launch_suffix: Some("-launch-test".into()),
             display_name: Some("Erato Staging".into()),
             ..Default::default()
         };
@@ -776,12 +901,22 @@ mod tests {
         let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(document["port"], 23124);
         assert_eq!(document["directory_suffix"], "-staging");
+        assert_eq!(document["launch_suffix"], "-launch-test");
         assert_eq!(document["display_name"], "Erato Staging");
         assert!(encode_executable_bootstrap_slot(&bytes).is_ok());
         config.allowed_origins = (0..100)
             .map(|i| format!("https://very-long-installation-name-{i}.example.com"))
             .collect();
-        assert!(DesktopSidecarDistribution::load_with_config(directory.path(), &config).is_err());
+        assert!(DesktopSidecarDistribution::load_with_config(directory.path(), &config).is_ok());
+        config.allowed_origins = (0..12_000)
+            .map(|i| format!("https://very-long-installation-name-{i}.example.com"))
+            .collect();
+        assert!(
+            DesktopSidecarDistribution::load_with_config(directory.path(), &config)
+                .unwrap_err()
+                .to_string()
+                .contains("embedded capacity")
+        );
         config.allowed_origins.clear();
         config.port = Some(0);
         assert!(DesktopSidecarDistribution::load_with_config(directory.path(), &config).is_err());
@@ -872,10 +1007,51 @@ mod tests {
             fixed_distribution.bootstrap_for_download().unwrap(),
             fixed_distribution.bootstrap_for_download().unwrap()
         );
-        assert!(
-            encode_executable_bootstrap_slot(&vec![b' '; EMBEDDED_BOOTSTRAP_SLOT_CAPACITY])
-                .is_err()
+        let payload_capacity = EMBEDDED_BOOTSTRAP_SLOT_CAPACITY - EMBEDDED_BOOTSTRAP_HEADER_BYTES;
+        let mut boundary_bootstrap = vec![b' '; payload_capacity];
+        boundary_bootstrap[..first.len()].copy_from_slice(&first);
+        let slot = encode_executable_bootstrap_slot(&boundary_bootstrap).unwrap();
+        assert_eq!(slot.len(), 512 * 1024);
+        assert_eq!(
+            u32::from_le_bytes(slot[18..22].try_into().unwrap()),
+            524_262
         );
+        assert_eq!(
+            u32::from_le_bytes(slot[22..26].try_into().unwrap()),
+            524_262
+        );
+        assert_eq!(&slot[EMBEDDED_BOOTSTRAP_HEADER_BYTES..], boundary_bootstrap);
+        boundary_bootstrap.push(b' ');
+        assert!(encode_executable_bootstrap_slot(&boundary_bootstrap).is_err());
+    }
+
+    #[test]
+    fn bootstrap_mode_follows_strict_mode() {
+        let directory = tempdir().unwrap();
+        let mut manifest = valid_manifest();
+        // Released manifests still carry this field, with a profile name or
+        // null; neither mode filters on it.
+        let mut unprofiled = manifest["targets"][0].clone();
+        unprofiled["id"] = json!("windows-aarch64");
+        unprofiled["platform"]["architecture"] = json!("aarch64");
+        unprofiled["local_delegation_profile"] = json!(null);
+        manifest["targets"][0]["local_delegation_profile"] = json!("strict_snapshot_v1");
+        manifest["targets"].as_array_mut().unwrap().push(unprofiled);
+        write_distribution(directory.path(), manifest);
+        for (strict_mode, mode) in [(true, "strict"), (false, "standard")] {
+            let config = DesktopSidecarConfig {
+                strict_mode,
+                ..Default::default()
+            };
+            let distribution =
+                DesktopSidecarDistribution::load_with_config(directory.path(), &config).unwrap();
+            let bootstrap: serde_json::Value =
+                serde_json::from_slice(distribution.bootstrap()).unwrap();
+            assert_eq!(bootstrap["mode"], mode);
+            assert!(bootstrap.get("content_release").is_none());
+            assert!(bootstrap.get("local_delegation").is_none());
+            assert_eq!(distribution.targets().len(), 2);
+        }
     }
 
     #[test]
@@ -930,9 +1106,89 @@ mod tests {
 
     #[test]
     fn personalizes_only_the_msi_bootstrap_cabinet() {
+        let template = windows_msi_template();
+        let bootstrap = br#"{"version":1,"organization_configuration":{"allowed_origins":["https://app.example.test"]}}"#;
+        let personalized = inject_msi(&template, bootstrap).unwrap();
+        validate_personalized_msi(&personalized, bootstrap).unwrap();
+    }
+
+    pub(crate) fn windows_msi_template() -> Vec<u8> {
         use msi::{Column, Insert, Package, PackageType};
 
         let mut package = Package::create(PackageType::Installer, Cursor::new(Vec::new())).unwrap();
+        package
+            .summary_info_mut()
+            .set_uuid("B3217770-F221-466F-91FE-0E27D5355807".parse().unwrap());
+        package
+            .create_table(
+                "Property",
+                vec![
+                    Column::build("Property").primary_key().id_string(72),
+                    Column::build("Value").string(0),
+                ],
+            )
+            .unwrap();
+        for (name, value) in [
+            ("ProductName", "Erato & <Sidecar>"),
+            ("ProductCode", "{0E35A9BE-8AED-4C67-9356-72A84A6AFB74}"),
+            ("ProductVersion", "0.1.0"),
+            ("UpgradeCode", "{E448C4D6-CB15-4D8A-8D1D-94C28D41F286}"),
+            ("Manufacturer", "Erato Labs"),
+            ("ALLUSERS", "1"),
+        ] {
+            package
+                .insert_rows(
+                    Insert::into("Property").row(vec![MsiValue::from(name), MsiValue::from(value)]),
+                )
+                .unwrap();
+        }
+        for (table, columns, values) in [
+            (
+                "Directory",
+                vec![
+                    Column::build("Directory").primary_key().id_string(72),
+                    Column::build("DefaultDir").string(255),
+                ],
+                vec![
+                    MsiValue::from("INSTALLFOLDER"),
+                    MsiValue::from("ERATO~1|Erato Desktop Sidecar"),
+                ],
+            ),
+            (
+                "Component",
+                vec![
+                    Column::build("Component").primary_key().id_string(72),
+                    Column::build("ComponentId").string(38),
+                ],
+                vec![
+                    MsiValue::from("SidecarExecutable"),
+                    MsiValue::from("{D4889EB5-D9E3-4E71-831C-1FBB0DC0BDB1}"),
+                ],
+            ),
+            (
+                "Upgrade",
+                vec![Column::build("UpgradeCode").primary_key().string(38)],
+                vec![MsiValue::from("{E448C4D6-CB15-4D8A-8D1D-94C28D41F286}")],
+            ),
+            (
+                "Registry",
+                vec![
+                    Column::build("Registry").primary_key().id_string(72),
+                    Column::build("Key").string(255),
+                    Column::build("Root").int16(),
+                ],
+                vec![
+                    MsiValue::from("Launch"),
+                    MsiValue::from("Software\\Classes\\erato-launch\\shell\\open\\command"),
+                    MsiValue::Int(2),
+                ],
+            ),
+        ] {
+            package.create_table(table, columns).unwrap();
+            package
+                .insert_rows(Insert::into(table).row(values))
+                .unwrap();
+        }
         package
             .create_table(
                 "File",
@@ -959,11 +1215,7 @@ mod tests {
             )
             .unwrap();
         package.flush().unwrap();
-        let template = package.into_inner().unwrap().into_inner();
-
-        let bootstrap = br#"{"version":1,"organization_configuration":{"allowed_origins":["https://app.example.test"]}}"#;
-        let personalized = inject_msi(&template, bootstrap).unwrap();
-        validate_personalized_msi(&personalized, bootstrap).unwrap();
+        package.into_inner().unwrap().into_inner()
     }
 
     fn windows_executable_template() -> Vec<u8> {
@@ -989,6 +1241,66 @@ mod tests {
                 .to_le_bytes(),
         );
         binary
+    }
+
+    #[test]
+    fn loads_the_desktop_ui_artifact_the_manifest_names() {
+        let archive = crate::distribution::desktop_ui::tests::fixture_archive();
+        let with_ui = |path: &str, version: &str| {
+            let directory = tempdir().unwrap();
+            let mut manifest = valid_manifest();
+            manifest["ui"] = json!({ "path": path, "version": version });
+            write_distribution(directory.path(), manifest);
+            fs::create_dir_all(directory.path().join("ui")).unwrap();
+            fs::write(
+                directory.path().join("ui/erato-desktop-ui-0.1.0.tgz"),
+                &archive,
+            )
+            .unwrap();
+            directory
+        };
+
+        let directory = with_ui("ui/erato-desktop-ui-0.1.0.tgz", "0.1.0");
+        let distribution = DesktopSidecarDistribution::load(directory.path()).unwrap();
+        let ui = distribution.ui().unwrap();
+        assert_eq!(ui.version, "0.1.0");
+        assert_eq!(ui.bundle.version, "0.1.0");
+        assert!(ui.bundle.file_paths().contains(&"smoke.html"));
+
+        let directory = tempdir().unwrap();
+        write_distribution(directory.path(), valid_manifest());
+        assert!(
+            DesktopSidecarDistribution::load(directory.path())
+                .unwrap()
+                .ui()
+                .is_none()
+        );
+
+        for (path, version, message) in [
+            ("ui/erato-desktop-ui-0.1.0.tgz", "0.2.0", "is version 0.1.0"),
+            (
+                "erato-desktop-ui-0.1.0.tgz",
+                "0.1.0",
+                "must be ui/<file>.tgz",
+            ),
+            (
+                "ui/nested/erato-desktop-ui-0.1.0.tgz",
+                "0.1.0",
+                "must be ui/<file>.tgz",
+            ),
+            (
+                "ui/erato-desktop-ui-0.1.0.zip",
+                "0.1.0",
+                "must be ui/<file>.tgz",
+            ),
+            ("ui/missing.tgz", "0.1.0", "missing.tgz"),
+        ] {
+            let directory = with_ui(path, version);
+            let error = DesktopSidecarDistribution::load(directory.path())
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(message), "{path}: {error}");
+        }
     }
 
     #[test]

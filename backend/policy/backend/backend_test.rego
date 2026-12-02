@@ -1220,3 +1220,44 @@ test_batch_group_editor_grant_is_resource_scoped if {
 	}
 		with data.config as {"assistants": {"enable_edit_sharing": true}}
 }
+
+test_logged_in_user_can_search_sharepoint if {
+	backend.allow with input as {"subject_kind": "user", "subject_id": user_1_id, "resource_kind": "sharepoint_search_singleton", "resource_id": "__singleton__", "action": "read"}
+}
+
+test_anonymous_user_cannot_search_sharepoint if {
+	not backend.allow with input as {"subject_kind": "user", "subject_id": "__not_logged_in__", "resource_kind": "sharepoint_search_singleton", "resource_id": "__singleton__", "action": "read"}
+}
+
+test_sharepoint_search_does_not_authorize_writes if {
+	not backend.allow with input as {"subject_kind": "user", "subject_id": user_1_id, "resource_kind": "sharepoint_search_singleton", "resource_id": "__singleton__", "action": "update"}
+}
+
+test_direct_share_requires_effective_editor_and_both_flags if {
+	request := {"subject_kind": "user", "subject_id": user_2_id, "resource_kind": "assistant", "resource_id": assistant_1_id, "action": "share", "organization_group_ids": ["team"]}
+	targets := [
+		{"subject_type": "user", "subject_id_type": "id", "subject_id": user_2_id},
+		{"subject_type": "organization_group", "subject_id_type": "organization_group_id", "subject_id": "team"},
+		{"subject_type": "organization", "subject_id_type": "organization_id", "subject_id": "__organization__"},
+	]
+	every target in targets {
+		grant := object.union(target, {"resource_type": "assistant", "resource_id": assistant_1_id, "role": "editor"})
+		backend.allow with input as request
+			with data.resource_attributes as resource_attributes
+			with data.share_grants as [grant]
+			with data.config as {"assistants": {"enable_edit_sharing": true, "allow_editors_to_manage_sharing": true}}
+		not backend.allow with input as request
+			with data.resource_attributes as resource_attributes
+			with data.share_grants as [grant]
+			with data.config as {"assistants": {"enable_edit_sharing": false, "allow_editors_to_manage_sharing": true}}
+		not backend.allow with input as request
+			with data.resource_attributes as resource_attributes
+			with data.share_grants as [grant]
+			with data.config as {"assistants": {"enable_edit_sharing": true, "allow_editors_to_manage_sharing": false}}
+		viewer := object.union(grant, {"role": "viewer"})
+		not backend.allow with input as request
+			with data.resource_attributes as resource_attributes
+			with data.share_grants as [viewer]
+			with data.config as {"assistants": {"enable_edit_sharing": true, "allow_editors_to_manage_sharing": true}}
+	}
+}

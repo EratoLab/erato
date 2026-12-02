@@ -6,18 +6,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::config::{AppConfig, ConfigSourceFile, TranslationPoCompilationMode};
+use crate::config::{AppConfig, ConfigSourceFile, I18nRuntimeConfig, TranslationPoCompilationMode};
 use crate::distribution::component_kits::ComponentKitDistribution;
 use crate::distribution::frontend_bundles::FrontendBundles;
-use crate::translation_po::TranslationPoCache;
+use crate::translation_po::{CompiledMessagesJson, TranslationPoCache};
 
-/// Translation sources and runtime compilation state shared by all served
-/// bundles.
-#[derive(Clone, Debug)]
+/// Translation sources discovered at startup and mirrored to the admin panel.
+#[derive(Clone, Debug, erato_memory::HeapSize)]
 pub struct TranslationDistribution {
     sources: Vec<ConfigSourceFile>,
-    compilation_mode: TranslationPoCompilationMode,
-    cache: Arc<TranslationPoCache>,
 }
 
 impl TranslationDistribution {
@@ -83,13 +80,8 @@ impl TranslationDistribution {
                 .map(|kit| ("component kit", kit.root.clone())),
         );
 
-        let sources = discover_sources(roots);
         Self {
-            sources,
-            compilation_mode: config.frontend.translation_po_compilation_mode,
-            cache: Arc::new(TranslationPoCache::new(
-                config.i18n.language.default_language.clone(),
-            )),
+            sources: discover_sources(roots),
         }
     }
 
@@ -97,10 +89,23 @@ impl TranslationDistribution {
     pub fn sources(&self) -> &[ConfigSourceFile] {
         &self.sources
     }
+}
 
-    #[must_use]
-    pub fn compilation_mode(&self) -> TranslationPoCompilationMode {
-        self.compilation_mode
+/// The active compilation mode and file catalog cache for all served bundles.
+#[derive(Clone, Debug, erato_memory::HeapSize)]
+pub struct TranslationCatalogs {
+    compilation_mode: TranslationPoCompilationMode,
+    cache: Arc<TranslationPoCache>,
+}
+
+impl TranslationCatalogs {
+    pub fn new(config: &I18nRuntimeConfig) -> Self {
+        Self {
+            compilation_mode: config.translation_po_compilation_mode,
+            cache: Arc::new(TranslationPoCache::new(
+                config.language.default_language.trim(),
+            )),
+        }
     }
 
     /// Compiles the PO source corresponding to a served `messages.json`
@@ -109,14 +114,27 @@ impl TranslationDistribution {
         &self,
         bundle_root: &Path,
         request_path: &str,
-    ) -> Option<(PathBuf, io::Result<Vec<u8>>)> {
+    ) -> Option<(PathBuf, io::Result<CompiledMessagesJson>)> {
         if self.compilation_mode != TranslationPoCompilationMode::JustInTime {
             return None;
         }
         let po_path = translation_po_path_for_messages_json(bundle_root, request_path)?;
-        let compiled = crate::latency::sync_span("translation.compile_messages_json")
-            .in_scope(|| self.cache.compile_messages_json(&po_path));
+        let compiled = self.compile_messages_json_source(&po_path)?;
         Some((po_path, compiled))
+    }
+
+    /// Compile an already resolved local source, including a runtime theme
+    /// mounted outside Vite's packaged public layout.
+    pub fn compile_messages_json_source(
+        &self,
+        po_path: &Path,
+    ) -> Option<io::Result<CompiledMessagesJson>> {
+        if self.compilation_mode != TranslationPoCompilationMode::JustInTime {
+            return None;
+        }
+        let compiled = crate::latency::sync_span("translation.compile_messages_json")
+            .in_scope(|| self.cache.compile_messages_json(po_path));
+        Some(compiled)
     }
 
     #[must_use]
@@ -140,7 +158,7 @@ fn translation_po_path_for_messages_json(
     bundle_root: &Path,
     request_path: &str,
 ) -> Option<PathBuf> {
-    if !TranslationDistribution::is_messages_json_path(request_path) {
+    if !TranslationCatalogs::is_messages_json_path(request_path) {
         return None;
     }
 
@@ -325,13 +343,13 @@ mod tests {
 
     #[test]
     fn identifies_messages_json_paths() {
-        assert!(TranslationDistribution::is_messages_json_path(
+        assert!(TranslationCatalogs::is_messages_json_path(
             "/public/common/locales/de/messages.json"
         ));
-        assert!(TranslationDistribution::is_messages_json_path(
+        assert!(TranslationCatalogs::is_messages_json_path(
             "/public/component-kits/example/locales/en/messages.json"
         ));
-        assert!(!TranslationDistribution::is_messages_json_path(
+        assert!(!TranslationCatalogs::is_messages_json_path(
             "/public/locales/en/readme.txt"
         ));
     }

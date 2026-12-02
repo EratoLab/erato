@@ -35,6 +35,8 @@ const eslintConfig = [
       globals: {
         Office: "readonly",
         OfficeRuntime: "readonly",
+        Word: "readonly",
+        PowerPoint: "readonly",
         React: "readonly",
         JSX: "readonly",
         URL: "readonly",
@@ -162,6 +164,12 @@ const eslintConfig = [
                 "**/Teams*",
                 "**/teams/**",
                 "@microsoft/teams-js",
+                "**/Word*",
+                "**/word/**",
+                "**/Excel*",
+                "**/excel/**",
+                "**/PowerPoint*",
+                "**/powerpoint/**",
               ],
               message:
                 "Host-neutral core files must receive host behavior through explicit components or props.",
@@ -173,11 +181,11 @@ const eslintConfig = [
         "error",
         {
           name: "Office",
-          message: "Office.js is owned by the Outlook composition.",
+          message: "Office.js is owned by the Office.js host compositions.",
         },
         {
           name: "OfficeRuntime",
-          message: "Office.js is owned by the Outlook composition.",
+          message: "Office.js is owned by the Office.js host compositions.",
         },
       ],
     },
@@ -203,6 +211,12 @@ const eslintConfig = [
                 "!**/test/mocks/outlook/**",
                 "**/teams/**",
                 "!**/test/mocks/teams/**",
+                "**/word/**",
+                "!**/test/mocks/word/**",
+                "**/excel/**",
+                "!**/test/mocks/excel/**",
+                "**/powerpoint/**",
+                "!**/test/mocks/powerpoint/**",
               ],
               message:
                 "The shared ring must not depend on a host module; move shared code out or invert the dependency.",
@@ -228,9 +242,15 @@ const eslintConfig = [
                 "**/sessionPolicy/**",
                 "**/useOffice*",
                 "**/useOutlook*",
+                "**/Word*",
+                "**/word/**",
+                "**/Excel*",
+                "**/excel/**",
+                "**/PowerPoint*",
+                "**/powerpoint/**",
               ],
               message:
-                "The Teams composition is a peer of the Outlook one: only one host SDK and one set of registry overrides per document.",
+                "The Teams composition is a peer of the other host compositions: only one host SDK and one set of registry overrides per document.",
             },
           ],
         },
@@ -239,11 +259,11 @@ const eslintConfig = [
         "error",
         {
           name: "Office",
-          message: "Office.js is owned by the Outlook composition.",
+          message: "Office.js is owned by the Office.js host compositions.",
         },
         {
           name: "OfficeRuntime",
-          message: "Office.js is owned by the Outlook composition.",
+          message: "Office.js is owned by the Office.js host compositions.",
         },
       ],
     },
@@ -256,9 +276,106 @@ const eslintConfig = [
         {
           patterns: [
             {
-              group: ["**/Teams*", "**/teams/**", "@microsoft/teams-js"],
+              group: [
+                "**/Teams*",
+                "**/teams/**",
+                "@microsoft/teams-js",
+                "**/Word*",
+                "**/word/**",
+                "**/Excel*",
+                "**/excel/**",
+                "**/PowerPoint*",
+                "**/powerpoint/**",
+              ],
               message:
-                "The Outlook composition is a peer of the Teams one: only one host SDK and one set of registry overrides per document.",
+                "The Outlook composition is a peer of the other host compositions: only one host SDK and one set of registry overrides per document.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/word/**/*.ts", "src/word/**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "**/Outlook*",
+                "**/outlook/**",
+                "**/sessionPolicy/**",
+                "**/useOutlook*",
+                "**/Teams*",
+                "**/teams/**",
+                "@microsoft/teams-js",
+                "**/Excel*",
+                "**/excel/**",
+                "**/PowerPoint*",
+                "**/powerpoint/**",
+              ],
+              message:
+                "The Word composition is a peer of the other host compositions: only one host SDK and one set of registry overrides per document.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/excel/**/*.ts", "src/excel/**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "**/Outlook*",
+                "**/outlook/**",
+                "**/sessionPolicy/**",
+                "**/useOutlook*",
+                "**/Teams*",
+                "**/teams/**",
+                "@microsoft/teams-js",
+                "**/Word*",
+                "**/word/**",
+                "**/PowerPoint*",
+                "**/powerpoint/**",
+              ],
+              message:
+                "The Excel composition is a peer of the other host compositions: only one host SDK and one set of registry overrides per document.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/powerpoint/**/*.ts", "src/powerpoint/**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "**/Outlook*",
+                "**/outlook/**",
+                "**/sessionPolicy/**",
+                "**/useOutlook*",
+                "**/Teams*",
+                "**/teams/**",
+                "@microsoft/teams-js",
+                "**/Word*",
+                "**/word/**",
+                "**/Excel*",
+                "**/excel/**",
+              ],
+              message:
+                "The PowerPoint composition is a peer of the other host compositions: only one host SDK and one set of registry overrides per document.",
             },
           ],
         },

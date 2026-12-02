@@ -8,25 +8,32 @@ use std::sync::Arc;
 
 use crate::config::AppConfig;
 
+pub mod branding;
 pub mod component_kits;
 pub mod desktop_sidecar;
+pub mod desktop_ui;
 pub mod experience_policy;
 pub mod frontend_bundles;
 pub mod runtime;
+pub mod teams;
 pub mod translations;
 
 use component_kits::ComponentKitDistribution;
 use desktop_sidecar::DesktopSidecarDistribution;
 use frontend_bundles::FrontendBundles;
+use teams::TeamsAppDistribution;
 use translations::TranslationDistribution;
 
 /// The complete set of artifacts available to one Erato process.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, erato_memory::HeapSize)]
 pub struct Distribution {
+    pub branding: branding::BrandingAssets,
     pub frontend_bundles: FrontendBundles,
     pub component_kits: ComponentKitDistribution,
     pub translations: TranslationDistribution,
+    #[heap_size(opaque)]
     pub desktop_sidecar: Option<Arc<DesktopSidecarDistribution>>,
+    pub teams_app: Option<Arc<TeamsAppDistribution>>,
 }
 
 impl Distribution {
@@ -38,12 +45,30 @@ impl Distribution {
         let translations =
             TranslationDistribution::discover(config, &frontend_bundles, &component_kits);
         let desktop_sidecar = load_desktop_sidecar(config);
+        let teams_app = load_teams_app(config);
 
         Self {
+            branding: branding::BrandingAssets::from_config(config),
             frontend_bundles,
             component_kits,
             translations,
             desktop_sidecar,
+            teams_app,
+        }
+    }
+}
+
+fn load_teams_app(config: &AppConfig) -> Option<Arc<TeamsAppDistribution>> {
+    if !config.integrations.ms_office.teams.enabled {
+        return None;
+    }
+    match TeamsAppDistribution::load(&config.integrations.ms_office.addin.frontend_bundle_path) {
+        Ok(distribution) => Some(Arc::new(
+            distribution.with_branding(branding::BrandingAssets::from_config(config)),
+        )),
+        Err(error) => {
+            tracing::error!(%error, "Teams app distribution is enabled but could not be loaded");
+            None
         }
     }
 }

@@ -23,7 +23,46 @@ pub const POSTGRES_QUERY_ARCHIVE_STALE_DELEGATED_RUNS: &str = "archive_stale_del
 pub const POSTGRES_QUERY_CHAT_GENERATION_IS_RUNNING: &str = "chat_generation_is_running";
 pub const POSTGRES_QUERY_COUNT_BACKGROUND_DELEGATED_RUNS: &str = "count_background_delegated_runs";
 pub const POSTGRES_QUERY_DELEGATION_TIMEOUT_BACKSTOP: &str = "delegation_timeout_backstop";
-
+pub const POSTGRES_QUERY_GENERATION_TRY_START: &str = "generation_try_start";
+pub const POSTGRES_QUERY_GENERATION_LEASE_HOLDER: &str = "generation_lease_holder";
+pub const POSTGRES_QUERY_GENERATION_DISPLACED: &str = "generation_displaced";
+pub const POSTGRES_QUERY_RESOLVE_SYSTEM_DELIVERED_TIP: &str = "resolve_system_delivered_tip";
+pub const POSTGRES_QUERY_MARK_RUN_ADOPTED: &str = "mark_run_adopted";
+pub const POSTGRES_QUERY_REDELIVER_BRANCHED_RESULTS: &str = "redeliver_branched_results";
+pub const POSTGRES_QUERY_DELIVERY_RECORD: &str = "delivery_record";
+pub const POSTGRES_QUERY_DELIVERY_CLAIM: &str = "delivery_claim";
+pub const POSTGRES_QUERY_DELIVERY_STATE_SET: &str = "delivery_state_set";
+pub const POSTGRES_QUERY_DELIVERY_NEXT_PENDING: &str = "delivery_next_pending";
+pub const POSTGRES_QUERY_DELIVERY_DUPLICATE_PROBE: &str = "delivery_duplicate_probe";
+pub const POSTGRES_QUERY_DELIVERY_SWEEP_REQUEUE: &str = "delivery_sweep_requeue";
+pub const POSTGRES_QUERY_DELIVERY_SWEEP_SCAN: &str = "delivery_sweep_scan";
+pub const POSTGRES_QUERY_DELIVERY_SWEEP_CLAIM: &str = "delivery_sweep_claim";
+pub const POSTGRES_QUERY_INTERRUPTED_PARTS_SCAN: &str = "interrupted_parts_scan";
+pub const POSTGRES_QUERY_INTERRUPTED_PARTS_SETTLE: &str = "interrupted_parts_settle";
+pub const POSTGRES_QUERY_INTERRUPTED_PARTS_LIVE_CHILDREN: &str = "interrupted_parts_live_children";
+pub const POSTGRES_QUERY_WAITING_PARENTS_SCAN: &str = "waiting_parents_scan";
+pub const POSTGRES_QUERY_WAITING_PARENT_SYNC: &str = "waiting_parent_sync";
+pub const POSTGRES_QUERY_DELIVERY_REARM: &str = "delivery_rearm";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_SCHEDULE: &str = "scheduled_delivery_schedule";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_SCHEDULE_ONCE: &str =
+    "scheduled_delivery_schedule_once";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_CANCEL: &str = "scheduled_delivery_cancel";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_SNOOZE: &str = "scheduled_delivery_snooze";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_COUNT_DELIVERED: &str =
+    "scheduled_delivery_count_delivered";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_RECLAIM: &str = "scheduled_delivery_reclaim";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_CLAIM: &str = "scheduled_delivery_claim";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_TOUCH: &str = "scheduled_delivery_touch";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_SETTLE: &str = "scheduled_delivery_settle";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_RETRY: &str = "scheduled_delivery_retry";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_DEFER: &str = "scheduled_delivery_defer";
+pub const POSTGRES_QUERY_SCHEDULED_DELIVERY_ARM_ACTIONS: &str = "scheduled_delivery_arm_actions";
+/// Terminal outcome of ONE delegated run, using the listing's own expression.
+pub const POSTGRES_QUERY_DELEGATED_RUN_OUTCOME: &str = "delegated_run_outcome";
+/// Whether a retry of a given failed run is already working.
+pub const POSTGRES_QUERY_DELEGATION_RETRY_IN_FLIGHT: &str = "delegation_retry_in_flight";
+/// The origin `delegate_task` call a child run answers.
+pub const POSTGRES_QUERY_DELEGATION_TOOL_CALL: &str = "delegation_tool_call";
 pub const KNOWN_POSTGRES_QUERY_IDS: &[&str] = &[
     POSTGRES_QUERY_VERIFY_LATEST_MIGRATION,
     POSTGRES_QUERY_LIST_RECENT_CHATS,
@@ -49,4 +88,36 @@ pub const KNOWN_POSTGRES_QUERY_IDS: &[&str] = &[
     POSTGRES_QUERY_CHAT_GENERATION_IS_RUNNING,
     POSTGRES_QUERY_COUNT_BACKGROUND_DELEGATED_RUNS,
     POSTGRES_QUERY_DELEGATION_TIMEOUT_BACKSTOP,
+    POSTGRES_QUERY_GENERATION_TRY_START,
+    POSTGRES_QUERY_GENERATION_LEASE_HOLDER,
+    POSTGRES_QUERY_GENERATION_DISPLACED,
+    POSTGRES_QUERY_RESOLVE_SYSTEM_DELIVERED_TIP,
+    POSTGRES_QUERY_MARK_RUN_ADOPTED,
+    POSTGRES_QUERY_REDELIVER_BRANCHED_RESULTS,
+    POSTGRES_QUERY_DELIVERY_RECORD,
+    POSTGRES_QUERY_DELIVERY_CLAIM,
+    POSTGRES_QUERY_DELIVERY_STATE_SET,
+    POSTGRES_QUERY_DELIVERY_NEXT_PENDING,
+    POSTGRES_QUERY_DELIVERY_DUPLICATE_PROBE,
+    POSTGRES_QUERY_DELIVERY_SWEEP_REQUEUE,
+    POSTGRES_QUERY_DELIVERY_SWEEP_SCAN,
+    POSTGRES_QUERY_DELIVERY_SWEEP_CLAIM,
+    POSTGRES_QUERY_INTERRUPTED_PARTS_SCAN,
+    POSTGRES_QUERY_INTERRUPTED_PARTS_SETTLE,
+    POSTGRES_QUERY_INTERRUPTED_PARTS_LIVE_CHILDREN,
+    POSTGRES_QUERY_DELIVERY_REARM,
+    POSTGRES_QUERY_DELEGATED_RUN_OUTCOME,
+    POSTGRES_QUERY_DELEGATION_RETRY_IN_FLIGHT,
+    POSTGRES_QUERY_DELEGATION_TOOL_CALL,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_SCHEDULE,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_SCHEDULE_ONCE,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_CANCEL,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_SNOOZE,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_COUNT_DELIVERED,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_RECLAIM,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_CLAIM,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_TOUCH,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_SETTLE,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_RETRY,
+    POSTGRES_QUERY_SCHEDULED_DELIVERY_ARM_ACTIONS,
 ];

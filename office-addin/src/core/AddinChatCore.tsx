@@ -2,6 +2,7 @@ import {
   ChatErrorBoundary,
   ChatInputControlsProvider,
   ChatMessage,
+  ClientOperationPoller,
   DefaultMessageControls,
   DelegatedRunOpenProvider,
   DelegatedRunsSection,
@@ -9,6 +10,7 @@ import {
   FeedbackCommentDialog,
   FeedbackViewDialog,
   FilePreviewModal,
+  McpSettingsOpenProvider,
   MessageEditProvider,
   MessageList,
   SidebarToggle,
@@ -20,13 +22,16 @@ import {
   transformEmailFencesForCopy,
   useActiveModelSelection,
   useChatCanEdit,
-  useChatContext,
   useChatHeader,
+  useChatSession,
+  useChatTranscript,
   useConversationDropzone,
   useFileCapabilitiesContext,
+  useFileUploadStore,
   useFilePreviewModal,
   useFileUploadWithTokenCheck,
   useGenerationIndicatorCount,
+  useMcpBrowserAuthorization,
   useMessageFeedback,
   useModelSwitches,
   useProfile,
@@ -34,6 +39,8 @@ import {
   useUploadFeature,
   type ActionFacetRequest,
   type AssistantMention,
+  type ReasoningEfforts,
+  type ChatContextValue,
   type ChatInputControlsHandle,
   type ChatMessageProps,
   type DelegatedRunsSectionProps,
@@ -42,6 +49,7 @@ import {
   type MessageAction,
   type MessageControlsComponent,
   type MessageControlsContext,
+  type SendMessagePreparation,
   type SidebarToggleProps,
 } from "@erato/frontend/library";
 import { plural, t } from "@lingui/core/macro";
@@ -50,7 +58,12 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { AddinChatInputCore } from "./AddinChatInputCore";
 import { AddinHistoryDrawerCore } from "./AddinHistoryDrawerCore";
-import { AddinSettingsDialogCore } from "./AddinSettingsDialogCore";
+import {
+  AddinSettingsDialogCore,
+  type AddinSettingsTab,
+} from "./AddinSettingsDialogCore";
+import { useAvailableActionFacetIds } from "./clientActions/useAvailableActionFacets";
+import { draftEffortArgs } from "./draftEffortArgs";
 
 import type {
   ComponentProps,
@@ -68,6 +81,34 @@ export interface AddinChatHostCallbacks {
   beforeRegenerate?: (assistantMessageId: string) => void;
 }
 
+/**
+ * Host capture that runs after the message is shown and before the request is
+ * built. A dropped send returns the draft to the composer.
+ */
+export interface AddinSendPreparation {
+  label?: string;
+  /** Resolving null drops the send. */
+  run: (signal: AbortSignal) => Promise<{
+    actionFacet?: ActionFacetRequest;
+    hostContextIdentity: string | null;
+  } | null>;
+  /** Called once when the send is dropped before it reaches the server. */
+  onAbandoned?: () => void;
+}
+
+/** An earlier message about to run again, as it was sent. */
+export interface AddinRerunRequest {
+  message: string;
+  inputFileIds: string[];
+  actionFacetId?: string;
+}
+
+/** A host's step for a regenerate or edit, so the run gets the host context as it is now.
+ * Undefined runs it with the context stored on the message; "busy" drops the request. */
+export type AddinRerunPreparer = (
+  request: AddinRerunRequest,
+) => AddinSendPreparation | "busy" | undefined;
+
 export interface AddinChatInputRenderProps {
   ref: MutableRefObject<ChatInputControlsHandle | null>;
   onSendMessage: (
@@ -82,9 +123,13 @@ export interface AddinChatInputRenderProps {
     mcpWriteToolsEnabled?: boolean,
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
+    prepare?: AddinSendPreparation,
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onFilePreview: (file: FileUploadItem) => void;
   handleFileAttachments: (files: FileUploadItem[]) => void;
+  /** Where the host input registers its step for regenerates and edits. */
+  rerunPreparationRef?: MutableRefObject<AddinRerunPreparer | null>;
   chatId: string | null;
   assistantId?: string;
   isLoading: boolean;
@@ -104,25 +149,28 @@ export interface AddinChatController {
   assistantId?: string;
   maxFiles: number;
   chatInputControlsRef: MutableRefObject<ChatInputControlsHandle | null>;
+  rerunPreparationRef: MutableRefObject<AddinRerunPreparer | null>;
   chatInputControls: {
     setDraftMessage: (message: string, options?: { focus?: boolean }) => void;
+    appendToDraft: (block: string) => void;
     focusInput: () => void;
     setSelectedFacetIds: (facetIds: string[]) => void;
     toggleFacetId: (facetId: string) => void;
     setSelectedChatProviderId: (chatProviderId: string) => void;
     addUploadedFiles: (files: FileUploadItem[]) => void;
+    removeUploadedFiles: (fileIds: string[]) => void;
     clearQueuedMessage: () => void;
   };
   hostCallbacksRef: MutableRefObject<AddinChatHostCallbacks>;
-  messages: ReturnType<typeof useChatContext>["messages"];
+  messages: ChatContextValue["messages"];
   messageOrder: string[];
   modelSwitches: ReturnType<typeof useModelSwitches>;
   isMessagingLoading: boolean;
   isPendingResponse: boolean;
-  chats: ReturnType<typeof useChatContext>["chats"];
+  chats: ChatContextValue["chats"];
   currentChatId: string | null;
-  createNewChat: ReturnType<typeof useChatContext>["createNewChat"];
-  refetchHistory: ReturnType<typeof useChatContext>["refetchHistory"];
+  createNewChat: ChatContextValue["createNewChat"];
+  refetchHistory: ChatContextValue["refetchHistory"];
   profile: ReturnType<typeof useProfile>["profile"];
   acceptedFileTypes: ReturnType<typeof getSupportedFileTypes>;
   availableModels: ReturnType<
@@ -155,7 +203,11 @@ export interface AddinChatController {
   standardMessageActionHandler: ReturnType<typeof useStandardMessageActions>;
   feedback: ReturnType<typeof useMessageFeedback>;
   isSettingsOpen: boolean;
+  /** Closing also forgets the tab a caller asked for. */
   setIsSettingsOpen: (isOpen: boolean) => void;
+  /** The tab the settings open on, when a caller asked for one. */
+  settingsTab: AddinSettingsTab | undefined;
+  openSettingsOnTab: (tab: AddinSettingsTab) => void;
   isHistoryMenuOpen: boolean;
   setIsHistoryMenuOpen: (isOpen: boolean) => void;
   /** Strip explaining a state that refuses messages; null when none does. */
@@ -201,11 +253,14 @@ function useAddinChatController({
   maxFiles: number;
 }): AddinChatController {
   const chatInputControlsRef = useRef<ChatInputControlsHandle | null>(null);
+  const rerunPreparationRef = useRef<AddinRerunPreparer | null>(null);
   const hostCallbacksRef = useRef<AddinChatHostCallbacks>({});
   const chatInputControls = useMemo(
     () => ({
       setDraftMessage: (message: string, options?: { focus?: boolean }) =>
         chatInputControlsRef.current?.setDraftMessage(message, options),
+      appendToDraft: (block: string) =>
+        chatInputControlsRef.current?.appendToDraft?.(block),
       focusInput: () => chatInputControlsRef.current?.focusInput(),
       setSelectedFacetIds: (facetIds: string[]) =>
         chatInputControlsRef.current?.setSelectedFacetIds(facetIds),
@@ -215,13 +270,36 @@ function useAddinChatController({
         chatInputControlsRef.current?.setSelectedChatProviderId(chatProviderId),
       addUploadedFiles: (files: FileUploadItem[]) =>
         chatInputControlsRef.current?.addUploadedFiles(files),
+      removeUploadedFiles: (fileIds: string[]) =>
+        chatInputControlsRef.current?.removeUploadedFiles(fileIds),
       clearQueuedMessage: () =>
         chatInputControlsRef.current?.clearQueuedMessage(),
     }),
     [],
   );
+  // The composer clears its draft right after submit, before a prepared send
+  // can fail, so the files are resolved while they are still attached.
+  const snapshotDraft = useCallback(
+    (message: string, inputFileIds?: string[]) => {
+      const uploaded = useFileUploadStore.getState().uploadedFiles;
+      const files = (inputFileIds ?? [])
+        .map((fileId) => uploaded.find((file) => file.id === fileId))
+        .filter((file): file is FileUploadItem => file !== undefined);
+      return () => {
+        const controls = chatInputControlsRef.current;
+        if (!controls) return;
+        controls.setDraftMessage(message, { focus: true });
+        if (files.length > 0) controls.addUploadedFiles(files);
+      };
+    },
+    [],
+  );
 
-  const chat = useChatContext();
+  // The session keeps its identity while a reply streams, so the handlers
+  // built on it, and the edit context, do too; handlers read the messages
+  // through getTranscript.
+  const chat = useChatSession();
+  const { messages, messageOrder } = useChatTranscript();
   const { profile } = useProfile();
   const { capabilities } = useFileCapabilitiesContext();
   // In the pane a chat opens through the session controller, the same path
@@ -235,18 +313,22 @@ function useAddinChatController({
     () => ({ onOpenOrigin: openChatById }),
     [openChatById],
   );
-  const { header: chatHeader, composerLocked } = useChatHeader(
+  const { header: chatHeader, composerLocked: runLocked } = useChatHeader(
     chat.currentChatId,
     runHeaderOptions,
   );
+  // A regenerate or edit whose host step is still reading holds the composer like a send does.
+  const [rerunning, setRerunning] = useState(false);
+  const rerunningRef = useRef(false);
+  const composerLocked = runLocked || rerunning;
   const openDelegatedRun = useCallback<
     NonNullable<DelegatedRunsSectionProps["onOpenRun"]>
   >((run) => openChatById(run.id), [openChatById]);
   const { availableModels, selectedModel, setSelectedModel, isSelectionReady } =
     useActiveModelSelection({ initialModel: chat.currentChatLastModel });
   const modelSwitches = useModelSwitches(
-    chat.messages,
-    chat.messageOrder,
+    messages,
+    messageOrder,
     availableModels,
   );
   const acceptedFileTypes = useMemo(
@@ -294,8 +376,36 @@ function useAddinChatController({
       mcpWriteToolsEnabled,
       disabledMcpServerIds,
       disabledMcpTools,
+      prepare,
+      reasoningEfforts,
     ) => {
-      hostCallbacksRef.current.beforeSend?.(hostContextIdentity);
+      if (!prepare) {
+        hostCallbacksRef.current.beforeSend?.(hostContextIdentity);
+      }
+      const restoreDraft = prepare
+        ? snapshotDraft(message, inputFileIds)
+        : null;
+      const preparation: [SendMessagePreparation?, ReasoningEfforts?] = prepare
+        ? [
+            {
+              label: prepare.label,
+              run: async (signal: AbortSignal) => {
+                const prepared = await prepare.run(signal);
+                if (!prepared || signal.aborted) return null;
+                // The host context is only known once the capture has finished.
+                hostCallbacksRef.current.beforeSend?.(
+                  prepared.hostContextIdentity,
+                );
+                return { actionFacet: prepared.actionFacet };
+              },
+              onAbandoned: () => {
+                prepare.onAbandoned?.();
+                restoreDraft?.();
+              },
+            } satisfies SendMessagePreparation,
+          ]
+        : [];
+      if (reasoningEfforts) preparation[1] = reasoningEfforts;
       // No history refetch here: sendMessage resolves at dispatch, before
       // the server lists the chat, and the messaging pipeline already
       // invalidates the recent-chats listings when the stream completes.
@@ -311,25 +421,99 @@ function useAddinChatController({
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        ...preparation,
       );
     },
-    [assistantId, chat],
+    [assistantId, chat, snapshotDraft],
   );
   const cancelEdit = useCallback(() => setEditingMessageId(null), []);
+  /** Runs `start` after the host's rerun step, with the action facet it prepared; false when the
+   * request was refused. A dropped step runs nothing. */
+  const rerun = useCallback(
+    (
+      request: AddinRerunRequest | undefined,
+      before: () => void,
+      start: (actionFacet?: ActionFacetRequest) => void,
+    ): boolean => {
+      if (rerunningRef.current) return false;
+      const prepare = request && rerunPreparationRef.current?.(request);
+      if (prepare === "busy") return false;
+      // The host's own callback first: the rerun step stages what it captures after it.
+      before();
+      if (!prepare) {
+        start();
+        return true;
+      }
+      rerunningRef.current = true;
+      setRerunning(true);
+      const settle = () => {
+        rerunningRef.current = false;
+        setRerunning(false);
+      };
+      void prepare.run(new AbortController().signal).then(
+        (prepared) => {
+          settle();
+          if (prepared) start(prepared.actionFacet);
+          else prepare.onAbandoned?.();
+        },
+        () => {
+          settle();
+          prepare.onAbandoned?.();
+        },
+      );
+      return true;
+    },
+    [],
+  );
+  const rerunRequest = useCallback(
+    (
+      userMessageId: string | undefined,
+      overrides?: Partial<AddinRerunRequest>,
+    ): AddinRerunRequest | undefined => {
+      const original = userMessageId
+        ? chat.getTranscript().messages[userMessageId]
+        : undefined;
+      if (!original || original.role !== "user") return undefined;
+      return {
+        message: extractTextFromContent(original.content),
+        inputFileIds: original.input_files_ids ?? [],
+        actionFacetId: original.action_facet_id,
+        ...overrides,
+      };
+    },
+    [chat],
+  );
   const handleEditSubmit = useCallback(
     (messageId: string, newContent: string, replaceInputFileIds: string[]) => {
       if (chat.isPendingResponse) return;
-      chatInputControlsRef.current?.clearQueuedMessage();
-      setEditingMessageId(null);
-      hostCallbacksRef.current.beforeEdit?.(messageId);
-      void chat.editMessage(
-        messageId,
-        newContent,
-        replaceInputFileIds,
-        activeSelectedFacetIds,
+      // The editor stays open until the edit goes out, so a dropped one keeps its text.
+      rerun(
+        rerunRequest(messageId, {
+          message: newContent,
+          inputFileIds: replaceInputFileIds,
+        }),
+        () => hostCallbacksRef.current.beforeEdit?.(messageId),
+        (actionFacet) => {
+          chatInputControlsRef.current?.clearQueuedMessage();
+          void chat.editMessage(
+            messageId,
+            newContent,
+            replaceInputFileIds,
+            activeSelectedFacetIds,
+            actionFacet,
+            () => setEditingMessageId(null),
+          );
+        },
       );
     },
-    [activeSelectedFacetIds, chat],
+    [activeSelectedFacetIds, chat, rerun, rerunRequest],
+  );
+  // An edit sends the stored facet again only while the server still offers
+  // it, so the editor shows its chip only then.
+  const availableActionFacetIds = useAvailableActionFacetIds();
+  const isActionFacetAvailable = useCallback(
+    (facetId: string) => availableActionFacetIds.has(facetId),
+    [availableActionFacetIds],
   );
   const messageEditValue = useMemo(
     () => ({
@@ -341,6 +525,7 @@ function useAddinChatController({
       chatId: chat.currentChatId,
       assistantId,
       chatProviderId: selectedModel?.chat_provider_id,
+      isActionFacetAvailable,
     }),
     [
       assistantId,
@@ -349,15 +534,28 @@ function useAddinChatController({
       chat.isPendingResponse,
       editingMessageId,
       handleEditSubmit,
+      isActionFacetAvailable,
       selectedModel?.chat_provider_id,
     ],
   );
   const handleRegenerate = useCallback(
     (assistantMessageId: string) => {
-      hostCallbacksRef.current.beforeRegenerate?.(assistantMessageId);
-      void chat.regenerateMessage(assistantMessageId, activeSelectedFacetIds);
+      if (chat.isPendingResponse) return;
+      rerun(
+        rerunRequest(
+          chat.getTranscript().messages[assistantMessageId]
+            ?.previous_message_id,
+        ),
+        () => hostCallbacksRef.current.beforeRegenerate?.(assistantMessageId),
+        (actionFacet) =>
+          void chat.regenerateMessage(
+            assistantMessageId,
+            activeSelectedFacetIds,
+            actionFacet,
+          ),
+      );
     },
-    [activeSelectedFacetIds, chat],
+    [activeSelectedFacetIds, chat, rerun, rerunRequest],
   );
 
   const preview = useFilePreviewModal();
@@ -378,7 +576,9 @@ function useAddinChatController({
     async (action: MessageAction): Promise<boolean> => {
       if (action.type !== "copy") return false;
       const textContent = transformEmailFencesForCopy(
-        extractTextFromContent(chat.messages[action.messageId]?.content),
+        extractTextFromContent(
+          chat.getTranscript().messages[action.messageId]?.content,
+        ),
       );
       if (!textContent) return false;
       try {
@@ -403,10 +603,10 @@ function useAddinChatController({
         }
       }
     },
-    [chat.messages],
+    [chat],
   );
   const standardMessageActionHandler = useStandardMessageActions({
-    messages: chat.messages,
+    messages,
     onBeginEdit: setEditingMessageId,
     handleRegenerate,
     handleFeedbackSubmit: feedback.handleFeedbackSubmit,
@@ -434,17 +634,31 @@ function useAddinChatController({
       ) as ComponentType<ChatMessageProps>,
     [],
   );
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpenState] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<
+    AddinSettingsTab | undefined
+  >();
+  const setIsSettingsOpen = useCallback((isOpen: boolean) => {
+    if (!isOpen) {
+      setSettingsTab(undefined);
+    }
+    setIsSettingsOpenState(isOpen);
+  }, []);
+  const openSettingsOnTab = useCallback((tab: AddinSettingsTab) => {
+    setSettingsTab(tab);
+    setIsSettingsOpenState(true);
+  }, []);
   const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(false);
 
   return {
     assistantId,
     maxFiles,
     chatInputControlsRef,
+    rerunPreparationRef,
     chatInputControls,
     hostCallbacksRef,
-    messages: chat.messages,
-    messageOrder: chat.messageOrder,
+    messages,
+    messageOrder,
     modelSwitches,
     isMessagingLoading: chat.isMessagingLoading,
     isPendingResponse: chat.isPendingResponse,
@@ -479,6 +693,8 @@ function useAddinChatController({
     feedback,
     isSettingsOpen,
     setIsSettingsOpen,
+    settingsTab,
+    openSettingsOnTab,
     isHistoryMenuOpen,
     setIsHistoryMenuOpen,
     chatHeader,
@@ -490,7 +706,36 @@ function useAddinChatController({
 
 type ConversationDropzone = ReturnType<typeof useConversationDropzone>;
 
-function NeutralAddinChatHost({ controller }: AddinChatHostProps) {
+/**
+ * The neutral host around a composer of the caller's choosing, so a host that
+ * only adds context chips (Teams) keeps the neutral dropzone and send mapping.
+ * Call it at module scope: each call is a new component type.
+ */
+export function createNeutralAddinChatHost(
+  Input: typeof AddinChatInputCore = AddinChatInputCore,
+  { supportsDisclaimers = false } = {},
+): ComponentType<AddinChatHostProps> {
+  return function NeutralHost({ controller }: AddinChatHostProps) {
+    return (
+      <NeutralAddinChatHostView
+        controller={controller}
+        Input={Input}
+        supportsDisclaimers={supportsDisclaimers}
+      />
+    );
+  };
+}
+
+const NeutralAddinChatHost = createNeutralAddinChatHost();
+
+function NeutralAddinChatHostView({
+  controller,
+  Input,
+  supportsDisclaimers,
+}: AddinChatHostProps & {
+  Input: typeof AddinChatInputCore;
+  supportsDisclaimers: boolean;
+}) {
   const { maxSizeBytes, maxSizeFormatted } = useUploadFeature();
   const dropzone = useConversationDropzone({
     uploadFiles: controller.uploadFiles,
@@ -508,7 +753,7 @@ function NeutralAddinChatHost({ controller }: AddinChatHostProps) {
       dropzone={dropzone}
       showDropOverlay={dropzone.isDragActive && dropzone.isDragAccept}
       renderInput={(props) => (
-        <AddinChatInputCore
+        <Input
           {...props}
           onSendMessage={(
             message,
@@ -520,6 +765,7 @@ function NeutralAddinChatHost({ controller }: AddinChatHostProps) {
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
+            reasoningEfforts,
           ) =>
             props.onSendMessage(
               message,
@@ -533,12 +779,53 @@ function NeutralAddinChatHost({ controller }: AddinChatHostProps) {
               mcpWriteToolsEnabled,
               disabledMcpServerIds,
               disabledMcpTools,
+              ...draftEffortArgs(reasoningEfforts),
             )
           }
         />
       )}
-      renderSettings={(props) => <AddinSettingsDialogCore {...props} />}
+      renderSettings={(props) => (
+        <AddinSettingsDialogCore
+          {...props}
+          supportsDisclaimers={supportsDisclaimers}
+        />
+      )}
     />
+  );
+}
+
+/**
+ * How surfaces deep in the messages and the composer open what the web app
+ * reaches through routes: a delegated run opens through the session
+ * controller, and the MCP server settings open in the pane's own settings.
+ * Connecting one server authorizes it in the browser, as those settings do,
+ * because the OAuth round-trip is web-shaped.
+ */
+function AddinPaneOpenProviders({
+  controller,
+  children,
+}: {
+  controller: AddinChatController;
+  children: ReactNode;
+}) {
+  const authorizeInBrowser = useMcpBrowserAuthorization();
+  const { openChatById, openSettingsOnTab } = controller;
+  const openMcpSettings = useCallback(
+    (serverId?: string) => {
+      if (serverId) {
+        authorizeInBrowser(serverId);
+        return;
+      }
+      openSettingsOnTab("serversTools");
+    },
+    [authorizeInBrowser, openSettingsOnTab],
+  );
+  return (
+    <DelegatedRunOpenProvider onOpen={openChatById}>
+      <McpSettingsOpenProvider onOpen={openMcpSettings}>
+        {children}
+      </McpSettingsOpenProvider>
+    </DelegatedRunOpenProvider>
   );
 }
 
@@ -565,6 +852,7 @@ export function AddinChatCoreView({
   renderSettings: (props: {
     isOpen: boolean;
     onClose: () => void;
+    openTab?: AddinSettingsTab;
   }) => ReactNode;
   /** Forwarded into the history drawer's future-section slots. */
   drawerSectionsBeforeHistory?: ReactNode;
@@ -623,6 +911,7 @@ export function AddinChatCoreView({
     onSendMessage: controller.handleSendMessage,
     onFilePreview: controller.openPreviewModal,
     handleFileAttachments: () => {},
+    rerunPreparationRef: controller.rerunPreparationRef,
     chatId: controller.currentChatId,
     assistantId: controller.assistantId,
     isLoading: controller.isMessagingLoading,
@@ -640,16 +929,18 @@ export function AddinChatCoreView({
 
   return (
     <ChatInputControlsProvider value={controller.chatInputControls}>
-      {/* Deep message surfaces (the trace's open-run affordance) open chats
-          through the session controller instead of routes the pane lacks. */}
-      <DelegatedRunOpenProvider onOpen={controller.openChatById}>
+      {/* Deep message and composer surfaces open delegated runs and the MCP
+          server settings through the pane instead of routes it lacks. */}
+      <AddinPaneOpenProviders controller={controller}>
+        <ClientOperationPoller />
         <div className="app-shell-skin relative flex size-full min-w-0 flex-col">
           {TopLeftAccessory ? (
             // A kit accessory earns a header row and the trigger joins it in
             // flow, so neither can land on the other at any pane width.
-            // pr-12, not pr-10: the start-view toggle is 8px plus up to 36px.
+            // pr-12, not pr-10: the start-view toggle is 8px plus up to 36px,
+            // and up to the touch target on a phone-sized touch pane.
             <div
-              className={`flex min-w-0 items-center${hasStartViewToggle ? " pr-12" : ""}`}
+              className={`flex min-w-0 items-center${hasStartViewToggle ? " pr-12 touch-phone:pr-[calc(var(--touch-target-min)+0.75rem)]" : ""}`}
               data-ui="addin-chat-header"
             >
               {/* In flow beside the accessory, where the frame is all the
@@ -730,7 +1021,7 @@ export function AddinChatCoreView({
                 // sits on the header's title; with a header row the trigger
                 // is in flow and needs no clearance.
                 <div
-                  className={`relative z-10 shrink-0 border-b border-theme-border bg-[var(--theme-shell-page)] p-3${TopLeftAccessory ? "" : " pl-10"}${hasStartViewToggle && !TopLeftAccessory ? " pr-10" : ""}`}
+                  className={`relative z-10 shrink-0 border-b border-theme-border bg-[var(--theme-shell-page)] p-3${TopLeftAccessory ? "" : " pl-10 touch-phone:pl-[calc(var(--touch-target-min)+0.75rem)]"}${hasStartViewToggle && !TopLeftAccessory ? " pr-10 touch-phone:pr-[calc(var(--touch-target-min)+0.75rem)]" : ""}`}
                 >
                   {controller.chatHeader}
                 </div>
@@ -788,6 +1079,7 @@ export function AddinChatCoreView({
                 : false
             }
             error={feedback.feedbackViewDialogState.error}
+            isRemoving={feedback.feedbackViewDialogState.isRemoving}
           />
           <FeedbackCommentDialog
             isOpen={feedback.feedbackDialogState.isOpen}
@@ -801,6 +1093,7 @@ export function AddinChatCoreView({
           {renderSettings({
             isOpen: controller.isSettingsOpen,
             onClose: () => controller.setIsSettingsOpen(false),
+            openTab: controller.settingsTab,
           })}
           <AddinHistoryDrawerCore
             isOpen={controller.isHistoryMenuOpen}
@@ -811,7 +1104,7 @@ export function AddinChatCoreView({
             sectionsAfterHistory={drawerSectionsAfterHistory}
           />
         </div>
-      </DelegatedRunOpenProvider>
+      </AddinPaneOpenProviders>
     </ChatInputControlsProvider>
   );
 }

@@ -1,10 +1,6 @@
 #!/usr/bin/env node
-// Validates manifests/manifest.xml AS THE BACKEND SERVES IT. `office:validate`
-// runs the validator over the raw template, whose {{…}} tokens fail before
-// the schema is even reached, so the manifest customers actually upload was
-// never validated. This substitutes the placeholders the way router.rs does,
-// renders the launch-event blocks both absent and present, and validates
-// each result against Microsoft's schema service (network required).
+// Resolve placeholders before schema validation; otherwise invalid URLs hide structural errors.
+// Uses the Microsoft manifest validator, which requires network access.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +8,19 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const template = readFileSync(join(root, "manifests/manifest.xml"), "utf8");
+
+const MANIFESTS = [
+  { name: "manifest.xml", launchEvents: true },
+  {
+    name: "manifest-exchange-server.xml",
+    templateName: "manifest.xml",
+    launchEvents: false,
+  },
+  { name: "manifest-document.xml", launchEvents: false },
+  { name: "manifest-document.xml", launchEvents: false, sharepoint: true },
+  { name: "manifest-presentation.xml", launchEvents: false },
+  { name: "manifest-presentation.xml", launchEvents: false, sharepoint: true },
+];
 
 // Synthetic values in the shape the backend renders. The version is the one
 // value that cannot mirror production: the backend derives it from the crate
@@ -53,18 +61,44 @@ const LAUNCH_EVENT_BLOCKS = {
 <bt:Url id="launchEventScriptUrl" DefaultValue="https://example.com/public/component-kits/example/launchevent.js"/>`,
 };
 
-function render({ withLaunchEvents }) {
+function render({ manifest, template, withLaunchEvents }) {
+  const isExchangeServer = manifest.name === "manifest-exchange-server.xml";
+  const isOutlookManifest =
+    (manifest.templateName ?? manifest.name) === "manifest.xml";
   let rendered = template.replaceAll(
     "https://localhost:3002",
     "https://example.com",
   );
+  const start = "<!-- OFFICE_ADDIN_DOCUMENT_COMMANDS_START -->";
+  const end = "<!-- OFFICE_ADDIN_DOCUMENT_COMMANDS_END -->";
+  if (manifest.sharepoint) {
+    if (!rendered.includes(start) || !rendered.includes(end)) {
+      throw new Error(
+        `${manifest.name} is missing its command section markers`,
+      );
+    }
+    rendered =
+      rendered.slice(0, rendered.indexOf(start)) +
+      rendered.slice(rendered.indexOf(end) + end.length);
+    if (rendered.includes("VersionOverrides"))
+      throw new Error("SharePoint variant still contains VersionOverrides");
+  } else {
+    rendered = rendered.replace(start, "").replace(end, "");
+  }
   for (const [name, block] of Object.entries(LAUNCH_EVENT_BLOCKS)) {
     const line = new RegExp(
       `^([ \\t]*)<!--\\{\\{${name}\\}\\}-->[ \\t]*\\n`,
       "m",
     );
-    if (!line.test(rendered)) {
-      throw new Error(`manifest.xml no longer carries the ${name} placeholder`);
+    if (line.test(rendered) !== isOutlookManifest) {
+      throw new Error(
+        isOutlookManifest
+          ? `${manifest.name} no longer carries the ${name} placeholder`
+          : `${manifest.name} must not carry the ${name} placeholder`,
+      );
+    }
+    if (!isOutlookManifest) {
+      continue;
     }
     rendered = rendered.replace(line, (_match, indent) =>
       withLaunchEvents
@@ -75,7 +109,17 @@ function render({ withLaunchEvents }) {
         : "",
     );
   }
-  for (const [name, value] of Object.entries(PLACEHOLDER_VALUES)) {
+  const placeholderValues = {
+    ...PLACEHOLDER_VALUES,
+    OFFICE_ADDIN_MANIFEST_MAILBOX_MIN_VERSION: isExchangeServer ? "1.5" : "1.1",
+    OFFICE_ADDIN_MANIFEST_V1_0_MAILBOX_MIN_VERSION: isExchangeServer
+      ? "1.5"
+      : "1.3",
+    OFFICE_ADDIN_MANIFEST_V1_1_MAILBOX_MIN_VERSION: isExchangeServer
+      ? "1.5"
+      : "1.13",
+  };
+  for (const [name, value] of Object.entries(placeholderValues)) {
     rendered = rendered.replaceAll(`{{${name}}}`, value);
   }
   const leftovers = [...rendered.matchAll(/\{\{[A-Z0-9_]+\}\}/g)].map(
@@ -89,21 +133,43 @@ function render({ withLaunchEvents }) {
   return rendered;
 }
 
+// Optional manifest names narrow the run, e.g. `manifest-presentation.xml`.
+const only = process.argv.slice(2);
+const selected = MANIFESTS.filter(
+  (manifest) => only.length === 0 || only.includes(manifest.name),
+);
+if (selected.length === 0) {
+  console.error(`No served manifest is named ${only.join(", ")}`);
+  process.exit(1);
+}
+
 const outDir = mkdtempSync(join(tmpdir(), "erato-manifest-"));
 const validator = join(root, "node_modules/.bin/office-addin-manifest");
 let failed = false;
-for (const withLaunchEvents of [false, true]) {
-  const file = join(
-    outDir,
-    withLaunchEvents ? "manifest-launch-events.xml" : "manifest-plain.xml",
+for (const manifest of selected) {
+  const template = readFileSync(
+    join(root, "manifests", manifest.templateName ?? manifest.name),
+    "utf8",
   );
-  writeFileSync(file, render({ withLaunchEvents }));
-  console.log(
-    `Validating the served manifest ${withLaunchEvents ? "with" : "without"} launch events: ${file}`,
-  );
-  const result = spawnSync(validator, ["validate", file], {
-    stdio: "inherit",
-  });
-  if (result.status !== 0) failed = true;
+  const variants = manifest.launchEvents ? [false, true] : [false];
+  for (const withLaunchEvents of variants) {
+    const file = join(
+      outDir,
+      `${manifest.name.replace(/\.xml$/, "")}${withLaunchEvents ? "-launch-events" : ""}${manifest.sharepoint ? "-sharepoint" : ""}.xml`,
+    );
+    writeFileSync(file, render({ manifest, template, withLaunchEvents }));
+    const variantLabel = manifest.launchEvents
+      ? ` ${withLaunchEvents ? "with" : "without"} launch events`
+      : manifest.sharepoint
+        ? " for SharePoint"
+        : "";
+    console.log(
+      `Validating the served ${manifest.name}${variantLabel}: ${file}`,
+    );
+    const result = spawnSync(validator, ["validate", file], {
+      stdio: "inherit",
+    });
+    if (result.status !== 0) failed = true;
+  }
 }
 process.exit(failed ? 1 : 0);

@@ -323,7 +323,7 @@ sequenceDiagram
 - Each turn starts by executing any pending tool calls from the previous turn
 - Tool calls are executed via MCP servers with real-time SSE updates
 - LLM generation is streamed with text deltas sent to frontend
-- If the LLM requests more tool calls, the loop continues until it reaches `generation.max_tool_calls_per_message` (15 by default)
+- If another tool call would exceed `generation.max_tool_calls_per_message` (15 by default), an ordinary chat pauses for a decision: double the total tool-call budget, generate a final answer without tools, or stop with the partial response
 - Langfuse tracks each turn separately with detailed metrics
 
 ### Phase 4: Finalization
@@ -467,6 +467,8 @@ The reconnection process:
 4. **Replay Events**: Streams all historical events to the client first
 5. **Subscribe to Live**: After replay, subscribes to live events
 6. **Seamless Transition**: Client receives complete event stream without gaps
+
+The web app and the Office add-ins treat an answer stream that delivers nothing for 30 s as dropped and reattach, so a proxy that holds back SSE for more than 30 s causes reattaches; REST reads (GET) time out after 45 s without a response.
 
 This architecture allows us to do generation over long-running tasks that are resilient to network connection issues or
 user behaviour that may terminate a generation task (e.g. closing a browser tab with ongoing generation)

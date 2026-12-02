@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import clsx from "clsx";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Card } from "@/components/ui/Container/Card";
 import { InteractiveContainer } from "@/components/ui/Container/InteractiveContainer";
@@ -8,12 +8,18 @@ import { Button } from "@/components/ui/Controls/Button";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import { Input } from "@/components/ui/Input/Input";
 import { ModalBase } from "@/components/ui/Modal/ModalBase";
+import { toast } from "@/components/ui/Toast";
 import { useChatShareLink } from "@/hooks/useChatShareLink";
+import { hostShellWithCapability, shellAnchor } from "@/lib/hostShell";
 
-import { CheckIcon, CopyIcon } from "../icons";
+import { CheckIcon, CopyIcon, ShareIcon } from "../icons";
 
 // eslint-disable-next-line lingui/no-unlocalized-strings
 const CHAT_SHARE_PATH_PREFIX = "/chat-share/";
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const SHARE_SHEET_CAPABILITY = "shareSheet";
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const SHARE_SHEET_OPEN = "shareSheet.open";
 
 interface ChatShareDialogProps {
   isOpen: boolean;
@@ -26,10 +32,20 @@ export function ChatShareDialog({
   chatId,
   onClose,
 }: ChatShareDialogProps) {
-  const { shareLink, setEnabled, isUpdating } = useChatShareLink(
-    isOpen ? chatId : null,
-  );
+  const activeChatId = isOpen ? chatId : null;
+  const { shareLink, setEnabled, isUpdating } = useChatShareLink(activeChatId);
   const [isCopied, setIsCopied] = useState(false);
+  const [toggleError, setToggleError] = useState<{
+    chatId: string;
+    message: string;
+  } | null>(null);
+  const activeChatIdRef = useRef(activeChatId);
+
+  // Callers keep the dialog mounted and close it by clearing chatId.
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+    setToggleError(null);
+  }, [activeChatId]);
 
   const shareUrl = useMemo(() => {
     if (!shareLink?.enabled) {
@@ -43,11 +59,30 @@ export function ChatShareDialog({
   }, [shareLink]);
 
   const handleToggle = async (enabled: boolean) => {
-    if (!chatId) {
+    const requestChatId = activeChatId;
+    if (!requestChatId) {
       return;
     }
 
-    await setEnabled(enabled);
+    setToggleError(null);
+    try {
+      await setEnabled(enabled);
+    } catch {
+      const message = t({
+        id: "chat.share.toggle.error",
+        message: "Could not update the share link. Please try again.",
+      });
+      // Closed, or reopened for another chat, while the request ran.
+      if (activeChatIdRef.current === requestChatId) {
+        setToggleError({ chatId: requestChatId, message });
+      } else {
+        toast.error({
+          dedupeKey: `chat-share:${requestChatId}`,
+          title: message,
+        });
+      }
+      return;
+    }
     if (!enabled) {
       setIsCopied(false);
     }
@@ -61,6 +96,25 @@ export function ChatShareDialog({
     await navigator.clipboard.writeText(shareUrl);
     setIsCopied(true);
     window.setTimeout(() => setIsCopied(false), 2000);
+  };
+
+  // A host app's share sheet offers Copy among its targets, so it replaces
+  // copying rather than sitting next to it.
+  const shareSheet = hostShellWithCapability(SHARE_SHEET_CAPABILITY, 1);
+
+  const handleShare = async (anchor: Element) => {
+    if (!shareUrl || !shareSheet) {
+      return;
+    }
+    try {
+      await shareSheet.request(SHARE_SHEET_OPEN, {
+        url: shareUrl,
+        anchor: shellAnchor(anchor),
+      });
+    } catch {
+      // Copying after the round trip may no longer count as the tap's.
+      await handleCopy().catch(() => undefined);
+    }
   };
 
   return (
@@ -131,16 +185,29 @@ export function ChatShareDialog({
           />
         </Card>
 
+        {toggleError?.chatId === activeChatId ? (
+          <Alert type="error">{toggleError.message}</Alert>
+        ) : null}
+
         {shareLink?.enabled ? (
           <InteractiveContainer
             useDiv={true}
-            onClick={() => {
-              void handleCopy();
+            onClick={(event) => {
+              void (shareSheet
+                ? handleShare(event.currentTarget)
+                : handleCopy());
             }}
-            aria-label={t({
-              id: "chat.share.copy.aria",
-              message: "Copy chat link",
-            })}
+            aria-label={
+              shareSheet
+                ? t({
+                    id: "chat.share.share.aria",
+                    message: "Share chat link",
+                  })
+                : t({
+                    id: "chat.share.copy.aria",
+                    message: "Copy chat link",
+                  })
+            }
             className={clsx(
               "flex w-full items-center gap-3 rounded-[var(--theme-radius-input)] border border-theme-border bg-theme-bg-secondary px-3 py-2 text-left",
               "theme-transition cursor-pointer hover:bg-theme-bg-hover",
@@ -159,6 +226,8 @@ export function ChatShareDialog({
             <span className="shrink-0 text-theme-fg-secondary">
               {isCopied ? (
                 <CheckIcon className="size-4 text-theme-success-fg" />
+              ) : shareSheet ? (
+                <ShareIcon className="size-4" />
               ) : (
                 <CopyIcon className="size-4" />
               )}

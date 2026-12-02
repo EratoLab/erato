@@ -129,6 +129,19 @@ pub fn subject_matches(subject: &AudienceSubject, identity: AudienceIdentity<'_>
     }
 }
 
+/// Whether an active audience includes the caller, independent of its priority.
+pub fn audience_matches(
+    audience: &ExperienceAudience,
+    identity: AudienceIdentity<'_>,
+    now: DateTime<Utc>,
+) -> bool {
+    audience.is_active_at(now)
+        && audience
+            .subjects
+            .iter()
+            .any(|s| subject_matches(s, identity))
+}
+
 /// The subjects of `audience` that match the caller — usually one, but a person
 /// can be in two of an audience's groups at once, and each match is a separate
 /// reason the pin might still be granted.
@@ -170,12 +183,35 @@ pub fn match_winning_audience<'a>(
 ) -> Option<(&'a str, &'a ExperienceAudience)> {
     resolution_order_for(policy, STARTING_ASSISTANT_SETTING).find(|(_, audience)| {
         audience.pinned_assistant_hub_assistant_id.is_some()
-            && audience.is_active_at(now)
-            && audience
-                .subjects
-                .iter()
-                .any(|subject| subject_matches(subject, identity))
+            && audience_matches(audience, identity, now)
     })
+}
+
+/// The active audiences in `setting`'s order that match the caller and set
+/// that setting's `block`, first one first: the voice settings' resolver.
+pub fn matching_blocks<'a, T>(
+    policy: &'a ExperiencePolicyDocument,
+    setting: &str,
+    block: impl Fn(&'a ExperienceAudience) -> Option<&'a T>,
+    identity: AudienceIdentity<'_>,
+    now: DateTime<Utc>,
+) -> Vec<(&'a str, &'a T)> {
+    resolution_order_for(policy, setting)
+        .filter_map(|(name, audience)| {
+            let set = block(audience)?;
+            (audience_matches(audience, identity, now)).then_some((name, set))
+        })
+        .collect()
+}
+
+/// Whether the caller may choose their own: the deployment's `user_choice`
+/// is a lock an audience can only close, never reopen. Otherwise the first
+/// audience that sets it decides.
+pub fn user_choice_open(
+    deployment: bool,
+    audiences: impl IntoIterator<Item = Option<bool>>,
+) -> bool {
+    deployment && audiences.into_iter().flatten().next().unwrap_or(true)
 }
 
 #[utoipa::path(
@@ -473,6 +509,10 @@ mod tests {
             pinned_assistant_hub_assistant_id: Some(Uuid::new_v4()),
             expires_at: None,
             provenance: None,
+            approval_speech: None,
+            wait_lines: None,
+            reply_speech: None,
+            spoken_language: None,
         }
     }
 
@@ -840,6 +880,10 @@ mod tests {
             pinned_assistant_hub_assistant_id: Some(pin),
             expires_at: None,
             provenance: None,
+            approval_speech: None,
+            wait_lines: None,
+            reply_speech: None,
+            spoken_language: None,
         };
         let policy = policy_with(
             vec![

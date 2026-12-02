@@ -6,12 +6,16 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { AssistantForm } from "@/components/ui/Assistant/AssistantForm";
+import { TransferOwnershipDialog } from "@/components/ui/Assistant/TransferOwnershipDialog";
+import { ASSISTANT_SAVE_TOAST_KEY } from "@/components/ui/Assistant/assistantSaveToast";
 import { Card } from "@/components/ui/Container/Card";
 import { PageHeader } from "@/components/ui/Container/PageHeader";
 import { Button } from "@/components/ui/Controls/Button";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
 import { SharingDialog, SharingErrorBoundary } from "@/components/ui/Sharing";
+import { toast } from "@/components/ui/Toast";
+import { usePageErrorToast } from "@/components/ui/Toast/usePageErrorToast";
 import { CheckCircleIcon, ShareIcon } from "@/components/ui/icons";
 import { usePageAlignment } from "@/hooks/ui";
 import {
@@ -45,6 +49,7 @@ const toFileUploadItems = (files: AssistantFile[]): FileUploadItem[] =>
           {
             id: file.id,
             filename: file.filename,
+            external_id_ews_id: file.external_id_ews_id,
             // Preserve preview-only assistant files so existing previews keep
             // working even when downloads are unavailable to the current user.
             download_url: downloadUrl ?? "",
@@ -57,14 +62,14 @@ const toFileUploadItems = (files: AssistantFile[]): FileUploadItem[] =>
   });
 
 export default function AssistantEditPage() {
+  const showError = usePageErrorToast();
   const navigate = useNavigate();
   const { enabled, usageViewEnabled } = useAssistantsFeature();
   const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const { containerClasses, horizontalPadding } =
     usePageAlignment("assistants");
-  const [successMessage, setSuccessMessage] = useState("");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [transferOpen, setTransferOpen] = useState(false);
   const [isSharingDialogOpen, setIsSharingDialogOpen] = useState(false);
 
   // Fetch assistant data
@@ -92,17 +97,21 @@ export default function AssistantEditPage() {
   const handleSubmit = async (formData: AssistantFormData) => {
     if (!id) return;
 
+    toast.dismissKey(ASSISTANT_SAVE_TOAST_KEY);
     try {
-      setErrorMessage("");
-      setSuccessMessage("");
-
       // Build the request body with proper typing
       // Note: Generated types are incomplete, so we use type assertion
       const requestBody = {
         name: formData.name,
         prompt: formData.prompt,
+        welcome_message: formData.welcomeMessage,
+        starter_prompts: formData.starterPrompts,
         ...(formData.description && { description: formData.description }),
-        default_chat_provider: formData.defaultModel?.chat_provider_id ?? null,
+        ...((formData.defaultModel?.chat_provider_id ?? null) !==
+          (assistant?.default_chat_provider ?? null) && {
+          default_chat_provider:
+            formData.defaultModel?.chat_provider_id ?? null,
+        }),
         facet_ids: formData.facetIds,
         enforce_facet_settings: formData.enforceFacetSettings,
         // Always include file_ids to allow clearing files when empty
@@ -112,45 +121,44 @@ export default function AssistantEditPage() {
         mcp_server_ids: formData.mcpServerIds,
       } as unknown as Parameters<typeof updateAssistant>[0]["body"];
 
-      await updateAssistant({
+      const savedAssistant = await updateAssistant({
         pathParams: { assistantId: id },
         body: requestBody,
       });
 
-      setSuccessMessage(
-        t({
+      // Leaving aborts a refetch of this page's assistant and restores the
+      // pre-save copy, so it is seeded; the list key prefixes it, hence "none".
+      queryClient.setQueryData(
+        getAssistantQuery({ pathParams: { assistantId: id } }).queryKey,
+        savedAssistant,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: listAssistantsQuery({}).queryKey,
+        refetchType: "none",
+      });
+
+      toast.success({
+        dedupeKey: ASSISTANT_SAVE_TOAST_KEY,
+        title: t({
           id: "assistant.edit.success",
           message: "Assistant updated successfully!",
         }),
-      );
-
-      // Invalidate queries
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: listAssistantsQuery({}).queryKey,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: getAssistantQuery({ pathParams: { assistantId: id } })
-            .queryKey,
-        }),
-      ]);
-
-      // Navigate back to assistants list after a short delay
-      setTimeout(() => {
-        navigate("/assistants/created");
-      }, 1500);
+      });
+      navigate("/assistants/created");
     } catch (error) {
       console.error("Failed to update assistant:", error);
-      setErrorMessage(
-        t({
+      showError({
+        dedupeKey: ASSISTANT_SAVE_TOAST_KEY,
+        title: t({
           id: "assistant.edit.error",
           message: "Failed to update assistant. Please try again.",
         }),
-      );
+      });
     }
   };
 
   const handleCancel = () => {
+    toast.dismissKey(ASSISTANT_SAVE_TOAST_KEY);
     navigate("/assistants/created");
   };
 
@@ -244,6 +252,9 @@ export default function AssistantEditPage() {
   const initialData: Partial<AssistantFormData> = {
     name: assistant.name,
     description: assistant.description ?? "",
+    welcomeMessage: assistant.welcome_message ?? "",
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Tolerate cached assistant responses from before welcome content was introduced.
+    starterPrompts: assistant.starter_prompts ?? [],
     prompt: assistant.prompt,
     defaultModel: selectedModel,
     facetIds: assistant.facet_ids ?? [],
@@ -267,7 +278,6 @@ export default function AssistantEditPage() {
       {/* Content */}
       <div className={clsx("flex-1 overflow-auto", horizontalPadding)}>
         <div className={clsx("py-6", containerClasses)}>
-          {/* Share button - always shown since we only reach this code if can_edit is true */}
           <div className="mb-4 flex justify-end gap-2">
             {enabled && usageViewEnabled && (
               <Button
@@ -281,7 +291,7 @@ export default function AssistantEditPage() {
                 })}
               </Button>
             )}
-            {hubConfig?.enabled && (
+            {assistant.can_transfer_ownership && hubConfig?.enabled && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -294,14 +304,28 @@ export default function AssistantEditPage() {
                 })}
               </Button>
             )}
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ShareIcon className="size-4" />}
-              onClick={() => setIsSharingDialogOpen(true)}
-            >
-              {t({ id: "sharing.button.share", message: "Share" })}
-            </Button>
+            {assistant.can_transfer_ownership && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setTransferOpen(true)}
+              >
+                {t({
+                  id: "assistant.transfer.action",
+                  message: "Transfer ownership",
+                })}
+              </Button>
+            )}
+            {assistant.can_share && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ShareIcon className="size-4" />}
+                onClick={() => setIsSharingDialogOpen(true)}
+              >
+                {t({ id: "sharing.button.share", message: "Share" })}
+              </Button>
+            )}
           </div>
 
           <Card variant="surface" size="xl">
@@ -314,8 +338,6 @@ export default function AssistantEditPage() {
               initialData={initialData}
               availableModels={availableModels}
               isSubmitting={isPending}
-              successMessage={successMessage}
-              errorMessage={errorMessage}
               onSubmit={handleSubmit}
               onCancel={handleCancel}
             />
@@ -324,7 +346,14 @@ export default function AssistantEditPage() {
       </div>
 
       {/* Sharing dialog */}
-      {id && (
+      {transferOpen && (
+        <TransferOwnershipDialog
+          assistant={assistant}
+          onClose={() => setTransferOpen(false)}
+          onTransferred={() => navigate("/assistants")}
+        />
+      )}
+      {id && assistant.can_share && (
         <SharingErrorBoundary onReset={() => setIsSharingDialogOpen(false)}>
           <SharingDialog
             isOpen={isSharingDialogOpen}

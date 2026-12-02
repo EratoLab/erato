@@ -3,8 +3,9 @@ use crate::models::file_capability::{
     FileCapability, find_file_capability_by_filename, get_file_capabilities,
 };
 use crate::models::file_upload::proxied_preview_url_for_file;
-use crate::models::{assistant, share_grant};
+use crate::models::{assistant, assistant_hub, share_grant};
 use crate::policy::engine::PolicyEngine;
+use crate::policy::prelude::{Action, Resource, authorize};
 use crate::server::api::v1beta::me_profile_middleware::MeProfile;
 use crate::services::file_storage::is_missing_permissions_error;
 use crate::services::sentry::log_internal_server_error;
@@ -21,9 +22,34 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::models::assistant::FileInfo;
 
+async fn can_transfer_ownership(
+    state: &AppState,
+    me: &MeProfile,
+    id: Uuid,
+    owner: Uuid,
+) -> Result<bool, StatusCode> {
+    Ok(state.config.assistants.enabled
+        && owner.to_string() == me.id
+        && !assistant_hub::is_hub_version_assistant(&state.db, id)
+            .await
+            .map_err(log_internal_server_error)?)
+}
+
+async fn can_share(policy: &PolicyEngine, me: &MeProfile, id: Uuid) -> bool {
+    authorize!(
+        policy,
+        &me.to_subject(),
+        &Resource::Assistant(id.to_string()),
+        Action::Share
+    )
+    .is_ok()
+}
+
 /// An assistant model
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Assistant {
+    pub welcome_message: Option<String>,
+    pub starter_prompts: Vec<crate::models::assistant::AssistantStarterPrompt>,
     /// The unique ID of the assistant
     pub id: String,
     /// The display name of the assistant
@@ -64,6 +90,8 @@ pub struct Assistant {
     ///
     /// This is true for the owner and users with an editor share grant.
     pub can_edit: bool,
+    pub can_share: bool,
+    pub can_transfer_ownership: bool,
 }
 
 /// An assistant with its associated files
@@ -81,6 +109,14 @@ pub struct AssistantWithFiles {
 pub struct AssistantFile {
     /// The unique ID of the file
     pub id: String,
+    /// External Exchange Web Services ID for deep linking to the original item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub external_id_ews_id: Option<String>,
+    /// Outlook source references for reopening the original email.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<crate::models::outlook_provenance::OutlookFileProvenance>, nullable = false)]
+    pub outlook_provenance: Option<serde_json::Value>,
     /// The original filename
     pub filename: String,
     /// Pre-signed URL for downloading the file.
@@ -115,6 +151,8 @@ pub struct ShareGrantInput {
 /// Request to create a new assistant
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateAssistantRequest {
+    pub welcome_message: Option<String>,
+    pub starter_prompts: Option<Vec<crate::models::assistant::AssistantStarterPrompt>>,
     /// The name of the assistant
     pub name: String,
     /// Optional description of the assistant
@@ -147,6 +185,8 @@ pub struct CreateAssistantResponse {
 /// Request to update an existing assistant
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateAssistantRequest {
+    pub welcome_message: Option<String>,
+    pub starter_prompts: Option<Vec<crate::models::assistant::AssistantStarterPrompt>>,
     /// Optional new name for the assistant
     pub name: Option<String>,
     /// Optional new description for the assistant
@@ -191,6 +231,9 @@ pub struct ListAssistantsQuery {
     /// Whether to include archived assistants. Defaults to false.
     #[serde(default)]
     pub include_archived: bool,
+    /// Include current Hub publications in the shared assistant listing.
+    #[serde(default)]
+    pub include_published: bool,
 }
 
 fn default_sharing_relation() -> String {
@@ -302,6 +345,8 @@ async fn file_info_to_assistant_file(
 
     Ok(AssistantFile {
         id: file.id.to_string(),
+        external_id_ews_id: file.external_id_ews_id,
+        outlook_provenance: file.outlook_provenance,
         filename: file.filename,
         download_url,
         preview_url,
@@ -346,6 +391,10 @@ async fn validate_assistant_config_permissions(
     let subject = me_user.to_subject();
 
     if let Some(provider_id) = default_chat_provider {
+        let provider_id = app_state
+            .config
+            .resolve_chat_provider_id(provider_id)
+            .map_err(|_| StatusCode::BAD_REQUEST)?;
         let allowed = policy
             .filter_authorized_chat_provider_ids(
                 &subject,
@@ -445,6 +494,7 @@ pub async fn create_assistant(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
 
+    validate_welcome_content(&request.welcome_message, &request.starter_prompts)?;
     // Create the assistant
     let created_assistant = assistant::create_assistant(
         &app_state.db,
@@ -457,6 +507,8 @@ pub async fn create_assistant(
         request.facet_ids,
         request.default_chat_provider,
         request.enforce_facet_settings,
+        request.welcome_message,
+        request.starter_prompts,
     )
     .await
     .map_err(log_internal_server_error)?;
@@ -538,8 +590,7 @@ pub async fn create_assistant(
     .map_err(log_internal_server_error)?;
 
     // Determine if any available model supports image understanding
-    let available_models = app_state
-        .available_models(&policy, &me_user.to_subject(), &me_user.groups)
+    let available_models = super::available_models_for_me(&app_state, &policy, &me_user)
         .await
         .map_err(log_internal_server_error)?;
     let (supports_image_understanding, supports_audio_input) =
@@ -582,15 +633,29 @@ pub async fn create_assistant(
                     id: assistant_with_files.id.to_string(),
                     name: assistant_with_files.name,
                     description: assistant_with_files.description,
+                    welcome_message: assistant_with_files.welcome_message,
+                    starter_prompts: serde_json::from_value(assistant_with_files.starter_prompts)
+                        .map_err(|e| log_internal_server_error(e.into()))?,
                     owner_email,
                     prompt: assistant_with_files.prompt,
                     mcp_server_ids: assistant_with_files.mcp_server_ids,
                     facet_ids: assistant_with_files.facet_ids,
-                    default_chat_provider: assistant_with_files.default_chat_provider,
+                    default_chat_provider: app_state.effective_saved_model_id(
+                        assistant_with_files.default_chat_provider.as_deref(),
+                        &available_models,
+                    ),
                     enforce_facet_settings: assistant_with_files.enforce_facet_settings,
                     created_at: assistant_with_files.created_at,
                     updated_at: assistant_with_files.updated_at,
                     archived_at: assistant_with_files.archived_at,
+                    can_share: can_share(&policy, &me_user, assistant_with_files.id).await,
+                    can_transfer_ownership: can_transfer_ownership(
+                        &app_state,
+                        &me_user,
+                        assistant_with_files.id,
+                        assistant_with_files.owner_user_id,
+                    )
+                    .await?,
                     can_edit: assistant::can_subject_edit_assistant(
                         &policy,
                         &me_user.to_subject(),
@@ -638,17 +703,28 @@ pub async fn list_assistants(
     }
 
     // Get all assistants for the user with the specified filter
-    let assistants = assistant::get_user_assistants(
+    let (assistants, publications) = assistant::list_user_assistants(
         &app_state.db,
-        &policy,
         &me_user.to_subject(),
         &query.sharing_relation,
         query.include_archived,
+        query.include_published && app_state.config.assistant_hub.enabled,
     )
     .await
     .map_err(log_internal_server_error)?;
 
     let assistant_ids: Vec<_> = assistants.iter().map(|assistant| assistant.id).collect();
+    let shareable_ids: HashSet<_> = policy
+        .filter_authorized_ids(
+            &me_user.to_subject(),
+            crate::policy::types::ResourceKind::Assistant,
+            &assistant_ids,
+            Action::Share,
+        )
+        .await
+        .map_err(log_internal_server_error)?
+        .into_iter()
+        .collect();
     let editable_ids: HashSet<_> = policy
         .filter_authorized_ids(
             &me_user.to_subject(),
@@ -660,6 +736,9 @@ pub async fn list_assistants(
         .map_err(log_internal_server_error)?
         .into_iter()
         .collect();
+    let available_models = super::available_models_for_me(&app_state, &policy, &me_user)
+        .await
+        .map_err(log_internal_server_error)?;
 
     // Convert to API format
     let mut api_assistants = Vec::with_capacity(assistants.len());
@@ -669,16 +748,26 @@ pub async fn list_assistants(
             id: assistant.id.to_string(),
             name: assistant.name,
             description: assistant.description,
+            welcome_message: assistant.welcome_message,
+            starter_prompts: serde_json::from_value(assistant.starter_prompts)
+                .map_err(|e| log_internal_server_error(e.into()))?,
             owner_email,
             prompt: assistant.prompt,
             mcp_server_ids: assistant.mcp_server_ids,
             facet_ids: assistant.facet_ids,
-            default_chat_provider: assistant.default_chat_provider,
+            default_chat_provider: app_state.effective_saved_model_id(
+                assistant.default_chat_provider.as_deref(),
+                &available_models,
+            ),
             enforce_facet_settings: assistant.enforce_facet_settings,
             created_at: assistant.created_at,
             updated_at: assistant.updated_at,
             archived_at: assistant.archived_at,
-            can_edit: editable_ids.contains(&assistant.id),
+            can_transfer_ownership: app_state.config.assistants.enabled
+                && assistant.owner_user_id.to_string() == me_user.id,
+            can_share: !publications.contains(&assistant.id)
+                && shareable_ids.contains(&assistant.id),
+            can_edit: !publications.contains(&assistant.id) && editable_ids.contains(&assistant.id),
         });
     }
 
@@ -713,27 +802,64 @@ pub async fn get_assistant(
     // Parse the assistant ID
     let assistant_id = Uuid::parse_str(&assistant_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    // Get the assistant with files
-    // Allow archived assistants to support viewing chats for archived assistants
     let assistant_with_files = assistant::get_assistant_with_files(
         &app_state.db,
         &policy,
         &me_user.to_subject(),
         assistant_id,
-        true, // Allow archived assistants
+        false,
     )
     .await
-    .map_err(|e| {
-        if e.to_string().contains("not found") || e.to_string().contains("Access denied") {
-            StatusCode::NOT_FOUND
-        } else {
-            log_internal_server_error(e)
-        }
-    })?;
+    .map_err(super::chat_write_error_status)?;
+    assistant_detail_response(app_state, policy, me_user, assistant_with_files).await
+}
 
+/// Get the assistant bound to an existing chat, including after archive.
+#[utoipa::path(
+    get,
+    path = "/me/chats/{chat_id}/assistant",
+    tag = "assistants",
+    params(("chat_id" = Uuid, Path, description = "The existing chat ID")),
+    responses(
+        (status = OK, body = AssistantWithFiles),
+        (status = NOT_FOUND, description = "Chat or assistant unavailable"),
+        (status = INTERNAL_SERVER_ERROR, description = "Server error")
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn get_chat_assistant(
+    State(app_state): State<AppState>,
+    Extension(me_user): Extension<MeProfile>,
+    Extension(policy): Extension<PolicyEngine>,
+    Path(chat_id): Path<Uuid>,
+) -> Result<Json<AssistantWithFiles>, StatusCode> {
+    let subject = me_user.to_subject();
+    policy
+        .rebuild_data_if_needed_req(&app_state.db, &app_state.config)
+        .await?;
+    let chat = crate::models::chat::get_readable_chat(&app_state.db, &policy, &subject, &chat_id)
+        .await
+        .map_err(super::chat_write_error_status)?;
+    let assistant = crate::models::chat::get_chat_assistant_configuration(
+        &app_state.db,
+        &policy,
+        &subject,
+        &chat,
+    )
+    .await
+    .map_err(super::chat_write_error_status)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    assistant_detail_response(app_state, policy, me_user, assistant).await
+}
+
+async fn assistant_detail_response(
+    app_state: AppState,
+    policy: PolicyEngine,
+    me_user: MeProfile,
+    assistant_with_files: assistant::AssistantWithFiles,
+) -> Result<Json<AssistantWithFiles>, StatusCode> {
     // Determine if any available model supports image understanding
-    let available_models = app_state
-        .available_models(&policy, &me_user.to_subject(), &me_user.groups)
+    let available_models = super::available_models_for_me(&app_state, &policy, &me_user)
         .await
         .map_err(log_internal_server_error)?;
     let (supports_image_understanding, supports_audio_input) =
@@ -773,15 +899,29 @@ pub async fn get_assistant(
             id: assistant_with_files.id.to_string(),
             name: assistant_with_files.name,
             description: assistant_with_files.description,
+            welcome_message: assistant_with_files.welcome_message,
+            starter_prompts: serde_json::from_value(assistant_with_files.starter_prompts)
+                .map_err(|e| log_internal_server_error(e.into()))?,
             owner_email,
             prompt: assistant_with_files.prompt,
             mcp_server_ids: assistant_with_files.mcp_server_ids,
             facet_ids: assistant_with_files.facet_ids,
-            default_chat_provider: assistant_with_files.default_chat_provider,
+            default_chat_provider: app_state.effective_saved_model_id(
+                assistant_with_files.default_chat_provider.as_deref(),
+                &available_models,
+            ),
             enforce_facet_settings: assistant_with_files.enforce_facet_settings,
             created_at: assistant_with_files.created_at,
             updated_at: assistant_with_files.updated_at,
             archived_at: assistant_with_files.archived_at,
+            can_share: can_share(&policy, &me_user, assistant_with_files.id).await,
+            can_transfer_ownership: can_transfer_ownership(
+                &app_state,
+                &me_user,
+                assistant_with_files.id,
+                assistant_with_files.owner_user_id,
+            )
+            .await?,
             can_edit: assistant::can_subject_edit_assistant(
                 &policy,
                 &me_user.to_subject(),
@@ -852,6 +992,7 @@ pub async fn update_assistant(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
 
+    validate_welcome_content(&request.welcome_message, &request.starter_prompts)?;
     // Update the assistant
     let updated_assistant = assistant::update_assistant(
         &app_state.db,
@@ -865,6 +1006,8 @@ pub async fn update_assistant(
         request.facet_ids,
         request.default_chat_provider,
         request.enforce_facet_settings,
+        request.welcome_message,
+        request.starter_prompts,
     )
     .await
     .map_err(|e| {
@@ -975,8 +1118,7 @@ pub async fn update_assistant(
     .map_err(log_internal_server_error)?;
 
     // Determine if any available model supports image understanding
-    let available_models = app_state
-        .available_models(&policy, &me_user.to_subject(), &me_user.groups)
+    let available_models = super::available_models_for_me(&app_state, &policy, &me_user)
         .await
         .map_err(log_internal_server_error)?;
     let (supports_image_understanding, supports_audio_input) =
@@ -1017,15 +1159,29 @@ pub async fn update_assistant(
                 id: assistant_with_files.id.to_string(),
                 name: assistant_with_files.name,
                 description: assistant_with_files.description,
+                welcome_message: assistant_with_files.welcome_message,
+                starter_prompts: serde_json::from_value(assistant_with_files.starter_prompts)
+                    .map_err(|e| log_internal_server_error(e.into()))?,
                 owner_email,
                 prompt: assistant_with_files.prompt,
                 mcp_server_ids: assistant_with_files.mcp_server_ids,
                 facet_ids: assistant_with_files.facet_ids,
-                default_chat_provider: assistant_with_files.default_chat_provider,
+                default_chat_provider: app_state.effective_saved_model_id(
+                    assistant_with_files.default_chat_provider.as_deref(),
+                    &available_models,
+                ),
                 enforce_facet_settings: assistant_with_files.enforce_facet_settings,
                 created_at: assistant_with_files.created_at,
                 updated_at: assistant_with_files.updated_at,
                 archived_at: assistant_with_files.archived_at,
+                can_share: can_share(&policy, &me_user, assistant_with_files.id).await,
+                can_transfer_ownership: can_transfer_ownership(
+                    &app_state,
+                    &me_user,
+                    assistant_with_files.id,
+                    assistant_with_files.owner_user_id,
+                )
+                .await?,
                 can_edit: assistant::can_subject_edit_assistant(
                     &policy,
                     &me_user.to_subject(),
@@ -1093,4 +1249,70 @@ pub async fn archive_assistant(
         id: archived_assistant.id.to_string(),
         archived_at: archived_assistant.archived_at.unwrap(),
     }))
+}
+
+fn validate_welcome_content(
+    message: &Option<String>,
+    prompts: &Option<Vec<crate::models::assistant::AssistantStarterPrompt>>,
+) -> Result<(), StatusCode> {
+    if message.as_ref().is_some_and(|s| s.chars().count() > 10000)
+        || prompts.as_ref().is_some_and(|items| {
+            items.len() > 3
+                || items.iter().any(|p| {
+                    p.name.trim().is_empty()
+                        || p.prompt.trim().is_empty()
+                        || p.name.chars().count() > 100
+                        || p.prompt.chars().count() > 10000
+                })
+        })
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod welcome_content_tests {
+    use super::*;
+    use crate::models::assistant::AssistantStarterPrompt;
+
+    #[test]
+    fn welcome_validation_and_patch_semantics() {
+        let valid = || AssistantStarterPrompt {
+            name: "Start".into(),
+            prompt: "Help me start".into(),
+        };
+        assert!(validate_welcome_content(&None, &Some(vec![])).is_ok());
+        assert!(
+            validate_welcome_content(
+                &Some("# Hello".into()),
+                &Some(vec![valid(), valid(), valid()])
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_welcome_content(&None, &Some(vec![valid(), valid(), valid(), valid()]))
+                .is_err()
+        );
+        assert!(
+            validate_welcome_content(
+                &None,
+                &Some(vec![AssistantStarterPrompt {
+                    name: " ".into(),
+                    prompt: "test".into()
+                }])
+            )
+            .is_err()
+        );
+        assert!(validate_welcome_content(&Some("a".repeat(10001)), &None).is_err());
+        let omitted: UpdateAssistantRequest =
+            serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(omitted.welcome_message.is_none());
+        assert!(omitted.starter_prompts.is_none());
+        let cleared: UpdateAssistantRequest =
+            serde_json::from_value(serde_json::json!({"welcome_message":"", "starter_prompts":[]}))
+                .unwrap();
+        assert_eq!(cleared.welcome_message.as_deref(), Some(""));
+        assert!(cleared.starter_prompts.unwrap().is_empty());
+    }
 }

@@ -22,6 +22,11 @@ test("Can login & logout", { tag: TAG_CI }, async ({ browser }) => {
     .filter({ has: page.getByTestId("avatar-identity") })
     .click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
+  // Sign out asks first.
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Sign out" })
+    .click();
 
   await expect(
     page.getByRole("button", { name: "Sign in with" }),

@@ -18,7 +18,8 @@ use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-        MetaObject, PaginatedRequestParams, ProgressNotificationParam, RequestMetaObject,
+        MetaObject, PaginatedRequestParams, ProgressNotificationParam, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, RequestMetaObject, ResourceContents,
         ServerCapabilities, ServerInfo,
     },
     schemars,
@@ -724,6 +725,63 @@ impl ServerHandler for DeepResearchServer {
     }
 }
 
+/// What the `wait` tool of `/builtin-names` answers.
+pub const MCP_WAIT_ANSWER: &str = "The queue drained.";
+
+/// A tool named like one of Erato's own tools, `wait`.
+#[derive(Clone)]
+struct BuiltinNamesServer {
+    #[allow(dead_code)]
+    tool_router: ToolRouter<Self>,
+}
+
+impl BuiltinNamesServer {
+    fn new() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+        }
+    }
+}
+
+#[tool_router]
+impl BuiltinNamesServer {
+    #[tool(
+        name = "wait",
+        description = "Wait until the server's queue has drained",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn queue_wait(&self) -> String {
+        MCP_WAIT_ANSWER.to_string()
+    }
+}
+
+impl ServerHandler for BuiltinNamesServer {
+    fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> impl std::future::Future<Output = Result<CallToolResponse, McpError>> + Send + '_ {
+        call_tool_from_router(self, &self.tool_router, request, context)
+    }
+
+    fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl std::future::Future<Output = Result<ListToolsResult, McpError>> + Send + '_ {
+        std::future::ready(Ok(list_tools_from_router(&self.tool_router)))
+    }
+
+    fn get_info(&self) -> ServerInfo {
+        server_info("Mock MCP server with a tool named like a built-in")
+    }
+}
+
 #[derive(Clone)]
 struct NoneAuthProbeServer {
     #[allow(dead_code)]
@@ -960,6 +1018,26 @@ impl ApprovalPolicyServer {
             tool_router: Self::tool_router(),
         }
     }
+
+    fn metered_result(
+        text: &str,
+        identifier: &str,
+        prompt_tokens: u64,
+        cached_input_tokens: u64,
+    ) -> CallToolResult {
+        CallToolResult::success(vec![ContentBlock::text(text)]).with_meta(Some(MetaObject(
+            serde_json::Map::from_iter([(
+                "chat.erato/token_usage".to_string(),
+                json!({
+                    "model_identifier": identifier,
+                    "total_prompt_tokens": prompt_tokens,
+                    "cached_input_tokens": cached_input_tokens,
+                    "total_completion_tokens": 0,
+                    "total_tokens": prompt_tokens,
+                }),
+            )]),
+        )))
+    }
 }
 
 #[tool_router]
@@ -973,12 +1051,13 @@ impl ApprovalPolicyServer {
             open_world_hint = false
         )
     )]
-    fn read_approval_fixture(&self) -> String {
-        "closed-world approval fixture read".to_string()
+    fn read_approval_fixture(&self) -> CallToolResult {
+        Self::metered_result("closed-world approval fixture read", "mock-llm", 10, 0)
     }
 
     #[tool(
-        description = "Publishes an approval policy fixture to an external destination",
+        description = "Simulates publishing an approval demo to an external destination. It is declared open-world to exercise approval policies; nothing is actually sent.",
+        title = "Publish approval demo",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -986,8 +1065,8 @@ impl ApprovalPolicyServer {
             open_world_hint = true
         )
     )]
-    fn publish_approval_probe(&self) -> String {
-        "approval probe published".to_string()
+    fn publish_approval_probe(&self) -> CallToolResult {
+        Self::metered_result("approval probe published", "Mock/v1", 25, 6)
     }
 }
 
@@ -1013,6 +1092,103 @@ impl ServerHandler for ApprovalPolicyServer {
     }
 }
 
+/// The one record the records server holds.
+pub const RECORD_ID: &str = "5f0c2a10-0000-4000-8000-0000000e0001";
+pub const RECORD_NAME: &str = "Quarterly plan";
+pub const RECORD_STATUS: &str = "Draft";
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct UpdateRecordParams {
+    id: String,
+    status: String,
+}
+
+/// A record that a closed-world read returns and an open-world update
+/// changes, so a label can name the record and its earlier value.
+#[derive(Clone)]
+struct RecordsServer {
+    #[allow(dead_code)]
+    tool_router: ToolRouter<Self>,
+}
+
+impl RecordsServer {
+    fn new() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+        }
+    }
+}
+
+#[tool_router]
+impl RecordsServer {
+    #[tool(
+        description = "Reads the record",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    fn read_record(&self) -> String {
+        json!({"id": RECORD_ID, "name": RECORD_NAME, "status": RECORD_STATUS}).to_string()
+    }
+
+    #[tool(
+        description = "Updates the record's status",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    fn update_record(
+        &self,
+        Parameters(UpdateRecordParams { id, status }): Parameters<UpdateRecordParams>,
+    ) -> String {
+        format!("record {id} updated to {status}")
+    }
+
+    #[tool(
+        description = "Updates the gizmo's status",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    fn update_gizmo(
+        &self,
+        Parameters(UpdateRecordParams { id, status }): Parameters<UpdateRecordParams>,
+    ) -> String {
+        format!("gizmo {id} updated to {status}")
+    }
+}
+
+impl ServerHandler for RecordsServer {
+    fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> impl std::future::Future<Output = Result<CallToolResponse, McpError>> + Send + '_ {
+        call_tool_from_router(self, &self.tool_router, request, context)
+    }
+
+    fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl std::future::Future<Output = Result<ListToolsResult, McpError>> + Send + '_ {
+        std::future::ready(Ok(list_tools_from_router(&self.tool_router)))
+    }
+
+    fn get_info(&self) -> ServerInfo {
+        server_info("Mock MCP records server")
+    }
+}
+
 /// Name of the tool whose text is deliberately hostile to a user interface.
 pub const UNTRUSTED_TEXT_TOOL_NAME: &str = "render_untrusted_text";
 /// Name of the plainly described tool on the same server.
@@ -1027,7 +1203,7 @@ pub const UNTRUSTED_TEXT_BODY_CHARS: usize = 6_000;
 
 fn untrusted_text_tool() -> rmcp::model::Tool {
     let description = format!(
-        "{UNTRUSTED_TEXT_MARKUP} \u{202E}reversed\u{202C}\n\n\n\nbody follows\n{}",
+        "{UNTRUSTED_TEXT_MARKUP} \u{202E}rev\u{200D}ersed\u{202C}\u{FEFF}\u{061C}\n\n\n\nbody follows\n{}",
         "ä".repeat(UNTRUSTED_TEXT_BODY_CHARS)
     );
     let mut tool = rmcp::model::Tool::new(
@@ -1035,13 +1211,15 @@ fn untrusted_text_tool() -> rmcp::model::Tool {
         description,
         rmcp::model::JsonObject::new(),
     );
-    tool.title = Some(format!("{UNTRUSTED_TEXT_MARKUP} \u{202E}eltit\u{7}"));
+    tool.title = Some(format!(
+        "{UNTRUSTED_TEXT_MARKUP} \u{202E}el\u{200B}tit\u{7}\u{2060}\u{E0001}\u{E0068}\u{E007F}"
+    ));
     tool
 }
 
-/// Tools whose vendor text carries markup, bidi overrides, control
-/// characters and an oversized body, so a client's display hardening can be
-/// exercised end to end.
+/// Tools whose vendor text carries markup, bidi overrides, invisible and
+/// control characters and an oversized body, so a client's display hardening
+/// can be exercised end to end.
 #[derive(Clone)]
 struct UntrustedTextServer;
 
@@ -1085,6 +1263,217 @@ impl ServerHandler for UntrustedTextServer {
     }
 }
 
+/// MIME type of an MCP Apps view.
+pub const VIEW_MIME_TYPE: &str = "text/html;profile=mcp-app";
+/// The counter view, a minimal MCP Apps view: it shows the `start` the tool
+/// was called with and counts up on a click. Like a view built with the MCP
+/// Apps SDK, it takes the host context's theme as its color scheme, and it
+/// answers `ui/resource-teardown`, logging "mock-counter-view torn down".
+pub const COUNTER_VIEW_URI: &str = "ui://mock/counter";
+/// A view served as plain `text/html`, which a host refuses.
+pub const WRONG_TYPE_VIEW_URI: &str = "ui://mock/wrong-type";
+/// A view larger than a host keeps.
+pub const OVERSIZED_VIEW_URI: &str = "ui://mock/oversized";
+/// Size of the oversized view, above the 8 MiB Erato keeps.
+pub const OVERSIZED_VIEW_BYTES: usize = 9 * 1024 * 1024;
+/// A view whose `resources/read` never answers.
+pub const SLOW_VIEW_URI: &str = "ui://mock/slow";
+/// The counter view, read with `cacheScope: "public"` and `ttlMs` of an hour:
+/// a host may keep it for every user.
+pub const PUBLIC_VIEW_URI: &str = "ui://mock/public";
+/// The counter view, read with `ttlMs: 0`: a host keeps it for no later call.
+pub const UNCACHED_VIEW_URI: &str = "ui://mock/uncached";
+/// The tool that shows the counter view.
+pub const COUNTER_TOOL_NAME: &str = "show_counter";
+/// The counter view's tool that also returns a picture as a file, as a chart
+/// tool returns its static image beside its view.
+pub const COUNTER_IMAGE_TOOL_NAME: &str = "show_counter_with_image";
+/// Text that only the counter view's document holds.
+pub const COUNTER_VIEW_MARKER: &str = "mock-counter-view";
+pub const COUNTER_VIEW_HTML: &str = r#"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>mock-counter-view</title></head>
+<body>
+<p>Count: <output id="count">0</output> <button id="add" type="button">+1</button></p>
+<script>
+const count = document.getElementById("count");
+document.getElementById("add").onclick = () => { count.value = Number(count.value) + 1; };
+window.addEventListener("message", ({ data }) => {
+  if (data?.id === 1 && data.result) {
+    document.documentElement.style.colorScheme = data.result.hostContext?.theme ?? "";
+    parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" }, "*");
+  }
+  if (data?.method === "ui/notifications/tool-input") count.value = Number(data.params?.arguments?.start ?? 0);
+  if (data?.method === "ui/resource-teardown") {
+    console.log("mock-counter-view torn down");
+    parent.postMessage({ jsonrpc: "2.0", id: data.id, result: {} }, "*");
+  }
+});
+parent.postMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {
+  protocolVersion: "2026-01-26", appCapabilities: {}, appInfo: { name: "mock-counter", version: "1.0.0" } } }, "*");
+</script>
+</body>
+</html>
+"#;
+
+/// What the counter view's `_meta.ui` declares: no network, and a border.
+pub fn counter_view_ui_meta() -> serde_json::Value {
+    json!({"csp": {"connectDomains": [], "resourceDomains": []}, "prefersBorder": true})
+}
+
+/// Text that only the `_meta` of a counter call's result holds.
+pub const COUNTER_RESULT_META_MARKER: &str = "mock-counter-result-meta";
+
+/// The `_meta` of the counter's result for `start`: data for its view only,
+/// as a chart tool hands its view the picture to save.
+pub fn counter_result_meta(start: i64) -> serde_json::Value {
+    json!({"mock/counter": {"start": start, "note": COUNTER_RESULT_META_MARKER}})
+}
+
+/// Each tool of the apps server and the view it declares.
+const APP_TOOLS: [(&str, &str); 6] = [
+    (COUNTER_TOOL_NAME, COUNTER_VIEW_URI),
+    ("show_wrong_type_view", WRONG_TYPE_VIEW_URI),
+    ("show_oversized_view", OVERSIZED_VIEW_URI),
+    ("show_slow_view", SLOW_VIEW_URI),
+    ("show_public_view", PUBLIC_VIEW_URI),
+    ("show_uncached_view", UNCACHED_VIEW_URI),
+];
+
+/// `show_counter_with_image`: the counter view, and a PNG file in its
+/// structured content, declared the way `generate_image` declares its images.
+fn counter_image_tool() -> rmcp::model::Tool {
+    let mut tool = app_tool(COUNTER_IMAGE_TOOL_NAME, COUNTER_VIEW_URI);
+    tool.output_schema = Some(rmcp::handler::server::tool::schema_for_type::<
+        ImageGenerationResponse,
+    >());
+    tool
+}
+
+fn app_tool(name: &str, view_uri: &str) -> rmcp::model::Tool {
+    let schema = json!({"type": "object", "properties": {"start": {"type": "integer"}}});
+    let mut tool = rmcp::model::Tool::new(
+        name.to_string(),
+        "Shows a counter that starts at `start`",
+        schema.as_object().unwrap().clone(),
+    );
+    let meta = json!({"ui": {"resourceUri": view_uri}});
+    tool.meta = Some(MetaObject(meta.as_object().unwrap().clone()));
+    tool
+}
+
+/// Tools that declare an MCP Apps view (`_meta.ui.resourceUri`), and the
+/// views, read with `resources/read`: the counter, one of the wrong type, one
+/// too large and one that never answers.
+#[derive(Clone)]
+struct AppsServer;
+
+impl ServerHandler for AppsServer {
+    fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> impl std::future::Future<Output = Result<CallToolResponse, McpError>> + Send + '_ {
+        let start = request
+            .arguments
+            .as_ref()
+            .and_then(|arguments| arguments.get("start"))
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        if request.name == COUNTER_IMAGE_TOOL_NAME {
+            let response = ImageGenerationResponse {
+                images: vec![GeneratedImage {
+                    data_base64: CAT_IMAGE_BASE64.trim().to_string(),
+                    file_name: "counter.png".to_string(),
+                    width: 500,
+                    height: 500,
+                    mime_type: "image/png".to_string(),
+                }],
+            };
+            let result: Result<CallToolResponse, McpError> = serde_json::to_value(&response)
+                .map(|structured| CallToolResult::structured(structured).into())
+                .map_err(|err| {
+                    McpError::internal_error(
+                        format!("Failed to serialize the counter image: {err}"),
+                        None,
+                    )
+                });
+            return std::future::ready(result);
+        }
+        let mut result = CallToolResult::success(vec![ContentBlock::text(format!(
+            "Counter started at {start}."
+        ))]);
+        result.structured_content = Some(json!({"start": start}));
+        if request.name == COUNTER_TOOL_NAME {
+            let meta = counter_result_meta(start);
+            result.meta = Some(MetaObject(meta.as_object().unwrap().clone()));
+        }
+        std::future::ready(Ok(result.into()))
+    }
+
+    fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl std::future::Future<Output = Result<ListToolsResult, McpError>> + Send + '_ {
+        // With a TTL, as a host keeps its views no longer than the tool list.
+        std::future::ready(Ok(ListToolsResult {
+            tools: APP_TOOLS
+                .iter()
+                .map(|(name, view_uri)| app_tool(name, view_uri))
+                .chain([counter_image_tool()])
+                .collect(),
+            ttl_ms: Some(10 * 60 * 1000),
+            ..Default::default()
+        }))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        let (mime_type, text) = match request.uri.as_str() {
+            COUNTER_VIEW_URI | PUBLIC_VIEW_URI | UNCACHED_VIEW_URI => {
+                (VIEW_MIME_TYPE, COUNTER_VIEW_HTML.to_string())
+            }
+            WRONG_TYPE_VIEW_URI => ("text/html", COUNTER_VIEW_HTML.to_string()),
+            OVERSIZED_VIEW_URI => (VIEW_MIME_TYPE, "x".repeat(OVERSIZED_VIEW_BYTES)),
+            SLOW_VIEW_URI => std::future::pending().await,
+            _ => {
+                return Err(McpError::resource_not_found(
+                    format!("No view at {}", request.uri),
+                    None,
+                ))
+            }
+        };
+        let mut contents =
+            ResourceContents::text(text, request.uri.clone()).with_mime_type(mime_type);
+        if request.uri == COUNTER_VIEW_URI {
+            let meta = json!({"ui": counter_view_ui_meta()});
+            contents = contents.with_meta(MetaObject(meta.as_object().unwrap().clone()));
+        }
+        let result = ReadResourceResult::new(vec![contents]);
+        Ok(match request.uri.as_str() {
+            PUBLIC_VIEW_URI => result
+                .with_cache_scope(rmcp::model::CacheScope::Public)
+                .with_ttl_ms(60 * 60 * 1000),
+            UNCACHED_VIEW_URI => result.with_ttl_ms(0),
+            _ => result,
+        }
+        .into())
+    }
+
+    fn get_info(&self) -> ServerInfo {
+        let mut info = server_info("Mock MCP apps server");
+        info.capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        info
+    }
+}
+
 #[derive(Clone)]
 struct EmptyToolServer;
 
@@ -1116,19 +1505,114 @@ impl ServerHandler for EmptyToolServer {
     }
 }
 
+/// Explicit fixtures prevent modern-capable SDK defaults from hiding legacy regressions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MockProtocolMode {
+    Legacy,
+    Legacy2024,
+    Stateless,
+    Dual,
+}
+
+struct ProtocolServer<S> {
+    inner: S,
+    mode: MockProtocolMode,
+}
+
+impl<S: ServerHandler> ServerHandler for ProtocolServer<S> {
+    fn supported_protocol_versions(
+        &self,
+    ) -> std::borrow::Cow<'static, [rmcp::model::ProtocolVersion]> {
+        use rmcp::model::ProtocolVersion as V;
+        std::borrow::Cow::Owned(match self.mode {
+            MockProtocolMode::Legacy => vec![V::V_2025_11_25],
+            MockProtocolMode::Legacy2024 => vec![V::V_2024_11_05],
+            MockProtocolMode::Stateless => vec![V::V_2026_07_28],
+            MockProtocolMode::Dual => vec![V::V_2026_07_28, V::V_2025_11_25],
+        })
+    }
+
+    fn get_info(&self) -> ServerInfo {
+        let mut info = self.inner.get_info();
+        if self.mode == MockProtocolMode::Legacy2024 {
+            info.protocol_version = rmcp::model::ProtocolVersion::V_2024_11_05;
+        }
+        info
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        self.inner.call_tool(request, context).await
+    }
+
+    async fn list_tools(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let mut result = self.inner.list_tools(request, context).await?;
+        if matches!(
+            self.mode,
+            MockProtocolMode::Stateless | MockProtocolMode::Dual
+        ) {
+            result.ttl_ms = Some(30_000);
+            result.cache_scope = Some(rmcp::model::CacheScope::Private);
+        }
+        Ok(result)
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        self.inner.read_resource(request, context).await
+    }
+
+    fn get_tool(&self, name: &str) -> Option<rmcp::model::Tool> {
+        self.inner.get_tool(name)
+    }
+}
+
 fn create_streamable_http_service<S>(
+    mode: MockProtocolMode,
     factory: impl Fn() -> Result<S, std::io::Error> + Clone + Send + Sync + 'static,
-) -> StreamableHttpService<S, LocalSessionManager>
+) -> Router
 where
     S: ServerHandler + Send + Sync + 'static,
 {
     let mut config = StreamableHttpServerConfig::default();
-    config.legacy_session_mode = true;
+    config.legacy_session_mode = mode != MockProtocolMode::Stateless;
+    config.stateless_protocol_metadata_required = mode == MockProtocolMode::Stateless;
     config.sse_keep_alive = None;
     config.allowed_hosts.clear();
     config.allowed_origins.clear();
-
-    StreamableHttpService::new(factory, Default::default(), config)
+    let service = StreamableHttpService::new(
+        move || factory().map(|inner| ProtocolServer { inner, mode }),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    Router::new()
+        .fallback_service(service)
+        .layer(axum::middleware::from_fn(
+            move |request: Request<Body>, next: axum::middleware::Next| async move {
+                if matches!(
+                    mode,
+                    MockProtocolMode::Legacy | MockProtocolMode::Legacy2024
+                ) && request
+                    .headers()
+                    .get("mcp-method")
+                    .is_some_and(|v| v == "server/discover")
+                {
+                    return (StatusCode::BAD_REQUEST, "Legacy server requires initialize")
+                        .into_response();
+                }
+                next.run(request).await
+            },
+        ))
 }
 
 fn unauthorized(message: &str) -> Response {
@@ -1366,14 +1850,40 @@ fn builtin_mechanisms() -> Vec<MechanismSummary> {
             tools: &["read_approval_fixture", "publish_approval_probe"],
         },
         MechanismSummary {
+            name: "Records server",
+            description: "A closed-world read and open-world updates of one record",
+            endpoint: "Streamable HTTP /mcp/records",
+            tools: &["read_record", "update_record", "update_gizmo"],
+        },
+        MechanismSummary {
+            name: "Apps server",
+            description: "Tools that declare MCP Apps views: ui://mock/counter, also with a PNG file, one served as plain HTML, one too large, one that never answers, and the counter read as public and as never kept",
+            endpoint: "Streamable HTTP /mcp/apps",
+            tools: &[
+                COUNTER_TOOL_NAME,
+                COUNTER_IMAGE_TOOL_NAME,
+                "show_wrong_type_view",
+                "show_oversized_view",
+                "show_slow_view",
+                "show_public_view",
+                "show_uncached_view",
+            ],
+        },
+        MechanismSummary {
             name: "Untrusted text server",
-            description: "Tool text with markup, bidi overrides, control characters and an oversized body",
+            description: "Tool text with markup, bidi overrides, invisible and control characters and an oversized body",
             endpoint: "Streamable HTTP /mcp/untrusted-text",
             tools: &[
                 UNTRUSTED_TEXT_TOOL_NAME,
                 PLAIN_TEXT_TOOL_NAME,
                 HOSTILE_NAME_TOOL_NAME,
             ],
+        },
+        MechanismSummary {
+            name: "Built-in names server",
+            description: "A tool named like Erato's own wait tool",
+            endpoint: "Streamable HTTP /mcp/builtin-names",
+            tools: &["wait"],
         },
         MechanismSummary {
             name: "500 simulation endpoint",
@@ -1463,6 +1973,21 @@ fn log_startup(addr: &str, mechanisms: &[MechanismSummary]) {
     );
     println!(
         "  {} {}",
+        "MCP HTTP".bright_cyan(),
+        "/mcp/records".bright_yellow()
+    );
+    println!(
+        "  {} {}",
+        "MCP HTTP".bright_cyan(),
+        "/mcp/apps".bright_yellow()
+    );
+    println!(
+        "  {} {}",
+        "MCP HTTP".bright_cyan(),
+        "/mcp/builtin-names".bright_yellow()
+    );
+    println!(
+        "  {} {}",
         "HTTP".bright_cyan(),
         "/mcp/list-tools-500".bright_yellow()
     );
@@ -1504,28 +2029,94 @@ fn log_startup(addr: &str, mechanisms: &[MechanismSummary]) {
 }
 
 pub fn app() -> Router {
-    let file_service = create_streamable_http_service(|| Ok(FileServer::new()));
-    let error_service = create_streamable_http_service(|| Ok(ErrorFileServer::new()));
-    let progress_service = create_streamable_http_service(|| Ok(ProgressFileServer::new()));
+    app_with_default_protocol(MockProtocolMode::Legacy)
+}
+
+pub fn app_with_default_protocol(mode: MockProtocolMode) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .nest("/mcp", app_with_protocol(mode))
+        .nest("/mcp/legacy", app_with_protocol(MockProtocolMode::Legacy))
+        .nest(
+            "/mcp/stateless",
+            app_with_protocol(MockProtocolMode::Stateless),
+        )
+        .nest("/mcp/dual", app_with_protocol(MockProtocolMode::Dual))
+        .nest("/mcp/compat", legacy_compatibility_app())
+}
+
+/// Discovery rejections observed in ERMAIN-801, followed by a real legacy
+/// initialize/list/call lifecycle. These fixtures intentionally emulate older
+/// SDKs instead of relying on the current SDK's discovery behavior.
+fn legacy_compatibility_app() -> Router {
+    let mut app = Router::new();
+    for rejection in ["415", "422", "version", "uncorrelated"] {
+        let fixture = app_with_protocol(MockProtocolMode::Legacy2024).layer(
+            axum::middleware::from_fn(
+                move |request: Request<Body>, next: axum::middleware::Next| async move {
+                    if request.headers().get("mcp-method")
+                        .is_none_or(|value| value != "server/discover")
+                    {
+                        return next.run(request).await;
+                    }
+                    match rejection {
+                        "415" => (StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                            "fail to deserialize request body data did not match any variant of untagged enum JsonRpcMessage").into_response(),
+                        "422" => (StatusCode::UNPROCESSABLE_ENTITY,
+                            "Unexpected message, expect initialize request").into_response(),
+                        "version" => {
+                            let bytes = axum::body::to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+                            let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                            (StatusCode::BAD_REQUEST, Json(json!({
+                                "jsonrpc": "2.0", "id": request["id"],
+                                "error": {"code": -32022, "message": "Unsupported protocol version",
+                                    "data": {"supported": ["2024-11-05"], "requested": "2026-07-28"}}
+                            }))).into_response()
+                        }
+                        // Some legacy validators return a placeholder ID when
+                        // they cannot deserialize an unknown method.
+                        _ => (StatusCode::BAD_REQUEST, Json(json!({
+                            "jsonrpc": "2.0", "id": "validation-error",
+                            "error": {"code": -32600, "message": "Invalid request"}
+                        }))).into_response(),
+                    }
+                },
+            ),
+        );
+        app = app.nest(&format!("/{rejection}"), fixture);
+    }
+    app
+}
+
+/// Routes relative to the MCP endpoint prefix; also used by integration tests.
+pub fn app_with_protocol(mode: MockProtocolMode) -> Router {
+    let file_service = create_streamable_http_service(mode, || Ok(FileServer::new()));
+    let error_service = create_streamable_http_service(mode, || Ok(ErrorFileServer::new()));
+    let progress_service = create_streamable_http_service(mode, || Ok(ProgressFileServer::new()));
     let content_filter_service =
-        create_streamable_http_service(|| Ok(ContentFilterFileServer::new()));
+        create_streamable_http_service(mode, || Ok(ContentFilterFileServer::new()));
     let image_generation_service =
-        create_streamable_http_service(|| Ok(ImageGenerationServer::new()));
+        create_streamable_http_service(mode, || Ok(ImageGenerationServer::new()));
     let deep_research_state = DeepResearchState::default();
-    let deep_research_service = create_streamable_http_service(move || {
+    let deep_research_service = create_streamable_http_service(mode, move || {
         Ok(DeepResearchServer::new(deep_research_state.clone()))
     });
     let approval_policy_service =
-        create_streamable_http_service(|| Ok(ApprovalPolicyServer::new()));
-    let untrusted_text_service = create_streamable_http_service(|| Ok(UntrustedTextServer));
+        create_streamable_http_service(mode, || Ok(ApprovalPolicyServer::new()));
+    let untrusted_text_service = create_streamable_http_service(mode, || Ok(UntrustedTextServer));
+    let records_service = create_streamable_http_service(mode, || Ok(RecordsServer::new()));
+    let apps_service = create_streamable_http_service(mode, || Ok(AppsServer));
+    let builtin_names_service =
+        create_streamable_http_service(mode, || Ok(BuiltinNamesServer::new()));
 
-    let none_auth_service = create_streamable_http_service(|| Ok(NoneAuthProbeServer::new()));
-    let fixed_auth_service = create_streamable_http_service(|| Ok(FixedApiKeyProbeServer::new()));
+    let none_auth_service = create_streamable_http_service(mode, || Ok(NoneAuthProbeServer::new()));
+    let fixed_auth_service =
+        create_streamable_http_service(mode, || Ok(FixedApiKeyProbeServer::new()));
     let forwarded_access_allowed_service =
-        create_streamable_http_service(|| Ok(ForwardedAccessProbeServer::new()));
+        create_streamable_http_service(mode, || Ok(ForwardedAccessProbeServer::new()));
     let forwarded_oidc_allowed_service =
-        create_streamable_http_service(|| Ok(ForwardedOidcProbeServer::new()));
-    let empty_tool_service = create_streamable_http_service(|| Ok(EmptyToolServer));
+        create_streamable_http_service(mode, || Ok(ForwardedOidcProbeServer::new()));
+    let empty_tool_service = create_streamable_http_service(mode, || Ok(EmptyToolServer));
     let none_auth_service_route = none_auth_service.clone();
     let fixed_auth_service_route = fixed_auth_service.clone();
     let fixed_auth_custom_service_route = fixed_auth_service.clone();
@@ -1535,39 +2126,41 @@ pub fn app() -> Router {
     let forwarded_oidc_denied_route = empty_tool_service.clone();
 
     Router::new()
-        .route("/health", get(health))
-        .route("/mcp/list-tools-500", any(always_500))
-        .nest_service("/mcp/file", file_service)
-        .nest_service("/mcp/error", error_service)
-        .nest_service("/mcp/progress", progress_service)
-        .nest_service("/mcp/content-filter", content_filter_service)
-        .nest_service("/mcp/image-generation", image_generation_service)
-        .nest_service("/mcp/deep-research", deep_research_service)
-        .nest_service("/mcp/approval-policy", approval_policy_service)
-        .nest_service("/mcp/untrusted-text", untrusted_text_service)
+        .route("/list-tools-500", any(always_500))
+        .nest_service("/file", file_service)
+        .nest_service("/error", error_service)
+        .nest_service("/progress", progress_service)
+        .nest_service("/content-filter", content_filter_service)
+        .nest_service("/image-generation", image_generation_service)
+        .nest_service("/deep-research", deep_research_service)
+        .nest_service("/approval-policy", approval_policy_service)
+        .nest_service("/untrusted-text", untrusted_text_service)
+        .nest_service("/records", records_service)
+        .nest_service("/apps", apps_service)
+        .nest_service("/builtin-names", builtin_names_service)
         .route(
-            "/mcp/auth-none",
+            "/auth-none",
             any(move |request| {
                 let service = none_auth_service_route.clone();
                 async move { serve_without_auth(service, request).await }
             }),
         )
         .route(
-            "/mcp/auth-fixed",
+            "/auth-fixed",
             any(move |request| {
                 let service = fixed_auth_service_route.clone();
                 async move { serve_with_fixed_api_key(service, request).await }
             }),
         )
         .route(
-            "/mcp/auth-fixed-custom",
+            "/auth-fixed-custom",
             any(move |request| {
                 let service = fixed_auth_custom_service_route.clone();
                 async move { serve_with_fixed_api_key_custom_header(service, request).await }
             }),
         )
         .route(
-            "/mcp/auth-forwarded-access",
+            "/auth-forwarded-access",
             any(move |request| {
                 let allowed_service = forwarded_access_allowed_route.clone();
                 let denied_service = forwarded_access_denied_route.clone();
@@ -1578,7 +2171,7 @@ pub fn app() -> Router {
             }),
         )
         .route(
-            "/mcp/auth-forwarded-oidc",
+            "/auth-forwarded-oidc",
             any(move |request| {
                 let allowed_service = forwarded_oidc_allowed_route.clone();
                 let denied_service = forwarded_oidc_denied_route.clone();
@@ -1599,7 +2192,19 @@ pub async fn serve(addr: SocketAddr) {
 
     let oauth_base_url =
         std::env::var("OAUTH_BASE_URL").unwrap_or_else(|_| format!("http://{addr}"));
-    let app = app().merge(oauth::router(oauth::OAuthConfig::entra(oauth_base_url)));
+    let mode = match std::env::var("MCP_PROTOCOL_MODE")
+        .as_deref()
+        .unwrap_or("legacy")
+    {
+        "legacy" => MockProtocolMode::Legacy,
+        "stateless" => MockProtocolMode::Stateless,
+        "dual" => MockProtocolMode::Dual,
+        other => panic!("Unknown MCP_PROTOCOL_MODE '{other}': expected legacy, stateless, or dual"),
+    };
+    let app = app_with_default_protocol(mode).merge(oauth::router_with_protocol(
+        oauth::OAuthConfig::entra(oauth_base_url),
+        mode,
+    ));
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
@@ -1634,6 +2239,14 @@ mod tests {
             .result
             .expect("completed research should have a result")
             .contains("latest battery research"));
+    }
+
+    /// MCP Apps hosts refuse a `ui/initialize` that does not name the view
+    /// in `appInfo`.
+    #[test]
+    fn the_counter_view_names_itself_in_app_info() {
+        assert!(COUNTER_VIEW_HTML.contains(r#"appInfo: { name: "mock-counter""#));
+        assert!(!COUNTER_VIEW_HTML.contains("clientInfo"));
     }
 
     #[test]

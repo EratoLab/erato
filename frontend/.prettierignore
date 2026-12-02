@@ -2,3 +2,8 @@ pnpm-lock.yaml
 src/lib/generated
 src/locales
 .pnpm-store
+# Written by the backend label test and the spoken card test
+src/lib/toolCallGist/fixtures/spokenCards
+# Preserve the recorded Office clipboard payloads.
+test-fixtures/office-clipboard/browser
+test-fixtures/office-clipboard/native

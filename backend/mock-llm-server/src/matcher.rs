@@ -2,7 +2,8 @@ use colored::Colorize;
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Static response configuration with chunks and delay
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -15,6 +16,16 @@ pub struct StaticResponseConfig {
     /// If None, uses delay_ms for all chunks
     #[serde(default)]
     pub initial_delay_ms: Option<u64>,
+    /// Close the answer with a marker that no other invocation of this rule
+    /// repeats.
+    ///
+    /// Two generations of the same deterministic rule are otherwise byte
+    /// identical, so a test cannot tell a result it is looking at again from one
+    /// that was quietly produced a second time. A rule whose answer has to
+    /// survive a later turn untouched carries this; nothing else should, because
+    /// it costs the rule its reproducibility.
+    #[serde(default)]
+    pub distinct_per_invocation: bool,
 }
 
 /// Tool call response configuration
@@ -66,6 +77,9 @@ pub struct CiteFilesResponseConfig {
     /// Delay between chunks in milliseconds
     #[serde(default = "default_cite_files_delay_ms")]
     pub delay_ms: u64,
+    /// Show each file as a Markdown image instead of listing its link
+    #[serde(default)]
+    pub as_images: bool,
 }
 
 fn default_cite_files_delay_ms() -> u64 {
@@ -118,6 +132,16 @@ pub struct DelegateToAssistantResponseConfig {
     pub delay_ms: u64,
 }
 
+/// Tool-trace response configuration
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolTraceResponseConfig {
+    /// Marker the answer opens with, so a test can key on it
+    pub prefix: String,
+    /// Delay before sending the answer (in milliseconds)
+    #[serde(default)]
+    pub delay_ms: u64,
+}
+
 /// Configuration for a response to return when a pattern matches
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ResponseConfig {
@@ -137,10 +161,28 @@ pub enum ResponseConfig {
     RandomOneLiner(RandomOneLinerResponseConfig),
     /// Dynamic `delegate_to_assistant` call aimed at an assistant the request offers
     DelegateToAssistant(DelegateToAssistantResponseConfig),
+    /// Dynamic answer naming the tool calls this request carries, with their results
+    ToolTrace(ToolTraceResponseConfig),
 }
 
 /// Name of the backend's synthetic assistant-delegation tool.
 const DELEGATE_TO_ASSISTANT_TOOL_NAME: &str = "delegate_to_assistant";
+
+/// Characters of a tool result a trace answer repeats.
+const TOOL_TRACE_RESULT_CHARS: usize = 160;
+
+/// Counts every answer served under `distinct_per_invocation`, across all rules
+/// and all requests, so no two of them can collide however the server is driven.
+static INVOCATION_MARKER_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Marker appended to a `distinct_per_invocation` answer. Kept to one token so a
+/// spec can capture it with the answer it closes.
+fn next_invocation_marker() -> String {
+    format!(
+        " #gen{}",
+        INVOCATION_MARKER_SEQ.fetch_add(1, Ordering::Relaxed)
+    )
+}
 
 /// Match rule that checks user message pattern using substring matching
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,6 +201,13 @@ pub struct MatchRuleLastMessageIsUserWithPattern {
 /// Match rule that checks all user messages since the last assistant message
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchRuleAnyUserMessageInCurrentTurnWithPattern {
+    /// Pattern to match (substring matching)
+    pub pattern: String,
+}
+
+/// Match rule that checks every user message in the conversation
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchRuleAnyUserMessageWithPattern {
     /// Pattern to match (substring matching)
     pub pattern: String,
 }
@@ -187,6 +236,8 @@ pub enum MatchRule {
     AnySystemMessageWithPattern(MatchRuleAnySystemMessageWithPattern),
     /// Match based on any user message since the last assistant message
     AnyUserMessageInCurrentTurnWithPattern(MatchRuleAnyUserMessageInCurrentTurnWithPattern),
+    /// Match based on any user message anywhere in the conversation
+    AnyUserMessageWithPattern(MatchRuleAnyUserMessageWithPattern),
     /// Match based on any message containing an audio content part
     AnyMessageContainsAudioContent(MatchRuleAnyMessageContainsAudioContent),
     /// Match when the last message in the conversation is a tool result
@@ -234,6 +285,12 @@ impl Mock {
                             pattern_rule.pattern
                         );
                     }
+                    MatchRule::AnyUserMessageWithPattern(pattern_rule) => {
+                        println!(
+                            "any user message contains text \"{}\"",
+                            pattern_rule.pattern
+                        );
+                    }
                     MatchRule::AnyMessageContainsAudioContent(pattern_rule) => {
                         let content_type = pattern_rule.content_type.as_deref().unwrap_or("audio");
                         println!("contains audio content matching \"{}\"", content_type);
@@ -265,6 +322,12 @@ impl Mock {
                     MatchRule::AnyUserMessageInCurrentTurnWithPattern(pattern_rule) => {
                         println!(
                             "      - any user message since last assistant contains text \"{}\"",
+                            pattern_rule.pattern
+                        );
+                    }
+                    MatchRule::AnyUserMessageWithPattern(pattern_rule) => {
+                        println!(
+                            "      - any user message contains text \"{}\"",
                             pattern_rule.pattern
                         );
                     }
@@ -375,6 +438,14 @@ impl Mock {
                     config.task
                 );
             }
+            ResponseConfig::ToolTrace(config) => {
+                println!(
+                    "    {}: the request's tool calls and results under \"{}\", {}ms delay",
+                    "Response".bold(),
+                    config.prefix,
+                    config.delay_ms
+                );
+            }
         }
         println!();
     }
@@ -439,6 +510,13 @@ impl Matcher {
                 let links = self.extract_erato_file_links_from_messages(request);
                 let text = if links.is_empty() {
                     "No `erato-file://<uuid>` links found in request messages.".to_string()
+                } else if config.as_images {
+                    let images = links
+                        .iter()
+                        .map(|link| format!("![File]({})", link))
+                        .collect::<Vec<_>>()
+                        .join("\n\n");
+                    format!("Here is the file:\n\n{}", images)
                 } else {
                     let list = links
                         .iter()
@@ -499,8 +577,78 @@ impl Matcher {
                     }),
                 }
             }
+            ResponseConfig::ToolTrace(config) => ResponseConfig::Static(StaticResponseConfig {
+                chunks: vec![self.build_tool_trace(request, &config.prefix)],
+                delay_ms: config.delay_ms,
+                ..Default::default()
+            }),
+            ResponseConfig::Static(config) if config.distinct_per_invocation => {
+                let mut chunks = config.chunks.clone();
+                chunks.push(next_invocation_marker());
+                ResponseConfig::Static(StaticResponseConfig {
+                    chunks,
+                    distinct_per_invocation: false,
+                    ..config.clone()
+                })
+            }
             _ => response.clone(),
         }
+    }
+
+    /// Name every call this request carries, in order, each with the result it
+    /// already has.
+    ///
+    /// The only window a test has on the context a turn was resumed with: a
+    /// continuation that dropped the calls processed before the park, or never
+    /// ran the ones after it, answers with a trace that is missing them.
+    fn build_tool_trace(&self, request: &ChatCompletionRequest, prefix: &str) -> String {
+        let mut results: HashMap<&str, String> = HashMap::new();
+        for message in &request.messages {
+            if message.role != "tool" {
+                continue;
+            }
+            if let (Some(call_id), Some(content)) =
+                (message.tool_call_id.as_deref(), message.content.as_ref())
+            {
+                results.insert(call_id, self.extract_content_text(content));
+            }
+        }
+
+        let entries: Vec<String> = request
+            .messages
+            .iter()
+            .filter(|message| message.role == "assistant")
+            .filter_map(|message| message.tool_calls.as_ref()?.as_array())
+            .flatten()
+            .filter_map(|call| {
+                let name = call.get("function")?.get("name")?.as_str()?;
+                let result = call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|call_id| results.get(call_id))
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                Some(format!("{name}[{}]", Self::abbreviate_tool_result(result)))
+            })
+            .collect();
+
+        if entries.is_empty() {
+            return format!("{prefix}: no tool calls in this request");
+        }
+        format!("{prefix}: {}", entries.join(" | "))
+    }
+
+    /// One line per result, long enough to carry the refusal a denied call
+    /// leaves behind and short enough that a file listing does not bury the
+    /// calls after it.
+    fn abbreviate_tool_result(result: &str) -> String {
+        result
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(TOOL_TRACE_RESULT_CHARS)
+            .collect()
     }
 
     /// The delegation tool enumerates the assistants it may target in the
@@ -641,6 +789,22 @@ impl Matcher {
                         .extract_user_messages_since_last_assistant(request)
                         .iter()
                         .any(|message| message.to_lowercase().contains(&pattern))
+                    {
+                        return true;
+                    }
+                }
+                MatchRule::AnyUserMessageWithPattern(pattern_rule) => {
+                    let pattern = pattern_rule.pattern.to_lowercase();
+                    if request
+                        .messages
+                        .iter()
+                        .filter(|message| message.role == "user")
+                        .filter_map(|message| message.content.as_ref())
+                        .any(|content| {
+                            self.extract_content_text(content)
+                                .to_lowercase()
+                                .contains(&pattern)
+                        })
                     {
                         return true;
                     }
@@ -982,6 +1146,14 @@ pub struct Message {
     pub role: String,
     #[serde(default)]
     pub content: Option<Value>,
+    /// The calls an assistant message asked for, as OpenAI sends them. Read
+    /// only by the tool-trace response, which is how a test sees what a
+    /// resumed turn put back in front of the model.
+    #[serde(default)]
+    pub tool_calls: Option<Value>,
+    /// Which call a tool message answers; pairs a result with its name.
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
 }
 
 /// Image generation mock configuration
@@ -1622,7 +1794,10 @@ mod tests {
                     pattern: "cite files".to_string(),
                 },
             )],
-            response: ResponseConfig::CiteFiles(CiteFilesResponseConfig { delay_ms: 10 }),
+            response: ResponseConfig::CiteFiles(CiteFilesResponseConfig {
+                delay_ms: 10,
+                as_images: false,
+            }),
         }];
 
         let matcher = Matcher::new(mocks);
@@ -1651,6 +1826,42 @@ mod tests {
                 assert!(combined.contains("erato-file://11111111-2222-3333-4444-555555555555"));
                 assert!(combined.contains("erato-file://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"));
                 assert!(combined.contains("erato-file://ffffffff-ffff-ffff-ffff-ffffffffffff"));
+            }
+            _ => panic!("Expected Static response"),
+        }
+    }
+
+    #[test]
+    fn test_cite_files_as_images_answers_with_markdown_images() {
+        let mocks = vec![Mock {
+            name: "CiteFilesAsImages".to_string(),
+            description: "Shows files as images".to_string(),
+            match_rules: vec![MatchRule::LastMessageIsToolResult],
+            response: ResponseConfig::CiteFiles(CiteFilesResponseConfig {
+                delay_ms: 10,
+                as_images: true,
+            }),
+        }];
+
+        let matcher = Matcher::new(mocks);
+        let request: ChatCompletionRequest = serde_json::from_value(json!({
+            "messages": [
+                {"role": "user", "content": "show the picture"},
+                {
+                    "role": "tool",
+                    "tool_call_id": "call-1",
+                    "content": "{\"images\":[{\"data_base64\":\"erato-file://11111111-2222-3333-4444-555555555555\"}]}"
+                }
+            ]
+        }))
+        .unwrap();
+
+        match matcher.match_request(&request, "test0008") {
+            ResponseConfig::Static(config) => {
+                assert_eq!(
+                    config.chunks.join(""),
+                    "Here is the file:\n\n![File](erato-file://11111111-2222-3333-4444-555555555555)"
+                );
             }
             _ => panic!("Expected Static response"),
         }

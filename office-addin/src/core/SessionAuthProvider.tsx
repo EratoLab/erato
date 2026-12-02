@@ -16,8 +16,8 @@ import {
   type BootstrapToken,
 } from "./auth/AuthSource";
 import {
-  OAUTH2_PROXY_SESSION_REFRESH_AFTER_MS,
   Oauth2ProxySessionRedeemError,
+  oauth2ProxySessionRenewAt,
   readStoredOauth2ProxySessionRedeemedAt,
   redeemOauth2ProxySession,
   shouldRefreshOauth2ProxySession,
@@ -39,6 +39,8 @@ type Oauth2ProxySessionStatus =
 interface Oauth2ProxySessionState {
   status: Oauth2ProxySessionStatus;
   lastRedeemedAt: number | null;
+  /** When the proxy ends the session (the redeemed token's expiry); null when unknown. */
+  endsAt: number | null;
   error: string | null;
 }
 
@@ -86,6 +88,7 @@ interface SessionRedeemContextValue {
     status: "refreshing",
   ) => Promise<number>;
   lastRedeemedAtRef: React.MutableRefObject<number | null>;
+  endsAtRef: React.MutableRefObject<number | null>;
 }
 
 const SessionRedeemContext = createContext<SessionRedeemContextValue | null>(
@@ -105,6 +108,8 @@ function createInitialOauth2ProxySessionState(): Oauth2ProxySessionState {
   return {
     status: lastRedeemedAt === null ? "idle" : "ready",
     lastRedeemedAt,
+    // Known once this pane redeems; it always does at start.
+    endsAt: null,
     error: null,
   };
 }
@@ -148,6 +153,7 @@ function isUnauthorizedRedeemError(error: unknown): boolean {
 export function SessionAuthProvider({
   authSource,
   onReinitialize,
+  onSignInFailure,
   children,
 }: {
   authSource: AuthSource;
@@ -159,6 +165,12 @@ export function SessionAuthProvider({
    * `initNonce`.
    */
   onReinitialize?: () => void;
+  /**
+   * Optional: told when the user's explicit sign-in (the AuthGate button)
+   * fails, with the source or redeem error. Background refreshes don't report
+   * here.
+   */
+  onSignInFailure?: (error: unknown) => void;
   children: React.ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -182,6 +194,7 @@ export function SessionAuthProvider({
   // Number of consecutive failed timed refreshes; drives the backoff delay.
   const [refreshFailureCount, setRefreshFailureCount] = useState(0);
   const lastRedeemedAtRef = useRef(oauth2ProxySession.lastRedeemedAt);
+  const endsAtRef = useRef(oauth2ProxySession.endsAt);
   const redeemInFlightRef = useRef<Promise<number> | null>(null);
   // Dedupes the whole acquire+redeem recovery unit so N concurrent 401s trigger
   // a single recovery (the redeem half is additionally deduped by the ref above).
@@ -189,7 +202,8 @@ export function SessionAuthProvider({
 
   useEffect(() => {
     lastRedeemedAtRef.current = oauth2ProxySession.lastRedeemedAt;
-  }, [oauth2ProxySession.lastRedeemedAt]);
+    endsAtRef.current = oauth2ProxySession.endsAt;
+  }, [oauth2ProxySession.lastRedeemedAt, oauth2ProxySession.endsAt]);
 
   const redeemSessionForToken = useCallback(
     async (
@@ -219,20 +233,22 @@ export function SessionAuthProvider({
 
       const redeemPromise = (async () => {
         setOauth2ProxySession((previous) => ({
+          ...previous,
           status,
-          lastRedeemedAt: previous.lastRedeemedAt,
           error: null,
         }));
 
         try {
-          const { redeemedAt } = await redeemOauth2ProxySession({
+          const { redeemedAt, endsAt } = await redeemOauth2ProxySession({
             idToken: token.idToken,
             accessToken: token.accessToken,
           });
           lastRedeemedAtRef.current = redeemedAt;
+          endsAtRef.current = endsAt;
           setOauth2ProxySession({
             status: "ready",
             lastRedeemedAt: redeemedAt,
+            endsAt,
             error: null,
           });
           setError(null);
@@ -242,8 +258,8 @@ export function SessionAuthProvider({
         } catch (redeemError) {
           const message = formatAuthenticationError(redeemError);
           setOauth2ProxySession((previous) => ({
+            ...previous,
             status: "error",
-            lastRedeemedAt: previous.lastRedeemedAt,
             error: message,
           }));
           setError(message);
@@ -399,8 +415,8 @@ export function SessionAuthProvider({
       } catch (refreshError) {
         const message = formatAuthenticationError(refreshError);
         setOauth2ProxySession((previous) => ({
+          ...previous,
           status: "error",
-          lastRedeemedAt: previous.lastRedeemedAt,
           error: message,
         }));
         setError(message);
@@ -434,8 +450,8 @@ export function SessionAuthProvider({
         } catch (recoverError) {
           const message = formatAuthenticationError(recoverError);
           setOauth2ProxySession((previous) => ({
+            ...previous,
             status: "error",
-            lastRedeemedAt: previous.lastRedeemedAt,
             error: message,
           }));
           setError(message);
@@ -497,10 +513,12 @@ export function SessionAuthProvider({
         OAUTH2_PROXY_REFRESH_RETRY_MAX_MS,
       );
     } else {
-      const sessionAgeMs = Date.now() - oauth2ProxySession.lastRedeemedAt;
       refreshDelayMs = Math.max(
         1_000,
-        OAUTH2_PROXY_SESSION_REFRESH_AFTER_MS - sessionAgeMs,
+        oauth2ProxySessionRenewAt(
+          oauth2ProxySession.lastRedeemedAt,
+          oauth2ProxySession.endsAt,
+        ) - Date.now(),
       );
     }
 
@@ -519,6 +537,7 @@ export function SessionAuthProvider({
   }, [
     isBootstrapAcquired,
     isSourceInitialized,
+    oauth2ProxySession.endsAt,
     oauth2ProxySession.lastRedeemedAt,
     oauth2ProxySession.status,
     refreshFailureCount,
@@ -532,7 +551,11 @@ export function SessionAuthProvider({
       if (
         !isSourceInitialized ||
         !isBootstrapAcquired ||
-        !shouldRefreshOauth2ProxySession(lastRedeemedAtRef.current)
+        !shouldRefreshOauth2ProxySession(
+          lastRedeemedAtRef.current,
+          Date.now(),
+          endsAtRef.current,
+        )
       ) {
         return;
       }
@@ -594,10 +617,11 @@ export function SessionAuthProvider({
       await refreshSession(true, true);
     } catch (authenticationError) {
       setError(formatAuthenticationError(authenticationError));
+      onSignInFailure?.(authenticationError);
     } finally {
       setIsInitialized(true);
     }
-  }, [isSourceInitialized, onReinitialize, refreshSession]);
+  }, [isSourceInitialized, onReinitialize, onSignInFailure, refreshSession]);
 
   const isOauth2ProxySessionReady =
     oauth2ProxySession.lastRedeemedAt !== null &&
@@ -626,7 +650,7 @@ export function SessionAuthProvider({
       }}
     >
       <SessionRedeemContext.Provider
-        value={{ redeemSessionForToken, lastRedeemedAtRef }}
+        value={{ redeemSessionForToken, lastRedeemedAtRef, endsAtRef }}
       >
         {children}
       </SessionRedeemContext.Provider>

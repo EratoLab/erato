@@ -1,11 +1,22 @@
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { setIdToken } from "@/auth/tokenStore";
+import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
+import { useSpeechPlayback } from "@/hooks/audio/speechPlayback";
+import * as waitLines from "@/hooks/audio/waitLines";
+import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
+import { clientOperationHandlerRegistry } from "@/lib/clientOperations/handlers";
+import {
+  connectivity,
+  markNetworkFailure,
+  markStalledStream,
+} from "@/lib/connectivity/connectivity";
 import {
   chatMessagesQuery,
+  fetchAbortMessageStream,
   fetchChatMessages,
   recentChatsQuery,
   useChatMessages,
@@ -14,6 +25,9 @@ import {
   useArchiveChatEndpoint,
   useUpdateChat,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { setPageVisibility } from "@/test/pageVisibility";
+import { contentSize } from "@/utils/chat/messageUtils";
+import { FrontendRequestError } from "@/utils/errorReport";
 import { createSSEConnection, type SSEEvent } from "@/utils/sse/sseClient";
 
 // Mock Zustand for testing
@@ -89,6 +103,11 @@ vi.mock("zustand", async () => {
 });
 
 // Mock the SSE client module
+// Reconnect backoff would make the tests wait for real seconds.
+vi.mock("@/utils/abortableDelay", () => ({
+  abortableDelay: () => Promise.resolve(),
+}));
+
 vi.mock("@/utils/sse/sseClient", () => {
   return {
     createSSEConnection: vi.fn((url, options) => {
@@ -104,11 +123,33 @@ vi.mock("@/utils/sse/sseClient", () => {
   };
 });
 
+vi.mock("@/hooks/audio/waitLines", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/audio/waitLines")>();
+  return {
+    ...actual,
+    waitTurnAnswered: vi.fn(actual.waitTurnAnswered),
+    waitTurnAudio: vi.fn(actual.waitTurnAudio),
+    waitTurnSpeaks: vi.fn(actual.waitTurnSpeaks),
+    waitTurnSpokenEnd: vi.fn(actual.waitTurnSpokenEnd),
+    waitTurnTool: vi.fn(actual.waitTurnTool),
+    beginWaitTurn: vi.fn(),
+  };
+});
+
+import { useComposeSessionStore } from "../store/composeSessionStore";
 import { useGenerationStatusStore } from "../store/generationStatusStore";
+import { useMessageQueueStore } from "../store/messageQueueStore";
 import { useMessagingStore } from "../store/messagingStore";
 import { useChatHistoryStore } from "../useChatHistory";
 import { useChatMessaging } from "../useChatMessaging";
+import { resetReactAttemptsForTest } from "../useReactToTaskResult";
 
+import type {
+  ContentPart,
+  ToolApprovalDecision,
+} from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { Message } from "@/types/chat";
 import type { ReactNode } from "react";
 import type { StateCreator } from "zustand";
 
@@ -120,6 +161,7 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   chatMessagesQuery: vi.fn((variables: { pathParams: { chatId: string } }) => ({
     queryKey: ["chatMessages", { chatId: variables.pathParams.chatId }],
   })),
+  fetchAbortMessageStream: vi.fn(),
   fetchChatMessages: vi.fn(),
   fetchRecentChats: vi.fn(),
   generatingChatsQuery: vi.fn(() => ({ queryKey: ["generatingChats"] })),
@@ -131,10 +173,16 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   listUserToolApprovalSettingsQuery: vi.fn(() => ({
     queryKey: ["userToolApprovalSettings"],
   })),
+  profileQuery: vi.fn(() => ({ queryKey: ["profile"] })),
   recentChatsQuery: vi.fn(() => ({
     queryKey: ["recentChats"],
   })),
   useChatMessages: vi.fn(),
+  getAssistantQuery: ({
+    pathParams,
+  }: {
+    pathParams: { assistantId: string };
+  }) => ({ queryKey: ["assistants", pathParams.assistantId] }),
   useMessageSubmitSse: vi.fn(),
   useRecentChats: vi.fn(),
   useArchiveChatEndpoint: vi.fn(),
@@ -202,6 +250,7 @@ const mockFetchChatMessages = fetchChatMessages as unknown as ReturnType<
 const mockUseMessageSubmitSse = useMessageSubmitSse as unknown as ReturnType<
   typeof vi.fn
 >;
+const mockFetchAbortMessageStream = vi.mocked(fetchAbortMessageStream);
 const mockCreateSSEConnection = createSSEConnection as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -314,6 +363,9 @@ describe("useChatMessaging", () => {
         json: async () => ({ abort_requested: true }),
       }),
     );
+    mockFetchAbortMessageStream
+      .mockReset()
+      .mockResolvedValue({ abort_requested: true });
 
     // Default mock implementations
     mockUseChatMessages.mockReturnValue({
@@ -508,6 +560,598 @@ describe("useChatMessaging", () => {
         body: JSON.stringify({ chat_id: "chat1" }),
       }),
     );
+  });
+
+  describe("server-started generation attach guard", () => {
+    /**
+     * The default mock swallows resumestream callbacks; these tests need to
+     * close the enter-chat socket so the next trigger is not simply blocked by
+     * the live-connection pre-check.
+     */
+    const captureSse = () => {
+      const byUrl: Record<string, Record<string, (arg?: unknown) => void>> = {};
+      mockCreateSSEConnection.mockImplementation(
+        (url: string, callbacks: Record<string, (arg?: unknown) => void>) => {
+          byUrl[url] = callbacks;
+          return vi.fn();
+        },
+      );
+      return byUrl;
+    };
+
+    const runningEntry = (startedAt: string) => ({
+      kind: "running" as const,
+      startedAt,
+      localSeenAt: Date.now(),
+    });
+
+    beforeEach(() => {
+      useGenerationStatusStore.setState({
+        statusByChatId: {},
+        currentChatId: null,
+      });
+    });
+
+    it.each([
+      [
+        "an approval waiting",
+        {
+          kind: "action_required" as const,
+          startedAt: "2026-09-19T12:00:00Z",
+          localSeenAt: Date.now(),
+        },
+      ],
+      [
+        "an error",
+        { kind: "error" as const, startedAt: "2026-09-19T12:00:00Z" },
+      ],
+    ])(
+      "keeps %s when entering the chat finds nothing running",
+      async (_status, entry) => {
+        const byUrl = captureSse();
+        useGenerationStatusStore.setState({ statusByChatId: { chat1: entry } });
+        renderHook(() => useChatMessaging("chat1"), { wrapper: TestWrapper });
+
+        await act(async () => {
+          byUrl["/api/v1beta/me/messages/resumestream"].onError(
+            new FrontendRequestError(
+              "SSE request failed: No active generation task found for this chat",
+              { method: "POST", url: "/api/v1beta/me/messages/resumestream" },
+              { status: 404, statusText: "Not Found" },
+            ),
+          );
+        });
+
+        expect(
+          useGenerationStatusStore.getState().statusByChatId.chat1,
+        ).toEqual(entry);
+      },
+    );
+
+    it("attaches once when the open chat flips to running underneath this client", async () => {
+      const byUrl = captureSse();
+      renderHook(() => useChatMessaging("chat1"), { wrapper: TestWrapper });
+      expect(mockCreateSSEConnection).toHaveBeenCalledTimes(1);
+
+      // The enter-chat resume found nothing running and closed.
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      mockCreateSSEConnection.mockClear();
+
+      // The poll now reports a server-started turn for the open chat.
+      await act(async () => {
+        useGenerationStatusStore.setState({
+          statusByChatId: {
+            chat1: runningEntry("2026-09-19T12:00:00.123456+00:00"),
+          },
+        });
+      });
+
+      expect(mockCreateSSEConnection).toHaveBeenCalledTimes(1);
+      expect(mockCreateSSEConnection).toHaveBeenCalledWith(
+        "/api/v1beta/me/messages/resumestream",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ chat_id: "chat1" }),
+        }),
+      );
+    });
+
+    it("does not re-attach when the same generation is re-reported in another serialization", async () => {
+      const byUrl = captureSse();
+      renderHook(() => useChatMessaging("chat1"), { wrapper: TestWrapper });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      await act(async () => {
+        useGenerationStatusStore.setState({
+          statusByChatId: {
+            chat1: runningEntry("2026-09-19T12:00:00.123456+00:00"),
+          },
+        });
+      });
+      // That attach registered a socket; close it so only the key ref can
+      // stand between us and a second connection.
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      mockCreateSSEConnection.mockClear();
+
+      // The 409/lease spelling of the SAME instant: truncated to the second.
+      await act(async () => {
+        useGenerationStatusStore.setState({
+          statusByChatId: { chat1: runningEntry("2026-09-19T12:00:00Z") },
+        });
+      });
+
+      expect(mockCreateSSEConnection).not.toHaveBeenCalled();
+    });
+
+    it("attaches again once a genuinely newer generation starts", async () => {
+      const byUrl = captureSse();
+      renderHook(() => useChatMessaging("chat1"), { wrapper: TestWrapper });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      await act(async () => {
+        useGenerationStatusStore.setState({
+          statusByChatId: { chat1: runningEntry("2026-09-19T12:00:00Z") },
+        });
+      });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      mockCreateSSEConnection.mockClear();
+
+      await act(async () => {
+        useGenerationStatusStore.setState({
+          statusByChatId: { chat1: runningEntry("2026-09-19T12:00:05Z") },
+        });
+      });
+
+      expect(mockCreateSSEConnection).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not attach to a generation this client is itself submitting", async () => {
+      captureSse();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage("hello");
+      });
+      mockCreateSSEConnection.mockClear();
+
+      // Reproduce the window a browser can hit but `act` cannot schedule into:
+      // a send seeds "running" BEFORE its POST goes out and tears down any
+      // previous socket with an awaited delay in between, so the status store
+      // can say running while no abort callback is registered. Without the
+      // submitting guard the attach effect opens a second socket for this
+      // client's own turn.
+      await act(async () => {
+        useMessagingStore.getState().setSSEAbortCallback(null, "chat1");
+        useGenerationStatusStore.setState({
+          statusByChatId: { chat1: runningEntry("2026-09-19T13:00:00Z") },
+        });
+      });
+
+      expect(mockCreateSSEConnection).not.toHaveBeenCalled();
+    });
+
+    const deliveredTip = {
+      id: "delivered-1",
+      content: [{ content_type: "text" as const, text: "Task finished" }],
+      role: "user",
+      created_at: "2023-01-01T12:05:00.000Z",
+      chat_id: "chat1",
+      updated_at: "2023-01-01T12:05:00.000Z",
+      is_message_in_active_thread: true,
+      task_result: {
+        child_chat_id: "child-1",
+        delivery_id: "delivery-1",
+        scheduling: "when_idle",
+        sequence: 0,
+        status: "completed",
+      },
+    };
+
+    const withMessages = (messages: unknown[]) => {
+      mockUseChatMessages.mockReturnValue({
+        data: { messages },
+        isLoading: false,
+        error: null,
+        refetch: vi.fn(),
+      });
+    };
+
+    it("waits for the enter-chat resume rather than opening a second socket", async () => {
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages([...mockMessages, deliveredTip]);
+
+      renderHook(() => useChatMessaging("chat1"), { wrapper: TestWrapper });
+
+      // The enter-chat resume holds the chat's socket, so the trigger does not
+      // open a `/react` stream alongside it.
+      expect(mockCreateSSEConnection.mock.calls.map((call) => call[0])).toEqual(
+        ["/api/v1beta/me/messages/resumestream"],
+      );
+
+      // ...and it did not spend the row's single ask on that refusal. This is
+      // the brief's own primary case — a delivered, unreacted row already on
+      // disk when the chat is opened — and the resume is not a competitor for
+      // the generation: nothing is running, which is why it 404s and closes.
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+
+      expect(mockCreateSSEConnection).toHaveBeenCalledWith(
+        "/api/v1beta/me/chats/chat1/react",
+        expect.objectContaining({
+          body: JSON.stringify({ task_result_message_id: "delivered-1" }),
+        }),
+      );
+    });
+
+    it("asks for the missing reaction once the chat holds no socket", async () => {
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+
+      const { rerender } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      mockCreateSSEConnection.mockClear();
+
+      // The poller's run-ended edge refetched the open chat and a delivered
+      // task result is now the tip.
+      withMessages([...mockMessages, deliveredTip]);
+      await act(async () => {
+        rerender();
+      });
+
+      expect(mockCreateSSEConnection).toHaveBeenCalledWith(
+        "/api/v1beta/me/chats/chat1/react",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ task_result_message_id: "delivered-1" }),
+        }),
+      );
+    });
+
+    it("does not let an abandoned branch's row stand in for the thread tip", async () => {
+      // `useReactToTaskResult` reads the LAST row and applies no active-thread
+      // filter of its own, because both ingestion paths into the message
+      // record already drop `is_message_in_active_thread === false`. That is a
+      // guarantee this file makes and the trigger consumes, so it is pinned
+      // here rather than restated there: an edited-away branch can easily
+      // carry a later `created_at` than the delivered result, and if one of
+      // those rows reached the record it would become the tip and the reaction
+      // would never be asked for.
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+
+      const { rerender } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      mockCreateSSEConnection.mockClear();
+
+      withMessages([
+        ...mockMessages,
+        deliveredTip,
+        {
+          ...deliveredTip,
+          id: "abandoned-1",
+          role: "assistant",
+          content: [
+            { content_type: "text" as const, text: "An edited-away reply" },
+          ],
+          created_at: "2023-01-01T12:09:00.000Z",
+          updated_at: "2023-01-01T12:09:00.000Z",
+          is_message_in_active_thread: false,
+          task_result: undefined,
+        },
+      ]);
+      await act(async () => {
+        rerender();
+      });
+
+      expect(mockCreateSSEConnection).toHaveBeenCalledWith(
+        "/api/v1beta/me/chats/chat1/react",
+        expect.objectContaining({
+          body: JSON.stringify({ task_result_message_id: "delivered-1" }),
+        }),
+      );
+    });
+
+    it("attaches and queues the draft when the chat's lease is held elsewhere", async () => {
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage("Anything new?");
+      });
+
+      const refusal = new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+        {
+          status: 409,
+          statusText: "Conflict",
+          body: JSON.stringify({
+            code: "generation_running",
+            chat_id: "chat1",
+            initiator: "user",
+          }),
+        },
+      );
+      mockCreateSSEConnection.mockClear();
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
+      });
+
+      // Not an error: another turn holds the lease, so attach to it.
+      expect(result.current.error).toBeNull();
+      expect(mockCreateSSEConnection).toHaveBeenCalledWith(
+        "/api/v1beta/me/messages/resumestream",
+        expect.objectContaining({
+          body: JSON.stringify({ chat_id: "chat1" }),
+        }),
+      );
+
+      // The queue is keyed by composeSessionId, which is what ChatInput's
+      // existing drain reads; a chatId-keyed handoff would never be seen.
+      const sessionId = useComposeSessionStore
+        .getState()
+        .resolveSessionId("chat1");
+      expect(
+        useMessageQueueStore.getState().getQueued(sessionId)?.message,
+      ).toBe("Anything new?");
+
+      // The turn this client is now watching ends: the composer unlocks, which
+      // is the falling edge ChatInput's drain arms on.
+      expect(result.current.isPendingResponse).toBe(true);
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      expect(result.current.isPendingResponse).toBe(false);
+    });
+
+    it("refreshes the start link when a first submit returns 404", async () => {
+      const byUrl = captureSse();
+      const { result } = renderHook(() => useChatMessaging(null), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage(
+          "Hello",
+          [],
+          undefined,
+          "retired-assistant",
+        );
+      });
+      const url = "/api/v1beta/me/messages/submitstream";
+      await act(async () => {
+        byUrl[url].onError(
+          new FrontendRequestError(
+            "Unavailable",
+            { method: "POST", url },
+            { status: 404, statusText: "Not Found", body: "" },
+          ),
+        );
+      });
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["assistants", "retired-assistant"],
+        exact: true,
+      });
+    });
+
+    it("preserves a refused draft without attaching to a stream", async () => {
+      const byUrl = captureSse();
+      const { result } = renderHook(() => useChatMessaging(null), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage("Keep my draft");
+      });
+      const refusal = new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+        {
+          status: 403,
+          statusText: "Forbidden",
+          body: JSON.stringify({ code: "budget_limit_reached" }),
+        },
+      );
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
+      });
+      const store = useComposeSessionStore.getState();
+      const sessionId = store.resolveSessionId("__new-chat__");
+      expect(store.takeRefusedDraft(sessionId)?.message).toBe("Keep my draft");
+      expect(result.current.error).toBe(refusal);
+      expect(result.current.isPendingResponse).toBe(false);
+      expect(result.current.messageOrder).toHaveLength(0);
+      expect(byUrl["/api/v1beta/me/messages/resumestream"]).toBeUndefined();
+    });
+
+    // The `refusedFiles.every(...)` conjunct on the handoff is not a dead
+    // defensive check. Audio-recording attachments reach the composer through
+    // `upsertAudioTranscriptionAttachment` and never enter `useFileUploadStore`,
+    // so `refusedFiles` genuinely contains `undefined` on a shipping path. The
+    // test above sends with no `inputFileIds` at all, which leaves `.every`
+    // vacuously true — delete the conjunct and a 409 on a send whose attachment
+    // is no longer in the store queues and later re-sends the message WITHOUT
+    // the attachment, silently and with no error. Nothing failed.
+    it("refuses to queue a draft whose attachment it can no longer name", async () => {
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+      useFileUploadStore.setState({ uploadedFiles: [] });
+
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage("Anything new?", ["file-gone"]);
+      });
+
+      const refusal = new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+        {
+          status: 409,
+          statusText: "Conflict",
+          body: JSON.stringify({
+            code: "generation_running",
+            chat_id: "chat1",
+            initiator: "user",
+          }),
+        },
+      );
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/submitstream"].onError(refusal);
+      });
+
+      // A visible error the user can retry, rather than a silently shortened
+      // message sent later without its attachment.
+      expect(result.current.error).not.toBeNull();
+      const sessionId = useComposeSessionStore
+        .getState()
+        .resolveSessionId("chat1");
+      expect(useMessageQueueStore.getState().getQueued(sessionId)).toBeNull();
+    });
+
+    it("renders assistant deltas that arrive with no user_message_saved ahead of them", async () => {
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+
+      const { result, rerender } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      withMessages([...mockMessages, deliveredTip]);
+      await act(async () => {
+        rerender();
+      });
+
+      // `/react` calls `run_generation_after_user_message` directly, so the
+      // stream opens on assistant deltas with no `user_message_saved` and no
+      // `chat_created` — exactly as `resumestream` does.
+      const reactStream = byUrl["/api/v1beta/me/chats/chat1/react"];
+      await act(async () => {
+        reactStream.onMessage({
+          data: JSON.stringify({
+            message_type: "assistant_message_started",
+            message_id: "reaction-1",
+          }),
+          type: "message",
+        });
+        reactStream.onMessage({
+          data: JSON.stringify({
+            message_type: "text_delta",
+            message_id: "reaction-1",
+            content_index: 0,
+            new_text: "Here is what the task found",
+          }),
+          type: "message",
+        });
+      });
+
+      expect(result.current.streamingContent).toEqual([
+        { content_type: "text", text: "Here is what the task found" },
+      ]);
+    });
+
+    it("keeps a reaction's half answer when its stream drops, until the stored one replaces it", async () => {
+      resetReactAttemptsForTest();
+      const byUrl = captureSse();
+      withMessages(mockMessages);
+
+      const { result, rerender } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        byUrl["/api/v1beta/me/messages/resumestream"].onClose();
+      });
+      withMessages([...mockMessages, deliveredTip]);
+      await act(async () => {
+        rerender();
+      });
+      const reactStream = byUrl["/api/v1beta/me/chats/chat1/react"];
+      await act(async () => {
+        reactStream.onMessage({
+          data: JSON.stringify({
+            message_type: "assistant_message_started",
+            message_id: "reaction-1",
+          }),
+          type: "message",
+        });
+        reactStream.onMessage({
+          data: JSON.stringify({
+            message_type: "text_delta",
+            message_id: "reaction-1",
+            content_index: 0,
+            new_text: "Here is what",
+          }),
+          type: "message",
+        });
+      });
+      let deliver: (value: unknown) => void = () => {};
+      mockFetchChatMessages.mockReturnValue(
+        new Promise((resolve) => {
+          deliver = resolve;
+        }),
+      );
+
+      await act(async () => {
+        reactStream.onError(markNetworkFailure(new Error("Load failed")));
+      });
+      expect(result.current.messages["reaction-1"].content).toEqual([
+        { content_type: "text", text: "Here is what" },
+      ]);
+
+      const stored = [
+        { content_type: "text", text: "Here is what the task found" },
+      ];
+      await act(async () => {
+        deliver({
+          messages: [
+            ...mockMessages,
+            deliveredTip,
+            {
+              id: "reaction-1",
+              content: stored,
+              role: "assistant",
+              created_at: "2023-01-01T12:06:00.000Z",
+              chat_id: "chat1",
+              updated_at: "2023-01-01T12:06:30.000Z",
+              is_message_in_active_thread: true,
+            },
+          ],
+        });
+      });
+      await waitFor(() =>
+        expect(result.current.messages["reaction-1"].content).toEqual(stored),
+      );
+      expect(result.current.isPendingResponse).toBe(false);
+      expect(result.current.error).toBeNull();
+    });
   });
 
   // Skip this test for now
@@ -830,6 +1474,1384 @@ describe("useChatMessaging", () => {
     expect(result.current.error).toBeNull();
   });
 
+  describe("when the connection drops mid-answer", () => {
+    const offlineFailure = () =>
+      markNetworkFailure(new Error("Network error (Failed to fetch)"));
+    const hangUntilAborted = (_variables: unknown, signal?: AbortSignal) =>
+      new Promise<never>((_resolve, reject) => {
+        signal?.addEventListener("abort", () =>
+          reject(new Error("Network error (aborted)")),
+        );
+      });
+    // Every size the store shows for the answer, one per store update.
+    const watchAnswer = (messageId: string) => {
+      const sizes: number[] = [];
+      const record = () => {
+        const shown = useMessagingStore
+          .getState()
+          .getRenderableMessages("chat1")[messageId] as Message | undefined;
+        sizes.push(shown ? contentSize(shown.content) : -1);
+      };
+      record();
+      const unsubscribe = useMessagingStore.subscribe(record);
+      return {
+        sizes,
+        stop: unsubscribe,
+        neverShrank: () =>
+          sizes.every((size, index) => index === 0 || size >= sizes[index - 1]),
+      };
+    };
+    const streamEvent = (data: object) => ({
+      type: "message",
+      data: JSON.stringify(data),
+    });
+
+    // What reached the server, in order: stops and new turns.
+    const recordRequests = () => {
+      const requests: string[] = [];
+      mockFetchAbortMessageStream.mockImplementation(async () => {
+        requests.push("abort");
+        return { abort_requested: true };
+      });
+      mockCreateSSEConnection.mockImplementation((url: string, options) => {
+        requests.push(url.split("/").pop() ?? url);
+        if (!url.includes("/resumestream")) sseCallbacks = options;
+        return vi.fn();
+      });
+      return requests;
+    };
+    type ResumeOptions = {
+      onMessage?: (event: { data: string; type: string }) => void;
+      onError?: (error: Error) => void;
+      onClose?: () => void;
+      onOpen?: () => void;
+      idleTimeoutMs?: number;
+    };
+
+    const startDroppedAnswer = async (
+      drop: Error | Event = new Event("error"),
+    ) => {
+      const harness = setupChatMessagingTest();
+      const resumeCalls: ResumeOptions[] = [];
+      mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+        if (url.includes("/resumestream")) {
+          resumeCalls.push(callbacks);
+          return vi.fn();
+        }
+        sseCallbacks = callbacks;
+        return vi.fn();
+      });
+      await harness.startStreaming();
+      await harness.sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-dropped",
+      });
+      await harness.sendSSEEvent({
+        message_type: "text_delta",
+        message_id: "assistant-dropped",
+        content_index: 0,
+        new_text: "read so far",
+      });
+      await act(async () => {
+        sseCallbacks.onError?.(drop);
+      });
+      return { ...harness, resumeCalls };
+    };
+
+    const failLastResume = async (
+      resumeCalls: ResumeOptions[],
+      error: Error,
+    ) => {
+      await act(async () => {
+        resumeCalls[resumeCalls.length - 1].onError?.(error);
+      });
+    };
+
+    it("keeps the answer streaming and reattaches once the network is back", async () => {
+      let networkBack: () => void = () => {};
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              networkBack = resolve;
+            }),
+        );
+      try {
+        const { result, resumeCalls } = await startDroppedAnswer();
+        expect(resumeCalls).toHaveLength(1);
+        expect(result.current.messages["assistant-dropped"].content).toEqual([
+          { content_type: "text", text: "read so far" },
+        ]);
+
+        await failLastResume(
+          resumeCalls,
+          markNetworkFailure(new Error("Failed to fetch")),
+        );
+        expect(result.current.isStreaming).toBe(true);
+        expect(result.current.error).toBeNull();
+        expect(resumeCalls).toHaveLength(1);
+
+        await act(async () => {
+          networkBack();
+        });
+        await waitFor(() => expect(resumeCalls).toHaveLength(2));
+        expect(mockCreateSSEConnection).toHaveBeenLastCalledWith(
+          "/api/v1beta/me/messages/resumestream",
+          expect.objectContaining({
+            body: JSON.stringify({ chat_id: "chat1" }),
+          }),
+        );
+        expect(result.current.error).toBeNull();
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("never shows less of an answer while its reattached stream replays it", async () => {
+      const { resumeCalls } = await startDroppedAnswer();
+      const answer = watchAnswer("assistant-dropped");
+      const replay = async (data: object) => {
+        await act(async () => {
+          resumeCalls[0].onMessage?.(streamEvent(data));
+        });
+      };
+      const delta = (text: string) => ({
+        message_type: "text_delta",
+        message_id: "assistant-dropped",
+        content_index: 0,
+        new_text: text,
+      });
+
+      await replay({
+        message_type: "assistant_message_started",
+        message_id: "assistant-dropped",
+      });
+      await replay(delta("read "));
+      await replay(delta("so far"));
+      await replay(delta(", and the rest"));
+      await replay({
+        message_type: "assistant_message_completed",
+        message_id: "assistant-dropped",
+        content: [{ content_type: "text", text: "read so far, and the rest" }],
+      });
+      await act(async () => {
+        resumeCalls[0].onClose?.();
+      });
+      answer.stop();
+
+      expect(answer.sizes).not.toContain(-1);
+      expect(answer.neverShrank()).toBe(true);
+    });
+
+    it("does not leave the chat locked when a finished answer's completion refetch fails, and reads it again once back", async () => {
+      let networkBack: () => void = () => {};
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              networkBack = resolve;
+            }),
+        );
+      try {
+        const harness = setupChatMessagingTest();
+        await harness.startStreaming();
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_started",
+          message_id: "assistant-done",
+        });
+        const finished = [{ content_type: "text", text: "the whole answer" }];
+        mockFetchChatMessages.mockRejectedValueOnce(offlineFailure());
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_completed",
+          message_id: "assistant-done",
+          content: finished,
+        });
+
+        await waitFor(() =>
+          expect(harness.result.current.isPendingResponse).toBe(false),
+        );
+        expect(
+          harness.result.current.messages["assistant-done"].content,
+        ).toEqual(finished);
+
+        const readsBefore = mockFetchChatMessages.mock.calls.length;
+        await act(async () => {
+          networkBack();
+        });
+        await waitFor(() =>
+          expect(mockFetchChatMessages.mock.calls.length).toBe(readsBefore + 1),
+        );
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("shows the saved copy of a reattached voice reply once it finished, even when it is shorter", async () => {
+      const harness = setupChatMessagingTest();
+      const resumeCalls: ResumeOptions[] = [];
+      mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+        if (url.includes("/resumestream")) {
+          resumeCalls.push(callbacks);
+          return vi.fn();
+        }
+        sseCallbacks = callbacks;
+        return vi.fn();
+      });
+      await harness.startStreaming();
+      const spoken = (text: string) => ({
+        message_type: "spoken_delta",
+        message_id: "assistant-voice",
+        content_index: 1,
+        new_text: text,
+      });
+      const written = (text: string) => ({
+        message_type: "text_delta",
+        message_id: "assistant-voice",
+        content_index: 0,
+        new_text: text,
+      });
+      await harness.sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-voice",
+      });
+      await harness.sendSSEEvent(written("Done, I added"));
+      await harness.sendSSEEvent(spoken("Done, I added the paragraph."));
+      await act(async () => {
+        sseCallbacks.onError?.(
+          markNetworkFailure(new Error("Failed to fetch")),
+        );
+      });
+      const replay = async (data: object) => {
+        await act(async () => {
+          resumeCalls[0].onMessage?.(streamEvent(data));
+        });
+      };
+
+      // The saved reply drops the spoken part that the written text repeats.
+      const saved = [
+        { content_type: "text", text: "Done, I added the paragraph." },
+      ];
+      mockFetchChatMessages.mockResolvedValueOnce({
+        messages: [
+          ...mockMessages,
+          {
+            id: "assistant-voice",
+            content: saved,
+            role: "assistant",
+            created_at: "2023-01-01T12:02:00.000Z",
+            chat_id: "chat1",
+            updated_at: "2023-01-01T12:02:30.000Z",
+            is_message_in_active_thread: true,
+          },
+        ],
+      });
+      await replay({
+        message_type: "assistant_message_started",
+        message_id: "assistant-voice",
+      });
+      await replay(written("Done, I added the paragraph."));
+      await replay(spoken("Done, I added the paragraph."));
+      await replay({
+        message_type: "assistant_message_completed",
+        message_id: "assistant-voice",
+        content: saved,
+      });
+      await act(async () => {
+        resumeCalls[0].onClose?.();
+      });
+
+      await waitFor(() =>
+        expect(
+          harness.result.current.messages["assistant-voice"].content,
+        ).toEqual(saved),
+      );
+    });
+
+    it("does not leave the chat locked when a reattached answer's completion refetch fails", async () => {
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockReturnValue(new Promise<void>(() => {}));
+      try {
+        const { result, resumeCalls } = await startDroppedAnswer();
+        mockFetchChatMessages.mockRejectedValueOnce(offlineFailure());
+        const finished = [
+          { content_type: "text", text: "read so far, and the rest" },
+        ];
+        await act(async () => {
+          resumeCalls[0].onMessage?.(
+            streamEvent({
+              message_type: "assistant_message_completed",
+              message_id: "assistant-dropped",
+              content: finished,
+            }),
+          );
+        });
+        await act(async () => {
+          resumeCalls[0].onClose?.();
+        });
+
+        await waitFor(() =>
+          expect(result.current.isPendingResponse).toBe(false),
+        );
+        expect(result.current.messages["assistant-dropped"].content).toEqual(
+          finished,
+        );
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("keeps a reattached answer on screen until the completion refetch has it", async () => {
+      const { result, resumeCalls } = await startDroppedAnswer();
+      mockFetchChatMessages.mockReturnValue(new Promise(() => {}));
+      const finished = [
+        { content_type: "text", text: "read so far, and the rest" },
+      ];
+
+      await act(async () => {
+        resumeCalls[0].onMessage?.({
+          type: "message",
+          data: JSON.stringify({
+            message_type: "assistant_message_completed",
+            message_id: "assistant-dropped",
+            content: finished,
+          }),
+        });
+      });
+      await act(async () => {
+        resumeCalls[0].onClose?.();
+      });
+
+      expect(result.current.messages["assistant-dropped"].content).toEqual(
+        finished,
+      );
+    });
+
+    it("ends the turn when the user stops it while waiting for the network", async () => {
+      let networkBack: () => void = () => {};
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              networkBack = resolve;
+            }),
+        );
+      try {
+        const { result, resumeCalls } = await startDroppedAnswer();
+        await failLastResume(
+          resumeCalls,
+          markNetworkFailure(new Error("Failed to fetch")),
+        );
+        expect(result.current.isStreaming).toBe(true);
+
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        expect(result.current.isStreaming).toBe(false);
+        expect(mockFetchAbortMessageStream).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          networkBack();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(resumeCalls).toHaveLength(1);
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("stops watching for silence after repeated stalls within one answer", async () => {
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockResolvedValue(undefined);
+      try {
+        const { resumeCalls } = await startDroppedAnswer();
+        expect(resumeCalls[0].idleTimeoutMs).toBeGreaterThan(0);
+
+        for (let stall = 1; stall <= 3; stall += 1) {
+          await failLastResume(
+            resumeCalls,
+            markStalledStream(new Error("SSE stream stalled")),
+          );
+          await waitFor(() => expect(resumeCalls).toHaveLength(stall + 1));
+        }
+
+        expect(resumeCalls[2].idleTimeoutMs).toBeGreaterThan(0);
+        expect(resumeCalls[3].idleTimeoutMs).toBeUndefined();
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("gives up after repeated failed reconnects while the network looks fine", async () => {
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockResolvedValue(undefined);
+      try {
+        const { result, resumeCalls } = await startDroppedAnswer(
+          markNetworkFailure(new Error("Failed to fetch")),
+        );
+
+        for (let retry = 1; retry <= 5; retry += 1) {
+          await failLastResume(
+            resumeCalls,
+            markNetworkFailure(new Error("Failed to fetch")),
+          );
+          await waitFor(() => expect(resumeCalls).toHaveLength(retry + 1));
+        }
+        await failLastResume(
+          resumeCalls,
+          markNetworkFailure(new Error("Failed to fetch")),
+        );
+
+        // The sixth failed reattach is not retried; it ends the turn.
+        expect(waitUntilOnline).toHaveBeenCalledTimes(5);
+        expect(result.current.isStreaming).toBe(false);
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("still fails a resume that the server refused", async () => {
+      const waitUntilOnline = vi.spyOn(connectivity, "waitUntilOnline");
+      try {
+        const { result, resumeCalls } = await startDroppedAnswer();
+        await failLastResume(
+          resumeCalls,
+          new Error("SSE request failed: 500 Internal Server Error"),
+        );
+
+        expect(waitUntilOnline).not.toHaveBeenCalled();
+        expect(result.current.isStreaming).toBe(false);
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("ends the turn at once when stopped while offline, even mid-reconnect", async () => {
+      const getStatus = vi
+        .spyOn(connectivity, "getStatus")
+        .mockReturnValue("offline");
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockReturnValue(new Promise<void>(() => {}));
+      try {
+        const cancelResume = vi.fn();
+        const harness = setupChatMessagingTest();
+        const { result } = harness;
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (url.includes("/resumestream")) {
+            return cancelResume;
+          }
+          sseCallbacks = callbacks;
+          return vi.fn();
+        });
+        await harness.startStreaming();
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_started",
+          message_id: "assistant-dropped",
+        });
+        await harness.simulateConnectionError();
+        expect(result.current.isStreaming).toBe(true);
+
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+
+        expect(result.current.isStreaming).toBe(false);
+        expect(cancelResume).toHaveBeenCalled();
+      } finally {
+        getStatus.mockRestore();
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("does not reattach the answer it just stopped when closing the stream", async () => {
+      const getStatus = vi
+        .spyOn(connectivity, "getStatus")
+        .mockReturnValue("offline");
+      try {
+        const harness = setupChatMessagingTest();
+        let resumes = 0;
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (url.includes("/resumestream")) {
+            resumes += 1;
+            return vi.fn();
+          }
+          sseCallbacks = callbacks;
+          // Like the real client: closing reports the close synchronously.
+          return () => callbacks.onClose?.();
+        });
+        await harness.startStreaming();
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_started",
+          message_id: "assistant-stopped",
+        });
+        await harness.sendSSEEvent({
+          message_type: "text_delta",
+          message_id: "assistant-stopped",
+          content_index: 0,
+          new_text: "partial answer",
+        });
+        // The answer's row exists from the start of the turn, so an earlier
+        // fetch holds an empty copy of it; offline, no refetch replaces it.
+        mockFetchChatMessages.mockReturnValue(new Promise(() => {}));
+        await act(async () => {
+          const messaging = useMessagingStore.getState();
+          messaging.setApiMessages(
+            [
+              ...Object.values(messaging.getApiMessages("chat1")),
+              {
+                id: "assistant-stopped",
+                role: "assistant",
+                content: [],
+                createdAt: "2026-02-18T12:00:01.000Z",
+                status: "complete",
+              },
+            ],
+            "chat1",
+          );
+        });
+
+        await act(async () => {
+          harness.result.current.cancelMessage();
+        });
+
+        expect(harness.result.current.isStreaming).toBe(false);
+        expect(harness.result.current.isPendingResponse).toBe(false);
+        expect(resumes).toBe(0);
+        expect(
+          harness.result.current.messages["assistant-stopped"].content,
+        ).toEqual([{ content_type: "text", text: "partial answer" }]);
+      } finally {
+        getStatus.mockRestore();
+      }
+    });
+
+    it("keeps the text read so far until the server has saved the stopped answer", async () => {
+      const getStatus = vi
+        .spyOn(connectivity, "getStatus")
+        .mockReturnValue("offline");
+      try {
+        const harness = setupChatMessagingTest();
+        await harness.startStreaming();
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_started",
+          message_id: "assistant-stopped",
+        });
+        await harness.sendSSEEvent({
+          message_type: "text_delta",
+          message_id: "assistant-stopped",
+          content_index: 0,
+          new_text: "partial answer",
+        });
+        mockFetchChatMessages.mockReturnValue(new Promise(() => {}));
+        await act(async () => {
+          harness.result.current.cancelMessage();
+        });
+
+        const serverCopy = (text: string) => ({
+          id: "assistant-stopped",
+          role: "assistant" as const,
+          content: text ? [{ content_type: "text" as const, text }] : [],
+          createdAt: "2026-02-18T12:00:01.000Z",
+          status: "complete" as const,
+        });
+        const refetch = async (text: string) => {
+          await act(async () => {
+            const messaging = useMessagingStore.getState();
+            messaging.setApiMessages(
+              [
+                ...Object.values(messaging.getApiMessages("chat1")).filter(
+                  (message) => message.id !== "assistant-stopped",
+                ),
+                serverCopy(text),
+              ],
+              "chat1",
+            );
+          });
+        };
+
+        // Back online, the chat is read before the server saved the stop.
+        await refetch("");
+        expect(
+          harness.result.current.messages["assistant-stopped"].content,
+        ).toEqual([{ content_type: "text", text: "partial answer" }]);
+
+        await refetch("partial answer, and what the server wrote meanwhile");
+        expect(
+          harness.result.current.messages["assistant-stopped"].content,
+        ).toEqual([
+          {
+            content_type: "text",
+            text: "partial answer, and what the server wrote meanwhile",
+          },
+        ]);
+      } finally {
+        getStatus.mockRestore();
+      }
+    });
+
+    it("keeps the text read so far through the next turn until the server's copy catches up", async () => {
+      const getStatus = vi
+        .spyOn(connectivity, "getStatus")
+        .mockReturnValue("offline");
+      try {
+        const harness = setupChatMessagingTest();
+        await harness.startStreaming();
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_started",
+          message_id: "assistant-stopped",
+        });
+        await harness.sendSSEEvent({
+          message_type: "text_delta",
+          message_id: "assistant-stopped",
+          content_index: 0,
+          new_text: "partial answer",
+        });
+        await act(async () => {
+          harness.result.current.cancelMessage();
+        });
+        getStatus.mockReturnValue("online");
+        const stopped = watchAnswer("assistant-stopped");
+
+        // Back online, the chat is read before the server saved the stop.
+        await act(async () => {
+          const messaging = useMessagingStore.getState();
+          messaging.setApiMessages(
+            [
+              ...Object.values(messaging.getApiMessages("chat1")),
+              {
+                id: "assistant-stopped",
+                role: "assistant",
+                content: [],
+                createdAt: "2026-02-18T12:00:01.000Z",
+                status: "complete",
+              },
+            ],
+            "chat1",
+          );
+        });
+        await act(async () => {
+          await harness.result.current.sendMessage("Next question");
+        });
+        await harness.sendSSEEvent({
+          message_type: "assistant_message_started",
+          message_id: "assistant-next",
+        });
+        stopped.stop();
+
+        expect(
+          harness.result.current.messages["assistant-stopped"].content,
+        ).toEqual([{ content_type: "text", text: "partial answer" }]);
+        expect(stopped.sizes).not.toContain(-1);
+        expect(stopped.neverShrank()).toBe(true);
+      } finally {
+        getStatus.mockRestore();
+      }
+    });
+
+    it("reads the chat once after a stop that reached the server late", async () => {
+      let networkBack: () => void = () => {};
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              networkBack = resolve;
+            }),
+        );
+      mockFetchAbortMessageStream.mockRejectedValueOnce(offlineFailure());
+      try {
+        const { result } = await startDroppedAnswer();
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        const readsBefore = mockFetchChatMessages.mock.calls.length;
+
+        await act(async () => {
+          networkBack();
+        });
+        await waitFor(() =>
+          expect(mockFetchAbortMessageStream).toHaveBeenCalledTimes(2),
+        );
+        await waitFor(() =>
+          expect(mockFetchChatMessages.mock.calls.length).toBe(readsBefore + 1),
+        );
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("ends the turn when the stop request cannot reach the server, and sends it again once back", async () => {
+      let networkBack: () => void = () => {};
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              networkBack = resolve;
+            }),
+        );
+      mockFetchAbortMessageStream.mockRejectedValueOnce(offlineFailure());
+      try {
+        const { result } = await startDroppedAnswer();
+        expect(result.current.isStreaming).toBe(true);
+
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        expect(mockFetchAbortMessageStream).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          networkBack();
+        });
+        await waitFor(() =>
+          expect(mockFetchAbortMessageStream).toHaveBeenCalledTimes(2),
+        );
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("ends the turn when the stop request hangs", async () => {
+      mockFetchAbortMessageStream.mockImplementationOnce(hangUntilAborted);
+      const { result } = await startDroppedAnswer();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        expect(result.current.isStreaming).toBe(true);
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_000);
+        });
+        expect(result.current.isStreaming).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Offline: the stop fails, and the network comes back before anything
+    // notices. The user tries everything that starts a turn meanwhile.
+    it("starts nothing new in the chat while its stop is on the way, and never sends the stop after a newer turn", async () => {
+      const waits: Array<() => void> = [];
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              waits.push(resolve);
+            }),
+        );
+      try {
+        const { result } = await startDroppedAnswer();
+        mockFetchAbortMessageStream.mockRejectedValueOnce(offlineFailure());
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        const requests = recordRequests();
+        const userMessages = () =>
+          Object.values(result.current.messages).filter(
+            (message) => message.role === "user",
+          ).length;
+        const usersBefore = userMessages();
+
+        expect(result.current.isPendingResponse).toBe(true);
+        await act(async () => {
+          await result.current.sendMessage("Next question");
+          await result.current.regenerateMessage("assistant-dropped");
+          await result.current.editMessage("msg1", "Edited question");
+        });
+        expect(requests).toEqual([]);
+        expect(userMessages()).toBe(usersBefore);
+
+        await act(async () => {
+          waits.splice(0).forEach((resolve) => resolve());
+        });
+        await waitFor(() =>
+          expect(result.current.isPendingResponse).toBe(false),
+        );
+        await act(async () => {
+          await result.current.sendMessage("Next question");
+        });
+        await act(async () => {
+          waits.splice(0).forEach((resolve) => resolve());
+        });
+        expect(requests).toEqual(["abort", "submitstream"]);
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("keeps the chat busy until a hanging stop is delivered, and never sends it after a newer turn", async () => {
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockResolvedValue(undefined);
+      const { result } = await startDroppedAnswer();
+      mockFetchAbortMessageStream.mockImplementationOnce(hangUntilAborted);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_000);
+        });
+        expect(result.current.isStreaming).toBe(false);
+        expect(result.current.isPendingResponse).toBe(true);
+
+        const requests = recordRequests();
+        await act(async () => {
+          await result.current.sendMessage("Next question");
+        });
+        expect(requests).toEqual([]);
+
+        // It timed out, so it goes out again; only then can the chat send.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(7_000);
+        });
+        expect(requests).toEqual(["abort"]);
+        expect(result.current.isPendingResponse).toBe(false);
+
+        await act(async () => {
+          await result.current.sendMessage("Next question");
+          await vi.advanceTimersByTimeAsync(20_000);
+        });
+        expect(requests).toEqual(["abort", "submitstream"]);
+      } finally {
+        vi.useRealTimers();
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("keeps trying a stop until it is delivered", async () => {
+      const waits: Array<() => void> = [];
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              waits.push(resolve);
+            }),
+        );
+      try {
+        const { result } = await startDroppedAnswer();
+        mockFetchAbortMessageStream
+          .mockRejectedValueOnce(offlineFailure())
+          .mockRejectedValueOnce(offlineFailure());
+        await act(async () => {
+          result.current.cancelMessage();
+        });
+        for (const calls of [2, 3]) {
+          await act(async () => {
+            waits.splice(0).forEach((resolve) => resolve());
+          });
+          await waitFor(() =>
+            expect(mockFetchAbortMessageStream).toHaveBeenCalledTimes(calls),
+          );
+        }
+        await waitFor(() =>
+          expect(result.current.isPendingResponse).toBe(false),
+        );
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("shows the stored answer without an error when it finished while offline", async () => {
+      const { result, resumeCalls } = await startDroppedAnswer();
+      await failLastResume(
+        resumeCalls,
+        new FrontendRequestError(
+          "SSE request failed: No active generation task found for this chat",
+          { method: "POST", url: "/api/v1beta/me/messages/resumestream" },
+          { status: 404, statusText: "Not Found" },
+        ),
+      );
+
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.error).toBeNull();
+    });
+
+    describe("a break that outlasts the answer", () => {
+      const generationGone = () =>
+        new FrontendRequestError(
+          "SSE request failed: No active generation task found for this chat",
+          { method: "POST", url: "/api/v1beta/me/messages/resumestream" },
+          { status: 404, statusText: "Not Found" },
+        );
+      const stored: ContentPart[] = [
+        { content_type: "text", text: "read so far, and the end" },
+      ];
+      const storedAnswer = {
+        id: "assistant-dropped",
+        content: stored,
+        role: "assistant",
+        created_at: "2023-01-01T12:02:00.000Z",
+        chat_id: "chat1",
+        updated_at: "2023-01-01T12:02:30.000Z",
+        is_message_in_active_thread: true,
+      };
+
+      // The network comes back after the server finished: the reattach the
+      // reconnect opens finds nothing running.
+      const reconnectAfterTheAnswerFinished = async () => {
+        let networkBack: () => void = () => {};
+        const waitUntilOnline = vi
+          .spyOn(connectivity, "waitUntilOnline")
+          .mockImplementation(
+            () =>
+              new Promise<void>((resolve) => {
+                networkBack = resolve;
+              }),
+          );
+        const harness = await startDroppedAnswer(
+          markNetworkFailure(new Error("Load failed")),
+        );
+        await failLastResume(
+          harness.resumeCalls,
+          markNetworkFailure(new Error("Load failed")),
+        );
+        await act(async () => {
+          networkBack();
+        });
+        await waitFor(() => expect(harness.resumeCalls).toHaveLength(2));
+        return { ...harness, restore: () => waitUntilOnline.mockRestore() };
+      };
+
+      it("shows the stored answer by itself", async () => {
+        const { result, resumeCalls, restore } =
+          await reconnectAfterTheAnswerFinished();
+        try {
+          const readsBefore = mockFetchChatMessages.mock.calls.length;
+          mockFetchChatMessages.mockResolvedValue({
+            messages: [...mockMessages, storedAnswer],
+          });
+          await failLastResume(resumeCalls, generationGone());
+
+          await waitFor(() =>
+            expect(
+              result.current.messages["assistant-dropped"].content,
+            ).toEqual(stored),
+          );
+          expect(mockFetchChatMessages.mock.calls.length).toBe(readsBefore + 1);
+          expect(result.current.isPendingResponse).toBe(false);
+          expect(result.current.error).toBeNull();
+          // Nothing is running, so nothing opens another reattach.
+          expect(resumeCalls).toHaveLength(2);
+          expect(
+            useGenerationStatusStore.getState().statusByChatId.chat1?.kind,
+          ).not.toBe("running");
+        } finally {
+          restore();
+        }
+      });
+
+      it("keeps the half answer on screen until the stored one replaces it", async () => {
+        const { resumeCalls, restore } =
+          await reconnectAfterTheAnswerFinished();
+        try {
+          let deliver: (value: unknown) => void = () => {};
+          mockFetchChatMessages.mockReturnValue(
+            new Promise((resolve) => {
+              deliver = resolve;
+            }),
+          );
+          const answer = watchAnswer("assistant-dropped");
+          await failLastResume(resumeCalls, generationGone());
+          await act(async () => {
+            deliver({ messages: [...mockMessages, storedAnswer] });
+          });
+          answer.stop();
+
+          expect(answer.sizes).not.toContain(-1);
+          expect(answer.neverShrank()).toBe(true);
+          expect(answer.sizes.at(-1)).toBe(contentSize(stored));
+        } finally {
+          restore();
+        }
+      });
+
+      it("reads the chat when the reattached stream ends without a completion", async () => {
+        const { result, resumeCalls, restore } =
+          await reconnectAfterTheAnswerFinished();
+        try {
+          const readsBefore = mockFetchChatMessages.mock.calls.length;
+          mockFetchChatMessages.mockResolvedValue({
+            messages: [...mockMessages, storedAnswer],
+          });
+          const answer = watchAnswer("assistant-dropped");
+          await act(async () => {
+            resumeCalls[1].onClose?.();
+          });
+
+          await waitFor(() =>
+            expect(
+              result.current.messages["assistant-dropped"].content,
+            ).toEqual(stored),
+          );
+          answer.stop();
+          expect(mockFetchChatMessages.mock.calls.length).toBe(readsBefore + 1);
+          expect(answer.sizes).not.toContain(-1);
+          expect(result.current.isPendingResponse).toBe(false);
+        } finally {
+          restore();
+        }
+      });
+
+      it("reads the answer's own chat when the user moved to another one meanwhile", async () => {
+        let networkBack: () => void = () => {};
+        const waitUntilOnline = vi
+          .spyOn(connectivity, "waitUntilOnline")
+          .mockImplementation(
+            () =>
+              new Promise<void>((resolve) => {
+                networkBack = resolve;
+              }),
+          );
+        try {
+          const resumeCalls: ResumeOptions[] = [];
+          mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+            if (url.includes("/resumestream")) {
+              // Entering each chat opens one too; only chat1's matter here.
+              if (callbacks.body === JSON.stringify({ chat_id: "chat1" })) {
+                resumeCalls.push(callbacks);
+              }
+              return vi.fn();
+            }
+            sseCallbacks = callbacks;
+            return vi.fn();
+          });
+          const { result, rerender } = renderHook<
+            ReturnType<typeof useChatMessaging>,
+            { chatId: string }
+          >(({ chatId }) => useChatMessaging(chatId), {
+            wrapper: TestWrapper,
+            initialProps: { chatId: "chat1" },
+          });
+          await act(async () => {
+            await result.current.sendMessage("Test message");
+          });
+          await act(async () => {
+            sseCallbacks.onMessage?.(
+              streamEvent({
+                message_type: "assistant_message_started",
+                message_id: "assistant-dropped",
+              }),
+            );
+            sseCallbacks.onError?.(
+              markNetworkFailure(new Error("Load failed")),
+            );
+          });
+          await failLastResume(
+            resumeCalls,
+            markNetworkFailure(new Error("Load failed")),
+          );
+          const reattachesBefore = resumeCalls.length;
+          rerender({ chatId: "chat2" });
+          await act(async () => {
+            networkBack();
+          });
+          await waitFor(() =>
+            expect(resumeCalls).toHaveLength(reattachesBefore + 1),
+          );
+
+          mockFetchChatMessages.mockClear();
+          mockFetchChatMessages.mockResolvedValue({
+            messages: [...mockMessages, storedAnswer],
+          });
+          await failLastResume(resumeCalls, generationGone());
+
+          await waitFor(() =>
+            expect(
+              (
+                useMessagingStore.getState().getRenderableMessages("chat1")[
+                  "assistant-dropped"
+                ] as Message | undefined
+              )?.content,
+            ).toEqual(stored),
+          );
+          expect(mockFetchChatMessages).toHaveBeenCalledWith({
+            pathParams: { chatId: "chat1" },
+          });
+          rerender({ chatId: "chat1" });
+          expect(result.current.isPendingResponse).toBe(false);
+        } finally {
+          waitUntilOnline.mockRestore();
+        }
+      });
+
+      it.each([
+        ["closes", (call: ResumeOptions) => call.onClose?.()],
+        [
+          "fails with a 502",
+          (call: ResumeOptions) =>
+            call.onError?.(
+              new FrontendRequestError(
+                "SSE request failed: 502 Bad Gateway",
+                { method: "POST", url: "/api/v1beta/me/messages/resumestream" },
+                { status: 502, statusText: "Bad Gateway" },
+              ),
+            ),
+        ],
+      ])(
+        "keeps streaming an answer still running when the reattach %s and the next one takes over",
+        async (_ending, endReattach) => {
+          const { result, resumeCalls, restore } =
+            await reconnectAfterTheAnswerFinished();
+          try {
+            let deliver: (value: unknown) => void = () => {};
+            mockFetchChatMessages.mockReturnValue(
+              new Promise((resolve) => {
+                deliver = resolve;
+              }),
+            );
+            await act(async () => {
+              endReattach(resumeCalls[1]);
+            });
+            await waitFor(() => expect(resumeCalls).toHaveLength(3));
+            const live = resumeCalls[2];
+            await act(async () => {
+              live.onOpen?.();
+            });
+            const delta = (newText: string) =>
+              live.onMessage?.(
+                streamEvent({
+                  message_type: "text_delta",
+                  message_id: "assistant-dropped",
+                  content_index: 0,
+                  new_text: newText,
+                }),
+              );
+            await act(async () => {
+              live.onMessage?.(
+                streamEvent({
+                  message_type: "assistant_message_started",
+                  message_id: "assistant-dropped",
+                }),
+              );
+              delta("read so far, and more");
+            });
+            // The server made the answer's row when it started.
+            await act(async () => {
+              deliver({
+                messages: [...mockMessages, { ...storedAnswer, content: [] }],
+              });
+            });
+            await act(async () => {
+              delta(" and the live end");
+            });
+
+            expect(
+              result.current.messages["assistant-dropped"].content,
+            ).toEqual([
+              {
+                content_type: "text",
+                text: "read so far, and more and the live end",
+              },
+            ]);
+            expect(result.current.isStreaming).toBe(true);
+            expect(result.current.isPendingResponse).toBe(true);
+            expect(result.current.error).toBeNull();
+          } finally {
+            restore();
+          }
+        },
+      );
+
+      it("reads the stored answer again when the person comes back to the page", async () => {
+        const { result, resumeCalls, restore } =
+          await reconnectAfterTheAnswerFinished();
+        try {
+          mockFetchChatMessages.mockRejectedValue(
+            new FrontendRequestError(
+              "Bad Gateway",
+              { method: "GET", url: "/api/v1beta/me/chats/chat1/messages" },
+              { status: 502, statusText: "Bad Gateway" },
+            ),
+          );
+          await failLastResume(resumeCalls, generationGone());
+          await waitFor(() =>
+            expect(result.current.isPendingResponse).toBe(false),
+          );
+
+          mockFetchChatMessages.mockReset().mockResolvedValue({
+            messages: [...mockMessages, storedAnswer],
+          });
+          await act(async () => {
+            setPageVisibility("visible");
+          });
+          await waitFor(() =>
+            expect(
+              result.current.messages["assistant-dropped"].content,
+            ).toEqual(stored),
+          );
+          await act(async () => {
+            window.dispatchEvent(new Event("focus"));
+          });
+          expect(mockFetchChatMessages).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.restoreAllMocks();
+          restore();
+        }
+      });
+
+      it("keeps the half answer when the stored one cannot be read yet", async () => {
+        const { result, resumeCalls, restore } =
+          await reconnectAfterTheAnswerFinished();
+        try {
+          mockFetchChatMessages.mockRejectedValue(offlineFailure());
+          await failLastResume(resumeCalls, generationGone());
+
+          await waitFor(() =>
+            expect(result.current.isPendingResponse).toBe(false),
+          );
+          expect(result.current.messages["assistant-dropped"].content).toEqual([
+            { content_type: "text", text: "read so far" },
+          ]);
+        } finally {
+          restore();
+        }
+      });
+    });
+
+    it("continues a short break's answer on the reattached stream", async () => {
+      let networkBack: () => void = () => {};
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockImplementation(
+          () =>
+            new Promise<void>((resolve) => {
+              networkBack = resolve;
+            }),
+        );
+      try {
+        const { result, resumeCalls } = await startDroppedAnswer(
+          markNetworkFailure(new Error("Load failed")),
+        );
+        await failLastResume(
+          resumeCalls,
+          markNetworkFailure(new Error("Load failed")),
+        );
+        await act(async () => {
+          networkBack();
+        });
+        await waitFor(() => expect(resumeCalls).toHaveLength(2));
+        const answer = watchAnswer("assistant-dropped");
+        const finished = [
+          { content_type: "text", text: "read so far, and the rest" },
+        ];
+        mockFetchChatMessages.mockResolvedValue({
+          messages: [
+            ...mockMessages,
+            {
+              id: "assistant-dropped",
+              content: finished,
+              role: "assistant",
+              created_at: "2023-01-01T12:02:00.000Z",
+              chat_id: "chat1",
+              updated_at: "2023-01-01T12:02:30.000Z",
+              is_message_in_active_thread: true,
+            },
+          ],
+        });
+        for (const data of [
+          {
+            message_type: "assistant_message_started",
+            message_id: "assistant-dropped",
+          },
+          {
+            message_type: "text_delta",
+            message_id: "assistant-dropped",
+            content_index: 0,
+            new_text: "read so far, and the rest",
+          },
+          {
+            message_type: "assistant_message_completed",
+            message_id: "assistant-dropped",
+            content: finished,
+          },
+        ]) {
+          await act(async () => {
+            resumeCalls[1].onMessage?.(streamEvent(data));
+          });
+        }
+        await act(async () => {
+          resumeCalls[1].onClose?.();
+        });
+        answer.stop();
+
+        await waitFor(() =>
+          expect(result.current.isPendingResponse).toBe(false),
+        );
+        expect(result.current.messages["assistant-dropped"].content).toEqual(
+          finished,
+        );
+        expect(answer.sizes).not.toContain(-1);
+        expect(answer.neverShrank()).toBe(true);
+        expect(result.current.error).toBeNull();
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+
+    it("reattaches a dropped answer even after earlier resumes in the chat failed", async () => {
+      const waitUntilOnline = vi
+        .spyOn(connectivity, "waitUntilOnline")
+        .mockReturnValue(new Promise<void>(() => {}));
+      try {
+        const harness = setupChatMessagingTest();
+        const resumeCalls: ResumeOptions[] = [];
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (url.includes("/resumestream")) {
+            resumeCalls.push(callbacks);
+            return vi.fn();
+          }
+          sseCallbacks = callbacks;
+          return vi.fn();
+        });
+        const dropAnswer = async (error: Error | Event) => {
+          await harness.startStreaming();
+          await harness.sendSSEEvent({
+            message_type: "assistant_message_started",
+            message_id: `assistant-${resumeCalls.length}`,
+          });
+          await act(async () => {
+            sseCallbacks.onError?.(error);
+          });
+        };
+        // A turn whose reattach the server refused uses up the chat's
+        // resume budget.
+        await dropAnswer(new Event("error"));
+        await failLastResume(
+          resumeCalls,
+          new Error("SSE request failed: 502 Bad Gateway"),
+        );
+        await dropAnswer(new Event("error"));
+        expect(harness.result.current.isStreaming).toBe(false);
+        const resumesBefore = resumeCalls.length;
+
+        await dropAnswer(markStalledStream(new Error("SSE stream stalled")));
+
+        expect(resumeCalls).toHaveLength(resumesBefore + 1);
+        expect(harness.result.current.isStreaming).toBe(true);
+        expect(String(harness.result.current.error)).not.toContain(
+          "SSE stream stalled",
+        );
+      } finally {
+        waitUntilOnline.mockRestore();
+      }
+    });
+  });
+
   it("should attempt resumestream on unexpected close during a regenerate stream", async () => {
     const { result, sendSSEEvent, simulateConnectionClose } =
       setupChatMessagingTest();
@@ -997,6 +3019,131 @@ describe("useChatMessaging", () => {
     });
   });
 
+  it("requests a client-operation sweep when the turn parks on a client tool", async () => {
+    const sweep = vi.fn<() => void>();
+    const unsubscribe = clientOperationHandlerRegistry.subscribe(sweep);
+    try {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+
+      await startStreaming("When am I free this week?");
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-parked-2",
+      });
+      expect(sweep).not.toHaveBeenCalled();
+      await sendSSEEvent({
+        message_type: "assistant_message_completed",
+        message_id: "assistant-parked-2",
+        message: {
+          id: "assistant-parked-2",
+          role: "assistant",
+          created_at: "2026-02-18T12:00:01.000Z",
+          updated_at: "2026-02-18T12:00:11.000Z",
+          content: [
+            {
+              content_type: "client_tool_pending",
+              attempt_id: "attempt-1",
+              tool_call_id: "call-1",
+              pending_tool_calls: [],
+            },
+          ],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+
+      expect(sweep).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("marks a turn that parks on its own waiting call as nothing to decide", async () => {
+    const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+
+    await startStreaming("When am I free this week?");
+    await sendSSEEvent({
+      message_type: "assistant_message_started",
+      message_id: "assistant-parked-wait",
+    });
+    await sendSSEEvent({
+      message_type: "assistant_message_completed",
+      message_id: "assistant-parked-wait",
+      message: {
+        id: "assistant-parked-wait",
+        role: "assistant",
+        created_at: "2026-02-18T12:00:01.000Z",
+        updated_at: "2026-02-18T12:00:11.000Z",
+        content: [
+          {
+            content_type: "client_tool_pending",
+            attempt_id: "attempt-1",
+            tool_call_id: "call-1",
+            pending_tool_calls: [],
+          },
+        ],
+        input_files_ids: [],
+        is_message_in_active_thread: true,
+      },
+    });
+
+    expect(
+      Object.values(useGenerationStatusStore.getState().statusByChatId),
+    ).toContainEqual(
+      expect.objectContaining({ kind: "action_required", waitingOnly: true }),
+    );
+  });
+
+  it("requests a sweep for a waiting client tool whose task asked a question behind it", async () => {
+    const sweep = vi.fn<() => void>();
+    const unsubscribe = clientOperationHandlerRegistry.subscribe(sweep);
+    try {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+
+      await startStreaming("When am I free this week?");
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-parked-3",
+      });
+      await sendSSEEvent({
+        message_type: "assistant_message_completed",
+        message_id: "assistant-parked-3",
+        message: {
+          id: "assistant-parked-3",
+          role: "assistant",
+          created_at: "2026-02-18T12:00:01.000Z",
+          updated_at: "2026-02-18T12:00:11.000Z",
+          content: [
+            {
+              content_type: "client_tool_pending",
+              attempt_id: "attempt-1",
+              tool_call_id: "call-1",
+              pending_tool_calls: [],
+            },
+            {
+              content_type: "tool_approval_request",
+              tool_call_id: "task-1",
+              tool_name: "delegate_task",
+              mcp_server_id: "",
+              input: {},
+              requested_at: "2026-02-18T12:00:11.000Z",
+              preset: "",
+              allow_always: false,
+              annotations: {},
+              kind: "delegated_task",
+            },
+          ],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+
+      expect(sweep).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("should force completion refetch via newly created chat id when hook chatId is null", async () => {
     mockUseChatMessages.mockReturnValue({
       data: undefined,
@@ -1098,6 +3245,91 @@ describe("useChatMessaging", () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["recentChats"],
     });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chatDetail"],
+      predicate: expect.any(Function),
+    });
+  });
+
+  it("refreshes the scheduled items once the chat created or cancelled a reminder", async () => {
+    const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+
+    await startStreaming("remind me on Friday");
+    await sendSSEEvent({
+      message_type: "assistant_message_started",
+      message_id: "assistant-reminder-1",
+    });
+    const toolUpdate = (toolName: string, status: string) =>
+      sendSSEEvent({
+        message_type: "tool_call_update",
+        message_id: "assistant-reminder-1",
+        content_index: 0,
+        tool_call_id: `call-${toolName}`,
+        tool_name: toolName,
+        status,
+        output: {},
+      });
+    const scheduledRefresh = { queryKey: SCHEDULED_ITEMS_QUERY_KEY };
+    mockInvalidateQueries.mockClear();
+
+    await toolUpdate("create_reminder", "in_progress");
+    await toolUpdate("list_reminders", "success");
+    await toolUpdate("cancel_reminder", "error");
+    expect(mockInvalidateQueries).not.toHaveBeenCalledWith(scheduledRefresh);
+
+    await toolUpdate("create_reminder", "success");
+    expect(mockInvalidateQueries).toHaveBeenCalledWith(scheduledRefresh);
+
+    mockInvalidateQueries.mockClear();
+    await toolUpdate("cancel_reminder", "success");
+    expect(mockInvalidateQueries).toHaveBeenCalledWith(scheduledRefresh);
+  });
+
+  it("lets a spoken part pause the wait lines and the written answer end them", async () => {
+    const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+    await startStreaming("brief me on the account");
+    await sendSSEEvent({
+      message_type: "assistant_message_started",
+      message_id: "assistant-spoken-1",
+    });
+    vi.mocked(waitLines.waitTurnAnswered).mockClear();
+    const delta = (message_type: string, new_text: string) =>
+      sendSSEEvent({
+        message_type,
+        message_id: "assistant-spoken-1",
+        content_index: 0,
+        new_text,
+      });
+
+    await delta("spoken_delta", "I'll check the account and the visit notes.");
+    await sendSSEEvent({
+      message_type: "audio_delta",
+      message_id: "assistant-spoken-1",
+      sequence: 0,
+      audio: "AQIDBA==",
+      sample_rate: 24000,
+    });
+    await sendSSEEvent({
+      message_type: "spoken_end",
+      message_id: "assistant-spoken-1",
+    });
+    await sendSSEEvent({
+      message_type: "tool_call_update",
+      message_id: "assistant-spoken-1",
+      content_index: 1,
+      tool_call_id: "call-read",
+      tool_name: "crm_query",
+      status: "in_progress",
+      output: {},
+    });
+    expect(waitLines.waitTurnSpeaks).toHaveBeenCalledOnce();
+    expect(waitLines.waitTurnAudio).toHaveBeenCalledOnce();
+    expect(waitLines.waitTurnSpokenEnd).toHaveBeenCalledOnce();
+    expect(waitLines.waitTurnTool).toHaveBeenCalled();
+    expect(waitLines.waitTurnAnswered).not.toHaveBeenCalled();
+
+    await delta("text_delta", "Here is the briefing.");
+    expect(waitLines.waitTurnAnswered).toHaveBeenCalledOnce();
   });
 
   it("should prefer streaming content over api snapshot when ids collide during streaming", async () => {
@@ -1527,6 +3759,110 @@ describe("useChatMessaging", () => {
           ),
       ),
     ).toBe(true);
+  });
+
+  it("starts a separate chat after returning to the assistant landing while the first chat streams", async () => {
+    mockUseChatMessages.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn().mockResolvedValue({}),
+    });
+    const { result, rerender } = renderHook(
+      ({ chatId }: { chatId: string | null }) => useChatMessaging(chatId),
+      {
+        wrapper: TestWrapper,
+        initialProps: { chatId: null as string | null },
+      },
+    );
+    await act(async () => {
+      await result.current.sendMessage(
+        "First chat",
+        [],
+        undefined,
+        "assistant-1",
+      );
+    });
+    const firstOnMessage = sseCallbacks.onMessage;
+    const firstConnection = mockCreateSSEConnection.mock.results.at(-1)?.value;
+    const emit = (onMessage: typeof firstOnMessage, data: object) => {
+      act(() => onMessage?.({ data: JSON.stringify(data), type: "message" }));
+    };
+    emit(firstOnMessage, {
+      message_type: "chat_created",
+      chat_id: "chat-first",
+    });
+    emit(firstOnMessage, {
+      message_type: "assistant_message_started",
+      message_id: "reply-first",
+    });
+    emit(firstOnMessage, {
+      message_type: "text_delta",
+      message_id: "reply-first",
+      content_index: 0,
+      new_text: "First reply",
+    });
+    rerender({ chatId: "chat-first" });
+    expect(result.current.messages["reply-first"]).toBeDefined();
+
+    rerender({ chatId: null });
+    expect(result.current.messages).toEqual({});
+    expect(result.current.isPendingResponse).toBe(false);
+    expect(result.current.isStreaming).toBe(false);
+    expect(firstConnection).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.sendMessage(
+        "Second chat",
+        [],
+        undefined,
+        "assistant-1",
+      );
+    });
+    const secondRequest = JSON.parse(
+      mockCreateSSEConnection.mock.calls.at(-1)?.[1].body as string,
+    );
+    expect(secondRequest).toMatchObject({ assistant_id: "assistant-1" });
+    expect(secondRequest.existing_chat_id).toBeUndefined();
+    expect(secondRequest.previous_message_id).toBeUndefined();
+    emit(sseCallbacks.onMessage, {
+      message_type: "chat_created",
+      chat_id: "chat-second",
+    });
+    rerender({ chatId: "chat-second" });
+    emit(firstOnMessage, {
+      message_type: "text_delta",
+      message_id: "reply-first",
+      content_index: 0,
+      new_text: " continues",
+    });
+    expect(result.current.messages["reply-first"]).toBeUndefined();
+    rerender({ chatId: "chat-first" });
+    expect(result.current.messages["reply-first"].content).toEqual([
+      { content_type: "text", text: "First reply continues" },
+    ]);
+    expect(firstConnection).not.toHaveBeenCalled();
+  });
+
+  it("shows a fresh landing page after the provider remounts with a consumed new-chat alias", () => {
+    const store = useMessagingStore.getState();
+    store.setStreaming(
+      {
+        isStreaming: true,
+        currentMessageId: "reply-first",
+        content: [{ content_type: "text", text: "First reply" }],
+      },
+      "__new_chat__",
+    );
+    store.moveStreamingState("__new_chat__", "chat-first");
+    store.setNewlyCreatedChatIdInStore(null);
+
+    const { result } = renderHook(() => useChatMessaging(null), {
+      wrapper: TestWrapper,
+    });
+    expect(result.current.messages).toEqual({});
+    expect(result.current.isPendingResponse).toBe(false);
+    expect(store.getStreaming("chat-first").isStreaming).toBe(true);
   });
 
   it("should repair invalid temp-user stream anchor on user_message_saved", async () => {
@@ -1989,6 +4325,7 @@ describe("useChatMessaging", () => {
 
     await act(async () => {
       await result.current.editMessage("msg-user-edit", "Edited content");
+      sseCallbacks.onOpen?.();
     });
 
     expect(result.current.messages["msg-user-edit"]).toBeUndefined();
@@ -2028,14 +4365,9 @@ describe("useChatMessaging", () => {
       result.current.cancelMessage();
     });
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      "/api/v1beta/me/messages/abortstream",
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.objectContaining({
-          Authorization: "Bearer test-id-token",
-        }),
-      }),
+    expect(mockFetchAbortMessageStream).toHaveBeenCalledWith(
+      { body: { chat_id: "chat1" } },
+      expect.any(AbortSignal),
     );
   });
 
@@ -2168,6 +4500,54 @@ describe("useChatMessaging", () => {
     // This fixes the bug where user messages were showing but assistant messages were not
     expect(Object.keys(result.current.messages)).toHaveLength(0);
     expect(result.current.messageOrder).toHaveLength(0);
+  });
+
+  it("sends the last reply as the previous message, not the placeholder it adds for the new one", async () => {
+    mockUseChatMessages.mockReturnValue({
+      data: {
+        messages: [
+          {
+            id: "msg-user-1",
+            content: [{ content_type: "text", text: "Hello assistant" }],
+            role: "user",
+            created_at: "2023-01-01T12:00:00.000Z",
+            previous_message_id: null,
+            sibling_message_id: null,
+            is_message_in_active_thread: true,
+          },
+          {
+            id: "msg-asst-1",
+            content: [{ content_type: "text", text: "Hello! How can I help?" }],
+            role: "assistant",
+            created_at: "2023-01-01T12:01:00.000Z",
+            previous_message_id: "msg-user-1",
+            sibling_message_id: null,
+            is_message_in_active_thread: true,
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn().mockResolvedValue({}),
+    });
+    const { result } = renderHook(() => useChatMessaging("chat-123"), {
+      wrapper: TestWrapper,
+    });
+
+    // The connection still open from the resume attempt makes the send wait
+    // before it reads the conversation, after its placeholders have rendered.
+    await act(async () => {
+      await result.current.sendMessage("Follow-up");
+    });
+
+    const submit = mockCreateSSEConnection.mock.calls
+      .filter((call: unknown[]) =>
+        (call[0] as string).endsWith("/submitstream"),
+      )
+      .at(-1);
+    expect(JSON.parse(submit?.[1].body as string)).toMatchObject({
+      previous_message_id: "msg-asst-1",
+    });
   });
 
   describe("X-Erato-Platform header", () => {
@@ -2313,6 +4693,31 @@ describe("useChatMessaging", () => {
         .map((call: unknown[]) =>
           JSON.parse((call[1] as { body: string }).body),
         );
+
+    it("keeps discovery separate from named IDs on the wire", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      await act(async () => {
+        await result.current.sendMessage(
+          '@Any @"Any"',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          [
+            { id: "assistant-discovery", name: "Any", kind: "discovery" },
+            { id: "named-any", name: '"Any"' },
+          ],
+        );
+      });
+      expect(getSubmitStreamBodies()[0]).toMatchObject({
+        allow_assistant_discovery: true,
+        mentioned_assistant_ids: ["named-any"],
+      });
+    });
 
     it("threads a chosen background mode into the submitstream body", async () => {
       mockCreateSSEConnection.mockClear();
@@ -2543,6 +4948,34 @@ describe("useChatMessaging", () => {
       expect(bodies[0]).not.toHaveProperty("mcp_write_tools_enabled");
     });
 
+    it("sends each model's draft effort on first submit", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging(null), {
+        wrapper: TestWrapper,
+      });
+      const efforts = { solver: "none", analyst: "high" } as const;
+      await act(async () => {
+        await result.current.sendMessage(
+          "hello",
+          undefined,
+          "solver",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          efforts,
+        );
+      });
+      expect(getSubmitStreamBodies()).toMatchObject([
+        { chat_provider_id: "solver", reasoning_efforts: efforts },
+      ]);
+    });
+
     it("seeds a new chat with the switched-off tools through the submitstream body", async () => {
       mockCreateSSEConnection.mockClear();
       const updateChat = vi.fn().mockResolvedValue({});
@@ -2754,6 +5187,55 @@ describe("useChatMessaging", () => {
       });
     };
 
+    // A batch of tasks that parked: each child's placeholder stays at the slot
+    // it reserved at launch, carrying `input_required`, and the approval part is
+    // appended last.
+    const parkedTaskMessage = {
+      id: "assistant-parked-tasks-1",
+      role: "assistant" as const,
+      createdAt: "2026-02-18T12:00:00.000Z",
+      status: "complete" as const,
+      content: [
+        { content_type: "text" as const, text: "Starting two tasks. " },
+        {
+          content_type: "tool_use" as const,
+          tool_call_id: "task-call-1",
+          tool_name: "delegate_task",
+          input: { task: "one" },
+          output: { status: "input_required", delegate_chat_id: "child-1" },
+          status: "in_progress" as const,
+        },
+        {
+          content_type: "tool_use" as const,
+          tool_call_id: "task-call-2",
+          tool_name: "delegate_task",
+          input: { task: "two" },
+          output: { status: "input_required", delegate_chat_id: "child-2" },
+          status: "in_progress" as const,
+        },
+        {
+          content_type: "tool_approval_request" as const,
+          tool_call_id: "task-call-1",
+          tool_name: "delegate_task",
+          mcp_server_id: "",
+          input: { task: "one" },
+          annotations: {},
+          preset: "restrictive",
+          allow_always: true,
+          requested_at: "2026-02-18T12:00:01.000Z",
+          kind: "delegated_task",
+        },
+      ],
+    };
+
+    const seedParkedTaskChat = () => {
+      act(() => {
+        useMessagingStore
+          .getState()
+          .setApiMessages([parkedTaskMessage as never], "chat1");
+      });
+    };
+
     const getContinueCall = () =>
       mockCreateSSEConnection.mock.calls.find((call: unknown[]) =>
         (call[0] as string).includes("/continuestream"),
@@ -2762,6 +5244,110 @@ describe("useChatMessaging", () => {
     beforeEach(() => {
       mockCreateSSEConnection.mockClear();
       sseCallbacks = {};
+    });
+
+    describe("read back in audio mode", () => {
+      const item = {
+        approval_id: "call_probe",
+        tool_call_id: "call_probe",
+        tool_name: "publish_approval_probe",
+        input: { channel: "release" },
+      };
+      const decideWith = (
+        decision: ToolApprovalDecision,
+        voiceReceipt?: string,
+      ) => {
+        useSpeechPlayback.setState({
+          conversational: true,
+          enabled: true,
+          spokenTurn: "chat1",
+        });
+        vi.mocked(waitLines.beginWaitTurn).mockClear();
+        const { result } = renderHook(() => useChatMessaging("chat1"), {
+          wrapper: TestWrapper,
+        });
+        seedParkedChat();
+        act(() => {
+          void result.current
+            .continueToolApproval({
+              messageId: parkedMessage.id,
+              decision,
+              toolCallId: "call_probe",
+              toolName: "publish_approval_probe",
+              toolInput: { channel: "release" },
+              mcpServerId: "mock_mcp_approval",
+              approvalIds: ["call_probe"],
+              items: [item] as never,
+              itemDecisions: [
+                {
+                  approvalId: "call_probe",
+                  decision,
+                  ...(voiceReceipt ? { voiceReceipt } : {}),
+                },
+              ],
+            })
+            .catch(() => {});
+        });
+        const [, options] = vi.mocked(waitLines.beginWaitTurn).mock
+          .calls[0] as [string, { continuation?: boolean; opener?: boolean }];
+        const seeded = useMessagingStore.getState().getStreaming("chat1")
+          .content as { content_type: string; voice?: unknown }[];
+        return {
+          options,
+          decision: seeded.find(
+            (part) =>
+              part.content_type === "tool_approval" ||
+              part.content_type === "tool_rejection",
+          ),
+        };
+      };
+
+      afterEach(() => {
+        useSpeechPlayback.setState({
+          conversational: false,
+          enabled: false,
+          spokenTurn: undefined,
+        });
+      });
+
+      it("a tap opens the wait like a turn's, with its opener", () => {
+        const { options, decision } = decideWith("approve");
+        expect(options).toMatchObject({ continuation: true, opener: true });
+        expect(decision?.voice).toBeUndefined();
+      });
+
+      it("an approval by voice keeps the opener, which its spoken answer then keeps out, and shows it was by voice", () => {
+        const { options, decision } = decideWith("approve", "receipt-1");
+        expect(options).toMatchObject({ continuation: true, opener: true });
+        expect(decision?.voice).toBeDefined();
+      });
+
+      it("a refusal by voice was answered aloud already: no opener", () => {
+        const { options, decision } = decideWith("reject", "receipt-2");
+        expect(options).toMatchObject({ continuation: true, opener: false });
+        expect(decision?.voice).toBeDefined();
+      });
+    });
+
+    it("tells the server which client tools this device runs, since an approved one runs here", () => {
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      seedParkedChat();
+
+      act(() => {
+        void result.current.continueToolApproval({
+          messageId: parkedMessage.id,
+          decision: "approve",
+          toolCallId: "call_probe",
+          toolName: "publish_approval_probe",
+          toolInput: { channel: "release" },
+          mcpServerId: "mock_mcp_approval",
+        });
+      });
+
+      const options = getContinueCall()?.[1] as { headers?: object };
+      expect(options.headers).toHaveProperty("X-Erato-Client-Tools");
     });
 
     it("releases the decision as soon as the server accepts it, not when the continuation ends", async () => {
@@ -2804,6 +5390,8 @@ describe("useChatMessaging", () => {
       expect(JSON.parse((call![1] as { body: string }).body)).toEqual({
         message_id: parkedMessage.id,
         decision: "approve",
+        shows_child_items: true,
+        shows_limit_and_builtin_child_items: true,
       });
     });
 
@@ -2889,6 +5477,384 @@ describe("useChatMessaging", () => {
           status: "success",
           output: { published: true },
         }),
+      );
+    });
+
+    const taskItems = [
+      {
+        approval_id: "task-call-1",
+        tool_call_id: "task-call-1",
+        tool_name: "delegate_task",
+        input: { task: "one" },
+        child: { child_chat_id: "child-1", mcp_server_id: "mock_mcp_files" },
+      },
+      {
+        approval_id: "task-call-2",
+        tool_call_id: "task-call-2",
+        tool_name: "delegate_task",
+        input: { task: "two" },
+        child: { child_chat_id: "child-2", mcp_server_id: "mock_mcp_approval" },
+      },
+    ];
+
+    it("seeds only the decisions when the settled calls are children of this turn", async () => {
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      seedParkedTaskChat();
+
+      await act(async () => {
+        const pending = result.current.continueToolApproval({
+          messageId: parkedTaskMessage.id,
+          decision: "approve",
+          toolCallId: "task-call-1",
+          toolName: "delegate_task",
+          mcpServerId: "",
+          kind: "delegated_task",
+          approvalIds: ["task-call-1", "task-call-2"],
+          items: taskItems,
+        });
+        sseCallbacks.onOpen?.();
+        await pending;
+      });
+
+      // A parked child's slot already sits on the row and is overwritten where
+      // it stands, so seeding a call for it would push every later index out.
+      const seeded = useMessagingStore.getState().getStreaming("chat1");
+      expect(seeded.content.map((part) => part.content_type)).toEqual([
+        "text",
+        "tool_use",
+        "tool_use",
+        "tool_approval_request",
+        "tool_approval",
+        "tool_approval",
+      ]);
+      expect(seeded.content.slice(1, 3)).toEqual(
+        parkedTaskMessage.content.slice(1, 3),
+      );
+      expect(seeded.content[4]).toEqual(
+        expect.objectContaining({
+          approval_id: "task-call-1",
+          child_chat_id: "child-1",
+        }),
+      );
+    });
+
+    it("drops the roster of every server a standing answer was written on", async () => {
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      seedParkedTaskChat();
+      mockInvalidateQueries.mockClear();
+
+      await act(async () => {
+        const pending = result.current.continueToolApproval({
+          messageId: parkedTaskMessage.id,
+          decision: "approve_always",
+          toolCallId: "task-call-1",
+          toolName: "delegate_task",
+          mcpServerId: "",
+          kind: "delegated_task",
+          approvalIds: ["task-call-1", "task-call-2"],
+          itemDecisions: [
+            { approvalId: "task-call-1", decision: "approve_always" },
+            { approvalId: "task-call-2", decision: "approve_always" },
+          ],
+          items: taskItems,
+        });
+        sseCallbacks.onOpen?.();
+        await pending;
+      });
+
+      // Two children of one turn, two different servers: a grant on each is
+      // written where that child's tool lives.
+      const invalidated = mockInvalidateQueries.mock.calls.map(
+        (call) => (call[0] as { queryKey: unknown[] }).queryKey,
+      );
+      expect(invalidated).toEqual(
+        expect.arrayContaining([
+          ["mcpServerTools", "mock_mcp_files"],
+          ["mcpServerTools", "mock_mcp_approval"],
+        ]),
+      );
+    });
+
+    // The turn's own gated call with one of its tasks parked in the same batch:
+    // the task's slot sits on the row, and the stop asks about both.
+    const parkedMixedMessage = (kind: "mcp_tool" | "client_tool") => ({
+      id: "assistant-parked-mixed-1",
+      role: "assistant" as const,
+      createdAt: "2026-02-18T12:00:00.000Z",
+      status: "complete" as const,
+      content: [
+        { content_type: "text" as const, text: "Publishing and asking. " },
+        {
+          content_type: "tool_use" as const,
+          tool_call_id: "task-call-1",
+          tool_name: "delegate_task",
+          input: { task: "one" },
+          output: { status: "input_required", delegate_chat_id: "child-1" },
+          status: "in_progress" as const,
+        },
+        {
+          content_type: "tool_approval_request" as const,
+          tool_call_id: "own-call",
+          tool_name: "publish_approval_probe",
+          mcp_server_id: kind === "mcp_tool" ? "mock_mcp_approval" : "word",
+          input: { channel: "release" },
+          annotations: {},
+          preset: "restrictive",
+          allow_always: kind === "client_tool",
+          requested_at: "2026-02-18T12:00:01.000Z",
+          kind,
+        },
+      ],
+    });
+
+    const mixedItems = [
+      {
+        approval_id: "own-call",
+        tool_call_id: "own-call",
+        tool_name: "publish_approval_probe",
+        input: { channel: "release" },
+        child: null,
+      },
+      {
+        approval_id: "task-call-1",
+        tool_call_id: "task-call-1",
+        tool_name: "delegate_task",
+        input: { task: "one" },
+        child: { child_chat_id: "child-1", mcp_server_id: "mock_mcp_files" },
+      },
+    ];
+
+    const continueMixed = async (
+      kind: "mcp_tool" | "client_tool",
+      decisions: [string, ToolApprovalDecision][],
+    ) => {
+      const message = parkedMixedMessage(kind);
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      act(() => {
+        useMessagingStore
+          .getState()
+          .setApiMessages([message as never], "chat1");
+      });
+      mockInvalidateQueries.mockClear();
+      await act(async () => {
+        const pending = result.current.continueToolApproval({
+          messageId: message.id,
+          decision: decisions[0][1],
+          toolCallId: "own-call",
+          toolName: "publish_approval_probe",
+          toolInput: { channel: "release" },
+          mcpServerId: message.content[2].mcp_server_id as string,
+          kind,
+          approvalIds: mixedItems.map((item) => item.approval_id),
+          itemDecisions: decisions.map(([approvalId, decision]) => ({
+            approvalId,
+            decision,
+          })),
+          items: mixedItems,
+        });
+        sseCallbacks.onOpen?.();
+        await pending;
+      });
+      return useMessagingStore.getState().getStreaming("chat1").content;
+    };
+
+    it("seeds the turn's own call before its parked task on a mixed MCP stop", async () => {
+      const seeded = await continueMixed("mcp_tool", [
+        ["own-call", "approve"],
+        ["task-call-1", "reject"],
+      ]);
+
+      // The server runs the turn's own call first, then settles each task.
+      expect(seeded.map((part) => part.content_type)).toEqual([
+        "text",
+        "tool_use",
+        "tool_approval_request",
+        "tool_approval",
+        "tool_use",
+        "tool_rejection",
+      ]);
+      expect(seeded[4]).toEqual(
+        expect.objectContaining({
+          tool_call_id: "own-call",
+          status: "in_progress",
+        }),
+      );
+      expect(seeded[5]).toEqual(
+        expect.objectContaining({
+          approval_id: "task-call-1",
+          child_chat_id: "child-1",
+        }),
+      );
+    });
+
+    it("dispatches an approved client tool after its parked task's decision", async () => {
+      const seeded = await continueMixed("client_tool", [
+        ["own-call", "approve"],
+        ["task-call-1", "approve"],
+      ]);
+
+      // The approved call runs once the turn resumes, after every decision.
+      expect(seeded.map((part) => part.content_type)).toEqual([
+        "text",
+        "tool_use",
+        "tool_approval_request",
+        "tool_approval",
+        "tool_approval",
+        "tool_use",
+      ]);
+      expect(seeded[5]).toEqual(
+        expect.objectContaining({
+          tool_call_id: "own-call",
+          status: "in_progress",
+        }),
+      );
+    });
+
+    it("saves each standing answer of a mixed client-tool stop where it lives", async () => {
+      await continueMixed("client_tool", [
+        ["own-call", "approve_always"],
+        ["task-call-1", "approve_always"],
+      ]);
+
+      const invalidated = mockInvalidateQueries.mock.calls.map(
+        (call) => (call[0] as { queryKey: unknown[] }).queryKey,
+      );
+      expect(invalidated).toEqual(
+        expect.arrayContaining([
+          ["profile"],
+          ["mcpServerTools", "mock_mcp_files"],
+          ["userToolApprovalSettings"],
+        ]),
+      );
+      expect(invalidated).not.toContainEqual(["mcpServerTools", "word"]);
+    });
+
+    it.each(["approve", "reject", "withdraw"] as const)(
+      "seeds only the budget decision for %s so delta indices stay aligned",
+      async (decision) => {
+        const { result } = renderHook(() => useChatMessaging("chat1"), {
+          wrapper: TestWrapper,
+        });
+        seedParkedChat();
+        await act(async () => {
+          const pending = result.current.continueToolApproval({
+            messageId: parkedMessage.id,
+            decision,
+            toolCallId: "budget-1",
+            toolName: "Tool-call budget",
+            mcpServerId: "",
+            kind: "tool_call_limit",
+          });
+          sseCallbacks.onOpen?.();
+          await pending;
+        });
+        const seeded = useMessagingStore.getState().getStreaming("chat1");
+        expect(seeded.content.map((part) => part.content_type)).toEqual([
+          "text",
+          "tool_approval_request",
+          decision === "approve" ? "tool_approval" : "tool_rejection",
+        ]);
+      },
+    );
+
+    it("seeds a refusal slot only for the plan items that were declined", async () => {
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      seedParkedChat();
+
+      await act(async () => {
+        const pending = result.current.continueToolApproval({
+          messageId: parkedMessage.id,
+          decision: "approve",
+          toolCallId: "call-a",
+          toolName: "delegate_task",
+          mcpServerId: "",
+          kind: "task_plan",
+          approvalIds: ["plan:0:0", "plan:0:1"],
+          itemDecisions: [
+            { approvalId: "plan:0:0", decision: "approve" },
+            { approvalId: "plan:0:1", decision: "reject" },
+          ],
+          items: [
+            {
+              approval_id: "plan:0:0",
+              tool_call_id: "call-a",
+              tool_name: "delegate_task",
+              input: { task: "one" },
+            },
+            {
+              approval_id: "plan:0:1",
+              tool_call_id: "call-b",
+              tool_name: "delegate_task",
+              input: { task: "two" },
+            },
+          ],
+        });
+        sseCallbacks.onOpen?.();
+        await pending;
+      });
+
+      // An approved plan item is dispatched later in the turn and gets its slot
+      // then; a declined one is refused right away.
+      const seeded = useMessagingStore.getState().getStreaming("chat1");
+      expect(seeded.content.map((part) => part.content_type)).toEqual([
+        "text",
+        "tool_approval_request",
+        "tool_approval",
+        "tool_rejection",
+        "tool_use",
+      ]);
+      expect(seeded.content[4]).toEqual(
+        expect.objectContaining({ tool_call_id: "call-b", status: "error" }),
+      );
+      const call = getContinueCall();
+      expect(JSON.parse((call![1] as { body: string }).body)).toEqual({
+        message_id: parkedMessage.id,
+        decisions: [
+          { approval_id: "plan:0:0", decision: "approve" },
+          { approval_id: "plan:0:1", decision: "reject" },
+        ],
+        shows_child_items: true,
+        shows_limit_and_builtin_child_items: true,
+      });
+    });
+
+    it("records a withdrawal as the denial it is", async () => {
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      seedParkedChat();
+
+      await act(async () => {
+        const pending = result.current.continueToolApproval({
+          messageId: parkedMessage.id,
+          decision: "withdraw",
+          toolCallId: "call_probe",
+          toolName: "publish_approval_probe",
+          mcpServerId: "mock_mcp_approval",
+        });
+        sseCallbacks.onOpen?.();
+        await pending;
+      });
+
+      const seeded = useMessagingStore.getState().getStreaming("chat1");
+      expect(seeded.content[2]).toEqual(
+        expect.objectContaining({
+          content_type: "tool_rejection",
+          reason: "withdrawn",
+        }),
+      );
+      // The turn goes on with the denial, so the gated call is settled as
+      // failed rather than left spinning.
+      expect(seeded.content[3]).toEqual(
+        expect.objectContaining({ content_type: "tool_use", status: "error" }),
       );
     });
 
@@ -3123,6 +6089,193 @@ describe("useChatMessaging", () => {
       expect(replayed.content[4]).toEqual({
         content_type: "text",
         text: "CONTINUED-",
+      });
+    });
+  });
+
+  describe("prepared sends", () => {
+    const submitBodies = () =>
+      mockCreateSSEConnection.mock.calls
+        .filter((call: unknown[]) =>
+          (call[0] as string).includes("/submitstream"),
+        )
+        .map((call: unknown[]) =>
+          JSON.parse((call[1] as { body: string }).body),
+        );
+    const deferred = <T>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((settle) => {
+        resolve = settle;
+      });
+      return { promise, resolve };
+    };
+    const hasUserText = (
+      messages: Record<string, { role: string; content: unknown[] }>,
+      text: string,
+    ) =>
+      Object.values(messages).some(
+        (message) =>
+          message.role === "user" &&
+          JSON.stringify(message.content).includes(text),
+      );
+
+    const sendPrepared = (
+      result: { current: ReturnType<typeof useChatMessaging> },
+      text: string,
+      prepare: Parameters<
+        ReturnType<typeof useChatMessaging>["sendMessage"]
+      >[11],
+    ) =>
+      result.current.sendMessage(
+        text,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        prepare,
+      );
+
+    it("shows the message before the preparation finishes and sends its action facet", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      const pending = deferred<{
+        actionFacet?: { id: string; args?: Record<string, string> };
+      } | null>();
+      let sent: Promise<string | undefined> | undefined;
+      await act(async () => {
+        sent = sendPrepared(result, "Rewrite the report", {
+          label: "Preparing document…",
+          run: () => pending.promise,
+        });
+        await Promise.resolve();
+      });
+
+      expect(hasUserText(result.current.messages, "Rewrite the report")).toBe(
+        true,
+      );
+      expect(result.current.pendingLabel).toBe("Preparing document…");
+      expect(result.current.isPendingResponse).toBe(true);
+      expect(submitBodies()).toHaveLength(0);
+
+      await act(async () => {
+        pending.resolve({
+          actionFacet: { id: "word_document_authoring", args: { a: "1" } },
+        });
+        await sent;
+      });
+
+      expect(submitBodies()).toHaveLength(1);
+      expect(submitBodies()[0].action_facet).toEqual({
+        id: "word_document_authoring",
+        args: { a: "1" },
+      });
+      expect(result.current.pendingLabel).toBeNull();
+    });
+
+    it("removes the message and reports the drop when the preparation resolves null", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      const onAbandoned = vi.fn();
+      await act(async () => {
+        await sendPrepared(result, "Changed document", {
+          run: () => Promise.resolve(null),
+          onAbandoned,
+        });
+      });
+
+      expect(onAbandoned).toHaveBeenCalledTimes(1);
+      expect(submitBodies()).toHaveLength(0);
+      expect(hasUserText(result.current.messages, "Changed document")).toBe(
+        false,
+      );
+      expect(result.current.isPendingResponse).toBe(false);
+    });
+
+    it("treats a failed preparation as a drop", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      const onAbandoned = vi.fn();
+      await act(async () => {
+        await sendPrepared(result, "Boom", {
+          run: () => Promise.reject(new Error("capture failed")),
+          onAbandoned,
+        });
+      });
+
+      expect(onAbandoned).toHaveBeenCalledTimes(1);
+      expect(submitBodies()).toHaveLength(0);
+      expect(result.current.isPendingResponse).toBe(false);
+    });
+
+    it("stops a running preparation without asking the server to abort", async () => {
+      mockCreateSSEConnection.mockClear();
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      const onAbandoned = vi.fn();
+      let observed: AbortSignal | undefined;
+      const pending = deferred<{ actionFacet?: undefined } | null>();
+      let sent: Promise<string | undefined> | undefined;
+      await act(async () => {
+        sent = sendPrepared(result, "Stop me", {
+          run: (signal) => {
+            observed = signal;
+            return pending.promise;
+          },
+          onAbandoned,
+        });
+        await Promise.resolve();
+      });
+
+      act(() => {
+        result.current.cancelMessage();
+      });
+      expect(observed?.aborted).toBe(true);
+
+      // A host that ignores the signal still gets its send dropped.
+      await act(async () => {
+        pending.resolve({});
+        await sent;
+      });
+
+      expect(onAbandoned).toHaveBeenCalledTimes(1);
+      expect(submitBodies()).toHaveLength(0);
+      expect(hasUserText(result.current.messages, "Stop me")).toBe(false);
+      expect(mockFetchAbortMessageStream).not.toHaveBeenCalled();
+    });
+
+    it("reports a prepared send refused as a duplicate", async () => {
+      const { result } = renderHook(() => useChatMessaging("chat1"), {
+        wrapper: TestWrapper,
+      });
+      const pending = deferred<null>();
+      await act(async () => {
+        void sendPrepared(result, "First", { run: () => pending.promise });
+        await Promise.resolve();
+      });
+      const onAbandoned = vi.fn();
+      const run = vi.fn();
+      await act(async () => {
+        await sendPrepared(result, "Second", { run, onAbandoned });
+      });
+
+      expect(run).not.toHaveBeenCalled();
+      expect(onAbandoned).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        pending.resolve(null);
+        await Promise.resolve();
       });
     });
   });

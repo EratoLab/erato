@@ -35,6 +35,21 @@ const sharedModuleInputId = (entry: SharedModuleEntry): string =>
     ? entry.specifier
     : `@erato/frontend/shared-runtime/${entry.file.replace(/\.ts$/, "")}`;
 
+// Packages that hold React context or module state the add-in shares with the
+// frontend library. Linked mode imports that library from ../frontend, whose
+// node_modules has its own copies; vite 8 pre-bundled those as a second React,
+// and every hook call in the router failed.
+const REACT_CONTEXT_PACKAGES = [
+  "react",
+  "react-dom",
+  "react-router",
+  "react-router-dom",
+  "@lingui/core",
+  "@lingui/react",
+  "@tanstack/react-query",
+  "@tanstack/react-query-devtools",
+];
+
 const loadOfficeAddinEnv = (mode: string) => {
   const developmentEnv =
     mode === "development" ? {} : loadEnv("development", __dirname, "");
@@ -778,6 +793,16 @@ export default defineConfig(({ mode }) => {
             changeOrigin: true,
             secure: false,
           },
+          "/office-addin/manifest-document.xml": {
+            target: new URL(apiRootUrl).origin,
+            changeOrigin: true,
+            secure: false,
+          },
+          "/office-addin/manifest-presentation.xml": {
+            target: new URL(apiRootUrl).origin,
+            changeOrigin: true,
+            secure: false,
+          },
           "/api/": {
             target: new URL(apiRootUrl).origin,
             changeOrigin: true,
@@ -830,9 +855,10 @@ export default defineConfig(({ mode }) => {
         : []),
       copy404Plugin(),
     ],
-    resolve: linkedFrontend
-      ? {
-          alias: {
+    resolve: {
+      dedupe: REACT_CONTEXT_PACKAGES,
+      alias: linkedFrontend
+        ? {
             "@erato/frontend/library": path.resolve(
               __dirname,
               "../frontend/dist-library/library.mjs",
@@ -849,6 +875,10 @@ export default defineConfig(({ mode }) => {
               __dirname,
               "../frontend/dist-library/teams.mjs",
             ),
+            "@erato/frontend/word-review": path.resolve(
+              __dirname,
+              "../frontend/dist-library/word-review.mjs",
+            ),
             ...Object.fromEntries(
               SHARED_MODULES.filter(
                 (entry) => entry.specifier !== "@erato/frontend/shared",
@@ -861,11 +891,14 @@ export default defineConfig(({ mode }) => {
                 ),
               ]),
             ),
-          },
-        }
-      : undefined,
+          }
+        : undefined,
+    },
     build: {
-      rollupOptions: {
+      // The backend reads this manifest to tell content-hashed file names
+      // apart from fixed ones and caches only the former for a year.
+      manifest: true,
+      rolldownOptions: {
         // Shared expose entries: chunks are shared with the app entry, so
         // the import map hands kits the add-in's own module instances.
         preserveEntrySignatures: "allow-extension" as const,

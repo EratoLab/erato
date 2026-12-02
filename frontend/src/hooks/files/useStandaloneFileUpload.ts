@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 
+import { sendWhenOnline } from "@/lib/connectivity/sendWhenOnline";
 import {
   fetchUploadFile,
   type UploadFileVariables,
@@ -9,11 +10,15 @@ import { createLogger } from "@/utils/debugLogger";
 import { validateFileSizes } from "@/utils/validateFileSizes";
 
 import {
+  UnsupportedFileTypeError,
+  UploadNetworkError,
   UploadTooLargeError,
   UploadUnknownError,
   type UploadError,
   isUploadTooLarge,
+  toUploadError,
 } from "./errors";
+import { uploadTimeLimitMs } from "./uploadTimeLimit";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -96,40 +101,46 @@ export function useStandaloneFileUpload(): UseStandaloneFileUploadResult {
           },
         };
 
-        // Call fetchUploadFile directly
         let result;
         try {
-          result = await fetchUploadFile(variables as UploadFileVariables);
+          result = await sendWhenOnline(
+            () =>
+              fetchUploadFile({
+                ...(variables as UploadFileVariables),
+                requestTimeoutMs: uploadTimeLimitMs(
+                  files.reduce((sum, file) => sum + file.size, 0),
+                ),
+              }),
+            { mayResend: (error) => !isUploadTooLarge(error) },
+          );
           logger.log("Standalone file upload successful, result:", result);
         } catch (uploadError) {
           logger.error("Error calling fetchUploadFile:", uploadError);
-
-          // Check for file too large error
-          if (isUploadTooLarge(uploadError)) {
-            throw new UploadTooLargeError(
-              maxSizeFormatted,
-              files.map((file) => file.name),
-            );
-          }
-
-          // Fallback to unknown error
-          throw new UploadUnknownError(
-            // eslint-disable-next-line lingui/no-unlocalized-strings
-            String(uploadError) || "Failed to upload files",
+          throw toUploadError(
+            uploadError,
+            files.map((file) => file.name),
+            maxSizeFormatted,
           );
+        }
+
+        if (result.rejected_files && result.rejected_files.length > 0) {
+          setError(new UnsupportedFileTypeError(result.rejected_files));
         }
 
         if (result.files.length > 0) {
           uploadedItems = result.files;
           logger.log(`Successfully uploaded ${result.files.length} file(s)`);
+        } else if (result.rejected_files && result.rejected_files.length > 0) {
+          uploadedItems = [];
         }
       } catch (err) {
         logger.error("Error uploading standalone files:", err);
         const isKnownError =
           err instanceof UploadTooLargeError ||
-          err instanceof UploadUnknownError;
+          err instanceof UploadUnknownError ||
+          err instanceof UploadNetworkError;
 
-        setError(isKnownError ? err : new UploadUnknownError());
+        setError(isKnownError ? err : new UploadUnknownError(err));
       } finally {
         setIsUploading(false);
       }

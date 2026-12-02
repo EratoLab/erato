@@ -52,7 +52,7 @@ window.ERATO_COMPONENT_KITS ??= [];
 window.ERATO_COMPONENT_KITS.push({
   name: "my-kit",
   // The ERATO_SHARED_SURFACE_MINOR this kit was built against, as a literal.
-  builtAgainstSharedSurfaceMinor: 9,
+  builtAgainstSharedSurfaceMinor: 11,
   components: [
     {
       extensionPoint: "ChatWelcomeScreen",
@@ -62,6 +62,69 @@ window.ERATO_COMPONENT_KITS.push({
   ],
 } satisfies ComponentKitRegistration);
 ```
+
+### Desktop review window
+
+Since shared surface **1.26**, kits can reach the desktop app's review window
+through `DesktopReviewItemRow`, `DesktopReviewNotice` and `DesktopReviewPreview`.
+Each receives the props of the host's default component. The window's content
+and its Share and Decline decisions stay with the host, and an override that
+throws is replaced by the host's own component.
+
+### Outlook Chat availability
+
+Since shared surface **1.24**, a kit can register `AddinChatAccessProvider`
+to control whether users can select Chat in the Outlook add-in. Its props
+are exported from `@erato/frontend/library`:
+
+- `platform`: the host identifier (`outlook`).
+- `children(access)`: report an `AddinChatAccess` decision whose
+  `status` is `loading`, `allowed`, `denied`, or `error`.
+
+The provider stays mounted in both the start view and Chat, beneath Erato's
+`ProfileProvider`. A group policy can read `ProfileContext` from
+`@erato/frontend/shared` and compare the signed-in user's
+`organization_group_ids` with deployment-configured object IDs. Call `children`
+for every state, including loading and errors. Do not base access on the open
+Outlook mailbox, which may belong to someone other than the signed-in user.
+
+`loading` means **no valid decision for the current identity**, not just that a
+request is in flight. Emitting it after `allowed` makes Chat unavailable and
+returns to the start view; a later `allowed` requires the user to select Chat
+again. A policy refreshing the same user's memberships in the background can
+continue returning its last valid decision until it has a replacement. When
+identity changes, it must stop using that prior decision.
+
+Only `allowed` exposes the Chat selector, permits `openChat()`, and renders
+Chat. A revoked grant returns the pane to the start view; a subsequent grant
+does not select Chat automatically. The start view also receives the optional
+read-only `chatAccess` prop, for its own buttons. Without a start view, a blocked
+policy displays an availability message. A throwing policy displays **Try
+Again**, which resets and reruns the policy without reopening the pane. A
+suspended policy reports `loading` until it resolves. These policy boundaries
+wrap only the policy: errors in the start view or Chat retain their normal
+error handling instead of being reported as an access lookup failure.
+
+No provider means Chat remains available by default. To require a provider even
+when a kit is missing, rejected by version enforcement, or fails to load, set:
+
+```toml
+[frontend.additional_environment]
+ERATO_ADDIN_CHAT_ACCESS_POLICY_REQUIRED = "true"
+```
+
+The requirement is opt-in: `false`, `"false"`, or an absent value preserves
+the optional behavior. Other values require a policy. Deploy a host with this
+interface and a compatible kit together; older hosts cannot enforce it.
+Declare `builtAgainstSharedSurfaceMinor: 24` (or later) for the policy.
+
+Unknown extension points are logged and skipped, while supported registrations
+from the same kit are still installed. This guard only helps hosts that include
+it; it cannot make an older host enforce an interface it does not implement.
+
+This extension controls Outlook UI availability. It does not authorize API
+requests, cancel an already running generation, or change access in other
+clients. Use backend authorization for restrictions on chat operations.
 
 ### Two ways an extension point hands work to a kit
 
@@ -214,20 +277,26 @@ components.
 
 ## Available Override Points
 
-| Registry Key                    | Location            | Props Interface                      | Description                                                                                                        |
-| ------------------------------- | ------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `AssistantFileSourceSelector`   | Assistant form      | `FileSourceSelectorProps`            | File source selector when adding default files to an assistant                                                     |
-| `ChatFileSourceSelector`        | Chat input          | `FileSourceSelectorProps`            | File source selector when uploading files to a conversation                                                        |
-| `ChatInputAttachmentPreview`    | Chat input          | `ChatInputAttachmentPreviewProps`    | Staged attachments inside the chat composer, above the textarea                                                    |
-| `ChatGroupedAttachmentsPreview` | Attachment groups   | `GroupedFileAttachmentsPreviewProps` | Grouped attachment preview cards or chips                                                                          |
-| `ChatHistoryList`               | Chat sidebar        | `ChatHistoryListProps`               | Chat history list rows and actions                                                                                 |
-| `ChatWelcomeScreen`             | Chat empty state    | `WelcomeScreenProps`                 | Empty state shown when a chat has no messages                                                                      |
-| `StarterPrompts`                | Chat welcome screen | `StarterPromptsRendererProps`        | Starter prompt suggestion presentation                                                                             |
-| `AssistantWelcomeScreen`        | Assistant chat      | `AssistantWelcomeScreenProps`        | Empty state shown when opening an assistant chat                                                                   |
-| `MessageControls`               | Every message       | `MessageControlsProps`               | Action buttons below each message                                                                                  |
-| `ChatMessageRenderer`           | Every message       | `ChatMessageProps`                   | Entire message layout                                                                                              |
-| `ChatTopLeftAccessory`          | Chat shell          | `ChatTopLeftAccessoryProps`          | Model picker slot in the chat top bar; the host positions it in flow, the kit owns the control and its inner inset |
-| `EratoEmailCodeBlock`           | Message code block  | `EratoEmailCodeBlockProps`           | Custom renderer for `erato-email` fenced code blocks                                                               |
+| Registry Key                    | Location              | Props Interface                      | Description                                                                                                        |
+| ------------------------------- | --------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `AssistantFileSourceSelector`   | Assistant form        | `FileSourceSelectorProps`            | File source selector when adding default files to an assistant                                                     |
+| `ChatFileSourceSelector`        | Chat input            | `FileSourceSelectorProps`            | File source selector when uploading files to a conversation                                                        |
+| `ChatInputAttachmentPreview`    | Chat input            | `ChatInputAttachmentPreviewProps`    | Staged attachments inside the chat composer, above the textarea                                                    |
+| `ComposerContextChipFace`       | Chat input            | `ComposerContextChipFaceProps`       | A context chip's face; the host keeps the lane, (x)/(+), focus, detail and announcements                           |
+| `ChatGroupedAttachmentsPreview` | Attachment groups     | `GroupedFileAttachmentsPreviewProps` | Grouped attachment preview cards or chips                                                                          |
+| `ChatHistoryList`               | Chat sidebar          | `ChatHistoryListProps`               | Chat history list rows and actions                                                                                 |
+| `ChatWelcomeScreen`             | Chat empty state      | `WelcomeScreenProps`                 | Empty state shown when a chat has no messages                                                                      |
+| `StarterPrompts`                | Chat welcome screen   | `StarterPromptsRendererProps`        | Starter prompt suggestion presentation                                                                             |
+| `AssistantWelcomeScreen`        | Assistant chat        | `AssistantWelcomeScreenProps`        | Empty state shown when opening an assistant chat                                                                   |
+| `MessageControls`               | Every message         | `MessageControlsProps`               | Action buttons below each message                                                                                  |
+| `ChatMessageRenderer`           | Every message         | `ChatMessageProps`                   | Entire message layout                                                                                              |
+| `ChatTopLeftAccessory`          | Chat shell            | `ChatTopLeftAccessoryProps`          | Model picker slot in the chat top bar; the host positions it in flow, the kit owns the control and its inner inset |
+| `DesktopReviewItemRow`          | Desktop review window | `SelectableRowProps`                 | One row of the list of items to review                                                                             |
+| `DesktopReviewNotice`           | Desktop review window | `AlertProps`                         | The notice above the list                                                                                          |
+| `DesktopReviewPreview`          | Desktop review window | `DetailPaneProps`                    | The frame of the item preview                                                                                      |
+| `EratoEmailCodeBlock`           | Message code block    | `EratoEmailCodeBlockProps`           | Custom renderer for `erato-email` fenced code blocks                                                               |
+| `HostCardCodeBlock`             | Message code block    | `HostCardCodeBlockProps`             | Renderer for fence tags a host lists in `HostArtifact.cardFenceLanguages`; unregistered, they stay code blocks     |
+| `ApprovalItemCard`              | Decision place        | `ApprovalItemCardProps`              | A host's own card for an approval of a client tool call; `renderDefault()` draws the generic card for other tools  |
 
 Each example is available in `frontend/src/customer/examples/` and can be copied to `frontend/src/customer/components/` as a starting point.
 
@@ -280,8 +349,27 @@ interface MessageControlsProps {
 
   // Message metadata
   hasToolCalls?: boolean;
+
+  // Read aloud: what the host knows about the message, for ReadAloudButton
+  readAloud?: MessageReadAloudFacts;
 }
 ```
+
+#### Read aloud in custom controls
+
+The default controls show a read aloud button when `audio_read_aloud` is enabled. Custom controls show it only if they render the host's `ReadAloudButton`. It decides by itself when to appear (feature switch, finished assistant message, no audio mode active) and plays and stops on its own, so pass three props through and nothing else:
+
+```tsx
+import { ReadAloudButton } from "@erato/frontend/shared"; // "@/components/ui/Message/ReadAloudButton" in a fork
+
+<ReadAloudButton
+  messageId={messageId}
+  showOnHover={showOnHover}
+  readAloud={readAloud}
+/>;
+```
+
+`ReadAloudButton` is on the shared surface from minor 27. Play and stop do not go through `onAction`. Themes can target the button with `[data-ui="message-read-aloud"]`; `data-state` is `idle`, `loading`, `playing` or `failed`.
 
 The `onAction` callback handles standard actions. Call it with a `MessageAction` and it returns a `Promise<boolean>` indicating success:
 
@@ -386,6 +474,11 @@ interface ChatMessageProps {
   onFilePreview?: (file: FileUploadItem) => void;
   onViewFeedback?: (messageId: string, feedback: MessageFeedback) => void;
   allFileDownloadUrls?: Record<string, string>;
+
+  // The delegated task result an assistant reply answers (shared surface 1.23)
+  taskResult?: ContentPartTaskResult;
+  // Part of the assistant turn drawn above it (shared surface 1.23)
+  continuesTurn?: boolean;
 }
 ```
 
@@ -429,6 +522,55 @@ import {
 A runtime kit cannot resolve the `@/…` alias at all — that alias only exists inside the frontend's own build. An import written against it fails module linking before the kit's entry point runs, which takes the kit's version handshake down with it and leaves every override silently on its default. Deep paths such as `@/components/ui/Message/MessageContent` are not a second way in; `@erato/frontend/shared` is the whole surface. The `@/customer/components/…` paths in the registration snippets above are a different thing and stay as they are: those are for the in-tree fork, where the alias does resolve.
 
 Host class names are a parallel channel with the same property — kits paste them as string literals, so a rename breaks them silently. See [Class Hooks](./theming#class-hooks) for the declared list and for which rules a kit's own utilities can and cannot override.
+
+### Delegated task results
+
+A delegated task's result reaches the model on a user-role row, but it is drawn
+on the assistant's side, as the step where the task reported back
+(`TaskResultStep`, `data-testid="task-result-step"`). From shared surface 1.23:
+
+- When the assistant replied to the result, the list hands the result to that
+  reply as `taskResult`, and the row itself is not drawn. A renderer that passes
+  `useChatMessageRenderer().contentProps` to `hostComponents.MessageContent`
+  draws the step above the reply with no code of its own.
+- A result without a reply arrives as its own message with `role: "assistant"`
+  and `showTimestamp: false`, so it carries no message actions.
+
+`TaskResultCard` remains as a deprecated alias of `TaskResultStep`.
+
+Assistant messages with no user message between them are one turn: a result
+and the reply to it come back into the turn that started the task. Every
+message after the first gets `continuesTurn` (also on
+`useChatMessageRenderer()`); the host then draws no name, keeps the avatar's
+space empty so the text stays aligned, drops the gap above, and marks the root
+`data-continues-turn`. Hover controls stay per message, since each acts on its
+own message. A renderer that ignores the prop still draws every message with
+its header; the list tightens the spacing between them either way.
+
+### Actions on marked text
+
+With `message_text_actions` enabled, marking text in a finished message shows a
+small toolbar (Quote, Explain). The host mounts it in the message list and
+finds the text through the DOM alone, so a `ChatMessageRenderer` override needs
+no code for it. It relies on three things:
+
+- the message root carries `data-message-id` (and `data-ui="chat-message"`);
+- the text is drawn by `hostComponents.MessageContent`, which marks its root
+  with `data-ui="message-content"` and renders the Explain card below the
+  marked passage;
+- `messageId` reaches `MessageContent`, as it does when the renderer passes
+  `useChatMessageRenderer().contentProps`.
+
+A renderer that draws message text itself, without the host's
+`MessageContent`, gets no toolbar on that text. That is the intended failure:
+nothing breaks, the actions are simply absent. `data-ui="message-body"` is not
+part of the contract.
+
+Quote writes into the composer through `useChatInputControls().appendToDraft`,
+added with shared surface **1.28**. The method is optional on
+`ChatInputControls`: a kit that builds its own value for
+`ChatInputControlsProvider` keeps compiling, and Quote is not offered until
+the value has the method.
 
 ### What the Example Demonstrates
 
@@ -497,6 +639,177 @@ export const componentRegistry: ComponentRegistry = {
 
 ---
 
+## Composer Context Chips
+
+Host context (a Word document or selection, an Outlook draft or thread, a Teams
+transcript) renders as chips inside the composer, in the same capped area as
+staged files and before them. `ChatInput` draws this lane itself, from the
+`contextItems` a host passes, and not through `ChatInputAttachmentPreview`: a
+kit that replaces the files slot cannot hide what is being sent.
+
+`ComposerContextChipFace` is a composed-node point. The kit draws what a chip
+shows; the host keeps the list, the roving focus, the always-visible (x) or +,
+the detail sheet or popover, and the live announcements. The face renders
+inside the chip's open button, so it must contain nothing focusable or
+clickable: a click on the face opens the chip's detail. Wrap
+`DefaultComposerContextChipFace` from `@erato/frontend/shared` to change its
+look without redrawing it, and read the chip's state from
+`ComposerContextChipFaceProps` (`item.state`, the resolved `tone`, the host
+glyph in `icon`, and the `meta` line, which for a suggested chip states how
+long it stays off). Draw the `meta` line: it is how a sighted user learns why
+a chip is not sent. The default face draws a file tile's anatomy, so chips and
+staged files read as one family at one height: the glyph on a tinted plate
+(`composer-context-chip-icon`), the label on line one
+(`composer-context-chip-label`, with `composer-context-chip-lock` after it) and
+the meta on line two (`composer-context-chip-meta`).
+
+The lane draws ambient items first and the user's own after them. An item
+whose origin changes as the user acts on it, such as a comment chosen in place
+of the one at the cursor, sets `placement` to the group it belongs to, so the
+chip keeps its place when its state changes.
+
+Themes and kits can reach the lane through these hooks and classes:
+
+- `data-ui="composer-staged-area"` (the shared scroll area), `composer-staged-files`,
+  `composer-context-lane`, `composer-context-live`, `composer-notice[data-tone]`
+  with its `composer-notice-polite` and `composer-notice-assertive` regions and
+  `composer-notice-progress` (a count such as "3 of 12", drawn but not announced);
+- `composer-context-chip[data-kind][data-state][data-tone][data-origin][data-locked][data-has-detail]`,
+  with `composer-context-chip-open`, `composer-context-chip-face`,
+  `composer-context-chip-state`, `composer-context-remove`,
+  `composer-context-restore` and `composer-context-more[data-expanded]` inside;
+- `composer-context-detail[data-placement]` and `composer-context-detail-state`;
+- `composer-mode-chip[data-mode-id][data-locked]` in the controls row, with
+  `composer-mode-chip-label`, `composer-mode-end` and the `composer-mode-live`
+  region; it is drawn with tokens only and has no face point (it arrived with
+  1.19);
+- `composer-tool-chips` (a `role="group"` named "Selected tools") in the same
+  row, after "+" and the mode chips and before the model selector, wherever the
+  unified "+" menu is used; it wraps inside the row's left group while Send
+  keeps its corner: one
+  `composer-tool-chip[data-facet-id][data-locked]` button per selected tool
+  (`data-testid="selected-facet-{id}"`, as on the desktop Tools buttons), with
+  `composer-tool-chip-label`, `composer-tool-chip-x` (or
+  `composer-tool-chip-lock` while locked) and the `composer-tool-live` region. Like the mode
+  chips it is drawn with `--theme-radius-control`, `--theme-bg-secondary`,
+  `--theme-bg-hover` and `--theme-spacing-control-gap` only, and has no face
+  point. The "+" carries no count badge;
+- the classes `composer-context-chip-geometry`, `composer-context-chip-skin`,
+  `composer-context-control-geometry` and `composer-context-more-geometry`, and
+  the layout tokens `layout.composerContext.chipHeight`,
+  `layout.composerContext.areaMaxHeight` (the staged area's cap while it holds
+  chips; files alone keep `layout.attachmentTile.stagedMaxHeight`) and
+  `layout.composerContext.detailWidth`.
+
+The skin moves variables (`--composer-context-chip-border`, `-bg`, `-label`,
+`-meta`, `-icon`) per state and tone rather than final colours, so a kit face
+can read the same values the default face does.
+
+A Teams transcript is one such chip (`data-kind="teams.transcript"`), standing
+for the transcript upload and every file it brought. Files a chip claims never
+reach `ChatInputAttachmentPreview`, so a kit's attachment preview renders the
+Teams tab's other files as it does everywhere else. Its detail adds the hooks
+`teams-transcript-detail[data-view]`, `teams-transcript-section[data-selection][data-kind]`,
+`teams-transcript-open-conversation`, `teams-transcript-picked`,
+`teams-transcript-files`, `teams-transcript-other-files`,
+`teams-transcript-not-attached`, `teams-transcript-back` and
+`teams-transcript-detail-live`, with each file as an `attachment-tile` beside
+its `attachment-remove`. The conversation inside it stays behind the
+`TeamsConversationView` point. A detail body receives `{ locked, runAction }`
+(`ComposerContextDetailRenderContext`), so its own controls follow the chip's
+lock, and a choice the body draws itself (a list of comments to pick from)
+runs through `runAction` exactly as a footer action does: announced once the
+item changes, then the detail closes and focus returns to the chip.
+
+Word's comments are chips too: `data-kind="word.comment"` for the thread that
+goes (at the cursor, chosen by the user, or under the "Word behavior"
+setting), for the cursor in several threads (a choice, `data-state="attention"`)
+and for a chosen comment that is gone, and `data-kind="word.openComments"` for
+the open comments while the document is off. A passage's threads and the
+comment map ride on the selection and document chips. Their details add the
+hooks `word-comment-detail[data-variant="thread"|"choose"|"gone"]`,
+`word-comment-detail-why`, `word-comment-detail-quote`,
+`word-comment-detail-thread`, `word-comment-choices`,
+`word-comment-what-is-sent`, `word-open-comments-detail` and
+`word-context-detail-passage-comments`. A kit face restyles them with no Word
+code of its own.
+
+`@erato/frontend/conformance` exports `composerContextChipFaceConformanceFailures(Face, { render })`.
+It mounts the host lane around the face in all six states, with and without a
+detail and locked, and reports a face that drops the label or the meta, holds
+a control of its own, or breaks the host's control, popup or state word.
+`component-kit-example/src/components/ExampleComposerContextChipFace.test.tsx`
+is a working harness. The point arrived with shared surface 1.19; declare
+`builtAgainstSharedSurfaceMinor: 19` on the registration.
+
+### Sent messages and the edit composer
+
+A sent user message names the context its action facet carried in a read-only
+"Sent with" row under its text: `data-ui="message-sent-with"`, with
+`message-sent-with-label`, `message-sent-with-list` and one
+`message-sent-with-chip[data-kind]` (with `message-sent-with-chip-label`) per
+chip, drawn with `--theme-border-attachment`, `--theme-radius-base`,
+`--theme-bg-secondary`, `--theme-fg-secondary` and `--theme-fg-muted`. Nothing
+in it is focusable. The host that sent the facet names its chips
+(`registerSentWithDescriptors()`); a facet no host registered shows no row.
+
+A `ChatMessageRenderer` override reads the chips from
+`useChatMessageRenderer().sentWith` and draws them with the host's own
+`hostComponents.MessageSentWith`, which arrived with shared surface 1.21. A
+host before 1.21 hands over neither, so check for the component before drawing
+it, and declare `builtAgainstSharedSurfaceMinor: 21` on the registration that
+draws it.
+
+Editing a message runs the composer's lane (`data-ui="message-editor"`, the
+list named "Attachments of this message"): the message's files go through
+`ChatInputAttachmentPreview` like the composer's, a sent Teams transcript is
+one chip again, and the context the message was sent with is a locked chip
+whose meta reads "Sent as before", because an edit sends it again. Kit chip
+faces and attachment previews apply there unchanged.
+
+### Staged recordings
+
+A recording staged in the composer carries its transcription status on its own
+file tile; there is no status card above the composer. The tile shows a
+spinner while the recording uploads or transcribes, "Transcript ready" once
+done, and the error colours with "Retry transcription" inside the tile when
+transcription failed and the recorder still holds the audio. The transcript
+opens with the file's preview. Send stays disabled until every staged
+recording is transcribed.
+
+`ChatInputAttachmentPreview` receives the status in each file's
+`audio_transcription` and the retry through the `audioTranscription` prop
+(`ChatInputAudioTranscriptionControls`: `canRetry(fileId)`, `retryingFileId`,
+`onRetry(fileId)`, `disabled`). `audioTranscriptionTileStatus(file, options)`
+from `@erato/frontend/shared` turns a file into the words and state the default
+tile draws. The composer announces the outcome itself in
+`chat-audio-status-live`, so a kit draws no live region of its own. The default
+tile exposes `attachment-tile[data-status="busy"|"error"]`,
+`attachment-tile-meta` and the `attachment-tile-action` button.
+
+The prop arrived with shared surface 1.20, and the point requires it: an
+override that draws no status leaves a recording that is still transcribing,
+or failed, with Send disabled and nothing on screen to say why. A registration
+that declares less than 20 is reported at startup. Under the `"enforce"` stance
+the host draws its own preview, status included; under `"warn"` the override
+is installed and shows no status, and only the outcome announcements remain.
+Draw the status, then declare `builtAgainstSharedSurfaceMinor: 20`.
+
+From shared surface 1.22 the composer's own recordings also carry
+`status.transcript` on the tile props: their generated file name says nothing,
+so the tile shows `transcript.excerpt` (the start of the words, which the
+default tile clamps to two lines with an ellipsis) and a `transcript.more`
+label instead of the name. The name stays the tooltip and the accessible name,
+and More opens the preview with the player and the whole transcript; the
+default tile draws it as a link `Button` stretched over the tile, so a click
+anywhere still opens the preview. While a recording without words is still
+running or transcribing, `transcript.placeholder` holds the excerpt's place,
+so the tile keeps its size when the words arrive. Once it settles without
+words, `transcript` is empty and the meta line stands alone; a time in it
+counts up while the recording runs. Uploaded audio files carry no `transcript`
+and keep their name. The default tile exposes `attachment-tile-excerpt` (with
+`data-placeholder` while it holds the placeholder) and `attachment-tile-more`.
+
 ## Full Registry Example
 
 A complete `componentRegistry.ts` with multiple overrides:
@@ -535,6 +848,12 @@ git checkout --ours src/config/componentRegistry.ts
 git add src/config/componentRegistry.ts
 git commit
 ```
+
+A fork that keeps its own copy and adds a new upstream key as `null` should
+also take upstream's `buildComponentRegistry` body: from 18 keys on, the old
+`registry[registration.extensionPoint] = registration.component as never`
+write no longer type-checks (TS2590), and upstream writes through a widened
+view instead.
 
 ## Directory Structure
 

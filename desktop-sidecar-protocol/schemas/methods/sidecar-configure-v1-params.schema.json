@@ -10,6 +10,56 @@
     },
     "organization_configuration": {
       "$ref": "../configuration/sidecar-configuration.schema.json"
+    },
+    "signed_in_user": {
+      "description": "The user signed in to the client, as its Entra ID identity. The sidecar enables by default the sources that read this work account. Null or absent means unknown; sources then keep their own defaults. Clients set it on every configure; older sidecars preserve it without applying it.",
+      "type": ["object", "null"],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "description": "Entra object id (oid)."
+        },
+        "tenant_id": {
+          "type": ["string", "null"],
+          "description": "Entra tenant id (tid), when known."
+        },
+        "email": {
+          "type": ["string", "null"]
+        },
+        "user_principal_name": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["user_id"],
+      "additionalProperties": true
+    },
+    "ui_package": {
+      "type": "object",
+      "description": "The deployment's desktop UI package: where the sidecar downloads it, the bearer token both package requests need, the package digest and the host API it targets, as the backend's token endpoint returned them. Clients send it only when discovery reports `ui`, with a fresh token on every configure; sidecars that report no `ui` ignore it. The token is deployment-level, authorizes nothing but the package download, and expires.",
+      "required": ["url", "token", "digest", "host_api"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "Absolute URL of the package archive; `<url>/manifest.json` is its manifest."
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "digest": {
+          "$ref": "../common.schema.json#/definitions/Sha256Hex",
+          "description": "The manifest digest of the package the backend currently serves; a sidecar whose installed package carries it skips the download."
+        },
+        "host_api": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": true
     }
   },
   "additionalProperties": true

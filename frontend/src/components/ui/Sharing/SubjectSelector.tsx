@@ -3,12 +3,14 @@ import { useLingui } from "@lingui/react";
 import { useMemo, useState, memo } from "react";
 import { useDebounce } from "use-debounce";
 
+import { sharingUserDisplayMode } from "@/app/env";
 import { Card } from "@/components/ui/Container/Card";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
 import { Input } from "@/components/ui/Input/Input";
 import { useOrganizationMembersSearch } from "@/hooks/sharing";
 import {
+  recipientLabel,
   ORGANIZATION_SUBJECT_ID,
   ORGANIZATION_SUBJECT_ID_TYPE,
 } from "@/types/sharing";
@@ -28,13 +30,14 @@ const UNFILLED_CARD_STYLE = {
 export type SubjectTypeFilter = "all" | "user" | "group";
 
 interface SubjectSelectorProps {
-  selectedIds: string[];
+  selectedSubjects: OrganizationMember[];
   onToggleSubject: (subject: OrganizationMember) => void;
   disabled?: boolean;
   className?: string;
   existingGrants?: ShareGrant[];
   /** Filter to show only users, only groups, or all (default: "all") */
   subjectTypeFilter?: SubjectTypeFilter;
+  allowOrganizationTarget?: boolean;
 }
 
 /**
@@ -45,14 +48,19 @@ interface SubjectSelectorProps {
  */
 export const SubjectSelector = memo<SubjectSelectorProps>(
   ({
-    selectedIds,
+    selectedSubjects,
     onToggleSubject,
     disabled = false,
     className = "",
     existingGrants = [],
     subjectTypeFilter = "all",
+    allowOrganizationTarget = true,
   }) => {
     const { _ } = useLingui();
+    const selectedIds = useMemo(
+      () => new Set(selectedSubjects.map((subject) => subject.id)),
+      [selectedSubjects],
+    );
     const [searchQuery, setSearchQuery] = useState("");
     // Use use-debounce library for consistent debounce behavior across the app
     // isPending() returns true while the debounce timer is running
@@ -111,6 +119,7 @@ export const SubjectSelector = memo<SubjectSelectorProps>(
     }, [filteredSubjects, subjectTypeFilter]);
 
     const hasAvailableOrganizationTarget =
+      allowOrganizationTarget &&
       subjectTypeFilter !== "user" &&
       !grantedSubjectIds.has(organizationTarget.id);
 
@@ -139,6 +148,20 @@ export const SubjectSelector = memo<SubjectSelectorProps>(
     };
 
     const getSearchPlaceholder = () => {
+      if (
+        sharingUserDisplayMode() === "name_and_email" &&
+        subjectTypeFilter !== "group"
+      ) {
+        return subjectTypeFilter === "user"
+          ? t({
+              id: "sharing.searchPlaceholder.usersByEmail",
+              message: "Search users by name or email...",
+            })
+          : t({
+              id: "sharing.searchPlaceholder.allByEmail",
+              message: "Search by user name, email or group name...",
+            });
+      }
       switch (subjectTypeFilter) {
         case "user":
           return t({
@@ -212,7 +235,7 @@ export const SubjectSelector = memo<SubjectSelectorProps>(
           {hasAvailableOrganizationTarget && (
             <SubjectRow
               subject={organizationTarget}
-              isSelected={selectedIds.includes(organizationTarget.id)}
+              isSelected={selectedIds.has(organizationTarget.id)}
               onToggle={onToggleSubject}
               disabled={disabled}
             />
@@ -246,7 +269,7 @@ export const SubjectSelector = memo<SubjectSelectorProps>(
                   <SubjectRow
                     key={user.id}
                     subject={user}
-                    isSelected={selectedIds.includes(user.id)}
+                    isSelected={selectedIds.has(user.id)}
                     onToggle={onToggleSubject}
                     disabled={disabled}
                   />
@@ -268,7 +291,7 @@ export const SubjectSelector = memo<SubjectSelectorProps>(
                   <SubjectRow
                     key={group.id}
                     subject={group}
-                    isSelected={selectedIds.includes(group.id)}
+                    isSelected={selectedIds.has(group.id)}
                     onToggle={onToggleSubject}
                     disabled={disabled}
                   />
@@ -304,6 +327,21 @@ export const SubjectSelector = memo<SubjectSelectorProps>(
 
         {/* Content area - varies based on state */}
         {renderContent()}
+        {selectedSubjects.length > 0 && (
+          <ul
+            aria-label={t({
+              id: "sharing.selectedRecipients",
+              message: "Selected recipients",
+            })}
+            className="mt-2 flex flex-wrap gap-2 text-sm text-theme-fg-secondary"
+          >
+            {selectedSubjects.map((subject) => (
+              <li key={subject.id} className="max-w-full break-words">
+                {recipientLabel(subject)}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   },
@@ -323,7 +361,7 @@ interface SubjectRowProps {
 const SubjectRow = memo<SubjectRowProps>(
   ({ subject, isSelected, onToggle, disabled }) => {
     const { _ } = useLingui();
-    const displayName = subject.display_name;
+    const name = recipientLabel(subject);
 
     return (
       <div className="theme-transition flex items-center gap-3 px-4 py-3 hover:bg-theme-bg-hover">
@@ -337,7 +375,7 @@ const SubjectRow = memo<SubjectRowProps>(
           aria-label={_(
             msg({
               id: "sharing.select.ariaLabel",
-              message: `Select ${displayName}`,
+              message: `Select ${name}`,
             }),
           )}
         />
@@ -345,8 +383,8 @@ const SubjectRow = memo<SubjectRowProps>(
         {/* Subject info */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate font-medium text-theme-fg-primary">
-              {subject.display_name}
+            <span className="min-w-0 break-words font-medium text-theme-fg-primary">
+              {name}
             </span>
             <span className="pill-geometry shrink-0 bg-theme-bg-secondary px-2 py-0.5 text-xs text-theme-fg-secondary">
               {subject.type === "user"

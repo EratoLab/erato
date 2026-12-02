@@ -124,6 +124,8 @@ export type ThemeColors = {
     assistant: string;
     hover: string;
     controls: string;
+    /** The mark kept on a passage while its Explain card is open. */
+    highlight: string;
   };
   code: {
     inline: {
@@ -156,6 +158,10 @@ export type ThemeColors = {
       background: string;
       foreground: string;
     };
+  };
+  diff: {
+    added: { foreground: string; background: string };
+    removed: { foreground: string; background: string };
   };
   status: {
     info: {
@@ -265,6 +271,17 @@ export type ThemeLayout = {
     /** Height the staged area caps at before it scrolls. */
     stagedMaxHeight: string;
   };
+  /** Context chips in the composer and the popover their detail opens in. */
+  composerContext: {
+    /** A chip shares a document tile's anatomy, so it defaults to its height. */
+    chipHeight: string;
+    /**
+     * Height the staged area caps at while it holds chips; with files alone
+     * it keeps `attachmentTile.stagedMaxHeight`.
+     */
+    areaMaxHeight: string;
+    detailWidth: string;
+  };
   sidebar: {
     width: string;
     slimWidth: string;
@@ -320,6 +337,13 @@ export type ThemeCodeHighlight = {
   preset: PrismCodeThemePreset;
   blockStyle?: Partial<ThemeCodeHighlightBlockStyle>;
 };
+
+/**
+ * Who shapes controls where the page runs inside an app with system glass:
+ * the system (capsule buttons, large menu and dialog corners) or the theme's
+ * own radius tokens.
+ */
+export type ThemeShapes = "system" | "theme";
 
 export type Theme = {
   colors: ThemeColors;
@@ -446,6 +470,7 @@ export const defaultTheme: Theme = {
       assistant: colors.neutral[100],
       hover: colors.neutral[200],
       controls: colors.neutral[100],
+      highlight: "#e2e8f0",
     },
     code: {
       inline: {
@@ -478,6 +503,10 @@ export const defaultTheme: Theme = {
         background: colors.neutral[500],
         foreground: colors.neutral[50],
       },
+    },
+    diff: {
+      added: { foreground: "#1c6640", background: "#e6f3eb" },
+      removed: { foreground: "#91354b", background: "#fbe9ed" },
     },
     status: {
       info: {
@@ -583,6 +612,13 @@ export const defaultTheme: Theme = {
       mediumDocMaxWidth: "18rem",
       stagedMaxHeight: "12rem",
     },
+    composerContext: {
+      chipHeight: "calc(3.25rem + 2px)",
+      // Fits every host state at 340 px without folding: the tallest is
+      // Word's three chips over five files, half a tile and "Remove all".
+      areaMaxHeight: "16.5rem",
+      detailWidth: "24rem",
+    },
     sidebar: {
       width: "17.5rem",
       slimWidth: "4rem",
@@ -662,6 +698,7 @@ export const darkTheme: Theme = {
       assistant: colors.neutral[800],
       hover: colors.neutral[700],
       controls: colors.neutral[800],
+      highlight: "rgba(255, 255, 255, 0.16)",
     },
     code: {
       inline: {
@@ -694,6 +731,10 @@ export const darkTheme: Theme = {
         background: colors.neutral[600],
         foreground: colors.neutral[50],
       },
+    },
+    diff: {
+      added: { foreground: "#a7f3d0", background: "#143e2d" },
+      removed: { foreground: "#fecdd3", background: "#51212e" },
     },
     status: {
       info: {

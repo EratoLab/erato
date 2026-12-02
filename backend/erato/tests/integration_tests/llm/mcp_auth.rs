@@ -25,6 +25,12 @@ fn mcp_server_config(
     authentication: McpServerAuthenticationConfig,
 ) -> McpServerConfig {
     McpServerConfig {
+        glossary: Default::default(),
+        surface_hints: false,
+        mcp_apps: Default::default(),
+        display_name: None,
+        approval_argument: None,
+        protocol_mode: Default::default(),
         transport_type: "streamable_http".to_string(),
         url: format!("{base_url}{path}"),
         http_headers: None,
@@ -33,6 +39,9 @@ fn mcp_server_config(
         wait_tools: vec![],
         authentication,
         max_session_idle_seconds: None,
+        default_tool_annotations: Default::default(),
+        override_tool_annotations: Default::default(),
+        tools: Default::default(),
     }
 }
 
@@ -127,6 +136,7 @@ async fn test_mcp_auth_variants_execute_expected_tools(pool: Pool<Postgres>) {
             user_id: None,
             oidc_token: Some(&allowed_oidc_token),
             access_token,
+            ..Default::default()
         };
         let tools = mcp_servers
             .list_tools_for_server_ids(chat_id, Some(&server_filter), &auth_context)
@@ -144,20 +154,36 @@ async fn test_mcp_auth_variants_execute_expected_tools(pool: Pool<Postgres>) {
             })
             .clone();
 
-        let managed_tool_call = mcp_servers
-            .convert_tool_call_to_managed_tool_call(
-                chat_id,
+        // `auth-fixed` and `auth-fixed-custom` serve the same tools, so the
+        // model is offered them under names qualified with their server.
+        let mut offered = mcp_servers
+            .list_tools(chat_id, &auth_context)
+            .await
+            .expect("Failed to list the tools of every server");
+        erato::services::mcp_tool_names::assign_model_names(&mut offered, &[]);
+        let model_name = offered
+            .iter()
+            .find(|tool| tool.server_id == server_id && tool.tool.name == expected_tool)
+            .map(|tool| tool.model_name().to_string())
+            .expect("the tool is offered");
+        if server_id.starts_with("auth-fixed") {
+            assert_eq!(model_name, format!("{server_id}__{expected_tool}"));
+        }
+        let offered = erato::services::mcp_tool_names::by_model_name(offered);
+
+        let managed_tool_call =
+            erato::services::mcp_manager::convert_tool_call_to_managed_tool_call(
+                &offered,
                 GenaiToolCall {
                     call_id: "call_123".to_string(),
-                    fn_name: expected_tool.to_string(),
+                    fn_name: model_name,
                     fn_arguments: json!({}),
                     thought_signatures: None,
                 },
-                &auth_context,
             )
-            .await
             .expect("Failed to resolve managed tool call");
         assert_eq!(managed_tool_call.tool.name, tool.tool.name);
+        assert_eq!(managed_tool_call.server_id, server_id);
 
         mcp_servers
             .call_tool(chat_id, managed_tool_call, &auth_context)
@@ -213,6 +239,7 @@ async fn test_forwarded_mcp_auth_filters_tools_by_identity(pool: Pool<Postgres>)
                 user_id: None,
                 oidc_token: Some(&oidc_allowed_token),
                 access_token: Some("access:allowed-user"),
+                ..Default::default()
             },
         )
         .await
@@ -226,6 +253,7 @@ async fn test_forwarded_mcp_auth_filters_tools_by_identity(pool: Pool<Postgres>)
                 user_id: None,
                 oidc_token: Some(&oidc_denied_token),
                 access_token: Some("access:denied-user"),
+                ..Default::default()
             },
         )
         .await
@@ -250,6 +278,7 @@ async fn test_forwarded_mcp_auth_filters_tools_by_identity(pool: Pool<Postgres>)
                 user_id: None,
                 oidc_token: Some(&oidc_allowed_token),
                 access_token: Some("access:allowed-user"),
+                ..Default::default()
             },
         )
         .await
@@ -263,6 +292,7 @@ async fn test_forwarded_mcp_auth_filters_tools_by_identity(pool: Pool<Postgres>)
                 user_id: None,
                 oidc_token: Some(&oidc_denied_token),
                 access_token: Some("access:allowed-user"),
+                ..Default::default()
             },
         )
         .await

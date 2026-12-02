@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 
+import { env } from "@/app/env";
 import { useTokenUsageWithFiles } from "@/hooks/chat/useTokenUsageWithFiles";
 
+import { CompactionSuggestion } from "./CompactionSuggestion";
 import { TokenUsageWarning } from "../Feedback/ChatWarnings/TokenUsageWarning";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -32,6 +34,8 @@ interface ChatInputTokenUsageProps {
   onLimitExceeded?: (isExceeded: boolean) => void;
   /** Character threshold before triggering token estimation (default: 150) */
   estimateThreshold?: number;
+  onCompact?: () => void;
+  compactionPending?: boolean;
   /** CSS class name for the container */
   className?: string;
 }
@@ -51,6 +55,8 @@ export const ChatInputTokenUsage: React.FC<ChatInputTokenUsageProps> = ({
   onLimitExceeded,
   estimateThreshold = 150,
   className,
+  onCompact,
+  compactionPending,
 }) => {
   // Use the token usage hook
   const { tokenUsageEstimation, clearEstimation, exceedsLimit } =
@@ -63,7 +69,7 @@ export const ChatInputTokenUsage: React.FC<ChatInputTokenUsageProps> = ({
       previousMessageId,
       chatProviderId,
       disabled,
-      estimateThreshold,
+      estimateThreshold: onCompact && previousMessageId ? 0 : estimateThreshold,
     });
 
   // Notify parent when limit is exceeded
@@ -73,21 +79,28 @@ export const ChatInputTokenUsage: React.FC<ChatInputTokenUsageProps> = ({
     }
   }, [exceedsLimit, onLimitExceeded]);
 
-  // Don't show anything if there's no estimation yet or if it's below threshold
-  if (
-    !tokenUsageEstimation ||
-    (!tokenUsageEstimation.isApproachingLimit &&
-      !tokenUsageEstimation.isCriticallyClose &&
-      !tokenUsageEstimation.exceedsLimit)
-  ) {
-    return null;
-  }
+  if (!tokenUsageEstimation) return null;
 
   return (
-    <TokenUsageWarning
-      estimation={tokenUsageEstimation}
-      onDismiss={clearEstimation}
-      className={className}
-    />
+    <div className={className}>
+      {onCompact && (
+        <CompactionSuggestion
+          estimation={tokenUsageEstimation}
+          onCompact={onCompact}
+          pending={compactionPending}
+        />
+      )}
+      {!(
+        onCompact &&
+        tokenUsageEstimation.tokenUsage &&
+        tokenUsageEstimation.usagePercentage * 100 >=
+          (env().chatHistoryCompactionThresholdPercentage ?? 80)
+      ) && (
+        <TokenUsageWarning
+          estimation={tokenUsageEstimation}
+          onDismiss={clearEstimation}
+        />
+      )}
+    </div>
   );
 };

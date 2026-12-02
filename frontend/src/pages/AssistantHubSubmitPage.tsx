@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import { skipToken, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
@@ -16,8 +17,12 @@ import {
   Textarea,
 } from "@/components/ui/Input";
 import { SubjectSelector } from "@/components/ui/Sharing/SubjectSelector";
+import { toast } from "@/components/ui/Toast";
+import { usePageErrorToast } from "@/components/ui/Toast/usePageErrorToast";
 import { usePageAlignment } from "@/hooks/ui";
 import {
+  listMyAssistantHubVersionsQuery,
+  listReviewAssistantHubVersionsQuery,
   useAssistantHubConfig,
   useGetAssistant,
   useListMyAssistantHubVersions,
@@ -39,8 +44,12 @@ import {
 import type {
   AssistantHubAudienceGrantInput,
   AssistantHubSubmissionRequest,
+  MyAssistantHubVersionsResponse,
   ShareGrant,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+
+/** Error toasts stay until dismissed, so the next attempt has to replace them. */
+const SUBMIT_TOAST_KEY = "assistant-hub-submit";
 
 const toKeywordList = (value: string) =>
   value
@@ -91,6 +100,7 @@ const toAudienceSubject = (grant: ShareGrant): AudienceSubject => {
 
   return {
     id: grant.subject_id,
+    mail: grant.user_profile?.mail,
     display_name: grant.user_profile?.display_name ?? grant.subject_id,
     subject_type_id: grant.subject_id_type,
     type: "user",
@@ -133,7 +143,31 @@ const suggestNextVersionNumber = (
   return candidate;
 };
 
+const parseStrictVersion = (label: string) => {
+  const match = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(
+    label,
+  );
+  if (match?.[0] !== label) return undefined;
+
+  return {
+    label,
+    components: [BigInt(match[1]), BigInt(match[2]), BigInt(match[3])] as const,
+  };
+};
+
+type StrictVersion = NonNullable<ReturnType<typeof parseStrictVersion>>;
+
+const compareVersions = (left: StrictVersion, right: StrictVersion) => {
+  for (const [index, component] of left.components.entries()) {
+    const other = right.components[index];
+    if (component < other) return -1;
+    if (component > other) return 1;
+  }
+  return 0;
+};
+
 export default function AssistantHubSubmitPage() {
+  const showError = usePageErrorToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { sourceAssistantId } = useParams<{ sourceAssistantId: string }>();
@@ -142,6 +176,8 @@ export default function AssistantHubSubmitPage() {
   const { data: config, isLoading: isLoadingConfig } = useAssistantHubConfig(
     {},
   );
+  const forceWholeOrganizationAudience =
+    config?.force_whole_organization_audience ?? false;
   const {
     data: assistant,
     isLoading: isLoadingAssistant,
@@ -157,6 +193,12 @@ export default function AssistantHubSubmitPage() {
   const submitVersion = useSubmitAssistantHubVersion();
   const [longDescription, setLongDescription] = useState("");
   const [versionNumber, setVersionNumber] = useState("");
+  const [versionFieldTouched, setVersionFieldTouched] = useState(false);
+  const [rejectedVersionNumber, setRejectedVersionNumber] = useState<string>();
+  const [serverVersion, setServerVersion] = useState<{
+    sourceAssistantId: string;
+    version: StrictVersion;
+  }>();
   const [versionComment, setVersionComment] = useState("");
   const [creatorReviewComment, setCreatorReviewComment] = useState("");
   const [keywords, setKeywords] = useState("");
@@ -164,7 +206,6 @@ export default function AssistantHubSubmitPage() {
   const [selectedAudience, setSelectedAudience] = useState<AudienceSubject[]>(
     [],
   );
-  const [errorMessage, setErrorMessage] = useState("");
   const [prefilledFromVersionId, setPrefilledFromVersionId] = useState<
     string | null
   >(null);
@@ -189,7 +230,9 @@ export default function AssistantHubSubmitPage() {
   const latestSubmittedVersion = sourceVersions?.[0];
   const { data: previousShareGrants, isLoading: isLoadingPreviousShareGrants } =
     useListShareGrants(
-      latestSubmittedVersion
+      config?.enabled &&
+        !forceWholeOrganizationAudience &&
+        latestSubmittedVersion
         ? {
             queryParams: {
               resource_type: "assistant",
@@ -218,19 +261,45 @@ export default function AssistantHubSubmitPage() {
       })
       .at(0);
   }, [sourceVersions]);
+  const serverHighestVersion =
+    serverVersion?.sourceAssistantId === sourceAssistantId
+      ? serverVersion?.version
+      : undefined;
+  const strictVersionValidation =
+    config?.validate_version_semver_format === true ||
+    serverHighestVersion !== undefined ||
+    rejectedVersionNumber !== undefined;
+  const highestVersion = useMemo(() => {
+    if (!strictVersionValidation) return undefined;
+
+    let highest = serverHighestVersion;
+    for (const { version_number } of sourceVersions ?? []) {
+      const version = parseStrictVersion(version_number);
+      if (version && (!highest || compareVersions(version, highest) > 0)) {
+        highest = version;
+      }
+    }
+    return highest;
+  }, [strictVersionValidation, sourceVersions, serverHighestVersion]);
   const suggestedVersionNumber = useMemo(
     () =>
-      suggestNextVersionNumber(
-        currentPublishedVersion?.version_number ??
-          latestPublishedVersion?.version_number ??
-          latestSubmittedVersion?.version_number,
-        sourceVersions?.map((version) => version.version_number) ?? [],
-      ),
+      strictVersionValidation
+        ? highestVersion
+          ? `${highestVersion.components[0]}.${highestVersion.components[1]}.${highestVersion.components[2] + BigInt(1)}`
+          : "1.0.0"
+        : suggestNextVersionNumber(
+            currentPublishedVersion?.version_number ??
+              latestPublishedVersion?.version_number ??
+              latestSubmittedVersion?.version_number,
+            sourceVersions?.map((version) => version.version_number) ?? [],
+          ),
     [
       currentPublishedVersion?.version_number,
+      highestVersion,
       latestPublishedVersion?.version_number,
       latestSubmittedVersion?.version_number,
       sourceVersions,
+      strictVersionValidation,
     ],
   );
   const versionNumberHelpText = currentPublishedVersion
@@ -248,6 +317,37 @@ export default function AssistantHubSubmitPage() {
           id: "assistantHub.submit.noPublishedVersion",
           message: "No published version exists for this assistant yet.",
         });
+  const versionFormatHelp = strictVersionValidation
+    ? t({
+        id: "assistantHub.submit.versionFormatHelp",
+        message:
+          "Use MAJOR.MINOR.PATCH format, for example 1.0.0, with no leading zeros.",
+      })
+    : "";
+  let versionError = "";
+  if (strictVersionValidation) {
+    // Unicode White_Space matches the server's str::trim.
+    const enteredVersion = parseStrictVersion(
+      versionNumber.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, ""),
+    );
+    if (!enteredVersion || rejectedVersionNumber === versionNumber) {
+      versionError = t({
+        id: "assistantHub.submit.validation.versionFormat",
+        message: "Enter a version in MAJOR.MINOR.PATCH format.",
+      });
+    } else if (
+      highestVersion &&
+      compareVersions(enteredVersion, highestVersion) <= 0
+    ) {
+      versionError = i18n._({
+        id: "assistantHub.submit.validation.versionNotIncreasing",
+        message: "Enter a version greater than {version}.",
+        values: { version: highestVersion.label },
+      });
+    }
+  }
+  const versionFieldError =
+    versionNumber || versionFieldTouched ? versionError : "";
 
   useEffect(() => {
     document.title = `${t({
@@ -274,7 +374,12 @@ export default function AssistantHubSubmitPage() {
   }, [latestSubmittedVersion, prefilledFromVersionId]);
 
   useEffect(() => {
-    if (prefilledAudienceForVersionId !== null) {
+    if (
+      !config ||
+      forceWholeOrganizationAudience ||
+      isLoadingMyVersions ||
+      prefilledAudienceForVersionId !== null
+    ) {
       return;
     }
 
@@ -285,10 +390,6 @@ export default function AssistantHubSubmitPage() {
 
       setSelectedAudience(previousShareGrants.grants.map(toAudienceSubject));
       setPrefilledAudienceForVersionId(latestSubmittedVersion.version_id);
-      return;
-    }
-
-    if (isLoadingConfig || !config) {
       return;
     }
 
@@ -310,7 +411,8 @@ export default function AssistantHubSubmitPage() {
     setPrefilledAudienceForVersionId("new");
   }, [
     config,
-    isLoadingConfig,
+    forceWholeOrganizationAudience,
+    isLoadingMyVersions,
     isLoadingPreviousShareGrants,
     latestSubmittedVersion,
     prefilledAudienceForVersionId,
@@ -319,6 +421,7 @@ export default function AssistantHubSubmitPage() {
 
   useEffect(() => {
     if (
+      !config ||
       isLoadingMyVersions ||
       !sourceVersions ||
       !sourceAssistantId ||
@@ -328,8 +431,11 @@ export default function AssistantHubSubmitPage() {
     }
 
     setVersionNumber(suggestedVersionNumber);
+    setRejectedVersionNumber(undefined);
+    setVersionFieldTouched(false);
     setPrefilledVersionNumberForSourceId(sourceAssistantId);
   }, [
+    config,
     prefilledVersionNumberForSourceId,
     isLoadingMyVersions,
     sourceAssistantId,
@@ -352,11 +458,14 @@ export default function AssistantHubSubmitPage() {
           : null,
       category_ids: categoryIds,
       keywords: toKeywordList(keywords),
-      audience_grants: selectedAudience.map(toAudienceGrantInput),
+      audience_grants: forceWholeOrganizationAudience
+        ? undefined
+        : selectedAudience.map(toAudienceGrantInput),
     };
   }, [
     categoryIds,
     creatorReviewComment,
+    forceWholeOrganizationAudience,
     keywords,
     longDescription,
     selectedAudience,
@@ -378,6 +487,29 @@ export default function AssistantHubSubmitPage() {
         ? current.filter((item) => item.id !== subject.id)
         : [...current, { ...subject, shareRole: "viewer" }],
     );
+  };
+
+  const handleVersionError = (error: unknown) => {
+    if (typeof error !== "object" || !error || !("code" in error)) {
+      return false;
+    }
+    if (error.code === "invalid_version_format") {
+      setRejectedVersionNumber(versionNumber);
+      return true;
+    }
+    if (
+      error.code === "version_not_increasing" &&
+      "current_version" in error &&
+      typeof error.current_version === "string" &&
+      sourceAssistantId
+    ) {
+      const version = parseStrictVersion(error.current_version);
+      if (version) {
+        setServerVersion({ sourceAssistantId, version });
+        return true;
+      }
+    }
+    return false;
   };
 
   const validate = () => {
@@ -404,39 +536,94 @@ export default function AssistantHubSubmitPage() {
 
   const handlePreview = async () => {
     if (!sourceAssistantId) return;
+    toast.dismissKey(SUBMIT_TOAST_KEY);
+    setVersionFieldTouched(true);
+    if (versionError) return;
     const validationError = validate();
     if (validationError) {
-      setErrorMessage(validationError);
+      showError({ dedupeKey: SUBMIT_TOAST_KEY, title: validationError });
       return;
     }
-    setErrorMessage("");
-    await previewDiff.mutateAsync({
-      pathParams: { sourceAssistantId },
-      body: requestBody,
-    });
+    try {
+      await previewDiff.mutateAsync({
+        pathParams: { sourceAssistantId },
+        body: requestBody,
+      });
+    } catch (error) {
+      if (handleVersionError(error)) return;
+      showError({
+        dedupeKey: SUBMIT_TOAST_KEY,
+        title: t({
+          id: "assistantHub.submit.error.preview",
+          message: "Failed to preview the submission diff.",
+        }),
+      });
+    }
   };
 
   const handleSubmit = async () => {
     if (!sourceAssistantId) return;
+    toast.dismissKey(SUBMIT_TOAST_KEY);
+    setVersionFieldTouched(true);
+    if (versionError) return;
     const validationError = validate();
     if (validationError) {
-      setErrorMessage(validationError);
+      showError({ dedupeKey: SUBMIT_TOAST_KEY, title: validationError });
       return;
     }
-    setErrorMessage("");
-    await submitVersion.mutateAsync({
-      pathParams: { sourceAssistantId },
-      body: requestBody,
-    });
-    await queryClient.invalidateQueries();
-    navigate("/assistant-hub/my");
+    try {
+      const { version } = await submitVersion.mutateAsync({
+        pathParams: { sourceAssistantId },
+        body: requestBody,
+      });
+
+      // Leaving aborts refetches this page observes, so the new version is
+      // seeded and the lists refetch when they next mount.
+      const myVersionsKey = listMyAssistantHubVersionsQuery({}).queryKey;
+      queryClient.setQueryData<MyAssistantHubVersionsResponse>(
+        myVersionsKey,
+        (current) =>
+          current && { ...current, versions: [version, ...current.versions] },
+      );
+      for (const queryKey of [
+        myVersionsKey,
+        listReviewAssistantHubVersionsQuery({}).queryKey,
+      ]) {
+        void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+
+      toast.success({
+        dedupeKey: SUBMIT_TOAST_KEY,
+        title: t({
+          id: "assistantHub.submit.success",
+          message: "Version submitted for review.",
+        }),
+      });
+      navigate("/assistant-hub/my");
+    } catch (error) {
+      if (handleVersionError(error)) return;
+      showError({
+        dedupeKey: SUBMIT_TOAST_KEY,
+        title: t({
+          id: "assistantHub.submit.error.submit",
+          message: "Failed to submit the assistant version.",
+        }),
+      });
+    }
   };
 
+  const handleCancel = () => {
+    toast.dismissKey(SUBMIT_TOAST_KEY);
+    navigate("/assistants/created");
+  };
+
+  // Share grants only prefill the audience once; a newer submission arriving
+  // later must not swap the form for a spinner.
   const isLoading =
     isLoadingConfig ||
     isLoadingAssistant ||
     isLoadingMyVersions ||
-    isLoadingPreviousShareGrants;
+    (isLoadingPreviousShareGrants && prefilledAudienceForVersionId === null);
 
   return (
     <div className="flex h-full flex-col bg-theme-bg-secondary">
@@ -482,24 +669,6 @@ export default function AssistantHubSubmitPage() {
               {t({
                 id: "assistantHub.disabled",
                 message: "The assistant hub is not enabled.",
-              })}
-            </Alert>
-          )}
-
-          {errorMessage && <Alert type="error">{errorMessage}</Alert>}
-          {previewDiff.error && (
-            <Alert type="error">
-              {t({
-                id: "assistantHub.submit.error.preview",
-                message: "Failed to preview the submission diff.",
-              })}
-            </Alert>
-          )}
-          {submitVersion.error && (
-            <Alert type="error">
-              {t({
-                id: "assistantHub.submit.error.submit",
-                message: "Failed to submit the assistant version.",
               })}
             </Alert>
           )}
@@ -569,13 +738,24 @@ export default function AssistantHubSubmitPage() {
                     <Input
                       id="assistant-hub-version-number"
                       aria-describedby="assistant-hub-version-number-help"
+                      error={versionFieldError}
                       value={versionNumber}
-                      onChange={(event) => setVersionNumber(event.target.value)}
+                      onChange={(event) => {
+                        setRejectedVersionNumber(undefined);
+                        setVersionFieldTouched(true);
+                        setVersionNumber(event.target.value);
+                      }}
                     />
                     <p
                       id="assistant-hub-version-number-help"
                       className="mt-2 text-sm text-theme-fg-secondary"
                     >
+                      {versionFormatHelp && (
+                        <>
+                          {versionFormatHelp}
+                          <br />
+                        </>
+                      )}
                       {versionNumberHelpText}
                     </p>
                   </FormField>
@@ -696,25 +876,27 @@ export default function AssistantHubSubmitPage() {
                 </FormField>
               </Card>
 
-              <Card variant="surface" as="section" size="lg">
-                <h2 className="mb-2 text-lg font-semibold text-theme-fg-primary">
-                  {t({
-                    id: "assistantHub.submit.audience",
-                    message: "Hub audience",
-                  })}
-                </h2>
-                <p className="mb-4 text-sm text-theme-fg-secondary">
-                  {t({
-                    id: "assistantHub.submit.audienceHelp",
-                    message:
-                      "These share grants are attached to this hub version and become effective only when the accepted version is published.",
-                  })}
-                </p>
-                <SubjectSelector
-                  selectedIds={selectedAudience.map((subject) => subject.id)}
-                  onToggleSubject={toggleAudienceSubject}
-                />
-              </Card>
+              {!forceWholeOrganizationAudience && (
+                <Card variant="surface" as="section" size="lg">
+                  <h2 className="mb-2 text-lg font-semibold text-theme-fg-primary">
+                    {t({
+                      id: "assistantHub.submit.audience",
+                      message: "Hub audience",
+                    })}
+                  </h2>
+                  <p className="mb-4 text-sm text-theme-fg-secondary">
+                    {t({
+                      id: "assistantHub.submit.audienceHelp",
+                      message:
+                        "These share grants are attached to this hub version and become effective only when the accepted version is published.",
+                    })}
+                  </p>
+                  <SubjectSelector
+                    selectedSubjects={selectedAudience}
+                    onToggleSubject={toggleAudienceSubject}
+                  />
+                </Card>
+              )}
 
               <Card variant="surface" as="section" size="lg">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -759,10 +941,7 @@ export default function AssistantHubSubmitPage() {
               </Card>
 
               <div className="flex justify-end gap-3">
-                <Button
-                  variant="secondary"
-                  onClick={() => navigate("/assistants/created")}
-                >
+                <Button variant="secondary" onClick={handleCancel}>
                   {t({ id: "common.cancel", message: "Cancel" })}
                 </Button>
                 <Button

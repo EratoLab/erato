@@ -177,6 +177,28 @@ describe("FileAttachmentsPreview", () => {
     expect(screen.getByText("3/50")).toBeInTheDocument();
   });
 
+  it("counts files staged elsewhere against the limit", async () => {
+    await renderWithProviders(
+      <FileAttachmentsPreview
+        attachedFiles={[
+          file("1", "spec.pdf"),
+          file("2", "notes.txt"),
+          file("3", "data.csv"),
+        ]}
+        stagedCount={5}
+        maxFiles={5}
+        onRemoveFile={vi.fn()}
+        onRemoveAllFiles={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("3 files · 5/5")).toBeInTheDocument();
+    // "Remove all" takes only the files shown here and says so.
+    expect(
+      screen.getByRole("button", { name: "Remove all: 3 files" }),
+    ).toHaveTextContent("Remove all");
+  });
+
   it("renders nothing when there is nothing attached", async () => {
     const { container } = await renderWithProviders(
       <FileAttachmentsPreview
@@ -188,5 +210,344 @@ describe("FileAttachmentsPreview", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+it("wires custom tiles in attachment order and retains the bulk controls", async () => {
+  const files = [
+    file("doc", "spec.pdf"),
+    file("photo", "shot.png", "blob:shot"),
+    file("notes", "notes.txt"),
+  ];
+  const onFilePreview = vi.fn();
+  const onRemoveFile = vi.fn();
+  const onRemoveAllFiles = vi.fn();
+  await renderWithProviders(
+    <FileAttachmentsPreview
+      attachedFiles={files}
+      maxFiles={50}
+      onFilePreview={onFilePreview}
+      onRemoveFile={onRemoveFile}
+      onRemoveAllFiles={onRemoveAllFiles}
+      renderItems={(items) => (
+        <section aria-label="Custom tray">{items}</section>
+      )}
+      renderAttachment={({ file: item, onActivate, onRemove }) => (
+        <div data-testid="custom-tile">
+          <button onClick={onActivate}>
+            {(item as FileUploadItem).filename}
+          </button>
+          <button onClick={onRemove}>
+            Remove {(item as FileUploadItem).filename}
+          </button>
+        </div>
+      )}
+    />,
+  );
+  expect(
+    screen
+      .getAllByTestId("custom-tile")
+      .map((tile) => tile.firstChild?.textContent),
+  ).toEqual(files.map((item) => item.filename));
+  fireEvent.click(screen.getByRole("button", { name: "shot.png" }));
+  expect(onFilePreview).toHaveBeenCalledWith(files[1]);
+  fireEvent.click(screen.getByRole("button", { name: "Remove spec.pdf" }));
+  expect(onRemoveFile).toHaveBeenCalledWith("doc");
+  expect(screen.getByText("3/50")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove all attachments" }),
+  );
+  expect(onRemoveAllFiles).toHaveBeenCalledOnce();
+});
+
+describe("inside the composer's shared staged area", () => {
+  const three = [
+    file("1", "spec.pdf"),
+    file("2", "notes.txt"),
+    file("3", "plan.docx"),
+  ];
+  const capped = (container: HTMLElement) =>
+    container.querySelector('[style*="attachment-tile-staged-max-height"]');
+  const bulkRow = () =>
+    screen.getByRole("button", { name: "Remove all attachments" })
+      .parentElement!;
+
+  it("caps itself and keeps a static bulk row by default", async () => {
+    const { container } = await renderWithProviders(
+      <FileAttachmentsPreview
+        attachedFiles={three}
+        maxFiles={5}
+        onRemoveFile={vi.fn()}
+        onRemoveAllFiles={vi.fn()}
+      />,
+    );
+    expect(capped(container)).not.toBeNull();
+    expect(bulkRow()).not.toHaveClass("sticky");
+    expect(bulkRow()).not.toHaveAttribute("data-ui");
+  });
+
+  it("leaves the cap to the composer and pins the bulk row", async () => {
+    const { container } = await renderWithProviders(
+      <FileAttachmentsPreview
+        attachedFiles={three}
+        maxFiles={5}
+        onRemoveFile={vi.fn()}
+        onRemoveAllFiles={vi.fn()}
+        sharedHeightCap
+      />,
+    );
+    expect(capped(container)).toBeNull();
+    expect(container.querySelector(".overflow-y-auto")).toBeNull();
+    expect(bulkRow()).toHaveClass("sticky", "bottom-0");
+    expect(bulkRow()).toHaveAttribute("data-ui", "attachment-bulk-controls");
+  });
+
+  describe("staged recordings", () => {
+    const recording = (
+      id: string,
+      audio_transcription: Record<string, unknown>,
+    ): FileUploadItem => ({
+      ...file(id, `audio-recording-${id}.wav`),
+      audio_transcription,
+    });
+
+    const noRetry = {
+      canRetry: () => false,
+      retryingFileId: null,
+      onRetry: vi.fn(),
+      disabled: false,
+    };
+
+    it("draws each recording's status on its tile and leaves other files alone", async () => {
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[
+            recording("a", { status: "processing" }),
+            recording("b", { status: "failed", error: "Timed out." }),
+            file("c", "spec.pdf"),
+          ]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+          audioTranscription={noRetry}
+        />,
+      );
+      const tiles = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-ui="attachment-tile"]',
+        ),
+      ];
+      const tileOf = (name: string) =>
+        tiles.find((tile) => tile.textContent?.includes(name))!;
+      expect(tileOf("recording-a")).toHaveAttribute("data-status", "busy");
+      expect(tileOf("recording-a")).toHaveTextContent("Transcribing…");
+      expect(tileOf("recording-b")).toHaveAttribute("data-status", "error");
+      expect(tileOf("recording-b")).toHaveTextContent("Couldn't transcribe");
+      expect(tileOf("spec.pdf")).not.toHaveAttribute("data-status");
+      expect(tileOf("spec.pdf")).toHaveTextContent("PDF");
+      expect(
+        screen.queryByRole("button", { name: /Retry transcription/ }),
+      ).toBeNull();
+    });
+
+    it("draws no status where the composer passes no controls, as an edited message's files", async () => {
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[recording("a", { status: "completed" })]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+        />,
+      );
+      const tile = document.querySelector<HTMLElement>(
+        '[data-ui="attachment-tile"]',
+      )!;
+      expect(tile).not.toHaveAttribute("data-status");
+      expect(tile).not.toHaveTextContent("Transcript ready");
+    });
+
+    it("offers the retry only for the recordings the composer can retry", async () => {
+      const onRetry = vi.fn();
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[
+            recording("a", { status: "failed" }),
+            recording("b", { status: "failed" }),
+          ]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+          audioTranscription={{
+            canRetry: (id) => id === "b",
+            retryingFileId: null,
+            onRetry,
+            disabled: false,
+          }}
+        />,
+      );
+      const retries = screen.getAllByRole("button", {
+        name: /^Retry transcription:/,
+      });
+      expect(retries).toHaveLength(1);
+      expect(retries[0]).toHaveAccessibleName(
+        "Retry transcription: audio-recording-b.wav",
+      );
+      fireEvent.click(retries[0]);
+      expect(onRetry).toHaveBeenCalledWith("b");
+    });
+
+    it("disables the retry while it runs or the composer is locked", async () => {
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[
+            recording("a", { status: "failed" }),
+            recording("b", { status: "failed" }),
+          ]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+          audioTranscription={{
+            canRetry: () => true,
+            retryingFileId: "a",
+            onRetry: vi.fn(),
+            disabled: false,
+          }}
+        />,
+      );
+      const retrying = screen.getByRole("button", {
+        name: "Retrying… audio-recording-a.wav",
+      });
+      expect(retrying).toHaveTextContent("Retrying…");
+      expect(retrying).toBeDisabled();
+      expect(
+        screen.getByRole("button", {
+          name: "Retry transcription: audio-recording-b.wav",
+        }),
+      ).toBeEnabled();
+    });
+
+    it("makes a busy recording's remove control its cancel, usable while the composer is locked", async () => {
+      const onRemoveFile = vi.fn();
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[
+            recording("a", { status: "recording" }),
+            recording("b", { status: "failed" }),
+            file("c", "spec.pdf"),
+          ]}
+          maxFiles={5}
+          onRemoveFile={onRemoveFile}
+          onRemoveAllFiles={vi.fn()}
+          disabled
+          audioTranscription={{ ...noRetry, disabled: true, cancelable: true }}
+        />,
+      );
+      const cancel = screen.getByRole("button", {
+        name: "Cancel transcription: audio-recording-a.wav",
+      });
+      expect(cancel).toBeEnabled();
+      expect(cancel).toHaveAttribute("title", "Cancel transcription");
+      fireEvent.click(cancel);
+      expect(onRemoveFile).toHaveBeenCalledWith("a");
+      expect(
+        screen.getByRole("button", { name: "Remove audio-recording-b.wav" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Remove spec.pdf" }),
+      ).toBeDisabled();
+    });
+
+    it("keeps the remove control where the composer cannot cancel", async () => {
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[recording("a", { status: "transcribing" })]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+          audioTranscription={noRetry}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Remove audio-recording-a.wav" }),
+      ).toBeEnabled();
+    });
+
+    it("reads a stopped recording's length from the recorder, not from the chunks the server took up", async () => {
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[
+            recording("a", {
+              status: "recording",
+              chunks: [{ status: "completed", end_ms: 30_000 }],
+              recorded_duration_ms: 38_290,
+            }),
+          ]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+          audioTranscription={noRetry}
+        />,
+      );
+      expect(
+        document.querySelector('[data-ui="attachment-tile-meta"]'),
+      ).toHaveTextContent("Transcribing · 0:38");
+    });
+
+    it("shows the composer's recording by its first words with a More that opens the preview, a wordless one by a placeholder, and an uploaded audio file by its name", async () => {
+      const onFilePreview = vi.fn();
+      await renderWithProviders(
+        <FileAttachmentsPreview
+          attachedFiles={[
+            recording("a", {
+              status: "recording",
+              chunks: [
+                {
+                  status: "completed",
+                  end_ms: 30_000,
+                  transcript: "This is what I said first.",
+                },
+              ],
+              recording_elapsed_ms: 41_400,
+            }),
+            {
+              ...recording("b", { status: "completed", transcript: "Hi." }),
+              filename: "interview.wav",
+            },
+            recording("c", {
+              status: "recording",
+              chunks: [],
+              recording_elapsed_ms: 3_000,
+            }),
+          ]}
+          maxFiles={5}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+          onFilePreview={onFilePreview}
+          audioTranscription={noRetry}
+        />,
+      );
+      expect(screen.queryByText("audio-recording-a.wav")).toBeNull();
+      const [words, placeholder] = document.querySelectorAll(
+        '[data-ui="attachment-tile-excerpt"]',
+      );
+      expect(words).toHaveTextContent("This is what I said first.");
+      expect(placeholder).toHaveTextContent("The transcript appears here…");
+      expect(placeholder).toHaveAttribute("data-placeholder", "true");
+      const more = screen.getByRole("button", {
+        name: "More: audio-recording-a.wav, Recording · 0:41",
+      });
+      expect(more).toHaveAttribute("title", "audio-recording-a.wav");
+      fireEvent.click(more);
+      expect(onFilePreview).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "a" }),
+      );
+      expect(screen.getByText("interview.wav")).toBeInTheDocument();
+      expect(
+        document.querySelectorAll('[data-ui="attachment-tile-excerpt"]'),
+      ).toHaveLength(2);
+      expect(
+        document.querySelectorAll('[data-ui="attachment-tile-more"]'),
+      ).toHaveLength(1);
+    });
   });
 });

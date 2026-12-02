@@ -6,6 +6,7 @@ import {
   installMockMailbox,
   uninstallMockMailbox,
 } from "../../../test/mocks/outlook/mailbox";
+import { escapeXml } from "../../../utils/escapeXml";
 import {
   EwsProxySessionExpiredError,
   EwsRequestError,
@@ -46,21 +47,13 @@ function soap(body: string): string {
   return SOAP_OPEN + body + SOAP_CLOSE;
 }
 
-/** Escape values interpolated into element text in the fixtures (the real
- * server emits escaped text, e.g. `<abc@host>` → `&lt;abc@host&gt;`). */
-function xe(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 interface MockResponse {
   ok: boolean;
   status?: number;
   statusText?: string;
   /** The XML text body the production code parses via DOMParser. */
   xml?: string;
+  contentType?: string;
 }
 
 /**
@@ -76,6 +69,9 @@ function installFetchMock(
       ok: response.ok,
       status: response.status ?? 200,
       statusText: response.statusText ?? "OK",
+      headers: new Headers(
+        response.contentType ? { "content-type": response.contentType } : {},
+      ),
       text: () => Promise.resolve(response.xml ?? soap("")),
     } as Response;
   });
@@ -151,9 +147,11 @@ function getItemMimeResponse(opts: {
       "<m:Items><t:Message>" +
       '<t:ItemId Id="item-1"/>' +
       `<t:MimeContent CharacterSet="UTF-8">${opts.mimeBase64}</t:MimeContent>` +
-      (opts.subject ? `<t:Subject>${xe(opts.subject)}</t:Subject>` : "") +
+      (opts.subject
+        ? `<t:Subject>${escapeXml(opts.subject)}</t:Subject>`
+        : "") +
       (opts.internetMessageId
-        ? `<t:InternetMessageId>${xe(opts.internetMessageId)}</t:InternetMessageId>`
+        ? `<t:InternetMessageId>${escapeXml(opts.internetMessageId)}</t:InternetMessageId>`
         : "") +
       "</t:Message></m:Items>" +
       "</m:GetItemResponseMessage>" +
@@ -283,6 +281,52 @@ describe("fetchOutlookMessageBytesViaEws", () => {
         ],
     );
     expect(sentTokens).toEqual(["Bearer token-1", "Bearer token-2"]);
+  });
+
+  it("renews a lapsed Erato session and sends once more when the proxy answers with its sign-in page", async () => {
+    vi.mocked(tryRecoverAuth).mockResolvedValueOnce(true);
+    let calls = 0;
+    const fetchMock = installFetchMock(() =>
+      ++calls === 1
+        ? {
+            ok: false,
+            status: 403,
+            statusText: "Forbidden",
+            contentType: "text/html; charset=utf-8",
+            xml: "<html>sign in</html>",
+          }
+        : {
+            ok: true,
+            xml: getItemMimeResponse({
+              subject: "Recovered",
+              mimeBase64: btoa("x"),
+            }),
+          },
+    );
+
+    const result = await fetchOutlookMessageBytesViaEws(EWS_ID);
+
+    expect(result.subject).toBe("Recovered");
+    expect(tryRecoverAuth).toHaveBeenCalledWith("ews-signed-out");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces the sign-in page as EwsProxySessionExpiredError when the session cannot be renewed", async () => {
+    vi.mocked(tryRecoverAuth).mockResolvedValueOnce(false);
+    const fetchMock = installFetchMock(() => ({
+      ok: false,
+      status: 403,
+      statusText: "Forbidden",
+      contentType: "text/html; charset=utf-8",
+      xml: "<html>sign in</html>",
+    }));
+
+    const error = await fetchOutlookMessageBytesViaEws(EWS_ID).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(EwsProxySessionExpiredError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("surfaces a dead oauth2-proxy session as EwsProxySessionExpiredError after exactly one token refresh (persistent 401)", async () => {
@@ -947,7 +991,7 @@ describe("fetchConversationMessagesViaEws", () => {
     expect(byId.m3.subject).toBe("Later reply");
   });
 
-  it("degrades a sibling whose host GetItem hits the ~1 MB cap to a body-less marker (partial)", async () => {
+  it("degrades a sibling whose host GetItem hits the host size cap to a body-less marker (partial)", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     // No current item: both members are siblings served by the host. m2's host
     // GetItem hits the 9020 / size cap → it degrades, the thread stays partial.

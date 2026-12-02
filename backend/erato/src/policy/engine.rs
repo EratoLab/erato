@@ -81,7 +81,25 @@ fn build_config_permissions_policy_data(config: &AppConfig) -> JsonValue {
         .model_permissions
         .rules
         .values()
-        .map(model_permission_rule_to_json)
+        .map(|rule| {
+            let mut data = model_permission_rule_to_json(rule);
+            if let Some(ids) = data["resource_ids"].as_array_mut() {
+                let replacements: Vec<_> = ids
+                    .iter()
+                    .filter_map(|id| {
+                        id.as_str()
+                            .and_then(|id| config.resolve_chat_provider_id(id).ok())
+                            .map(|id| json!(id))
+                    })
+                    .collect();
+                for replacement in replacements {
+                    if !ids.contains(&replacement) {
+                        ids.push(replacement);
+                    }
+                }
+            }
+            data
+        })
         .collect();
     let mcp_server_rules: Vec<JsonValue> = config
         .mcp_server_permissions
@@ -162,12 +180,28 @@ impl PolicyEngine {
         db: &DatabaseConnection,
         config: &AppConfig,
     ) -> Result<Self, Report> {
+        crate::metrics::components::scope(
+            crate::metrics::components::Component::Policy,
+            self.for_request_memory_inner(db, config),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn for_request_memory_inner(
+        &self,
+        db: &DatabaseConnection,
+        config: &AppConfig,
+    ) -> Result<Self, Report> {
         let data = configuration_data(config).to_string();
         let engine = self
             .templates
             .try_get_with(data.clone(), async move {
                 tokio::task::spawn_blocking(move || {
-                    prepare_template(&data).map(|engine| Arc::new(RwLock::new(engine)))
+                    crate::metrics::components::sync(
+                        crate::metrics::components::Component::Policy,
+                        || prepare_template(&data).map(|engine| Arc::new(RwLock::new(engine))),
+                    )
                 })
                 .await
                 .map_err(|error| error.to_string())?
@@ -334,7 +368,7 @@ fn configuration_data(config: &AppConfig) -> JsonValue {
         },
         "config": {
             "chat_sharing": { "enabled": config.chat_sharing.enabled },
-            "assistants": { "enable_edit_sharing": config.assistants.enable_edit_sharing },
+            "assistants": { "enable_edit_sharing": config.assistants.enable_edit_sharing, "allow_editors_to_manage_sharing": config.assistants.allow_editors_to_manage_sharing },
         },
         "config_permissions": build_config_permissions_policy_data(config),
     })
@@ -356,6 +390,7 @@ impl AuthorizeFull for PolicyEngine {
             resource_kind,
             resource_id,
             action,
+            None,
             &[],
             &[],
         )
@@ -373,6 +408,7 @@ impl PolicyEngine {
         resource_kind: ResourceKind,
         resource_id: &ResourceId,
         action: Action,
+        organization_user_id: Option<&str>,
         organization_group_ids: &[String],
         groups: &[String],
     ) -> Result<(), Report> {
@@ -399,6 +435,7 @@ impl PolicyEngine {
                 resource_kind,
                 resource_id,
                 action,
+                organization_user_id,
                 organization_group_ids,
                 groups,
                 facts,
@@ -429,6 +466,7 @@ impl PolicyEngine {
         let mut input = json!({
             "subject_kind": subject_kind, "subject_id": subject_id,
             "resource_kind": kind, "action": action,
+            "organization_user_id": subject.organization_user_id(),
             "organization_group_ids": subject.organization_group_ids(), "groups": [],
         });
         if let Some(facts) = facts {
@@ -472,6 +510,7 @@ impl PolicyEngine {
         resource_kind: ResourceKind,
         resource_id: &ResourceId,
         action: Action,
+        organization_user_id: Option<&str>,
         organization_group_ids: &[String],
         groups: &[String],
         facts: Option<JsonValue>,
@@ -486,6 +525,7 @@ impl PolicyEngine {
         let mut input = json!({
             "subject_kind": subject_kind, "subject_id": subject_id,
             "resource_kind": resource_kind, "resource_id": resource_id, "action": action,
+            "organization_user_id": organization_user_id,
             "organization_group_ids": organization_group_ids, "groups": groups,
         });
         if let Some(facts) = facts {
@@ -536,6 +576,7 @@ impl PolicyEngine {
                     resource_kind,
                     &ResourceId(resource_id.clone()),
                     Action::Read,
+                    subject.organization_user_id(),
                     subject.organization_group_ids(),
                     groups,
                 )
@@ -615,7 +656,9 @@ async fn evaluate_policy_snapshot<T: Send + 'static>(
         let engine = crate::latency::stage("policy.engine_read_wait", shared_engine.read()).await;
         let _read_hold_timer = crate::latency::StageTimer::new("policy.engine_read_hold");
         let _clone_timer = crate::latency::StageTimer::new("policy.engine_clone");
-        crate::latency::sync_span("policy.engine_clone").in_scope(|| engine.clone())
+        crate::metrics::components::sync(crate::metrics::components::Component::Policy, || {
+            crate::latency::sync_span("policy.engine_clone").in_scope(|| engine.clone())
+        })
     };
 
     let dispatch_wait = crate::latency::StageTimer::new("policy.blocking_dispatch_wait");
@@ -623,7 +666,9 @@ async fn evaluate_policy_snapshot<T: Send + 'static>(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         drop(dispatch_wait);
-        parent_span.in_scope(|| evaluate(snapshot))
+        crate::metrics::components::sync(crate::metrics::components::Component::Policy, || {
+            parent_span.in_scope(|| evaluate(snapshot))
+        })
     })
     .await
     .wrap_err("Policy evaluation blocking task failed")?
@@ -671,6 +716,7 @@ impl AuthorizeShort for PolicyEngine {
             resource_kind,
             &resource_id,
             action,
+            subject.organization_user_id(),
             organization_group_ids,
             &[],
         )
@@ -690,6 +736,7 @@ pub const fn is_valid_resource_action(resource: ResourceKind, action: Action) ->
         (ResourceKind::ChatSingleton, Action::Create) => true,
         (ResourceKind::PromptOptimizerSingleton, Action::Create) => true,
         (ResourceKind::DesktopSidecarConfigurationSingleton, Action::Read) => true,
+        (ResourceKind::SharepointSearchSingleton, Action::Read) => true,
         (ResourceKind::MessageFeedback, Action::SubmitFeedback) => true,
         (ResourceKind::Assistant, Action::Read) => true,
         (ResourceKind::Assistant, Action::Update) => true,
@@ -712,6 +759,41 @@ pub const fn authorize_general(resource_kind: ResourceKind, action: Action) {
         is_valid_resource_action(resource_kind, action),
         "This resource kind can not be used with this action"
     )
+}
+
+impl PolicyEngine {
+    pub(crate) fn owned_memory(&self, c: &mut erato_memory::Context) {
+        fn engine(c: &mut erato_memory::Context, holder: &Arc<RwLock<Engine>>) {
+            if !c.shared(Arc::as_ptr(holder) as usize) {
+                return;
+            }
+            c.estimated(std::mem::size_of::<RwLock<Engine>>() + 2 * std::mem::size_of::<usize>());
+            if let Ok(value) = holder.try_read() {
+                crate::metrics::owned::RegorusValueView(&value.get_data()).heap_size(c);
+                if let Ok(sources) = value.get_policies() {
+                    for source in sources {
+                        for text in [source.get_path(), source.get_contents()] {
+                            if !text.is_empty() && c.shared(text.as_ptr() as usize) {
+                                c.estimated(text.len());
+                            }
+                        }
+                    }
+                }
+                c.unmeasured("regorus AST, evaluator and source container internals", 1);
+            } else {
+                c.locked("policy Engine lock");
+            }
+        }
+        use erato_memory::HeapSize;
+        engine(c, &self.engine);
+        for (key, value) in self.templates.iter() {
+            c.measure(&key);
+            engine(c, &value);
+        }
+        self.shared_facts.heap_size(c);
+        c.unmeasured("policy template Moka bookkeeping", 1);
+        c.opaque(&self.loader);
+    }
 }
 
 #[cfg(test)]
@@ -858,6 +940,127 @@ mod tests {
         // This should work using the short form
         let result = authorize!(engine, &subject, &resource, action);
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_user_share_grant_identity_in_individual_and_batch_authorization() {
+        let id = Uuid::new_v4();
+        let subject = Subject::UserWithOrganizationInfo {
+            id: "internal-user".to_string(),
+            organization_user_id: Some("directory-user".to_string()),
+            organization_group_ids: vec![],
+        };
+        for (id_type, grant_id, role, enabled, hub, can_read, can_edit) in [
+            ("id", "internal-user", "editor", true, false, true, true),
+            (
+                "organization_user_id",
+                "directory-user",
+                "editor",
+                true,
+                false,
+                true,
+                true,
+            ),
+            (
+                "organization_user_id",
+                "directory-user",
+                "viewer",
+                true,
+                false,
+                true,
+                false,
+            ),
+            (
+                "organization_user_id",
+                "unrelated",
+                "editor",
+                true,
+                false,
+                false,
+                false,
+            ),
+            (
+                "organization_user_id",
+                "internal-user",
+                "editor",
+                true,
+                false,
+                false,
+                false,
+            ),
+            ("id", "directory-user", "editor", true, false, false, false),
+            (
+                "unknown",
+                "internal-user",
+                "editor",
+                true,
+                false,
+                false,
+                false,
+            ),
+            (
+                "organization_user_id",
+                "directory-user",
+                "editor",
+                false,
+                false,
+                false,
+                false,
+            ),
+            (
+                "organization_user_id",
+                "directory-user",
+                "editor",
+                true,
+                true,
+                true,
+                false,
+            ),
+        ] {
+            let engine = PolicyEngine::new();
+            engine.set_data(json!({
+                "resource_attributes": {"assistant": {id.to_string(): {"id": id, "owner_id": "owner"}}},
+                "share_grants": [{"resource_type": "assistant", "resource_id": id,
+                    "subject_type": "user", "subject_id_type": id_type, "subject_id": grant_id, "role": role}],
+                "config": {"assistants": {"enable_edit_sharing": enabled}},
+                "assistant_hub_versions": if hub { vec![json!({"assistant_id": id,
+                    "status": "review_accepted", "is_published": true, "is_current_published_version": true})] } else { vec![] },
+            })).await.unwrap();
+            for (action, expected) in [(Action::Read, can_read), (Action::Update, can_edit)] {
+                assert_eq!(
+                    authorize!(
+                        engine,
+                        &subject,
+                        Resource::Assistant(id.to_string()),
+                        action
+                    )
+                    .is_ok(),
+                    expected,
+                    "individual: {id_type}/{grant_id}/{role}/{enabled}/{hub}/{action:?}"
+                );
+                let allowed = engine
+                    .filter_authorized_ids(&subject, ResourceKind::Assistant, &[id], action)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    allowed.contains(&id),
+                    expected,
+                    "batch: {id_type}/{grant_id}/{role}/{enabled}/{hub}/{action:?}"
+                );
+            }
+            // A subject without directory identity must never match a directory grant.
+            if id_type == "organization_user_id" {
+                assert!(
+                    authorize!(
+                        engine,
+                        Subject::User("directory-user".to_string()),
+                        Resource::Assistant(id.to_string()),
+                        Action::Update
+                    )
+                    .is_err()
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -1289,6 +1492,46 @@ mod tests {
             .unwrap();
 
         assert_eq!(allowed, requested_ids);
+    }
+
+    #[tokio::test]
+    async fn replacement_inherits_only_the_old_rules_groups() {
+        let mut config = AppConfig {
+            chat_providers: Some(
+                serde_json::from_value(json!({
+                    "priority_order": ["new"],
+                    "providers": {"new": {"provider_kind": "openai", "model_name": "model"}},
+                    "replacement_providers": [{"old": "removed", "new": "new"}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        };
+        config.model_permissions.rules.insert(
+            "group".into(),
+            ModelPermissionRule::AllowForGroupMembers {
+                chat_provider_ids: vec!["removed".into()],
+                groups: vec!["team".into()],
+            },
+        );
+        let engine = PolicyEngine::new();
+        engine.set_data(configuration_data(&config)).await.unwrap();
+        let subject = Subject::User("user_1".into());
+        let requested = vec!["new".to_string()];
+        assert_eq!(
+            engine
+                .filter_authorized_chat_provider_ids(&subject, &["team".into()], &requested)
+                .await
+                .unwrap(),
+            requested
+        );
+        assert!(
+            engine
+                .filter_authorized_chat_provider_ids(&subject, &["other".into()], &requested)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]

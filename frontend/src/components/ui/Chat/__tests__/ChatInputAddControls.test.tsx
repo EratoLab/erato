@@ -1,19 +1,30 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { componentRegistry } from "@/config/componentRegistry";
+import { MODELS } from "@/lib/shell/menus/__fixtures__/modelMenu.fixtures";
+import {
+  emitHostShellEvent,
+  installHostShell,
+  removeHostShell,
+} from "@/test/hostShellStub";
 
 import { ChatInputAddControls } from "../ChatInputAddControls";
-import { buildAssistantMentionSection } from "../assistantMentionSection";
-import { buildMcpToolsSection } from "../mcpToolsSection";
 
-import type { AddMenuSection } from "../ChatInputAddMenu";
+import type {
+  ChatInputAddMenuActions,
+  ChatInputAddMenuData,
+} from "../ChatInputAddControls";
 import type { ChatAddMenuExtraContentProps } from "@/config/componentRegistry";
+import type { FacetInfo } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
+const onSelectDisk = vi.fn();
 vi.mock("@/hooks/files/useChatFileSources", () => ({
   useChatFileSources: () => ({
     isProcessing: false,
-    fileSourceItems: [],
+    fileSources: ["computer"],
+    onSelectDisk,
+    onSelectCloud: vi.fn(),
     onSelectFiles: vi.fn(),
     dropzoneRootProps: (props: object = {}) => props,
     dropzoneInputProps: (props: object = {}) => props,
@@ -27,24 +38,56 @@ function ProbeExtraContent(props: ChatAddMenuExtraContentProps) {
   return <div data-testid="probe-extra-content" />;
 }
 
+const facets: FacetInfo[] = [
+  { id: "web_search", display_name: "Web search", default_enabled: false },
+];
+
 function renderControls(
   props: Partial<{
     uploadDisabled: boolean;
-    assistantSection: AddMenuSection;
-    mcpToolsSection: AddMenuSection;
+    menu: Partial<ChatInputAddMenuData>;
+    actions: Partial<ChatInputAddMenuActions>;
+    onToggleFacet: (facetId: string) => void;
   }> = {},
 ) {
   return render(
     <ChatInputAddControls
       canUpload
       upload={{ message: "" }}
-      facets={[]}
+      facets={facets}
       selectedFacetIds={[]}
-      onToggleFacet={() => {}}
-      {...props}
+      onToggleFacet={props.onToggleFacet ?? (() => {})}
+      menu={{ onlySingleFacet: false, ...props.menu }}
+      actions={{
+        openConnectors: vi.fn(),
+        openAssistants: vi.fn(),
+        compact: vi.fn(),
+        selectModel: vi.fn(),
+        ...props.actions,
+      }}
+      uploadDisabled={props.uploadDisabled}
     />,
   );
 }
+
+const connectors: ChatInputAddMenuData["connectors"] = {
+  servers: [
+    {
+      id: "linear",
+      display_name: "Linear",
+      connection_status: "SUCCESS",
+      authentication_mode: "oauth2",
+    },
+    {
+      id: "jira",
+      display_name: "Jira",
+      connection_status: "NEEDS_AUTHENTICATION",
+      authentication_mode: "oauth2",
+    },
+  ],
+  disabledServerIds: ["linear"],
+  writeToolsEnabled: true,
+};
 
 describe("ChatInputAddControls", () => {
   const previousExtraContent = componentRegistry.ChatAddMenuExtraContent;
@@ -52,6 +95,7 @@ describe("ChatInputAddControls", () => {
   afterEach(() => {
     componentRegistry.ChatAddMenuExtraContent = previousExtraContent;
     seenExtraContentProps.length = 0;
+    removeHostShell();
   });
 
   // Host rows add files through onSelectFiles, so they must see the
@@ -80,154 +124,228 @@ describe("ChatInputAddControls", () => {
     expect(props?.disabled).toBe(false);
   });
 
-  it("renders the assistants section as menu rows", () => {
-    const onSelect = vi.fn();
+  // Both rows open a dialog that focuses itself: the menu's usual delayed
+  // close would return focus to the "+" trigger behind the overlay.
+  it("renders the assistants as one row that opens their dialog at once", () => {
+    const openAssistants = vi.fn();
     renderControls({
-      assistantSection: buildAssistantMentionSection({
-        assistants: [{ id: "a-1", name: "Researcher" }],
-        onSelect,
-        onBrowse: vi.fn(),
-      }),
+      menu: { assistants: { suggested: [{ id: "a-1", name: "Researcher" }] } },
+      actions: { openAssistants },
     });
     fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
 
-    expect(screen.getByText("Assistants")).toBeInTheDocument();
-    expect(
-      screen.getByTestId("chat-input-add-menu-extra-browse-assistants"),
-    ).toBeInTheDocument();
+    const row = screen.getByTestId("chat-input-add-menu-extra-ask-assistant");
+    expect(row).toHaveTextContent("Ask an assistant…");
+    expect(row).toHaveTextContent("Researcher");
 
-    fireEvent.click(screen.getByTestId("chat-input-add-menu-extra-a-1"));
-    expect(onSelect).toHaveBeenCalledWith({ id: "a-1", name: "Researcher" });
+    fireEvent.click(row);
+    expect(openAssistants).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  // The browse row opens a dialog that focuses itself: the menu's usual
-  // delayed close would return focus to the "+" trigger behind the overlay.
-  it("closes without the select delay when browse opens the dialog", () => {
-    const onBrowse = vi.fn();
+  it("renders the connectors as one row with their summary that opens their dialog at once", () => {
+    const openConnectors = vi.fn();
+    renderControls({ menu: { connectors }, actions: { openConnectors } });
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+
+    const row = screen.getByTestId("chat-input-add-menu-extra-connectors");
+    expect(row).toHaveAttribute("role", "menuitem");
+    expect(row).toHaveTextContent("Connectors…");
+    expect(row).toHaveTextContent("Off: Linear · 1 to connect");
+
+    fireEvent.click(row);
+    expect(openConnectors).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("orders the connectors before the assistants, without group headers", () => {
     renderControls({
-      assistantSection: buildAssistantMentionSection({
-        assistants: [{ id: "a-1", name: "Researcher" }],
-        onSelect: vi.fn(),
-        onBrowse,
-      }),
+      menu: {
+        assistants: { suggested: [{ id: "a-1", name: "Researcher" }] },
+        connectors: { servers: [], writeToolsEnabled: false },
+      },
     });
     fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
 
+    const rows = screen
+      .getAllByTestId(/^chat-input-add-menu-extra-/)
+      .map((row) => row.dataset.testid);
+    expect(rows).toEqual([
+      "chat-input-add-menu-extra-connectors",
+      "chat-input-add-menu-extra-ask-assistant",
+    ]);
+    expect(screen.queryByText("Assistants")).not.toBeInTheDocument();
+  });
+
+  it("says under each locked tool why it is set", () => {
+    renderControls({
+      menu: { toolsLocked: { reason: "Set by the assistant." } },
+    });
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+
+    const tool = screen.getByTestId("chat-input-add-menu-tool-web_search");
+    expect(tool).toHaveTextContent("Set by the assistant.");
+    expect(tool).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("expands reasoning choices below a model in the unified menu", () => {
+    const eligible = {
+      chat_provider_id: "b",
+      model_display_name: "Solver",
+      reasoning_effort_options: ["low", "high"] as ("low" | "high")[],
+    };
+    const selectEffort = vi.fn();
+    const selectModel = vi.fn();
+    renderControls({
+      menu: {
+        model: {
+          models: [
+            { chat_provider_id: "a", model_display_name: "Basic" },
+            eligible,
+          ],
+          selectedId: "a",
+          ready: true,
+        },
+        reasoningEfforts: { b: "low" },
+      },
+      actions: { selectEffort, selectModel },
+    });
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-page-model"));
+    const caret = screen.getByRole("menuitem", {
+      name: "Reasoning effort for Solver",
+    });
+    fireEvent.click(caret);
+    expect(selectModel).not.toHaveBeenCalled();
+    const checked = screen.getByRole("menuitemradio", { name: "Low" });
+    expect(checked).toHaveFocus();
+    fireEvent.keyDown(checked, { key: "Escape" });
+    expect(caret).toHaveFocus();
+    fireEvent.click(caret);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "High" }));
+    expect(selectEffort).toHaveBeenCalledWith(eligible, "high");
+  });
+
+  it("draws the web menu from the description the app gets", () => {
+    renderControls({ menu: { connectors } });
+
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+    expect(screen.getByText("Upload from Computer")).toBeInTheDocument();
+    for (const facet of facets) {
+      expect(
+        screen.getByTestId(`chat-input-add-menu-tool-${facet.id}`),
+      ).toBeInTheDocument();
+    }
+    expect(
+      screen.getByTestId("chat-input-add-menu-extra-connectors"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the web rows' own ids, and picks a model from its page", () => {
+    const selectModel = vi.fn();
+    const [first, second] = MODELS;
+    renderControls({
+      menu: {
+        model: {
+          models: MODELS,
+          selectedId: first.chat_provider_id,
+          ready: true,
+        },
+      },
+      actions: { selectModel },
+    });
+
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+    expect(
+      screen.getByTestId("chat-input-add-menu-source-computer"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-page-model"));
     fireEvent.click(
-      screen.getByTestId("chat-input-add-menu-extra-browse-assistants"),
-    );
-
-    expect(onBrowse).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-  });
-
-  it("renders the connectors write switch as a checkbox row that keeps the menu open", () => {
-    const onToggleWriteTools = vi.fn();
-    renderControls({
-      mcpToolsSection: buildMcpToolsSection({
-        writeToolsEnabled: true,
-        onToggleWriteTools,
-        onBrowse: vi.fn(),
-      }),
-    });
-    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
-
-    expect(screen.getByText("Connectors")).toBeInTheDocument();
-    const toggle = screen.getByTestId(
-      "chat-input-add-menu-extra-allow-write-operations",
-    );
-    expect(toggle).toHaveAttribute("role", "menuitemcheckbox");
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(
-      screen.getByText(
-        "Off, only tools the server marks read-only are offered.",
+      screen.getByTestId(
+        `chat-input-add-menu-extra-model-${second.chat_provider_id}`,
       ),
-    ).toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    expect(onToggleWriteTools).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("menu")).toBeInTheDocument();
-  });
-
-  it("orders the connectors between the tools and the assistants", () => {
-    renderControls({
-      assistantSection: buildAssistantMentionSection({
-        assistants: [{ id: "a-1", name: "Researcher" }],
-        onSelect: vi.fn(),
-        onBrowse: vi.fn(),
-      }),
-      mcpToolsSection: buildMcpToolsSection({
-        writeToolsEnabled: false,
-        onToggleWriteTools: vi.fn(),
-        onBrowse: vi.fn(),
-      }),
-    });
-    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
-
-    const rows = screen
-      .getAllByTestId(/^chat-input-add-menu-extra-/)
-      .map((row) => row.dataset.testid);
-    expect(rows).toEqual([
-      "chat-input-add-menu-extra-allow-write-operations",
-      "chat-input-add-menu-extra-browse-tools",
-      "chat-input-add-menu-extra-a-1",
-      "chat-input-add-menu-extra-browse-assistants",
-    ]);
-  });
-
-  it("renders each server as a checkbox row ahead of the write switch and flips it in place", () => {
-    const onToggleServer = vi.fn();
-    const onConnect = vi.fn();
-    renderControls({
-      mcpToolsSection: buildMcpToolsSection({
-        writeToolsEnabled: true,
-        onToggleWriteTools: vi.fn(),
-        onBrowse: vi.fn(),
-        servers: [
-          {
-            id: "linear",
-            connection_status: "SUCCESS",
-            authentication_mode: "oauth2",
-          },
-          {
-            id: "jira",
-            connection_status: "NEEDS_AUTHENTICATION",
-            authentication_mode: "oauth2",
-          },
-        ],
-        disabledServerIds: ["linear"],
-        onToggleServer,
-        onConnect,
-      }),
-    });
-    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
-
-    const rows = screen
-      .getAllByTestId(/^chat-input-add-menu-extra-/)
-      .map((row) => row.dataset.testid);
-    expect(rows).toEqual([
-      "chat-input-add-menu-extra-server-linear",
-      "chat-input-add-menu-extra-server-jira",
-      "chat-input-add-menu-extra-allow-write-operations",
-      "chat-input-add-menu-extra-browse-tools",
-    ]);
-
-    const linear = screen.getByTestId(
-      "chat-input-add-menu-extra-server-linear",
     );
-    expect(linear).toHaveAttribute("role", "menuitemcheckbox");
-    expect(linear).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(linear);
-    expect(onToggleServer).toHaveBeenCalledWith("linear");
-    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(selectModel).toHaveBeenCalledWith(second.chat_provider_id);
+  });
 
-    // Awaiting authorization: a plain row that leads to connecting, and it
-    // closes the menu at once like every row that opens a dialog.
-    const jira = screen.getByTestId("chat-input-add-menu-extra-server-jira");
-    expect(jira).toHaveAttribute("role", "menuitem");
-    expect(jira).toHaveTextContent("Needs authentication");
-    fireEvent.click(jira);
-    expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  describe("in an app with system menus", () => {
+    const answers = (show: unknown = { shown: true, chosen: null }) =>
+      vi.fn((method: string) =>
+        Promise.resolve(
+          method === "systemMenus.attach"
+            ? { attached: true }
+            : method === "systemMenus.show"
+              ? show
+              : { updated: true },
+        ),
+      );
+
+    it("hands the app the same rows and does what a pick asks", async () => {
+      const request = installHostShell({ systemMenus: 1 }, answers());
+      const onToggleFacet = vi.fn();
+      const openConnectors = vi.fn();
+      renderControls({
+        menu: { connectors },
+        actions: { openConnectors },
+        onToggleFacet,
+      });
+
+      await waitFor(
+        () =>
+          expect(request).toHaveBeenCalledWith(
+            "systemMenus.attach",
+            expect.objectContaining({ id: "chat-input-add" }),
+          ),
+        { timeout: 2000 },
+      );
+      const params = request.mock.calls.find(
+        ([method]) => method === "systemMenus.attach",
+      )?.[1] as { items: { id: string; children?: { id: string }[] }[] };
+      expect(params.items.map((section) => section.id)).toEqual([
+        "section:uploads",
+        "section:tools",
+        "section:connectors",
+      ]);
+
+      emitHostShellEvent("systemMenus.toggled", {
+        id: "chat-input-add",
+        itemId: "tool:web_search",
+        on: true,
+      });
+      expect(onToggleFacet).toHaveBeenCalledWith("web_search");
+      emitHostShellEvent("systemMenus.chosen", {
+        id: "chat-input-add",
+        itemId: "connectors",
+      });
+      await waitFor(() => expect(openConnectors).toHaveBeenCalledTimes(1));
+      emitHostShellEvent("systemMenus.chosen", {
+        id: "chat-input-add",
+        itemId: "upload:computer",
+      });
+      await waitFor(() => expect(onSelectDisk).toHaveBeenCalledTimes(1));
+    });
+
+    it("keeps the web menu while a host draws rows of its own", async () => {
+      componentRegistry.ChatAddMenuExtraContent = ProbeExtraContent;
+      const request = installHostShell({ systemMenus: 1 }, answers());
+      renderControls();
+
+      fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+      expect(screen.getByTestId("probe-extra-content")).toBeInTheDocument();
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it("opens the web menu where the app cannot draw this one", async () => {
+      installHostShell(
+        { systemMenus: 1 },
+        answers({ shown: false, unsupported: ["items[1].badge"] }),
+      );
+      renderControls();
+
+      fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+      expect(
+        await screen.findByRole("menu", {}, { timeout: 2000 }),
+      ).toBeInTheDocument();
+    });
   });
 });

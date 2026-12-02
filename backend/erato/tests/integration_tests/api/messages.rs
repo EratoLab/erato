@@ -1,5 +1,26 @@
 //! Message submission and streaming API tests.
 
+mod approval_change_requests;
+mod approval_decided_once;
+mod approval_voice_commands;
+mod chained_apply;
+mod client_operations;
+mod client_submissions;
+mod client_tool_decisions;
+mod client_tool_operations;
+mod generation_budget;
+mod mcp_approval_argument;
+mod mcp_apps;
+mod mcp_file_outputs;
+mod mcp_surface_hints;
+mod model_labels;
+mod preparation_failures;
+mod reminder_tools;
+mod spoken_approvals;
+mod token_usage_tool_parts;
+mod tool_arguments;
+mod tool_call_budget;
+
 use axum::Router;
 use axum::http;
 use axum_test::TestServer;
@@ -10,6 +31,7 @@ use erato::config::{
     McpServerOauth2AuthenticationConfig, ModelSettings, PromptSourceSpecification,
     SecretConfigString,
 };
+use erato::db::entity::prelude::Messages;
 use erato::db::entity::{chat_file_uploads, chats, file_uploads};
 use erato::models::message::{GenerationInputMessages, GenerationParameters};
 use erato::models::user::get_or_create_user;
@@ -33,8 +55,9 @@ use crate::test_utils::{
     BodyContainsMatcher, JwtTokenBuilder, RequestBodyRecorder, RequestHeadersRecorder,
     TEST_JWT_TOKEN, TEST_USER_ISSUER, TEST_USER_SUBJECT, TestRequestAuthExt, archive_chat_via_api,
     build_openai_text_streaming_response, build_openai_tool_calls_streaming_response,
-    extract_chat_id, extract_full_text, has_event_type, hermetic_app_config, parse_sse_events,
-    read_integration_test_file_bytes, setup_mock_llm_server, setup_mock_llm_server_with_mocks,
+    extract_chat_id, extract_full_text, generated_tool_call_id, has_event_type,
+    hermetic_app_config, parse_sse_events, read_integration_test_file_bytes, setup_mock_llm_server,
+    setup_mock_llm_server_with_mocks,
 };
 
 fn mock_mcp_base_url() -> String {
@@ -59,6 +82,12 @@ fn mcp_server_config(
     authentication: McpServerAuthenticationConfig,
 ) -> McpServerConfig {
     McpServerConfig {
+        glossary: Default::default(),
+        surface_hints: false,
+        mcp_apps: Default::default(),
+        display_name: None,
+        approval_argument: None,
+        protocol_mode: Default::default(),
         transport_type: "streamable_http".to_string(),
         url: format!("{base_url}{path}"),
         http_headers: None,
@@ -67,6 +96,9 @@ fn mcp_server_config(
         wait_tools: vec![],
         authentication,
         max_session_idle_seconds: None,
+        default_tool_annotations: Default::default(),
+        override_tool_annotations: Default::default(),
+        tools: Default::default(),
     }
 }
 
@@ -230,6 +262,9 @@ async fn test_facets_persisted_in_generation_parameters(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
     facets.insert(
@@ -246,6 +281,9 @@ async fn test_facets_persisted_in_generation_parameters(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
     app_config.facets = FacetsConfig {
@@ -895,6 +933,18 @@ async fn test_regenerate_drops_stored_action_facet_that_no_longer_validates(pool
 async fn test_facet_prompt_injection_toggle_behavior(pool: Pool<Postgres>) {
     let (mut app_config, _server) = setup_mock_llm_server(None).await;
 
+    for provider in app_config
+        .chat_providers
+        .as_mut()
+        .unwrap()
+        .providers
+        .values_mut()
+    {
+        provider.system_prompt = Some(PromptSourceSpecification::Static {
+            content: "Answer in German.".to_string(),
+        });
+    }
+
     let mut facets = HashMap::new();
     facets.insert(
         "web_search".to_string(),
@@ -910,6 +960,9 @@ async fn test_facet_prompt_injection_toggle_behavior(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
     facets.insert(
@@ -926,6 +979,9 @@ async fn test_facet_prompt_injection_toggle_behavior(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
     app_config.facets = FacetsConfig {
@@ -1023,81 +1079,52 @@ async fn test_facet_prompt_injection_toggle_behavior(pool: Pool<Postgres>) {
     .expect("Failed to deserialize generation input messages for first turn");
     let first_gen_input_value = serde_json::to_value(&first_gen_input)
         .expect("Failed to serialize generation input messages");
-    let first_system_texts: Vec<String> = first_gen_input_value["messages"]
+    let first_messages = first_gen_input_value["messages"].as_array().unwrap();
+    let reminder = |text: &str| format!("<system-reminder>\n{text}\n</system-reminder>");
+    let expected_template = reminder("Facet Web search tools:\n- web-search-mcp/*");
+    let expected_additional = reminder("Use web search now.");
+    let position = |messages: &[Value], text: &str| {
+        messages
+            .iter()
+            .position(|msg| msg["content"]["text"].as_str() == Some(text))
+            .unwrap_or_else(|| panic!("Missing {text:?} in {messages:?}"))
+    };
+    assert_eq!(position(first_messages, "Answer in German."), 0);
+    assert_eq!(first_messages[0]["role"], "system");
+    let template = position(first_messages, &expected_template);
+    let additional = position(first_messages, &expected_additional);
+    let first_user = position(first_messages, "First turn");
+    assert!(template < additional && additional < first_user);
+    assert_eq!(first_messages[template]["role"], "user");
+    assert_eq!(first_messages[additional]["role"], "user");
+
+    let second_messages = assistant_messages[1]
+        .generation_input_messages
+        .as_ref()
+        .unwrap()["messages"]
         .as_array()
-        .expect("Expected messages array")
-        .iter()
-        .filter(|msg| msg["role"].as_str() == Some("system"))
-        .filter_map(|msg| {
-            if msg["content"]["content_type"].as_str() == Some("text") {
-                msg["content"]["text"].as_str().map(str::to_string)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    let expected_template = "Facet Web search tools:\n- web-search-mcp/*".to_string();
-    assert!(
-        first_system_texts
-            .iter()
-            .any(|text| text == &expected_template),
-        "Expected facet prompt template for web_search"
+        .unwrap();
+    // Activating a normal facet extends the existing prefix, including its
+    // baseline and previously rendered normal facets. Deactivation semantics
+    // are deferred to ERMAIN-1100, not inferred from System-message suppression.
+    assert_eq!(
+        &second_messages[..first_messages.len()],
+        first_messages.as_slice()
     );
+    let previous_user = position(second_messages, "First turn");
+    let new_directive = position(second_messages, &reminder("Use extended thinking now."));
+    let current_user = position(second_messages, "Second turn");
+    assert!(previous_user < new_directive && new_directive < current_user);
     assert!(
-        first_system_texts
+        second_messages[previous_user + 1..new_directive]
             .iter()
-            .any(|text| text.contains("Use web search now.")),
-        "Expected additional_system_prompt for web_search"
+            .any(|msg| msg["role"] == "assistant")
     );
-
-    let second_gen_input: GenerationInputMessages = serde_json::from_value(
-        assistant_messages[1]
-            .generation_input_messages
-            .clone()
-            .expect("Missing generation_input_messages"),
-    )
-    .expect("Failed to deserialize generation input messages for second turn");
-    let second_gen_input_value = serde_json::to_value(&second_gen_input)
-        .expect("Failed to serialize generation input messages");
-    let second_system_texts: Vec<String> = second_gen_input_value["messages"]
-        .as_array()
-        .expect("Expected messages array")
-        .iter()
-        .filter(|msg| msg["role"].as_str() == Some("system"))
-        .filter_map(|msg| {
-            if msg["content"]["content_type"].as_str() == Some("text") {
-                msg["content"]["text"].as_str().map(str::to_string)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    assert!(
-        second_system_texts
-            .iter()
-            .any(|text| text.contains("Use extended thinking now.")),
-        "Expected additional_system_prompt for extended_thinking"
-    );
-    assert!(
-        second_system_texts
-            .iter()
-            .all(|text| !text.contains("Facet Web search tools")),
-        "Did not expect web_search template on second turn"
-    );
-    assert!(
-        second_system_texts
-            .iter()
-            .all(|text| !text.contains("Use web search now.")),
-        "Did not expect web_search additional prompt on second turn"
-    );
-    assert!(
-        second_system_texts
-            .iter()
-            .all(|text| !text.contains("Facet Extended thinking tools")),
-        "Did not expect facet prompt template for extended_thinking when disabled"
-    );
+    assert!(!second_messages.iter().any(|msg| {
+        msg["content"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("Facet Extended thinking tools"))
+    }));
 }
 
 /// Test token usage estimation with file input.
@@ -1687,6 +1714,23 @@ async fn test_token_usage_estimate_includes_assistant_file(pool: Pool<Postgres>)
         .as_str()
         .expect("Expected chat_id in response");
 
+    server
+        .post(&format!(
+            "/api/v1beta/assistants/{assistant_with_file_id}/archive"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({}))
+        .await
+        .assert_status_ok();
+    let detail = server
+        .get(&format!(
+            "/api/v1beta/me/chats/{chat_with_file_id}/assistant"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    detail.assert_status_ok();
+    assert_eq!(detail.json::<Value>()["files"][0]["id"], file_id);
+
     let no_file_request = json!({
         "existing_chat_id": chat_no_file_id,
         "user_message": "Hello there"
@@ -1780,6 +1824,98 @@ async fn test_token_usage_estimate_with_composable_payload(pool: Pool<Postgres>)
         remaining_tokens,
         max_tokens - total_tokens,
         "Expected remaining_tokens to equal max_tokens - total_tokens"
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_token_usage_estimate_responses_with_unsaved_draft(pool: Pool<Postgres>) {
+    use erato::db::entity::messages;
+
+    // No model server: estimating must work without making a generation call.
+    let mut config = hermetic_app_config(None, Some("http://127.0.0.1:9/v1/".to_string()));
+    let provider = config
+        .chat_providers
+        .as_mut()
+        .unwrap()
+        .providers
+        .get_mut("mock-llm")
+        .unwrap();
+    provider.provider_kind = "openai_responses".to_string();
+    provider.model_name = "gpt-5.2".to_string();
+    provider.model_capabilities.context_size_tokens = 400_000;
+    let app_state = test_app_state(config, pool).await;
+    let user = get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let chat = chats::ActiveModel {
+        id: ActiveValue::Set(Uuid::new_v4()),
+        owner_user_id: ActiveValue::Set(user.id.to_string()),
+        ..Default::default()
+    }
+    .insert(&app_state.db)
+    .await
+    .unwrap();
+    let mut previous_id = None;
+    for (role, text) in [
+        ("user", "Rewrite my document."),
+        ("assistant", "Ready to edit."),
+    ] {
+        let message = messages::ActiveModel {
+            id: ActiveValue::Set(Uuid::new_v4()),
+            chat_id: ActiveValue::Set(chat.id),
+            previous_message_id: ActiveValue::Set(previous_id),
+            raw_message: ActiveValue::Set(json!({
+                "role": role,
+                "content": [{"content_type": "text", "text": text}]
+            })),
+            generation_parameters: ActiveValue::Set((role == "assistant").then(|| {
+                json!({
+                    "generation_chat_provider_id": "mock-llm"
+                })
+            })),
+            generation_metadata: ActiveValue::Set((role == "assistant").then(|| {
+                json!({
+                    "reasoning_summary": "I read the document.",
+                    "reasoning_item_encrypted_content": ["test-encrypted-reasoning"]
+                })
+            })),
+            is_message_in_active_thread: ActiveValue::Set(true),
+            ..Default::default()
+        }
+        .insert(&app_state.db)
+        .await
+        .unwrap();
+        previous_id = Some(message.id);
+    }
+    let db = app_state.db.clone();
+    let server = crate::test_utils::create_test_server(app_state);
+    let messages_before = messages::Entity::find().all(&db).await.unwrap();
+
+    for mut request in [
+        json!({"new_chat": {}}),
+        json!({"existing_chat_id": chat.id}),
+        json!({"chat_previous_message_id": previous_id}),
+    ] {
+        request["chat_provider_id"] = json!("mock-llm");
+        request["user_message"] = json!("Reorganize this short document.");
+        let response = server
+            .post("/api/v1beta/token_usage/estimate")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&request)
+            .await;
+        response.assert_status_ok();
+        let usage: Value = response.json();
+        assert_eq!(usage["stats"]["max_tokens"], 400_000);
+        let total = usage["stats"]["total_tokens"].as_u64().unwrap();
+        assert!(total > 0 && total + 8192 < 360_000);
+        if request.get("new_chat").is_none() {
+            assert!(usage["stats"]["history_tokens"].as_u64().unwrap() > 0);
+        }
+    }
+    assert_eq!(
+        messages::Entity::find().all(&db).await.unwrap(),
+        messages_before,
+        "Token estimates must not persist drafts or modify chat history"
     );
 }
 
@@ -2003,6 +2139,9 @@ async fn test_message_submit_with_completed_audio_transcription(pool: Pool<Postg
         file_storage_provider_id: ActiveValue::Set("local".to_string()),
         file_storage_path: ActiveValue::Set("/fixtures/sales-summary-1-1.mp3".to_string()),
         audio_transcription: ActiveValue::Set(Some(audio_transcription)),
+        external_id_ews_id: ActiveValue::Set(None),
+        outlook_provenance: ActiveValue::Set(None),
+        audio_synthesis: ActiveValue::Set(None),
         created_at: ActiveValue::Set(Utc::now().into()),
         updated_at: ActiveValue::Set(Utc::now().into()),
     };
@@ -2125,6 +2264,9 @@ async fn test_chat_summary_generated_for_audio_only_first_message(pool: Pool<Pos
         file_storage_provider_id: ActiveValue::Set("local".to_string()),
         file_storage_path: ActiveValue::Set("/fixtures/quarterly-update.mp3".to_string()),
         audio_transcription: ActiveValue::Set(Some(audio_transcription)),
+        external_id_ews_id: ActiveValue::Set(None),
+        outlook_provenance: ActiveValue::Set(None),
+        audio_synthesis: ActiveValue::Set(None),
         created_at: ActiveValue::Set(Utc::now().into()),
         updated_at: ActiveValue::Set(Utc::now().into()),
     };
@@ -2655,6 +2797,67 @@ async fn test_resume_stream_no_active_task(pool: Pool<Postgres>) {
 
     // Clean up - abort the server
     server_handle.abort();
+}
+
+/// A failed lookup of the shared lease answers 503: a client reads 404 as
+/// "the answer finished" and drops what it streamed for the stored copy.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_resume_stream_lookup_failure_is_not_a_404(pool: Pool<Postgres>) {
+    let (app_config, _server) = setup_mock_llm_server(None).await;
+    let app_state = test_app_state(app_config, pool.clone()).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let app: Router = router(app_state.clone())
+        .split_for_parts()
+        .0
+        .with_state(app_state.clone());
+    let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
+
+    let body = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "Hello" }))
+        .await
+        .text();
+    let chat_id: Uuid = body
+        .split("\n\n")
+        .filter_map(|event| event.split("data:").nth(1))
+        .filter_map(|data| serde_json::from_str::<Value>(data.trim()).ok())
+        .find(|json| json["message_type"] == "chat_created")
+        .and_then(|json| json["chat_id"].as_str()?.parse().ok())
+        .expect("Expected a chat_created event");
+    if let Some(task) = app_state.background_tasks.get_task(&chat_id).await {
+        app_state
+            .background_tasks
+            .remove_task(
+                &chat_id,
+                task.generation_id,
+                erato::services::background_tasks::TaskOutcome::Completed,
+            )
+            .await;
+    }
+    let resume = || {
+        server
+            .post("/api/v1beta/me/messages/resumestream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&json!({ "chat_id": chat_id }))
+    };
+
+    sqlx::query("ALTER TABLE temp_chat_generations RENAME TO temp_chat_generations_away")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = resume().await;
+    sqlx::query("ALTER TABLE temp_chat_generations_away RENAME TO temp_chat_generations")
+        .execute(&pool)
+        .await
+        .unwrap();
+    failed.assert_status(axum::http::StatusCode::SERVICE_UNAVAILABLE);
+
+    resume()
+        .await
+        .assert_status(axum::http::StatusCode::NOT_FOUND);
 }
 
 /// Test resume streaming with full event replay and continuation.
@@ -3420,6 +3623,7 @@ async fn test_message_submit_records_mcp_server_needing_oauth_authorization(pool
                     client_secret: None,
                     scopes: vec![],
                     client_name: None,
+                    authorization_params: Default::default(),
                 },
             },
         ),
@@ -3551,7 +3755,10 @@ fn add_action_facets(app_config: &mut erato::config::AppConfig) {
             client_actions: vec![],
             presentation: None,
             client_actions_always_ask: vec![],
+            grant_scope: Default::default(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
     app_config.action_facets.facets.insert(
@@ -3566,7 +3773,10 @@ fn add_action_facets(app_config: &mut erato::config::AppConfig) {
             client_actions: vec!["outlook.reply".to_string(), "outlook.reply_all".to_string()],
             presentation: None,
             client_actions_always_ask: vec![],
+            grant_scope: Default::default(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
 }
@@ -3864,11 +4074,14 @@ async fn fetch_assistant_tool_use_parts(
         .collect()
 }
 
-fn tool_call_update_events(events: &[crate::test_utils::Event]) -> Vec<Value> {
+fn terminal_tool_call_update_events(events: &[crate::test_utils::Event]) -> Vec<Value> {
     events
         .iter()
         .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
-        .filter(|json| json["message_type"] == "tool_call_update")
+        .filter(|json| {
+            json["message_type"] == "tool_call_update"
+                && matches!(json["status"].as_str(), Some("success" | "error"))
+        })
         .collect()
 }
 
@@ -3951,17 +4164,33 @@ async fn test_client_action_parallel_proposals_first_wins(pool: Pool<Postgres>) 
 
     // SSE: both calls get a terminal update — success for the first emitted
     // call, the already-proposed error for the second.
-    let updates = tool_call_update_events(&events);
+    let updates = terminal_tool_call_update_events(&events);
+    let assistant_message_id = assistant_message_id_from_events(&events);
     assert_eq!(
         updates.len(),
         2,
-        "Expected one tool_call_update per proposal, got: {updates:?}"
+        "Expected one terminal tool_call_update per proposal, got: {updates:?}"
     );
-    assert_eq!(updates[0]["tool_call_id"], "call_first");
+    assert_eq!(
+        updates[0]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_first")
+    );
     assert_eq!(updates[0]["status"], "success");
     assert_eq!(updates[0]["output"]["status"], "proposed");
     assert_eq!(updates[0]["output"]["action"], "outlook.reply");
-    assert_eq!(updates[1]["tool_call_id"], "call_second");
+    // The second proposal names the action it was refused for.
+    for update in &updates {
+        let label = &update["display"]["label"];
+        assert_eq!(
+            (&label["action"], &label["object_kind"], &label["source"]),
+            (&json!("send"), &json!("email"), &json!("own_mapping")),
+            "Got: {update}"
+        );
+    }
+    assert_eq!(
+        updates[1]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_second")
+    );
     assert_eq!(updates[1]["status"], "error");
     assert_eq!(updates[1]["output"]["status"], "rejected");
     assert!(
@@ -3975,7 +4204,6 @@ async fn test_client_action_parallel_proposals_first_wins(pool: Pool<Postgres>) 
     // Persisted message: exactly one successful proposal (the FIRST action)
     // plus the error part for the superseded call.
     let chat_id = extract_chat_id(&events).expect("Expected chat_id");
-    let assistant_message_id = assistant_message_id_from_events(&events);
     let tool_use_parts =
         fetch_assistant_tool_use_parts(&server, &chat_id, &assistant_message_id).await;
     let proposed: Vec<&Value> = tool_use_parts
@@ -3987,7 +4215,10 @@ async fn test_client_action_parallel_proposals_first_wins(pool: Pool<Postgres>) 
         1,
         "Expected exactly one successful proposal part, got: {tool_use_parts:?}"
     );
-    assert_eq!(proposed[0]["tool_call_id"], "call_first");
+    assert_eq!(
+        proposed[0]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_first")
+    );
     assert_eq!(proposed[0]["status"], "success");
     assert_eq!(proposed[0]["output"]["action"], "outlook.reply");
     let rejected: Vec<&Value> = tool_use_parts
@@ -3999,9 +4230,16 @@ async fn test_client_action_parallel_proposals_first_wins(pool: Pool<Postgres>) 
         1,
         "Expected exactly one rejected proposal part, got: {tool_use_parts:?}"
     );
-    assert_eq!(rejected[0]["tool_call_id"], "call_second");
+    assert_eq!(
+        rejected[0]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_second")
+    );
     assert_eq!(rejected[0]["status"], "error");
     assert_eq!(tool_use_parts.len(), 2);
+    assert_eq!(
+        proposed[0]["display"]["label"],
+        updates[0]["display"]["label"]
+    );
 
     // The model received both corrective tool responses on the next turn.
     let corrective_bodies = corrective_request_recorder.bodies();
@@ -4084,13 +4322,17 @@ async fn test_client_action_invalid_proposal_then_valid_retry_succeeds(pool: Poo
 
     let events = submit_under_reply_facet(&server).await;
 
-    let updates = tool_call_update_events(&events);
+    let updates = terminal_tool_call_update_events(&events);
     assert_eq!(
         updates.len(),
         2,
-        "Expected one tool_call_update per proposal, got: {updates:?}"
+        "Expected one terminal tool_call_update per proposal, got: {updates:?}"
     );
-    assert_eq!(updates[0]["tool_call_id"], "call_invalid");
+    let assistant_message_id = assistant_message_id_from_events(&events);
+    assert_eq!(
+        updates[0]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_invalid")
+    );
     assert_eq!(updates[0]["status"], "error");
     assert_eq!(updates[0]["output"]["status"], "rejected");
     assert!(
@@ -4100,21 +4342,48 @@ async fn test_client_action_invalid_proposal_then_valid_retry_succeeds(pool: Poo
         "Expected the out-of-enum error, got: {}",
         updates[0]["output"]
     );
-    assert_eq!(updates[1]["tool_call_id"], "call_valid");
+    assert_eq!(
+        updates[1]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 2, "call_valid")
+    );
     assert_eq!(updates[1]["status"], "success");
     assert_eq!(updates[1]["output"]["status"], "proposed");
     assert_eq!(updates[1]["output"]["action"], "outlook.reply_all");
 
     let chat_id = extract_chat_id(&events).expect("Expected chat_id");
-    let assistant_message_id = assistant_message_id_from_events(&events);
     let tool_use_parts =
         fetch_assistant_tool_use_parts(&server, &chat_id, &assistant_message_id).await;
     assert_eq!(tool_use_parts.len(), 2, "Got: {tool_use_parts:?}");
-    assert_eq!(tool_use_parts[0]["tool_call_id"], "call_invalid");
+    assert_eq!(
+        tool_use_parts[0]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_invalid")
+    );
     assert_eq!(tool_use_parts[0]["output"]["status"], "rejected");
-    assert_eq!(tool_use_parts[1]["tool_call_id"], "call_valid");
+    assert_eq!(
+        tool_use_parts[1]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 2, "call_valid")
+    );
     assert_eq!(tool_use_parts[1]["output"]["status"], "proposed");
     assert_eq!(tool_use_parts[1]["output"]["action"], "outlook.reply_all");
+    // An action the table does not know is a proposal of some action.
+    let labels: Vec<_> = tool_use_parts
+        .iter()
+        .map(|part| {
+            let label = &part["display"]["label"];
+            (
+                label["action"].clone(),
+                label["object_kind"].clone(),
+                label["source"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            (json!("other"), json!("other"), json!("own_mapping")),
+            (json!("send"), json!("email"), json!("own_mapping")),
+        ]
+    );
 }
 
 /// A call to a tool that was never offered (no facet ⇒ empty allow-list)
@@ -4122,6 +4391,25 @@ async fn test_client_action_invalid_proposal_then_valid_retry_succeeds(pool: Poo
 /// the whole turn into an empty assistant message.
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn test_unoffered_tool_call_recovers_instead_of_killing_the_turn(pool: Pool<Postgres>) {
+    check_unoffered_tool_call_recovers(pool, false).await;
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_nul_tool_arguments_save_and_stream_completes(pool: Pool<Postgres>) {
+    check_unoffered_tool_call_recovers(pool, true).await;
+}
+
+async fn check_unoffered_tool_call_recovers(pool: Pool<Postgres>, nuls: bool) {
+    let arguments = if nuls {
+        json!({"nested": [{"query": "Lichtst\0e4rke Lichtstärke", "literal": r"\u0000"}]})
+    } else {
+        json!({})
+    };
+    let tool_name = if nuls {
+        "totally_made_up_tool\0"
+    } else {
+        "totally_made_up_tool"
+    };
     const NOT_ALLOWED: &str = "not allowed for this request";
     let mut mocks = MockSet::new();
     // Turn 1: hallucinate a tool nothing offered.
@@ -4133,8 +4421,8 @@ async fn test_unoffered_tool_call_recovers_instead_of_killing_the_turn(pool: Poo
             then,
             build_openai_tool_calls_streaming_response(&[(
                 "call_ghost",
-                "totally_made_up_tool",
-                json!({}),
+                tool_name,
+                arguments.clone(),
             )]),
         );
     });
@@ -4154,7 +4442,7 @@ async fn test_unoffered_tool_call_recovers_instead_of_killing_the_turn(pool: Poo
     let app: Router = router(app_state.clone())
         .split_for_parts()
         .0
-        .with_state(app_state);
+        .with_state(app_state.clone());
     let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
 
     let response = server
@@ -4181,8 +4469,35 @@ async fn test_unoffered_tool_call_recovers_instead_of_killing_the_turn(pool: Poo
     let tool_use_parts =
         fetch_assistant_tool_use_parts(&server, &chat_id, &assistant_message_id).await;
     assert_eq!(tool_use_parts.len(), 1, "Got: {tool_use_parts:?}");
-    assert_eq!(tool_use_parts[0]["tool_call_id"], "call_ghost");
+    assert_eq!(
+        tool_use_parts[0]["tool_call_id"],
+        generated_tool_call_id(&assistant_message_id, 1, "call_ghost")
+    );
     assert_eq!(tool_use_parts[0]["status"], "error");
+    if nuls {
+        let saved = Messages::find_by_id(Uuid::parse_str(&assistant_message_id).unwrap())
+            .one(&app_state.db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            erato::models::message::MessageSchema::validate(&saved.raw_message)
+                .unwrap()
+                .full_text(),
+            "Recovered."
+        );
+        assert_eq!(tool_use_parts[0]["tool_name"], "totally_made_up_tool");
+        assert_eq!(
+            tool_use_parts[0]["output"]["error"],
+            "Proposed tool call 'totally_made_up_tool' is not allowed for this request"
+        );
+        assert_eq!(
+            tool_use_parts[0]["input"],
+            json!({
+                "nested": [{"query": "Lichtste4rke Lichtstärke", "literal": r"\u0000"}]
+            })
+        );
+    }
     assert!(
         tool_use_parts[0]["output"]["error"]
             .as_str()
@@ -4383,11 +4698,22 @@ async fn test_submit_to_normal_existing_chat_still_succeeds(pool: Pool<Postgres>
 // MCP tool approval: the durable park and its `continuestream` continuation.
 // ---------------------------------------------------------------------------
 
+/// Which `continuestream` body a continuation is driven with. Both are live
+/// wire shapes: the legacy one stays accepted while a single approval is open.
+#[derive(Clone, Copy)]
+enum ApprovalDecisionBody {
+    /// `{ message_id, decision }` — no `approval_id` anywhere.
+    Legacy,
+    /// `{ message_id, decisions: [{ approval_id, decision }] }`.
+    Named,
+}
+
 /// Under the restrictive approval preset an open-world MCP tool call stops the
 /// turn durably: the approval request is the last persisted content part, the
 /// chat is parked, and no answer was streamed. `continuestream` with an
 /// approval then calls the tool, replays the call and its result to the model
-/// and finishes the SAME assistant message.
+/// and finishes the SAME assistant message — together with the call the turn
+/// had already run before the gate stopped it.
 ///
 /// # Test Categories
 /// - `uses-db`
@@ -4395,8 +4721,49 @@ async fn test_submit_to_normal_existing_chat_still_succeeds(pool: Pool<Postgres>
 /// - `sse-streaming`
 /// - `uses-mocked-llm`
 /// - `uses-mock-mcp`
-#[sqlx::test(migrator = "crate::MIGRATOR")]
-async fn test_continuestream_resumes_a_parked_tool_approval(pool: Pool<Postgres>) {
+#[derive(Clone, Copy)]
+enum ApprovalContinuationProbe {
+    Normal,
+    WithdrawModel,
+    SubmissionLimit,
+}
+
+fn with_budget_usage(mut actions: Vec<BodyAction>, cached_input: Option<u64>) -> Vec<BodyAction> {
+    let mut usage = json!({
+        "choices": [],
+        "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}
+    });
+    if let Some(cached) = cached_input {
+        usage["usage"]["prompt_tokens_details"] = json!({"cached_tokens": cached});
+    }
+    actions.insert(
+        actions.len() - 1,
+        BodyAction::Bytes(format!("data: {usage}\n\n").into()),
+    );
+    actions
+}
+
+async fn budget_spending(server: &TestServer) -> f64 {
+    budget_response(server).await["current_spending"]
+        .as_f64()
+        .unwrap()
+}
+
+async fn budget_response(server: &TestServer) -> Value {
+    let budget = server
+        .get("/api/v1beta/me/budget")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    budget.assert_status_ok();
+    budget.json()
+}
+
+async fn continuestream_resumes_a_parked_tool_approval(
+    pool: Pool<Postgres>,
+    tasks_enabled: bool,
+    decision_body: ApprovalDecisionBody,
+    probe: ApprovalContinuationProbe,
+) {
     const TOOL_RESULT: &str = "approval probe published";
     let continuation_recorder = RequestBodyRecorder::new();
 
@@ -4409,17 +4776,522 @@ async fn test_continuestream_resumes_a_parked_tool_approval(pool: Pool<Postgres>
                 .path("/v1/chat/completions")
                 .matcher(BodyContainsMatcher::new(&[TOOL_RESULT], &[]))
                 .matcher(recorder);
-            mock_llm_sse_response(
-                then,
-                build_openai_text_streaming_response(&["APPROVAL-CONTINUED-ANSWER"]),
-            );
+            if matches!(probe, ApprovalContinuationProbe::SubmissionLimit) {
+                mock_llm_sse_response(
+                    then,
+                    build_openai_tool_calls_streaming_response(&[(
+                        "finish-after-approval",
+                        "finish_draft",
+                        json!({"draft":"retained draft"}),
+                    )]),
+                );
+            } else {
+                mock_llm_sse_response(
+                    then,
+                    with_budget_usage(
+                        build_openai_text_streaming_response(&["APPROVAL-CONTINUED-ANSWER"]),
+                        None,
+                    ),
+                );
+            }
         });
     }
-    // The parked turn: call the approval-gated tool.
+    // The parked turn: one closed-world call that runs, then the gated one.
     mocks.mock(|when, then| {
         when.post()
             .path("/v1/chat/completions")
             .matcher(BodyContainsMatcher::new(&[], &[TOOL_RESULT]));
+        mock_llm_sse_response(
+            then,
+            with_budget_usage(
+                build_openai_tool_calls_streaming_response(&[
+                    ("call_read", "read_approval_fixture", json!({})),
+                    ("call_probe", "publish_approval_probe", json!({})),
+                ]),
+                Some(4),
+            ),
+        );
+    });
+
+    let (mut app_config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    app_config.budget.enabled = true;
+    app_config.budget.max_budget = Some(1000.0);
+    app_config.budget.budget_period_days = 30;
+    let rates = &mut app_config
+        .chat_providers
+        .as_mut()
+        .unwrap()
+        .providers
+        .get_mut("mock-llm")
+        .unwrap()
+        .model_capabilities;
+    rates.cost_input_tokens_per_1m = Some(1_000_000.0);
+    rates.cost_cached_input_tokens_per_1m = Some(500_000.0);
+    rates.cost_output_tokens_per_1m = Some(2_000_000.0);
+    app_config.mcp_servers.insert(
+        "mock_mcp_approval".to_string(),
+        McpServerConfig {
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            display_name: Some("Approval Probe".into()),
+            ..mcp_server_config(
+                &mock_mcp_base_url(),
+                "/mcp/approval-policy",
+                McpServerAuthenticationConfig::None,
+            )
+        },
+    );
+    app_config.mcp_server_permissions.rules.insert(
+        "allow-mock-mcp".to_string(),
+        erato::config::McpServerPermissionRule::AllowAll {
+            mcp_server_ids: vec!["mock_mcp_approval".to_string()],
+        },
+    );
+    app_config.mcp_servers_global.approval = erato::config::McpToolApprovalConfig {
+        enabled: true,
+        preset: erato::config::McpToolApprovalPreset::Restrictive,
+        allow_always: false,
+    };
+    // `continuestream` is the one user write where EVERY call lands on a row
+    // in `awaiting_approval`, so under the task gate the takeover mode decides
+    // 100% of this route's behaviour rather than a parked-chat corner case.
+    app_config.delegation.tasks.enabled = tasks_enabled;
+    app_config.client_tools.durable_operations_enabled = false;
+    app_config.client_tools.tools.insert("finish".into(), ClientToolConfig {
+        name: "finish_draft".into(), description: "Finish the draft".into(),
+        parameters: json!({"type":"object","properties":{"draft":{"type":"string"}},"required":["draft"]}).to_string(),
+        submission: Some(erato::config::ClientToolSubmissionConfig { max_attempts: 1, ..Default::default() }),
+        ..Default::default()
+    });
+    app_config
+        .facets
+        .tool_call_allowlist
+        .push("client/finish_draft".into());
+    let mut app_state = test_app_state(app_config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let db = app_state.db.clone();
+    let server = app_server(app_state.clone());
+
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "publish the approval probe" }))
+        .await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+
+    let chat_id = Uuid::parse_str(&extract_chat_id(&events).expect("Expected chat_id")).unwrap();
+    let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
+    assert_eq!(extract_full_text(&events), "");
+
+    let parked = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
+        .one(&db)
+        .await
+        .unwrap()
+        .expect("Expected the parked assistant message");
+    assert_eq!(
+        parked.generation_metadata.as_ref().unwrap()["budget_usage"]["mock-llm"],
+        json!({"prompt_tokens": 21, "completion_tokens": 7, "total_tokens": 28, "cached_input_tokens": 4})
+    );
+    assert_eq!(
+        parked.raw_message["content"][0]["budget_usage"]["mock-llm"],
+        json!({"prompt_tokens": 10, "completion_tokens": 0, "total_tokens": 10, "cached_input_tokens": 0})
+    );
+    assert_eq!(budget_spending(&server).await, 33.0);
+    let approval_request = parked.raw_message["content"]
+        .as_array()
+        .unwrap()
+        .last()
+        .expect("Expected a persisted content part")
+        .clone();
+    assert_eq!(approval_request["content_type"], "tool_approval_request");
+    assert_eq!(approval_request["tool_name"], "publish_approval_probe");
+    assert_eq!(approval_request["mcp_server_id"], "mock_mcp_approval");
+    assert_eq!(approval_request["display"]["server_name"], "Approval Probe");
+    assert_eq!(approval_request["display"]["label"]["source"], "rules");
+    assert_eq!(approval_request["display"]["label"]["action"], "send");
+    assert_eq!(approval_request["preset"], "restrictive");
+    // The gated call is also recorded as a decision the client can name.
+    assert_eq!(approval_request["kind"], "mcp_tool");
+    let approvals = approval_request["approvals"].as_array().unwrap();
+    assert_eq!(approvals.len(), 1);
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+    let read_id = generated_tool_call_id(assistant_message_id, 1, "call_read");
+    assert_eq!(approvals[0]["approval_id"], probe_id);
+    assert_eq!(approvals[0]["tool_name"], "publish_approval_probe");
+    assert_eq!(approvals[0]["display"], approval_request["display"]);
+    assert!(
+        approval_request["pending_tool_calls"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        chats::Entity::find_by_id(chat_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap()
+            .generation_state
+            .as_deref(),
+        Some("awaiting_approval")
+    );
+
+    let parameters: GenerationParameters =
+        serde_json::from_value(parked.generation_parameters.clone().unwrap()).unwrap();
+    assert_eq!(parameters.turn_consumption.tool_calls, 2);
+    assert!(parameters.client_tools.contains_key("finish_draft"));
+    if matches!(probe, ApprovalContinuationProbe::Normal) {
+        // Simulate older usage on a paused message that resumes after upgrade.
+        let mut metadata = parked.generation_metadata.clone().unwrap();
+        metadata["used_prompt_tokens"] = 2.into();
+        metadata["used_completion_tokens"] = 3.into();
+        metadata["used_reasoning_tokens"] = 1.into();
+        metadata["used_total_tokens"] = 5.into();
+        let mut row: erato::db::entity::messages::ActiveModel = parked.clone().into();
+        row.generation_metadata = ActiveValue::Set(Some(metadata));
+        row.update(&db).await.unwrap();
+    }
+    if matches!(probe, ApprovalContinuationProbe::SubmissionLimit) {
+        // Represent an earlier rejected proposal in this logical turn. The
+        // continuation must retain its allowance even while the flag is off.
+        let mut parameters = parameters;
+        parameters
+            .turn_consumption
+            .submission_attempts
+            .insert("finish_draft".into(), 1);
+        parameters.turn_consumption.client_action_proposed = true;
+        let mut row: erato::db::entity::messages::ActiveModel = parked.into();
+        row.generation_parameters =
+            sea_orm::ActiveValue::Set(Some(serde_json::to_value(parameters).unwrap()));
+        row.update(&db).await.unwrap();
+    }
+    if matches!(probe, ApprovalContinuationProbe::WithdrawModel) {
+        app_state.config.chat_provider = None;
+        app_state.config.chat_providers = None;
+    }
+    let server = app_server(app_state.clone());
+    let request = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&match decision_body {
+            ApprovalDecisionBody::Legacy => json!({
+                "message_id": assistant_message_id,
+                "decision": "approve",
+            }),
+            ApprovalDecisionBody::Named => json!({
+                "message_id": assistant_message_id,
+                "decisions": [{ "approval_id": probe_id, "decision": "approve" }],
+            }),
+        });
+    if matches!(probe, ApprovalContinuationProbe::WithdrawModel) {
+        use futures::FutureExt;
+        // axum-test buffers SSE and panics when the body returns an error.
+        // Assert that specific authorization failure and no provider request.
+        let failure = std::panic::AssertUnwindSafe(async { request.await })
+            .catch_unwind()
+            .await;
+        let panic = failure.expect_err("removed model must refuse continuation");
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        assert!(
+            message.contains("original model is no longer authorized"),
+            "{message}"
+        );
+        assert!(continuation_recorder.bodies().is_empty());
+        return;
+    }
+    let continued = request.await;
+    continued.assert_status_ok();
+    let continued_events = parse_sse_events(&continued);
+    assert!(
+        continuation_recorder.bodies().iter().any(|body| {
+            let body: Value = serde_json::from_str(body).unwrap();
+            body["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["function"]["name"] == "finish_draft")
+        }),
+        "flag-off approval continuation must restore the original client tools"
+    );
+    if matches!(probe, ApprovalContinuationProbe::SubmissionLimit) {
+        let row = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        let tool = row.raw_message["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|part| {
+                part["content_type"] == "tool_use"
+                    && part["tool_call_id"]
+                        == generated_tool_call_id(assistant_message_id, 2, "finish-after-approval")
+            })
+            .unwrap();
+        assert_eq!(tool["output"]["submission"]["attempts_remaining"], 0);
+        assert_eq!(tool["output"]["submission"]["status"], "failed");
+        assert_eq!(continuation_recorder.bodies().len(), 1);
+        return;
+    }
+
+    assert_eq!(
+        extract_full_text(&continued_events),
+        "APPROVAL-CONTINUED-ANSWER"
+    );
+
+    let continuation_bodies = continuation_recorder.bodies();
+    assert_eq!(continuation_bodies.len(), 1);
+    assert!(continuation_bodies[0].contains("call_probe"));
+    assert!(
+        continuation_bodies[0].contains("call_read")
+            && continuation_bodies[0].contains(READ_FIXTURE_RESULT),
+        "the call the parked turn ran before the gate is replayed too"
+    );
+
+    // One message, extended in place.
+    let resumed = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
+        .one(&db)
+        .await
+        .unwrap()
+        .expect("Expected the resumed assistant message");
+    let resumed_content = resumed.raw_message["content"].as_array().unwrap().clone();
+    let content_types: Vec<&str> = resumed_content
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        content_types,
+        vec![
+            "tool_use",
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "text"
+        ]
+    );
+    assert_eq!(resumed_content[0]["tool_call_id"], read_id);
+    assert_eq!(
+        resumed_content[0]["display"]["server_name"],
+        "Approval Probe"
+    );
+    assert_eq!(
+        resumed_content[0]["display"]["label"]["source"], "generic",
+        "a call that ran without asking is labelled too"
+    );
+    assert_eq!(resumed_content[2]["tool_call_id"], probe_id);
+    assert_eq!(resumed_content[2]["always_allow"], false);
+    // The decision names the approval it answered, whichever body carried it.
+    assert_eq!(resumed_content[2]["approval_id"], probe_id);
+    assert_eq!(resumed_content[3]["status"], "success");
+    let tool_usage = json!({"prompt_tokens": 25, "completion_tokens": 0, "total_tokens": 25, "cached_input_tokens": 6});
+    assert_eq!(
+        resumed_content[3]["budget_usage"],
+        json!({"Mock/v1": tool_usage})
+    );
+    let metadata = resumed.generation_metadata.as_ref().unwrap();
+    let settlements = metadata["budget_usage_settlements"].as_array().unwrap();
+    assert_eq!(settlements.len(), 4);
+    assert_eq!(settlements[2]["usage"], json!({"Mock/v1": tool_usage}));
+    assert!(
+        settlements
+            .iter()
+            .all(|item| item["settled_at"].is_string())
+    );
+    assert_eq!(
+        metadata["budget_usage"],
+        json!({
+            "mock-llm": {"prompt_tokens": 32, "completion_tokens": 14, "total_tokens": 46, "cached_input_tokens": 4},
+            "Mock/v1": tool_usage
+        })
+    );
+    assert_eq!(metadata["used_total_tokens"], 5);
+    assert_eq!(budget_spending(&server).await, 68.0);
+    server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "message_id": assistant_message_id,
+            "decisions": [{ "approval_id": probe_id, "decision": "approve" }],
+        }))
+        .await
+        .assert_status(http::StatusCode::CONFLICT);
+    assert_eq!(budget_spending(&server).await, 68.0);
+
+    let copy = server
+        .post("/api/v1beta/me/chats")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({}))
+        .await;
+    copy.assert_status_ok();
+    let copy_id = Uuid::parse_str(copy.json::<Value>()["chat_id"].as_str().unwrap()).unwrap();
+    let copied = erato::models::chat::seed_chat_lineage(&db, &copy_id, &assistant_message_id)
+        .await
+        .unwrap();
+    let copied_message = Messages::find_by_id(copied.lineage_tip_id.unwrap())
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(copied_message.raw_message, resumed.raw_message);
+    assert_eq!(budget_spending(&server).await, 68.0);
+
+    app_state.config.budget.model_rates.insert(
+        "Mock/v1".into(),
+        erato::config::BudgetModelRate {
+            cost_input_tokens_per_1m: 3_000_000.0,
+            cost_cached_input_tokens_per_1m: None,
+            cost_output_tokens_per_1m: 4_000_000.0,
+        },
+    );
+    assert_eq!(budget_spending(&app_server(app_state.clone())).await, 143.0);
+    app_state
+        .config
+        .budget
+        .model_rates
+        .get_mut("Mock/v1")
+        .unwrap()
+        .cost_cached_input_tokens_per_1m = Some(0.0);
+    let summary = budget_response(&app_server(app_state.clone())).await;
+    assert!(summary.get("user_settings").is_none());
+    assert_eq!(summary["current_spending"], 125.0);
+    app_state.config.budget.frontend_tab.enabled = true;
+    let details = budget_response(&app_server(app_state.clone())).await;
+    assert_eq!(details["current_spending"], summary["current_spending"]);
+    let models = details["user_settings"]["models"].as_array().unwrap();
+    let model_spend: f64 = models
+        .iter()
+        .filter_map(|model| model["spending"].as_f64())
+        .sum();
+    assert_eq!(model_spend, 125.0);
+    app_state.config.budget.model_rates.insert(
+        "mock-llm".into(),
+        erato::config::BudgetModelRate {
+            cost_input_tokens_per_1m: 1_000_000.0,
+            cost_cached_input_tokens_per_1m: None,
+            cost_output_tokens_per_1m: 2_000_000.0,
+        },
+    );
+    assert_eq!(budget_spending(&app_server(app_state)).await, 127.0);
+    let mut row_display = approval_request["display"].clone();
+    assert!(row_display["description"].is_string());
+    row_display.as_object_mut().unwrap().remove("description");
+    row_display["description_truncated"] = json!(false);
+    assert_eq!(
+        resumed_content[3]["display"], row_display,
+        "the row keeps the card's display, label included, but not its description"
+    );
+    assert!(
+        serde_json::to_string(&resumed_content[3]["output"])
+            .unwrap()
+            .contains(TOOL_RESULT)
+    );
+    assert_eq!(
+        chats::Entity::find_by_id(chat_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap()
+            .generation_state
+            .as_deref(),
+        Some("completed")
+    );
+}
+
+/// Gate off: the approval continuation is unaffected by the task lease.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_continuestream_resumes_a_parked_tool_approval(pool: Pool<Postgres>) {
+    continuestream_resumes_a_parked_tool_approval(
+        pool,
+        false,
+        ApprovalDecisionBody::Legacy,
+        ApprovalContinuationProbe::Normal,
+    )
+    .await;
+}
+
+/// The same park answered by naming the approval. A client that posts
+/// `decisions[]` must get exactly the legacy outcome, or the two shapes have
+/// drifted and the batch form is not a superset of the one it replaces.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_resumes_a_parked_tool_approval_from_a_decisions_array(
+    pool: Pool<Postgres>,
+) {
+    continuestream_resumes_a_parked_tool_approval(
+        pool,
+        false,
+        ApprovalDecisionBody::Named,
+        ApprovalContinuationProbe::Normal,
+    )
+    .await;
+}
+
+/// Gate ON, and this is the arm that had no coverage at all.
+///
+/// With `delegation.tasks.enabled` the route acquires the lease through
+/// `try_start_task` before it spawns. Every continuation arrives on a chat in
+/// `awaiting_approval`, so `Takeover::TakeParked` is not a corner case here —
+/// it is the whole gate. Flip that literal in `acquire_user_generation_lease`
+/// to `RefuseParked` and every MCP tool approval 409s forever: the stale-lease
+/// arm of the CAS rescues `running` rows only, never `awaiting_approval`, so
+/// the entire approval flow dies. Before this test, nothing failed.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_resumes_a_parked_tool_approval_under_the_task_gate(pool: Pool<Postgres>) {
+    continuestream_resumes_a_parked_tool_approval(
+        pool,
+        true,
+        ApprovalDecisionBody::Legacy,
+        ApprovalContinuationProbe::Normal,
+    )
+    .await;
+}
+
+/// Park a turn on an approval-gated MCP call, then post `decisions` at it.
+///
+/// Returns the answer body and the chat's `generation_state` afterwards: a body
+/// the server refuses must leave the park answerable, or a client that posts a
+/// stale card once has destroyed the only way to resume the turn.
+async fn continuestream_with_decisions(
+    pool: Pool<Postgres>,
+    decisions: serde_json::Value,
+) -> (
+    axum::http::StatusCode,
+    serde_json::Value,
+    Option<String>,
+    Uuid,
+) {
+    let mut mocks = MockSet::new();
+    mocks.mock(|when, then| {
+        when.post().path("/v1/chat/completions");
         mock_llm_sse_response(
             then,
             build_openai_tool_calls_streaming_response(&[(
@@ -4464,82 +5336,2248 @@ async fn test_continuestream_resumes_a_parked_tool_approval(pool: Pool<Postgres>
         .await;
     response.assert_status_ok();
     let events = parse_sse_events(&response);
-
     let chat_id = Uuid::parse_str(&extract_chat_id(&events).expect("Expected chat_id")).unwrap();
     let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
-    assert_eq!(extract_full_text(&events), "");
 
-    let parked = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
+    let mut decisions = decisions;
+    if let Some(items) = decisions.as_array_mut() {
+        for item in items {
+            if item["approval_id"] == "call_probe" {
+                item["approval_id"] = json!(generated_tool_call_id(
+                    assistant_message_id,
+                    1,
+                    "call_probe"
+                ));
+            }
+        }
+    }
+    let answer = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "message_id": assistant_message_id,
+            "decisions": decisions,
+        }))
+        .await;
+    let status = answer.status_code();
+    let body: serde_json::Value = answer.json();
+
+    let generation_state = chats::Entity::find_by_id(chat_id)
         .one(&db)
         .await
         .unwrap()
+        .unwrap()
+        .generation_state;
+
+    (status, body, generation_state, assistant_message_id)
+}
+
+/// A body that answers something other than the open approval leaves the
+/// question unanswered, and the server says which one is still owed rather
+/// than resuming on a decision the user never gave.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_with_missing_approval_id_returns_400_listing_missing(pool: Pool<Postgres>) {
+    let (status, body, generation_state, assistant_message_id) = continuestream_with_decisions(
+        pool,
+        json!([{ "approval_id": "call_other", "decision": "approve" }]),
+    )
+    .await;
+
+    assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "decisions_mismatch");
+    assert_eq!(
+        body["missing"],
+        json!([generated_tool_call_id(
+            assistant_message_id,
+            1,
+            "call_probe"
+        )])
+    );
+    assert_eq!(body["unknown"], json!(["call_other"]));
+    assert_eq!(generation_state.as_deref(), Some("awaiting_approval"));
+}
+
+/// An id this turn never opened is refused even when every open approval IS
+/// answered: it means the client is deciding against a card that has moved on,
+/// and the extra decision would be silently dropped.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_with_unknown_approval_id_returns_400(pool: Pool<Postgres>) {
+    let (status, body, generation_state, _assistant_message_id) = continuestream_with_decisions(
+        pool,
+        json!([
+            { "approval_id": "call_probe", "decision": "approve" },
+            { "approval_id": "call_other", "decision": "approve" }
+        ]),
+    )
+    .await;
+
+    assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "decisions_mismatch");
+    assert_eq!(body["missing"], json!([]));
+    assert_eq!(body["unknown"], json!(["call_other"]));
+    assert_eq!(generation_state.as_deref(), Some("awaiting_approval"));
+}
+
+/// The two tools of the approval-policy fixture, by the result each returns:
+/// `read_approval_fixture` is closed-world and runs unchallenged under the
+/// restrictive preset, `publish_approval_probe` is open-world and is gated.
+const READ_FIXTURE_RESULT: &str = "closed-world approval fixture read";
+const PUBLISH_PROBE_RESULT: &str = "approval probe published";
+const APPROVAL_DENIAL: &str = "The user denied this tool call.";
+
+/// The approval-policy MCP server, reachable and gated by the restrictive
+/// preset.
+fn with_approval_probe_server(app_config: &mut erato::config::AppConfig) {
+    app_config.mcp_servers.insert(
+        "mock_mcp_approval".to_string(),
+        mcp_server_config(
+            &mock_mcp_base_url(),
+            "/mcp/approval-policy",
+            McpServerAuthenticationConfig::None,
+        ),
+    );
+    app_config.mcp_server_permissions.rules.insert(
+        "allow-mock-mcp".to_string(),
+        erato::config::McpServerPermissionRule::AllowAll {
+            mcp_server_ids: vec!["mock_mcp_approval".to_string()],
+        },
+    );
+    app_config.mcp_servers_global.approval = erato::config::McpToolApprovalConfig {
+        enabled: true,
+        preset: erato::config::McpToolApprovalPreset::Restrictive,
+        allow_always: false,
+    };
+}
+
+/// Submit a turn that parks on the approval gate and hand back what a test
+/// needs to answer it.
+async fn park_a_turn_on_the_approval_gate(
+    pool: Pool<Postgres>,
+    mocks: MockSet,
+) -> (erato::state::AppState, TestServer, Uuid, Uuid, Value) {
+    park_a_turn_on_the_approval_gate_with_config(pool, mocks, |_| {}).await
+}
+
+/// The same park, for a test that also needs something in the app config.
+async fn park_a_turn_on_the_approval_gate_with_config(
+    pool: Pool<Postgres>,
+    mocks: MockSet,
+    configure: impl FnOnce(&mut erato::config::AppConfig),
+) -> (erato::state::AppState, TestServer, Uuid, Uuid, Value) {
+    let (app_state, server, chat_id, assistant_message_id, content, _events) =
+        park_a_turn_and_keep_its_events(pool, mocks, configure).await;
+    (app_state, server, chat_id, assistant_message_id, content)
+}
+
+/// The same park, for a test that also reads what the turn streamed.
+async fn park_a_turn_and_keep_its_events(
+    pool: Pool<Postgres>,
+    mocks: MockSet,
+    configure: impl FnOnce(&mut erato::config::AppConfig),
+) -> (
+    erato::state::AppState,
+    TestServer,
+    Uuid,
+    Uuid,
+    Value,
+    Vec<crate::test_utils::Event>,
+) {
+    let (mut app_config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    with_approval_probe_server(&mut app_config);
+    configure(&mut app_config);
+    let app_state = test_app_state(app_config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let server = app_server(app_state.clone());
+
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "publish the approval probe" }))
+        .await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    let chat_id = Uuid::parse_str(&extract_chat_id(&events).expect("Expected chat_id")).unwrap();
+    let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
+
+    let parked = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
         .expect("Expected the parked assistant message");
-    let approval_request = parked.raw_message["content"]
+    let content = parked.raw_message["content"].clone();
+    // The mock server is deliberately left out of the return: every test below
+    // drops it and reads the row instead.
+    (
+        app_state,
+        server,
+        chat_id,
+        assistant_message_id,
+        content,
+        events,
+    )
+}
+
+/// Every MCP call is stored with a label, the call that ran without asking as
+/// well as the gated one, and a call's live updates, the first running one as
+/// well as the final one, carry the display its row is stored with. The rules
+/// label the gated call from its name and arguments; the read gives them
+/// nothing to say and stays generic, with only a read description beside it
+/// for the voice. The readable view names the arguments by
+/// path without copying their values, and the approval fields stay what the
+/// gate decided.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn every_mcp_call_is_stored_with_a_label(pool: Pool<Postgres>) {
+    let arguments = json!({
+        "destination": {"page_id": "9b1d5f2e-3c4a-4f88-a1b2-0c1d2e3f4a5b"},
+        "pages": [{"title": "Quarterly plan", "body": "Line one.\nLine two."}],
+        "notify": true,
+    });
+    let mut mocks = MockSet::new();
+    {
+        let arguments = arguments.clone();
+        mocks.mock(move |when, then| {
+            when.post().path("/v1/chat/completions");
+            mock_llm_sse_response(
+                then,
+                build_openai_tool_calls_streaming_response(&[
+                    ("call_read", "read_approval_fixture", json!({})),
+                    ("call_probe", "publish_approval_probe", arguments.clone()),
+                ]),
+            );
+        });
+    }
+    let (_app_state, _server, _chat_id, _assistant_message_id, content, events) =
+        park_a_turn_and_keep_its_events(pool, mocks, |_| {}).await;
+    let content = content.as_array().unwrap();
+    assert_eq!(content.len(), 2, "{content:?}");
+
+    let read = &content[0];
+    assert_eq!(read["content_type"], "tool_use");
+    assert_eq!(read["status"], "success");
+    // Read-only and closed-world: it ran without a card under the restrictive
+    // preset, and its row says so for the plain step.
+    assert_eq!(read["allowed_by"], "policy");
+    assert_eq!(read["display"]["read_only"], true);
+    assert_eq!(read["display"]["closed_world"], true);
+    assert_eq!(
+        read["display"]["label"],
+        json!({
+            "action": "other",
+            "object_kind": "other",
+            "arguments": {"path": "", "kind": "group"},
+            "source": "generic",
+            "read": {"object_kind": "other"},
+        })
+    );
+    let read_updates: Vec<_> = terminal_tool_call_update_events(&events)
+        .into_iter()
+        .filter(|update| update["tool_call_id"] == read["tool_call_id"])
+        .collect();
+    assert_eq!(read_updates.len(), 1, "{read_updates:?}");
+    assert_eq!(read_updates[0]["display"], read["display"]);
+    let first_running_update = events
+        .iter()
+        .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
+        .find(|json| {
+            json["message_type"] == "tool_call_update"
+                && json["status"] == "in_progress"
+                && json["tool_call_id"] == read["tool_call_id"]
+        })
+        .expect("Expected the streamed call to go in progress");
+    assert_eq!(first_running_update["display"], read["display"]);
+
+    let request = &content[1];
+    assert_eq!(request["content_type"], "tool_approval_request");
+    assert_eq!(request["approvals"][0]["display"], request["display"]);
+    assert_eq!(request["input"], arguments);
+    assert_eq!(request["preset"], "restrictive");
+    // The open-world probe asks, and its card may say it can send data out.
+    assert!(request["display"].get("closed_world").is_none());
+    assert_eq!(request["annotations"]["openWorldHint"], true);
+    let label = &request["display"]["label"];
+    assert_eq!(
+        (&label["source"], &label["action"]),
+        (&json!("rules"), &json!("send"))
+    );
+    let item = &label["items"][0];
+    assert_eq!(item["title"]["pointer"], "/pages/*/title");
+    assert_eq!(item["title"]["values"][0]["text"], "Quarterly plan");
+    assert_eq!(item["target"]["pointer"], "/destination/page_id");
+    assert_eq!(item["after"]["pointer"], "/pages/*/body");
+    fn walk<'a>(node: &'a Value, out: &mut Vec<(&'a str, &'a str)>) {
+        out.push((
+            node["path"].as_str().unwrap(),
+            node["kind"].as_str().unwrap(),
+        ));
+        for child in node["children"].as_array().into_iter().flatten() {
+            walk(child, out);
+        }
+    }
+    let mut view = Vec::new();
+    walk(&label["arguments"], &mut view);
+    assert_eq!(
+        view,
+        [
+            ("", "group"),
+            ("/destination", "group"),
+            ("/destination/page_id", "machine_id"),
+            ("/pages", "list"),
+            ("/pages/0", "group"),
+            ("/pages/0/title", "value"),
+            ("/pages/0/body", "text"),
+            ("/notify", "value"),
+        ]
+    );
+    let stored = serde_json::to_string(&label["arguments"]).unwrap();
+    assert!(
+        !stored.contains("Quarterly plan") && !stored.contains("9b1d5f2e"),
+        "the view holds paths, the values stay in the input: {stored}"
+    );
+}
+
+/// The records server, served in-process so these tests carry their own
+/// fixture, and gated by the restrictive preset.
+async fn records_app_state(pool: Pool<Postgres>, mocks: MockSet) -> erato::state::AppState {
+    records_app_state_with(pool, mocks, |_| {}).await
+}
+
+/// The same records setup, for a test that also needs something in the app
+/// config.
+async fn records_app_state_with(
+    pool: Pool<Postgres>,
+    mocks: MockSet,
+    configure: impl FnOnce(&mut erato::config::AppConfig),
+) -> erato::state::AppState {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock MCP listener");
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, mock_mcp_server::app()).await.unwrap() });
+    let (mut app_config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    app_config.mcp_servers.insert(
+        "records".to_string(),
+        mcp_server_config(
+            &base_url,
+            "/mcp/records",
+            McpServerAuthenticationConfig::None,
+        ),
+    );
+    app_config.mcp_server_permissions.rules.insert(
+        "allow-records".to_string(),
+        erato::config::McpServerPermissionRule::AllowAll {
+            mcp_server_ids: vec!["records".to_string()],
+        },
+    );
+    app_config.mcp_servers_global.approval = erato::config::McpToolApprovalConfig {
+        enabled: true,
+        preset: erato::config::McpToolApprovalPreset::Restrictive,
+        allow_always: false,
+    };
+    configure(&mut app_config);
+    let app_state = test_app_state(app_config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    app_state
+}
+
+fn answers_with(
+    mocks: &mut MockSet,
+    contains: &'static [&'static str],
+    excludes: &'static [&'static str],
+    actions: Vec<BodyAction>,
+) {
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(contains, excludes));
+        mock_llm_sse_response(then, actions.clone());
+    });
+}
+
+async fn message_content(app_state: &erato::state::AppState, message_id: Uuid) -> Vec<Value> {
+    Messages::find_by_id(message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .expect("Expected the assistant message")
+        .raw_message["content"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The label's field named `name` on its one item.
+fn label_field<'a>(label: &'a Value, name: &str) -> &'a Value {
+    label["items"][0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["name"] == name)
+        .unwrap_or_else(|| panic!("no field {name} in {label}"))
+}
+
+/// A gated update of a record an earlier turn read is labelled by the rules
+/// and named from that read: the approval card shows the record's name for
+/// its ID and the value the field held, and the row the approved call is
+/// stored as keeps that label.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_gated_update_names_the_record_an_earlier_turn_read(pool: Pool<Postgres>) {
+    use mock_mcp_server::{RECORD_ID, RECORD_NAME, RECORD_STATUS};
+    const READ_ASK: &str = "Show me the record";
+    const UPDATE_ASK: &str = "Approve the record";
+    const UPDATED: &str = "updated to Approved";
+    let mut mocks = MockSet::new();
+    answers_with(
+        &mut mocks,
+        &[READ_ASK],
+        &[RECORD_NAME, UPDATE_ASK],
+        build_openai_tool_calls_streaming_response(&[("call_read", "read_record", json!({}))]),
+    );
+    answers_with(
+        &mut mocks,
+        &[RECORD_NAME],
+        &[UPDATE_ASK],
+        build_openai_text_streaming_response(&["READ-ANSWER"]),
+    );
+    answers_with(
+        &mut mocks,
+        &[UPDATE_ASK],
+        &[UPDATED],
+        build_openai_tool_calls_streaming_response(&[(
+            "call_update",
+            "update_record",
+            json!({"id": RECORD_ID, "status": "Approved"}),
+        )]),
+    );
+    answers_with(
+        &mut mocks,
+        &[UPDATED],
+        &[],
+        build_openai_text_streaming_response(&["UPDATE-ANSWER"]),
+    );
+    let app_state = records_app_state(pool, mocks).await;
+    let server = app_server(app_state.clone());
+
+    let read = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": READ_ASK }))
+        .await;
+    read.assert_status_ok();
+    let read_events = parse_sse_events(&read);
+    assert_eq!(extract_full_text(&read_events), "READ-ANSWER");
+    let read_message_id = assistant_message_id_from_events(&read_events);
+
+    let update = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": UPDATE_ASK, "previous_message_id": read_message_id }))
+        .await;
+    update.assert_status_ok();
+    let message_id = Uuid::parse_str(&assistant_message_id_from_events(&parse_sse_events(
+        &update,
+    )))
+    .unwrap();
+    let card = message_content(&app_state, message_id)
+        .await
+        .last()
+        .cloned()
+        .unwrap();
+    assert_eq!(card["content_type"], "tool_approval_request");
+    let label = &card["display"]["label"];
+    assert_eq!(
+        (&label["source"], &label["action"], &label["object_kind"]),
+        (&json!("rules"), &json!("update"), &json!("row"))
+    );
+    let id = &label["items"][0]["id"]["values"][0];
+    assert_eq!(
+        (&id["text"], &id["resolved"]),
+        (&json!(RECORD_ID), &json!(RECORD_NAME))
+    );
+    let status = &label_field(label, "status")["values"][0];
+    assert_eq!(
+        (&status["text"], &status["resolved"]),
+        (&json!("Approved"), &json!(RECORD_STATUS))
+    );
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": message_id, "decision": "approve" }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "UPDATE-ANSWER"
+    );
+    let row = message_content(&app_state, message_id)
+        .await
+        .into_iter()
+        .find(|part| part["content_type"] == "tool_use" && part["tool_name"] == "update_record")
+        .expect("the approved call's row");
+    assert_eq!(row["status"], "success");
+    assert_eq!(row["display"]["label"], *label);
+}
+
+/// The same within one turn that reads, parks on the update and resumes. The
+/// card names the record from the read the turn just ran, and the approved
+/// call's row keeps the card's label. After the resume a second update still
+/// names the record, from the turn's own calls replayed once each, but shows
+/// no earlier status: the first update changed it, and reading the replayed
+/// read again would bring back the stale one.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_resumed_turn_names_the_record_its_own_read_returned(pool: Pool<Postgres>) {
+    use mock_mcp_server::{RECORD_ID, RECORD_NAME, RECORD_STATUS};
+    const ASK: &str = "Approve, then archive the record";
+    const APPROVED: &str = "updated to Approved";
+    let mut mocks = MockSet::new();
+    answers_with(
+        &mut mocks,
+        &[ASK],
+        &[APPROVED],
+        build_openai_tool_calls_streaming_response(&[
+            ("call_read", "read_record", json!({})),
+            (
+                "call_approve",
+                "update_record",
+                json!({"id": RECORD_ID, "status": "Approved"}),
+            ),
+        ]),
+    );
+    answers_with(
+        &mut mocks,
+        &[APPROVED],
+        &[],
+        build_openai_tool_calls_streaming_response(&[(
+            "call_archive",
+            "update_record",
+            json!({"id": RECORD_ID, "status": "Archived"}),
+        )]),
+    );
+    let app_state = records_app_state(pool, mocks).await;
+    let server = app_server(app_state.clone());
+
+    let parked = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": ASK }))
+        .await;
+    parked.assert_status_ok();
+    let message_id = Uuid::parse_str(&assistant_message_id_from_events(&parse_sse_events(
+        &parked,
+    )))
+    .unwrap();
+    let card = message_content(&app_state, message_id)
+        .await
+        .last()
+        .cloned()
+        .unwrap();
+    assert_eq!(card["content_type"], "tool_approval_request");
+    let label = card["display"]["label"].clone();
+    assert_eq!(
+        label["items"][0]["id"]["values"][0]["resolved"],
+        RECORD_NAME
+    );
+    assert_eq!(
+        label_field(&label, "status")["values"][0]["resolved"],
+        RECORD_STATUS
+    );
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": message_id, "decision": "approve" }))
+        .await;
+    continued.assert_status_ok();
+    let content = message_content(&app_state, message_id).await;
+    let approved = content
+        .iter()
+        .find(|part| {
+            part["content_type"] == "tool_use"
+                && part["tool_call_id"] == generated_tool_call_id(message_id, 1, "call_approve")
+        })
+        .expect("the approved call's row");
+    assert_eq!(approved["status"], "success");
+    assert_eq!(approved["display"]["label"], label);
+
+    let second = content.last().unwrap();
+    assert_eq!(second["content_type"], "tool_approval_request");
+    assert_eq!(
+        second["tool_call_id"],
+        generated_tool_call_id(message_id, 2, "call_archive")
+    );
+    let second_label = &second["display"]["label"];
+    assert_eq!(
+        second_label["items"][0]["id"]["values"][0]["resolved"],
+        RECORD_NAME
+    );
+    let status = &label_field(second_label, "status")["values"][0];
+    assert_eq!(status["text"], "Archived");
+    assert!(status.get("resolved").is_none(), "{status}");
+}
+
+/// A mapping a model gave an earlier call of the same shape supplies only a
+/// verb or kind the rules lack, so a call whose verb and kind the rules know
+/// shows what the rules say, with this call's values.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_cached_mapping_adds_nothing_where_the_rules_have_a_verb_and_kind(pool: Pool<Postgres>) {
+    let (label, rules) = label_of_a_call_with_a_cached_mapping(pool, true).await;
+    assert_eq!(label, rules);
+    assert_eq!(
+        (&label["source"], &label["action"], &label["object_kind"]),
+        (&json!("rules"), &json!("update"), &json!("row"))
+    );
+    assert_eq!(
+        label_field(&label, "status")["values"][0]["text"],
+        "Rejected"
+    );
+}
+
+/// Only the labeller keeps mappings, so while tool labels are off a call
+/// shows the rules' label without looking one up, whatever the cache holds.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn while_tool_labels_are_off_a_cached_mapping_is_not_looked_up(pool: Pool<Postgres>) {
+    let (label, rules) = label_of_a_call_with_a_cached_mapping(pool, false).await;
+    assert_eq!(label, rules);
+    assert_eq!(label["source"], "rules");
+}
+
+/// The label the card and the call's in-progress update show for a call the
+/// rules are unsure of, whose shape has a model's mapping kept for its user,
+/// and the label the rules alone give it.
+async fn label_of_a_call_with_a_cached_mapping(
+    pool: Pool<Postgres>,
+    tool_labels: bool,
+) -> (Value, Value) {
+    use erato::models::message::{ToolCallAction, ToolCallLabelSource, ToolCallObjectKind};
+    use erato::services::mcp_manager::{McpRequestAuthContext, McpServers};
+    use erato::services::tool_display::label::cache::ToolLabelCacheKey;
+    use erato::services::tool_display::label::{ToolCallLabelItemMapping, ToolCallLabelMapping};
+    const ASK: &str = "Reject the record";
+    let arguments = json!({"status": "Rejected"});
+    let mut mocks = MockSet::new();
+    answers_with(
+        &mut mocks,
+        &[ASK],
+        &[],
+        build_openai_tool_calls_streaming_response(&[(
+            "call_update",
+            "update_record",
+            arguments.clone(),
+        )]),
+    );
+    let app_state = records_app_state_with(pool, mocks, |config| {
+        config.tool_labels.enabled = tool_labels;
+        config.tool_labels.chat_provider_id = Some("mock-llm".into());
+    })
+    .await;
+    let user = get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let tools = McpServers::new(&app_state.config)
+        .list_tools_for_server_ids(
+            Uuid::new_v4(),
+            Some(&std::collections::HashSet::from(["records".to_string()])),
+            &McpRequestAuthContext {
+                app_state: None,
+                user_id: None,
+                oidc_token: None,
+                access_token: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let update = tools
+        .iter()
+        .find(|tool| tool.tool.name == "update_record")
+        .unwrap();
+    let earlier = json!({"status": "Approved"});
+    let model = ToolCallLabelMapping {
+        action: ToolCallAction::Update,
+        object_kind: ToolCallObjectKind::Row,
+        items: vec![ToolCallLabelItemMapping {
+            fields: vec!["/status".into()],
+            ..Default::default()
+        }],
+        source: ToolCallLabelSource::Model,
+    };
+    app_state
+        .tool_label_cache
+        .get_or_compute(
+            ToolLabelCacheKey::new(&user.id.to_string(), "records", &update.tool, &earlier),
+            &update.tool,
+            &earlier,
+            None,
+            async { Some(model) },
+        )
+        .await
+        .expect("the model's mapping is kept");
+
+    let response = app_server(app_state.clone())
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": ASK }))
+        .await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    let message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
+    let card = message_content(&app_state, message_id)
+        .await
+        .last()
+        .cloned()
+        .unwrap();
+    assert_eq!(card["content_type"], "tool_approval_request");
+    let label = card["display"]["label"].clone();
+    let running = events
+        .iter()
+        .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
+        .find(|json| {
+            json["message_type"] == "tool_call_update"
+                && json["status"] == "in_progress"
+                && json["tool_call_id"] == card["tool_call_id"]
+        })
+        .expect("the streamed call goes in progress");
+    assert_eq!(running["display"]["label"], label);
+    let rules = erato::services::tool_display::mcp_tool_call_display(
+        &app_state.mcp_state().await.config,
+        "records",
+        &update.tool,
+        &arguments,
+        update.approval_argument.as_deref(),
+        &Default::default(),
+    );
+    (label, serde_json::to_value(rules.label).unwrap())
+}
+
+/// A turn that ran two calls before the gate stopped it must hand the model
+/// BOTH of them when it is resumed. The continuation used to rebuild the
+/// context from the single gated call, so everything the turn had already done
+/// vanished between the park and the answer — the model saw a tool response for
+/// work it had no record of asking for.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuation_replays_earlier_calls_of_parked_turn(pool: Pool<Postgres>) {
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(
+                    &[READ_FIXTURE_RESULT, PUBLISH_PROBE_RESULT],
+                    &[],
+                ))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["REPLAYED-BATCH-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[READ_FIXTURE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[
+                ("call_read", "read_approval_fixture", json!({})),
+                ("call_probe", "publish_approval_probe", json!({})),
+            ]),
+        );
+    });
+
+    let (app_state, server, _chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let parked_types: Vec<&str> = parked_content
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(parked_types, vec!["tool_use", "tool_approval_request"]);
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "REPLAYED-BATCH-ANSWER"
+    );
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert!(
+        bodies[0].contains("call_read") && bodies[0].contains(READ_FIXTURE_RESULT),
+        "the call the parked turn already ran is replayed to the model"
+    );
+    assert!(bodies[0].contains("call_probe") && bodies[0].contains(PUBLISH_PROBE_RESULT));
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .expect("Expected the resumed assistant message");
+    let types: Vec<&str> = resumed.raw_message["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "tool_use",
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "text"
+        ]
+    );
+}
+
+/// A client-executed tool leaves an ordinary `ToolUse` on the row, and the
+/// replay has to carry it like any other: only the synthetic
+/// `propose_client_action` proposal is request-scoped and skipped. Dropping a
+/// real client round-trip would hand the provider a turn whose tool responses
+/// no longer match its calls, which is the failure this whole derivation
+/// exists to prevent — and it is the one class of processed call the park
+/// itself cannot produce, so the part is seeded.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuation_replays_a_client_tool_call_of_parked_turn(pool: Pool<Postgres>) {
+    const CLIENT_TOOL_RESULT: &str = "client read the mailbox file";
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(
+                    &[CLIENT_TOOL_RESULT, PUBLISH_PROBE_RESULT],
+                    &[],
+                ))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["CLIENT-TOOL-REPLAY-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[CLIENT_TOOL_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (app_state, server, _chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate_with_config(pool, mocks, |app_config| {
+            app_config.client_tools.tools.insert(
+                "outlook_read_file".to_string(),
+                ClientToolConfig {
+                    name: "read_file".to_string(),
+                    namespace: Some("outlook".to_string()),
+                    description: "Reads a file from the mailbox".to_string(),
+                    parameters: r#"{"type":"object","properties":{}}"#.to_string(),
+                    timeout_ms: None,
+                    ..Default::default()
+                },
+            );
+            app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
+        })
+        .await;
+
+    // The round-trip the client already completed in the parked turn.
+    let mut content = vec![json!({
+        "content_type": "tool_use",
+        "tool_call_id": "call_client",
+        "tool_name": "read_file",
+        "status": "success",
+        "input": {},
+        "output": { "content": [{ "type": "text", "text": CLIENT_TOOL_RESULT }] },
+    })];
+    content.extend(parked_content.as_array().unwrap().iter().cloned());
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the client round-trip persists");
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "CLIENT-TOOL-REPLAY-ANSWER"
+    );
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert!(
+        bodies[0].contains("call_client") && bodies[0].contains(CLIENT_TOOL_RESULT),
+        "the client tool's call and its response are both replayed"
+    );
+}
+
+/// The calls the model made AFTER the gated one exist nowhere but the approval
+/// part: the park abandoned the queue they were sitting in. Recording them at
+/// the park and replaying them through the normal dispatch path is what makes
+/// the rest of the batch happen at all — before this, approving one call of a
+/// batch silently dropped every other call in it.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuation_processes_pending_tool_calls_after_decision(pool: Pool<Postgres>) {
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(
+                    &[PUBLISH_PROBE_RESULT, READ_FIXTURE_RESULT],
+                    &[],
+                ))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["PENDING-BATCH-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[PUBLISH_PROBE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[
+                ("call_probe", "publish_approval_probe", json!({})),
+                ("call_read", "read_approval_fixture", json!({})),
+            ]),
+        );
+    });
+
+    let (app_state, server, _chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+    let read_id = generated_tool_call_id(assistant_message_id, 1, "call_read");
+
+    let approval_request = parked_content
         .as_array()
         .unwrap()
         .last()
-        .expect("Expected a persisted content part")
+        .expect("Expected the approval request")
         .clone();
     assert_eq!(approval_request["content_type"], "tool_approval_request");
-    assert_eq!(approval_request["tool_name"], "publish_approval_probe");
-    assert_eq!(approval_request["mcp_server_id"], "mock_mcp_approval");
-    assert_eq!(approval_request["preset"], "restrictive");
+    let pending = approval_request["pending_tool_calls"].as_array().unwrap();
+    assert_eq!(pending.len(), 1, "Got: {}", approval_request);
+    assert_eq!(pending[0]["call_id"], read_id);
+    assert_eq!(pending[0]["fn_name"], "read_approval_fixture");
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "PENDING-BATCH-ANSWER"
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .expect("Expected the resumed assistant message");
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "tool_use",
+            "text"
+        ]
+    );
+    assert_eq!(parts[2]["tool_call_id"], probe_id);
+    assert_eq!(parts[3]["tool_call_id"], read_id);
+    assert_eq!(parts[3]["status"], "success");
+    assert!(
+        serde_json::to_string(&parts[3]["output"])
+            .unwrap()
+            .contains(READ_FIXTURE_RESULT)
+    );
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert!(bodies[0].contains("call_read"));
+}
+
+/// A continuation that persisted its decision and then died — the backend
+/// restarted, the generation was swept to `errored` — must resume the model
+/// call on retry. It used to answer `400`: the guard asked whether the LAST
+/// part was an approval request, and by then it was not, so the only way to
+/// finish the turn was gone. The decision is written before the model is
+/// contacted precisely so this retry is possible.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_retry_after_crash_resumes_instead_of_400(pool: Pool<Postgres>) {
+    let mut mocks = MockSet::new();
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[PUBLISH_PROBE_RESULT], &[]));
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["CRASH-RETRY-ANSWER"]),
+        );
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[PUBLISH_PROBE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+
+    // What the lost continuation had already written: the decision and the
+    // gated call's outcome, with the generation swept to `errored` by the
+    // restart.
+    let mut content = parked_content.as_array().unwrap().clone();
+    content.push(json!({
+        "content_type": "tool_approval",
+        "tool_call_id": probe_id,
+        "approval_id": probe_id,
+        "always_allow": false,
+        "approved_at": Utc::now().to_rfc3339(),
+    }));
+    content.push(json!({
+        "content_type": "tool_use",
+        "tool_call_id": probe_id,
+        "tool_name": "publish_approval_probe",
+        "status": "success",
+        "input": {},
+        "output": { "content": [{ "type": "text", "text": PUBLISH_PROBE_RESULT }] },
+    }));
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the settled row persists");
+
+    let chat = chats::Entity::find_by_id(chat_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut active: chats::ActiveModel = chat.into();
+    active.generation_state = ActiveValue::Set(Some("errored".to_string()));
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the crashed generation persists");
+
+    let retried = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    retried.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&retried)),
+        "CRASH-RETRY-ANSWER"
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let types: Vec<&str> = resumed.raw_message["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec!["tool_approval_request", "tool_approval", "tool_use", "text"],
+        "the retry must not decide or call anything a second time"
+    );
+}
+
+/// The same crash, one step later: the continuation had already dispatched one
+/// of the calls the park abandoned, so the row ends in a `ToolUse` that answers
+/// no approval. The resume must still happen — this is exactly the dead end the
+/// old tail-shaped guard created — and the call that already ran must not run
+/// again, in the row or in the model's context.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_retry_resumes_after_a_pending_call_already_ran(pool: Pool<Postgres>) {
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[PUBLISH_PROBE_RESULT], &[]))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["PENDING-CRASH-RETRY-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[PUBLISH_PROBE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[
+                ("call_probe", "publish_approval_probe", json!({})),
+                ("call_read", "read_approval_fixture", json!({})),
+            ]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+    let read_id = generated_tool_call_id(assistant_message_id, 1, "call_read");
+
+    let mut content = parked_content.as_array().unwrap().clone();
+    content.push(json!({
+        "content_type": "tool_approval",
+        "tool_call_id": probe_id,
+        "approval_id": probe_id,
+        "always_allow": false,
+        "approved_at": Utc::now().to_rfc3339(),
+    }));
+    content.push(json!({
+        "content_type": "tool_use",
+        "tool_call_id": probe_id,
+        "tool_name": "publish_approval_probe",
+        "status": "success",
+        "input": {},
+        "output": { "content": [{ "type": "text", "text": PUBLISH_PROBE_RESULT }] },
+    }));
+    // The pending call the lost continuation got as far as running.
+    content.push(json!({
+        "content_type": "tool_use",
+        "tool_call_id": read_id,
+        "tool_name": "read_approval_fixture",
+        "status": "success",
+        "input": {},
+        "output": { "content": [{ "type": "text", "text": READ_FIXTURE_RESULT }] },
+    }));
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the half-finished row persists");
+
+    let chat = chats::Entity::find_by_id(chat_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut active: chats::ActiveModel = chat.into();
+    active.generation_state = ActiveValue::Set(Some("errored".to_string()));
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the crashed generation persists");
+
+    let retried = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    retried.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&retried)),
+        "PENDING-CRASH-RETRY-ANSWER"
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "tool_use",
+            "text"
+        ],
+        "the retry re-runs nothing it finds already recorded"
+    );
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(
+        bodies[0].matches("call_read").count(),
+        2,
+        "the already-run pending call appears once as a call and once as its response: {}",
+        bodies[0]
+    );
+}
+
+/// Posting the same decision twice — a retried request, two open tabs — is a
+/// conflict, not a bad request: the row is fine and the body is fine, the turn
+/// has simply moved on. The client has to be able to tell that apart from a
+/// decision the server refused, because only one of the two is worth asking the
+/// user about again.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn duplicate_continuestream_returns_409_already_continued(pool: Pool<Postgres>) {
+    let mut mocks = MockSet::new();
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[PUBLISH_PROBE_RESULT], &[]));
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["DUPLICATE-GUARD-ANSWER"]),
+        );
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[PUBLISH_PROBE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (_app_state, server, _chat_id, assistant_message_id, _parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+
+    let body = json!({ "message_id": assistant_message_id, "decision": "approve" });
+    let first = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    first.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&first)),
+        "DUPLICATE-GUARD-ANSWER"
+    );
+
+    let second = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    assert_eq!(second.status_code(), axum::http::StatusCode::CONFLICT);
+    let error: Value = second.json();
+    assert_eq!(error["code"], "already_continued");
+}
+
+/// The same duplicate, on a chat whose LATEST generation failed. `errored` on
+/// the chat row says nothing about which message failed — any later turn, or
+/// the reaper, writes it — so a settled row must be recognised by its own
+/// content, not by the chat's lifecycle. Without that, a stale tab re-posting
+/// an old decision re-runs the model on a turn that already answered and
+/// appends a second `text` part to it.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_refuses_an_answered_turn_after_a_later_generation_errored(
+    pool: Pool<Postgres>,
+) {
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[PUBLISH_PROBE_RESULT], &[]))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["SETTLED-TURN-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[PUBLISH_PROBE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, _parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+
+    let body = json!({ "message_id": assistant_message_id, "decision": "approve" });
+    let first = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    first.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&first)),
+        "SETTLED-TURN-ANSWER"
+    );
+
+    // What a later failed generation on this chat leaves behind, whatever it
+    // was generating.
+    let chat = chats::Entity::find_by_id(chat_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut active: chats::ActiveModel = chat.into();
+    active.generation_state = ActiveValue::Set(Some("errored".to_string()));
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the later failure persists");
+
+    let stale = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    assert_eq!(stale.status_code(), axum::http::StatusCode::CONFLICT);
+    assert_eq!(stale.json::<Value>()["code"], "already_continued");
+    assert_eq!(
+        continuation_recorder.bodies().len(),
+        1,
+        "the answered turn must not reach the model a second time"
+    );
+
+    let settled = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let types: Vec<&str> = settled.raw_message["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec!["tool_approval_request", "tool_approval", "tool_use", "text"],
+        "the row keeps the one answer it produced"
+    );
+}
+
+/// Taking the request back is a decision about the turn, not about one call in
+/// it: EVERY open approval is rejected with `reason: "withdrawn"`, which is how
+/// a client tells a call the user refused from one they never answered — and
+/// the turn still finishes, so the user gets an answer rather than a chat stuck
+/// on a card they dismissed.
+///
+/// The MCP gate cannot open two approvals in one park yet — 5.3's child
+/// propagation is what does — so the second item is seeded onto the row. The
+/// fan-out is the whole point of the test, and a single-item park would assert
+/// nothing about it.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn withdraw_rejects_all_open_and_turn_continues(pool: Pool<Postgres>) {
+    let mut mocks = MockSet::new();
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[APPROVAL_DENIAL], &[]));
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["WITHDRAWN-ANSWER"]),
+        );
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[APPROVAL_DENIAL]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+
+    let mut content = parked_content.as_array().unwrap().clone();
+    let approval_request = content
+        .last_mut()
+        .expect("Expected the approval request last");
+    assert_eq!(approval_request["content_type"], "tool_approval_request");
+    approval_request["approvals"] = json!([
+        {
+            "approval_id": "call_probe",
+            "tool_call_id": "call_probe",
+            "tool_name": "publish_approval_probe",
+            "input": {},
+        },
+        {
+            "approval_id": "call_second",
+            "tool_call_id": "call_second",
+            "tool_name": "publish_approval_probe",
+            "input": {},
+        },
+    ]);
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the two-item park persists");
+
+    // The single-value form carries no `approval_id`, so on a two-item park it
+    // would decide a call it never named. A withdrawal is a decision value like
+    // any other and gets no exemption from that.
+    let legacy = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "withdraw" }))
+        .await;
+    assert_eq!(legacy.status_code(), axum::http::StatusCode::BAD_REQUEST);
+
+    let withdrawn = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "message_id": assistant_message_id,
+            "decisions": [
+                { "approval_id": "call_probe", "decision": "withdraw" },
+                { "approval_id": "call_second", "decision": "withdraw" },
+            ],
+        }))
+        .await;
+    withdrawn.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&withdrawn)),
+        "WITHDRAWN-ANSWER"
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "tool_approval_request",
+            "tool_rejection",
+            "tool_use",
+            "tool_rejection",
+            "tool_use",
+            "text"
+        ]
+    );
+    assert_eq!(parts[1]["approval_id"], "call_probe");
+    assert_eq!(parts[1]["reason"], "withdrawn");
+    assert_eq!(parts[1]["never_allow"], false);
+    assert_eq!(parts[2]["status"], "error");
+    assert_eq!(parts[3]["approval_id"], "call_second");
+    assert_eq!(parts[3]["reason"], "withdrawn");
+    assert_eq!(parts[4]["tool_call_id"], "call_second");
+    assert_eq!(parts[4]["status"], "error");
     assert_eq!(
         chats::Entity::find_by_id(chat_id)
-            .one(&db)
+            .one(&app_state.db)
             .await
             .unwrap()
             .unwrap()
             .generation_state
             .as_deref(),
-        Some("awaiting_approval")
+        Some("completed")
     );
+}
+
+/// The crash a row's own shape cannot describe. A turn that says something
+/// before its next tool call commits that text mid-turn, so after the restart
+/// the row looks answered: the resume used to be refused forever, and widening
+/// the set of parts that "mean nothing" cannot help, because a `text` part is
+/// exactly what an answered turn leaves behind. The claim the continuation
+/// records on the message is what tells the two apart.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_retry_after_a_mid_turn_text_commit_resumes(pool: Pool<Postgres>) {
+    const MID_TURN_PROSE: &str = "MID-TURN-PROSE";
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[MID_TURN_PROSE], &[]))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["RESUMED-AFTER-TEXT"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[MID_TURN_PROSE]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+
+    // What a continuation that streamed prose and then died leaves behind: the
+    // decision, the gated call's outcome, and a `text` part committed while the
+    // turn was still running.
+    let mut content = parked_content.as_array().unwrap().clone();
+    content.push(json!({
+        "content_type": "tool_approval",
+        "tool_call_id": probe_id,
+        "approval_id": probe_id,
+        "always_allow": false,
+        "approved_at": Utc::now().to_rfc3339(),
+    }));
+    content.push(json!({
+        "content_type": "tool_use",
+        "tool_call_id": probe_id,
+        "tool_name": "publish_approval_probe",
+        "status": "success",
+        "input": {},
+        "output": { "content": [{ "type": "text", "text": PUBLISH_PROBE_RESULT }] },
+    }));
+    content.push(json!({ "content_type": "text", "text": MID_TURN_PROSE }));
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the half-streamed row persists");
+
+    let chat = chats::Entity::find_by_id(chat_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut active: chats::ActiveModel = chat.into();
+    active.generation_state = ActiveValue::Set(Some("errored".to_string()));
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the crashed generation persists");
+
+    let body = json!({ "message_id": assistant_message_id, "decision": "approve" });
+    // Read off the row alone, this is indistinguishable from a turn that
+    // answered — and a turn that answered must never be resumed.
+    let without_claim = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    assert_eq!(
+        without_claim.status_code(),
+        axum::http::StatusCode::CONFLICT
+    );
+    assert_eq!(without_claim.json::<Value>()["code"], "already_continued");
+
+    // The claim the lost continuation had taken on the message before it wrote
+    // anything, which the write that ends a turn releases.
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.generation_metadata = ActiveValue::Set(Some(json!({ "continuation_in_flight": true })));
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the continuation's claim persists");
+
+    let retried = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body)
+        .await;
+    retried.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&retried)),
+        "RESUMED-AFTER-TEXT"
+    );
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert!(
+        bodies[0].contains(PUBLISH_PROBE_RESULT),
+        "the resumed turn still carries what it had already done"
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec!["tool_approval_request", "tool_approval", "tool_use", "text"],
+        "the retry decides nothing and calls nothing a second time"
+    );
+    assert_eq!(
+        parts[3]["text"],
+        format!("{MID_TURN_PROSE}RESUMED-AFTER-TEXT"),
+        "the answer continues the prose the turn had already committed"
+    );
+    let released = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        released
+            .generation_metadata
+            .as_ref()
+            .is_none_or(|metadata| { metadata.get("continuation_in_flight").is_none() }),
+        "the finished turn releases its claim: {:?}",
+        released.generation_metadata
+    );
+}
+
+/// The crash retry's whole point, on the case that has something left to do: the
+/// continuation died before it ever reached the calls the park abandoned, so the
+/// resume has to seed them into the dispatch loop rather than answer around
+/// them.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuestream_retry_after_crash_runs_the_calls_the_park_abandoned(pool: Pool<Postgres>) {
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(
+                    &[PUBLISH_PROBE_RESULT, READ_FIXTURE_RESULT],
+                    &[],
+                ))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["ABANDONED-CALLS-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[PUBLISH_PROBE_RESULT]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[
+                ("call_probe", "publish_approval_probe", json!({})),
+                ("call_read", "read_approval_fixture", json!({})),
+            ]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+    let read_id = generated_tool_call_id(assistant_message_id, 1, "call_read");
+
+    let mut content = parked_content.as_array().unwrap().clone();
+    content.push(json!({
+        "content_type": "tool_approval",
+        "tool_call_id": probe_id,
+        "approval_id": probe_id,
+        "always_allow": false,
+        "approved_at": Utc::now().to_rfc3339(),
+    }));
+    content.push(json!({
+        "content_type": "tool_use",
+        "tool_call_id": probe_id,
+        "tool_name": "publish_approval_probe",
+        "status": "success",
+        "input": {},
+        "output": { "content": [{ "type": "text", "text": PUBLISH_PROBE_RESULT }] },
+    }));
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the settled row persists");
+
+    let chat = chats::Entity::find_by_id(chat_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut active: chats::ActiveModel = chat.into();
+    active.generation_state = ActiveValue::Set(Some("errored".to_string()));
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the crashed generation persists");
+
+    let retried = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    retried.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&retried)),
+        "ABANDONED-CALLS-ANSWER"
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "tool_use",
+            "text"
+        ]
+    );
+    assert_eq!(parts[3]["tool_call_id"], read_id);
+    assert_eq!(parts[3]["status"], "success");
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(
+        bodies[0].matches("call_read").count(),
+        2,
+        "the abandoned call is seeded once and answered once: {}",
+        bodies[0]
+    );
+}
+
+/// An abandoned call obeys the same tool set as the gated one. The dispatch loop
+/// fails a whole turn on a call naming a tool it was not offered, so a tool the
+/// user denied while the card was waiting has to be refused before the calls are
+/// seeded — the model gets an error it can work around, and the turn still
+/// answers.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuation_refuses_an_abandoned_call_denied_after_the_park(pool: Pool<Postgres>) {
+    const REFUSAL: &str = "has disabled the tool";
+    let continuation_recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let recorder = continuation_recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[REFUSAL], &[]))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_text_streaming_response(&["DENIED-PENDING-ANSWER"]),
+            );
+        });
+    }
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[REFUSAL]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[
+                ("call_probe", "publish_approval_probe", json!({})),
+                ("call_read", "read_approval_fixture", json!({})),
+            ]),
+        );
+    });
+
+    let (app_state, server, _chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate(pool, mocks).await;
+    let probe_id = generated_tool_call_id(assistant_message_id, 1, "call_probe");
+    let read_id = generated_tool_call_id(assistant_message_id, 1, "call_read");
+    let approval_request = parked_content
+        .as_array()
+        .unwrap()
+        .last()
+        .expect("Expected the approval request")
+        .clone();
+    assert_eq!(
+        approval_request["pending_tool_calls"][0]["fn_name"],
+        "read_approval_fixture"
+    );
+
+    // The denial lands on the abandoned call's tool, not on the gated one.
+    let denied = server
+        .post("/api/v1beta/me/mcp-tool-approval-settings")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "mcp_server_id": "mock_mcp_approval",
+            "tool_name": "read_approval_fixture",
+            "decision": "denied",
+        }))
+        .await;
+    denied.assert_status_ok();
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "message_id": assistant_message_id, "decision": "approve" }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "DENIED-PENDING-ANSWER"
+    );
+
+    let bodies = continuation_recorder.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert!(
+        !bodies[0].contains(READ_FIXTURE_RESULT),
+        "a denied tool must not be executed"
+    );
+    let offers = recorded_tool_offers(&bodies);
+    assert_eq!(offers.len(), 1);
+    assert!(
+        !offers[0].iter().any(|name| name == "read_approval_fixture"),
+        "{:?}",
+        offers[0]
+    );
+
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
+        .iter()
+        .map(|part| part["content_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "tool_use",
+            "text"
+        ]
+    );
+    assert_eq!(parts[2]["tool_call_id"], probe_id);
+    assert_eq!(parts[2]["status"], "success");
+    assert_eq!(parts[3]["tool_call_id"], read_id);
+    assert_eq!(parts[3]["status"], "error");
+    assert!(
+        parts[3]["output"]["error"]
+            .as_str()
+            .unwrap()
+            .contains(REFUSAL),
+        "{}",
+        parts[3]["output"]
+    );
+}
+
+/// A call that fails settles like any other outcome. Giving up in the middle of
+/// the decision loop would leave the items before it recorded and the ones after
+/// it open, and a card whose set no longer matches the row is one the client
+/// cannot answer: resubmitting what it was shown is a `decisions_mismatch`
+/// naming the items already settled.
+///
+/// The MCP gate cannot open two approvals in one park yet, so the pair is seeded
+/// onto the row, on a server whose tool always fails.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn continuation_settles_every_open_item_when_a_call_fails(pool: Pool<Postgres>) {
+    const CALL_FAILURE: &str = "Simulated read_file error";
+    let mut mocks = MockSet::new();
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[CALL_FAILURE], &[]));
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["FAILED-CALLS-ANSWER"]),
+        );
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[CALL_FAILURE]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                "call_probe",
+                "publish_approval_probe",
+                json!({}),
+            )]),
+        );
+    });
+
+    let (app_state, server, chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate_with_config(pool, mocks, |app_config| {
+            app_config.mcp_servers.insert(
+                "mock_mcp_error".to_string(),
+                mcp_server_config(
+                    &mock_mcp_base_url(),
+                    "/mcp/error",
+                    McpServerAuthenticationConfig::None,
+                ),
+            );
+            app_config.mcp_server_permissions.rules.insert(
+                "allow-mock-mcp-error".to_string(),
+                erato::config::McpServerPermissionRule::AllowAll {
+                    mcp_server_ids: vec!["mock_mcp_error".to_string()],
+                },
+            );
+        })
+        .await;
+
+    let mut content = parked_content.as_array().unwrap().clone();
+    let approval_request = content
+        .last_mut()
+        .expect("Expected the approval request last");
+    approval_request["mcp_server_id"] = json!("mock_mcp_error");
+    approval_request["approvals"] = json!([
+        {
+            "approval_id": "call_first",
+            "tool_call_id": "call_first",
+            "tool_name": "read_file",
+            "input": { "path": "first.txt" },
+        },
+        {
+            "approval_id": "call_second",
+            "tool_call_id": "call_second",
+            "tool_name": "read_file",
+            "input": { "path": "second.txt" },
+        },
+    ]);
+    let row = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raw_message = row.raw_message.clone();
+    raw_message["content"] = Value::Array(content);
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.raw_message = ActiveValue::Set(raw_message);
+    active
+        .update(&app_state.db)
+        .await
+        .expect("the two-item park persists");
 
     let continued = server
         .post("/api/v1beta/me/messages/continuestream")
         .with_bearer_token(TEST_JWT_TOKEN)
         .json(&json!({
             "message_id": assistant_message_id,
-            "decision": "approve",
+            "decisions": [
+                { "approval_id": "call_first", "decision": "approve" },
+                { "approval_id": "call_second", "decision": "approve" },
+            ],
         }))
         .await;
     continued.assert_status_ok();
-    let continued_events = parse_sse_events(&continued);
     assert_eq!(
-        extract_full_text(&continued_events),
-        "APPROVAL-CONTINUED-ANSWER"
+        extract_full_text(&parse_sse_events(&continued)),
+        "FAILED-CALLS-ANSWER"
     );
 
-    let continuation_bodies = continuation_recorder.bodies();
-    assert_eq!(continuation_bodies.len(), 1);
-    assert!(continuation_bodies[0].contains("call_probe"));
-
-    // One message, extended in place.
-    let resumed = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
-        .one(&db)
+    let resumed = Messages::find_by_id(assistant_message_id)
+        .one(&app_state.db)
         .await
         .unwrap()
-        .expect("Expected the resumed assistant message");
-    let resumed_content = resumed.raw_message["content"].as_array().unwrap().clone();
-    let content_types: Vec<&str> = resumed_content
+        .unwrap();
+    let parts = resumed.raw_message["content"].as_array().unwrap().clone();
+    let types: Vec<&str> = parts
         .iter()
         .map(|part| part["content_type"].as_str().unwrap())
         .collect();
     assert_eq!(
-        content_types,
-        vec!["tool_approval_request", "tool_approval", "tool_use", "text"]
+        types,
+        vec![
+            "tool_approval_request",
+            "tool_approval",
+            "tool_use",
+            "tool_approval",
+            "tool_use",
+            "text"
+        ],
+        "both items settle even though both calls failed"
     );
-    assert_eq!(resumed_content[1]["tool_call_id"], "call_probe");
-    assert_eq!(resumed_content[1]["always_allow"], false);
-    assert_eq!(resumed_content[2]["status"], "success");
+    assert_eq!(parts[2]["tool_call_id"], "call_first");
+    assert_eq!(parts[2]["status"], "error");
+    // The server answered with its own error: the row holds its words and
+    // no failure of Erato's.
+    assert_eq!(
+        parts[2]["output"]["error"],
+        "Simulated read_file error for path: first.txt"
+    );
     assert!(
-        serde_json::to_string(&resumed_content[2]["output"])
-            .unwrap()
-            .contains(TOOL_RESULT)
+        parts[2]["result_details"]["failure"].is_null(),
+        "{}",
+        parts[2]["result_details"]
     );
+    assert_eq!(parts[4]["tool_call_id"], "call_second");
+    assert_eq!(parts[4]["status"], "error");
     assert_eq!(
         chats::Entity::find_by_id(chat_id)
-            .one(&db)
+            .one(&app_state.db)
             .await
             .unwrap()
             .unwrap()
@@ -4699,7 +7737,10 @@ async fn test_continuestream_numbers_deltas_after_the_decision_and_call_parts(
             1,
             "{decision}: expected one terminal update for the gated call, got {tool_updates:?}"
         );
-        assert_eq!(tool_updates[0]["tool_call_id"], "call_probe");
+        assert_eq!(
+            tool_updates[0]["tool_call_id"],
+            generated_tool_call_id(assistant_message_id, 1, "call_probe")
+        );
         assert_eq!(tool_updates[0]["content_index"], parked_len + 1);
         assert_eq!(
             tool_updates[0]["status"],
@@ -4735,6 +7776,12 @@ async fn test_continuestream_numbers_deltas_after_the_decision_and_call_parts(
             .iter()
             .map(|part| part["content_type"].as_str().unwrap())
             .collect();
+        let settled = &resumed.raw_message["content"][3];
+        assert_eq!(settled["display"]["label"]["source"], "rules", "{decision}");
+        assert_eq!(
+            tool_updates[0]["display"], settled["display"],
+            "{decision}: the live update carries the display the row is stored with"
+        );
         let expected_decision_part = if decision == "reject" {
             "tool_rejection"
         } else {
@@ -4889,7 +7936,10 @@ async fn test_continuestream_denies_a_parked_tool_approval(pool: Pool<Postgres>)
             "text"
         ]
     );
-    assert_eq!(resumed_content[1]["tool_call_id"], "call_probe");
+    assert_eq!(
+        resumed_content[1]["tool_call_id"],
+        generated_tool_call_id(assistant_message_id, 1, "call_probe")
+    );
     assert_eq!(resumed_content[2]["status"], "error");
     assert_eq!(resumed_content[2]["output"]["status"], "rejected");
     assert_eq!(resumed_content[2]["output"]["error"], DENIAL);
@@ -5813,7 +8863,25 @@ async fn test_denied_mcp_tool_does_not_promote_a_same_named_client_tool(pool: Po
             namespace: Some("outlook".to_string()),
             description: "Reads a file from the mailbox".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
+            requires_client_registration: false,
             timeout_ms: None,
+            submission: None,
+            replay: Default::default(),
+            label: None,
+            durable: None,
+            child_access: Default::default(),
+            host_context: None,
+            child_context_arg: None,
+            child_context_input: None,
+            child_host_inputs: Vec::new(),
+            child_dispatch: None,
+            approval_scope: Default::default(),
+            called_by: Default::default(),
+            follows_tool: None,
+            max_calls_per_message: None,
+            invalidated_read_tools: None,
+            approval: Default::default(),
+            client_actions: Vec::new(),
         },
     );
     app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
@@ -6170,6 +9238,389 @@ async fn test_writes_off_offers_only_server_declared_read_only_mcp_tools(pool: P
     assert_eq!(offers[2], full_set, "writes back on restores the full set");
 }
 
+/// Two servers that offer the same tools: the model sees each tool under a
+/// name qualified with its server, and a call reaches the server its name
+/// names, under the tool's own name. Only the second server's `read_file`
+/// fails, so a call routed there would not succeed. Switching one server off
+/// for the chat does not rename the other's tools.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn same_named_tools_of_two_servers_are_qualified_and_reach_their_own_server(
+    pool: Pool<Postgres>,
+) {
+    const README: &str = "This is a mock README file.";
+    let recorder = RequestBodyRecorder::new();
+    let answered = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    {
+        let answered = answered.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[README], &[]))
+                .matcher(answered);
+            mock_llm_sse_response(then, build_openai_text_streaming_response(&["ROUTED"]));
+        });
+    }
+    {
+        let recorder = recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[], &[README]))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_tool_calls_streaming_response(&[(
+                    "call_read",
+                    "files__read_file",
+                    json!({ "path": "docs/readme.txt" }),
+                )]),
+            );
+        });
+    }
+
+    let (mut app_config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    for (server_id, path) in [("files", "/mcp/file"), ("broken_files", "/mcp/error")] {
+        app_config.mcp_servers.insert(
+            server_id.to_string(),
+            mcp_server_config(
+                &mock_mcp_base_url(),
+                path,
+                McpServerAuthenticationConfig::None,
+            ),
+        );
+    }
+    app_config.mcp_server_permissions.rules.insert(
+        "allow-both".to_string(),
+        erato::config::McpServerPermissionRule::AllowAll {
+            mcp_server_ids: vec!["files".to_string(), "broken_files".to_string()],
+        },
+    );
+    app_config.mcp_servers_global.approval = erato::config::McpToolApprovalConfig {
+        enabled: false,
+        allow_always: false,
+        ..Default::default()
+    };
+    let app_state = test_app_state(app_config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let server = app_server(app_state.clone());
+
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "read the readme" }))
+        .await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    assert_eq!(extract_full_text(&events), "ROUTED");
+
+    // In the servers' sorted order, as after every restart.
+    let offers = recorded_tool_offers(&recorder.bodies());
+    assert_eq!(offers.len(), 1, "{offers:?}");
+    assert_eq!(
+        offers[0],
+        vec![
+            "broken_files__list_files",
+            "broken_files__read_file",
+            "files__list_files",
+            "files__read_file",
+        ]
+    );
+
+    let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
+    let parts = message_content(&app_state, assistant_message_id).await;
+    let tool_use = parts
+        .iter()
+        .find(|part| part["content_type"] == "tool_use")
+        .expect("the call is stored");
+    assert_eq!(tool_use["tool_name"], "files__read_file");
+    assert_eq!(tool_use["status"], "success", "{tool_use}");
+    assert!(
+        tool_use["output"].to_string().contains(README),
+        "{tool_use}"
+    );
+
+    // Names are given before the chat's switches apply, so with the other
+    // server off, `files` keeps the names the model called it by.
+    let chat_id = extract_chat_id(&events).expect("Expected chat_id from the first turn");
+    put_chat_disabled_servers(&server, &chat_id, &["broken_files"]).await;
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "existing_chat_id": chat_id, "user_message": "and again" }))
+        .await;
+    response.assert_status_ok();
+    let offers = recorded_tool_offers(&answered.bodies());
+    assert_eq!(offers.len(), 2, "{offers:?}");
+    assert_eq!(offers[1], vec!["files__list_files", "files__read_file"]);
+    assert_eq!(extract_full_text(&parse_sse_events(&response)), "ROUTED");
+}
+
+/// A call the model makes by a qualified name parks under the server's own
+/// tool name, so the card and any standing decision name the tool as the
+/// server does. The other server that offered the probe is gone by the time
+/// the user approves, so the rebuilt tool set offers the probe under its own
+/// name: the approved call runs on its server and is still stored, and
+/// replayed to the model, under the name the model called, with the tool's
+/// own name for the row to show.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_continued_call_keeps_the_name_the_model_called_once_the_names_no_longer_collide(
+    pool: Pool<Postgres>,
+) {
+    const PUBLISHED: &str = "approval probe published";
+    const QUALIFIED: &str = "mock_mcp_approval_copy__publish_approval_probe";
+    let mut mocks = MockSet::new();
+    // By the final request the tool list offers the probe under its own
+    // name, so the qualified name reaches the model only in the replayed call.
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[PUBLISHED, QUALIFIED], &[]));
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["QUALIFIED-APPROVED"]),
+        );
+    });
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[QUALIFIED], &[PUBLISHED]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[("call_probe", QUALIFIED, json!({}))]),
+        );
+    });
+
+    let (app_state, server, _chat_id, assistant_message_id, parked_content) =
+        park_a_turn_on_the_approval_gate_with_config(pool, mocks, |app_config| {
+            app_config.mcp_servers.insert(
+                "mock_mcp_approval_copy".to_string(),
+                mcp_server_config(
+                    &mock_mcp_base_url(),
+                    "/mcp/legacy/approval-policy",
+                    McpServerAuthenticationConfig::None,
+                ),
+            );
+            app_config.mcp_server_permissions.rules.insert(
+                "allow-mock-mcp-copy".to_string(),
+                erato::config::McpServerPermissionRule::AllowAll {
+                    mcp_server_ids: vec!["mock_mcp_approval_copy".to_string()],
+                },
+            );
+        })
+        .await;
+
+    let approval_request = parked_content
+        .as_array()
+        .unwrap()
+        .last()
+        .expect("Expected the approval request last")
+        .clone();
+    assert_eq!(approval_request["content_type"], "tool_approval_request");
+    assert_eq!(approval_request["mcp_server_id"], "mock_mcp_approval_copy");
+    assert_eq!(approval_request["tool_name"], "publish_approval_probe");
+    let approvals = approval_request["approvals"].as_array().unwrap();
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(approvals[0]["tool_name"], "publish_approval_probe");
+    assert_eq!(approvals[0]["called_as"], QUALIFIED);
+    assert_eq!(
+        approvals[0]["display"]["tool_name"],
+        "publish_approval_probe"
+    );
+    let approval_id = approvals[0]["approval_id"].as_str().unwrap().to_string();
+
+    {
+        let mut reloadable = app_state.reloadable.write().await;
+        assert!(
+            reloadable
+                .mcp
+                .config
+                .mcp_servers
+                .remove("mock_mcp_approval")
+                .is_some()
+        );
+        let config = reloadable.mcp.config.clone();
+        reloadable.mcp.servers.reconfigure(&config).await;
+    }
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "message_id": assistant_message_id,
+            "decisions": [{ "approval_id": approval_id, "decision": "approve" }],
+        }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "QUALIFIED-APPROVED"
+    );
+
+    let parts = message_content(&app_state, assistant_message_id).await;
+    let tool_use = parts
+        .iter()
+        .find(|part| part["content_type"] == "tool_use" && part["tool_call_id"] == approval_id)
+        .expect("the approved call is stored");
+    assert_eq!(tool_use["status"], "success", "{tool_use}");
+    assert!(
+        tool_use["output"].to_string().contains(PUBLISHED),
+        "{tool_use}"
+    );
+    assert_eq!(tool_use["tool_name"], QUALIFIED);
+    assert_eq!(tool_use["display"]["tool_name"], "publish_approval_probe");
+}
+
+/// An MCP tool named like Erato's own `wait`: with waiting on, both are
+/// offered, Erato's as `wait` and the server's as `<server>__wait`, and each
+/// call reaches its own handler. The server's call is shown, live and stored,
+/// under the tool's own name.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn an_mcp_tool_named_like_the_wait_tool_is_offered_beside_it(pool: Pool<Postgres>) {
+    let answer = mock_mcp_server::MCP_WAIT_ANSWER;
+    let recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    mocks.mock(|when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[answer], &[]));
+        mock_llm_sse_response(then, build_openai_text_streaming_response(&["BOTH-WAITED"]));
+    });
+    {
+        let recorder = recorder.clone();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[], &[answer]))
+                .matcher(recorder);
+            mock_llm_sse_response(
+                then,
+                build_openai_tool_calls_streaming_response(&[
+                    ("call_erato_wait", "wait", json!({ "seconds": 1 })),
+                    ("call_queue_wait", "queue__wait", json!({})),
+                ]),
+            );
+        });
+    }
+
+    let (mut app_config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    app_config.mcp_servers.insert(
+        "queue".to_string(),
+        mcp_server_config(
+            &mock_mcp_base_url(),
+            "/mcp/builtin-names",
+            McpServerAuthenticationConfig::None,
+        ),
+    );
+    app_config.mcp_server_permissions.rules.insert(
+        "allow-queue".to_string(),
+        erato::config::McpServerPermissionRule::AllowAll {
+            mcp_server_ids: vec!["queue".to_string()],
+        },
+    );
+    app_config.mcp_servers_global.enable_wait = true;
+    app_config.mcp_servers_global.approval = erato::config::McpToolApprovalConfig {
+        enabled: false,
+        allow_always: false,
+        ..Default::default()
+    };
+    let app_state = test_app_state(app_config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let server = app_server(app_state.clone());
+
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "wait for the queue" }))
+        .await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    assert_eq!(extract_full_text(&events), "BOTH-WAITED");
+
+    let offers = recorded_tool_offers(&recorder.bodies());
+    assert_eq!(offers.len(), 1, "{offers:?}");
+    for name in ["queue__wait", "wait"] {
+        assert_eq!(
+            offers[0].iter().filter(|offered| *offered == name).count(),
+            1,
+            "{name} is offered once: {offers:?}"
+        );
+    }
+
+    let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
+    let parts = message_content(&app_state, assistant_message_id).await;
+    // Erato keeps the model's call id after a prefix of its own.
+    let is_call = |part: &Value, call_id: &str| {
+        part["tool_call_id"]
+            .as_str()
+            .is_some_and(|id| id.ends_with(&format!(":{call_id}")))
+    };
+    let stored = |call_id: &str| {
+        parts
+            .iter()
+            .find(|part| part["content_type"] == "tool_use" && is_call(part, call_id))
+            .unwrap_or_else(|| panic!("{call_id} is stored: {parts:?}"))
+            .clone()
+    };
+    let erato_wait = stored("call_erato_wait");
+    assert_eq!(erato_wait["tool_name"], "wait");
+    assert_eq!(erato_wait["status"], "success", "{erato_wait}");
+    assert!(
+        !erato_wait["output"].to_string().contains(answer),
+        "{erato_wait}"
+    );
+    let queue_wait = stored("call_queue_wait");
+    assert_eq!(queue_wait["tool_name"], "queue__wait");
+    assert_eq!(queue_wait["status"], "success", "{queue_wait}");
+    assert!(
+        queue_wait["output"].to_string().contains(answer),
+        "{queue_wait}"
+    );
+    assert_eq!(queue_wait["display"]["tool_name"], "wait");
+
+    // Every live update of the server's call, from its first, carries the
+    // tool's own name to show.
+    let updates: Vec<Value> = events
+        .iter()
+        .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
+        .filter(|json| {
+            json["message_type"] == "tool_call_update" && is_call(json, "call_queue_wait")
+        })
+        .collect();
+    assert!(!updates.is_empty());
+    assert!(
+        updates
+            .iter()
+            .all(|update| update["display"]["tool_name"] == "wait"),
+        "{updates:?}"
+    );
+}
+
 /// With writes off the client-action tool is withheld even though the action
 /// facet declares client actions, while top-level client tools — read-only by
 /// contract — stay offered.
@@ -6203,7 +9654,25 @@ async fn test_writes_off_withholds_client_actions_but_keeps_client_tools(pool: P
             namespace: None,
             description: "A probe client tool".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
+            requires_client_registration: false,
             timeout_ms: None,
+            submission: None,
+            replay: Default::default(),
+            label: None,
+            durable: None,
+            child_access: Default::default(),
+            host_context: None,
+            child_context_arg: None,
+            child_context_input: None,
+            child_host_inputs: Vec::new(),
+            child_dispatch: None,
+            approval_scope: Default::default(),
+            called_by: Default::default(),
+            follows_tool: None,
+            max_calls_per_message: None,
+            invalidated_read_tools: None,
+            approval: Default::default(),
+            client_actions: Vec::new(),
         },
     );
     app_config.facets.tool_call_allowlist = vec!["client/*".to_string()];
@@ -6746,7 +10215,25 @@ async fn test_disabled_mcp_server_does_not_promote_a_same_named_client_tool(pool
             namespace: Some("outlook".to_string()),
             description: "Reads a file from the mailbox".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
+            requires_client_registration: false,
             timeout_ms: None,
+            submission: None,
+            replay: Default::default(),
+            label: None,
+            durable: None,
+            child_access: Default::default(),
+            host_context: None,
+            child_context_arg: None,
+            child_context_input: None,
+            child_host_inputs: Vec::new(),
+            child_dispatch: None,
+            approval_scope: Default::default(),
+            called_by: Default::default(),
+            follows_tool: None,
+            max_calls_per_message: None,
+            invalidated_read_tools: None,
+            approval: Default::default(),
+            client_actions: Vec::new(),
         },
     );
     app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
@@ -7328,7 +10815,25 @@ async fn test_disabled_mcp_tool_does_not_promote_a_same_named_client_tool(pool: 
             namespace: Some("outlook".to_string()),
             description: "Reads a file from the mailbox".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
+            requires_client_registration: false,
             timeout_ms: None,
+            submission: None,
+            replay: Default::default(),
+            label: None,
+            durable: None,
+            child_access: Default::default(),
+            host_context: None,
+            child_context_arg: None,
+            child_context_input: None,
+            child_host_inputs: Vec::new(),
+            child_dispatch: None,
+            approval_scope: Default::default(),
+            called_by: Default::default(),
+            follows_tool: None,
+            max_calls_per_message: None,
+            invalidated_read_tools: None,
+            approval: Default::default(),
+            client_actions: Vec::new(),
         },
     );
     app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
@@ -7670,6 +11175,29 @@ async fn approval_policy_app_config(
 
 /// Mocks for a turn that calls `tool` once and then answers `answer` after
 /// the tool's result reached the model.
+/// `one_tool_call_then_answer` for a refused call, which never produces a
+/// tool result: the second turn keys on the refusal instead.
+fn one_tool_call_then_answer_after_refusal(tool: &'static str, answer: &'static str) -> MockSet {
+    const REFUSAL: &str = "denied this tool call";
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[REFUSAL], &[]));
+        mock_llm_sse_response(then, build_openai_text_streaming_response(&[answer]));
+    });
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[], &[REFUSAL]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[("call_probe", tool, json!({}))]),
+        );
+    });
+    mocks
+}
+
 fn one_tool_call_then_answer(
     tool: &'static str,
     tool_result: &'static str,
@@ -7710,6 +11238,19 @@ async fn generation_state(db: &sea_orm::DatabaseConnection, chat_id: Uuid) -> Op
         .unwrap()
         .unwrap()
         .generation_state
+}
+
+/// The `allowed_by` of every settled `tool_call_update`.
+fn tool_update_allowed_by(events: &[crate::test_utils::Event]) -> Vec<Value> {
+    events
+        .iter()
+        .filter_map(|event| serde_json::from_str::<Value>(&event.data).ok())
+        .filter(|event| {
+            event["message_type"] == "tool_call_update"
+                && matches!(event["status"].as_str(), Some("success" | "error"))
+        })
+        .map(|event| event["allowed_by"].clone())
+        .collect()
 }
 
 /// A user's "ask" decision escalates a tool the policy would run unasked:
@@ -7836,6 +11377,170 @@ async fn test_ask_decision_parks_a_policy_auto_tool(pool: Pool<Postgres>) {
     assert_eq!(settings["settings"][0]["decision"], "ask");
 }
 
+/// "Never allow" refuses this call and stores the denial, without needing
+/// `allow_always`.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_reject_always_stores_a_standing_denial(pool: Pool<Postgres>) {
+    let (app_config, _llm) = approval_policy_app_config(
+        one_tool_call_then_answer_after_refusal(
+            "publish_approval_probe",
+            "REFUSED-CONTINUED-ANSWER",
+        ),
+        erato::config::McpToolApprovalConfig {
+            enabled: true,
+            preset: erato::config::McpToolApprovalPreset::Restrictive,
+            // Off on purpose: the standing refusal must not depend on it.
+            allow_always: false,
+        },
+    )
+    .await;
+    let app_state = test_app_state(app_config, pool).await;
+    let user = get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let db = app_state.db.clone();
+    let server = app_server(app_state);
+
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "read the fixture" }))
+        .await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(&events)).unwrap();
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "message_id": assistant_message_id,
+            "decision": "reject_always",
+        }))
+        .await;
+    continued.assert_status_ok();
+    assert_eq!(
+        extract_full_text(&parse_sse_events(&continued)),
+        "REFUSED-CONTINUED-ANSWER"
+    );
+
+    let resumed = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
+        .one(&db)
+        .await
+        .unwrap()
+        .expect("Expected the resumed assistant message");
+    assert_eq!(
+        content_types(&resumed),
+        vec![
+            "tool_approval_request",
+            "tool_rejection",
+            "tool_use",
+            "text"
+        ]
+    );
+    assert_eq!(resumed.raw_message["content"][1]["never_allow"], true);
+    assert_eq!(
+        erato::models::user_tool_approval_setting::find_active_decision(
+            &db,
+            user.id,
+            "mock_mcp_approval",
+            "publish_approval_probe"
+        )
+        .await
+        .unwrap(),
+        Some(erato::models::user_tool_approval_setting::UserToolDecision::Denied)
+    );
+
+    // The settings roster agrees with the decision taken in the chat.
+    let tools = server
+        .get("/api/v1beta/me/mcp_servers/mock_mcp_approval/tools")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    tools.assert_status_ok();
+    let tools: Value = tools.json();
+    let denied = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "publish_approval_probe")
+        .expect("Expected the fixture tool on the roster");
+    assert_eq!(denied["user_decision"], "denied");
+    assert_eq!(denied["effective"], "denied");
+}
+
+/// A one-off refusal leaves nothing behind: the next call asks again.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+/// - `sse-streaming`
+/// - `uses-mocked-llm`
+/// - `uses-mock-mcp`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_reject_once_stores_nothing(pool: Pool<Postgres>) {
+    let (app_config, _llm) = approval_policy_app_config(
+        one_tool_call_then_answer_after_refusal("publish_approval_probe", "REFUSED-ONCE-ANSWER"),
+        erato::config::McpToolApprovalConfig {
+            enabled: true,
+            preset: erato::config::McpToolApprovalPreset::Restrictive,
+            allow_always: false,
+        },
+    )
+    .await;
+    let app_state = test_app_state(app_config, pool).await;
+    let user = get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let db = app_state.db.clone();
+    let server = app_server(app_state);
+
+    let response = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "read the fixture" }))
+        .await;
+    response.assert_status_ok();
+    let assistant_message_id = Uuid::parse_str(&assistant_message_id_from_events(
+        &parse_sse_events(&response),
+    ))
+    .unwrap();
+
+    let continued = server
+        .post("/api/v1beta/me/messages/continuestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({
+            "message_id": assistant_message_id,
+            "decision": "reject",
+        }))
+        .await;
+    continued.assert_status_ok();
+
+    let resumed = erato::db::entity::messages::Entity::find_by_id(assistant_message_id)
+        .one(&db)
+        .await
+        .unwrap()
+        .expect("Expected the resumed assistant message");
+    assert_eq!(resumed.raw_message["content"][1]["never_allow"], false);
+    assert_eq!(
+        erato::models::user_tool_approval_setting::find_active_decision(
+            &db,
+            user.id,
+            "mock_mcp_approval",
+            "publish_approval_probe"
+        )
+        .await
+        .unwrap(),
+        None
+    );
+}
+
 /// "Always allow" on the card of a tool the user had put on ask replaces the
 /// ask: the user chose the wider decision there.
 ///
@@ -7912,6 +11617,12 @@ async fn test_approve_always_replaces_an_ask_decision(pool: Pool<Postgres>) {
         vec!["tool_approval_request", "tool_approval", "tool_use", "text"]
     );
     assert_eq!(resumed.raw_message["content"][1]["always_allow"], true);
+    // The card is the record of this decision.
+    assert!(
+        resumed.raw_message["content"][2]
+            .get("allowed_by")
+            .is_none()
+    );
     assert_eq!(
         erato::models::user_tool_approval_setting::find_active_decision(
             &db,
@@ -7999,6 +11710,8 @@ async fn test_ask_decision_is_inert_while_approvals_are_disabled(pool: Pool<Post
         .expect("Expected the assistant message");
     assert_eq!(content_types(&completed), vec!["tool_use", "text"]);
     assert_eq!(completed.raw_message["content"][0]["status"], "success");
+    assert_eq!(completed.raw_message["content"][0]["allowed_by"], "policy");
+    assert_eq!(tool_update_allowed_by(&events), vec![json!("policy")]);
     assert_eq!(
         generation_state(&db, chat_id).await.as_deref(),
         Some("completed")
@@ -8083,7 +11796,1010 @@ async fn test_always_allow_bypasses_a_policy_ask_tool(pool: Pool<Postgres>) {
             .contains(TOOL_RESULT)
     );
     assert_eq!(
+        completed.raw_message["content"][0]["allowed_by"],
+        "always_allow"
+    );
+    assert_eq!(tool_update_allowed_by(&events), vec![json!("always_allow")]);
+    assert_eq!(
         generation_state(&db, chat_id).await.as_deref(),
         Some("completed")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Re-anchoring submits onto system-delivered rows (ERMAIN-778)
+// ---------------------------------------------------------------------------
+
+/// Insert a message row directly, so a delivered task result and its reaction
+/// can be staged without running the delivery path (which does not exist yet).
+async fn seed_row(
+    db: &sea_orm::DatabaseConnection,
+    chat_id: Uuid,
+    previous: Option<Uuid>,
+    role: &str,
+    input_parameters: Option<Value>,
+    generation_parameters: Option<Value>,
+) -> Uuid {
+    use erato::db::entity::messages;
+    let id = Uuid::new_v4();
+    messages::ActiveModel {
+        id: ActiveValue::Set(id),
+        chat_id: ActiveValue::Set(chat_id),
+        previous_message_id: ActiveValue::Set(previous),
+        is_message_in_active_thread: ActiveValue::Set(true),
+        raw_message: ActiveValue::Set(json!({
+            "role": role,
+            "content": [{ "content_type": "text", "text": "x" }],
+        })),
+        input_parameters: ActiveValue::Set(input_parameters),
+        generation_parameters: ActiveValue::Set(generation_parameters),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .expect("Failed to seed message")
+    .id
+}
+
+fn task_result_input_parameters() -> Value {
+    json!({
+        "task_result": {
+            "delivery_id": Uuid::new_v4(),
+            "child_chat_id": Uuid::new_v4(),
+            "result_message_id": Uuid::new_v4(),
+            "status": "completed",
+            "scheduling": "when_idle",
+            "sequence": 0,
+        }
+    })
+}
+
+async fn seed_origin_chat(db: &sea_orm::DatabaseConnection) -> Uuid {
+    let user = get_or_create_user(db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    chats::ActiveModel {
+        owner_user_id: ActiveValue::Set(user.id.to_string()),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .expect("Failed to insert chat")
+    .id
+}
+
+/// Nothing below the anchor, or only the user's own rows: leave it alone.
+///
+/// Branching below a user's own later turn is a feature, not a bug to fix.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn resolving_the_delivered_tip_is_a_noop_without_system_rows(pool: Pool<Postgres>) {
+    let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let chat_id = seed_origin_chat(&db).await;
+
+    let user_row = seed_row(&db, chat_id, None, "user", None, None).await;
+    let assistant_row = seed_row(&db, chat_id, Some(user_row), "assistant", None, None).await;
+
+    assert_eq!(
+        erato::models::message::resolve_system_delivered_tip(&db, &chat_id, &assistant_row)
+            .await
+            .expect("resolves"),
+        None,
+        "an anchor with nothing below it must not move"
+    );
+
+    // A row the user wrote below the anchor also stops the walk.
+    seed_row(&db, chat_id, Some(assistant_row), "user", None, None).await;
+    assert_eq!(
+        erato::models::message::resolve_system_delivered_tip(&db, &chat_id, &assistant_row)
+            .await
+            .expect("resolves"),
+        None,
+        "a user-authored row below the anchor must not be walked past"
+    );
+}
+
+/// The walk stops on the deepest system row, through several deliveries.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn resolving_the_delivered_tip_walks_past_results_and_reactions(pool: Pool<Postgres>) {
+    let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let chat_id = seed_origin_chat(&db).await;
+    let reaction_params = json!({ "initiator": "task_result" });
+
+    let user_row = seed_row(&db, chat_id, None, "user", None, None).await;
+    let anchor = seed_row(&db, chat_id, Some(user_row), "assistant", None, None).await;
+
+    // A delivered result with no reaction yet is itself a legal anchor: that
+    // is the steady state for a `silent` delivery.
+    let tr1 = seed_row(
+        &db,
+        chat_id,
+        Some(anchor),
+        "user",
+        Some(task_result_input_parameters()),
+        None,
+    )
+    .await;
+    assert_eq!(
+        erato::models::message::resolve_system_delivered_tip(&db, &chat_id, &anchor)
+            .await
+            .expect("resolves"),
+        Some(tr1)
+    );
+
+    let a2 = seed_row(
+        &db,
+        chat_id,
+        Some(tr1),
+        "assistant",
+        None,
+        Some(reaction_params.clone()),
+    )
+    .await;
+    let tr2 = seed_row(
+        &db,
+        chat_id,
+        Some(a2),
+        "user",
+        Some(task_result_input_parameters()),
+        None,
+    )
+    .await;
+    let a3 = seed_row(
+        &db,
+        chat_id,
+        Some(tr2),
+        "assistant",
+        None,
+        Some(reaction_params),
+    )
+    .await;
+
+    assert_eq!(
+        erato::models::message::resolve_system_delivered_tip(&db, &chat_id, &anchor)
+            .await
+            .expect("resolves"),
+        Some(a3),
+        "the walk must reach the deepest system row, not the first"
+    );
+}
+
+/// A REGENERATED reaction carries no `initiator` marker, and must still be
+/// walked past.
+///
+/// Regenerating rebuilds the turn's generation parameters through the ordinary
+/// request path, which writes no initiator. Keying on the marker alone stops
+/// the walk one row short, and the submit then deactivates the answer the user
+/// just pressed regenerate for. Mutation: drop the
+/// `is_task_result AND role = 'assistant'` clause from the CTE's recursive
+/// term and this fails.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn resolving_the_delivered_tip_walks_past_a_regenerated_reaction(pool: Pool<Postgres>) {
+    let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let chat_id = seed_origin_chat(&db).await;
+
+    let user_row = seed_row(&db, chat_id, None, "user", None, None).await;
+    let anchor = seed_row(&db, chat_id, Some(user_row), "assistant", None, None).await;
+    let tr1 = seed_row(
+        &db,
+        chat_id,
+        Some(anchor),
+        "user",
+        Some(task_result_input_parameters()),
+        None,
+    )
+    .await;
+    // No `initiator`: exactly what regenerate writes.
+    let regenerated = seed_row(
+        &db,
+        chat_id,
+        Some(tr1),
+        "assistant",
+        None,
+        Some(json!({ "generation_chat_provider_id": "mock" })),
+    )
+    .await;
+
+    assert_eq!(
+        erato::models::message::resolve_system_delivered_tip(&db, &chat_id, &anchor)
+            .await
+            .expect("resolves"),
+        Some(regenerated),
+        "a regenerated reaction has no initiator marker and would otherwise be branched away"
+    );
+}
+
+/// The walk stops expanding at a user's own turn.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn resolving_the_delivered_tip_stops_at_a_user_turn(pool: Pool<Postgres>) {
+    let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let chat_id = seed_origin_chat(&db).await;
+
+    let user_row = seed_row(&db, chat_id, None, "user", None, None).await;
+    let anchor = seed_row(&db, chat_id, Some(user_row), "assistant", None, None).await;
+    let tr1 = seed_row(
+        &db,
+        chat_id,
+        Some(anchor),
+        "user",
+        Some(task_result_input_parameters()),
+        None,
+    )
+    .await;
+    let a2 = seed_row(
+        &db,
+        chat_id,
+        Some(tr1),
+        "assistant",
+        None,
+        Some(json!({ "initiator": "task_result" })),
+    )
+    .await;
+    let u2 = seed_row(&db, chat_id, Some(a2), "user", None, None).await;
+    seed_row(&db, chat_id, Some(u2), "assistant", None, None).await;
+
+    assert_eq!(
+        erato::models::message::resolve_system_delivered_tip(&db, &chat_id, &anchor)
+            .await
+            .expect("resolves"),
+        Some(a2),
+        "the walk must stop at the user's own later turn, branching it as today"
+    );
+}
+
+/// Submit through the real endpoint and prove the handler USES the walk.
+///
+/// The tests above pin `resolve_system_delivered_tip` itself; this one pins the
+/// wiring, which is a separate failure. Deleting the call in
+/// `run_message_submit_task` leaves every one of them green while a stale
+/// client silently branches away a delivered result.
+///
+/// Also pins the gate: with `delegation.tasks.enabled` off the anchor must not
+/// move, because the walk must not run in a deployment that never delivers.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn submit_reanchors_onto_a_delivered_task_result_only_when_enabled(pool: Pool<Postgres>) {
+    for tasks_enabled in [true, false] {
+        let (mut app_config, _mock) = setup_mock_llm_server(None).await;
+        app_config.delegation.tasks.enabled = tasks_enabled;
+        let app_state = test_app_state(app_config, pool.clone()).await;
+        let db = app_state.db.clone();
+
+        let user = get_or_create_user(&db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+            .await
+            .expect("Failed to create user");
+        let chat_id = chats::ActiveModel {
+            owner_user_id: ActiveValue::Set(user.id.to_string()),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .expect("Failed to insert chat")
+        .id;
+
+        // U1 -> A1 (the row a stale client last saw) -> TR1 -> A2
+        let u1 = seed_row(&db, chat_id, None, "user", None, None).await;
+        let a1 = seed_row(&db, chat_id, Some(u1), "assistant", None, None).await;
+        let tr1 = seed_row(
+            &db,
+            chat_id,
+            Some(a1),
+            "user",
+            Some(task_result_input_parameters()),
+            None,
+        )
+        .await;
+        let a2 = seed_row(
+            &db,
+            chat_id,
+            Some(tr1),
+            "assistant",
+            None,
+            Some(json!({ "initiator": "task_result" })),
+        )
+        .await;
+
+        let app: Router = router(app_state.clone())
+            .split_for_parts()
+            .0
+            .with_state(app_state);
+        let server =
+            TestServer::new(app.into_make_service()).expect("Failed to create test server");
+
+        let response = server
+            .post("/api/v1beta/me/messages/submitstream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&json!({
+                "user_message": "a reply from a client that has not caught up",
+                "previous_message_id": a1.to_string(),
+            }))
+            .await;
+        response.assert_status_ok();
+
+        let saved: Value = parse_sse_events(&response)
+            .into_iter()
+            .find(|event| event.event_type == "user_message_saved")
+            .map(|event| {
+                serde_json::from_str(&event.data).expect("user_message_saved data is JSON")
+            })
+            .expect("expected a user_message_saved event");
+
+        let reported_anchor = saved["message"]["previous_message_id"]
+            .as_str()
+            .expect("the saved user message must report its anchor");
+
+        if tasks_enabled {
+            assert_eq!(
+                reported_anchor,
+                a2.to_string(),
+                "the submit must be re-anchored below the delivered result and its reaction"
+            );
+            for (label, id) in [("task result", tr1), ("reaction", a2)] {
+                let row = Messages::find_by_id(id)
+                    .one(&db)
+                    .await
+                    .expect("query")
+                    .expect("row");
+                assert!(
+                    row.is_message_in_active_thread,
+                    "the {label} row must stay on the active thread"
+                );
+            }
+        } else {
+            assert_eq!(
+                reported_anchor,
+                a1.to_string(),
+                "with the gate off the client's own anchor must be honoured exactly as before"
+            );
+        }
+    }
+}
+
+/// Seed a delegated child of `origin_chat_id` whose result was already
+/// delivered into the `delivered_into` row of that origin chat.
+///
+/// Hand-written because nothing in the tree writes a `result_delivery` yet —
+/// the writer is ERMAIN-780 — so the reconciler below has no other way to meet
+/// a realistic row. Built through `ChatConfiguration` rather than raw JSON, so
+/// what is stored is the shape the writer will actually produce.
+async fn seed_delivered_child(
+    db: &sea_orm::DatabaseConnection,
+    origin_chat_id: Uuid,
+    origin_message_id: Uuid,
+    delivered_into: Uuid,
+    redeliveries: u32,
+) -> Uuid {
+    use erato::models::chat::{
+        ChatConfiguration, ChatProvenance, ChatProvenanceKind, ResultDelivery, ResultDeliveryState,
+    };
+
+    let user = get_or_create_user(db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+    let configuration = ChatConfiguration {
+        assistant_id: None,
+        provenance: Some(ChatProvenance {
+            kind: ChatProvenanceKind::Delegation,
+            origin_chat_id: Some(origin_chat_id),
+            origin_message_id: Some(origin_message_id),
+            parent_message_id: None,
+            origin_assistant_id: None,
+            rebase_cutoff: None,
+            depth: 1,
+            adopted_at: None,
+            legacy_expected_output: None,
+            legacy_constraints: None,
+            run_mode: None,
+            result_delivery: Some(ResultDelivery {
+                state: ResultDeliveryState::Delivered,
+                delivery_id: Uuid::new_v4(),
+                result_message_id: Some(Uuid::new_v4()),
+                status: "completed".to_string(),
+                reason: None,
+                claimed_by: Some("a-replica-that-has-gone".to_string()),
+                claimed_at: Some(Utc::now().into()),
+                message_id: Some(delivered_into),
+                reaction_message_id: Some(Uuid::new_v4()),
+                attempts: 1,
+                redeliveries,
+                redelivery_of: None,
+                sequence: redeliveries,
+                model: None,
+                at: Utc::now().into(),
+            }),
+            retry_of: None,
+        }),
+        task: None,
+    };
+
+    chats::ActiveModel {
+        owner_user_id: ActiveValue::Set(user.id.to_string()),
+        assistant_configuration: ActiveValue::Set(Some(
+            configuration.to_json().expect("configuration serializes"),
+        )),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .expect("Failed to insert delegated child chat")
+    .id
+}
+
+/// Take a row off the active thread, the way a branch write does.
+async fn deactivate_row(db: &sea_orm::DatabaseConnection, message_id: Uuid) {
+    let row = Messages::find_by_id(message_id)
+        .one(db)
+        .await
+        .expect("query")
+        .expect("row");
+    let mut active: erato::db::entity::messages::ActiveModel = row.into();
+    active.is_message_in_active_thread = ActiveValue::Set(false);
+    active.update(db).await.expect("row deactivates");
+}
+
+async fn read_result_delivery(db: &sea_orm::DatabaseConnection, chat_id: Uuid) -> Value {
+    let row = chats::Entity::find_by_id(chat_id)
+        .one(db)
+        .await
+        .expect("query")
+        .expect("chat");
+    row.assistant_configuration.expect("configuration")["provenance"]["result_delivery"].clone()
+}
+
+/// The first branch re-queues a delivered result; a second one closes it.
+///
+/// `requeue_or_supersede_branched_deliveries` and both its call sites are
+/// deletable with the whole suite green today, because nothing writes a
+/// `result_delivery` until ERMAIN-780 lands. That leaves the requeue/supersede
+/// branch, the `redeliveries = 0` cap, the `NOT EXISTS` recheck and the
+/// `RETURNING` classification entirely unexercised. Hand-seeded here so the
+/// rule is pinned before its writer arrives rather than after.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_branched_delivery_requeues_once_and_is_superseded_after_that(pool: Pool<Postgres>) {
+    let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let origin_chat_id = seed_origin_chat(&db).await;
+
+    // U1 -> A1 -> TR1 (the delivered result) -> A2 (the reaction to it)
+    let u1 = seed_row(&db, origin_chat_id, None, "user", None, None).await;
+    let a1 = seed_row(&db, origin_chat_id, Some(u1), "assistant", None, None).await;
+    let tr1 = seed_row(
+        &db,
+        origin_chat_id,
+        Some(a1),
+        "user",
+        Some(task_result_input_parameters()),
+        None,
+    )
+    .await;
+    let a2 = seed_row(
+        &db,
+        origin_chat_id,
+        Some(tr1),
+        "assistant",
+        None,
+        Some(json!({ "initiator": "task_result" })),
+    )
+    .await;
+
+    let first_branch = seed_delivered_child(&db, origin_chat_id, u1, tr1, 0).await;
+    let already_redelivered = seed_delivered_child(&db, origin_chat_id, u1, tr1, 1).await;
+
+    // A third child on its OWN origin turn, which the branch write also removes.
+    // Both children above hang off `u1`, and `u1` stays on the active thread, so
+    // without this row the origin-liveness half of `requeue_cond` is never the
+    // discriminator — the requeue/supersede split is decided purely by
+    // `redeliveries`. Delete the whole `AND EXISTS (… om.is_message_in_active_thread)`
+    // clause and every other assertion here still holds, while in production a
+    // result from a turn the user rewrote is re-delivered onto the new branch
+    // instead of being closed as superseded.
+    let u2 = seed_row(&db, origin_chat_id, Some(a2), "user", None, None).await;
+    let branched_origin = seed_delivered_child(&db, origin_chat_id, u2, tr1, 0).await;
+
+    // While the result is still on the active thread there is nothing to fix.
+    let quiet = erato::models::chat::requeue_or_supersede_branched_deliveries(&db, &origin_chat_id)
+        .await
+        .expect("reconciles");
+    assert!(
+        quiet.requeued.is_empty() && quiet.superseded.is_empty(),
+        "a delivery still on the active thread must be left alone"
+    );
+
+    // The branch write: everything below A1 leaves the active thread.
+    for row in [tr1, a2, u2] {
+        deactivate_row(&db, row).await;
+    }
+
+    let outcome =
+        erato::models::chat::requeue_or_supersede_branched_deliveries(&db, &origin_chat_id)
+            .await
+            .expect("reconciles");
+    assert_eq!(
+        outcome.requeued,
+        vec![first_branch],
+        "a result branched away for the first time must be queued again"
+    );
+    let mut superseded_ids = outcome.superseded.clone();
+    superseded_ids.sort();
+    let mut expected_superseded = vec![already_redelivered, branched_origin];
+    expected_superseded.sort();
+    assert_eq!(
+        superseded_ids, expected_superseded,
+        "both a spent redelivery budget and a dead origin turn close a delivery"
+    );
+
+    let requeued = read_result_delivery(&db, first_branch).await;
+    assert_eq!(requeued["state"], "pending");
+    assert_eq!(requeued["redeliveries"], 1);
+    assert_eq!(
+        requeued["sequence"], 1,
+        "the next delivery is the second one the reader sees"
+    );
+    assert!(
+        requeued["message_id"].is_null(),
+        "the row that was branched away must be forgotten, or the recheck would skip it forever"
+    );
+    assert!(
+        requeued["reaction_message_id"].is_null(),
+        "its reaction went with it"
+    );
+    assert!(
+        requeued["claimed_by"].is_null() && requeued["claimed_at"].is_null(),
+        "a requeued delivery is unclaimed, or no replica could take it"
+    );
+    assert!(
+        requeued["redelivery_of"].is_string(),
+        "the attempt being replaced is recorded"
+    );
+
+    // The discriminator: this one still had its full redelivery budget, so the
+    // only thing that can have closed it is that its origin turn is gone.
+    let branched = read_result_delivery(&db, branched_origin).await;
+    assert_eq!(branched["state"], "superseded");
+    assert_eq!(branched["reason"], "origin_branched");
+    assert_eq!(
+        branched["redeliveries"], 0,
+        "closed by the rewritten origin turn, not by a spent redelivery budget"
+    );
+
+    let superseded = read_result_delivery(&db, already_redelivered).await;
+    assert_eq!(superseded["state"], "superseded");
+    assert_eq!(superseded["reason"], "origin_branched");
+    assert_eq!(
+        superseded["message_id"].as_str(),
+        Some(tr1.to_string().as_str()),
+        "a superseded record keeps pointing at what it delivered, for diagnosis"
+    );
+}
+
+/// The regenerate route must actually call the reconciler.
+///
+/// The test above pins the SQL. Deleting the call site leaves it green while a
+/// real branch strands the delivery forever, so the wiring is its own test:
+/// one child, one real regenerate, one state change.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_regenerate_reconciles_the_delivery_it_branched_away(pool: Pool<Postgres>) {
+    let (mut app_config, _mock) = setup_mock_llm_server(None).await;
+    app_config.delegation.tasks.enabled = true;
+    let app_state = test_app_state(app_config, pool).await;
+    let db = app_state.db.clone();
+
+    let _user = get_or_create_user(&db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .expect("Failed to create user");
+
+    let app: Router = router(app_state.clone())
+        .split_for_parts()
+        .0
+        .with_state(app_state);
+    let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
+
+    let submit = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "user_message": "the turn a task was dispatched from" }))
+        .await;
+    submit.assert_status_ok();
+
+    let assistant_message_id = parse_sse_events(&submit)
+        .iter()
+        .find_map(|event| {
+            if let Ok(json) = serde_json::from_str::<Value>(&event.data)
+                && json["message_type"] == "assistant_message_completed"
+            {
+                return json["message_id"]
+                    .as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok());
+            }
+            None
+        })
+        .expect("Expected assistant_message_completed event with message_id");
+
+    let assistant_row = Messages::find_by_id(assistant_message_id)
+        .one(&db)
+        .await
+        .expect("query")
+        .expect("the assistant row");
+    let origin_chat_id = assistant_row.chat_id;
+    let origin_message_id = assistant_row
+        .previous_message_id
+        .expect("the assistant row answers a user turn");
+
+    // The task's result landed below that answer, and was reacted to.
+    let tr1 = seed_row(
+        &db,
+        origin_chat_id,
+        Some(assistant_message_id),
+        "user",
+        Some(task_result_input_parameters()),
+        None,
+    )
+    .await;
+    seed_row(
+        &db,
+        origin_chat_id,
+        Some(tr1),
+        "assistant",
+        None,
+        Some(json!({ "initiator": "task_result" })),
+    )
+    .await;
+
+    let child = seed_delivered_child(&db, origin_chat_id, origin_message_id, tr1, 0).await;
+
+    let regenerate = server
+        .post("/api/v1beta/me/messages/regeneratestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({ "current_message_id": assistant_message_id.to_string() }))
+        .await;
+    regenerate.assert_status_ok();
+
+    assert!(
+        !Messages::find_by_id(tr1)
+            .one(&db)
+            .await
+            .expect("query")
+            .expect("the task result row")
+            .is_message_in_active_thread,
+        "the regenerate must have branched the delivered result away, or this test proves nothing"
+    );
+
+    let delivery = read_result_delivery(&db, child).await;
+    assert_eq!(
+        delivery["state"], "pending",
+        "the route must re-queue the delivery it just branched away"
+    );
+    assert_eq!(delivery["redeliveries"], 1);
+}
+
+/// Optional client tools require both normal allowlisting and current client readiness.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_optional_client_tools_follow_registration_without_changing_legacy_tools(
+    pool: Pool<Postgres>,
+) {
+    let recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    let captured = recorder.clone();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(captured);
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["READY-TOOLS-ANSWER"]),
+        );
+    });
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    for (namespace, name, required) in [
+        ("desktop", "search_sidecar_index", true),
+        ("outlook", "fetch_availability", false),
+        ("excluded", "not_allowlisted", true),
+    ] {
+        config.client_tools.tools.insert(
+            name.into(),
+            ClientToolConfig {
+                name: name.into(),
+                namespace: Some(namespace.into()),
+                description: "Read-only test tool".into(),
+                parameters: r#"{"type":"object","properties":{}}"#.into(),
+                requires_client_registration: required,
+                timeout_ms: None,
+                submission: None,
+                replay: Default::default(),
+                label: None,
+                durable: None,
+                child_access: Default::default(),
+                host_context: None,
+                child_context_arg: None,
+                child_context_input: None,
+                child_host_inputs: Vec::new(),
+                child_dispatch: None,
+                approval_scope: Default::default(),
+                called_by: Default::default(),
+                follows_tool: None,
+                max_calls_per_message: None,
+                invalidated_read_tools: None,
+                approval: Default::default(),
+                client_actions: Vec::new(),
+            },
+        );
+    }
+    config.facets.tool_call_allowlist = vec!["desktop/*".into(), "outlook/*".into()];
+    let state = test_app_state(config, pool).await;
+    get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = app_server(state);
+    for ready in [false, true, false] {
+        let mut request = server
+            .post("/api/v1beta/me/messages/submitstream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&json!({ "user_message": "search locally" }));
+        if ready {
+            request = request.add_header(
+                "X-Erato-Client-Tools",
+                "search_sidecar_index,not_allowlisted",
+            );
+        }
+        request.await.assert_status_ok();
+    }
+    let mut offers = recorded_tool_offers(&recorder.bodies());
+    for offered in &mut offers {
+        offered.sort();
+    }
+    assert_eq!(
+        offers,
+        vec![
+            vec!["fetch_availability"],
+            vec!["fetch_availability", "search_sidecar_index"],
+            vec!["fetch_availability"]
+        ]
+    );
+}
+
+/// A client tool the user never allows is withheld from the model; "ask" still offers it.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_never_allowed_client_tool_is_not_offered(pool: Pool<Postgres>) {
+    let recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    let captured = recorder.clone();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(captured);
+        mock_llm_sse_response(
+            then,
+            build_openai_text_streaming_response(&["DECISION-ANSWER"]),
+        );
+    });
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    for name in ["search_sidecar_index", "read_sidecar_conversation"] {
+        config.client_tools.tools.insert(
+            name.into(),
+            ClientToolConfig {
+                name: name.into(),
+                namespace: Some("desktop".into()),
+                description: "Read-only test tool".into(),
+                parameters: r#"{"type":"object","properties":{}}"#.into(),
+                requires_client_registration: true,
+                timeout_ms: None,
+                submission: None,
+                replay: Default::default(),
+                label: None,
+                durable: None,
+                child_access: Default::default(),
+                host_context: None,
+                child_context_arg: None,
+                child_context_input: None,
+                child_host_inputs: Vec::new(),
+                child_dispatch: None,
+                approval_scope: Default::default(),
+                called_by: Default::default(),
+                follows_tool: None,
+                max_calls_per_message: None,
+                invalidated_read_tools: None,
+                approval: Default::default(),
+                client_actions: Vec::new(),
+            },
+        );
+    }
+    config.facets.tool_call_allowlist = vec!["desktop/*".into()];
+    let state = test_app_state(config, pool).await;
+    get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = app_server(state);
+    for decisions in [
+        json!({}),
+        json!({
+            "desktop/search_sidecar_index": "never_allow",
+            "desktop/read_sidecar_conversation": "ask",
+        }),
+    ] {
+        server
+            .put("/api/v1beta/me/profile/preferences")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&json!({ "client_tool_decisions": decisions }))
+            .await
+            .assert_status_ok();
+        server
+            .post("/api/v1beta/me/messages/submitstream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .add_header(
+                "X-Erato-Client-Tools",
+                "search_sidecar_index,read_sidecar_conversation",
+            )
+            .json(&json!({ "user_message": "search locally" }))
+            .await
+            .assert_status_ok();
+    }
+    let mut offers = recorded_tool_offers(&recorder.bodies());
+    for offered in &mut offers {
+        offered.sort();
+    }
+    assert_eq!(
+        offers,
+        vec![
+            vec!["read_sidecar_conversation", "search_sidecar_index"],
+            vec!["read_sidecar_conversation"],
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn approval_continuation_reauthorizes_model_with_durable_flag_off(pool: Pool<Postgres>) {
+    continuestream_resumes_a_parked_tool_approval(
+        pool,
+        false,
+        ApprovalDecisionBody::Legacy,
+        ApprovalContinuationProbe::WithdrawModel,
+    )
+    .await;
+}
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn approval_continuation_preserves_submission_limit_with_durable_flag_off(
+    pool: Pool<Postgres>,
+) {
+    continuestream_resumes_a_parked_tool_approval(
+        pool,
+        false,
+        ApprovalDecisionBody::Legacy,
+        ApprovalContinuationProbe::SubmissionLimit,
+    )
+    .await;
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn reasoning_effort_picker_persists_validates_and_resets(pool: Pool<Postgres>) {
+    use erato::config::ModelReasoningEffort;
+    let recorder = RequestBodyRecorder::new();
+    let capture = recorder.clone();
+    let mut mocks = MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(capture);
+        mock_llm_sse_response(then, build_openai_text_streaming_response(&["Reply"]));
+    });
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.frontend.enable_reasoning_effort_picker = true;
+    let provider = config
+        .chat_providers
+        .as_mut()
+        .unwrap()
+        .providers
+        .get_mut("mock-llm")
+        .unwrap();
+    provider.model_capabilities.supports_reasoning = true;
+    provider.model_settings.reasoning_effort = Some(ModelReasoningEffort::Medium);
+    config.facets.facets.insert(
+        "extended".into(),
+        FacetConfig {
+            display_name: "Extended Thinking".into(),
+            disable_facet_prompt_template: true,
+            model_settings: ModelSettings {
+                reasoning_effort: Some(ModelReasoningEffort::High),
+                temperature: Some(0.4),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    let mut disabled_config = config.clone();
+    disabled_config.frontend.enable_reasoning_effort_picker = false;
+    let disabled_state = test_app_state(disabled_config, pool.clone()).await;
+    let disabled_server = crate::test_utils::create_test_server(disabled_state);
+    let state = test_app_state(config, pool).await;
+    get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = crate::test_utils::create_test_server(state);
+    let models: Vec<Value> = server
+        .get("/api/v1beta/me/models")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    let model = models
+        .iter()
+        .find(|m| m["chat_provider_id"] == "mock-llm")
+        .unwrap();
+    assert_eq!(
+        model["reasoning_effort_options"],
+        json!(["none", "low", "high"])
+    );
+    assert_eq!(model["reasoning_effort_default"], "medium");
+    let response = server.post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"user_message":"First turn", "selected_facet_ids":["extended"], "chat_provider_id":"mock-llm", "reasoning_efforts":{"mock-llm":"none"}})).await;
+    response.assert_status_ok();
+    let events = parse_sse_events(&response);
+    let id = extract_chat_id(&events).unwrap();
+    let answer = events
+        .iter()
+        .filter_map(|e| serde_json::from_str::<Value>(&e.data).ok())
+        .find(|e| e["message_type"] == "assistant_message_completed")
+        .unwrap()["message_id"]
+        .clone();
+    let path = format!("/api/v1beta/me/chats/{id}");
+    let detail: Value = server
+        .get(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert_eq!(detail["reasoning_efforts"]["mock-llm"], "none");
+    let hidden: Value = disabled_server
+        .get(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert!(hidden.get("reasoning_efforts").is_none());
+    disabled_server
+        .put(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"reasoning_efforts":{"mock-llm":"high"}}))
+        .await
+        .assert_status(http::StatusCode::BAD_REQUEST);
+    assert!(
+        recorder
+            .bodies()
+            .iter()
+            .any(|body| serde_json::from_str::<Value>(body).unwrap()["reasoning_effort"] == "none")
+    );
+    server
+        .put(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"reasoning_efforts":{"mock-llm":"medium"}}))
+        .await
+        .assert_status(http::StatusCode::BAD_REQUEST);
+    server
+        .put(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"reasoning_efforts":{"mock-llm":null}}))
+        .await
+        .assert_status_ok();
+    let detail: Value = server
+        .get(&path)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert!(detail.get("reasoning_efforts").is_none());
+    server
+        .post("/api/v1beta/me/messages/regeneratestream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"current_message_id":answer, "selected_facet_ids":["extended"]}))
+        .await
+        .assert_status_ok();
+    let payloads: Vec<Value> = recorder
+        .bodies()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert!(
+        payloads
+            .iter()
+            .any(|p| p["reasoning_effort"] == "none" && p["temperature"] == 0.4)
+    );
+    assert!(
+        payloads
+            .iter()
+            .any(|p| p["reasoning_effort"] == "high" && p["temperature"] == 0.4)
+    );
+    server.post("/api/v1beta/me/messages/submitstream").with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"existing_chat_id":id,"chat_provider_id":"mock-llm","user_message":"After reset"})).await.assert_status_ok();
+    assert!(
+        recorder.bodies().iter().any(
+            |body| serde_json::from_str::<Value>(body).unwrap()["reasoning_effort"] == "medium"
+        )
     );
 }

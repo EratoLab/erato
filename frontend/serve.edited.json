@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/branding-overview",
+      "destination": "index.html"
+    },
+    {
       "source": "/about",
       "destination": "index.html"
     },
@@ -86,6 +90,18 @@
     },
     {
       "source": "/assistant-hub/:hubAssistantId",
+      "destination": "index.html"
+    },
+    {
+      "source": "/scheduled",
+      "destination": "index.html"
+    },
+    {
+      "source": "/scheduled/new",
+      "destination": "index.html"
+    },
+    {
+      "source": "/scheduled/:itemId/edit",
       "destination": "index.html"
     }
   ]

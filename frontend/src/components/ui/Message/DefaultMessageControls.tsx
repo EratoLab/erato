@@ -6,6 +6,8 @@ import { memo, useState, useEffect, useCallback } from "react";
 
 import { Button } from "@/components/ui/Controls/Button";
 import { MessageTimestamp } from "@/components/ui/Message/MessageTimestamp";
+import { ReadAloudButton } from "@/components/ui/Message/ReadAloudButton";
+import { useMessageActionsFeature } from "@/providers/FeatureConfigProvider";
 import { createLogger } from "@/utils/debugLogger";
 
 import {
@@ -39,10 +41,14 @@ export const DefaultMessageControls = memo(function DefaultMessageControls({
   initialFeedback,
   hasToolCalls = false,
   onViewFeedback,
+  readAloud,
 }: MessageControlsProps) {
+  const { editingEnabled, regenerationEnabled } = useMessageActionsFeature();
   const [isCopied, setIsCopied] = useState(false);
+  // A time wrapped under the buttons sits close under them.
   const controlsRowStyle = {
-    gap: "var(--theme-spacing-control-gap)",
+    columnGap: "var(--theme-spacing-control-gap)",
+    rowGap: 0,
   } as const;
   const controlsClusterStyle = {
     gap: "var(--theme-spacing-control-gap)",
@@ -146,8 +152,11 @@ export const DefaultMessageControls = memo(function DefaultMessageControls({
   return (
     <div
       className={clsx(
-        "flex items-center",
-        showOnHover && "theme-transition opacity-0 group-hover:opacity-100",
+        // A narrow screen moves the time under the buttons rather than
+        // breaking it word by word beside them.
+        "flex flex-wrap items-center",
+        showOnHover &&
+          "theme-transition opacity-0 group-hover:opacity-100 no-hover:opacity-100",
         className,
       )}
       style={controlsRowStyle}
@@ -209,7 +218,7 @@ export const DefaultMessageControls = memo(function DefaultMessageControls({
           className={controlsButtonClassName}
         />
 
-        {isUser && canEditChat && !context.isSharedDialog && (
+        {isUser && editingEnabled && canEditChat && !context.isSharedDialog && (
           <Button
             onClick={() => void handleAction("edit")}
             variant="icon-only"
@@ -223,24 +232,33 @@ export const DefaultMessageControls = memo(function DefaultMessageControls({
           />
         )}
 
-        {!isUser && canEditChat && !context.isSharedDialog && (
-          <Button
-            onClick={() => void handleAction("regenerate")}
-            variant="icon-only"
-            icon={<RerunIcon />}
-            size="sm"
-            showOnHover={showOnHover}
-            aria-label={t({
-              id: "message.regenerate.aria",
-              message: "Regenerate response",
-            })}
-            title={t({
-              id: "message.regenerate.aria",
-              message: "Regenerate response",
-            })}
-            className={controlsButtonClassName}
-          />
-        )}
+        {!isUser &&
+          regenerationEnabled &&
+          canEditChat &&
+          !context.isSharedDialog && (
+            <Button
+              onClick={() => void handleAction("regenerate")}
+              variant="icon-only"
+              icon={<RerunIcon />}
+              size="sm"
+              showOnHover={showOnHover}
+              aria-label={t({
+                id: "message.regenerate.aria",
+                message: "Regenerate response",
+              })}
+              title={t({
+                id: "message.regenerate.aria",
+                message: "Regenerate response",
+              })}
+              className={controlsButtonClassName}
+            />
+          )}
+
+        <ReadAloudButton
+          messageId={messageId}
+          showOnHover={showOnHover}
+          readAloud={readAloud}
+        />
 
         {!isUser && showFeedbackButtons && (
           <>
@@ -316,7 +334,10 @@ export const DefaultMessageControls = memo(function DefaultMessageControls({
       </div>
 
       {/* Timestamp */}
-      <MessageTimestamp createdAt={safeCreatedAt} />
+      <MessageTimestamp
+        createdAt={safeCreatedAt}
+        className="whitespace-nowrap"
+      />
     </div>
   );
 });

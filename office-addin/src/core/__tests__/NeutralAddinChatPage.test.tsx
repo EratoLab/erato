@@ -1,5 +1,10 @@
+import { useChatContext } from "@erato/frontend/library";
 import { i18n } from "@lingui/core";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -7,11 +12,20 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { forwardRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AddinChatCore, createNeutralAddinChatHost } from "../AddinChatCore";
+import { AddinChatProviderCore } from "../AddinChatProviderCore";
 import { NeutralAddinChatPage } from "../NeutralAddinChatPage";
 
-import type { ChatContextValue } from "@erato/frontend/library";
+import type { AddinChatController, AddinChatHostProps } from "../AddinChatCore";
+import type { AddinChatInputCoreProps } from "../AddinChatInputCore";
+import type {
+  ChatContextValue,
+  ChatInputControlsHandle,
+  SendMessagePreparation,
+} from "@erato/frontend/library";
 import type { ReactNode } from "react";
 
 const spies = vi.hoisted(() => ({
@@ -31,8 +45,18 @@ const spies = vi.hoisted(() => ({
   unarchiveChat: vi.fn(async () => undefined),
   updateChatTitle: vi.fn(async () => undefined),
   runOpenHandler: { current: null as ((chatId: string) => void) | null },
+  mcpSettingsOpenHandler: {
+    current: null as ((serverId?: string) => void) | null,
+  },
+  authorizeMcpInBrowser: vi.fn(),
+  settingsDialogProps: {
+    current: null as null | { isOpen: boolean; openTab?: string },
+  },
   chatContextValue: { current: null as ChatContextValue | null },
   sendMessage: vi.fn(async () => undefined),
+  uploadedFiles: [] as { id: string; filename: string }[],
+  controller: { current: null as AddinChatController | null },
+  regenerate: { current: null as ((messageId: string) => void) | null },
   inputProps: {
     current: null as null | {
       onSendMessage: (
@@ -85,7 +109,7 @@ const spies = vi.hoisted(() => ({
     streamingContent: null,
     error: null,
     sendMessage: spies.sendMessage,
-    editMessage: vi.fn(async () => undefined),
+    editMessage: vi.fn<ChatContextValue["editMessage"]>(async () => undefined),
     regenerateMessage: vi.fn(async () => undefined),
     cancelMessage: vi.fn(),
     refetch: vi.fn(async () => undefined),
@@ -100,9 +124,8 @@ vi.mock("@erato/frontend/library", async () => {
   // host-neutral file; a test-only stub set is neither.
   // eslint-disable-next-line import/no-restricted-paths
   const mock = await import("../../test/helpers/eratoLibraryMock");
-  // Real context + throwing reader mirror the library, so these tests only
-  // pass when AddinChatProviderCore actually provides the value AddinChatCore
-  // consumes.
+  // A test-local context and a throwing reader, so these tests only pass when
+  // AddinChatProviderCore actually provides the value AddinChatCore consumes.
   const ChatContext = createContext<ChatContextValue | null>(null);
 
   return mock.createEratoLibraryMock({
@@ -143,6 +166,22 @@ vi.mock("@erato/frontend/library", async () => {
     },
     useInfiniteRecentChats: spies.useInfiniteRecentChats,
     useUpdateChatTitle: () => spies.updateChatTitle,
+    useStandardMessageActions: (options: {
+      handleRegenerate: (messageId: string) => void;
+    }) => {
+      spies.regenerate.current = options.handleRegenerate;
+      return async () => false;
+    },
+    extractTextFromContent: (content?: { text?: string }[]) =>
+      (content ?? []).map((part) => part.text ?? "").join(""),
+    useFileUploadStore: Object.assign(vi.fn(), {
+      getState: () => ({
+        silentChatId: null,
+        error: null,
+        setError: vi.fn(),
+        uploadedFiles: spies.uploadedFiles,
+      }),
+    }),
     useMessagingStore: Object.assign(() => spies.messagingStore, {
       getState: () => spies.messagingStore,
     }),
@@ -157,6 +196,17 @@ vi.mock("@erato/frontend/library", async () => {
       spies.runOpenHandler.current = onOpen;
       return children;
     },
+    McpSettingsOpenProvider: ({
+      onOpen,
+      children,
+    }: {
+      onOpen: (serverId?: string) => void;
+      children?: ReactNode;
+    }) => {
+      spies.mcpSettingsOpenHandler.current = onOpen;
+      return children;
+    },
+    useMcpBrowserAuthorization: () => spies.authorizeMcpInBrowser,
     DelegatedRunsSection: ({
       chatId,
       onOpenRun,
@@ -208,7 +258,10 @@ vi.mock("../AddinChatInputCore", () => ({
   },
 }));
 vi.mock("../AddinSettingsDialogCore", () => ({
-  AddinSettingsDialogCore: () => null,
+  AddinSettingsDialogCore: (props: { isOpen: boolean; openTab?: string }) => {
+    spies.settingsDialogProps.current = props;
+    return null;
+  },
 }));
 
 describe("NeutralAddinChatPage host boundary", () => {
@@ -412,6 +465,51 @@ describe("NeutralAddinChatPage host boundary", () => {
     });
   });
 
+  it("keeps the archive in the cached detail of the chat it leaves", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["chat-detail"], { id: "chat-1" });
+    function OpenChatDetail() {
+      useQuery({
+        queryKey: ["chat-detail"],
+        // Reads the signal like the generated fetcher, which is what makes
+        // query-core abort and revert the refetch once this unmounts.
+        queryFn: ({ signal }) =>
+          new Promise((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason));
+          }),
+        staleTime: Infinity,
+      });
+      return null;
+    }
+    function OpenChat() {
+      const { currentChatId } = useChatContext();
+      return currentChatId === "chat-1" ? <OpenChatDetail /> : null;
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddinChatProviderCore platform="addin-neutral">
+          <OpenChat />
+        </AddinChatProviderCore>
+      </QueryClientProvider>,
+    );
+    act(() => {
+      spies.chatContextValue.current?.navigateToChat("chat-1");
+    });
+
+    await act(async () => {
+      await spies.chatContextValue.current?.archiveChat("chat-1");
+    });
+
+    expect(spies.chatContextValue.current?.currentChatId).toBeNull();
+    expect(queryClient.getQueryState(["chat-detail"])).toMatchObject({
+      data: { id: "chat-1", archived_at: "2026-01-01T00:00:00Z" },
+      fetchStatus: "idle",
+      isInvalidated: true,
+    });
+  });
+
   it("hands the session's chat to the delegated-runs bar and opens a run in-pane", () => {
     renderPage();
 
@@ -444,6 +542,31 @@ describe("NeutralAddinChatPage host boundary", () => {
     );
   });
 
+  // The pane has its own settings with a servers tab; only the OAuth
+  // round-trip of connecting one server is web-shaped.
+  it("opens the pane's own settings on the servers tab to manage MCP servers", () => {
+    renderPage();
+    expect(spies.mcpSettingsOpenHandler.current).toBeTypeOf("function");
+    expect(spies.settingsDialogProps.current?.isOpen).toBe(false);
+
+    act(() => spies.mcpSettingsOpenHandler.current?.());
+
+    expect(spies.settingsDialogProps.current).toMatchObject({
+      isOpen: true,
+      openTab: "serversTools",
+    });
+    expect(spies.authorizeMcpInBrowser).not.toHaveBeenCalled();
+  });
+
+  it("connects one MCP server through the browser, leaving the settings closed", () => {
+    renderPage();
+
+    act(() => spies.mcpSettingsOpenHandler.current?.("linear"));
+
+    expect(spies.authorizeMcpInBrowser).toHaveBeenCalledWith("linear");
+    expect(spies.settingsDialogProps.current?.isOpen).toBe(false);
+  });
+
   it("carries the background run-mode choice through to the send", () => {
     renderPage();
 
@@ -472,6 +595,74 @@ describe("NeutralAddinChatPage host boundary", () => {
       undefined,
       undefined,
     );
+  });
+
+  it("renders a host's own Host in place of the neutral one", () => {
+    const CaptureHost = ({ controller }: AddinChatHostProps) => {
+      spies.controller.current = controller;
+      return <div data-testid="custom-host" />;
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <NeutralAddinChatPage Host={CaptureHost} />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("custom-host")).toBeInTheDocument();
+    expect(screen.queryByTestId("neutral-chat-input")).toBeNull();
+    expect(spies.controller.current?.chatInputControls).toHaveProperty(
+      "removeUploadedFiles",
+    );
+  });
+
+  it("maps a custom composer's send exactly as the neutral host does", () => {
+    let customInput: (typeof spies.inputProps)["current"] = null;
+    const CustomInput = forwardRef<
+      ChatInputControlsHandle,
+      AddinChatInputCoreProps
+    >(function CustomInput(props, _ref) {
+      customInput = props;
+      return <div data-testid="custom-chat-input" />;
+    });
+    const args: Parameters<
+      NonNullable<(typeof spies.inputProps)["current"]>["onSendMessage"]
+    > = [
+      "look into this",
+      ["file-1"],
+      "model-1",
+      ["facet-1"],
+      [{ id: "assistant-9", name: "Research" }],
+      "background",
+      false,
+      ["server-1"],
+      ["server-1/tool"],
+    ];
+    const sendThrough = (
+      host?: ReturnType<typeof createNeutralAddinChatHost>,
+    ) => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <NeutralAddinChatPage Host={host} />
+        </QueryClientProvider>,
+      );
+      spies.sendMessage.mockClear();
+      const input = host ? customInput : spies.inputProps.current;
+      input!.onSendMessage(...args);
+      const call = spies.sendMessage.mock.calls[0] as unknown[];
+      view.unmount();
+      return call;
+    };
+
+    const neutral = sendThrough();
+    const custom = sendThrough(createNeutralAddinChatHost(CustomInput));
+    expect(custom).toEqual(neutral);
+    expect(custom).toContain("background");
   });
 
   it("carries a new chat's writes-off seed through to the send", () => {
@@ -738,5 +929,368 @@ describe("NeutralAddinChatPage host boundary", () => {
         screen.getByTestId("addin-history-drawer-trigger"),
       ).toHaveAccessibleName("Open menu, 1 chat needs attention");
     });
+  });
+});
+
+describe("AddinChatCore prepared sends", () => {
+  const CaptureHost = ({ controller }: AddinChatHostProps) => {
+    spies.controller.current = controller;
+    return null;
+  };
+  const controls = {
+    setDraftMessage: vi.fn(),
+    addUploadedFiles: vi.fn(),
+    removeUploadedFiles: vi.fn(),
+    focusInput: vi.fn(),
+    setSelectedFacetIds: vi.fn(),
+    toggleFacetId: vi.fn(),
+    setSelectedChatProviderId: vi.fn(),
+    clearQueuedMessage: vi.fn(),
+  };
+
+  const renderCore = () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddinChatProviderCore platform="addin-neutral">
+          <AddinChatCore Host={CaptureHost} />
+        </AddinChatProviderCore>
+      </QueryClientProvider>,
+    );
+    const controller = spies.controller.current!;
+    controller.chatInputControlsRef.current = controls;
+    return controller;
+  };
+  const beforeSend = vi.fn();
+  const lastPreparation = () =>
+    (spies.sendMessage.mock.calls.at(-1) as unknown[] | undefined)?.[11] as
+      | SendMessagePreparation
+      | undefined;
+
+  beforeEach(() => {
+    i18n.activate("en");
+    spies.sendMessage.mockClear();
+    spies.uploadedFiles = [{ id: "file-1", filename: "chart.png" }];
+    Object.values(controls).forEach((fn) => fn.mockClear());
+    beforeSend.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  const sendPrepared = (
+    controller: AddinChatController,
+    prepare: NonNullable<
+      Parameters<AddinChatController["handleSendMessage"]>[11]
+    >,
+  ) => {
+    controller.hostCallbacksRef.current = { beforeSend };
+    act(() => {
+      controller.handleSendMessage(
+        "Rewrite it",
+        ["file-1"],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        prepare,
+      );
+    });
+  };
+
+  it("keeps the unprepared send shape for other hosts", () => {
+    const controller = renderCore();
+    controller.hostCallbacksRef.current = { beforeSend };
+
+    act(() => controller.handleSendMessage("plain", undefined));
+
+    expect(beforeSend).toHaveBeenCalledWith(undefined);
+    expect(spies.sendMessage.mock.calls.at(-1)).toHaveLength(11);
+  });
+
+  it("runs beforeSend with the prepared identity only once the capture finished", async () => {
+    const controller = renderCore();
+    sendPrepared(controller, {
+      label: "Preparing document…",
+      run: async () => ({
+        actionFacet: { id: "word_document_review" },
+        hostContextIdentity: "doc-1",
+      }),
+    });
+
+    const preparation = lastPreparation();
+    expect(preparation?.label).toBe("Preparing document…");
+    expect(beforeSend).not.toHaveBeenCalled();
+
+    const prepared = await preparation!.run(new AbortController().signal);
+
+    expect(prepared).toEqual({ actionFacet: { id: "word_document_review" } });
+    expect(beforeSend).toHaveBeenCalledWith("doc-1");
+  });
+
+  it("returns the draft and its files to the composer when the send is dropped", async () => {
+    const controller = renderCore();
+    const onAbandoned = vi.fn();
+    sendPrepared(controller, { run: async () => null, onAbandoned });
+    // The composer removes the attachments right after submitting.
+    spies.uploadedFiles = [];
+
+    const preparation = lastPreparation()!;
+    expect(await preparation.run(new AbortController().signal)).toBeNull();
+    act(() => preparation.onAbandoned?.());
+
+    expect(onAbandoned).toHaveBeenCalledTimes(1);
+    expect(beforeSend).not.toHaveBeenCalled();
+    expect(controls.setDraftMessage).toHaveBeenCalledWith("Rewrite it", {
+      focus: true,
+    });
+    expect(controls.addUploadedFiles).toHaveBeenCalledWith([
+      { id: "file-1", filename: "chart.png" },
+    ]);
+  });
+
+  it("drops a preparation that finishes after the send was stopped", async () => {
+    const controller = renderCore();
+    sendPrepared(controller, {
+      run: async () => ({ hostContextIdentity: "doc-1" }),
+    });
+    const aborted = new AbortController();
+    aborted.abort();
+
+    expect(await lastPreparation()!.run(aborted.signal)).toBeNull();
+    expect(beforeSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("AddinChatCore reruns", () => {
+  const CaptureHost = ({ controller }: AddinChatHostProps) => {
+    spies.controller.current = controller;
+    return null;
+  };
+  const DOCUMENT_FACET = {
+    id: "word_document_authoring",
+    args: { document_text: "now" },
+  };
+  const editMessage = vi.fn<ChatContextValue["editMessage"]>(
+    async () => undefined,
+  );
+  const regenerateMessage = vi.fn(async () => undefined);
+  const order: string[] = [];
+  const beforeRegenerate = vi.fn(() => order.push("beforeRegenerate"));
+  const beforeEdit = vi.fn(() => order.push("beforeEdit"));
+  const messages = {
+    u1: {
+      id: "u1",
+      role: "user",
+      content: [{ content_type: "text", text: "Rewrite it" }],
+      input_files_ids: ["file-1"],
+      action_facet_id: "word_document_authoring",
+      createdAt: "2026-11-19T09:00:00Z",
+    },
+    a1: {
+      id: "a1",
+      role: "assistant",
+      content: [],
+      previous_message_id: "u1",
+      createdAt: "2026-11-19T09:00:01Z",
+    },
+  };
+
+  const messaging = spies.useChatMessaging.getMockImplementation()!;
+  const renderCore = (extra: Record<string, unknown> = {}) => {
+    spies.useChatMessaging.mockImplementation(() => ({
+      ...messaging(),
+      messages,
+      editMessage,
+      regenerateMessage,
+      ...extra,
+    }));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddinChatProviderCore platform="addin-neutral">
+          <AddinChatCore Host={CaptureHost} />
+        </AddinChatProviderCore>
+      </QueryClientProvider>,
+    );
+    const controller = spies.controller.current!;
+    controller.hostCallbacksRef.current = { beforeRegenerate, beforeEdit };
+    return controller;
+  };
+  const step = (
+    prepared: { actionFacet?: typeof DOCUMENT_FACET } | null,
+    onAbandoned = vi.fn(),
+  ) => ({
+    run: vi.fn(async () => {
+      order.push("run");
+      return prepared && { ...prepared, hostContextIdentity: "doc-1" };
+    }),
+    onAbandoned,
+  });
+
+  beforeEach(() => {
+    i18n.activate("en");
+    order.length = 0;
+    editMessage.mockClear();
+    regenerateMessage.mockClear();
+    beforeRegenerate.mockClear();
+    beforeEdit.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    spies.useChatMessaging.mockImplementation(messaging);
+  });
+
+  it("regenerates with the context stored on the message when the host prepares nothing", () => {
+    renderCore();
+    act(() => spies.regenerate.current!("a1"));
+
+    expect(beforeRegenerate).toHaveBeenCalledWith("a1");
+    expect(regenerateMessage).toHaveBeenCalledWith("a1", [], undefined);
+  });
+
+  it("regenerates with the context the host's step took now, from the message it answers", async () => {
+    const controller = renderCore();
+    const prepare = step({ actionFacet: DOCUMENT_FACET });
+    const preparer = vi.fn(() => prepare);
+    controller.rerunPreparationRef.current = preparer;
+
+    await act(async () => spies.regenerate.current!("a1"));
+
+    expect(preparer).toHaveBeenCalledWith({
+      message: "Rewrite it",
+      inputFileIds: ["file-1"],
+      actionFacetId: "word_document_authoring",
+    });
+    expect(order).toEqual(["beforeRegenerate", "run"]);
+    expect(regenerateMessage).toHaveBeenCalledWith("a1", [], DOCUMENT_FACET);
+  });
+
+  it("does not regenerate when the host's step is dropped", async () => {
+    const controller = renderCore();
+    const onAbandoned = vi.fn();
+    controller.rerunPreparationRef.current = () => step(null, onAbandoned);
+
+    await act(async () => spies.regenerate.current!("a1"));
+
+    expect(onAbandoned).toHaveBeenCalledTimes(1);
+    expect(regenerateMessage).not.toHaveBeenCalled();
+  });
+
+  it("ignores a regenerate while the host is still preparing", async () => {
+    const controller = renderCore();
+    controller.rerunPreparationRef.current = () => "busy";
+
+    await act(async () => spies.regenerate.current!("a1"));
+
+    expect(beforeRegenerate).not.toHaveBeenCalled();
+    expect(regenerateMessage).not.toHaveBeenCalled();
+  });
+
+  it("holds the composer while the host's step reads, and takes no second rerun meanwhile", async () => {
+    const controller = renderCore();
+    let finish!: (value: { actionFacet: typeof DOCUMENT_FACET }) => void;
+    const pending = new Promise<{ actionFacet: typeof DOCUMENT_FACET }>(
+      (resolve) => {
+        finish = resolve;
+      },
+    );
+    const preparer = vi.fn(() => ({
+      run: () =>
+        pending.then((prepared) => ({
+          ...prepared,
+          hostContextIdentity: "doc-1",
+        })),
+    }));
+    controller.rerunPreparationRef.current = preparer;
+
+    act(() => spies.regenerate.current!("a1"));
+    expect(spies.controller.current!.composerLocked).toBe(true);
+    act(() => spies.regenerate.current!("a1"));
+    expect(preparer).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish({ actionFacet: DOCUMENT_FACET }));
+    expect(spies.controller.current!.composerLocked).toBe(false);
+    expect(regenerateMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes no regenerate while a reply is still coming in", () => {
+    const controller = renderCore({ isPendingResponse: true });
+    const preparer = vi.fn(() => step({ actionFacet: DOCUMENT_FACET }));
+    controller.rerunPreparationRef.current = preparer;
+
+    act(() => spies.regenerate.current!("a1"));
+
+    expect(preparer).not.toHaveBeenCalled();
+    expect(regenerateMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps an edit open until the server admits it", async () => {
+    const controller = renderCore();
+    act(() => controller.setEditingMessageId("u1"));
+    controller.rerunPreparationRef.current = () => step(null);
+
+    await act(async () =>
+      spies.controller.current!.messageEditValue.submitEdit(
+        "u1",
+        "Shorter",
+        [],
+      ),
+    );
+    expect(spies.controller.current!.editingMessageId).toBe("u1");
+    expect(editMessage).not.toHaveBeenCalled();
+
+    controller.rerunPreparationRef.current = () =>
+      step({ actionFacet: DOCUMENT_FACET });
+    await act(async () =>
+      spies.controller.current!.messageEditValue.submitEdit(
+        "u1",
+        "Shorter",
+        [],
+      ),
+    );
+    expect(spies.controller.current!.editingMessageId).toBe("u1");
+    expect(editMessage).toHaveBeenCalledTimes(1);
+    const onAdmitted = editMessage.mock.calls[0][5];
+    act(() => onAdmitted?.());
+    expect(spies.controller.current!.editingMessageId).toBeNull();
+  });
+
+  it("runs the host's step on the edited text and files", async () => {
+    const controller = renderCore();
+    const preparer = vi.fn(() => step({ actionFacet: DOCUMENT_FACET }));
+    controller.rerunPreparationRef.current = preparer;
+
+    await act(async () =>
+      controller.messageEditValue.submitEdit("u1", "Rewrite it shorter", [
+        "file-2",
+      ]),
+    );
+
+    expect(preparer).toHaveBeenCalledWith({
+      message: "Rewrite it shorter",
+      inputFileIds: ["file-2"],
+      actionFacetId: "word_document_authoring",
+    });
+    expect(order).toEqual(["beforeEdit", "run"]);
+    expect(editMessage).toHaveBeenCalledWith(
+      "u1",
+      "Rewrite it shorter",
+      ["file-2"],
+      [],
+      DOCUMENT_FACET,
+      expect.any(Function),
+    );
   });
 });

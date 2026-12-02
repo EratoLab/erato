@@ -47,3 +47,41 @@
 0044_add_disabled_mcp_server_ids_to_chats 2026-09-14T00:00:00Z bdart <dfiebig@bdart.de> # Add per-chat disabled MCP server list
 0045_add_disabled_mcp_tools_to_chats 2026-09-14T00:00:00Z bdart <dfiebig@bdart.de> # Add per-chat disabled MCP tool list
 0046_widen_user_tool_approval_decisions 2026-09-14T00:00:00Z bdart <dfiebig@bdart.de> # Allow a per-user ask decision for MCP tools
+0047_add_async_delivery_and_latest_generation_indexes 2026-09-20T00:00:00Z bdart <dfiebig@bdart.de> # Index the async delivery lookups and the latest-generation probe
+0048_add_client_tool_file_approval 2026-09-22T12:00:00Z Codex <codex@openai.com> # Persist client tool file approval preference
+0049_add_external_id_ews_id_to_file_uploads 2026-09-22T13:00:00Z Codex <codex@openai.com> # Track external EWS IDs on file uploads
+0050_add_outlook_provenance_to_file_uploads 2026-09-22T19:00:00Z Codex <codex@openai.com> # Preserve Outlook source references on file uploads
+0051_add_client_operation_attempts 2026-09-27T00:00:00Z Codex <codex@openai.com> # Logged durable client operation attempts
+0052_add_local_evidence_exports [0051_add_client_operation_attempts] 2026-09-28T10:00:00Z Daniel Person <daniel@erato.ai> # Native consent/export extension for durable operations
+0053_add_ms_teams_bot [0052_add_local_evidence_exports] 2026-09-28T14:00:00Z bdart <dfiebig@bdart.de> # Teams bot: user oid, conversation mapping, SSO exchange dedupe
+0054_add_chat_created_via [0053_add_ms_teams_bot] 2026-09-29T12:00:00Z bdart <dfiebig@bdart.de> # Record which surface created each chat
+0055_add_client_tool_decisions [0054_add_chat_created_via] 2026-09-28T16:30:00Z Claude Opus 5.5 <noreply@anthropic.com> # Per-tool client tool decisions in user preferences
+0056_add_ms_teams_pending_sign_ins [0055_add_client_tool_decisions] 2026-10-02T17:10:41Z Daniel Fiebig <daniel@Mac.localdomain> # Resume Teams messages after OAuth sign-in
+0057_add_ms_teams_requests [0056_add_ms_teams_pending_sign_ins] 2026-10-04T12:00:00Z Codex <codex@openai.com> # Durable Teams cancellation, retry and edited prompt controls
+0058_add_client_operation_transports [0057_add_ms_teams_requests] 2026-10-12T16:00:00Z Codex <codex@openai.com> # Shared ownership for attached durable client operations
+0059_add_interrupted_parts_index [0058_add_client_operation_transports] 2026-10-18T19:00:00Z Codex <codex@openai.com> # Index unresolved tool messages for cleanup
+0060_add_audio_synthesis [0059_add_interrupted_parts_index] 2026-10-27T12:00:00Z Codex <codex@openai.com> # Persist generated speech input and format metadata
+0061_add_assistant_welcome [0060_add_audio_synthesis] 2026-10-28T22:00:00Z Codex <codex@openai.com> # Assistant welcome content
+0062_add_client_executor_streams [0061_add_assistant_welcome] 2026-10-29T11:49:44Z Daniel Fiebig <daniel@MacBook-Pro-7.localdomain> # Add client executor streams
+0063_add_client_tool_approval_scopes [0062_add_client_executor_streams] 2026-10-30T12:00:00Z bdart <dfiebig@bdart.de> # Add client tool approval scopes
+0064_add_client_operation_claimant [0062_add_client_executor_streams] 2026-11-01T18:04:30Z Daniel Fiebig <daniel@MacBook-Pro-7.localdomain> # Add the client that holds a client operation claim
+0065_drop_local_evidence_exports [0064_add_client_operation_claimant] 2026-11-03T13:34:02Z bdart <dfiebig@bdart.de> # Drop the unused local evidence exports table
+0066_add_scheduled_deliveries [0065_drop_local_evidence_exports] 2026-11-05T13:30:00Z bdart <dfiebig@bdart.de> # Add scheduled deliveries
+0067_add_teams_nudge_opt_out [0066_add_scheduled_deliveries] 2026-11-05T14:00:00Z bdart <dfiebig@bdart.de> # Add the Teams nudge opt-out to user preferences
+0068_add_user_time_zone_and_language [0067_add_teams_nudge_opt_out] 2026-11-07T14:00:00Z bdart <dfiebig@bdart.de> # Add the time zone and language the user's client reported to user preferences
+0069_add_scheduled_items [0068_add_user_time_zone_and_language] 2026-11-07T15:00:00Z bdart <dfiebig@bdart.de> # Add scheduled items: what a user scheduled, with its trigger and zone
+0070_add_excel_and_powerpoint_created_via [0069_add_scheduled_items] 2026-11-13T10:46:19Z bdart <dfiebig@bdart.de> # Let chats record Excel and PowerPoint as the surface that created them
+0071_add_approval_speech_preferences [0070_add_excel_and_powerpoint_created_via] 2026-11-18T14:00:00Z bdart <dfiebig@bdart.de> # Add how the user wants approval cards read aloud to user preferences
+0072_add_wait_lines_preference [0071_add_approval_speech_preferences] 2026-11-19T10:00:00Z bdart <dfiebig@bdart.de> # Add what the voice says while the user waits to user preferences
+0073_add_voice_decision_receipts [0072_add_wait_lines_preference] 2026-11-20T15:00:00Z bdart <dfiebig@bdart.de> # Add receipts for decisions by voice, shared by every replica
+0074_add_reply_speech_preference [0073_add_voice_decision_receipts] 2026-11-21T10:00:00Z bdart <dfiebig@bdart.de> # Add how the user wants replies spoken in conversation to user preferences
+0075_add_reply_speech_show_in_chat_preference [0074_add_reply_speech_preference] 2026-11-22T15:00:00Z bdart <dfiebig@bdart.de> # Add whether the chat shows what the voice said to user preferences
+0076_add_spoken_preferences [0075_add_reply_speech_show_in_chat_preference] 2026-11-23T12:00:00Z bdart <dfiebig@bdart.de> # Add whether replies are spoken and approval cards read aloud to user preferences
+0077_add_spoken_languages_preference [0076_add_spoken_preferences] 2026-11-23T13:00:00Z bdart <dfiebig@bdart.de> # Add the languages the user speaks to user preferences
+0078_release_note_receipts [0077_add_spoken_languages_preference] 2026-11-30T08:00:00Z Erato <dev@eratolabs.com> # Retain one release note receipt per recipient
+0079_add_chat_reasoning_efforts [0078_release_note_receipts] 2026-11-30T09:00:00Z Erato <dev@erato.chat> # Store chat reasoning effort overrides
+0080_worker_instances [0079_add_chat_reasoning_efforts] 2026-11-30T10:00:00Z Erato <dev@erato.chat> # Coordinate deployment workers
+0081_chat_file_cleanup [0080_worker_instances] 2026-11-30T11:15:00Z Erato <dev@erato.chat> # Track file references and retry chat file deletion
+0082_assistant_hub_events [0081_chat_file_cleanup] 2026-12-01T14:10:00Z Erato <dev@erato.chat> # Record Assistant Hub history
+0083_assistant_hub_version_submitter [0082_assistant_hub_events] 2026-12-01T14:30:00Z Erato <dev@erato.chat> # Preserve the submitter of each Hub version across ownership transfers
+0084_assistant_pins [0083_assistant_hub_version_submitter] 2026-12-01T15:15:00Z Erato <dev@erato.chat> # Personal assistant pins

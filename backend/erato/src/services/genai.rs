@@ -60,7 +60,15 @@ impl GenAIClient for genai::Client {
         chat_request: ChatRequest,
         options: Option<&ChatOptions>,
     ) -> genai::Result<ChatResponse> {
-        genai::Client::exec_chat(self, model, chat_request, options).await
+        let _memory = crate::metrics::owned::Reservation::measured(
+            "provider.request_copy",
+            &crate::metrics::owned::ProviderRequestView(&chat_request),
+        );
+        crate::metrics::components::scope(
+            crate::metrics::components::Component::ProviderRequest,
+            genai::Client::exec_chat(self, model, chat_request, options),
+        )
+        .await
     }
 
     async fn exec_chat_stream(
@@ -69,7 +77,15 @@ impl GenAIClient for genai::Client {
         chat_request: ChatRequest,
         options: Option<&ChatOptions>,
     ) -> genai::Result<GenAIChatStreamResponse> {
-        let response = genai::Client::exec_chat_stream(self, model, chat_request, options).await?;
+        let _memory = crate::metrics::owned::Reservation::measured(
+            "provider.request_copy",
+            &crate::metrics::owned::ProviderRequestView(&chat_request),
+        );
+        let response = crate::metrics::components::scope(
+            crate::metrics::components::Component::ProviderRequest,
+            genai::Client::exec_chat_stream(self, model, chat_request, options),
+        )
+        .await?;
         Ok(GenAIChatStreamResponse::new(response.stream))
     }
 }
@@ -78,6 +94,11 @@ impl From<ContentPart> for GenAiMessageContent {
     fn from(content: ContentPart) -> Self {
         match content {
             ContentPart::Text(text) => GenAiMessageContent::from_text(text),
+            // Replay turns a spoken part into text before this point; the
+            // markup keeps it recognisable if one ever arrives here.
+            ContentPart::Spoken(spoken) => GenAiMessageContent::from_text(
+                crate::services::speech::reply_split::spoken_markup(&spoken.text),
+            ),
             ContentPart::Reasoning(reasoning) => {
                 GenAiMessageContent::from_parts(vec![genai::chat::ContentPart::ReasoningContent(
                     reasoning.text,
@@ -86,6 +107,7 @@ impl From<ContentPart> for GenAiMessageContent {
             ContentPart::ToolUse(tool_use) => {
                 GenAiMessageContent::from_parts(vec![genai::chat::ContentPart::ToolResponse(
                     ToolResponse {
+                        fn_name: Some(tool_use.tool_name),
                         call_id: tool_use.tool_call_id,
                         content: serde_json::to_string(&tool_use.output)
                             .expect("Failed to serialize tool output"),
@@ -117,7 +139,11 @@ impl From<ContentPart> for GenAiMessageContent {
                 );
                 GenAiMessageContent::from_parts(vec![binary_part])
             }
-            ContentPart::ActionFacetMarker(_) | ContentPart::DelegationPreambleMarker(_) => {
+            ContentPart::ActionFacetMarker(_)
+            | ContentPart::DelegationPreambleMarker(_)
+            | ContentPart::TurnInstructionMarker(_)
+            | ContentPart::TaskResult(_)
+            | ContentPart::CompactionMarker(_) => {
                 // Should never reach here after resolve_directive_markers_in_generation_input.
                 // Log error and return empty text rather than panicking.
                 tracing::error!(
@@ -125,7 +151,9 @@ impl From<ContentPart> for GenAiMessageContent {
                 );
                 GenAiMessageContent::from_text(String::new())
             }
-            ContentPart::ToolApprovalRequest(_)
+            ContentPart::AudioFilePointer(_)
+            | ContentPart::ClientToolPending(_)
+            | ContentPart::ToolApprovalRequest(_)
             | ContentPart::ToolApproval(_)
             | ContentPart::ToolRejection(_) => {
                 // Approval lifecycle entries are deliberately excluded from
@@ -137,7 +165,13 @@ impl From<ContentPart> for GenAiMessageContent {
 }
 
 impl InputMessage {
-    pub fn into_chat_message(self) -> ChatMessage {
+    pub fn into_chat_message(mut self) -> ChatMessage {
+        if let ContentPart::ToolUse(tool_use) = &mut self.content
+            && tool_use.tool_name == crate::services::embedded_images::TOOL_NAME
+            && let Some(output) = &mut tool_use.output
+        {
+            crate::services::embedded_images::take_output_image(output);
+        }
         match self.role {
             MessageRole::System => ChatMessage::system(self.content),
             MessageRole::User => ChatMessage::user(self.content),
@@ -152,6 +186,7 @@ impl InputMessage {
             },
             MessageRole::Tool => match self.content {
                 ContentPart::ToolUse(tool_use) => ChatMessage::from(ToolResponse {
+                    fn_name: Some(tool_use.tool_name),
                     call_id: tool_use.tool_call_id,
                     content: serde_json::to_string(&tool_use.output)
                         .expect("Failed to serialize tool output"),
@@ -171,7 +206,32 @@ impl GenerationInputMessages {
         let messages = self
             .messages
             .into_iter()
-            .map(InputMessage::into_chat_message)
+            .filter(|message| !matches!(message.content, ContentPart::CompactionMarker(_)))
+            .flat_map(|message| {
+                // Keep the image in the durable tool result until conversion:
+                // raw ContentPart::Image cannot round-trip its internally tagged
+                // discriminator and MIME type, both named content_type.
+                let image = if message.role == MessageRole::Tool {
+                    match &message.content {
+                        ContentPart::ToolUse(tool_use)
+                            if tool_use.tool_name
+                                == crate::services::embedded_images::TOOL_NAME =>
+                        {
+                            tool_use.output.clone().and_then(|mut output| {
+                                crate::services::embedded_images::take_output_image(&mut output)
+                            })
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let mut messages = vec![message.into_chat_message()];
+                if let Some(image) = image {
+                    messages.push(ChatMessage::user(ContentPart::Image(image)));
+                }
+                messages
+            })
             .collect();
         ChatRequest {
             messages,
@@ -297,7 +357,7 @@ pub fn into_openai_request_parts(chat_req: &ChatRequest) -> Result<OpenAIRequest
 
 fn map_reasoning_effort(effort: ModelReasoningEffort) -> ReasoningEffort {
     match effort {
-        ModelReasoningEffort::None => ReasoningEffort::None,
+        ModelReasoningEffort::None => ReasoningEffort::Zero,
         ModelReasoningEffort::Minimal => ReasoningEffort::Minimal,
         ModelReasoningEffort::Low => ReasoningEffort::Low,
         ModelReasoningEffort::Medium => ReasoningEffort::Medium,

@@ -1,6 +1,6 @@
 //! MCP server enumeration API tests.
 
-use axum::http;
+use axum::{Json, Router, http, routing::post};
 use erato::config::{
     McpServerAuthenticationConfig, McpServerConfig, McpServerOauth2AuthenticationConfig,
     McpServerPermissionRule, McpToolApprovalConfig, McpToolApprovalPreset,
@@ -8,12 +8,16 @@ use erato::config::{
 use erato::models::user::get_or_create_user;
 use erato::models::user_tool_approval_setting::{UserToolDecision, upsert_active};
 use erato::services::mcp_manager::McpRequestAuthContext;
-use mocktail::server::{MockServer, MockServerConfig};
 use serde_json::{Value, json};
 use sqlx::Pool;
 use sqlx::postgres::Postgres;
 use std::env;
-use std::net::{IpAddr, Ipv4Addr};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+use tokio::sync::Semaphore;
 
 use crate::test_app_state;
 use crate::test_utils::{
@@ -32,6 +36,12 @@ fn mcp_server_config(
     authentication: McpServerAuthenticationConfig,
 ) -> McpServerConfig {
     McpServerConfig {
+        glossary: Default::default(),
+        surface_hints: false,
+        mcp_apps: Default::default(),
+        display_name: None,
+        approval_argument: None,
+        protocol_mode: Default::default(),
         transport_type: "streamable_http".to_string(),
         url: format!("{base_url}{path}"),
         http_headers: None,
@@ -40,7 +50,71 @@ fn mcp_server_config(
         wait_tools: vec![],
         authentication,
         max_session_idle_seconds: None,
+        default_tool_annotations: Default::default(),
+        override_tool_annotations: Default::default(),
+        tools: Default::default(),
     }
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_mcp_oauth_start_applies_configured_authorization_params(pool: Pool<Postgres>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let router = mock_mcp_server::oauth::router(mock_mcp_server::oauth::OAuthConfig::entra(
+        base_url.clone(),
+    ));
+    let oauth_server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut app_config = crate::test_utils::hermetic_app_config(None, None);
+    app_config.server.encryption_key = Some("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=".into());
+    app_config.mcp_servers.insert(
+        "tickets".into(),
+        mcp_server_config(
+            &base_url,
+            mock_mcp_server::oauth::MCP_PATH,
+            McpServerAuthenticationConfig::Oauth2 {
+                oauth2: McpServerOauth2AuthenticationConfig {
+                    resource: None,
+                    client_id: None,
+                    client_secret: None,
+                    scopes: vec![mock_mcp_server::oauth::SCOPE.into()],
+                    client_name: Some("Erato test".into()),
+                    authorization_params: std::collections::BTreeMap::from([
+                        ("audience".into(), "api.example.com".into()),
+                        ("prompt".into(), "consent".into()),
+                        ("State".into(), "must-be-ignored".into()),
+                        ("scope".into(), "must-be-ignored".into()),
+                        ("resource".into(), "must-be-ignored".into()),
+                    ]),
+                },
+            },
+        ),
+    );
+    let app_state = test_app_state(app_config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = create_test_server(app_state);
+    let response = server
+        .post("/api/v1beta/me/mcp_servers/tickets/oauth/start")
+        .add_header(http::header::HOST, "erato.example.com")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    response.assert_status_ok();
+    let body: Value = response.json();
+    let url = reqwest::Url::parse(body["authorization_url"].as_str().unwrap()).unwrap();
+    let params = url
+        .query_pairs()
+        .into_owned()
+        .collect::<std::collections::HashMap<_, _>>();
+    assert_eq!(params["audience"], "api.example.com");
+    assert_eq!(params["prompt"], "consent");
+    assert_eq!(params["scope"], mock_mcp_server::oauth::SCOPE);
+    assert_eq!(params["resource"], mock_mcp_server::oauth::RESOURCE);
+    assert_eq!(params["redirect_uri"], "http://erato.example.com");
+    assert_eq!(params["code_challenge_method"], "S256");
+    assert!(!params["state"].is_empty());
+    assert!(!params.contains_key("State"));
+    oauth_server.abort();
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -120,7 +194,13 @@ async fn test_list_mcp_server_tools_projects_effective_values(pool: Pool<Postgre
             "destructive_hint": false,
             "idempotent_hint": false,
             "open_world_hint": true,
-            "annotated": true
+            "annotated": true,
+            "sources": {
+                "read_only_hint": "server_supplied",
+                "destructive_hint": "server_supplied",
+                "idempotent_hint": "server_supplied",
+                "open_world_hint": "server_supplied"
+            }
         })
     );
     assert_eq!(dispatch["policy"], "ask");
@@ -141,6 +221,88 @@ async fn test_list_mcp_server_tools_projects_effective_values(pool: Pool<Postgre
         .with_bearer_token(TEST_JWT_TOKEN)
         .await;
     missing.assert_status(http::StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_tool_listing_resolves_operator_hints_and_per_hint_sources(pool: Pool<Postgres>) {
+    let mock = Router::new().route("/mcp", post(|Json(request): Json<Value>| async move {
+        let result = match request["method"].as_str() {
+            Some("server/discover") => {
+                return (http::StatusCode::BAD_REQUEST, Json(Value::Null));
+            }
+            Some("initialize") => json!({
+                "protocolVersion": request["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                "serverInfo": {"name": "annotations", "version": "1"}
+            }),
+            Some("tools/list") => json!({"tools": [
+                {"name": "read_file", "title": "Read file", "inputSchema": {"type": "object"},
+                 "annotations": {"readOnlyHint": false, "idempotentHint": true}},
+                {"name": "unconfigured", "inputSchema": {"type": "object"}}
+            ]}),
+            _ => return (http::StatusCode::ACCEPTED, Json(Value::Null)),
+        };
+        (http::StatusCode::OK, Json(json!({"jsonrpc": "2.0", "id": request["id"], "result": result})))
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let mock = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    let (mut config, _llm) = setup_mock_llm_server(None).await;
+    let mut files = mcp_server_config(&url, "/mcp", McpServerAuthenticationConfig::None);
+    files.default_tool_annotations.read_only_hint = Some(true);
+    files.default_tool_annotations.open_world_hint = Some(false);
+    files.tools.insert(
+        "read_file".into(),
+        erato::config::McpToolConfig {
+            override_tool_annotations: erato::config::McpToolAnnotationsConfig {
+                read_only_hint: Some(true),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    config.mcp_servers.insert("files".into(), files);
+    config
+        .mcp_servers_global
+        .override_tool_annotations
+        .destructive_hint = Some(false);
+    config
+        .mcp_servers_global
+        .default_tool_annotations
+        .open_world_hint = Some(true);
+    config.mcp_servers_global.approval.enabled = true;
+    config.mcp_servers_global.approval.preset = McpToolApprovalPreset::Restrictive;
+    let app_state = test_app_state(config, pool).await;
+    get_or_create_user(&app_state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = create_test_server(app_state);
+    let response = server
+        .get("/api/v1beta/me/mcp_servers/files/tools")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    response.assert_status_ok();
+    let body: Value = response.json();
+    assert_eq!(body["status"], "SUCCESS");
+    let read = &body["tools"][0];
+    assert_eq!(read["name"], "read_file");
+    assert_eq!(read["title"], "Read file");
+    assert_eq!(read["policy"], "auto");
+    assert_eq!(
+        read["annotations"],
+        json!({
+            "read_only_hint": true, "destructive_hint": false, "idempotent_hint": true,
+            "open_world_hint": false, "annotated": true,
+            "sources": {
+                "read_only_hint": "tool_override", "destructive_hint": "global_override",
+                "idempotent_hint": "server_supplied", "open_world_hint": "server_default"
+            }
+        })
+    );
+    assert_eq!(
+        body["tools"][1]["annotations"]["sources"]["idempotent_hint"],
+        "protocol_default"
+    );
+    mock.abort();
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -199,36 +361,24 @@ async fn test_list_mcp_server_tools_is_gated_by_policy(pool: Pool<Postgres>) {
 async fn test_list_mcp_server_tools_reports_unconnected_oauth_server(pool: Pool<Postgres>) {
     let (mut app_config, _llm_server) = setup_mock_llm_server(None).await;
 
-    // The OAuth mock only serves authorization-server metadata: token
-    // resolution finds it and fails with AuthorizationRequired because no
-    // credentials are stored for the user, before any MCP request is made.
-    let mockserver_config = MockServerConfig {
-        listen_addr: IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-        ..Default::default()
-    };
-    let oauth_server = MockServer::new_http("mcp-oauth-tools-mock").with_config(mockserver_config);
-    oauth_server
-        .start()
-        .await
-        .expect("Failed to start OAuth metadata mock server");
-    let oauth_server_base_url = oauth_server.url("").to_string();
-    let oauth_server_base_url = oauth_server_base_url.trim_end_matches('/');
-    oauth_server.mocks().mock(|when, then| {
-        when.get()
-            .path("/.well-known/oauth-authorization-server/oauth");
-        then.status(http::StatusCode::OK)
-            .headers([("Content-Type", "application/json")])
-            .json(json!({
-                "issuer": format!("{oauth_server_base_url}/oauth"),
-                "authorization_endpoint": "http://127.0.0.1:1/authorize",
-                "token_endpoint": "http://127.0.0.1:1/token",
-            }));
+    // An unavailable OAuth server must receive no discovery or MCP requests
+    // when the user has not granted access.
+    let requests = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().fallback({
+        let requests = requests.clone();
+        move || {
+            requests.fetch_add(1, Ordering::SeqCst);
+            async { http::StatusCode::SERVICE_UNAVAILABLE }
+        }
     });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let oauth_server_base_url = format!("http://{}", listener.local_addr().unwrap());
+    let oauth_server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
     app_config.mcp_servers.insert(
         "oauth-pending".to_string(),
         mcp_server_config(
-            oauth_server_base_url,
+            &oauth_server_base_url,
             "/oauth",
             McpServerAuthenticationConfig::Oauth2 {
                 oauth2: McpServerOauth2AuthenticationConfig {
@@ -237,6 +387,7 @@ async fn test_list_mcp_server_tools_reports_unconnected_oauth_server(pool: Pool<
                     client_secret: None,
                     scopes: vec![],
                     client_name: None,
+                    authorization_params: Default::default(),
                 },
             },
         ),
@@ -259,6 +410,141 @@ async fn test_list_mcp_server_tools_reports_unconnected_oauth_server(pool: Pool<
     assert_eq!(body["allow_always"], false);
     assert_eq!(body["ask_available"], false);
     assert_eq!(body["tools"], json!([]));
+
+    let response = server
+        .get("/api/v1beta/me/mcp_servers")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    response.assert_status_ok();
+    let body: Value = response.json();
+    assert_eq!(
+        body["servers"][0]["connection_status"],
+        "NEEDS_AUTHENTICATION"
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+    oauth_server.abort();
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_list_mcp_servers_bounds_parallel_probes_and_preserves_order(pool: Pool<Postgres>) {
+    let (mut config, _llm_server) = setup_mock_llm_server(None).await;
+    let entered = Arc::new(Semaphore::new(0));
+    let release = Arc::new(Semaphore::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route(
+            "/mcp",
+            post({
+                let (entered, release, active, peak) = (
+                    entered.clone(),
+                    release.clone(),
+                    active.clone(),
+                    peak.clone(),
+                );
+                move |Json(request): Json<Value>| {
+                    let (entered, release, active, peak) = (
+                        entered.clone(),
+                        release.clone(),
+                        active.clone(),
+                        peak.clone(),
+                    );
+                    async move {
+                        let result = match request["method"].as_str() {
+                            Some("server/discover") => {
+                                return (http::StatusCode::BAD_REQUEST, Json(Value::Null));
+                            }
+                            Some("initialize") => json!({
+                                "protocolVersion": request["params"]["protocolVersion"],
+                                "capabilities": {"tools": {}},
+                                "serverInfo": {"name": "probe-test", "version": "1"},
+                            }),
+                            Some("tools/list") => {
+                                peak.fetch_max(
+                                    active.fetch_add(1, Ordering::SeqCst) + 1,
+                                    Ordering::SeqCst,
+                                );
+                                entered.add_permits(1);
+                                release.acquire().await.unwrap().forget();
+                                active.fetch_sub(1, Ordering::SeqCst);
+                                json!({"tools": []})
+                            }
+                            _ => return (http::StatusCode::ACCEPTED, Json(Value::Null)),
+                        };
+                        (
+                            http::StatusCode::OK,
+                            Json(json!({"jsonrpc": "2.0", "id": request["id"], "result": result})),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/failed",
+            post(|| async { http::StatusCode::SERVICE_UNAVAILABLE }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let mock = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for id in ["f", "e", "d", "c", "b", "a"] {
+        config.mcp_servers.insert(
+            id.into(),
+            mcp_server_config(&base_url, "/mcp", McpServerAuthenticationConfig::None),
+        );
+    }
+    config.mcp_servers.insert(
+        "failed".into(),
+        McpServerConfig {
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            display_name: Some("Failing Probe".into()),
+            ..mcp_server_config(&base_url, "/failed", McpServerAuthenticationConfig::None)
+        },
+    );
+    let app_state = test_app_state(config, pool).await;
+    let mcp = app_state.mcp_state().await;
+    let server = create_test_server(app_state);
+    let listing = async {
+        server
+            .get("/api/v1beta/me/mcp_servers")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .await
+    };
+    tokio::pin!(listing);
+    tokio::select! {
+        _ = &mut listing => panic!("listing must wait for the held probes"),
+        entered = tokio::time::timeout(Duration::from_secs(5), entered.acquire_many(4)) => {
+            entered.expect("four probes must start without waiting for another to finish")
+                .unwrap().forget();
+        }
+    }
+    release.add_permits(6);
+    let response = tokio::time::timeout(Duration::from_secs(5), listing)
+        .await
+        .unwrap();
+    response.assert_status_ok();
+    let body: Value = response.json();
+    let rows = body["servers"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["a", "b", "c", "d", "e", "f", "failed"]
+    );
+    assert!(
+        rows[..6]
+            .iter()
+            .all(|row| row["connection_status"] == "SUCCESS")
+    );
+    assert_eq!(rows[6]["connection_status"], "FAILURE");
+    assert_eq!(rows[0]["display_name"], "A");
+    assert_eq!(rows[6]["display_name"], "Failing Probe");
+    assert_eq!(peak.load(Ordering::SeqCst), 4);
+    for id in ["a", "b", "c", "d", "e", "f", "failed"] {
+        assert_eq!(mcp.servers.active_session_count(id).await, 0);
+    }
+    mock.abort();
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -291,8 +577,7 @@ async fn test_list_mcp_server_tools_reuses_the_enumeration_session(pool: Pool<Po
     first.assert_status_ok();
     assert_eq!(mcp.servers.active_session_count("files").await, 1);
 
-    // The list probe opens and tears down its own session under a different
-    // key; the enumeration session must survive it.
+    // The list probe owns an uncached connection; enumeration must survive it.
     mcp.servers
         .probe_connection("files", &McpRequestAuthContext::default())
         .await;
@@ -493,7 +778,7 @@ async fn test_list_mcp_server_tools_separates_policy_decision_and_effect(pool: P
 }
 
 /// Vendor text reaches the client as inert, bounded plain text: markup stays
-/// literal, bidi and control characters are gone, and an oversized
+/// literal, bidi, invisible and control characters are gone, and an oversized
 /// description is cut at the cap and flagged.
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn test_list_mcp_server_tools_sanitizes_vendor_text(pool: Pool<Postgres>) {
@@ -552,7 +837,9 @@ async fn test_list_mcp_server_tools_sanitizes_vendor_text(pool: Pool<Postgres>) 
         )),
         "{description:?}"
     );
-    assert!(!description.contains(['\u{202E}', '\u{202C}', '\u{7}']));
+    assert!(!description.contains([
+        '\u{202E}', '\u{202C}', '\u{7}', '\u{200D}', '\u{FEFF}', '\u{061C}'
+    ]));
     assert_eq!(description.chars().count(), 4_000);
     assert!(description.ends_with('ä'));
     assert_eq!(untrusted["description_truncated"], true);
@@ -748,4 +1035,62 @@ async fn test_group_decisions_round_trip_through_the_roster(pool: Pool<Postgres>
         projection(&tools, "publish_approval_probe"),
         row("ask", "always_allow", "allow")
     );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_both_protocols_preserve_effective_tool_settings(pool: Pool<Postgres>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let mock =
+        tokio::spawn(async move { axum::serve(listener, mock_mcp_server::app()).await.unwrap() });
+    let (mut config, _llm) = setup_mock_llm_server(None).await;
+    for era in ["legacy", "stateless"] {
+        config.mcp_servers.insert(
+            era.into(),
+            mcp_server_config(
+                &base,
+                &format!("/mcp/{era}/file"),
+                McpServerAuthenticationConfig::None,
+            ),
+        );
+    }
+    let state = test_app_state(config, pool).await;
+    let user = get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    for era in ["legacy", "stateless"] {
+        upsert_active(
+            &state.db,
+            user.id,
+            era,
+            "read_file",
+            UserToolDecision::Denied,
+        )
+        .await
+        .unwrap();
+    }
+    let mcp = state.mcp_state().await;
+    let api = create_test_server(state);
+    for _ in 0..2 {
+        for era in ["legacy", "stateless"] {
+            let response = api
+                .get(&format!("/api/v1beta/me/mcp_servers/{era}/tools"))
+                .with_bearer_token(TEST_JWT_TOKEN)
+                .await;
+            response.assert_status_ok();
+            let body: Value = response.json();
+            assert_eq!(body["status"], "SUCCESS");
+            let tool = body["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == "read_file")
+                .unwrap();
+            assert_eq!(tool["effective"], "denied");
+            assert_eq!(tool["annotations"]["read_only_hint"], true);
+        }
+    }
+    assert_eq!(mcp.servers.active_session_count("legacy").await, 1);
+    assert_eq!(mcp.servers.active_session_count("stateless").await, 0);
+    mock.abort();
 }

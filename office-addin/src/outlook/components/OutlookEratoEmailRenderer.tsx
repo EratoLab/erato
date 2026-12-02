@@ -1,39 +1,46 @@
 import {
-  ActionConfirmationCard,
+  Button,
   copyEmailToClipboard,
   sanitizeHtmlPreview,
   useOutlookArtifact,
-  usePersistedState,
 } from "@erato/frontend/library";
-import { plural, t } from "@lingui/core/macro";
+import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  ACTION_BUTTON_CLASS,
-  PRIMARY_ACTION_BUTTON_CLASS,
-} from "./clientActionButtonStyles";
+  OutlookProposalStatus,
+  useOutlookProposalState,
+} from "./OutlookProposalStatus";
+import { useNeverAllowedActions } from "../../core/clientActions/useNeverAllowedActions";
 import { useComposeSelectionSnapshot } from "../hooks/composeSelectionStore";
-import { useClientActionConfirmFlow } from "../hooks/useClientActionConfirmFlow";
 import { useOutlookMailItem } from "../providers/OutlookMailItemProvider";
 import {
-  CLIENT_ACTION_DECISIONS_KEY,
-  DEFAULT_CLIENT_ACTION_DECISIONS,
-  clientActionDecisionsPersistedOptions,
-  decisionKey,
-  isActionDenied,
-} from "../utils/clientActionPolicy";
-import {
-  clientActionDisplayLabel,
+  EMAIL_CLIENT_ACTIONS,
   offerableEmailClientActions,
   type OutlookEmailClientAction,
+  type OutlookHostArtifact,
 } from "../utils/outlookClientActions";
-import { replaceComposeSelection } from "../utils/outlookComposeWrite";
+import {
+  normalizeSelectionText,
+  replaceComposeSelection,
+  replaceComposeSubjectText,
+} from "../utils/outlookComposeWrite";
+import {
+  DraftChangedError,
+  DraftPreservationError,
+  isCompleteDraft,
+  replaceComposeDraft,
+  withoutDraftMarker,
+} from "../utils/outlookDraftReplacement";
+import {
+  markOutlookFormOpened,
+  outlookEmailDraft,
+  outlookFormOpened,
+} from "../utils/outlookProposalApply";
 import {
   ReplyBodyTooLargeError,
-  getReadModeRecipientSummary,
   isReplyFormHostSupported,
   openReplyForm,
-  type ReadModeRecipientSummary,
 } from "../utils/outlookReadReply";
 
 import type { EratoEmailCodeBlockProps } from "@erato/frontend/library";
@@ -44,30 +51,51 @@ import type { EratoEmailCodeBlockProps } from "@erato/frontend/library";
  * delegates to this component when running inside the Outlook addin.
  *
  * Compose mode: action buttons that write back into the Outlook compose body
- * via Office.js setSelectedDataAsync ("Replace Selection" / "Insert at Cursor").
+ * via Office.js setAsync ("Replace draft") or setSelectedDataAsync
+ * ("Replace Selection" / "Insert at Cursor").
+ * A selection rewrite replaces only the passage it was requested for, and a
+ * subject passage is rewritten in the subject, never in the body.
  *
  * Read mode: when the producing facet allows client actions (reply /
  * reply-all from `GET /me/facets`, intersected with the add-in's fixed
  * registry), buttons that open Outlook's native reply form prefilled with the
- * draft. Per-action local approval preferences apply: "deny" hides an action,
- * "always ask" confirms before opening (reply-all is floored here and shows
- * freshly read recipients), "don't ask" opens directly. Under the facet's
- * `auto_prompt` presentation the proposed action may surface immediately —
- * but only after a FRESH assistant completion, never from history, and still
- * subject to the same preferences. Sending always stays a manual user step
- * in Outlook's own compose window.
+ * draft. A click is the user's consent and opens the form; an action the user
+ * set to Never in the tool decisions is not offered. When Erato proposes the
+ * action itself, the user decides in the chat and the server's call opens the
+ * form (`outlookProposalApply.ts`). Sending always stays a manual user step in
+ * Outlook's own compose window.
  */
 export function OutlookEratoEmailRenderer({
-  content,
+  content: rawContent,
   isHtml,
+  isStreaming,
 }: EratoEmailCodeBlockProps) {
+  const content = withoutDraftMarker(rawContent);
   // Subscribe to the shared snapshot instead of running an own poll loop —
   // a second poller would fight the input's over the host's serialized
   // item-API slot and re-learn the ERMAIN-431 coercion switch separately.
   const composeSelection = useComposeSelectionSnapshot();
   const hasSelection = composeSelection.data.length > 0;
   const { mailItem, itemIdentity } = useOutlookMailItem();
-  const artifact = useOutlookArtifact();
+  const artifact: OutlookHostArtifact | null = useOutlookArtifact();
+  const draftTarget = isCompleteDraft(rawContent)
+    ? artifact?.draftTarget
+    : undefined;
+  // A selection rewrite may only replace the passage it was written for, so
+  // a different live selection must not receive it. Results without a
+  // captured passage keep following the live selection.
+  const rewriteTarget = artifact?.rewriteTarget;
+  const isRewriteTargetSelected =
+    !!rewriteTarget &&
+    composeSelection.sourceProperty === rewriteTarget.sourceProperty &&
+    normalizeSelectionText(composeSelection.data) ===
+      normalizeSelectionText(rewriteTarget.selectedText);
+  // With nothing selected a body rewrite still inserts at the cursor; a
+  // subject rewrite has no cursor target, only its passage.
+  const isSelectionChanged =
+    !!rewriteTarget &&
+    !isRewriteTargetSelected &&
+    (hasSelection || rewriteTarget.sourceProperty === "subject");
   const isReadMode =
     !!mailItem &&
     mailItem.itemKind !== "appointment" &&
@@ -79,23 +107,12 @@ export function OutlookEratoEmailRenderer({
   // fresh when its send-time identity is KNOWN (identity-unknown
   // completions degrade to history-like drafts instead); a fresh completion
   // WITHOUT an identity would mean that invariant broke, so it still fails
-  // closed (stale), never unguarded. History(-like) drafts carry no
-  // identity and are guarded at confirmation time instead (see
-  // `ConfirmCardState.itemIdentityAtOpen`).
+  // closed (stale), never unguarded.
   const expectedItemIdentity = artifact?.itemIdentity;
   const isStaleForCurrentItem = artifact?.isFreshCompletion
     ? !expectedItemIdentity || itemIdentity !== expectedItemIdentity
     : !!expectedItemIdentity && itemIdentity !== expectedItemIdentity;
-  const [decisions, setDecisions] = usePersistedState(
-    CLIENT_ACTION_DECISIONS_KEY,
-    DEFAULT_CLIENT_ACTION_DECISIONS,
-    clientActionDecisionsPersistedOptions,
-  );
-  const facetId = artifact?.facetId ?? "";
-  const enforcedAskActions = useMemo(
-    () => artifact?.alwaysAskClientActions ?? [],
-    [artifact],
-  );
+  const neverAllowed = useNeverAllowedActions("outlook");
 
   const readActions = useMemo<OutlookEmailClientAction[]>(
     () =>
@@ -109,29 +126,52 @@ export function OutlookEratoEmailRenderer({
       // EMAIL kind only: an appointment action is never a reply button.
       isReadMode && isReplyFormHostSupported()
         ? offerableEmailClientActions(artifact?.allowedClientActions).filter(
-            (action) =>
-              !isActionDenied({
-                facetId,
-                action,
-                decisions,
-                enforcedAskActions,
-              }),
+            (action) => !neverAllowed.has(action),
           )
         : [],
-    [isReadMode, artifact, facetId, decisions, enforcedAskActions],
+    [isReadMode, artifact, neverAllowed],
   );
   const proposedAction =
     artifact?.proposedClientAction &&
     (readActions as string[]).includes(artifact.proposedClientAction)
       ? (artifact.proposedClientAction as OutlookEmailClientAction)
       : undefined;
+  const proposal = useOutlookProposalState(
+    artifact?.messageId,
+    EMAIL_CLIENT_ACTIONS,
+    (answer) => {
+      const draft = outlookEmailDraft(answer, artifact ?? undefined);
+      return "missing" in draft && draft.missing === "ambiguous";
+    },
+  );
+  // Only the block the proposal opens says where it stands.
+  const ownProposal = useOutlookProposalState(
+    artifact?.messageId,
+    EMAIL_CLIENT_ACTIONS,
+    (answer) => {
+      const draft = outlookEmailDraft(answer, artifact ?? undefined);
+      return "missing" in draft
+        ? draft.missing === "ambiguous"
+        : draft.content.trim() !== content.trim();
+    },
+  );
 
   const [status, setStatus] = useState<
     "idle" | "inserting" | "done" | "copied" | "error"
   >("idle");
   const [errorKind, setErrorKind] = useState<
-    "insert" | "reply" | "tooLarge" | "staleItem"
+    | "insert"
+    | "subject"
+    | "reply"
+    | "tooLarge"
+    | "staleItem"
+    | "draftPreservation"
+    | "replaceDraft"
   >("insert");
+  // A refused replacement says so for this answer and item only.
+  const changedKey = `${artifact?.messageId}:${itemIdentity}`;
+  const [changedFor, setChangedFor] = useState<string | null>(null);
+  const draftChanged = changedFor === changedKey;
   const [busyAction, setBusyAction] = useState<OutlookEmailClientAction | null>(
     null,
   );
@@ -142,8 +182,8 @@ export function OutlookEratoEmailRenderer({
     useState<OutlookEmailClientAction | null>(null);
   const isBusy = status === "inserting";
   const previewHtml = useMemo(
-    () => (isHtml ? sanitizeHtmlPreview(content) : null),
-    [content, isHtml],
+    () => (isHtml ? sanitizeHtmlPreview(content, { isStreaming }) : null),
+    [content, isHtml, isStreaming],
   );
 
   // Single pending status-reset timer: a new schedule cancels the previous
@@ -166,7 +206,7 @@ export function OutlookEratoEmailRenderer({
   );
 
   const showError = useCallback(
-    (kind: "insert" | "reply" | "tooLarge" | "staleItem", delayMs: number) => {
+    (kind: typeof errorKind, delayMs: number) => {
       setErrorKind(kind);
       setStatus("error");
       scheduleStatusReset(delayMs);
@@ -175,107 +215,99 @@ export function OutlookEratoEmailRenderer({
   );
 
   const handleInsert = useCallback(async () => {
+    const subjectTarget =
+      rewriteTarget?.sourceProperty === "subject" ? rewriteTarget : undefined;
     setStatus("inserting");
     try {
-      await replaceComposeSelection(content, isHtml);
+      if (subjectTarget) {
+        await replaceComposeSubjectText(
+          subjectTarget.selectedText,
+          content,
+          isHtml,
+        );
+      } else {
+        await replaceComposeSelection(content, isHtml);
+      }
       setStatus("done");
       scheduleStatusReset(2000);
     } catch (err) {
       console.warn("Failed to insert into compose body:", err);
-      showError("insert", 2000);
+      showError(
+        subjectTarget ? "subject" : "insert",
+        subjectTarget ? 4000 : 2000,
+      );
     }
-  }, [content, isHtml, scheduleStatusReset, showError]);
+  }, [content, isHtml, rewriteTarget, scheduleStatusReset, showError]);
 
-  /** Resolves `true` only when the reply form actually opened. */
-  const executeReply = useCallback(
-    async (
-      action: OutlookEmailClientAction,
-      /**
-       * Identity snapshotted when the confirmation card opened. `undefined`
-       * for direct (card-less) executions; when provided it must still match
-       * the live item — the user may have switched emails while the card
-       * was open.
-       */
-      confirmedItemIdentity?: string | null,
-    ): Promise<boolean> => {
+  const handleReplaceDraft = useCallback(async () => {
+    if (isStreaming || !draftTarget) return;
+    setStatus("inserting");
+    try {
+      await replaceComposeDraft(rawContent, draftTarget);
+      setChangedFor(null);
+      setStatus("done");
+      scheduleStatusReset(2000);
+    } catch (error) {
+      if (error instanceof DraftChangedError) {
+        setChangedFor(changedKey);
+        setStatus("idle");
+        return;
+      }
+      console.warn("Failed to replace the draft:", error);
+      showError(
+        error instanceof DraftPreservationError
+          ? "draftPreservation"
+          : "replaceDraft",
+        4000,
+      );
+    }
+  }, [
+    isStreaming,
+    draftTarget,
+    rawContent,
+    changedKey,
+    scheduleStatusReset,
+    showError,
+  ]);
+
+  // A click IS the consent: the reply form is the native review surface
+  // (recipients visible there, nothing sent until Outlook's Send). The
+  // stale-item guard keeps a click from acting on the wrong email.
+  const handleReplyAction = useCallback(
+    async (action: OutlookEmailClientAction) => {
       if (isStaleForCurrentItem) {
         showError("staleItem", 4000);
-        return false;
-      }
-      if (
-        confirmedItemIdentity !== undefined &&
-        confirmedItemIdentity !== itemIdentity
-      ) {
-        showError("staleItem", 4000);
-        return false;
+        return;
       }
       setBusyAction(action);
       setStatus("inserting");
+      // Recorded before the form is open: the server's call arriving meanwhile must not open a
+      // second one.
+      const unmark = markOutlookFormOpened(artifact?.messageId, action);
       try {
         await openReplyForm(action, content, !!isHtml);
         setOpenedAction(action);
         setStatus("done");
         scheduleStatusReset(2000);
-        return true;
       } catch (err) {
+        unmark();
         console.warn("Failed to open reply form:", err);
         showError(
           err instanceof ReplyBodyTooLargeError ? "tooLarge" : "reply",
           4000,
         );
-        return false;
       } finally {
         setBusyAction(null);
       }
     },
     [
+      artifact?.messageId,
       content,
       isHtml,
       isStaleForCurrentItem,
-      itemIdentity,
       scheduleStatusReset,
       showError,
     ],
-  );
-
-  // Shared confirm-card state machine + auto-prompt one-shot. The summary is
-  // the recipients RE-READ from the current item when the card opens; the
-  // auto-prompt only fires under the facet's `auto_prompt` presentation, for
-  // a validated proposal on a FRESH completion that is still the latest
-  // assistant message and whose send-time item is still the open one, at most
-  // once per message, and still through the user's approval preference. If
-  // the user meanwhile left read mode, the summary snapshot fails and nothing
-  // happens — the buttons remain as fallback.
-  const { confirmCard, isConfirmPending, allowCard, denyCard } =
-    useClientActionConfirmFlow<
-      ReadModeRecipientSummary,
-      OutlookEmailClientAction
-    >({
-      promptScope: "email",
-      facetId: artifact?.facetId,
-      decisions,
-      enforcedAskActions,
-      buildSummary: getReadModeRecipientSummary,
-      execute: executeReply,
-      itemIdentity,
-      presentation: artifact?.clientActionPresentation,
-      messageId: artifact?.messageId,
-      isFreshCompletion: !!artifact?.isFreshCompletion,
-      proposedAction,
-      expectedItemIdentity,
-      currentItemIdentity: itemIdentity,
-    });
-
-  // A click IS the consent (universal rule, see clientActionPolicy header):
-  // the reply form is the native review surface (recipients visible there,
-  // nothing sent until Outlook's Send). The confirm card exists only for the
-  // assistant-initiated auto-prompt path. executeReply keeps its own
-  // stale-item guard, so a click never acts on the wrong email.
-  const handleReplyAction = useCallback(
-    (action: OutlookEmailClientAction) => {
-      void executeReply(action);
-    },
-    [executeReply],
   );
 
   const handleCopy = useCallback(() => {
@@ -289,27 +321,23 @@ export function OutlookEratoEmailRenderer({
       });
   }, [content, isHtml, scheduleStatusReset]);
 
-  const insertLabel = (() => {
-    if (status === "done")
-      return t({
-        id: "officeAddin.emailRenderer.done",
-        message: "Done!",
-      });
-    if (status === "inserting")
-      return t({
-        id: "officeAddin.emailRenderer.inserting",
-        message: "Inserting...",
-      });
-    return hasSelection
+  const composeLabel = (idleLabel: string) =>
+    status === "done"
       ? t({
-          id: "officeAddin.emailRenderer.replaceSelection",
-          message: "Replace Selection",
+          id: "officeAddin.emailRenderer.done",
+          message: "Done!",
         })
-      : t({
-          id: "officeAddin.emailRenderer.insertAtCursor",
-          message: "Insert at Cursor",
-        });
-  })();
+      : status === "inserting"
+        ? draftTarget
+          ? t({
+              id: "officeAddin.emailRenderer.replacing",
+              message: "Replacing...",
+            })
+          : t({
+              id: "officeAddin.emailRenderer.inserting",
+              message: "Inserting...",
+            })
+        : idleLabel;
 
   const replyActionLabel = (action: OutlookEmailClientAction) =>
     action === "outlook.reply_all"
@@ -331,22 +359,11 @@ export function OutlookEratoEmailRenderer({
       ]
     : readActions;
 
-  const isConfirmingReplyAll = confirmCard?.action === "outlook.reply_all";
-  // The confirmation copy's count is BY CONSTRUCTION the number of entries
-  // the card lists — never a separately computed number that could drift.
-  const confirmListedEntries = confirmCard
-    ? [
-        ...(confirmCard.summary.sender ? [confirmCard.summary.sender] : []),
-        ...(isConfirmingReplyAll ? confirmCard.summary.recipients : []),
-      ]
-    : [];
-  const confirmRecipientCount = confirmListedEntries.length;
-
   return (
-    <div className="my-2 rounded-[var(--theme-radius-message)] border border-theme-border bg-theme-bg-secondary p-3">
+    <div className="my-2 rounded-[var(--theme-radius-message)] border border-theme-border bg-theme-bg-primary p-3">
       {isHtml ? (
         <div
-          className="mb-2 text-sm [&_blockquote]:border-l-2 [&_blockquote]:border-theme-border [&_blockquote]:pl-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:list-disc [&_ul]:pl-5"
+          className="mb-2 text-sm [&_a]:text-theme-fg-accent [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-theme-border [&_blockquote]:pl-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:list-disc [&_ul]:pl-5"
           // Sanitized with DOMPurify before rendering.
           // eslint-disable-next-line react/no-danger
           dangerouslySetInnerHTML={{ __html: previewHtml ?? "" }}
@@ -354,19 +371,20 @@ export function OutlookEratoEmailRenderer({
       ) : (
         <div className="mb-2 whitespace-pre-wrap text-sm">{content}</div>
       )}
-      <div className="flex gap-2">
+      <div className="card-actions flex flex-wrap gap-2">
         {showReadReplyActions
           ? orderedReadActions.map((action, index) => (
-              <button
+              <Button
                 key={action}
-                type="button"
-                onClick={() => handleReplyAction(action)}
-                disabled={isBusy || isConfirmPending}
-                className={
-                  index === 0 && proposedAction
-                    ? PRIMARY_ACTION_BUTTON_CLASS
-                    : ACTION_BUTTON_CLASS
+                variant={
+                  // Once the proposal went to the chat, no draft button is the main one.
+                  index === 0 && proposedAction && !proposal
+                    ? "primary"
+                    : "secondary"
                 }
+                onClick={() => void handleReplyAction(action)}
+                // The server's call is opening this draft's reply; a click would open a second.
+                disabled={isBusy || ownProposal?.kind === "applying"}
               >
                 {busyAction === action
                   ? t({
@@ -379,24 +397,45 @@ export function OutlookEratoEmailRenderer({
                         message: "Opened!",
                       })
                     : replyActionLabel(action)}
-              </button>
+              </Button>
             ))
-          : !isReadMode && (
-              <button
-                type="button"
-                onClick={() => void handleInsert()}
-                disabled={isBusy}
-                className={ACTION_BUTTON_CLASS}
+          : !isReadMode &&
+            // A complete draft inserted at the cursor would repeat the whole email.
+            (draftTarget ? (
+              <Button
+                variant="primary"
+                onClick={() => void handleReplaceDraft()}
+                disabled={isBusy || !!isStreaming}
               >
-                {insertLabel}
-              </button>
-            )}
-        <button
-          type="button"
-          onClick={handleCopy}
-          disabled={isBusy}
-          className={ACTION_BUTTON_CLASS}
-        >
+                {composeLabel(
+                  t({
+                    id: "officeAddin.emailRenderer.replaceDraft",
+                    message: "Replace draft",
+                  }),
+                )}
+              </Button>
+            ) : (
+              !isCompleteDraft(rawContent) && (
+                <Button
+                  variant="secondary"
+                  onClick={() => void handleInsert()}
+                  disabled={isBusy || isSelectionChanged}
+                >
+                  {composeLabel(
+                    hasSelection || isSelectionChanged
+                      ? t({
+                          id: "officeAddin.emailRenderer.replaceSelection",
+                          message: "Replace Selection",
+                        })
+                      : t({
+                          id: "officeAddin.emailRenderer.insertAtCursor",
+                          message: "Insert at Cursor",
+                        }),
+                  )}
+                </Button>
+              )
+            ))}
+        <Button variant="secondary" onClick={handleCopy} disabled={isBusy}>
           {status === "copied"
             ? t({
                 id: "officeAddin.emailRenderer.copied",
@@ -406,8 +445,35 @@ export function OutlookEratoEmailRenderer({
                 id: "officeAddin.emailRenderer.copy",
                 message: "Copy",
               })}
-        </button>
+        </Button>
       </div>
+      {ownProposal && (
+        <OutlookProposalStatus
+          state={ownProposal}
+          kind="reply"
+          openedHere={EMAIL_CLIENT_ACTIONS.some((action) =>
+            outlookFormOpened(artifact?.messageId, action),
+          )}
+        />
+      )}
+      {isSelectionChanged && !isReadMode && (
+        <p className="mt-1 text-xs text-theme-fg-secondary">
+          {t({
+            id: "officeAddin.emailRenderer.selectionChanged",
+            message:
+              "The selection changed after your request. Select the original passage again to replace it, or copy the text.",
+          })}
+        </p>
+      )}
+      {draftChanged && draftTarget && (
+        <p role="status" className="mt-1 text-xs text-theme-fg-secondary">
+          {t({
+            id: "officeAddin.emailRenderer.draftChanged",
+            message:
+              "Your draft changed after this suggestion. Send your request again to include your edits.",
+          })}
+        </p>
+      )}
       {status === "error" && (
         <p role="alert" className="mt-1 text-xs text-theme-error-fg">
           {errorKind === "tooLarge"
@@ -428,66 +494,29 @@ export function OutlookEratoEmailRenderer({
                     message:
                       "Failed to open the reply form. Make sure the received email is still open, or use Copy.",
                   })
-                : t({
-                    id: "officeAddin.emailRenderer.insertFailed",
-                    message: "Failed to insert into compose body.",
-                  })}
-        </p>
-      )}
-      {confirmCard && (
-        <ActionConfirmationCard
-          // Keyed per request: a replacement card remounts so the mount-only
-          // scroll/focus behavior applies to the new confirmation.
-          key={confirmCard.requestId}
-          description={
-            <div className="space-y-2 text-sm text-theme-fg-secondary">
-              <p className="font-medium text-theme-fg-primary">
-                {clientActionDisplayLabel(confirmCard.action)}
-              </p>
-              <p>
-                {isConfirmingReplyAll
+                : errorKind === "subject"
                   ? t({
-                      id: "officeAddin.emailRenderer.replyAllConfirmMessage",
-                      message: plural(confirmRecipientCount, {
-                        one: "This opens a reply addressed to # person from the email you are reading. Nothing is sent until you press Send in Outlook.",
-                        other:
-                          "This opens a reply addressed to # people from the email you are reading. Nothing is sent until you press Send in Outlook.",
-                      }),
-                    })
-                  : t({
-                      id: "officeAddin.emailRenderer.replyConfirmMessage",
+                      id: "officeAddin.emailRenderer.subjectReplaceFailed",
                       message:
-                        "This opens a prefilled reply to the sender of the email you are reading. Nothing is sent until you press Send in Outlook.",
-                    })}
-              </p>
-              <p className="break-words text-xs">
-                {confirmListedEntries.join(", ")}
-              </p>
-            </div>
-          }
-          onAllowOnce={() => allowCard(confirmCard)}
-          onAlwaysAllow={() => {
-            // Persist the grant for THIS facet + action, then execute. The
-            // store is the source the settings page mirrors and revises.
-            setDecisions({
-              ...decisions,
-              [decisionKey(facetId, confirmCard.action)]: "always",
-            });
-            allowCard(confirmCard);
-          }}
-          alwaysAllowDisabledReason={
-            enforcedAskActions.includes(confirmCard.action)
-              ? t({
-                  id: "officeAddin.emailRenderer.alwaysAllowLocked",
-                  message:
-                    "Your organization requires confirmation each time this action runs automatically.",
-                })
-              : undefined
-          }
-          onDeny={() => denyCard(confirmCard)}
-          isBusy={isBusy}
-          scrollIntoViewOnMount={confirmCard.autoTriggered}
-        />
+                        "Couldn't replace the selected text in the subject. Use Copy and edit the subject yourself.",
+                    })
+                  : errorKind === "draftPreservation"
+                    ? t({
+                        id: "officeAddin.emailRenderer.draftPreservation",
+                        message:
+                          "Replacing the whole draft could remove pictures or earlier messages. Select only the passage you want to rewrite.",
+                      })
+                    : errorKind === "replaceDraft"
+                      ? t({
+                          id: "officeAddin.emailRenderer.replaceDraftFailed",
+                          message:
+                            "Couldn't replace the draft. Make sure it is still open and try again.",
+                        })
+                      : t({
+                          id: "officeAddin.emailRenderer.insertFailed",
+                          message: "Failed to insert into compose body.",
+                        })}
+        </p>
       )}
     </div>
   );

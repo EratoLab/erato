@@ -31,9 +31,16 @@ export type ChatGenerationStatus =
    * Generation stopped on a tool approval awaiting the user. Server-durable
    * (the chat's generation state parks as awaiting_approval), so unlike the
    * terminal kinds it may be seeded fresh after a refresh and never ages out
-   * on its own.
+   * on its own. `waitingOnly` marks a stop with nothing for the user to
+   * decide, so no surface asks them for anything; it stays parked for every
+   * other purpose.
    */
-  | { kind: "action_required"; startedAt: string; localSeenAt: number }
+  | {
+      kind: "action_required";
+      startedAt: string;
+      localSeenAt: number;
+      waitingOnly?: boolean;
+    }
   | { kind: "finished"; startedAt: string | null }
   | { kind: "error"; startedAt: string | null }
   | {
@@ -57,14 +64,34 @@ interface GenerationStatusStore {
    * suppressed since the result is visible in the conversation itself.
    */
   currentChatId: string | null;
+  /**
+   * Chats with an async delegated run still owed back to them, seeded from
+   * the recent-chats listing. Deliberately separate from `statusByChatId`:
+   * an outstanding delivery is not a generation state of this chat, and an
+   * origin can be running its own turn while a delivery is outstanding.
+   */
+  awaitingDeliveryChatIds: Partial<Record<string, true>>;
+  setAwaitingDelivery: (chatId: string, awaiting: boolean) => void;
   seedRunning: (chatId: string, startedAt: string) => void;
   seedRunningLocal: (chatId: string, startedAt: string) => void;
   /** Seed from a durable pending-approval marker (list row, poll, or the
    * mounted approval card itself). */
-  seedActionRequired: (chatId: string, pendingAt: string) => void;
+  seedActionRequired: (
+    chatId: string,
+    pendingAt: string,
+    waitingOnly?: boolean,
+  ) => void;
   /** The user decided; tombstone the entry so stale rows and in-flight polls
    * carrying the same marker cannot resurrect it. */
   markApprovalDecided: (chatId: string) => void;
+  /** Puts `saved` back while the entry is still `expected`, the one a prompt
+   * seeded over it, so a prompt that ends leaves no tombstone newer than the
+   * generation it interrupted. */
+  restoreStatus: (
+    chatId: string,
+    expected: ChatGenerationStatus | undefined,
+    saved: ChatGenerationStatus | undefined,
+  ) => void;
   applyPollSnapshot: (entries: GeneratingChat[]) => void;
   markTerminalLocal: (chatId: string, kind: "finished" | "error") => void;
   /** The user acknowledged a finished/error outcome without opening the chat
@@ -113,6 +140,29 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
     (set) => ({
       statusByChatId: {},
       currentChatId: null,
+      awaitingDeliveryChatIds: {},
+
+      setAwaitingDelivery: (chatId, awaiting) =>
+        set(
+          (prev) => {
+            const present = prev.awaitingDeliveryChatIds[chatId] === true;
+            // Re-seeded on every listing fetch; returning `prev` unchanged is
+            // what stops that from notifying subscribers and re-running the
+            // seed effect in a loop.
+            if (present === awaiting) {
+              return prev;
+            }
+            const next = { ...prev.awaitingDeliveryChatIds };
+            if (awaiting) {
+              next[chatId] = true;
+            } else {
+              delete next[chatId];
+            }
+            return { awaitingDeliveryChatIds: next };
+          },
+          false,
+          "generationStatus/setAwaitingDelivery",
+        ),
 
       seedRunning: (chatId, startedAt) =>
         set(
@@ -147,7 +197,7 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
           "generationStatus/seedRunningLocal",
         ),
 
-      seedActionRequired: (chatId, pendingAt) =>
+      seedActionRequired: (chatId, pendingAt, waitingOnly) =>
         set(
           (prev) => {
             const existing = prev.statusByChatId[chatId];
@@ -167,6 +217,7 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
                     existing?.kind === "action_required"
                       ? existing.localSeenAt
                       : Date.now(),
+                  ...(waitingOnly ? { waitingOnly } : {}),
                 },
               },
             };
@@ -201,6 +252,19 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
           "generationStatus/markApprovalDecided",
         ),
 
+      restoreStatus: (chatId, expected, saved) =>
+        set(
+          (prev) => {
+            if (prev.statusByChatId[chatId] !== expected) return prev;
+            const next = { ...prev.statusByChatId };
+            if (saved) next[chatId] = saved;
+            else delete next[chatId];
+            return { statusByChatId: next };
+          },
+          false,
+          "generationStatus/restoreStatus",
+        ),
+
       applyPollSnapshot: (entries) =>
         set(
           (prev) => {
@@ -227,6 +291,7 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
               // — this is the running → parked flip for a chat the user is
               // not looking at.
               if (entry.state === "action_required") {
+                const waitingOnly = entry.waiting_only === true;
                 if (seedWins(existing, entry.started_at)) {
                   next[entry.chat_id] = {
                     kind: "action_required",
@@ -235,7 +300,16 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
                       existing?.kind === "action_required"
                         ? existing.localSeenAt
                         : now,
+                    ...(waitingOnly ? { waitingOnly } : {}),
                   };
+                  changed = true;
+                } else if (
+                  existing?.kind === "action_required" &&
+                  (existing.waitingOnly === true) !== waitingOnly
+                ) {
+                  // The same park: a waiting task has started to ask, or its
+                  // question was answered and only the wait is left.
+                  next[entry.chat_id] = { ...existing, waitingOnly };
                   changed = true;
                 }
                 continue;
@@ -378,12 +452,26 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
       clearStatus: (chatId) =>
         set(
           (prev) => {
-            if (!prev.statusByChatId[chatId]) {
+            const hadStatus = prev.statusByChatId[chatId] !== undefined;
+            const hadDelivery = prev.awaitingDeliveryChatIds[chatId] === true;
+            // Forgetting the chat has to forget both facts about it: a
+            // leftover delivery entry would keep the poll alive for a chat
+            // the store no longer knows anything else about.
+            if (!hadStatus && !hadDelivery) {
               return prev;
             }
-            const next = { ...prev.statusByChatId };
-            delete next[chatId];
-            return { statusByChatId: next };
+            const patch: Partial<GenerationStatusStore> = {};
+            if (hadStatus) {
+              const next = { ...prev.statusByChatId };
+              delete next[chatId];
+              patch.statusByChatId = next;
+            }
+            if (hadDelivery) {
+              const next = { ...prev.awaitingDeliveryChatIds };
+              delete next[chatId];
+              patch.awaitingDeliveryChatIds = next;
+            }
+            return patch;
           },
           false,
           "generationStatus/clearStatus",
@@ -391,7 +479,11 @@ export const useGenerationStatusStore = create<GenerationStatusStore>()(
 
       reset: () =>
         set(
-          { statusByChatId: {}, currentChatId: null },
+          {
+            statusByChatId: {},
+            currentChatId: null,
+            awaitingDeliveryChatIds: {},
+          },
           false,
           "generationStatus/reset",
         ),
@@ -419,18 +511,34 @@ export function seedGenerationStatusFromListing(
     | "archived_at"
     | "active_generation_started_at"
     | "pending_tool_approval_at"
+    | "pending_approval_waiting_only"
+    | "delegated_runs_in_flight"
   >[],
 ): void {
-  const { seedRunning, seedActionRequired } =
+  const { seedRunning, seedActionRequired, setAwaitingDelivery } =
     useGenerationStatusStore.getState();
   for (const chat of chats) {
-    if (chat.archived_at) continue;
+    if (chat.archived_at) {
+      // Archiving cascades to the runs and supersedes their deliveries, so an
+      // archived row is positive evidence that nothing is owed — not an
+      // absence of evidence.
+      setAwaitingDelivery(chat.id, false);
+      continue;
+    }
     if (chat.active_generation_started_at) {
       seedRunning(chat.id, chat.active_generation_started_at);
     }
     if (chat.pending_tool_approval_at) {
-      seedActionRequired(chat.id, chat.pending_tool_approval_at);
+      seedActionRequired(
+        chat.id,
+        chat.pending_tool_approval_at,
+        chat.pending_approval_waiting_only === true,
+      );
     }
+    // `=== true`, never truthiness: a cached page from before the field
+    // existed, an e2e route stub or an add-in mock carries `undefined`, which
+    // must read as "not in flight", never "unknown, keep polling".
+    setAwaitingDelivery(chat.id, chat.delegated_runs_in_flight === true);
   }
 }
 
@@ -441,14 +549,28 @@ export const selectRunningCount = (state: GenerationStatusStore): number =>
 
 /**
  * Chats that should keep the status poll alive: running ones (to observe
- * their outcome) and parked ones (to observe an approval decided on another
- * device or tab).
+ * their outcome), parked ones (to observe an approval decided on another
+ * device or tab), and origins still owed an async delegated run's result (to
+ * observe it land).
+ *
+ * Counts DISTINCT chats, because the three reasons overlap: an origin running
+ * its own turn while a delivery is outstanding is one chat, not two. Only the
+ * `> 0` test gates the poll, but existing tests read this as an exact count.
  */
-export const selectPollDriverCount = (state: GenerationStatusStore): number =>
-  Object.values(state.statusByChatId).filter(
-    (status) =>
-      status?.kind === "running" || status?.kind === "action_required",
-  ).length;
+export const selectPollDriverCount = (state: GenerationStatusStore): number => {
+  const driving = new Set<string>(Object.keys(state.awaitingDeliveryChatIds));
+  for (const [chatId, status] of Object.entries(state.statusByChatId)) {
+    if (status?.kind === "running" || status?.kind === "action_required") {
+      driving.add(chatId);
+    }
+  }
+  return driving.size;
+};
+
+/** Chats with an async delegated run's result still owed back to them. */
+export const selectAwaitingDeliveryCount = (
+  state: GenerationStatusStore,
+): number => Object.keys(state.awaitingDeliveryChatIds).length;
 
 /**
  * Finished + error. Store-tracked "action_required" is counted by the rail
@@ -464,6 +586,18 @@ export const useGenerationRunningCount = (): number =>
 
 export const useGenerationAttentionCount = (): number =>
   useGenerationStatusStore(selectAttentionCount);
+
+/**
+ * Whether an entry is parked with nothing for the user to decide: it waits for
+ * a connected app or for its tasks. The one reading of `waitingOnly`, so the
+ * sidebar, the badge and the tab marker cannot disagree about it.
+ */
+export const waitsOnly = (status: ChatGenerationStatus | undefined): boolean =>
+  status?.kind === "action_required" && status.waitingOnly === true;
+
+/** Whether a chat is parked with nothing for the user to decide. */
+export const useChatWaitsOnly = (chatId: string): boolean =>
+  useGenerationStatusStore((state) => waitsOnly(state.statusByChatId[chatId]));
 
 export const useGenerationStatusFor = (
   chatId: string,

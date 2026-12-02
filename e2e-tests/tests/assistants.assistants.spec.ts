@@ -2,7 +2,12 @@ import { test, expect } from "@playwright/test";
 import path from "path";
 import { fileURLToPath } from "url";
 import { TAG_CI } from "./tags";
-import { chatIsReadyToChat, ensureOpenSidebar, gotoAppPage } from "./shared";
+import {
+  assistantCardButton,
+  chatIsReadyToChat,
+  ensureOpenSidebar,
+  gotoAppPage,
+} from "./shared";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,6 +19,47 @@ test.describe("Assistant Management", () => {
     await expect(
       page.getByRole("button", { name: /create.*assistant|new.*assistant/i }),
     ).toBeVisible();
+  });
+
+  test("welcome prompts populate an editable draft", async ({ page }) => {
+    const name = `Welcome Assistant-${Date.now()}`;
+    await page
+      .getByRole("button", { name: /create.*assistant|new.*assistant/i })
+      .click();
+    await page.locator("#assistant-name").fill(name);
+    await page
+      .getByLabel(/system prompt/i)
+      .fill("You are a helpful assistant.");
+    await page
+      .getByLabel("Welcome message (Markdown)", { exact: true })
+      .fill("## Welcome to your assistant");
+    await page.getByRole("button", { name: "Add starter prompt" }).click();
+    const prompts = page.getByRole("group", {
+      name: "Starter prompts (up to 3)",
+    });
+    await prompts.getByLabel("Name", { exact: true }).fill("Help me start");
+    await prompts
+      .getByLabel("Prompt", { exact: true })
+      .fill("Help me plan my day.");
+    await page.getByRole("button", { name: /create assistant/i }).click();
+    await page.waitForURL("/assistants/created");
+    await assistantCardButton(page, name).click();
+    await expect(
+      page.getByRole("heading", { name: "Welcome to your assistant" }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Help me start", exact: true })
+      .click();
+    const composer = page.getByRole("textbox", { name: /type a message/i });
+    await expect(composer).toHaveValue("Help me plan my day.");
+    await expect(composer).toBeFocused();
+    await expect(page.getByTestId("message-user")).toHaveCount(0);
+    await composer.fill("Help me plan tomorrow instead.");
+    await composer.press("Enter");
+    await chatIsReadyToChat(page, { expectAssistantResponse: true });
+    await expect(
+      page.getByRole("heading", { name: "Welcome to your assistant" }),
+    ).toHaveCount(0);
   });
 
   test("should create an assistant with file upload", async ({ page }) => {
@@ -126,15 +172,14 @@ test.describe("Assistant Management", () => {
     await page.waitForURL("/assistants/created", { timeout: 5000 });
 
     // Find the assistant button by name
-    const assistantButton = page.getByRole("button", {
-      name: new RegExp(assistantName),
-    });
+    const assistantButton = assistantCardButton(page, assistantName);
     await expect(assistantButton).toBeVisible();
 
     // Find the three dot menu button within the assistant card
     const assistantCard = assistantButton.locator("..");
     const menuButton = assistantCard.getByRole("button", {
-      name: /menu|more|options/i,
+      name: `Actions for ${assistantName}`,
+      exact: true,
     });
     await expect(menuButton).toBeVisible();
     await menuButton.click();
@@ -309,9 +354,7 @@ test.describe("Assistant Management", () => {
     await page.waitForURL("/assistants/created");
 
     // Start chat with this assistant
-    const assistantButton = page.getByRole("button", {
-      name: new RegExp(assistantName),
-    });
+    const assistantButton = assistantCardButton(page, assistantName);
     await expect(assistantButton).toBeVisible();
     await assistantButton.click();
 
@@ -326,9 +369,8 @@ test.describe("Assistant Management", () => {
 });
 
 test.describe.serial("Pirate Assistant Lifecycle", () => {
-  let assistantId: string;
+  let startUrl: string;
   let chatUrl: string;
-  let chatId: string;
   let assistantName: string;
 
   test(
@@ -380,9 +422,7 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       await page.goto("/assistants/created");
 
       // Find and click the Pirate assistant to start a chat using the unique name
-      const pirateButton = page.getByRole("button", {
-        name: new RegExp(assistantName),
-      });
+      const pirateButton = assistantCardButton(page, assistantName);
       await expect(pirateButton).toBeVisible();
       await pirateButton.click();
 
@@ -393,6 +433,8 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
 
       // Verify we're in the assistant's chat context (URL should contain assistant ID)
       expect(page.url()).toContain("/a/");
+
+      startUrl = page.url();
 
       // Send a message to the assistant
       const textbox = page.getByRole("textbox", { name: /type a message/i });
@@ -405,9 +447,8 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       // Verify that a response was received
       await expect(page.getByTestId("message-assistant")).toBeVisible();
 
-      // Store the chat URL and ID for later tests
+      // Reopen this conversation after archive.
       chatUrl = page.url();
-      chatId = chatUrl.split("/").pop()!;
     },
   );
 
@@ -415,6 +456,13 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
     "should archive the Pirate assistant via the assistants page",
     { tag: TAG_CI },
     async ({ page }) => {
+      const startTab = await page.context().newPage();
+      await startTab.goto(startUrl);
+      const composer = startTab.getByRole("textbox", {
+        name: /type a message/i,
+      });
+      await expect(composer).toBeVisible();
+
       // Navigate to the assistants page
       await page.goto("/assistants/created");
 
@@ -426,7 +474,8 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
 
       // Find the three dot menu button within the assistant card
       const menuButton = assistantCard.getByRole("button", {
-        name: /menu|more|options/i,
+        name: `Actions for ${assistantName}`,
+        exact: true,
       });
       await expect(menuButton).toBeVisible();
       await menuButton.click();
@@ -450,6 +499,15 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       await expect(
         page.getByRole("heading", { name: assistantName }),
       ).toHaveCount(0, { timeout: 5000 });
+
+      await composer.fill("Start after archive");
+      await composer.press("Enter");
+      await expect(startTab.getByText("Assistant unavailable")).toBeVisible();
+      await expect(composer).toHaveCount(0);
+      await startTab.reload();
+      await expect(startTab.getByText("Assistant unavailable")).toBeVisible();
+      await expect(composer).toHaveCount(0);
+      await startTab.close();
     },
   );
 
@@ -471,6 +529,11 @@ test.describe.serial("Pirate Assistant Lifecycle", () => {
       // Verify the previous messages are still there
       await expect(page.getByTestId("message-user")).toBeVisible();
       await expect(page.getByTestId("message-assistant")).toBeVisible();
+      const composer = page.getByRole("textbox", { name: /type a message/i });
+      await composer.fill("Hello again!");
+      await composer.press("Enter");
+      await expect(page.getByTestId("message-assistant")).toHaveCount(2);
+      await chatIsReadyToChat(page);
     },
   );
 });

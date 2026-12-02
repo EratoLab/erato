@@ -17,6 +17,12 @@ const tool = (overrides: Partial<McpServerTool> = {}): McpServerTool => ({
     idempotent_hint: false,
     open_world_hint: true,
     annotated: true,
+    sources: {
+      read_only_hint: "server_supplied",
+      destructive_hint: "server_supplied",
+      idempotent_hint: "server_supplied",
+      open_world_hint: "server_supplied",
+    },
   },
   policy: "ask",
   user_decision: "none",
@@ -52,6 +58,7 @@ describe("McpToolRow", () => {
     expect(within(row).getByText("Can modify")).toBeInTheDocument();
     expect(within(row).getByText("Reaches other systems")).toBeInTheDocument();
     expect(within(row).getByText("Asks before running")).toBeInTheDocument();
+    expect(within(row).queryByText("Set by you")).not.toBeInTheDocument();
 
     const button = screen.getByRole("button", {
       name: "Description of Create attachment",
@@ -215,4 +222,13 @@ describe("McpToolRow", () => {
 
     expect(screen.getByTestId("row").tagName).toBe("LI");
   });
+
+  it.each(["always_allow", "ask", "denied"] as const)(
+    "says a %s state is the user's own, not the policy's",
+    (userDecision) => {
+      renderRow({ user_decision: userDecision });
+
+      expect(screen.getByText("Set by you")).toBeInTheDocument();
+    },
+  );
 });

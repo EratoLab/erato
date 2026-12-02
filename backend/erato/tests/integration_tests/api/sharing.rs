@@ -3,6 +3,9 @@
 use axum::Router;
 use axum::http;
 use axum_test::TestServer;
+use erato::models::share_grant::{
+    ORGANIZATION_SUBJECT_ID, ORGANIZATION_SUBJECT_ID_TYPE, ORGANIZATION_SUBJECT_TYPE,
+};
 use erato::policy::engine::PolicyEngine;
 use erato::server::router::router;
 use serde_json::{Value, json};
@@ -414,6 +417,8 @@ async fn test_full_assistant_sharing_flow(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -426,6 +431,8 @@ async fn test_full_assistant_sharing_flow(pool: Pool<Postgres>) {
         "test_file.txt".to_string(),
         "seaweedfs".to_string(),
         "test_path.txt".to_string(),
+        None,
+        None,
     )
     .await
     .expect("Failed to create file");
@@ -532,6 +539,72 @@ async fn test_full_assistant_sharing_flow(pool: Pool<Postgres>) {
     assert_eq!(file_details["filename"], "test_file.txt");
 }
 
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_organization_share_grants_are_managed_when_direct_picker_is_disabled(
+    pool: Pool<Postgres>,
+) {
+    let mut config = hermetic_app_config(None, None);
+    config.assistants.enable_direct_organization_sharing = false;
+    let server = create_test_server(test_app_state(config, pool).await);
+    let member_token = JwtTokenBuilder::new()
+        .subject("organization-member")
+        .email("organization-member@example.com")
+        .build();
+
+    let created = server
+        .post("/api/v1beta/assistants")
+        .json(&json!({ "name": "Organization assistant", "prompt": "Help the organization" }))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(created.status_code(), http::StatusCode::CREATED);
+    let assistant: Value = created.json();
+    let assistant_id = assistant["id"].as_str().unwrap();
+
+    let created_grant = server
+        .post("/api/v1beta/share-grants")
+        .json(&json!({
+            "resource_type": "assistant",
+            "resource_id": assistant_id,
+            "subject_type": ORGANIZATION_SUBJECT_TYPE,
+            "subject_id_type": ORGANIZATION_SUBJECT_ID_TYPE,
+            "subject_id": ORGANIZATION_SUBJECT_ID,
+            "role": "viewer"
+        }))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(created_grant.status_code(), http::StatusCode::CREATED);
+    let grant_response: Value = created_grant.json();
+    let grant_id = grant_response["id"].as_str().expect("expected a grant ID");
+
+    let listed = server
+        .get(&format!(
+            "/api/v1beta/share-grants?resource_type=assistant&resource_id={assistant_id}"
+        ))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(listed.status_code(), http::StatusCode::OK);
+    let listed_grants: Value = listed.json();
+    assert_eq!(listed_grants["grants"][0]["id"], grant_id);
+
+    let assistant_path = format!("/api/v1beta/assistants/{assistant_id}");
+    let accessible = server
+        .get(&assistant_path)
+        .with_bearer_token(&member_token)
+        .await;
+    assert_eq!(accessible.status_code(), http::StatusCode::OK);
+
+    let removed = server
+        .delete(&format!("/api/v1beta/share-grants/{grant_id}"))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(removed.status_code(), http::StatusCode::NO_CONTENT);
+    let inaccessible = server
+        .get(&assistant_path)
+        .with_bearer_token(&member_token)
+        .await;
+    assert_eq!(inaccessible.status_code(), http::StatusCode::NOT_FOUND);
+}
+
 /// Test that archiving a shared assistant removes it from the recipient's overview
 /// but does not break access to an already-created chat.
 ///
@@ -574,6 +647,8 @@ async fn test_archived_shared_assistant_hidden_but_existing_chat_accessible(pool
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -715,6 +790,8 @@ async fn test_viewer_cannot_update_assistant(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -789,6 +866,8 @@ async fn test_editor_can_update_assistant(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -868,6 +947,8 @@ async fn test_list_share_grants(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -958,6 +1039,8 @@ async fn test_delete_share_grant(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -1074,6 +1157,8 @@ async fn test_share_assistant_with_organization_user_id(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");

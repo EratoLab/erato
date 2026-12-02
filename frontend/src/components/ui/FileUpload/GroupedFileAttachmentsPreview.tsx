@@ -1,13 +1,20 @@
 import { plural, t } from "@lingui/core/macro";
 import clsx from "clsx";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { componentRegistry } from "@/config/componentRegistry";
+import { isImageFile } from "@/utils/file/fileTypeUtils";
 
-import { AttachmentNotice } from "./AttachmentNotice";
-import { AttachmentTile } from "./AttachmentTile";
+import {
+  AttachmentNotice,
+  type AttachmentNoticeProps,
+} from "./AttachmentNotice";
+import { AttachmentTile, type AttachmentTileProps } from "./AttachmentTile";
 import { type FileResource } from "./FilePreviewBase";
-import { ThreadMessageCard } from "./ThreadMessageCard";
+import {
+  ThreadMessageCard,
+  type ThreadMessageCardProps,
+} from "./ThreadMessageCard";
 import { FILE_PREVIEW_STYLES } from "./fileUploadStyles";
 import { Card } from "../Container/Card";
 import { Button } from "../Controls/Button";
@@ -44,6 +51,11 @@ export type FileAttachmentGroupItem =
        * can only ever offer the raw file.
        */
       onOpen?: () => void;
+      /**
+       * What `onFilePreview` receives, when the row shows `file` under a name
+       * that describes something other than the file.
+       */
+      previewFile?: FileResource;
     }
   | {
       kind: "selectableAttachment";
@@ -93,8 +105,9 @@ export type FileAttachmentGroupItem =
        * message in the thread instead of flattening to siblings.
        *
        * The header checkbox toggles inclusion of the whole message (body +
-       * its attachments). Individual attachment checkboxes inside override
-       * the header for fine control.
+       * its attachments). An attachment checkbox reads unticked while its
+       * message is, since nothing of an unticked message is sent; ticking one
+       * there brings the message back with only that attachment.
        */
       kind: "threadMessageGroup";
       id: string;
@@ -126,6 +139,8 @@ export interface ThreadMessageAttachmentItem {
   selected?: boolean;
   /** Omit to render the attachment read-only, without a checkbox. */
   onToggle?: () => void;
+  /** Overrides the type derived from the filename, as on the flat rows. */
+  labelOverride?: string;
   validation?: { ok: boolean; reason?: string };
 }
 
@@ -142,6 +157,11 @@ export interface FileAttachmentGroup {
    */
   collapsible?: boolean;
   defaultCollapsed?: boolean;
+  /**
+   * Render this group's `groupActions` in its header, so they stay reachable
+   * while the group is collapsed.
+   */
+  pinActions?: boolean;
 }
 
 export interface GroupedFileAttachmentsPreviewProps {
@@ -206,13 +226,31 @@ function getFileKey(item: ItemWithFile): string {
  * A stored upload can be shown as a thumbnail; a file that has not been
  * uploaded yet has no URL to point at and stays an icon tile.
  */
-function getItemPreviewUrl(item: ItemWithFile): string | undefined {
-  if (!("preview_url" in item.file)) {
+function getUploadPreviewUrl(file: FileResource): string | undefined {
+  if (!("preview_url" in file)) {
     return undefined;
   }
-  return typeof item.file.preview_url === "string"
-    ? item.file.preview_url
-    : undefined;
+  return typeof file.preview_url === "string" ? file.preview_url : undefined;
+}
+
+/**
+ * An upload shown under a friendlier name ("Image") keeps its type in the
+ * stored filename. `undefined`, never `false`, so extension detection still
+ * runs; the upload gate keeps out items whose `filename` is a label, such as
+ * a reply context titled "Fwd: logo.png".
+ */
+function getUploadIsImage(file: FileResource): true | undefined {
+  if (
+    getUploadPreviewUrl(file) !== undefined &&
+    "displayName" in file &&
+    typeof file.displayName === "string" &&
+    file.displayName !== "" &&
+    "filename" in file &&
+    isImageFile(file.filename)
+  ) {
+    return true;
+  }
+  return undefined;
 }
 
 function getFileId(item: ItemWithFile): string {
@@ -223,20 +261,85 @@ function getFileId(item: ItemWithFile): string {
   return item.id;
 }
 
-export const DefaultGroupedFileAttachmentsPreview: React.FC<
-  GroupedFileAttachmentsPreviewProps
-> = ({
-  groups,
-  onRemoveFile,
-  onFilePreview,
-  disabled = false,
-  showFileTypes = false,
-  showFileSizes = true,
-  className = "",
-  defaultVisibleItems = 3,
-  stickyGroupHeaders = false,
-  groupActions,
-}) => {
+/** Optional item faces; the host still owns dispatch, keys and callbacks. */
+export interface GroupedFileAttachmentsPreviewRenderers {
+  attachment?: (
+    props: AttachmentTileProps,
+    context: {
+      kind:
+        | "attachment"
+        | "context"
+        | "selectableAttachment"
+        | "threadAttachment";
+      /** Kits may offer previews on selectable rows as well as plain files. */
+      onPreview?: () => void;
+    },
+  ) => React.ReactNode;
+  notice?: (props: AttachmentNoticeProps) => React.ReactNode;
+  threadMessage?: ThreadMessageCardProps["render"];
+}
+
+/**
+ * Group disclosure and pagination shared by the default renderer and kits.
+ * Kits can replace item faces while keeping dispatch and attachment rules.
+ * Group frames remain with the renderer.
+ */
+export function useGroupedFileAttachmentsPreview(
+  {
+    groups,
+    defaultVisibleItems = 3,
+    groupActions,
+    onRemoveFile,
+    onFilePreview,
+    disabled = false,
+    showFileTypes = false,
+    showFileSizes = true,
+  }: GroupedFileAttachmentsPreviewProps,
+  renderers: GroupedFileAttachmentsPreviewRenderers = {},
+) {
+  const rowTypeLabel = showFileTypes ? "family" : "none";
+  // These are render functions, not component types: changing caller props must
+  // not remount a nested thread card or reset its disclosure state.
+  const renderNotice = ({
+    key,
+    ...noticeProps
+  }: AttachmentNoticeProps & { key: string }) => {
+    return (
+      <Fragment key={key}>
+        {renderers.notice ? (
+          renderers.notice(noticeProps)
+        ) : (
+          <AttachmentNotice {...noticeProps} />
+        )}
+      </Fragment>
+    );
+  };
+  const renderFile = ({
+    kind,
+    onPreview,
+    key,
+    ...props
+  }: AttachmentTileProps & {
+    key: string;
+    kind:
+      | "attachment"
+      | "context"
+      | "selectableAttachment"
+      | "threadAttachment";
+    onPreview?: () => void;
+  }) => (
+    <Fragment key={key}>
+      {renderers.attachment ? (
+        renderers.attachment(props, {
+          kind,
+          onPreview: onPreview ?? props.onActivate,
+        })
+      ) : (
+        <AttachmentTile {...props} />
+      )}
+    </Fragment>
+  );
+
   const [expandedGroupIds, setExpandedGroupIds] = useState<string[]>([]);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<
     Partial<Record<string, boolean>>
@@ -283,30 +386,199 @@ export const DefaultGroupedFileAttachmentsPreview: React.FC<
     });
   };
 
+  return groups.map((group) => {
+    const itemCount = group.items.length;
+    const isCollapsed = getGroupCollapsed(group);
+    const isExpanded = expandedGroupIds.includes(group.id);
+    const shouldCollapse = itemCount > defaultVisibleItems;
+    const baseItems = isCollapsed ? [] : group.items;
+    const visibleItems =
+      !isCollapsed && shouldCollapse && !isExpanded
+        ? baseItems.slice(0, defaultVisibleItems)
+        : baseItems;
+    const hiddenCount = isCollapsed ? 0 : itemCount - visibleItems.length;
+    const actionsPinned = group.pinActions === true;
+    return {
+      group,
+      itemCount,
+      isCollapsed,
+      isExpanded,
+      shouldCollapse,
+      visibleItems,
+      hiddenCount,
+      metaLabel: group.metaLabel ?? getItemCountLabel(itemCount),
+      showMoreLabel: getShowMoreItemsLabel(hiddenCount),
+      showLessLabel: t({
+        id: "chat.attachments.show_less",
+        message: "Show less",
+      }),
+      toggleCollapsed: () => toggleGroupCollapsed(group),
+      setExpanded: (expanded: boolean) => setGroupExpanded(group.id, expanded),
+      /** The renderer draws `actions` in the header rather than the body. */
+      actionsPinned,
+      actions:
+        isCollapsed && !actionsPinned ? undefined : groupActions?.[group.id],
+      content: visibleItems.map((item) => {
+        if (item.kind === "loading") {
+          // Inside a group the placeholder is a bare centred
+          // spinner; the framed loading chip belongs to the
+          // composer, where a loading file stands in a row of files.
+          return renderNotice({
+            key: item.id,
+            label:
+              item.label ??
+              t({
+                id: "chat.attachments.loading",
+                message: "Loading attachment...",
+              }),
+            description: item.description,
+            busy: true,
+            bare: true,
+          });
+        }
+
+        if (item.kind === "status") {
+          return renderNotice({
+            key: item.id,
+            label: item.label,
+            description: item.description,
+            tone: item.tone,
+          });
+        }
+
+        if (item.kind === "threadMessageGroup") {
+          return (
+            <ThreadMessageCard
+              key={item.id}
+              label={item.label}
+              sublabel={item.sublabel}
+              selected={item.selected}
+              onToggle={item.onToggle}
+              validation={item.validation}
+              disabled={disabled}
+              defaultCollapsed={item.defaultCollapsed}
+              attachmentCount={item.attachments.length}
+              render={renderers.threadMessage}
+            >
+              {item.attachments.map((attachment) =>
+                renderFile({
+                  key: attachment.id,
+                  // eslint-disable-next-line lingui/no-unlocalized-strings
+                  kind: "threadAttachment",
+                  onPreview: onFilePreview
+                    ? () => onFilePreview(attachment.file)
+                    : undefined,
+                  file: attachment.file,
+                  previewUrl: getUploadPreviewUrl(attachment.file),
+                  isImage: getUploadIsImage(attachment.file),
+                  variant: "row",
+                  selection: attachment.onToggle
+                    ? {
+                        selected: attachment.selected ?? true,
+                        onToggle: attachment.onToggle,
+                      }
+                    : undefined,
+                  validation: attachment.validation,
+                  labelOverride: attachment.labelOverride,
+                  disabled,
+                  showType: rowTypeLabel,
+                  showSize: showFileSizes,
+                  onActivate:
+                    onFilePreview && "id" in attachment.file
+                      ? () => onFilePreview(attachment.file)
+                      : undefined,
+                }),
+              )}
+            </ThreadMessageCard>
+          );
+        }
+
+        if (item.kind === "selectableAttachment") {
+          return renderFile({
+            key: getFileKey(item),
+            kind: item.kind,
+            onPreview: onFilePreview
+              ? () => onFilePreview(item.file)
+              : undefined,
+            file: item.file,
+            variant: "row",
+            selection: item.onToggle
+              ? { selected: item.selected, onToggle: item.onToggle }
+              : undefined,
+            validation: item.validation,
+            labelOverride: item.labelOverride,
+            metaLabel: item.metaLabel,
+            disabled,
+            showType: rowTypeLabel,
+            showSize: showFileSizes,
+          });
+        }
+
+        const onOpen = item.kind === "attachment" ? item.onOpen : undefined;
+        const previewed =
+          item.kind === "attachment"
+            ? (item.previewFile ?? item.file)
+            : item.file;
+        const activate =
+          onOpen ??
+          (onFilePreview ? () => onFilePreview(previewed) : undefined);
+
+        // `context` chips are read-only by contract — no remove
+        // affordance (there is nothing staged to remove).
+        return renderFile({
+          key: getFileKey(item),
+          kind: item.kind,
+          file: item.file,
+          previewUrl: getUploadPreviewUrl(item.file),
+          isImage: getUploadIsImage(item.file),
+          labelOverride: item.labelOverride,
+          disabled,
+          onRemove:
+            item.kind === "context" || !onRemoveFile
+              ? undefined
+              : () => onRemoveFile(getFileId(item)),
+          onActivate: activate,
+          activateLabel: onOpen ? t`Open` : undefined,
+        });
+      }),
+    };
+  });
+}
+
+export type GroupedFileAttachmentsPreviewState = ReturnType<
+  typeof useGroupedFileAttachmentsPreview
+>;
+
+export const DefaultGroupedFileAttachmentsPreview: React.FC<
+  GroupedFileAttachmentsPreviewProps
+> = (props) => {
+  const { groups, className = "", stickyGroupHeaders = false } = props;
+  const groupStates = useGroupedFileAttachmentsPreview(props);
+
   if (groups.length === 0) {
     return null;
   }
 
-  // These rows have always read the type as its family name — a .csv says
-  // SPREADSHEET — so that is what a caller asking for type labels gets, and no
-  // line at all is what one asking for none gets. Neither ends in the
-  // extension, so both leave the filename pinning its own tail.
-  const rowTypeLabel = showFileTypes ? "family" : "none";
-
   return (
     <div className={clsx("mb-3 flex flex-col gap-3", className)}>
-      {groups.map((group) => {
-        const itemCount = group.items.length;
+      {groupStates.map((state) => {
+        const {
+          group,
+          isCollapsed,
+          isExpanded,
+          shouldCollapse,
+          visibleItems,
+          hiddenCount,
+          metaLabel,
+          showMoreLabel,
+          showLessLabel,
+          toggleCollapsed,
+          setExpanded,
+          actionsPinned,
+          actions,
+          content,
+        } = state;
         const collapsible = group.collapsible === true;
-        const isCollapsed = getGroupCollapsed(group);
-        const isExpanded = expandedGroupIds.includes(group.id);
-        const shouldCollapse = itemCount > defaultVisibleItems;
-        const baseItems = isCollapsed ? [] : group.items;
-        const visibleItems =
-          !isCollapsed && shouldCollapse && !isExpanded
-            ? baseItems.slice(0, defaultVisibleItems)
-            : baseItems;
-        const hiddenCount = isCollapsed ? 0 : itemCount - visibleItems.length;
         // Two inset regimes. Without sticky headers the frame carries the
         // inset and the bands sit inside it; with them the frame stays bare so
         // the header can span its full width, and header and items carry the
@@ -360,9 +632,7 @@ export const DefaultGroupedFileAttachmentsPreview: React.FC<
                 {group.label}
               </h3>
               {group.metaLabel !== "" && (
-                <p className={FILE_PREVIEW_STYLES.group.meta}>
-                  {group.metaLabel ?? getItemCountLabel(itemCount)}
-                </p>
+                <p className={FILE_PREVIEW_STYLES.group.meta}>{metaLabel}</p>
               )}
             </div>
           </>
@@ -383,10 +653,32 @@ export const DefaultGroupedFileAttachmentsPreview: React.FC<
             bodyClassName={itemsClassName}
             data-ui="attachment-group"
             header={
-              collapsible ? (
+              collapsible && actionsPinned && actions != null ? (
+                // The action sits beside the disclosure, never inside it: a
+                // control nested in a button is unreachable.
+                <div
+                  className={headerClassName}
+                  data-collapsed={isCollapsed || undefined}
+                >
+                  <button
+                    type="button"
+                    onClick={toggleCollapsed}
+                    className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                    aria-expanded={!isCollapsed}
+                  >
+                    {headerInner}
+                  </button>
+                  <div
+                    className="flex shrink-0 items-center self-center"
+                    data-ui="attachment-group-header-actions"
+                  >
+                    {actions}
+                  </div>
+                </div>
+              ) : collapsible ? (
                 <button
                   type="button"
-                  onClick={() => toggleGroupCollapsed(group)}
+                  onClick={toggleCollapsed}
                   className={clsx(headerClassName, "w-full text-left")}
                   aria-expanded={!isCollapsed}
                 >
@@ -395,158 +687,44 @@ export const DefaultGroupedFileAttachmentsPreview: React.FC<
               ) : (
                 <div className={clsx(headerClassName, "justify-between")}>
                   {headerInner}
+                  {actionsPinned && actions != null && (
+                    <div
+                      className="flex shrink-0 items-center self-center"
+                      data-ui="attachment-group-header-actions"
+                    >
+                      {actions}
+                    </div>
+                  )}
                   {shouldCollapse && isExpanded && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => setGroupExpanded(group.id, false)}
+                      onClick={() => setExpanded(false)}
                       className={FILE_PREVIEW_STYLES.group.toggleButton}
                     >
-                      {t({
-                        id: "chat.attachments.show_less",
-                        message: "Show less",
-                      })}
+                      {showLessLabel}
                     </Button>
                   )}
                 </div>
               )
             }
           >
-            {visibleItems.map((item) => {
-              if (item.kind === "loading") {
-                // Inside a group the placeholder is a bare centred
-                // spinner; the framed loading chip belongs to the
-                // composer, where a loading file stands in a row of files.
-                return (
-                  <AttachmentNotice
-                    key={item.id}
-                    label={
-                      item.label ??
-                      t({
-                        id: "chat.attachments.loading",
-                        message: "Loading attachment...",
-                      })
-                    }
-                    description={item.description}
-                    busy
-                    bare
-                  />
-                );
-              }
-
-              if (item.kind === "status") {
-                return (
-                  <AttachmentNotice
-                    key={item.id}
-                    label={item.label}
-                    description={item.description}
-                    tone={item.tone}
-                  />
-                );
-              }
-
-              if (item.kind === "threadMessageGroup") {
-                return (
-                  <ThreadMessageCard
-                    key={item.id}
-                    label={item.label}
-                    sublabel={item.sublabel}
-                    selected={item.selected}
-                    onToggle={item.onToggle}
-                    validation={item.validation}
-                    disabled={disabled}
-                    defaultCollapsed={item.defaultCollapsed}
-                    attachmentCount={item.attachments.length}
-                  >
-                    {item.attachments.map((attachment) => (
-                      <AttachmentTile
-                        key={attachment.id}
-                        file={attachment.file}
-                        variant="row"
-                        selection={
-                          attachment.onToggle
-                            ? {
-                                selected: attachment.selected ?? true,
-                                onToggle: attachment.onToggle,
-                              }
-                            : undefined
-                        }
-                        validation={attachment.validation}
-                        disabled={disabled}
-                        showType={rowTypeLabel}
-                        showSize={showFileSizes}
-                        onActivate={
-                          onFilePreview && "id" in attachment.file
-                            ? () => onFilePreview(attachment.file)
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </ThreadMessageCard>
-                );
-              }
-
-              if (item.kind === "selectableAttachment") {
-                return (
-                  <AttachmentTile
-                    key={getFileKey(item)}
-                    file={item.file}
-                    variant="row"
-                    selection={
-                      item.onToggle
-                        ? { selected: item.selected, onToggle: item.onToggle }
-                        : undefined
-                    }
-                    validation={item.validation}
-                    labelOverride={item.labelOverride}
-                    metaLabel={item.metaLabel}
-                    disabled={disabled}
-                    showType={rowTypeLabel}
-                    showSize={showFileSizes}
-                  />
-                );
-              }
-
-              const onOpen =
-                item.kind === "attachment" ? item.onOpen : undefined;
-              const activate =
-                onOpen ??
-                (onFilePreview ? () => onFilePreview(item.file) : undefined);
-
-              // `context` chips are read-only by contract — no remove
-              // affordance (there is nothing staged to remove).
-              return (
-                <AttachmentTile
-                  key={getFileKey(item)}
-                  file={item.file}
-                  previewUrl={getItemPreviewUrl(item)}
-                  labelOverride={item.labelOverride}
-                  disabled={disabled}
-                  onRemove={
-                    item.kind === "context" || !onRemoveFile
-                      ? undefined
-                      : () => onRemoveFile(getFileId(item))
-                  }
-                  onActivate={activate}
-                  activateLabel={onOpen ? t`Open` : undefined}
-                />
-              );
-            })}
+            {content}
 
             {hiddenCount > 0 && !isExpanded && (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setGroupExpanded(group.id, true)}
+                onClick={() => setExpanded(true)}
                 className={FILE_PREVIEW_STYLES.group.moreButton}
               >
-                {getShowMoreItemsLabel(hiddenCount)}
+                {showMoreLabel}
               </Button>
             )}
 
-            {!isCollapsed && groupActions?.[group.id]}
+            {!actionsPinned && actions}
           </Card>
         );
       })}

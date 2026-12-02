@@ -1,17 +1,26 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/env", () => ({
   env: vi.fn(),
 }));
 
+const mockSystemTextScale = vi.fn<() => number | null>(() => null);
+vi.mock("@/lib/systemTextSize", () => ({
+  systemTextScale: () => mockSystemTextScale(),
+}));
+
 import { env } from "@/app/env";
+import { Logo } from "@/components/ui/Logo";
+import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 
 import {
   __resetThemeAssetProbeCache,
@@ -32,6 +41,9 @@ const createMockEnv = (overrides: Partial<Env> = {}): Env => ({
   frontendPublicBasePath: "/public/common",
   commonPublicBasePath: "/public/common",
   themeCustomerName: null,
+  themeTranslationLocales: null,
+  translationOverrideLocales: null,
+  faviconPath: "/favicon.svg",
   themePath: null,
   themeConfigPath: null,
   themeLogoPath: null,
@@ -46,7 +58,9 @@ const createMockEnv = (overrides: Partial<Env> = {}): Env => ({
   assistantsEnabled: false,
   assistantsDelegationEnabled: false,
   assistantsDelegationAllowBackground: false,
+  assistantsDelegationDedicatedPicker: false,
   delegationTasksEnabled: false,
+  delegationTasksAllowAsync: false,
   assistantsShowRecentItems: false,
   assistantsShowRecentItemsCollapsible: false,
   assistantContextWarningThreshold: 0.5,
@@ -57,6 +71,9 @@ const createMockEnv = (overrides: Partial<Env> = {}): Env => ({
   sharepointEnabled: false,
   sharepointShowDisclaimer: false,
   chatSharingEnabled: false,
+  messageEditingEnabled: true,
+  messageRegenerationEnabled: true,
+  chatHistoryFiltersEnabled: true,
   messageFeedbackEnabled: false,
   messageFeedbackCommentsEnabled: false,
   showVerboseAssistantErrors: false,
@@ -80,6 +97,8 @@ const createMockEnv = (overrides: Partial<Env> = {}): Env => ({
   sidebarChatHistoryShowMetadata: true,
   maskReasoningTraceText: false,
   desktopSidecarSettingsTabEnabled: false,
+  scheduledEnabled: false,
+  teamsAppName: null,
   ...overrides,
 });
 
@@ -121,6 +140,179 @@ describe("ThemeProvider", () => {
     document.documentElement.removeAttribute("data-theme-name");
     document.documentElement.removeAttribute("data-text-size");
     document.documentElement.removeAttribute("style");
+  });
+
+  it.each([false, true])(
+    "resolves shared Office branding beside the loaded theme (declared: %s)",
+    async (declared) => {
+      const base = "/public/common/custom-theme/acme";
+      mockEnv.mockReturnValue(
+        createMockEnv({
+          frontendPlatform: "platform-office-addin",
+          frontendPublicBasePath: "/public/platform-office-addin",
+          themeCustomerName: "acme",
+        }),
+      );
+      const theme: CustomThemeConfig = {
+        ...mockTheme,
+        ...(declared
+          ? {
+              logo: { path: "./brand.svg", darkPath: "./brand-dark.svg" },
+              assets: {
+                assistantAvatar: {
+                  path: "avatar.svg",
+                  darkPath: "avatar-dark.svg",
+                },
+                sidebarLogo: {
+                  path: "sidebar.svg",
+                  darkPath: "sidebar-dark.svg",
+                },
+              },
+            }
+          : {}),
+        icons: { navigation: { chat: "./chat.svg" } },
+      };
+      const files = new Set(
+        [
+          "logo.svg",
+          "logo-dark.svg",
+          "assistant-avatar.svg",
+          "sidebar-logo.svg",
+          "sidebar-logo-dark.svg",
+        ].map((name) => `${base}/${name}`),
+      );
+      global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "HEAD")
+          return {
+            ok: files.has(url),
+            headers: new Headers({ "content-type": "image/svg+xml" }),
+          };
+        return { ok: url === `${base}/theme.json`, json: async () => theme };
+      }) as unknown as typeof fetch;
+      const Probe = () => {
+        const { assetPaths, iconMappings, setThemeMode } = useTheme();
+        return (
+          <>
+            <Logo alt="brand" />
+            <span data-testid="sidebar">{assetPaths.sidebarLogo}</span>
+            <span data-testid="avatar">{assetPaths.assistantAvatar}</span>
+            <span data-testid="chat-icon">
+              {iconMappings?.navigation?.chat}
+            </span>
+            <button onClick={() => setThemeMode("dark")}>dark</button>
+          </>
+        );
+      };
+      render(
+        <ThemeProvider>
+          <Probe />
+        </ThemeProvider>,
+      );
+      await waitFor(() => {
+        expect(screen.getByAltText("brand")).toHaveAttribute(
+          "src",
+          `${base}/${declared ? "brand" : "logo"}.svg`,
+        );
+        expect(screen.getByTestId("sidebar")).toHaveTextContent(
+          `${base}/${declared ? "sidebar" : "sidebar-logo"}.svg`,
+        );
+        expect(screen.getByTestId("avatar")).toHaveTextContent(
+          `${base}/${declared ? "avatar" : "assistant-avatar"}.svg`,
+        );
+        expect(screen.getByTestId("chat-icon")).toHaveTextContent(
+          `${base}/chat.svg`,
+        );
+      });
+      fireEvent.click(screen.getByText("dark"));
+      await waitFor(() => {
+        expect(screen.getByAltText("brand")).toHaveAttribute(
+          "src",
+          `${base}/${declared ? "brand" : "logo"}-dark.svg`,
+        );
+        expect(screen.getByTestId("sidebar")).toHaveTextContent(
+          `${base}/${declared ? "sidebar" : "sidebar-logo"}-dark.svg`,
+        );
+        expect(screen.getByTestId("avatar")).toHaveTextContent(
+          `${base}/${declared ? "avatar-dark" : "assistant-avatar"}.svg`,
+        );
+      });
+    },
+  );
+
+  it("uses explicit logo overrides ahead of theme declarations in each mode", async () => {
+    mockEnv.mockReturnValue(
+      createMockEnv({
+        themeConfigPath: "/brand/theme.json",
+        themeLogoPath: "/override.svg",
+        themeLogoDarkPath: "/override-dark.svg",
+      }),
+    );
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        ...mockTheme,
+        logo: { path: "./declared.svg" },
+        assets: { assistantAvatar: null, sidebarLogo: null },
+      }),
+    })) as unknown as typeof fetch;
+    const Probe = () => {
+      const { setThemeMode } = useTheme();
+      return (
+        <>
+          <Logo alt="brand" />
+          <button onClick={() => setThemeMode("dark")}>dark</button>
+        </>
+      );
+    };
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByAltText("brand")).toHaveAttribute(
+        "src",
+        "/override.svg",
+      ),
+    );
+    fireEvent.click(screen.getByText("dark"));
+    await waitFor(() =>
+      expect(screen.getByAltText("brand")).toHaveAttribute(
+        "src",
+        "/override-dark.svg",
+      ),
+    );
+  });
+
+  it("falls back from a missing platform convention file to the shared theme", async () => {
+    const platform = "/public/platform-office-addin/custom-theme/acme";
+    const common = "/public/common/custom-theme/acme";
+    mockEnv.mockReturnValue(
+      createMockEnv({
+        frontendPlatform: "platform-office-addin",
+        frontendPublicBasePath: "/public/platform-office-addin",
+        themeCustomerName: "acme",
+      }),
+    );
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === "HEAD"
+        ? {
+            ok: url === `${common}/logo.svg`,
+            headers: new Headers({ "content-type": "image/svg+xml" }),
+          }
+        : { ok: url === `${platform}/theme.json`, json: async () => mockTheme },
+    ) as unknown as typeof fetch;
+    render(
+      <ThemeProvider>
+        <Logo alt="brand" />
+      </ThemeProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByAltText("brand")).toHaveAttribute(
+        "src",
+        `${common}/logo.svg`,
+      ),
+    );
   });
 
   it("loads sibling fonts.css and theme.css beside the resolved theme.json path", async () => {
@@ -178,6 +370,173 @@ describe("ThemeProvider", () => {
     expect(document.querySelector('style[data-theme-vars="true"]')).toBeNull();
   });
 
+  it("is ready only once the theme's style sheets have loaded", async () => {
+    mockEnv.mockReturnValue(
+      createMockEnv({ themeConfigPath: "/custom/brand/theme.json" }),
+    );
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      json: async () => mockTheme,
+    });
+    const Ready = () => (
+      <div>{useTheme().isThemeReady ? "ready" : "waiting"}</div>
+    );
+
+    render(
+      <ThemeProvider>
+        <Ready />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        document.querySelector('link[data-theme-styles="true"]'),
+      ).not.toBeNull();
+    });
+    expect(screen.getByText("waiting")).toBeInTheDocument();
+
+    fireEvent.load(document.querySelector('link[data-theme-fonts="true"]')!);
+    expect(screen.getByText("waiting")).toBeInTheDocument();
+    fireEvent.error(document.querySelector('link[data-theme-styles="true"]')!);
+    expect(await screen.findByText("ready")).toBeInTheDocument();
+  });
+
+  it("is ready only once the theme's text fonts have loaded", async () => {
+    const pending: Array<(value: FontFace[]) => void> = [];
+    const load = vi.fn(
+      (_font: string) =>
+        new Promise<FontFace[]>((resolve) => pending.push(resolve)),
+    );
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load },
+    });
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 404,
+    });
+    const Ready = () => (
+      <div>{useTheme().isThemeReady ? "ready" : "waiting"}</div>
+    );
+
+    try {
+      render(
+        <ThemeProvider>
+          <Ready />
+        </ThemeProvider>,
+      );
+
+      await waitFor(() => expect(load).toHaveBeenCalled());
+      expect(load.mock.calls.map(([font]) => font)).toEqual([
+        "400 1em Geist Variable",
+        "600 1em Geist Variable",
+      ]);
+      expect(screen.getByText("waiting")).toBeInTheDocument();
+      pending.forEach((resolve) => resolve([]));
+      expect(await screen.findByText("ready")).toBeInTheDocument();
+    } finally {
+      delete (document as { fonts?: unknown }).fonts;
+    }
+  });
+
+  it("shows the page after three seconds when the theme never answers, without the start colour", () => {
+    vi.useFakeTimers();
+    const start = document.createElement("style");
+    start.id = "erato-start-colors";
+    document.head.appendChild(start);
+    try {
+      (global.fetch as ReturnType<typeof vi.fn>).mockReturnValue(
+        new Promise(() => {}),
+      );
+      const Ready = () => (
+        <div>{useTheme().isThemeReady ? "ready" : "waiting"}</div>
+      );
+      render(
+        <ThemeProvider>
+          <Ready />
+        </ThemeProvider>,
+      );
+
+      act(() => vi.advanceTimersByTime(2900));
+      expect(screen.getByText("waiting")).toBeInTheDocument();
+      expect(start.isConnected).toBe(true);
+      act(() => vi.advanceTimersByTime(100));
+      expect(screen.getByText("ready")).toBeInTheDocument();
+      expect(start.isConnected).toBe(false);
+    } finally {
+      start.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for slow theme fonts no longer than its font budget", async () => {
+    const load = vi.fn(() => new Promise<FontFace[]>(() => {}));
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load },
+    });
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 404,
+    });
+    const Ready = () => (
+      <div>{useTheme().isThemeReady ? "ready" : "waiting"}</div>
+    );
+
+    try {
+      render(
+        <ThemeProvider>
+          <Ready />
+        </ThemeProvider>,
+      );
+      await waitFor(() => expect(load).toHaveBeenCalled());
+      const fontsAskedAt = Date.now();
+      expect(screen.getByText("waiting")).toBeInTheDocument();
+
+      expect(
+        await screen.findByText("ready", undefined, { timeout: 1500 }),
+      ).toBeInTheDocument();
+      expect(Date.now() - fontsAskedAt).toBeLessThan(1000);
+    } finally {
+      delete (document as { fonts?: unknown }).fonts;
+    }
+  });
+
+  it("keeps the page's start colour until the loaded theme replaces it", async () => {
+    const start = document.createElement("style");
+    start.id = "erato-start-colors";
+    document.head.appendChild(start);
+    let answer: (value: unknown) => void = () => {};
+    (global.fetch as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)),
+    );
+
+    render(
+      <ThemeProvider>
+        <div>content</div>
+      </ThemeProvider>,
+    );
+    await waitFor(() => {
+      expect(
+        document.querySelector('style[data-theme-vars="true"]'),
+      ).not.toBeNull();
+    });
+    expect(start.isConnected).toBe(true);
+
+    answer({
+      ok: true,
+      json: async () => ({
+        name: "Brand",
+        theme: { light: { colors: { shell: { page: "#123456" } } } },
+      }),
+    });
+
+    await waitFor(() => expect(start.isConnected).toBe(false));
+    expect(
+      document.querySelector('style[data-theme-vars="true"]')?.textContent,
+    ).toContain("--theme-shell-page: #123456;");
+  });
+
   it("derives stylesheet paths from the theme.json path that actually loaded after fallback", async () => {
     mockEnv.mockReturnValue(
       createMockEnv({
@@ -215,6 +574,38 @@ describe("ThemeProvider", () => {
       2,
       "/themes/customer/theme.json",
     );
+  });
+
+  it("keeps its variables while the theme changes, for what reads them then", async () => {
+    const present: boolean[] = [];
+    function Reader() {
+      const { theme, setThemeMode } = useTheme();
+      useEffect(() => {
+        present.push(
+          document.querySelector('style[data-theme-vars="true"]') !== null,
+        );
+      }, [theme]);
+      return <button onClick={() => setThemeMode("dark")}>dark</button>;
+    }
+    render(
+      <ThemeProvider>
+        <Reader />
+      </ThemeProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('style[data-theme-vars="true"]'),
+      ).not.toBeNull(),
+    );
+    const before = present.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "dark" }));
+
+    await waitFor(() =>
+      expect(document.documentElement).toHaveAttribute("data-theme", "dark"),
+    );
+    await waitFor(() => expect(present.length).toBeGreaterThan(before));
+    expect(present.slice(before)).not.toContain(false);
   });
 
   it("writes the explicit dark mode to documentElement data-theme", async () => {
@@ -283,6 +674,9 @@ describe("ThemeProvider", () => {
                 },
                 message: {
                   assistant: "#ede9fe",
+                },
+                diff: {
+                  added: { foreground: "#115533", background: "#e0ffee" },
                 },
                 code: {
                   inline: {
@@ -395,6 +789,10 @@ describe("ThemeProvider", () => {
       "--theme-focus-ring-error: rgba(127, 29, 29, 0.24);",
     );
     expect(varsCss).toContain("--theme-message-assistant: #ede9fe;");
+    expect(varsCss).toContain("--theme-diff-added-fg: #115533;");
+    expect(varsCss).toContain("--theme-diff-added-bg: #e0ffee;");
+    expect(varsCss).toContain("--theme-diff-removed-fg: #91354b;");
+    expect(varsCss).toContain("--theme-diff-removed-bg: #fbe9ed;");
     expect(varsCss).toContain("--theme-code-inline-bg: #eef2ff;");
     expect(varsCss).toContain("--theme-code-inline-fg: #312e81;");
     expect(varsCss).toContain("--theme-code-inline-border: #c7d2fe;");
@@ -502,6 +900,36 @@ describe("ThemeProvider", () => {
     expect(varsCss).toContain("--theme-border-chat-input-focus: #6b7280;");
     expect(varsCss).toContain("--theme-radius-shell: 1rem;");
   });
+  it("marks a theme that keeps its own shapes in the app", async () => {
+    mockEnv.mockReturnValue(
+      createMockEnv({ themeConfigPath: "/custom/brand/theme.json" }),
+    );
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      json: async () =>
+        ({
+          ...mockTheme,
+          shapes: "theme",
+        }) satisfies CustomThemeConfig,
+    });
+
+    const { unmount } = render(
+      <ThemeProvider>
+        <div>content</div>
+      </ThemeProvider>,
+    );
+    expect(document.documentElement).not.toHaveAttribute("data-theme-shapes");
+
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute(
+        "data-theme-shapes",
+        "theme",
+      );
+    });
+    unmount();
+    expect(document.documentElement).not.toHaveAttribute("data-theme-shapes");
+  });
+
   it("applies a persisted text size to documentElement", () => {
     localStorage.setItem(TEXT_SIZE_LOCAL_STORAGE_KEY, "large");
 
@@ -512,6 +940,64 @@ describe("ThemeProvider", () => {
     );
 
     expect(document.documentElement).toHaveAttribute("data-text-size", "large");
+  });
+
+  it("follows the device's text size inside an app, whatever size was chosen", () => {
+    localStorage.setItem(TEXT_SIZE_LOCAL_STORAGE_KEY, "large");
+    installHostShell({});
+    mockSystemTextScale.mockReturnValue(21 / 17);
+    const Probe = () => {
+      const { followsSystemTextSize } = useTheme();
+      return <span>{followsSystemTextSize ? "follows" : "own"}</span>;
+    };
+
+    try {
+      const { unmount } = render(
+        <ThemeProvider>
+          <Probe />
+        </ThemeProvider>,
+      );
+      const root = document.documentElement;
+      expect(screen.getByText("follows")).toBeInTheDocument();
+      expect(root).toHaveAttribute("data-text-size", "system");
+      expect(root.style.getPropertyValue("--system-text-scale")).toBe(
+        String(21 / 17),
+      );
+
+      // Changed in the device's settings while the app was in the background.
+      mockSystemTextScale.mockReturnValue(19 / 17);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(root.style.getPropertyValue("--system-text-scale")).toBe(
+        String(19 / 17),
+      );
+
+      unmount();
+      expect(root).not.toHaveAttribute("data-text-size");
+      expect(root.style.getPropertyValue("--system-text-scale")).toBe("");
+    } finally {
+      removeHostShell();
+      mockSystemTextScale.mockReturnValue(null);
+    }
+  });
+
+  it("keeps Erato's own text size in an app whose engine cannot report the device's", () => {
+    localStorage.setItem(TEXT_SIZE_LOCAL_STORAGE_KEY, "large");
+    installHostShell({});
+    try {
+      render(
+        <ThemeProvider>
+          <div>content</div>
+        </ThemeProvider>,
+      );
+      expect(document.documentElement).toHaveAttribute(
+        "data-text-size",
+        "large",
+      );
+    } finally {
+      removeHostShell();
+    }
   });
 
   it("sets no text-size attribute for the default or an unknown stored size", () => {

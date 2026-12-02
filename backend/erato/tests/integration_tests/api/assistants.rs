@@ -58,6 +58,8 @@ async fn test_create_assistant_model_directly(pool: Pool<Postgres>) {
         None,
         Some("openai".to_string()),
         false,
+        None,
+        None,
     )
     .await;
 
@@ -108,6 +110,8 @@ async fn test_list_assistants_endpoint(pool: Pool<Postgres>) {
         None,
         Some("openai".to_string()),
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant 1");
@@ -123,6 +127,8 @@ async fn test_list_assistants_endpoint(pool: Pool<Postgres>) {
         None,
         Some("anthropic".to_string()),
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant 2");
@@ -207,6 +213,8 @@ async fn test_get_assistant_endpoint(pool: Pool<Postgres>) {
         Some(vec!["server1".to_string()]),
         Some("openai".to_string()),
         true,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -254,6 +262,12 @@ async fn test_update_assistant_endpoint(pool: Pool<Postgres>) {
     app_config.mcp_servers.insert(
         "server1".to_string(),
         McpServerConfig {
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            display_name: None,
+            approval_argument: None,
+            protocol_mode: Default::default(),
             transport_type: "streamable_http".to_string(),
             url: "http://127.0.0.1:8123/mcp/server1".to_string(),
             http_headers: None,
@@ -262,6 +276,9 @@ async fn test_update_assistant_endpoint(pool: Pool<Postgres>) {
             wait_tools: vec![],
             authentication: McpServerAuthenticationConfig::None,
             max_session_idle_seconds: None,
+            default_tool_annotations: Default::default(),
+            override_tool_annotations: Default::default(),
+            tools: Default::default(),
         },
     );
     app_config.facets = FacetsConfig {
@@ -280,6 +297,9 @@ async fn test_update_assistant_endpoint(pool: Pool<Postgres>) {
                     hidden: false,
                     hidden_always_active_for_platform: None,
                     delegation: None,
+                    child_chat_provider: None,
+                    child_host_context: None,
+                    show_indicator_with_display_name: None,
                 },
             ),
             (
@@ -296,6 +316,9 @@ async fn test_update_assistant_endpoint(pool: Pool<Postgres>) {
                     hidden: false,
                     hidden_always_active_for_platform: None,
                     delegation: None,
+                    child_chat_provider: None,
+                    child_host_context: None,
+                    show_indicator_with_display_name: None,
                 },
             ),
         ]),
@@ -328,6 +351,8 @@ async fn test_update_assistant_endpoint(pool: Pool<Postgres>) {
         Some(vec!["web_search".to_string()]),
         Some("mock-llm".to_string()),
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -401,6 +426,8 @@ async fn test_update_assistant_empty_mcp_servers_clears_restriction(pool: Pool<P
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -444,7 +471,19 @@ async fn test_update_assistant_empty_mcp_servers_clears_restriction(pool: Pool<P
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     // Create app state with the database connection
-    let app_state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let requests = crate::test_utils::RequestBodyRecorder::new();
+    let recorder = requests.clone();
+    let mut mocks = mocktail::MockSet::new();
+    mocks.mock(move |when, then| {
+        when.post().path("/v1/chat/completions").matcher(recorder);
+        then.status(http::StatusCode::OK)
+            .headers([("Content-Type", "text/event-stream")])
+            .bytes_stream_with_delays(crate::test_utils::build_openai_text_streaming_response(&[
+                "Reply",
+            ]));
+    });
+    let (config, _llm) = crate::test_utils::setup_mock_llm_server_with_mocks(mocks).await;
+    let app_state = test_app_state(config, pool.clone()).await;
 
     // Create a test user - use TEST_USER_SUBJECT to match TEST_JWT_TOKEN
     let issuer = TEST_USER_ISSUER;
@@ -466,9 +505,30 @@ async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
+
+    let viewer =
+        erato::models::user::get_or_create_user(&app_state.db, issuer, "shared-viewer", None)
+            .await
+            .unwrap();
+    let viewer_token = JwtTokenBuilder::new().subject("shared-viewer").build();
+    erato::models::share_grant::create_share_grant(
+        &app_state.db,
+        &PolicyEngine::new(),
+        &erato::policy::types::Subject::User(user.id.to_string()),
+        "assistant".into(),
+        assistant.id.to_string(),
+        "user".into(),
+        "id".into(),
+        viewer.id.to_string(),
+        "viewer".into(),
+    )
+    .await
+    .unwrap();
 
     let app: Router = router(app_state.clone())
         .split_for_parts()
@@ -487,6 +547,26 @@ async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     assert_eq!(list_response.status_code(), http::StatusCode::OK);
     let list_before: Value = list_response.json();
     assert_eq!(list_before.as_array().unwrap().len(), 1);
+
+    let detail_url = format!("/api/v1beta/assistants/{}", assistant.id);
+    let submit_url = "/api/v1beta/me/messages/submitstream";
+    let mut conversations = Vec::new();
+    for token in [TEST_JWT_TOKEN, viewer_token.as_str()] {
+        server
+            .get(&detail_url)
+            .with_bearer_token(token)
+            .await
+            .assert_status_ok();
+        let response = server
+            .post(submit_url)
+            .with_bearer_token(token)
+            .json(&json!({"assistant_id": assistant.id, "user_message": "Opening turn"}))
+            .await;
+        response.assert_status_ok();
+        let events = crate::test_utils::parse_sse_events(&response);
+        let chat_id = crate::test_utils::extract_chat_id(&events).unwrap();
+        conversations.push((token, chat_id));
+    }
 
     // Test archiving the assistant
     let response = server
@@ -512,6 +592,89 @@ async fn test_archive_assistant_endpoint(pool: Pool<Postgres>) {
     assert_eq!(list_response.status_code(), http::StatusCode::OK);
     let list_after: Value = list_response.json();
     assert_eq!(list_after.as_array().unwrap().len(), 0);
+    let counts = || {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM chats), (SELECT count(*) FROM messages)",
+        )
+        .fetch_one(&pool)
+    };
+    let before = counts().await.unwrap();
+    for (token, _) in &conversations {
+        server
+            .get(&detail_url)
+            .with_bearer_token(token)
+            .await
+            .assert_status_not_found();
+        for (url, body) in [
+            (
+                "/api/v1beta/me/chats",
+                json!({"assistant_id": assistant.id}),
+            ),
+            (
+                submit_url,
+                json!({"assistant_id": assistant.id, "user_message": "Rejected turn"}),
+            ),
+            (
+                "/api/v1beta/token_usage/estimate",
+                json!({"new_chat": {"assistant_id": assistant.id}, "user_message": "Rejected turn"}),
+            ),
+        ] {
+            server
+                .post(url)
+                .with_bearer_token(token)
+                .json(&body)
+                .await
+                .assert_status_not_found();
+        }
+    }
+    assert_eq!(counts().await.unwrap(), before);
+    assert!(
+        requests
+            .bodies()
+            .iter()
+            .all(|body| !body.contains("Rejected turn"))
+    );
+
+    for (token, chat_id) in conversations {
+        let scoped_url = format!("/api/v1beta/me/chats/{chat_id}/assistant");
+        let other_user = if token == TEST_JWT_TOKEN {
+            viewer_token.as_str()
+        } else {
+            TEST_JWT_TOKEN
+        };
+        server
+            .get(&scoped_url)
+            .with_bearer_token(other_user)
+            .await
+            .assert_status_not_found();
+        let scoped = server.get(&scoped_url).with_bearer_token(token).await;
+        scoped.assert_status_ok();
+        let detail: Value = scoped.json();
+        assert_eq!(detail["prompt"], assistant.prompt);
+        assert!(detail["archived_at"].is_string());
+        let history = server
+            .get(&format!("/api/v1beta/chats/{chat_id}/messages"))
+            .with_bearer_token(token)
+            .await;
+        history.assert_status_ok();
+        assert!(history.text().contains("Opening turn"));
+        let followup = server
+            .post(submit_url)
+            .with_bearer_token(token)
+            .json(&json!({"existing_chat_id": chat_id, "user_message": "Follow-up turn"}))
+            .await;
+        followup.assert_status_ok();
+        assert!(crate::test_utils::has_event_type(
+            &crate::test_utils::parse_sse_events(&followup),
+            "assistant_message_completed"
+        ));
+        assert!(
+            requests
+                .bodies()
+                .iter()
+                .any(|body| body.contains(&assistant.prompt) && body.contains("Follow-up turn"))
+        );
+    }
 }
 
 /// Test assistant authorization (users can only access their own assistants).
@@ -561,6 +724,8 @@ async fn test_assistant_authorization(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create assistant");
@@ -716,6 +881,12 @@ async fn test_create_assistant_endpoint(pool: Pool<Postgres>) {
     app_config.mcp_servers.insert(
         "server1".to_string(),
         McpServerConfig {
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            display_name: None,
+            approval_argument: None,
+            protocol_mode: Default::default(),
             transport_type: "streamable_http".to_string(),
             url: "http://127.0.0.1:8123/mcp/server1".to_string(),
             http_headers: None,
@@ -724,11 +895,20 @@ async fn test_create_assistant_endpoint(pool: Pool<Postgres>) {
             wait_tools: vec![],
             authentication: McpServerAuthenticationConfig::None,
             max_session_idle_seconds: None,
+            default_tool_annotations: Default::default(),
+            override_tool_annotations: Default::default(),
+            tools: Default::default(),
         },
     );
     app_config.mcp_servers.insert(
         "server2".to_string(),
         McpServerConfig {
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            display_name: None,
+            approval_argument: None,
+            protocol_mode: Default::default(),
             transport_type: "streamable_http".to_string(),
             url: "http://127.0.0.1:8123/mcp/server2".to_string(),
             http_headers: None,
@@ -737,6 +917,9 @@ async fn test_create_assistant_endpoint(pool: Pool<Postgres>) {
             wait_tools: vec![],
             authentication: McpServerAuthenticationConfig::None,
             max_session_idle_seconds: None,
+            default_tool_annotations: Default::default(),
+            override_tool_annotations: Default::default(),
+            tools: Default::default(),
         },
     );
     app_config.facets = FacetsConfig {
@@ -754,6 +937,9 @@ async fn test_create_assistant_endpoint(pool: Pool<Postgres>) {
                 hidden: false,
                 hidden_always_active_for_platform: None,
                 delegation: None,
+                child_chat_provider: None,
+                child_host_context: None,
+                show_indicator_with_display_name: None,
             },
         )]),
         priority_order: vec!["web_search".to_string()],
@@ -783,6 +969,8 @@ async fn test_create_assistant_endpoint(pool: Pool<Postgres>) {
     // Test creating an assistant via the API
     let create_request = json!({
         "name": "API Test Assistant",
+        "welcome_message": "## Welcome",
+        "starter_prompts": [{"name":"Start", "prompt":"Help me start"}],
         "description": "An assistant created via the API endpoint",
         "prompt": "You are a helpful test assistant created via the API.",
         "mcp_server_ids": ["server1", "server2"],
@@ -840,6 +1028,26 @@ async fn test_create_assistant_endpoint(pool: Pool<Postgres>) {
     assert_eq!(get_response.status_code(), http::StatusCode::OK);
 
     let get_response_json: Value = get_response.json();
+    assert_eq!(get_response_json["welcome_message"], "## Welcome");
+    assert_eq!(
+        get_response_json["starter_prompts"],
+        json!([{"name":"Start", "prompt":"Help me start"}])
+    );
+    let unchanged = server
+        .put(&format!("/api/v1beta/assistants/{}", assistant_id))
+        .json(&json!({"name":"Renamed"}))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(unchanged.status_code(), http::StatusCode::OK);
+    assert_eq!(unchanged.json::<Value>()["welcome_message"], "## Welcome");
+    let cleared = server
+        .put(&format!("/api/v1beta/assistants/{}", assistant_id))
+        .json(&json!({"welcome_message":"", "starter_prompts":[]}))
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(cleared.status_code(), http::StatusCode::OK);
+    assert!(cleared.json::<Value>()["welcome_message"].is_null());
+    assert_eq!(cleared.json::<Value>()["starter_prompts"], json!([]));
     assert_eq!(get_response_json["name"], "API Test Assistant");
     assert_eq!(get_response_json["id"], assistant_id);
     // Verify files field exists (should be empty since we didn't add any files)
@@ -884,6 +1092,12 @@ async fn test_create_assistant_rejects_unauthorized_mcp_server(pool: Pool<Postgr
     app_config.mcp_servers.insert(
         "restricted-server".to_string(),
         McpServerConfig {
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            display_name: None,
+            approval_argument: None,
+            protocol_mode: Default::default(),
             transport_type: "streamable_http".to_string(),
             url: "http://127.0.0.1:8123/mcp".to_string(),
             http_headers: None,
@@ -892,6 +1106,9 @@ async fn test_create_assistant_rejects_unauthorized_mcp_server(pool: Pool<Postgr
             wait_tools: vec![],
             authentication: McpServerAuthenticationConfig::None,
             max_session_idle_seconds: None,
+            default_tool_annotations: Default::default(),
+            override_tool_annotations: Default::default(),
+            tools: Default::default(),
         },
     );
     app_config.mcp_server_permissions.rules.insert(
@@ -992,6 +1209,8 @@ async fn test_list_assistants_sharing_relation_filter(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create owned assistant 1");
@@ -1007,6 +1226,8 @@ async fn test_list_assistants_sharing_relation_filter(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create owned assistant 2");
@@ -1023,6 +1244,8 @@ async fn test_list_assistants_sharing_relation_filter(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create shared assistant 1");
@@ -1038,6 +1261,8 @@ async fn test_list_assistants_sharing_relation_filter(pool: Pool<Postgres>) {
         None,
         None,
         false,
+        None,
+        None,
     )
     .await
     .expect("Failed to create shared assistant 2");
@@ -1353,4 +1578,128 @@ async fn test_assistant_usage_aggregation_and_access(pool: Pool<Postgres>) {
         .with_bearer_token(TEST_JWT_TOKEN)
         .await
         .assert_status_not_found();
+}
+
+/// Directory grants must agree between shared-list permissions and updates.
+/// # Test Categories
+/// - `uses-db`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_organization_user_editor_list_and_update(pool: Pool<Postgres>) {
+    let state = test_app_state(hermetic_app_config(None, None), pool.clone()).await;
+    let owner = erato::models::user::get_or_create_user(
+        &state.db,
+        TEST_USER_ISSUER,
+        "assistant-owner",
+        None,
+    )
+    .await
+    .unwrap();
+    let user = erato::models::user::get_or_create_user(
+        &state.db,
+        TEST_USER_ISSUER,
+        TEST_USER_SUBJECT,
+        None,
+    )
+    .await
+    .unwrap();
+    let token = JwtTokenBuilder::new()
+        .organization_user_id("directory-user")
+        .build();
+    let internal_user_id = user.id.to_string();
+    for (id_type, grant_id, role, enabled, visible, editable) in [
+        (
+            "organization_user_id",
+            "directory-user",
+            "editor",
+            true,
+            true,
+            true,
+        ),
+        (
+            "organization_user_id",
+            "directory-user",
+            "viewer",
+            true,
+            true,
+            false,
+        ),
+        (
+            "organization_user_id",
+            "unrelated",
+            "editor",
+            true,
+            false,
+            false,
+        ),
+        (
+            "organization_user_id",
+            internal_user_id.as_str(),
+            "editor",
+            true,
+            false,
+            false,
+        ),
+        ("id", "directory-user", "editor", true, false, false),
+        ("id", internal_user_id.as_str(), "editor", true, true, true),
+        (
+            "organization_user_id",
+            "directory-user",
+            "editor",
+            false,
+            true,
+            false,
+        ),
+    ] {
+        let assistant: sqlx::types::Uuid = sqlx::query_scalar("INSERT INTO assistants (owner_user_id, name, prompt) VALUES ($1, 'Original', 'Original prompt') RETURNING id")
+            .bind(owner.id).fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO share_grants (resource_type, resource_id, subject_type, subject_id_type, subject_id, role) VALUES ('assistant', $1, 'user', $2, $3, $4)")
+            .bind(assistant.to_string()).bind(id_type).bind(grant_id).bind(role).execute(&pool).await.unwrap();
+        let mut config = hermetic_app_config(None, None);
+        config.assistants.enabled = true;
+        config.assistants.enable_edit_sharing = enabled;
+        let state = test_app_state(config, pool.clone()).await;
+        let server = TestServer::new(
+            router(state.clone())
+                .split_for_parts()
+                .0
+                .with_state(state)
+                .into_make_service(),
+        )
+        .unwrap();
+        let response = server
+            .get("/api/v1beta/assistants?sharing_relation=shared_with_user")
+            .with_bearer_token(&token)
+            .await;
+        response.assert_status_ok();
+        let body: Value = response.json();
+        let entry = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == assistant.to_string());
+        assert_eq!(
+            entry.is_some(),
+            visible,
+            "{id_type}/{grant_id}/{role}/{enabled}"
+        );
+        if let Some(entry) = entry {
+            assert_eq!(entry["can_edit"], editable);
+        }
+        let response = server
+            .put(&format!("/api/v1beta/assistants/{assistant}"))
+            .with_bearer_token(&token)
+            .json(&json!({"name": "Updated"}))
+            .await;
+        response.assert_status(if editable {
+            http::StatusCode::OK
+        } else {
+            http::StatusCode::NOT_FOUND
+        });
+        let name: String = sqlx::query_scalar("SELECT name FROM assistants WHERE id = $1")
+            .bind(assistant)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(name, if editable { "Updated" } else { "Original" });
+    }
 }

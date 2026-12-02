@@ -11,25 +11,25 @@
 # - infrastructure/k3d/erato-local/config/erato.toml (starter prompts, facets)
 
 [chat_providers]
-priority_order = ["gemini-2-5-flash", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-5", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
+priority_order = ["gemini-3-5-flash-lite", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-5", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
 
 # Summaries via the mock so the benchmark makes no real API calls.
 [chat_providers.summary]
 summary_chat_provider_id = "mock-llm-openai"
 
-[chat_providers.providers.gemini-2-5-flash]
+[chat_providers.providers.gemini-3-5-flash-lite]
 provider_kind = "vertex_ai"
-model_name = "gemini-2.5-flash"
-model_display_name = "Gemini 2.5-flash"
+model_name = "gemini-3.5-flash-lite"
+model_display_name = "Gemini 3.5 Flash-Lite"
 api_key = "dummy-not-used"
-region = "europe-west3"
+region = "eu"
 base_url = "http://localhost:44320/base-vertex/v1/publishers/google/"
 
-[chat_providers.providers.gemini-2-5-flash.model_capabilities]
+[chat_providers.providers.gemini-3-5-flash-lite.model_capabilities]
 supports_reasoning = true
 
-[chat_providers.providers.gemini-2-5-flash.model_settings]
-reasoning_effort = "minimal"
+[chat_providers.providers.gemini-3-5-flash-lite.model_settings]
+reasoning_effort = "none"
 
 [chat_providers.providers.gemini-2-5-pro]
 provider_kind = "vertex_ai"
@@ -146,7 +146,7 @@ tags = ["input", "prompt_injection"]
 
 [model_permissions.rules.allow-e2e-many-models]
 rule_type = "allow-all"
-chat_provider_ids = ["gemini-2-5-flash", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-5", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
+chat_provider_ids = ["gemini-3-5-flash-lite", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-5", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
 
 [audio_transcription]
 enabled = true
@@ -276,11 +276,30 @@ subtitle = "Turn rough notes into a structured summary"
 icon = "iconoir-page"
 prompt = "Summarize these notes into clear action items and decisions."
 
+# Model-planned delegated tasks. Off by default everywhere else; on here so
+# the task route has a scenario to run in.
+[delegation.tasks]
+enabled = true
+
 [facets]
 only_single_facet = false
 show_facet_indicator_with_display_name = false
-priority_order = ["web_search"]
+priority_order = ["web_search", "plan"]
 default_selected_facets = []
+
+# A planning facet: selecting it is what offers `erato/delegate_task`. The
+# reserved pattern is deliberately paired with a real MCP pattern — an
+# allowlist naming only reserved tools narrows the turn's MCP tool set to
+# nothing, which would leave the parent with no tools at all.
+#
+# `mock_mcp_progress` is the pairing because its permission rule is
+# `allow-all`; pairing with a group-gated server would need its own rule, and
+# the first rule of a kind hides every server not listed.
+[facets.facets.plan]
+display_name = "Plan & delegate"
+icon = "iconoir-strategy"
+tool_call_allowlist = ["erato/delegate_task", "mock_mcp_progress/*"]
+disable_facet_prompt_template = true
 
 [facets.facets.web_search]
 display_name = "Web search"

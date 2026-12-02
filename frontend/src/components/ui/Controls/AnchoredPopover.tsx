@@ -15,14 +15,30 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { PopoverPanel, resolvePopoverViewportPadding } from "./PopoverPanel";
+import {
+  observePopoverViewport,
+  resolvePopoverViewport,
+} from "@/lib/popoverViewport";
+import { isImeComposing } from "@/utils/isImeComposing";
+
+import { PopoverPanel } from "./PopoverPanel";
 
 import type { PopoverWidth } from "./PopoverPanel";
+import type { NativeMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
 type Orientation = {
   vertical: "top" | "bottom";
-  horizontal: "left" | "right";
+  /** `center` centres the panel on the anchor and needs no side to have room. */
+  horizontal: "left" | "right" | "center";
 };
+
+/** A rectangle in viewport coordinates, as `getBoundingClientRect` reports it. */
+export interface AnchoredPopoverRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
 
 export interface AnchoredPopoverTriggerProps {
   ref: RefObject<HTMLButtonElement | null>;
@@ -38,7 +54,21 @@ export interface AnchoredPopoverTriggerProps {
 export interface AnchoredPopoverProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  trigger: (props: AnchoredPopoverTriggerProps) => ReactNode;
+  /**
+   * The host app's system menu for this trigger (`useSystemMenu`): it opens
+   * in place of the panel, which still opens where the app draws none.
+   */
+  nativeMenu?: NativeMenu;
+  /** Omitted when the panel is anchored to `anchorRect`. */
+  trigger?: (props: AnchoredPopoverTriggerProps) => ReactNode;
+  /**
+   * Anchor the panel to this rectangle instead of a trigger: marked text has
+   * no element of its own. The owner opens and closes the panel, so such a
+   * popover also sets `manageFocus={false}` and names itself with `ariaLabel`.
+   */
+  anchorRect?: AnchoredPopoverRect | null;
+  /** Pixels between the anchor and the panel. */
+  anchorGap?: number;
   children: ReactNode;
   className?: string;
   panelClassName?: string;
@@ -46,6 +76,8 @@ export interface AnchoredPopoverProps {
   panelRef?: RefObject<HTMLDivElement | null>;
   /** Panel width dialect; see PopoverPanel. */
   width?: PopoverWidth;
+  /** See PopoverPanel; off lets the panel be narrower than a menu. */
+  widthFloor?: boolean;
   viewportPadding?: string;
   id?: string;
   role?: React.AriaRole;
@@ -71,13 +103,17 @@ function clamp(value: number, min: number, max: number) {
 export function AnchoredPopover({
   isOpen,
   onOpenChange,
+  nativeMenu,
   trigger,
+  anchorRect,
+  anchorGap = 0,
   children,
   className,
   panelClassName,
   panelStyle,
   panelRef,
   width = "min",
+  widthFloor = true,
   viewportPadding = "var(--theme-layout-dropdown-viewport-margin)",
   id,
   role,
@@ -120,36 +156,29 @@ export function AnchoredPopover({
   );
 
   const updatePosition = useCallback(() => {
-    if (!isOpen || !triggerRef.current || !getPanelElement()) {
-      return;
-    }
-
     const panelElement = getPanelElement();
-    if (!panelElement) {
+    const triggerRect =
+      anchorRect ?? triggerRef.current?.getBoundingClientRect();
+    if (!isOpen || !triggerRect || !panelElement) {
       return;
     }
 
     const panelRect = panelElement.getBoundingClientRect();
-    const triggerRect = triggerRef.current.getBoundingClientRect();
-    const viewport = {
-      width: window.innerWidth,
-      height: window.innerHeight,
-      padding: resolvePopoverViewportPadding(
-        viewportPadding,
-        triggerRef.current,
-      ),
-    };
+    const viewport = resolvePopoverViewport(
+      viewportPadding,
+      triggerRef.current ?? panelElement,
+    );
 
     const requiredSpace = {
-      vertical: panelRect.height + viewport.padding,
+      vertical: panelRect.height + anchorGap + viewport.padding,
       horizontal: panelRect.width + viewport.padding,
     };
 
     const space = {
-      top: triggerRect.top - viewport.padding,
-      bottom: viewport.height - triggerRect.bottom - viewport.padding,
-      left: triggerRect.left - viewport.padding,
-      right: viewport.width - triggerRect.right - viewport.padding,
+      top: triggerRect.top - viewport.top,
+      bottom: viewport.bottom - triggerRect.bottom,
+      left: triggerRect.left - viewport.left,
+      right: viewport.right - triggerRect.right,
     };
 
     const hasSpace = {
@@ -169,39 +198,49 @@ export function AnchoredPopover({
         ? "bottom"
         : "top";
 
-    const horizontal = preferredOrientation?.horizontal
-      ? hasSpace[preferredOrientation.horizontal]
-        ? preferredOrientation.horizontal
-        : space.left > space.right
-          ? "right"
-          : "left"
-      : space.right > space.left
-        ? "left"
-        : "right";
+    const preferredHorizontal = preferredOrientation?.horizontal;
+    const horizontal =
+      preferredHorizontal === "center"
+        ? "center"
+        : preferredHorizontal
+          ? hasSpace[preferredHorizontal]
+            ? preferredHorizontal
+            : space.left > space.right
+              ? "right"
+              : "left"
+          : space.right > space.left
+            ? "left"
+            : "right";
 
     const desiredLeft =
-      horizontal === "left"
-        ? triggerRect.left
-        : triggerRect.right - panelRect.width;
-    const maxLeft = Math.max(
-      viewport.padding,
-      viewport.width - panelRect.width - viewport.padding,
-    );
-    const left = clamp(desiredLeft, viewport.padding, maxLeft);
+      horizontal === "center"
+        ? (triggerRect.left + triggerRect.right - panelRect.width) / 2
+        : horizontal === "left"
+          ? triggerRect.left
+          : triggerRect.right - panelRect.width;
+    const maxLeft = Math.max(viewport.left, viewport.right - panelRect.width);
+    const left = clamp(desiredLeft, viewport.left, maxLeft);
     const maxHeight = Math.max(
       0,
-      vertical === "bottom"
-        ? viewport.height - triggerRect.bottom - viewport.padding
-        : triggerRect.top - viewport.padding,
+      vertical === "bottom" ? space.bottom - anchorGap : space.top - anchorGap,
     );
 
     panelElement.style.top =
-      vertical === "bottom" ? `${triggerRect.bottom}px` : "auto";
+      vertical === "bottom" ? `${triggerRect.bottom + anchorGap}px` : "auto";
     panelElement.style.bottom =
-      vertical === "top" ? `${viewport.height - triggerRect.top}px` : "auto";
+      vertical === "top"
+        ? `${viewport.layoutHeight - triggerRect.top + anchorGap}px`
+        : "auto";
     panelElement.style.left = `${left}px`;
     panelElement.style.maxHeight = `${maxHeight}px`;
-  }, [getPanelElement, isOpen, preferredOrientation, viewportPadding]);
+  }, [
+    anchorGap,
+    anchorRect,
+    getPanelElement,
+    isOpen,
+    preferredOrientation,
+    viewportPadding,
+  ]);
 
   // Position before paint (not in a post-paint useEffect): a bottom-anchored
   // panel would otherwise paint one frame at unclamped height past the viewport
@@ -215,17 +254,9 @@ export function AnchoredPopover({
     updatePosition();
     setIsPositioned(true);
 
-    const handleViewportChange = () => {
+    return observePopoverViewport(() => {
       requestAnimationFrame(updatePosition);
-    };
-
-    window.addEventListener("resize", handleViewportChange);
-    window.addEventListener("scroll", handleViewportChange, true);
-
-    return () => {
-      window.removeEventListener("resize", handleViewportChange);
-      window.removeEventListener("scroll", handleViewportChange, true);
-    };
+    });
   }, [isOpen, updatePosition]);
 
   useEffect(() => {
@@ -247,7 +278,7 @@ export function AnchoredPopover({
     };
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !isImeComposing(event)) {
         event.preventDefault();
         onOpenChange(false);
       }
@@ -291,13 +322,30 @@ export function AnchoredPopover({
     });
   }, [getPanelElement, initialFocusSelector, isOpen, manageFocus]);
 
+  // Return focus only when it went down with the panel (it is on the body
+  // then). A selection that moved it on purpose, into the composer or a dialog,
+  // keeps it, even when the menu closes after its select delay.
   useEffect(() => {
-    if (manageFocus && wasOpenRef.current && !isOpen) {
+    if (
+      manageFocus &&
+      wasOpenRef.current &&
+      !isOpen &&
+      (document.activeElement === null ||
+        document.activeElement === document.body)
+    ) {
       triggerRef.current?.focus();
     }
 
     wasOpenRef.current = isOpen;
   }, [isOpen, manageFocus]);
+
+  const openPanel = () => onOpenChange(true);
+
+  useEffect(() => {
+    if (!nativeMenu) return;
+    nativeMenu.attachTo(triggerRef.current);
+    return () => nativeMenu.attachTo(null);
+  }, [nativeMenu]);
 
   const triggerProps: AnchoredPopoverTriggerProps = {
     ref: triggerRef,
@@ -309,6 +357,7 @@ export function AnchoredPopover({
       // Space/Enter dispatch a synthetic click; detail === 0 marks a
       // keyboard-driven activation (a real pointer click has detail >= 1).
       openViaKeyboardRef.current = event.detail === 0;
+      if (!isOpen && nativeMenu?.open(event.currentTarget, openPanel)) return;
       onOpenChange(!isOpen);
     },
     onKeyDown: (event) => {
@@ -317,6 +366,7 @@ export function AnchoredPopover({
       if (!isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
         event.preventDefault();
         openViaKeyboardRef.current = true;
+        if (nativeMenu?.open(event.currentTarget, openPanel)) return;
         onOpenChange(true);
       }
     },
@@ -330,6 +380,7 @@ export function AnchoredPopover({
       ref={setPanelElement}
       positioned="fixed"
       width={width}
+      widthFloor={widthFloor}
       dataUi={dataUi}
       id={panelId}
       // The flex column is the panel's own contract, not a caller's: the
@@ -351,11 +402,15 @@ export function AnchoredPopover({
       }}
       role={role}
       aria-label={ariaLabel}
-      aria-labelledby={ariaLabel ? undefined : triggerId}
+      aria-labelledby={ariaLabel || !trigger ? undefined : triggerId}
     >
       {children}
     </PopoverPanel>
   ) : null;
+
+  if (!trigger) {
+    return panel ? createPortal(panel, document.body) : null;
+  }
 
   return (
     <div className={clsx("relative inline-block", className)}>

@@ -74,9 +74,65 @@ type Enabled<
 
 `;
 
-// --- Fix nullable string fields that the generator incorrectly narrows to null | undefined ---
+// --- Fix fields whose OpenAPI 3.1 nullable types are narrowed by the generator ---
 const schemaFile = path.join(targetDir, "v1betaApiSchemas.ts");
 const schemaStringFieldFixes = [
+  {
+    from: "  mail?: null | undefined;",
+    to: "  mail?: string | null | undefined;",
+  },
+  {
+    from: "reasoning_efforts?: null | undefined;",
+    to: "reasoning_efforts?: Record<string, EffortChoice> | null;",
+  },
+  {
+    from: "  allowance_freed_next_24h: void;",
+    to: "  allowance_freed_next_24h: number | null;",
+  },
+  {
+    from: "  spending: void;",
+    to: "  spending: number | null;",
+  },
+  {
+    from: "starter_prompts?: null | undefined;",
+    to: "starter_prompts?: AssistantStarterPrompt[] | null | undefined;",
+  },
+  {
+    from: "preference_approval_speech_amount?: null | undefined;",
+    to: "preference_approval_speech_amount?: string | null | undefined;",
+  },
+  {
+    from: "preference_approval_speech_wording?: null | undefined;",
+    to: "preference_approval_speech_wording?: string | null | undefined;",
+  },
+  {
+    from: "preference_wait_lines_amount?: null | undefined;",
+    to: "preference_wait_lines_amount?: string | null | undefined;",
+  },
+  {
+    from: "preference_reply_speech_wording?: null | undefined;",
+    to: "preference_reply_speech_wording?: string | null | undefined;",
+  },
+  {
+    from: "preference_reply_speech_show_in_chat?: null | undefined;",
+    to: "preference_reply_speech_show_in_chat?: boolean | null | undefined;",
+  },
+  {
+    from: "preference_reply_speech_spoken?: null | undefined;",
+    to: "preference_reply_speech_spoken?: boolean | null | undefined;",
+  },
+  {
+    from: "preference_approval_speech_spoken?: null | undefined;",
+    to: "preference_approval_speech_spoken?: boolean | null | undefined;",
+  },
+  {
+    from: "preference_spoken_languages?: null | undefined;",
+    to: "preference_spoken_languages?: string[] | null | undefined;",
+  },
+  {
+    from: "welcome_message?: null | undefined;",
+    to: "welcome_message?: string | null | undefined;",
+  },
   {
     from: "progress_message?: null | undefined;",
     to: "progress_message?: string | null | undefined;",
@@ -158,12 +214,28 @@ const schemaStringFieldFixes = [
     to: "show_tray_icon?: boolean | null | undefined;",
   },
   {
+    from: "outlook_addin_autopin?: null | undefined;",
+    to: "outlook_addin_autopin?: boolean | null | undefined;",
+  },
+  {
+    from: "outlook_addin_autopin_panes?: null | undefined;",
+    to: "outlook_addin_autopin_panes?: boolean | null | undefined;",
+  },
+  {
+    from: "outlook_addin_id?: null | undefined;",
+    to: "outlook_addin_id?: string | null | undefined;",
+  },
+  {
     from: "is_pinned?: null | undefined;",
     to: "is_pinned?: boolean | null | undefined;",
   },
   {
     from: "mcp_write_tools_enabled?: null | undefined;",
     to: "mcp_write_tools_enabled?: boolean | null | undefined;",
+  },
+  {
+    from: "allow_always?: null | undefined;",
+    to: "allow_always?: boolean | null | undefined;",
   },
   {
     from: "title_by_summary?: null | undefined;",
@@ -207,6 +279,31 @@ const schemaStringFieldFixes = [
   {
     from: "preference_assistant_additional_information?: null | undefined;",
     to: "preference_assistant_additional_information?: string | null | undefined;",
+  },
+  {
+    from: "linked_chat_id?: null | undefined;",
+    to: "linked_chat_id?: string | null | undefined;",
+  },
+  {
+    from: "acknowledged_at?: null | undefined;",
+    to: "acknowledged_at?: string | null | undefined;",
+  },
+  {
+    from: "delivered_at?: null | undefined;",
+    to: "delivered_at?: string | null | undefined;",
+  },
+  // Also widens ContentPartToolRejection.reason, which is a nullable string too.
+  {
+    from: "  reason?: null | undefined;",
+    to: "  reason?: string | null | undefined;",
+  },
+  {
+    from: "change_request?: null | undefined;",
+    to: "change_request?: string | null | undefined;",
+  },
+  {
+    from: "replaces_approval_id?: null | undefined;",
+    to: "replaces_approval_id?: string | null | undefined;",
   },
 ];
 
@@ -340,6 +437,40 @@ async function fixFetcherErrorHandling(filePath) {
   return false; // Indicate no change
 }
 
+// The generator preserves an existing fetcher, but recreates the stock template
+// when it is missing. Keep optional query parameters safe in both cases.
+async function fixFetcherQueryParams(filePath) {
+  const original = await fs.readFile(filePath, "utf8");
+  let content = original;
+  const replacements = [
+    {
+      from: "queryParams: Record<string, string> = {},",
+      to: "queryParams: Record<string, unknown> = {},",
+    },
+    {
+      from: "let query = new URLSearchParams(queryParams).toString();",
+      to: `let query = new URLSearchParams(
+    Object.entries(queryParams)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, String(value)]),
+  ).toString();`,
+    },
+  ];
+  for (const { from, to } of replacements) {
+    if (content.includes(to)) continue;
+    if (content.split(from).length !== 2) {
+      throw new Error(
+        "Unexpected fetcher query parameter template; update fixFetcherQueryParams before regenerating.",
+      );
+    }
+    content = content.replace(from, to);
+  }
+  if (content === original) return false;
+  await fs.writeFile(filePath, content, "utf8");
+  console.log("Fixed optional query parameter serialization in fetcher.");
+  return true;
+}
+
 async function fixEnabledImport(filePath) {
   try {
     let content = await fs.readFile(filePath, "utf8");
@@ -371,7 +502,7 @@ async function fixEnabledImport(filePath) {
   return false;
 }
 
-async function fixSchemaStringFields(filePath) {
+async function fixSchemaFields(filePath) {
   try {
     let content = await fs.readFile(filePath, "utf8");
     const relativeFilePath = path.relative(process.cwd(), filePath);
@@ -384,15 +515,24 @@ async function fixSchemaStringFields(filePath) {
       }
     }
 
+    // The generator emits `any` for arbitrary JSON metadata. Consumers must
+    // narrow policy metadata before using it, matching the sidecar contract.
+    const narrowed = content.replace(
+      /export type PolicyGuideConfig = \{[\s\S]*?\n\};/,
+      (definition) => definition.replace(/\bany\b/g, "unknown"),
+    );
+    changed ||= narrowed !== content;
+    content = narrowed;
+
     if (changed) {
       await fs.writeFile(filePath, content, "utf8");
-      console.log(`Fixed schema string field types in: ${relativeFilePath}`);
+      console.log(`Fixed schema field types in: ${relativeFilePath}`);
       return true;
     }
 
-    console.log(`No schema string field fixes needed in: ${relativeFilePath}`);
+    console.log(`No schema field fixes needed in: ${relativeFilePath}`);
   } catch (error) {
-    console.error(`Error fixing schema string fields in ${filePath}:`, error);
+    console.error(`Error fixing schema fields in ${filePath}:`, error);
   }
 
   return false;
@@ -469,7 +609,11 @@ async function run() {
       changesMade = true;
     }
 
-    if (await fixSchemaStringFields(schemaFile)) {
+    if (await fixFetcherQueryParams(fetcherFile)) {
+      changesMade = true;
+    }
+
+    if (await fixSchemaFields(schemaFile)) {
       changesMade = true;
     }
 

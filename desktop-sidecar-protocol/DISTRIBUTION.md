@@ -25,7 +25,7 @@ Exactly one manifest exists at `<artifact-root>/manifest.json`. There are no
 per-target manifests. The root manifest describes every target and every file
 that the backend may distribute from the deployed set.
 
-The initial layout is:
+The current layout is:
 
 ```text
 /app/desktop-sidecar-artifacts/
@@ -34,12 +34,14 @@ The initial layout is:
     ├── windows-x86_64/
     │   ├── erato-desktop-sidecar.exe
     │   └── erato-desktop-sidecar.msi
-    ├── windows-aarch64/
-    │   └── erato-desktop-sidecar.exe
     ├── macos-x86_64/
-    │   └── erato-desktop-sidecar.app.zip
+    │   ├── erato-desktop-sidecar.app.zip
+    │   ├── erato-desktop-sidecar.dmg
+    │   └── erato-desktop-sidecar.pkg
     ├── macos-aarch64/
-    │   └── erato-desktop-sidecar.app.zip
+    │   ├── erato-desktop-sidecar.app.zip
+    │   ├── erato-desktop-sidecar.dmg
+    │   └── erato-desktop-sidecar.pkg
     ├── linux-x86_64-gnu/
     │   ├── erato-desktop-sidecar
     │   └── erato-desktop-sidecar.tar.gz
@@ -60,12 +62,11 @@ root layout.
 
 ## 2. Canonical target vocabulary
 
-The initial target IDs and platform values are:
+The current target IDs and platform values are:
 
 | Target ID           | OS        | Architecture | ABI      |
 | ------------------- | --------- | ------------ | -------- |
 | `windows-x86_64`    | `windows` | `x86_64`     | `msvc`   |
-| `windows-aarch64`   | `windows` | `aarch64`    | `msvc`   |
 | `macos-x86_64`      | `macos`   | `x86_64`     | `darwin` |
 | `macos-aarch64`     | `macos`   | `aarch64`    | `darwin` |
 | `linux-x86_64-gnu`  | `linux`   | `x86_64`     | `gnu`    |
@@ -78,7 +79,7 @@ and manifest platform values MUST use the canonical vocabulary above.
 ## 3. Root manifest
 
 `manifest.json` is a JSON object with one `targets` array. The following
-manifest completely describes the six-target filesystem example in Section 1:
+manifest completely describes the five-target filesystem example in Section 1:
 
 ```json
 {
@@ -109,24 +110,6 @@ manifest completely describes the six-target filesystem example in Section 1:
       ]
     },
     {
-      "id": "windows-aarch64",
-      "platform": {
-        "os": "windows",
-        "architecture": "aarch64",
-        "abi": "msvc"
-      },
-      "default_file": "executable",
-      "files": [
-        {
-          "id": "executable",
-          "kind": "executable",
-          "path": "targets/windows-aarch64/erato-desktop-sidecar.exe",
-          "download_filename": "erato-desktop-sidecar-windows-aarch64.exe",
-          "media_type": "application/vnd.microsoft.portable-executable"
-        }
-      ]
-    },
-    {
       "id": "macos-x86_64",
       "platform": {
         "os": "macos",
@@ -141,6 +124,20 @@ manifest completely describes the six-target filesystem example in Section 1:
           "path": "targets/macos-x86_64/erato-desktop-sidecar.app.zip",
           "download_filename": "erato-desktop-sidecar-macos-x86_64.app.zip",
           "media_type": "application/zip"
+        },
+        {
+          "id": "disk_image",
+          "kind": "disk_image",
+          "path": "targets/macos-x86_64/erato-desktop-sidecar.dmg",
+          "download_filename": "erato-desktop-sidecar-macos-x86_64.dmg",
+          "media_type": "application/x-apple-diskimage"
+        },
+        {
+          "id": "installer",
+          "kind": "installer",
+          "path": "targets/macos-x86_64/erato-desktop-sidecar.pkg",
+          "download_filename": "erato-desktop-sidecar-macos-x86_64.pkg",
+          "media_type": "application/octet-stream"
         }
       ]
     },
@@ -159,6 +156,20 @@ manifest completely describes the six-target filesystem example in Section 1:
           "path": "targets/macos-aarch64/erato-desktop-sidecar.app.zip",
           "download_filename": "erato-desktop-sidecar-macos-aarch64.app.zip",
           "media_type": "application/zip"
+        },
+        {
+          "id": "disk_image",
+          "kind": "disk_image",
+          "path": "targets/macos-aarch64/erato-desktop-sidecar.dmg",
+          "download_filename": "erato-desktop-sidecar-macos-aarch64.dmg",
+          "media_type": "application/x-apple-diskimage"
+        },
+        {
+          "id": "installer",
+          "kind": "installer",
+          "path": "targets/macos-aarch64/erato-desktop-sidecar.pkg",
+          "download_filename": "erato-desktop-sidecar-macos-aarch64.pkg",
+          "media_type": "application/octet-stream"
         }
       ]
     },
@@ -229,7 +240,7 @@ manifest completely describes the six-target filesystem example in Section 1:
 
 - `id` is unique within its target.
 - `kind` is the semantic file kind. Initial values are `executable`,
-  `installer`, `application_archive`, and `archive`.
+  `installer`, `application_archive`, `disk_image`, and `archive`.
 - `path` is a path relative to the configured artifact root.
 - `download_filename` is the filename presented to the client, for example in
   `Content-Disposition`.
@@ -239,6 +250,62 @@ The backend obtains source artifact sizes from filesystem metadata. For
 unmodified downloads that size is also the response `Content-Length`.
 Personalized downloads MUST use the actual personalized output length instead;
 distribution metadata continues to report the source template size.
+
+### Desktop UI entry
+
+The manifest MAY carry one top-level `ui` object beside `targets`, naming the
+desktop UI package archive the artifact set ships ([Section 8](#8-desktop-ui-package)):
+
+```json
+{
+  "targets": [],
+  "ui": {
+    "path": "ui/erato-desktop-ui-0.1.0.tgz",
+    "version": "0.1.0"
+  }
+}
+```
+
+- `path` is relative to the artifact root and MUST be `ui/<file>.tgz`.
+- `version` MUST equal the `version` of the archive's `package/manifest.json`.
+
+A manifest without `ui` describes an artifact set without a desktop UI
+package; the backend then serves no package and clients send no `ui_package`.
+As for every other field, consumers ignore unknown manifest fields.
+
+### macOS package formats
+
+Both macOS architectures ship all three formats. `application` remains the
+`default_file` and selects `.app.zip`; `disk_image` selects `.dmg` and `installer`
+selects `.pkg`. The manifest example fixes their stable source/download names,
+kinds and media types. The PKG uses `application/octet-stream`.
+
+The DMG is a read-only compressed UDIF image with
+`erato-desktop-sidecar.app` and an `Applications` symlink to `/Applications`.
+Users mount it, quit any running sidecar, copy the app to Applications (replacing
+an existing copy), eject the image, and launch the copied app.
+
+The flat component PKG installs system-wide at
+`/Applications/erato-desktop-sidecar.app` with administrator authorization.
+Its stable package identifier is `com.eratolabs.erato-desktop-sidecar` and its
+version is the Cargo package version. Bundle relocation is disabled; an upgrade
+replaces the complete app bundle at that path, including stale resources. Quit
+the running app before installation. No installer script starts the app or
+removes user data, LaunchAgents, or shared Office components. The installer does
+not prevent downgrades. Users launch the installed app after installation.
+
+DMG and PKG downloads are served byte-for-byte from the deployed artifact set;
+the backend validates their UDIF/XAR container headers but does not inject
+organization policy, TLS identities, branding, or suffixes into them. Organizations
+MUST provision `Contents/Resources/bootstrap.json` in the app through their deployment
+process before production use, or distribute the personalized `.app.zip` instead.
+Replacing the app through DMG/PKG also replaces any bootstrap inside that app;
+provision it again on upgrade. Package receipt identity and installation path are
+shared across these generic packages, so they do not install parallel suffixed
+instances. The download UI MUST distinguish these deployment packages from the
+personalized default. Building these packages MUST NOT perform notarization.
+The distributing organization owns signing/notarization and integrity validation;
+these records remain outside the root manifest.
 
 ## 4. Backend interpretation and validation
 
@@ -339,8 +406,8 @@ The bootstrap document is UTF-8 JSON with this versioned, extensible shape:
 `organization_configuration` are extensible: consumers MUST ignore fields they
 do not understand. `organization_configuration.allowed_origins` is required
 and is an array of normalized, non-loopback origins. Each entry MUST be an
-exact lowercase `scheme://host[:non-default-port]` origin, with no path,
-query, fragment, wildcard, or trailing slash. An empty array is valid and
+exact lowercase `http` or `https` `scheme://host[:non-default-port]` origin,
+with no userinfo, path, query, fragment, wildcard, or trailing slash. An empty array is valid and
 refuses every production browser request.
 
 The bootstrap policy takes precedence over every user-writable configuration
@@ -356,6 +423,12 @@ The optional root installation fields are:
 | `directory_suffix` | At most 64 ASCII letters, digits, hyphens or underscores; appended literally                | Empty                 |
 | `display_name`     | Nonempty string, at most 128 UTF-8 bytes, no control characters                             | Erato Desktop Sidecar |
 | `icon`             | Standard base64 PNG (no data URL prefix), 1–256 pixels per dimension, at most 1 MiB encoded | Bundled tray icon     |
+| `mode`             | `strict` or `standard`; strict mode as [DELEGATION.md](./DELEGATION.md) defines it          | `standard`            |
+
+Binaries built before package 0.1.44 ignore `mode`, as bootstrap version 1
+ignores unknown fields, and would run in standard mode. A strict deployment
+MUST distribute only binaries from package 0.1.44 or later; the distribution
+manifest does not record a binary's package version, so nothing enforces this.
 
 Present invalid fields MUST be rejected before registering desktop integration or
 opening a listener. User configuration MUST NOT override these fields. Explicit
@@ -366,7 +439,7 @@ Set the corresponding `[desktop_sidecar]` backend keys to personalize downloads.
 The same port and TLS configuration generate the web and Office add-in runtime
 `DESKTOP_SIDECAR_URL`; an explicit port overrides the legacy additional-environment
 URL. The complete Windows executable bootstrap, including icon and TLS, MUST fit
-the existing 4070-byte payload capacity; distribution loading rejects overflow.
+the 524262-byte payload capacity; distribution loading rejects overflow.
 MSI and macOS bootstrap files do not have this executable-slot limit.
 
 The suffix scopes the Windows `%APPDATA%/Erato Labs/Erato Desktop Sidecar`, macOS
@@ -407,29 +480,30 @@ new bootstrap data; no enrollment or automatic renewal is defined here.
 
 A `bootstrap.json` beside the executable takes precedence over the embedded
 Windows slot. The backend automatically injects it into Windows MSI and macOS
-application downloads; the macOS file lives inside the downloaded `.app` bundle.
+`.app.zip` downloads; the macOS file lives inside the downloaded `.app` bundle.
+The DMG/PKG deployment packages follow the separate provisioning rule in Section 3.
 Linux installers can supply this file separately.
 
 ### 6.1 Windows executable personalization
 
 The Windows executable template contains exactly one file-backed, non-executable
-`.erato` section with a 4096-byte slot. Its bytes are:
+`.erato` section with a 512 KiB (524288-byte) slot. Its bytes are:
 
 | Offset | Length | Value                                                |
 | ------ | ------ | ---------------------------------------------------- |
 | 0      | 16     | ASCII magic `ERATO_BOOTSTRAP!`                       |
 | 16     | 2      | Little-endian format version (`1`)                   |
 | 18     | 4      | Little-endian JSON payload length                    |
-| 22     | 4      | Little-endian payload capacity (`4070`)              |
-| 26     | 4070   | UTF-8 bootstrap JSON followed by ASCII space padding |
+| 22     | 4      | Little-endian payload capacity (`524262`)            |
+| 26     | 524262 | UTF-8 bootstrap JSON followed by ASCII space padding |
 
 A personalizer MUST parse the PE section table, find exactly one `.erato`
 section, then find the magic exactly once inside that section. It MUST validate
-the template header, replace the complete 4096-byte slot, and reject an
+the template header, replace the complete 524288-byte slot, and reject an
 oversized document, including the JSON-escaped PEM strings. The complete JSON
-must fit within 4070 UTF-8 bytes; large RSA keys or long chains may exceed this
-limit and require an MSI/external bootstrap file. It MUST NOT truncate PEM,
-replace a JSON substring, or append an EOF trailer. The sidecar validates the
+must fit within 524262 UTF-8 bytes; larger documents require an MSI/external
+bootstrap file. It MUST NOT truncate PEM, replace a JSON substring, or append an
+EOF trailer. The sidecar validates the
 header, version, length, JSON, origin policy, and TLS identity before opening its
 browser listener. A template slot with a zero length is an unpersonalized
 artifact and has an empty, fail-closed allowlist.
@@ -469,7 +543,7 @@ erato-desktop-sidecar.app/Contents/Resources/bootstrap.json
 This entry contains the same bootstrap document used by the Windows transports,
 including the immutable allowed origins and optional TLS certificate/key. Fixed
 TLS values are copied; intermediate-CA mode issues a fresh identity per download.
-There is no 4070-byte executable-slot limit for the ZIP bootstrap entry.
+The executable-slot capacity does not limit the ZIP bootstrap entry.
 
 The user extracts and installs the application normally. The bootstrap stays
 inside the `.app` at `Contents/Resources/bootstrap.json`, where the startup
@@ -508,4 +582,133 @@ define:
   which belong to the build and deployment pipeline.
 
 These concerns MAY affect how bytes are produced or verified, but they MUST NOT
-add fields to this manifest or write derived files into the artifact root.
+add signing/integrity fields to this manifest or write derived files into the artifact root.
+
+## 8. Desktop UI package
+
+The sidecar hosts the Erato desktop UI in its own webview windows, served as a
+local mirror of the backend's public paths with no network access. The
+generic build of that app lives in the sidecar repository (`desktop-ui/`) and
+ships as the artifact set's `ui` entry (Section 3); the sidecar repository's
+`crates/erato-desktop-sidecar-ui/README.md` is the authoritative layout
+contract. In short, the archive is a gzip tar rooted at `package/` with
+`package/package.json` (`name`, `version`) and `package/manifest.json`:
+`{"format": 1, "hostApi": 1, "name", "version", "commit", "library":
+{"commit"}, "windows": [{"name", "entry"}], "files": [{"path", "sha256",
+"bytes", "contentType"}], "totalBytes"}`. Each window entry is an `.html` file
+at the package root carrying the `<!--erato:head-->` and `<!--erato:kits-->`
+markers in that order; the app's assets live under
+`public/platform-desktop-ui/assets/`, its catalogs at
+`public/platform-desktop-ui/locales/<locale>/messages.json` and its import-map
+manifest at `public/platform-desktop-ui/import-map.manifest.json`. Paths are
+relative to `package/`; `files` lists every file except the two package files
+with its SHA-256, size and content type, and `totalBytes` is their sum.
+
+### Backend validation
+
+Together with the targets, the backend loads the `ui` archive: the path MUST
+be `ui/<file>.tgz` below the artifact root and a regular file, the archive
+MUST unpack to the layout above with `format` 1 and `hostApi` 1, every listed
+file MUST match its digest and size, nothing unlisted ships, and the manifest
+`version` MUST equal the root manifest's `ui.version`. A failing archive
+rejects the artifact set like any other validation failure.
+
+### The deployment package
+
+From the generic archive and the parts it already holds, the backend assembles
+one **desktop UI package** per deployment, at startup and on every runtime
+configuration reload. The package keeps the archive's files verbatim and adds,
+under the paths the browser fetches them from:
+
+- the common catalogs of every locale the web bundle ships, compiled as the
+  browser receives them, at `public/common/locales/<locale>/messages.json`;
+- the runtime translation overrides at `public/common/overrides/index.json`
+  and `public/common/overrides/<locale>.json`;
+- the active theme at `public/common/custom-theme/<name>/**` (regular files
+  only, catalogs compiled; nothing remote);
+- every discovered component kit at `public/component-kits/<name>/**` with
+  its catalogs;
+- the composition at `public/platform-desktop-ui/composition.json`: the JSON of
+  the manifest's `composition`, listed in `files` so that `digest` covers it. A
+  deployment that changes only a composition value, a logo path for instance,
+  gets a new digest and reaches installed sidecars. Sidecars read the manifest's
+  `composition`, not this file.
+
+`manifest.json` keeps the archive's fields and adds:
+
+- `composition.env`: `FRONTEND_PLATFORM` (`platform-desktop-ui`),
+  `FRONTEND_PUBLIC_BASE_PATH` (`/public/platform-desktop-ui`),
+  `COMMON_PUBLIC_BASE_PATH` (`/public/common`), `THEME_CUSTOMER_NAME` and the
+  theme, logo and favicon path values the browser injection sets;
+- `composition.importMap`: `{"imports": {...}}`, the app's import-map manifest
+  with every entry mounted under `/public/platform-desktop-ui/`, as the browser
+  import map is built;
+- `composition.kits`: `[{name, script, stylesheet, locales}]`, the kits every
+  window loads, the consent window included;
+- `composition.windows`: the archive's `windows`;
+- `parts`: `{app: {version, commit, library}, theme: {name} | null,
+catalogs: {locales: [...]}, overrides: {present}, kits: [{name}]}`;
+- when known, `parts.app.sharedSurfaceMinor` (the library surface the archive
+  was built against), `parts.web.sharedSurfaceMinor` (the one the deployment's
+  web app was built against) and `parts.surfaceMatches`. Component kits and new
+  theme tokens target the web app's version, so the backend logs a warning at
+  assembly when the two differ;
+- `digest`: the lowercase hex SHA-256 of the canonical JSON of `files`
+  (compact, keys sorted), the identity clients and sidecars compare.
+
+The package budget is 16 MiB (16777216 bytes) of `totalBytes`, the sidecar's
+acceptance budget (`MAX_TOTAL_BYTES` in `crates/erato-desktop-sidecar-ui`);
+raising it requires raising the sidecar's acceptance budget first. The generic
+archive keeps to the sidecar's 8 MiB seed budget, so a deployment always has
+at least 8 MiB for its catalogs, theme and component kits. The package's
+compressed archive is at most 9,437,184 bytes, what a client can relay (72
+chunks of 131,072 bytes, [SPEC.md](./SPEC.md#desktop-ui-package)) and the most
+the sidecar downloads. A package over budget, an archive over that cap, or a
+package that fails assembly is logged at assembly time and not served; the
+endpoints then answer 404.
+
+### Endpoints
+
+Both package endpoints are outside the user session: they require
+`Authorization: Bearer <package token>` and reject other requests with 401.
+
+```text
+GET /api/v1beta/desktop-sidecar/ui-package/manifest.json
+GET /api/v1beta/desktop-sidecar/ui-package
+```
+
+The first answers the package manifest as `application/json`. The second
+answers the archive as `application/gzip` with `ETag: "<digest>"` and
+`Cache-Control: no-store`; a request whose `If-None-Match` names the current
+digest receives 304. Both answer 404 while the deployment ships no `ui`
+artifact or its package failed assembly.
+
+The token comes from the session-authenticated endpoint
+
+```text
+GET /api/v1beta/me/desktop-sidecar/ui-package-token
+```
+
+which returns `{url, token, digest, host_api, expires_at}`: the archive's
+root-relative URL, the token, the current package digest, the host API the
+package targets and the token's RFC 3339 expiry. The token is an HMAC-SHA256
+over the purpose `desktop-ui-package` and its expiry, keyed from the
+deployment's `server.encryption_key`; it is valid for 24 hours,
+deployment-level, and authorizes nothing but the two package requests. Without
+`server.encryption_key` the endpoint answers 503 and clients send no
+`ui_package`. The client resolves `url` against the origin it is served from
+and passes the four values on as `ui_package` of `sidecar.configure.v1`
+([SPEC.md](./SPEC.md#desktop-ui-package)).
+
+A deployment that fronts the backend with an authenticating proxy MUST route
+the two package paths past it, because such proxies strip the `Authorization`
+header; the Helm chart's `desktopSidecar.uiPackage.directRoute` does this.
+
+### Client relay
+
+The endpoints are unchanged by the relay (package 0.1.47). A client whose
+sidecar reports a relay-eligible failure fetches
+`GET /api/v1beta/desktop-sidecar/ui-package` from its own origin with the same
+token, compares the `ETag` with the offered digest, and relays the bytes to
+the sidecar ([SPEC.md](./SPEC.md#desktop-ui-package)). The
+authenticating-proxy rule above applies to the browser's request too.

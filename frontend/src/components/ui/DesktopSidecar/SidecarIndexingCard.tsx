@@ -1,19 +1,29 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { useSidecarIndexing } from "@/hooks/useSidecarIndexing";
 import {
-  effectiveMailboxes,
-  mailboxCoverage,
-  orderedMailboxes,
+  mailboxIndexingSummary,
+  sourceIndexingSummary,
 } from "@/lib/desktopSidecar/indexingConfiguration";
+import {
+  indexingEntries,
+  indexingEntryPatch,
+  rankedWithinProduct,
+} from "@/lib/desktopSidecar/indexingSources";
 import { useDesktopSidecar } from "@/providers/DesktopSidecarProvider";
 
+import { IndexingSourceRow } from "./IndexingSourceRow";
+import { SidecarMaintenance } from "./SidecarMaintenance";
 import { Button } from "../Controls/Button";
 import { Input } from "../Input/Input";
 import { EntityRow } from "../Settings/EntityRow";
-import { ArrowUpIcon, ComputerIcon } from "../icons";
+import { SettingsDisclosure } from "../Settings/SettingsDisclosure";
+import { ComputerIcon } from "../icons";
+
+import type { SidecarConfiguration } from "@erato/desktop-sidecar-protocol";
+import type { ReactNode } from "react";
 
 export function SidecarIndexingCard() {
   const { client, snapshot } = useDesktopSidecar();
@@ -22,7 +32,7 @@ export function SidecarIndexingCard() {
   return (
     <EntityRow
       icon={<ComputerIcon className="size-4" />}
-      name={t({ id: "sidecar.indexing.title", message: "Mailbox indexing" })}
+      name={t({ id: "sidecar.indexing.title", message: "Local indexing" })}
       caption={t({
         id: "sidecar.indexing.caption",
         message: "Local search on this device",
@@ -33,11 +43,52 @@ export function SidecarIndexingCard() {
   );
 }
 
-export function SidecarIndexingControls() {
-  const { data, isPending, error, save, saving, saveError, supported } =
-    useSidecarIndexing();
+export function SidecarIndexingControls({
+  connectionActions,
+}: {
+  connectionActions?: ReactNode;
+}) {
+  const indexing = useSidecarIndexing();
+  return (
+    <div className="space-y-6">
+      <SidecarIndexingSettings indexing={indexing} />
+      <SidecarMaintenance indexing={indexing}>
+        {connectionActions}
+      </SidecarMaintenance>
+    </div>
+  );
+}
+
+function SidecarIndexingSettings({
+  indexing,
+}: {
+  indexing: ReturnType<typeof useSidecarIndexing>;
+}) {
+  const {
+    data,
+    isPending,
+    error,
+    save,
+    saving,
+    saveError,
+    supported,
+    resetting,
+  } = indexing;
   const [parallelism, setParallelism] = useState<string | null>(null);
   const [throttle, setThrottle] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Partial<SidecarConfiguration> | null>(
+    null,
+  );
+  const [now, setNow] = useState(Date.now);
+  const indexingTitleId = useId();
+  const parallelismId = useId();
+  const parallelismHelpId = useId();
+  const throttleId = useId();
+  const throttleHelpId = useId();
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   if (!supported)
     return (
       <p>
@@ -65,7 +116,10 @@ export function SidecarIndexingControls() {
         })}
       </p>
     );
-  const { status, mailboxes } = data;
+  const { status, mailboxes, mailboxWarnings, sources } = data;
+  const warningMessages = [
+    ...new Set(mailboxWarnings.map((warning) => warning.message)),
+  ];
   const configuration = status.configuration;
   if (!configuration)
     return (
@@ -76,37 +130,24 @@ export function SidecarIndexingControls() {
         })}
       </p>
     );
-  const ordered = orderedMailboxes(mailboxes, configuration);
-  const overrides = effectiveMailboxes(configuration);
+  const busy = saving || resetting || status.resetInProgress === true;
+  const persisted = indexingEntries(mailboxes, sources, configuration);
+  const draftConfiguration = {
+    ...configuration,
+    user_configuration: { ...configuration.user_configuration, ...draft },
+  };
+  const ordered = indexingEntries(mailboxes, sources, draftConfiguration);
   const move = (index: number, direction: number) => {
     const entries = [...ordered];
     [entries[index], entries[index + direction]] = [
       entries[index + direction],
       entries[index],
     ];
-    // Keep disconnected mailbox overrides; assign explicit priorities to visible entries.
-    const visible = new Set(entries.map((entry) => entry.id.toLowerCase()));
-    save({
-      indexing_mailboxes: [
-        ...overrides.filter(
-          (entry) => !visible.has(entry.mailbox_id.toLowerCase()),
-        ),
-        ...entries.map((entry, priority) => ({
-          ...overrides.find(
-            (override) =>
-              override.mailbox_id.toLowerCase() === entry.id.toLowerCase(),
-          ),
-          mailbox_id: entry.id,
-          enabled: entry.enabled,
-          priority,
-        })),
-      ],
+    setDraft({
+      ...draft,
+      ...indexingEntryPatch(draftConfiguration, rankedWithinProduct(entries)),
     });
   };
-  const formatCount = (value: number | null) =>
-    value === null ? "—" : value.toLocaleString();
-  const sum = (a: number | null, b: number | null) =>
-    a === null || b === null ? null : a + b;
   const validLimit = (value: string) =>
     /^\d+$/.test(value) &&
     Number.isSafeInteger(Number(value)) &&
@@ -115,197 +156,290 @@ export function SidecarIndexingControls() {
     parallelism ?? String(status.effectiveConfiguration.parallelism);
   const throttleValue =
     throttle ?? String(status.effectiveConfiguration.documentsPerMinute);
-
+  const persistDraft = async () => {
+    try {
+      await save({
+        ...draft,
+        indexing_parallelism: Number(parallelismValue),
+        indexing_documents_per_minute: Number(throttleValue),
+      });
+      setDraft(null);
+      setParallelism(null);
+      setThrottle(null);
+    } catch {
+      /* Retain the draft; the mutation exposes the error below the button. */
+    }
+  };
+  const hasChanges =
+    draft !== null || parallelism !== null || throttle !== null;
+  const enabledCount = ordered.filter((entry) => entry.enabled).length;
+  const workAccount = configuration.signed_in_user;
+  const workAccountName = workAccount?.email ?? workAccount?.user_id;
+  // Older sidecars neither report defaults nor match accounts.
+  const reportsDefaults = (sources ?? []).some(
+    (source) => source.defaultReason !== undefined,
+  );
   return (
-    <div className="max-h-96 space-y-3 overflow-y-auto">
-      {saveError && (
-        <p role="alert" className="text-theme-error-fg">
-          {t({
-            id: "sidecar.indexing.saveError",
-            message: "Could not save indexing settings. Please try again.",
-          })}
-        </p>
-      )}
-      {ordered.length === 0 && (
-        <p>
-          {t({
-            id: "sidecar.indexing.empty",
-            message: "No local mailboxes found.",
-          })}
-        </p>
-      )}
-      <ul className="space-y-3">
-        {ordered.map((mailbox, index) => {
-          const emails = mailboxCoverage(status, mailbox.id, "email");
-          const attachments = mailboxCoverage(status, mailbox.id, "file");
-          return (
-            <li key={mailbox.id} className="flex items-start gap-2">
-              <div className="flex flex-col">
-                <Button
-                  variant="icon-only"
-                  disabled={saving || index === 0}
-                  onClick={() => move(index, -1)}
-                  aria-label={i18n._({
-                    id: "sidecar.indexing.moveUp",
-                    message: "Increase priority for {mailbox}",
-                    values: {
-                      mailbox: mailbox.emailAddress ?? mailbox.displayName,
-                    },
-                  })}
-                  icon={<ArrowUpIcon className="size-4" />}
-                />
-                <Button
-                  variant="icon-only"
-                  disabled={saving || index === ordered.length - 1}
-                  onClick={() => move(index, 1)}
-                  aria-label={i18n._({
-                    id: "sidecar.indexing.moveDown",
-                    message: "Decrease priority for {mailbox}",
-                    values: {
-                      mailbox: mailbox.emailAddress ?? mailbox.displayName,
-                    },
-                  })}
-                  icon={<ArrowUpIcon className="size-4 rotate-180" />}
-                />
-              </div>
-              <div className="min-w-0 flex-1 text-xs text-theme-fg-secondary">
-                <label className="flex items-center gap-2 text-sm text-theme-fg-primary">
-                  <input
-                    type="checkbox"
-                    checked={mailbox.enabled}
-                    disabled={saving}
-                    aria-label={i18n._({
-                      id: "sidecar.indexing.enable",
-                      message: "Enable indexing for {mailbox}",
-                      values: {
-                        mailbox: mailbox.emailAddress ?? mailbox.displayName,
-                      },
-                    })}
-                    onChange={(event) =>
-                      save({
-                        indexing_mailboxes: [
-                          ...overrides.filter(
-                            (entry) =>
-                              entry.mailbox_id.toLowerCase() !==
-                              mailbox.id.toLowerCase(),
-                          ),
-                          {
-                            ...overrides.find(
-                              (entry) =>
-                                entry.mailbox_id.toLowerCase() ===
-                                mailbox.id.toLowerCase(),
-                            ),
-                            mailbox_id: mailbox.id,
-                            enabled: event.target.checked,
-                            priority: mailbox.priority,
-                          },
-                        ],
-                      })
-                    }
-                  />
-                  <span className="break-all">
-                    {mailbox.emailAddress ?? mailbox.displayName}
-                  </span>
-                </label>
-                <p>
-                  {i18n._({
-                    id: "sidecar.indexing.emails",
-                    message: "{indexed} / {total} emails indexed",
-                    values: {
-                      indexed: formatCount(emails.indexed),
-                      total: formatCount(emails.total),
-                    },
-                  })}
-                </p>
-                <p>
-                  {i18n._({
-                    id: "sidecar.indexing.attachments",
-                    message: "{indexed} / {total} attachments indexed",
-                    values: {
-                      indexed: formatCount(attachments.indexed),
-                      total: formatCount(attachments.total),
-                    },
-                  })}
-                </p>
-                <p>
-                  {i18n._({
-                    id: "sidecar.indexing.documents",
-                    message: "{indexed} / {total} documents indexed",
-                    values: {
-                      indexed: formatCount(
-                        sum(emails.indexed, attachments.indexed),
-                      ),
-                      total: formatCount(sum(emails.total, attachments.total)),
-                    },
-                  })}
-                </p>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="text-xs text-theme-fg-secondary">
-        {t({
-          id: "sidecar.indexing.knownTotals",
-          message:
-            "Totals reflect discovered items. A dash means statistics are not available yet.",
-        })}
-      </p>
+    <div className="space-y-4">
       <form
-        className="space-y-2"
+        aria-labelledby={indexingTitleId}
+        className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!validLimit(parallelismValue) || !validLimit(throttleValue))
+          if (
+            busy ||
+            !hasChanges ||
+            !validLimit(parallelismValue) ||
+            !validLimit(throttleValue)
+          )
             return;
-          save({
-            indexing_parallelism: Number(parallelismValue),
-            indexing_documents_per_minute: Number(throttleValue),
-          });
+          void persistDraft();
         }}
       >
-        <label className="block text-sm">
-          {t({
-            id: "sidecar.indexing.parallelism",
-            message: "Indexing parallelism",
+        <div className="space-y-1">
+          <h3
+            id={indexingTitleId}
+            className="text-sm font-medium text-theme-fg-primary"
+          >
+            {t({ id: "sidecar.indexing.title", message: "Local indexing" })}
+          </h3>
+          <p className="text-xs text-theme-fg-secondary">
+            {t({
+              id: "sidecar.indexing.description",
+              message:
+                "Choose what is indexed for local search. Changes take effect when you save.",
+            })}
+          </p>
+          {workAccountName && reportsDefaults && (
+            <p className="text-xs text-theme-fg-secondary">
+              {ordered.some((entry) => entry.workAccount)
+                ? i18n._({
+                    id: "sidecar.indexing.workAccountNote",
+                    message:
+                      "Work account: {account}. Other accounts and guest access start disabled.",
+                    values: { account: workAccountName },
+                  })
+                : i18n._({
+                    id: "sidecar.indexing.noWorkAccountNote",
+                    message:
+                      "No account on this computer matches your work account {account}. Choose which sources to index.",
+                    values: { account: workAccountName },
+                  })}
+            </p>
+          )}
+        </div>
+        <SettingsDisclosure
+          title={t({ id: "sidecar.indexing.sources", message: "Sources" })}
+          count={ordered.length}
+          description={i18n._({
+            id: "sidecar.indexing.enabledSources",
+            message: "{enabled} enabled",
+            values: { enabled: i18n.number(enabledCount) },
           })}
-          <Input
-            type="number"
-            min={1}
-            max={Number.MAX_SAFE_INTEGER}
-            step={1}
-            required
-            value={parallelismValue}
-            disabled={saving}
-            onChange={(event) => setParallelism(event.target.value)}
-          />
-        </label>
-        <label className="block text-sm">
-          {t({
-            id: "sidecar.indexing.throttle",
-            message: "Documents per minute",
+        >
+          <p className="text-xs text-theme-fg-secondary">
+            {t({
+              id: "sidecar.indexing.sourcesRangeHelp",
+              message:
+                "Enable sources for indexing. Each source shows the period local search covers. Expand a source for details and to change its priority.",
+            })}
+          </p>
+          {ordered.length === 0 && (
+            <p className="text-xs text-theme-fg-secondary">
+              {t({
+                id: "sidecar.indexing.empty",
+                message: "No local sources found.",
+              })}
+            </p>
+          )}
+          <ul className="divide-y divide-theme-border">
+            {ordered.map((entry, index) => {
+              const enabled =
+                persisted.find(
+                  (item) => item.id === entry.id && item.scope === entry.scope,
+                )?.enabled ?? true;
+              const summary =
+                entry.scope === "source"
+                  ? sourceIndexingSummary(
+                      status,
+                      entry.id,
+                      entry.product,
+                      enabled,
+                    )
+                  : mailboxIndexingSummary(status, entry.id, enabled);
+              return (
+                <IndexingSourceRow
+                  key={`${entry.scope}:${entry.id}`}
+                  entry={entry}
+                  summary={summary}
+                  now={now}
+                  busy={busy}
+                  canMoveUp={
+                    index > 0 &&
+                    ordered[index - 1].editable &&
+                    ordered[index - 1].product === entry.product
+                  }
+                  canMoveDown={
+                    index < ordered.length - 1 &&
+                    ordered[index + 1].editable &&
+                    ordered[index + 1].product === entry.product
+                  }
+                  onMove={(direction) => move(index, direction)}
+                  onToggle={(enabled) =>
+                    setDraft({
+                      ...draft,
+                      ...indexingEntryPatch(draftConfiguration, [
+                        { ...entry, enabled },
+                      ]),
+                    })
+                  }
+                />
+              );
+            })}
+          </ul>
+          {warningMessages.length > 0 && (
+            <div
+              role="note"
+              data-testid="sidecar-mailbox-warnings"
+              className="space-y-1 text-xs text-theme-warning-fg"
+            >
+              <p>
+                {t({
+                  id: "sidecar.indexing.mailboxWarnings",
+                  message: "Outlook on this device reported:",
+                })}
+              </p>
+              <ul className="list-disc pl-4">
+                {warningMessages.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {ordered.some((entry) => entry.product === "teams") && (
+            <p className="text-xs text-theme-fg-secondary">
+              {/* Older sidecars report one Teams source per cache, not per account. */}
+              {ordered.some(
+                (entry) => entry.product === "teams" && !entry.account,
+              )
+                ? t({
+                    id: "sidecar.indexing.teamsScope",
+                    message:
+                      "Teams status and settings apply to each local cache. Accounts sharing a cache are combined.",
+                  })
+                : t({
+                    id: "sidecar.indexing.teamsAccounts",
+                    message:
+                      "Each Teams entry is one organization you are signed in to. Guest access to other organizations is listed separately.",
+                  })}
+            </p>
+          )}
+        </SettingsDisclosure>
+        <SettingsDisclosure
+          title={t({ id: "sidecar.indexing.speed", message: "Indexing speed" })}
+          description={t({
+            id: "sidecar.indexing.speedHelp",
+            message: "Control how much work the sidecar processes at once.",
           })}
-          <Input
-            type="number"
-            min={1}
-            max={Number.MAX_SAFE_INTEGER}
-            step={1}
-            required
-            value={throttleValue}
-            disabled={saving}
-            onChange={(event) => setThrottle(event.target.value)}
-          />
-        </label>
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={parallelismId} className="text-sm">
+                {t({
+                  id: "sidecar.indexing.parallelism",
+                  message: "Indexing parallelism",
+                })}
+              </label>
+              <p
+                id={parallelismHelpId}
+                className="text-xs text-theme-fg-secondary"
+              >
+                {t({
+                  id: "sidecar.indexing.parallelismHelp",
+                  message:
+                    "Maximum number of documents processed at the same time.",
+                })}
+              </p>
+            </div>
+            <div className="w-24 shrink-0">
+              <Input
+                id={parallelismId}
+                aria-describedby={parallelismHelpId}
+                type="number"
+                min={1}
+                max={Number.MAX_SAFE_INTEGER}
+                step={1}
+                required
+                value={parallelismValue}
+                disabled={busy}
+                onChange={(event) => setParallelism(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={throttleId} className="text-sm">
+                {t({
+                  id: "sidecar.indexing.throttle",
+                  message: "Documents per minute",
+                })}
+              </label>
+              <p
+                id={throttleHelpId}
+                className="text-xs text-theme-fg-secondary"
+              >
+                {t({
+                  id: "sidecar.indexing.throttleHelp",
+                  message:
+                    "Maximum number of documents that can start processing per minute.",
+                })}
+              </p>
+            </div>
+            <div className="w-24 shrink-0">
+              <Input
+                id={throttleId}
+                aria-describedby={throttleHelpId}
+                type="number"
+                min={1}
+                max={Number.MAX_SAFE_INTEGER}
+                step={1}
+                required
+                value={throttleValue}
+                disabled={busy}
+                onChange={(event) => setThrottle(event.target.value)}
+              />
+            </div>
+          </div>
+        </SettingsDisclosure>
+        {hasChanges && (
+          <p role="status" className="text-xs text-theme-fg-secondary">
+            {t({ id: "sidecar.indexing.unsaved", message: "Unsaved changes" })}
+          </p>
+        )}
         <Button
           type="submit"
           variant="secondary"
           loading={saving}
-          disabled={!validLimit(parallelismValue) || !validLimit(throttleValue)}
+          disabled={
+            busy ||
+            !hasChanges ||
+            !validLimit(parallelismValue) ||
+            !validLimit(throttleValue)
+          }
         >
           {t({
             id: "sidecar.indexing.save",
             message: "Save indexing settings",
           })}
         </Button>
+        {saveError && (
+          <p role="alert" className="text-theme-error-fg">
+            {t({
+              id: "sidecar.indexing.saveError",
+              message: "Could not save indexing settings. Please try again.",
+            })}
+          </p>
+        )}
       </form>
     </div>
   );

@@ -1,6 +1,7 @@
 //! Authentication and user profile API tests.
 
 use axum::Router;
+use axum::http::StatusCode;
 use axum_test::TestServer;
 use erato::config::LanguageDetectionPriority;
 use erato::models::user::get_or_create_user;
@@ -225,4 +226,187 @@ async fn test_profile_preferences_update_and_delete(pool: Pool<Postgres>) {
         profile["preference_job_title"].as_str().unwrap(),
         "Engineer"
     );
+}
+
+/// The web client reports its browser zone and UI language through the
+/// preferences route; the profile returns what is stored, and a value that
+/// is not an IANA zone or a language tag is refused without storing
+/// anything.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_profile_preferences_store_the_client_time_zone_and_language(pool: Pool<Postgres>) {
+    let app_state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let app: Router = router(app_state.clone())
+        .split_for_parts()
+        .0
+        .with_state(app_state);
+    let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
+
+    let profile: Value = server
+        .get("/api/v1beta/me/profile")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert_eq!(profile.get("preference_time_zone"), None);
+    assert_eq!(profile.get("preference_language"), None);
+
+    let updated = server
+        .put("/api/v1beta/me/profile/preferences")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&serde_json::json!({
+            "preference_time_zone": "Europe/Berlin",
+            "preference_language": "de_de"
+        }))
+        .await;
+    updated.assert_status_ok();
+    let updated: Value = updated.json();
+    assert_eq!(updated["preference_time_zone"], "Europe/Berlin");
+    assert_eq!(updated["preference_language"], "de-DE");
+
+    for invalid in [
+        serde_json::json!({"preference_time_zone": "W. Europe Standard Time"}),
+        serde_json::json!({"preference_time_zone": "Europe/Berlin", "preference_language": "not a tag"}),
+    ] {
+        server
+            .put("/api/v1beta/me/profile/preferences")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&invalid)
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    // Saving other preferences leaves the reported values alone.
+    server
+        .put("/api/v1beta/me/profile/preferences")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&serde_json::json!({"preference_nickname": "Max"}))
+        .await
+        .assert_status_ok();
+    let profile: Value = server
+        .get("/api/v1beta/me/profile")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert_eq!(profile["preference_time_zone"], "Europe/Berlin");
+    assert_eq!(profile["preference_language"], "de-DE");
+}
+
+/// How approval cards are read aloud is a profile preference: set, returned,
+/// refused when unknown, and cleared with an explicit `null`.
+///
+/// # Test Categories
+/// - `uses-db`
+/// - `auth-required`
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_profile_preferences_store_the_approval_speech_style(pool: Pool<Postgres>) {
+    let app_state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let app: Router = router(app_state.clone())
+        .split_for_parts()
+        .0
+        .with_state(app_state);
+    let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
+    let put = |body: Value| {
+        server
+            .put("/api/v1beta/me/profile/preferences")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&body)
+    };
+
+    let updated = put(serde_json::json!({
+        "preference_approval_speech_amount": "short",
+        "preference_approval_speech_wording": "natural"
+    }))
+    .await;
+    updated.assert_status_ok();
+    let updated: Value = updated.json();
+    assert_eq!(updated["preference_approval_speech_amount"], "short");
+    assert_eq!(updated["preference_approval_speech_wording"], "natural");
+    put(serde_json::json!({"preference_approval_speech_wording": "chatty"}))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The resolved style follows the user, since the deployment lets them choose.
+    let style: Value = server
+        .get("/api/v1beta/me/approval-speech-style")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await
+        .json();
+    assert_eq!(style["amount"], "short");
+    assert_eq!(style["wording"], "natural");
+    assert_eq!(style["source"], "user");
+
+    let cleared = put(serde_json::json!({"preference_approval_speech_amount": null})).await;
+    cleared.assert_status_ok();
+    let cleared: Value = cleared.json();
+    assert_eq!(cleared.get("preference_approval_speech_amount"), None);
+    assert_eq!(cleared["preference_approval_speech_wording"], "natural");
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn test_client_tool_decisions_replace_the_map_and_reject_invalid_names(pool: Pool<Postgres>) {
+    let app_state = test_app_state(hermetic_app_config(None, None), pool).await;
+    let app: Router = router(app_state.clone())
+        .split_for_parts()
+        .0
+        .with_state(app_state);
+    let server = TestServer::new(app.into_make_service()).expect("Failed to create test server");
+
+    let initial = server
+        .get("/api/v1beta/me/profile")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    initial.assert_status_ok();
+    assert_eq!(
+        initial.json::<Value>()["client_tool_decisions"],
+        serde_json::json!({})
+    );
+
+    let update = |decisions: Value| {
+        server
+            .put("/api/v1beta/me/profile/preferences")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&serde_json::json!({ "client_tool_decisions": decisions }))
+    };
+    let first = update(serde_json::json!({
+        "desktop/search_sidecar_index": "never_allow",
+        "desktop/read_sidecar_conversation": "ask",
+    }))
+    .await;
+    first.assert_status_ok();
+    assert_eq!(
+        first.json::<Value>()["client_tool_decisions"],
+        serde_json::json!({
+            "desktop/read_sidecar_conversation": "ask",
+            "desktop/search_sidecar_index": "never_allow",
+        })
+    );
+
+    update(serde_json::json!({ "desktop/get_sidecar_document": "always_allow" }))
+        .await
+        .assert_status_ok();
+    let profile = server
+        .get("/api/v1beta/me/profile")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    assert_eq!(
+        profile.json::<Value>()["client_tool_decisions"],
+        serde_json::json!({ "desktop/get_sidecar_document": "always_allow" })
+    );
+
+    for invalid in [
+        serde_json::json!({ "search_sidecar_index": "ask" }),
+        serde_json::json!({ "desktop/": "ask" }),
+        serde_json::json!({ "desktop/search index": "ask" }),
+        serde_json::json!({ format!("desktop/{}", "a".repeat(65)): "ask" }),
+    ] {
+        update(invalid)
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    update(serde_json::json!({ "desktop/search_sidecar_index": "sometimes" }))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }

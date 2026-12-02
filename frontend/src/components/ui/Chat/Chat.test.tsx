@@ -1,7 +1,13 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import {
   afterEach,
@@ -13,20 +19,27 @@ import {
   type Mock,
 } from "vitest";
 
+import { useToastStore } from "@/components/ui/Toast/toastStore";
 import { componentRegistry } from "@/config/componentRegistry";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
 import { useRecentChats } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { markSystemGlass } from "@/lib/shellSystemGlass";
 import { messages as enMessages } from "@/locales/en/messages.json";
+import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 
 import { Chat } from "./Chat";
+import AssistantsPageStructure from "../Assistant/AssistantsPageStructure";
 import { DefaultMessageControls } from "../Message/DefaultMessageControls";
+import SearchPageStructure from "../Search/SearchPageStructure";
 
+import type { ChatHistorySidebarProps } from "./ChatHistorySidebar";
 import type {
   ChatDetail,
   RecentChat,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { MessageControlsContext } from "@/types/message-controls";
 import type { Messages } from "@lingui/core";
+import type { ReactNode } from "react";
 
 const chatLists = vi.hoisted(() => ({
   chats: [] as RecentChat[],
@@ -37,7 +50,29 @@ const chatLists = vi.hoisted(() => ({
 // where — so heavyweight children are stubs while the delegated-runs bar
 // and message controls stay real.
 vi.mock("./ChatHistorySidebar", () => ({
-  ChatHistorySidebar: () => <div data-testid="sidebar-stub" />,
+  ChatHistorySidebar: ({
+    sessions,
+    pinnedSessions = [],
+    onSessionEditTitle,
+    onSessionArchive,
+    onSessionPin,
+  }: ChatHistorySidebarProps) => (
+    <div data-testid="sidebar-stub">
+      {[...sessions, ...pinnedSessions].map((session) => (
+        <div key={session.id}>
+          <button onClick={() => onSessionEditTitle?.(session.id)}>
+            Rename {session.id}
+          </button>
+          <button onClick={() => onSessionArchive(session.id)}>
+            Archive {session.id}
+          </button>
+          <button onClick={() => onSessionPin?.(session.id, !session.isPinned)}>
+            Pin {session.id}
+          </button>
+        </div>
+      ))}
+    </div>
+  ),
 }));
 // Mutable so a test can rerender the same tree under a different chat
 // state or layout mode without swapping the mocks.
@@ -110,7 +145,6 @@ vi.mock("./ChatShareDialog", () => ({
       <div data-testid="share-dialog-stub" data-chat-id={chatId ?? undefined} />
     ) : null,
 }));
-vi.mock("./EditChatTitleDialog", () => ({ EditChatTitleDialog: () => null }));
 vi.mock("../Feedback/FeedbackCommentDialog", () => ({
   FeedbackCommentDialog: () => null,
 }));
@@ -121,14 +155,14 @@ vi.mock("@/components/ui/Modal/FilePreviewModal", () => ({
   FilePreviewModal: () => null,
 }));
 
-vi.mock("@/providers/ChatProvider", () => ({
-  useChatContext: () => ({
+vi.mock("@/providers/ChatProvider", async () =>
+  (await import("@/test/chatProviderMock")).createChatProviderMock(() => ({
     ...baseChatContext,
     chats: chatLists.chats,
     pinnedChats: chatLists.pinnedChats,
     ...testState.chatContext,
-  }),
-}));
+  })),
+);
 
 const baseChatContext = {
   sendMessage: vi.fn(),
@@ -196,16 +230,18 @@ vi.mock("@/hooks/files/useConversationDropzone", () => ({
   },
 }));
 
+const uploadState = vi.hoisted(() => ({ isUploading: false }));
 vi.mock("@/hooks/files/useFileUploadWithTokenCheck", () => ({
   useFileUploadWithTokenCheck: () => ({
     uploadFiles: vi.fn(),
     uploadError: null,
-    isUploading: false,
+    isUploading: uploadState.isUploading,
   }),
 }));
 
 vi.mock("@/hooks/ui", () => ({
   useSidebar: () => ({ ...testState.sidebar, toggle: vi.fn() }),
+  useIsNarrowScreen: () => false,
   useFilePreviewModal: () => ({
     isPreviewModalOpen: false,
     fileToPreview: null,
@@ -224,6 +260,10 @@ vi.mock("@/hooks/useProfile", () => ({
 }));
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useMessageActionsFeature: () => ({
+    editingEnabled: true,
+    regenerationEnabled: true,
+  }),
   useChatInputFeature: () => ({
     emptyStateLayout: testState.emptyStateLayout,
     showUsageAdvisory: testState.showUsageAdvisory,
@@ -248,6 +288,7 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
 
 const chatDetail = (overrides: Partial<ChatDetail> = {}): ChatDetail => ({
   id: "origin-1",
+  created_via: "web",
   title_resolved: "Origin",
   is_pinned: false,
   can_edit: true,
@@ -261,6 +302,7 @@ const backgroundRun = (id: string) =>
   ({
     id,
     title_resolved: id,
+    created_via: "web",
     can_edit: false,
     file_uploads: [],
     is_pinned: false,
@@ -273,6 +315,8 @@ const backgroundRun = (id: string) =>
     provenance_kind: "delegation",
     provenance_run_mode: "background",
     origin_chat_id: "origin-1",
+    // This row IS the delegated run, not an origin awaiting one.
+    delegated_runs_in_flight: false,
   }) as RecentChat;
 
 const mockRuns = (chats: RecentChat[]) => {
@@ -357,16 +401,199 @@ describe("Chat surface composition", () => {
     i18n.activate("en");
   });
 
+  it.each(
+    [
+      {
+        name: "chat",
+        renderPage: () => (
+          <Chat messages={{}} messageOrder={[]} controlsContext={{}} />
+        ),
+      },
+      {
+        name: "search",
+        renderPage: () => <SearchPageStructure>{null}</SearchPageStructure>,
+      },
+      {
+        name: "assistants",
+        renderPage: () => (
+          <AssistantsPageStructure>{null}</AssistantsPageStructure>
+        ),
+      },
+    ].flatMap((page) =>
+      [false, true].map((isPinned) => ({ ...page, isPinned })),
+    ),
+  )(
+    "opens and saves the sidebar rename dialog on $name (pinned: $isPinned)",
+    async ({ renderPage, isPinned }) => {
+      const chat = {
+        ...backgroundRun("rename-target"),
+        can_edit: true,
+        is_pinned: isPinned,
+        title_by_summary: "Generated title",
+        title_by_user_provided: "Original custom title",
+      };
+      chatLists[isPinned ? "pinnedChats" : "chats"] = [chat];
+
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <I18nProvider i18n={i18n}>
+            <MemoryRouter>{renderPage()}</MemoryRouter>
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Rename rename-target" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Rename chat" }),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Generated title")).toHaveValue(
+        "Generated title",
+      );
+      expect(screen.getByLabelText("Custom title")).toHaveValue(
+        "Original custom title",
+      );
+
+      fireEvent.change(screen.getByLabelText("Custom title"), {
+        target: { value: "Renamed chat" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+      await waitFor(() => {
+        expect(baseChatContext.updateChatTitle).toHaveBeenCalledWith(
+          "rename-target",
+          "Renamed chat",
+        );
+        expect(
+          screen.queryByRole("dialog", { name: "Rename chat" }),
+        ).not.toBeInTheDocument();
+      });
+    },
+  );
+
+  const sidebarPages = [
+    {
+      name: "chat",
+      renderPage: () => (
+        <Chat messages={{}} messageOrder={[]} controlsContext={{}} />
+      ),
+    },
+    {
+      name: "search",
+      renderPage: () => <SearchPageStructure>{null}</SearchPageStructure>,
+    },
+    {
+      name: "assistants",
+      renderPage: () => (
+        <AssistantsPageStructure>{null}</AssistantsPageStructure>
+      ),
+    },
+  ];
+
+  const renderSidebarPage = (renderPage: () => ReactNode) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider i18n={i18n}>
+          <MemoryRouter>{renderPage()}</MemoryRouter>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+  const errorToastTitles = () =>
+    useToastStore
+      .getState()
+      .toasts.filter((toast) => toast.variant === "error")
+      .map((toast) => toast.title);
+
+  it.each(sidebarPages)(
+    "keeps the rename dialog open with one failure toast across retries on $name",
+    async ({ renderPage }) => {
+      useToastStore.getState().clear();
+      const updateChatTitle = vi.fn().mockRejectedValue(new Error("nope"));
+      testState.chatContext = { updateChatTitle };
+      chatLists.chats = [{ ...backgroundRun("rename-target"), can_edit: true }];
+      renderSidebarPage(renderPage);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Rename rename-target" }),
+      );
+      fireEvent.change(screen.getByLabelText("Custom title"), {
+        target: { value: "Renamed chat" },
+      });
+      for (const attempt of [1, 2]) {
+        fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+        await waitFor(() =>
+          expect(updateChatTitle).toHaveBeenCalledTimes(attempt),
+        );
+        await waitFor(() =>
+          expect(screen.getByRole("button", { name: "Rename" })).toBeEnabled(),
+        );
+      }
+
+      expect(
+        screen.getByRole("dialog", { name: "Rename chat" }),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Custom title")).toHaveValue("Renamed chat");
+      expect(errorToastTitles()).toEqual(["Couldn't rename the chat"]);
+
+      updateChatTitle.mockResolvedValue(undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Rename chat" }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(errorToastTitles()).toEqual([]);
+    },
+  );
+
+  it.each(sidebarPages)(
+    "toasts a failed archive and a failed pin on $name",
+    async ({ renderPage }) => {
+      useToastStore.getState().clear();
+      testState.chatContext = {
+        archiveChat: vi.fn().mockRejectedValue(new Error("nope")),
+        pinChat: vi.fn().mockRejectedValue(new Error("nope")),
+      };
+      chatLists.chats = [backgroundRun("row-1")];
+      renderSidebarPage(renderPage);
+
+      fireEvent.click(screen.getByRole("button", { name: "Archive row-1" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pin row-1" }));
+
+      await waitFor(() =>
+        expect(errorToastTitles()).toEqual([
+          "Couldn't archive the chat",
+          "Couldn't pin the chat",
+        ]),
+      );
+    },
+  );
+
+  it("restores facets for a chat outside the sidebar page", () => {
+    testState.chatDetail = chatDetail({
+      last_selected_facets: ["active-facet"],
+    });
+    renderChat({ messageOrder: ["user-1"] });
+    expect(screen.getByTestId("chat-input-stub")).toHaveAttribute(
+      "data-facets",
+      JSON.stringify(["active-facet"]),
+    );
+  });
+
   it.each([false, true])(
     "shows edit, regenerate and share for an editable chat (pinned: %s)",
     (isPinned) => {
       const chat = {
         ...backgroundRun("origin-1"),
         is_pinned: isPinned,
-        last_selected_facets: ["selected-facet"],
+        last_selected_facets: ["stale-sidebar-facet"],
       };
       chatLists[isPinned ? "pinnedChats" : "chats"] = [chat];
-      testState.chatDetail = chatDetail();
+      testState.chatDetail = chatDetail({
+        last_selected_facets: ["selected-facet"],
+      });
 
       renderChat({ messageOrder: ["user-1"] });
 
@@ -581,8 +808,10 @@ describe("Chat empty-state shell", () => {
     dropzoneCalls.length = 0;
     useGenerationStatusStore.getState().reset();
     mockRuns([]);
-    i18n.load("en", enMessages as unknown as Messages);
-    i18n.activate("en");
+    i18n.loadAndActivate({
+      locale: "en",
+      messages: { ...(enMessages as unknown as Messages) },
+    });
   });
 
   const shell = (container: HTMLElement, hook: string) =>
@@ -658,17 +887,26 @@ describe("Chat empty-state shell", () => {
     },
   );
 
-  it.each(layoutModes)(
-    "renders the usage advisory once, in the row below the composer (%s)",
+  it.each([...layoutModes, "conversation"] as const)(
+    "renders the linked usage advisory once, in the row below the composer (%s)",
     (mode) => {
-      testState.emptyStateLayout = mode;
-      const { container } = renderChat({ emptyStateComponent: welcome });
+      if (mode !== "conversation") testState.emptyStateLayout = mode;
+      i18n.load("en", {
+        "chat.ai_usage_advisory":
+          "Read our [AI usage policy](https://example.com/ai-policy).",
+      });
+      const { container } = renderChat({
+        emptyStateComponent: welcome,
+        ...(mode === "conversation" ? firstMessage : {}),
+      });
 
       const advisories = container.querySelectorAll(
         '[data-ui="chat-usage-advisory"]',
       );
       expect(advisories).toHaveLength(1);
       expect(advisories[0].closest('[data-ui="welcome-below"]')).not.toBeNull();
+      const policyLink = screen.getByRole("link", { name: "AI usage policy" });
+      expect(advisories[0]).toContainElement(policyLink);
       const composerStub = screen.getByTestId("chat-input-stub");
       expect(
         composerStub.closest('[data-ui="composer-cluster"]'),
@@ -679,6 +917,39 @@ describe("Chat empty-state shell", () => {
 
   it("omits the advisory when the feature is off", () => {
     testState.showUsageAdvisory = false;
+    const { container } = renderChat({ emptyStateComponent: welcome });
+
+    expect(
+      container.querySelector('[data-ui="chat-usage-advisory"]'),
+    ).toBeNull();
+  });
+
+  it("omits the advisory on a phone even when the feature is on", () => {
+    const matchMedia = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query: string) => ({
+        matches: query === "(max-width: 767.98px)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+    try {
+      const { container } = renderChat({ emptyStateComponent: welcome });
+
+      expect(
+        container.querySelector('[data-ui="chat-usage-advisory"]'),
+      ).toBeNull();
+    } finally {
+      matchMedia.mockRestore();
+    }
+  });
+
+  it("omits the advisory when the translation is blank", () => {
+    i18n.load("en", { "chat.ai_usage_advisory": "   " });
     const { container } = renderChat({ emptyStateComponent: welcome });
 
     expect(
@@ -850,6 +1121,73 @@ describe("Chat top bar", () => {
     ).toBeTruthy();
   });
 
+  describe("in the app on a phone", () => {
+    beforeEach(() => {
+      vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+        matches: query.includes("max-width: 639.98px"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(private readonly callback: ResizeObserverCallback) {}
+          observe() {
+            this.callback([], this);
+          }
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+        60,
+      );
+      installHostShell({ systemGlass: 1 });
+      markSystemGlass(document.documentElement);
+    });
+
+    afterEach(() => {
+      removeHostShell();
+      markSystemGlass(document.documentElement);
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("shows share as a round glass button named by its label", () => {
+      renderChat({ messageOrder: ["user-1"] });
+
+      const share = screen.getByRole("button", { name: "Share" });
+      expect(share).toHaveClass("floating-control-skin");
+      expect(share).toHaveAttribute("data-geometry", "icon-sm");
+      expect(share.textContent).toBe("");
+      fireEvent.click(share);
+      expect(screen.getByTestId("share-dialog-stub")).toHaveAttribute(
+        "data-chat-id",
+        "origin-1",
+      );
+    });
+
+    it("tells the list how tall the floating bar is", () => {
+      const { container } = renderChat({ messageOrder: ["user-1"] });
+
+      const page = topBar(container)!.parentElement!;
+      expect(page.style.getPropertyValue("--chat-top-bar-height")).toBe("60px");
+    });
+  });
+
+  it("keeps the worded share button outside the app", () => {
+    renderChat({ messageOrder: ["user-1"] });
+
+    const share = screen.getByRole("button", { name: "Share" });
+    expect(share).not.toHaveClass("floating-control-skin");
+    expect(share.textContent).toBe("Share");
+  });
+
   it("leaves the top strip's corner unreserved while sharing is on", () => {
     const { container } = renderChat({
       messageOrder: ["user-1"],
@@ -859,5 +1197,96 @@ describe("Chat top bar", () => {
     expect(topBar(container)).not.toBeNull();
     const strip = screen.getByTestId("top-content-stub").parentElement!;
     expect(strip.className).not.toContain("pr-28");
+  });
+});
+
+describe("Chat shared items", () => {
+  const installShell = () => {
+    const request = vi.fn(() => Promise.resolve({ batches: [] }));
+    window.ERATO_SHELL = {
+      contract: 1,
+      capabilities: { share: 1 },
+      request,
+      on: () => () => {},
+    };
+    return request;
+  };
+
+  afterEach(() => {
+    delete window.ERATO_SHELL;
+    testState.chatContext = {};
+    uploadState.isUploading = false;
+  });
+
+  it("takes shared items into an open composer", async () => {
+    const request = installShell();
+
+    renderChat();
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("share.takePending"),
+    );
+  });
+
+  it.each([
+    ["closed", { composerDisabled: true }],
+    ["read-only", { readOnly: true }],
+  ])(
+    "leaves them with the shell while the composer is %s",
+    async (_, props) => {
+      const request = installShell();
+
+      renderChat(props);
+
+      await act(async () => {});
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves them with the shell while the chat loads or an upload runs", async () => {
+    const request = installShell();
+    testState.chatContext = { isMessagingLoading: true };
+    const { rerenderChat } = renderChat();
+    await act(async () => {});
+
+    testState.chatContext = {};
+    uploadState.isUploading = true;
+    rerenderChat();
+    await act(async () => {});
+    expect(request).not.toHaveBeenCalled();
+
+    uploadState.isUploading = false;
+    rerenderChat();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves them with the shell after a prompt injection blocked the last message", async () => {
+    const request = installShell();
+
+    renderChat({
+      messages: {
+        "assistant-error": {
+          id: "assistant-error",
+          content: [],
+          role: "assistant",
+          sender: "assistant",
+          authorId: "assistant-1",
+          createdAt: "2026-08-25T12:00:00.000Z",
+          status: "error",
+          error: {
+            error_type: "content_filter",
+            error_description: "blocked",
+            filter_details: {
+              pattern_id: "ignore-previous-instructions",
+              matched_text: "Ignore previous instructions",
+            },
+          },
+        },
+      },
+      messageOrder: ["assistant-error"],
+    });
+
+    await act(async () => {});
+    expect(request).not.toHaveBeenCalled();
   });
 });

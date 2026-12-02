@@ -3,21 +3,27 @@ import { Trans } from "@lingui/react/macro";
 import { lazy, Suspense } from "react";
 import { Routes, Route, Link, Outlet, Navigate } from "react-router-dom";
 
+import {
+  assistantChatLayout,
+  assistantChatSpacePage,
+  chatLayout,
+} from "./app/startPreload";
 import { ClientProviders } from "./components/providers/ClientProviders";
-import { SpinnerIcon } from "./components/ui/Feedback/SpinnerIcon";
+import { AppErrorBoundary } from "./components/ui/Feedback/AppErrorBoundary";
+import { StartScreen } from "./components/ui/Feedback/StartScreen";
+import { BrowserInbox } from "./components/ui/Reminders/BrowserInbox";
 // These logic-only route sentinels must not suspend while a newly created chat
 // switches from /chat/new to /chat/:id; doing so hides the optimistic messages.
 import ChatDetailPage from "./pages/ChatDetailPage";
 import HomePage from "./pages/HomePage";
 import NewChatPage from "./pages/NewChatPage";
 
-const AssistantChatLayout = lazy(() => import("./layouts/AssistantChatLayout"));
+const AssistantChatLayout = assistantChatLayout.Route;
 const AssistantsLayout = lazy(() => import("./layouts/AssistantsLayout"));
-const ChatLayout = lazy(() => import("./layouts/ChatLayout"));
+const ChatLayout = chatLayout.Route;
+const ScheduledLayout = lazy(() => import("./layouts/ScheduledLayout"));
 const SearchLayout = lazy(() => import("./layouts/SearchLayout"));
-const AssistantChatSpacePage = lazy(
-  () => import("./pages/AssistantChatSpacePage"),
-);
+const AssistantChatSpacePage = assistantChatSpacePage.Route;
 const AssistantCreatePage = lazy(() => import("./pages/AssistantCreatePage"));
 const AssistantUsagePage = lazy(() => import("./pages/AssistantUsagePage"));
 const AssistantEditPage = lazy(() => import("./pages/AssistantEditPage"));
@@ -35,6 +41,11 @@ const AssistantsPage = lazy(() => import("./pages/AssistantsPage"));
 const DesktopSidecarSetupPage = lazy(
   () => import("./pages/DesktopSidecarSetupPage"),
 );
+const BrandingOverviewPage = lazy(() => import("./pages/BrandingOverviewPage"));
+const ScheduledPage = lazy(() => import("./pages/ScheduledPage"));
+const ScheduledItemFormPage = lazy(
+  () => import("./pages/ScheduledItemFormPage"),
+);
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const SharedChatPage = lazy(() => import("./pages/SharedChatPage"));
 
@@ -51,9 +62,9 @@ const AboutPage = () => (
 ); // Keep for now or remove if not used
 
 const NotFoundPage = () => (
-  <div className="flex h-screen items-center justify-center">
+  <div className="flex size-full items-center justify-center">
     <div className="text-center">
-      <h1 className="mb-4 text-4xl font-bold text-gray-800">
+      <h1 className="mb-4 text-4xl font-bold text-theme-fg-primary">
         <Trans id="error.404.title">404 - Page Not Found</Trans>
       </h1>
       <Link to="/" className="text-blue-500 underline hover:text-blue-700">
@@ -66,17 +77,14 @@ const NotFoundPage = () => (
 // Main App Shell (Global Layout - for things outside ChatLayout or other specific layouts)
 function App() {
   return (
-    <ClientProviders>
-      <Suspense
-        fallback={
-          <div className="flex min-h-screen items-center justify-center">
-            <SpinnerIcon size="lg" />
-          </div>
-        }
-      >
-        <Outlet />
-      </Suspense>
-    </ClientProviders>
+    <AppErrorBoundary>
+      <ClientProviders>
+        <BrowserInbox />
+        <Suspense fallback={<StartScreen />}>
+          <Outlet />
+        </Suspense>
+      </ClientProviders>
+    </AppErrorBoundary>
   );
 }
 
@@ -88,6 +96,7 @@ function AppRoutes() {
         {" "}
         {/* The App component provides the outermost layout context */}
         <Route index element={<HomePage />} />
+        <Route path="branding-overview" element={<BrandingOverviewPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route
           path="desktop-sidecar/setup"
@@ -141,6 +150,11 @@ function AppRoutes() {
             element={<AssistantHubSubmitPage />}
           />
           <Route path=":hubAssistantId" element={<AssistantHubDetailPage />} />
+        </Route>
+        <Route path="scheduled" element={<ScheduledLayout />}>
+          <Route index element={<ScheduledPage />} />
+          <Route path="new" element={<ScheduledItemFormPage />} />
+          <Route path=":itemId/edit" element={<ScheduledItemFormPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

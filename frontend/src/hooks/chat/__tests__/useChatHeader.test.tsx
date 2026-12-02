@@ -20,15 +20,18 @@ vi.mock("../store/generationStatusStore", () => ({
     mockUseGenerationStatusFor(...args),
 }));
 
-vi.mock("@/providers/ChatProvider", () => ({
-  useChatContext: () => ({ unarchiveChat: vi.fn() }),
-}));
+vi.mock("@/providers/ChatProvider", async () =>
+  (await import("@/test/chatProviderMock")).createChatProviderMock(() => ({
+    unarchiveChat: vi.fn(),
+  })),
+);
 
 const renderHeader = (header: ReactNode) =>
   render(<MemoryRouter>{header}</MemoryRouter>);
 
 const delegatedRun = (overrides: Partial<ChatDetail> = {}): ChatDetail => ({
   id: "run-1",
+  created_via: "web",
   title_resolved: "Summarize the numbers",
   is_pinned: false,
   mcp_write_tools_enabled: true,

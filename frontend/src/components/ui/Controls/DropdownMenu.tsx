@@ -26,6 +26,7 @@ import { ConfirmationDialog } from "../Modal/ConfirmationDialog";
 import { MoreVertical, CheckIcon } from "../icons";
 
 import type { ButtonGeometry, ButtonVariant } from "./Button";
+import type { NativeMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import type React from "react";
 
 export interface DropdownMenuItem {
@@ -40,18 +41,32 @@ export interface DropdownMenuItem {
   confirmTitle?: string;
   confirmMessage?: string;
   confirmButtonVariant?: ButtonVariant;
+  /**
+   * Button labels of the confirmation. Needed when the row's own action is
+   * itself "Cancel", which the dialog's default dismiss label would echo.
+   */
+  confirmButtonText?: string;
+  confirmCancelButtonText?: string;
   checked?: boolean;
   testId?: string;
   /** Optional secondary muted line under the label. */
   description?: React.ReactNode;
+  /** Limit the description to two lines with an ellipsis. */
+  truncateDescription?: boolean;
   /**
-   * Skip the close delay. Required of any row that opens a dialog: the delayed
-   * close returns focus to the trigger *after* the dialog has focused itself,
-   * pulling focus out from under the overlay.
+   * Skip the close delay. Required of any row that opens a dialog, so the menu
+   * is gone before the dialog takes focus instead of lingering over it.
    */
   closesImmediately?: boolean;
+  /** Keep this menu open after selection; confirmation and dialogs still close it. */
+  keepOpenOnSelect?: boolean;
   /** Group label rendered above this row, opening a new section. */
   sectionHeader?: React.ReactNode;
+  /**
+   * Open a new section with a divider above this row and no label. Ignored on
+   * the first row; `sectionHeader` draws its own divider.
+   */
+  separatorBefore?: boolean;
 }
 
 export interface DropdownMenuProps {
@@ -81,6 +96,8 @@ export interface DropdownMenuProps {
   onOpenChange?: (isOpen: boolean) => void;
   /** Panel theme hook; override to keep a menu out of the family's rules. */
   dataUi?: string;
+  /** The host app's system menu for the same entries; see AnchoredPopover. */
+  nativeMenu?: NativeMenu;
 }
 
 // Navigable rows for roving focus and initial keyboard focus; natively-disabled
@@ -137,13 +154,18 @@ const MenuItem = memo(
         ) : undefined
       }
     >
-      <span className={clsx("flex-1", noWrap && "whitespace-nowrap")}>
+      <span className={clsx("min-w-0 flex-1", noWrap && "whitespace-nowrap")}>
         {item.description ? (
           <>
             <span className="block">{item.label}</span>
-            {/* A description is a sentence, so it wraps even in a no-wrap
-                menu; the cap keeps a wordy one from widening every row. */}
-            <span className="block max-w-[36ch] whitespace-normal text-xs font-normal text-theme-fg-muted">
+            {/* Descriptions wrap by default; callers can request a two-line limit.
+                The cap keeps a wordy description from widening every row. */}
+            <span
+              className={clsx(
+                "max-w-[36ch] whitespace-normal break-words text-xs font-normal text-theme-fg-muted",
+                item.truncateDescription ? "line-clamp-2" : "block",
+              )}
+            >
               {item.description}
             </span>
           </>
@@ -175,6 +197,7 @@ export const DropdownMenu = memo(
     autoFocusFirstItem = true,
     onOpenChange,
     dataUi = "dropdown-panel",
+    nativeMenu,
   }: DropdownMenuProps) => {
     const [isOpen, setIsOpenState] = useState(false);
 
@@ -212,6 +235,11 @@ export const DropdownMenu = memo(
 
         if (item.closesImmediately) {
           setIsOpen(false);
+          item.onClick();
+          return;
+        }
+
+        if (item.keepOpenOnSelect) {
           item.onClick();
           return;
         }
@@ -255,7 +283,10 @@ export const DropdownMenu = memo(
         items: { item: DropdownMenuItem; index: number }[];
       }[] = [];
       items.forEach((item, index) => {
-        const isNewSection = grouped.length === 0 || item.sectionHeader != null;
+        const isNewSection =
+          grouped.length === 0 ||
+          item.sectionHeader != null ||
+          item.separatorBefore === true;
         if (isNewSection) {
           grouped.push({
             key: item.id ?? String(index),
@@ -297,6 +328,7 @@ export const DropdownMenu = memo(
           id={id}
           isOpen={isOpen}
           onOpenChange={setIsOpen}
+          nativeMenu={nativeMenu}
           className={className}
           role="menu"
           ariaHasPopup="menu"
@@ -347,7 +379,12 @@ export const DropdownMenu = memo(
               ));
 
               if (section.header == null) {
-                return <Fragment key={section.key}>{rows}</Fragment>;
+                return (
+                  <Fragment key={section.key}>
+                    {sectionIndex > 0 && <PopoverSeparator />}
+                    {rows}
+                  </Fragment>
+                );
               }
 
               // A labelled run is a group, not just a styled line: without the
@@ -384,6 +421,8 @@ export const DropdownMenu = memo(
               confirmingItem.confirmButtonVariant ??
               (confirmingItem.variant === "danger" ? "danger" : "primary")
             }
+            confirmButtonText={confirmingItem.confirmButtonText}
+            cancelButtonText={confirmingItem.confirmCancelButtonText}
           />
         )}
       </>

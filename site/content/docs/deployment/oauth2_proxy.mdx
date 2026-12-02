@@ -72,6 +72,10 @@ redirect_url = "https://erato.example.com/oauth2/callback"
 # python -c 'import os,base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())'
 cookie_secret = "your-cookie-secret"
 cookie_secure = true
+# Required for the Office add-in in Outlook and Word on the web, which load Erato
+# in a cross-site frame. Needs cookie_secure = true. Has no effect where the
+# browser blocks third-party cookies (Safari, Firefox's default protection).
+cookie_samesite = "none"
 cookie_expire = "168h" # 7 days
 cookie_refresh = "30m" # Refresh the cookie every 30 minutes (recommended)
 
@@ -90,6 +94,21 @@ pass_user_headers = true
 # Skip authentication for health checks and metrics
 skip_auth_regex = ["^/health", "^/metrics"]
 ```
+
+## Entra ID group overage
+
+Erato resolves group overage in the backend by default. Configure your Entra application to grant delegated Microsoft Graph `User.Read`, request that scope, and forward the access token:
+
+```ini
+provider = "entra-id"
+scope = "openid profile email offline_access https://graph.microsoft.com/User.Read"
+pass_authorization_header = true
+pass_access_token = true
+```
+
+oauth2-proxy can resolve overage for its own group checks and forward the result in `X-Forwarded-Groups`, but it does not add resolved memberships to the ID or access token. Erato uses the original ID token's overage signal and the forwarded Graph access token to fetch the same transitive membership set. The backend lookup is independent of `integrations.entra_id.enabled`; see [group-overage configuration](../configuration#integrationsentra_idgroup_overage) for disabling it, cache lifetimes and failure behavior.
+
+Backend resolution cannot recover a request rejected by the proxy's group checks, and does not remove large membership headers emitted by the proxy. For a token accepted through `skip_jwt_bearer_tokens`, make sure the proxy forwards a usable delegated Graph access token; an ID token used as an access token cannot call Graph.
 
 ## Redis Session Storage
 

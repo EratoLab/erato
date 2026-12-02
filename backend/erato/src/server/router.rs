@@ -1,5 +1,5 @@
 use super::api::v1beta::ApiV1ApiDoc;
-use crate::config::MsOfficeAddinConfig;
+use crate::config::{MsOfficeAddinConfig, MsOfficeAddinManifestConfig};
 use crate::distribution::frontend_bundles::OfficeAddinFrontendBundle;
 use crate::distribution::runtime::translation_filename;
 use crate::frontend_environment::DeploymentVersion;
@@ -45,6 +45,8 @@ const OFFICE_ADDIN_MANIFEST_VERSION_PLACEHOLDER: &str = "{{OFFICE_ADDIN_MANIFEST
 const OFFICE_ADDIN_ID_PLACEHOLDER: &str = "{{OFFICE_ADDIN_ID}}";
 const OFFICE_ADDIN_MANIFEST_FILE_NAME: &str = "manifest.xml";
 const OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME: &str = "manifest-exchange-server.xml";
+const OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME: &str = "manifest-document.xml";
+const OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME: &str = "manifest-presentation.xml";
 // The launch event placeholders sit in element-only content models
 // (`Host`, `DesktopFormFactor`, `bt:Urls`), where bare character data is not
 // schema-valid. Wrapping them in XML comments keeps the shipped template
@@ -64,11 +66,57 @@ const OFFICE_ADDIN_MANIFEST_LAUNCH_EVENT_PLACEHOLDERS: [&str; 3] = [
 const OFFICE_ADDIN_MANIFEST_LAUNCH_EVENT_EXTENSION_POINT_TAG: &str =
     r#"<ExtensionPoint xsi:type="LaunchEvent">"#;
 
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "kebab-case")]
+enum OfficeAddinDistribution {
+    #[default]
+    IntegratedApps,
+    Sharepoint,
+}
+
+const DOCUMENT_COMMANDS_START: &str = "<!-- OFFICE_ADDIN_DOCUMENT_COMMANDS_START -->";
+const DOCUMENT_COMMANDS_END: &str = "<!-- OFFICE_ADDIN_DOCUMENT_COMMANDS_END -->";
+
+/// Keep the template schema-valid for local tooling, but omit command markup
+/// unsupported by SharePoint catalogs in the served SharePoint variant. Applies
+/// to every task pane manifest a SharePoint catalog can hold (Word, PowerPoint).
+fn prepare_document_manifest(
+    template: &str,
+    distribution: &OfficeAddinDistribution,
+) -> Result<String, &'static str> {
+    if *distribution == OfficeAddinDistribution::IntegratedApps {
+        return Ok(template
+            .replace(DOCUMENT_COMMANDS_START, "")
+            .replace(DOCUMENT_COMMANDS_END, ""));
+    }
+    let (before, rest) = template
+        .split_once(DOCUMENT_COMMANDS_START)
+        .ok_or("Task pane manifest is missing its command section start marker")?;
+    let (_, after) = rest
+        .split_once(DOCUMENT_COMMANDS_END)
+        .ok_or("Task pane manifest is missing its command section end marker")?;
+    let rendered = format!("{before}{after}");
+    if rendered.contains("VersionOverrides") {
+        return Err("SharePoint manifest still contains VersionOverrides");
+    }
+    Ok(rendered)
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 struct OfficeAddinManifestQuery {
     /// Optional externally reachable deployment base URL used to rewrite the manifest.
     /// Example: https://app.example.com
     base_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+struct TaskPaneAddinManifestQuery {
+    /// Optional externally reachable deployment base URL used to rewrite the manifest.
+    /// Example: https://app.example.com
+    base_url: Option<String>,
+    /// integrated-apps (default) or sharepoint, which omits ribbon commands.
+    #[param(inline)]
+    distribution: Option<OfficeAddinDistribution>,
 }
 
 fn normalize_manifest_base_url(base_url: &str) -> Result<String, String> {
@@ -174,9 +222,9 @@ fn office_addin_manifest_asset_url(base_url: &str, path_or_url: &str) -> String 
     )
 }
 
-/// Whether a manifest variant has the `VersionOverridesV1_1` container that can
-/// host Outlook launch events. The Exchange Server variant is limited to
-/// `VersionOverridesV1_0` and structurally cannot express them.
+/// Only the Exchange Online distribution supports launch events. The Exchange
+/// Server variant shares its V1.1 template but targets Mailbox 1.5 and must omit
+/// launch events and their runtime resources.
 fn manifest_supports_launch_events(manifest_name: &str) -> bool {
     manifest_name == OFFICE_ADDIN_MANIFEST_FILE_NAME
 }
@@ -314,7 +362,36 @@ fn render_office_addin_manifest(
     manifest_name: &str,
     deployment_version: Option<&str>,
 ) -> String {
-    let manifest_config = &addin_config.manifest;
+    let task_pane_identity = match manifest_name {
+        OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME => Some((
+            addin_config.document.addin_id.clone(),
+            &addin_config.document.manifest.display_name,
+            &addin_config.document.manifest.description,
+        )),
+        OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME => Some((
+            addin_config.presentation.manifest_addin_id(),
+            &addin_config.presentation.manifest.display_name,
+            &addin_config.presentation.manifest.description,
+        )),
+        _ => None,
+    };
+    // Serde defaults do not inherit customer branding from the mail block; compose it explicitly.
+    let task_pane_manifest_config =
+        task_pane_identity
+            .as_ref()
+            .map(
+                |(_, display_name, description)| MsOfficeAddinManifestConfig {
+                    display_name: (*display_name).clone(),
+                    description: (*description).clone(),
+                    ..addin_config.manifest.clone()
+                },
+            );
+    let manifest_config = task_pane_manifest_config
+        .as_ref()
+        .unwrap_or(&addin_config.manifest);
+    let addin_id = task_pane_identity
+        .as_ref()
+        .map_or(&addin_config.addin_id, |(addin_id, _, _)| addin_id);
     let normalized_base_url = base_url.trim_end_matches('/');
     let office_addin_base_url =
         format!("{normalized_base_url}{OFFICE_ADDIN_MANIFEST_FRONTEND_MOUNT_PATH}");
@@ -326,11 +403,29 @@ fn render_office_addin_manifest(
         addin_config,
         manifest_name,
     );
+    let (mailbox_min_version, v1_0_mailbox_min_version, v1_1_mailbox_min_version) =
+        if manifest_name == OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME {
+            ("1.5", "1.5", "1.5")
+        } else {
+            ("1.1", "1.3", "1.13")
+        };
 
     let rendered = template
+        .replace(
+            "{{OFFICE_ADDIN_MANIFEST_MAILBOX_MIN_VERSION}}",
+            mailbox_min_version,
+        )
+        .replace(
+            "{{OFFICE_ADDIN_MANIFEST_V1_0_MAILBOX_MIN_VERSION}}",
+            v1_0_mailbox_min_version,
+        )
+        .replace(
+            "{{OFFICE_ADDIN_MANIFEST_V1_1_MAILBOX_MIN_VERSION}}",
+            v1_1_mailbox_min_version,
+        )
         .replace("{{BASE_URL}}", base_url)
         .replace("{{OFFICE_ADDIN_BASE_URL}}", &office_addin_base_url)
-        .replace(OFFICE_ADDIN_ID_PLACEHOLDER, &addin_config.addin_id)
+        .replace(OFFICE_ADDIN_ID_PLACEHOLDER, addin_id)
         .replace(OFFICE_ADDIN_MANIFEST_VERSION_PLACEHOLDER, &manifest_version)
         .replace(
             "{{OFFICE_ADDIN_ASSET_BASE_URL}}",
@@ -515,6 +610,7 @@ async fn office_addin_manifest_response(
     headers: HeaderMap,
     query: OfficeAddinManifestQuery,
     manifest_name: &'static str,
+    distribution: OfficeAddinDistribution,
 ) -> Response {
     if !app_state
         .distribution
@@ -564,6 +660,19 @@ async fn office_addin_manifest_response(
         }
     };
 
+    let manifest_template = if manifest_name == OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME
+        || manifest_name == OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME
+    {
+        match prepare_document_manifest(&manifest_template, &distribution) {
+            Ok(template) => template,
+            Err(message) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, message).into_response();
+            }
+        }
+    } else {
+        manifest_template
+    };
+
     let rendered_manifest = render_office_addin_manifest(
         &manifest_template,
         &base_url,
@@ -605,6 +714,7 @@ async fn office_addin_manifest(
         headers,
         query,
         OFFICE_ADDIN_MANIFEST_FILE_NAME,
+        OfficeAddinDistribution::IntegratedApps,
     )
     .await
 }
@@ -633,23 +743,222 @@ async fn office_addin_exchange_server_manifest(
         headers,
         query,
         OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME,
+        OfficeAddinDistribution::IntegratedApps,
     )
     .await
 }
 
+/// Get the document task-pane Office add-in manifest with runtime URL substitutions.
+#[utoipa::path(
+    get,
+    path = "office-addin/manifest-document.xml",
+    params(TaskPaneAddinManifestQuery),
+    responses(
+        (status = OK, description = "Rendered document task-pane Office add-in manifest", body = str, content_type = "application/xml"),
+        (status = NOT_FOUND, description = "Office add-in is disabled or manifest is unavailable", body = str),
+        (status = BAD_REQUEST, description = "Invalid base_url or distribution query parameter", body = str),
+        (status = INTERNAL_SERVER_ERROR, description = "Failed to render manifest", body = str)
+    )
+)]
+async fn office_addin_document_manifest(
+    State(app_state): State<AppState>,
+    Extension(deployment_version): Extension<DeploymentVersion>,
+    headers: HeaderMap,
+    Query(query): Query<TaskPaneAddinManifestQuery>,
+) -> Response {
+    office_addin_manifest_response(
+        app_state,
+        deployment_version,
+        headers,
+        OfficeAddinManifestQuery {
+            base_url: query.base_url,
+        },
+        OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME,
+        query.distribution.unwrap_or_default(),
+    )
+    .await
+}
+
+/// Get the PowerPoint task-pane Office add-in manifest with runtime URL substitutions.
+#[utoipa::path(
+    get,
+    path = "office-addin/manifest-presentation.xml",
+    params(TaskPaneAddinManifestQuery),
+    responses(
+        (status = OK, description = "Rendered PowerPoint task-pane Office add-in manifest", body = str, content_type = "application/xml"),
+        (status = NOT_FOUND, description = "Office add-in is disabled or manifest is unavailable", body = str),
+        (status = BAD_REQUEST, description = "Invalid base_url or distribution query parameter", body = str),
+        (status = INTERNAL_SERVER_ERROR, description = "Failed to render manifest", body = str)
+    )
+)]
+async fn office_addin_presentation_manifest(
+    State(app_state): State<AppState>,
+    Extension(deployment_version): Extension<DeploymentVersion>,
+    headers: HeaderMap,
+    Query(query): Query<TaskPaneAddinManifestQuery>,
+) -> Response {
+    office_addin_manifest_response(
+        app_state,
+        deployment_version,
+        headers,
+        OfficeAddinManifestQuery {
+            base_url: query.base_url,
+        },
+        OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+        query.distribution.unwrap_or_default(),
+    )
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+struct TeamsManifestQuery {
+    base_url: Option<String>,
+}
+
+fn render_teams_manifest_response(
+    app_state: &AppState,
+    headers: &HeaderMap,
+    query: TeamsManifestQuery,
+) -> Result<Vec<u8>, Box<Response>> {
+    let distribution = app_state.distribution.teams_app.as_deref().ok_or_else(|| {
+        Box::new(
+            (
+                StatusCode::NOT_FOUND,
+                "Teams app distribution is disabled or unavailable",
+            )
+                .into_response(),
+        )
+    })?;
+    let base_url = match query.base_url {
+        Some(value) => normalize_manifest_base_url(&value)
+            .map_err(|message| Box::new((StatusCode::BAD_REQUEST, message).into_response()))?,
+        None => derive_manifest_base_url(headers)
+            .map_err(|message| Box::new((StatusCode::BAD_REQUEST, message).into_response()))?,
+    };
+    distribution
+        .render_manifest(
+            &base_url,
+            &app_state.config.integrations.ms_office.teams,
+            &app_state.config.integrations.ms_office.addin,
+        )
+        .map_err(|error| {
+            Box::new(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to render Teams app manifest: {error}"),
+                )
+                    .into_response(),
+            )
+        })
+}
+
+async fn teams_app_manifest(
+    State(app_state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<TeamsManifestQuery>,
+) -> Response {
+    match render_teams_manifest_response(&app_state, &headers, query) {
+        Ok(bytes) => (
+            [(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json; charset=utf-8"),
+            )],
+            bytes,
+        )
+            .into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// `GET /office-addin/teams/bot-setup.json`: the values the setup page needs
+/// to guide the Teams bot setup, for the address it was opened at. Public like
+/// the manifest; `404` while the bot is disabled.
+async fn teams_bot_setup(
+    State(app_state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<TeamsManifestQuery>,
+) -> Response {
+    let Some(bot) = app_state.ms_teams_bot.as_deref() else {
+        return (StatusCode::NOT_FOUND, "The Teams bot is disabled").into_response();
+    };
+    let base_url = match query.base_url {
+        Some(value) => normalize_manifest_base_url(&value),
+        None => derive_manifest_base_url(&headers),
+    };
+    let base_url = match base_url {
+        Ok(base_url) => base_url,
+        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+    };
+    let status = bot
+        .setup_status(&crate::ms_teams_bot::host::Host::new(app_state.clone()))
+        .await;
+    match crate::ms_teams_bot::SetupInfo::new(
+        &app_state.config.integrations.ms_office.teams.bot,
+        &base_url,
+        status,
+    ) {
+        Ok(info) => (
+            [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+            Json(info),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to describe the Teams bot setup: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn teams_app_package(
+    State(app_state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<TeamsManifestQuery>,
+) -> Response {
+    let manifest = match render_teams_manifest_response(&app_state, &headers, query) {
+        Ok(bytes) => bytes,
+        Err(response) => return *response,
+    };
+    let Some(distribution) = app_state.distribution.teams_app.as_deref() else {
+        return (
+            StatusCode::NOT_FOUND,
+            "Teams app distribution is disabled or unavailable",
+        )
+            .into_response();
+    };
+    match distribution.package(&manifest, &app_state.config.integrations.ms_office.teams) {
+        Ok(bytes) => (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/zip"),
+                ),
+                (
+                    header::CONTENT_DISPOSITION,
+                    HeaderValue::from_static("attachment; filename=erato-teams-app.zip"),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to package Teams app: {error}"),
+        )
+            .into_response(),
+    }
+}
+
 async fn favicon(State(app_state): State<AppState>, path: &'static str) -> Response {
-    for candidate in app_state
-        .distribution
-        .frontend_bundles
-        .main
-        .favicon_candidates(app_state.config.frontend.theme.as_deref(), path)
-    {
+    if let Ok(candidate) = app_state.distribution.branding.favicon_source(false, path) {
         match crate::latency::sync_span("frontend.read_favicon")
             .in_scope(|| std::fs::read(&candidate))
         {
             Ok(contents) => {
                 let content_type = match candidate.extension().and_then(OsStr::to_str) {
                     Some("svg") => "image/svg+xml",
+                    Some("png") => "image/png",
+                    Some("jpg" | "jpeg") => "image/jpeg",
                     _ => "image/x-icon",
                 };
                 return (
@@ -658,7 +967,7 @@ async fn favicon(State(app_state): State<AppState>, path: &'static str) -> Respo
                 )
                     .into_response();
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -754,6 +1063,24 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             "/office-addin/manifest-exchange-server.xml",
             get(office_addin_exchange_server_manifest),
         )
+        .route(
+            "/office-addin/manifest-document.xml",
+            get(office_addin_document_manifest),
+        )
+        .route(
+            "/office-addin/manifest-presentation.xml",
+            get(office_addin_presentation_manifest),
+        )
+        .route("/office-addin/teams/manifest.json", get(teams_app_manifest))
+        .route(
+            "/office-addin/teams/app-package.zip",
+            get(teams_app_package),
+        )
+        .route("/office-addin/teams/bot-setup.json", get(teams_bot_setup))
+        .route(
+            crate::ms_teams_bot::MESSAGES_ROUTE,
+            axum::routing::post(crate::ms_teams_bot::messages_route),
+        )
         .nest("/api/v1beta", crate::server::api::v1beta::router(app_state));
 
     #[cfg(all(feature = "profiling", target_os = "linux"))]
@@ -773,6 +1100,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         health,
         office_addin_manifest,
         office_addin_exchange_server_manifest,
+        office_addin_document_manifest,
+        office_addin_presentation_manifest,
         crate::server::license_notices::license_notices
     ),
     nest(
@@ -793,8 +1122,10 @@ E.g. the chats route scoped under there will only list the chats created by the 
 mod tests {
     use super::*;
     use crate::config::{
+        MsOfficeAddinDocumentConfig, MsOfficeAddinDocumentManifestConfig,
         MsOfficeAddinLaunchEventConfig, MsOfficeAddinLaunchEventRuntimeConfig,
-        MsOfficeAddinLaunchEventType, MsOfficeAddinManifestConfig,
+        MsOfficeAddinLaunchEventType, MsOfficeAddinManifestConfig, MsOfficeAddinPresentationConfig,
+        MsOfficeAddinPresentationManifestConfig,
     };
     use std::path::PathBuf;
     use tempfile::tempdir;
@@ -830,9 +1161,15 @@ mod tests {
 
     /// The manifest template as it ships in the Office add-in bundle.
     fn stock_manifest_template(manifest_name: &str) -> String {
+        // copy-runtime-manifest.mjs stages the shared Outlook template under both names.
+        let template_name = if manifest_name == OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME {
+            OFFICE_ADDIN_MANIFEST_FILE_NAME
+        } else {
+            manifest_name
+        };
         let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../office-addin/manifests")
-            .join(manifest_name);
+            .join(template_name);
 
         std::fs::read_to_string(&manifest_path).expect("stock manifest template should be readable")
     }
@@ -856,8 +1193,12 @@ mod tests {
     /// Anywhere else, Outlook rejects the manifest at upload time — and the
     /// served manifest is never run through the schema validator in CI.
     #[test]
-    fn supports_shared_folders_leads_the_v1_1_desktop_form_factor_in_every_cloud_manifest() {
-        for manifest_name in [OFFICE_ADDIN_MANIFEST_FILE_NAME, "manifest-local.xml"] {
+    fn supports_shared_folders_leads_the_v1_1_desktop_form_factor_in_every_outlook_manifest() {
+        for manifest_name in [
+            OFFICE_ADDIN_MANIFEST_FILE_NAME,
+            OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME,
+            "manifest-local.xml",
+        ] {
             let template = stock_manifest_template(manifest_name);
             let v1_1 = template
                 .find("xsi:type=\"VersionOverridesV1_1\"")
@@ -877,13 +1218,49 @@ mod tests {
                 "{manifest_name}: SupportsSharedFolders must be the first child of the V1_1 DesktopFormFactor"
             );
         }
+    }
 
-        // The on-prem variant is V1_0 only, where the element is a schema error.
-        assert!(
-            !stock_manifest_template(OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME)
-                .contains("SupportsSharedFolders"),
-            "the Exchange Server manifest cannot carry SupportsSharedFolders"
-        );
+    #[test]
+    fn render_outlook_manifest_selects_requirements_by_distribution() {
+        let template = stock_manifest_template(OFFICE_ADDIN_MANIFEST_FILE_NAME);
+        for (manifest_name, base_version, v1_0_version, v1_1_version) in [
+            (OFFICE_ADDIN_MANIFEST_FILE_NAME, "1.1", "1.3", "1.13"),
+            (
+                OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME,
+                "1.5",
+                "1.5",
+                "1.5",
+            ),
+        ] {
+            let rendered = render_office_addin_manifest(
+                &template,
+                "https://app.example.com/base",
+                &addin_config_with_launch_events(&["onNewMessageComposeHandler"]),
+                manifest_name,
+                None,
+            );
+            assert!(rendered.contains(&format!(
+                r#"<Set Name="Mailbox" MinVersion="{base_version}" />"#
+            )));
+            let (v1_0, v1_1) = rendered
+                .split_once(r#"xsi:type="VersionOverridesV1_1""#)
+                .expect("both distributions must carry nested V1.1 overrides");
+            assert!(v1_0.contains(&format!(r#"<bt:Sets DefaultMinVersion="{v1_0_version}">"#)));
+            assert!(v1_1.contains(&format!(r#"<bt:Sets DefaultMinVersion="{v1_1_version}">"#)));
+            assert_eq!(
+                rendered
+                    .matches("<SupportsPinning>true</SupportsPinning>")
+                    .count(),
+                2
+            );
+            assert!(v1_1.contains("<SupportsSharedFolders>true</SupportsSharedFolders>"));
+            assert!(v1_1.contains("<SupportsNoItemContext>true</SupportsNoItemContext>"));
+            assert!(!rendered.contains("{{"));
+            assert_eq!(
+                rendered.contains("<Runtimes>"),
+                manifest_name == OFFICE_ADDIN_MANIFEST_FILE_NAME
+            );
+        }
     }
 
     #[test]
@@ -894,13 +1271,6 @@ mod tests {
         ] {
             let template = stock_manifest_template(manifest_name);
             let previous_template = manifest_template_without_launch_event_placeholders(&template);
-            if !manifest_supports_launch_events(manifest_name) {
-                assert_eq!(
-                    previous_template, template,
-                    "{manifest_name} must not carry launch event placeholders"
-                );
-            }
-
             let rendered = render_office_addin_manifest(
                 &template,
                 "https://app.example.com/base",
@@ -1014,6 +1384,478 @@ mod tests {
                 None,
             )
         );
+    }
+
+    #[test]
+    fn word_distribution_preserves_identity_and_taskpane_but_omits_sharepoint_commands() {
+        let template = stock_manifest_template(OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME);
+        let config = addin_config(MsOfficeAddinManifestConfig::default());
+        let render = |distribution| {
+            render_office_addin_manifest(
+                &prepare_document_manifest(&template, &distribution).unwrap(),
+                "https://app.example.com/base",
+                &config,
+                OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME,
+                Some("42"),
+            )
+        };
+        let standard = render(OfficeAddinDistribution::IntegratedApps);
+        let sharepoint = render(OfficeAddinDistribution::Sharepoint);
+        assert!(standard.contains("<VersionOverrides"));
+        assert!(standard.contains("PrimaryCommandSurface"));
+        assert!(!sharepoint.contains("VersionOverrides"));
+        assert!(!sharepoint.contains("PrimaryCommandSurface"));
+        for xml in [&standard, &sharepoint] {
+            assert!(!xml.contains("OFFICE_ADDIN_DOCUMENT_COMMANDS_"));
+            assert!(xml.contains(&format!("<Id>{}</Id>", config.document.addin_id)));
+            assert!(xml.contains("<Permissions>ReadWriteDocument</Permissions>"));
+            assert!(xml.contains(r#"<Set Name="WordApi" MinVersion="1.7" />"#));
+            assert!(xml.contains(r#"<SourceLocation DefaultValue="https://app.example.com/base/office-addin/word" />"#));
+            assert!(xml.contains(&format!(
+                "<Version>{}</Version>",
+                office_addin_manifest_version(Some("42"))
+            )));
+        }
+    }
+
+    #[test]
+    fn sharepoint_manifest_rejects_incompatible_templates_and_unknown_distribution() {
+        assert!(
+            prepare_document_manifest("<VersionOverrides />", &OfficeAddinDistribution::Sharepoint)
+                .is_err()
+        );
+        let missing_end = format!("{DOCUMENT_COMMANDS_START}<VersionOverrides />");
+        assert!(
+            prepare_document_manifest(&missing_end, &OfficeAddinDistribution::Sharepoint).is_err()
+        );
+        let outside =
+            format!("{DOCUMENT_COMMANDS_START}{DOCUMENT_COMMANDS_END}<VersionOverrides />");
+        assert!(prepare_document_manifest(&outside, &OfficeAddinDistribution::Sharepoint).is_err());
+        let invalid = "/office-addin/manifest-document.xml?distribution=network-share"
+            .parse()
+            .unwrap();
+        assert!(Query::<TaskPaneAddinManifestQuery>::try_from_uri(&invalid).is_err());
+        let default = "/office-addin/manifest-document.xml".parse().unwrap();
+        let Query(default) = Query::<TaskPaneAddinManifestQuery>::try_from_uri(&default).unwrap();
+        assert_eq!(
+            default.distribution.unwrap_or_default(),
+            OfficeAddinDistribution::IntegratedApps
+        );
+        let sharepoint = "/office-addin/manifest-document.xml?distribution=sharepoint"
+            .parse()
+            .unwrap();
+        let Query(sharepoint) =
+            Query::<TaskPaneAddinManifestQuery>::try_from_uri(&sharepoint).unwrap();
+        assert_eq!(
+            sharepoint.distribution,
+            Some(OfficeAddinDistribution::Sharepoint)
+        );
+    }
+
+    #[test]
+    fn office_addin_document_manifest_template_declares_the_word_task_pane_shape() {
+        let template = stock_manifest_template(OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME);
+
+        assert!(template.contains(r#"xsi:type="TaskPaneApp""#));
+        assert_eq!(template.matches("<Host Name=").count(), 1);
+        assert!(template.contains(r#"<Host Name="Document" />"#));
+        assert!(template.contains(r#"<Set Name="WordApi" MinVersion="1.7" />"#));
+        assert!(template.contains("<Permissions>ReadWriteDocument</Permissions>"));
+
+        // Requirements belong to the base manifest in both distribution variants.
+        assert_eq!(template.matches("<Requirements>").count(), 1);
+        let version_overrides = template
+            .split_once("<VersionOverrides")
+            .expect("template carries a VersionOverrides element")
+            .1;
+        assert!(!version_overrides.contains("<Requirements>"));
+
+        for placeholder in OFFICE_ADDIN_MANIFEST_LAUNCH_EVENT_PLACEHOLDERS {
+            assert!(
+                !template.contains(placeholder),
+                "the document template must not carry {placeholder}"
+            );
+        }
+    }
+
+    #[test]
+    fn render_office_addin_document_manifest_uses_the_second_identity_and_the_word_route() {
+        let template = stock_manifest_template(OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME);
+        let config = MsOfficeAddinConfig {
+            document: MsOfficeAddinDocumentConfig {
+                addin_id: "document-addin-id".to_string(),
+                manifest: MsOfficeAddinDocumentManifestConfig {
+                    display_name: "Erato for Documents".to_string(),
+                    description: "Erato AI assistant for Word documents".to_string(),
+                },
+            },
+            ..addin_config(MsOfficeAddinManifestConfig::default())
+        };
+
+        let rendered = render_office_addin_manifest(
+            &template,
+            "https://app.example.com/base",
+            &config,
+            OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME,
+            None,
+        );
+
+        assert!(
+            !rendered.contains("{{"),
+            "unsubstituted placeholder in: {rendered}"
+        );
+        assert!(rendered.contains("<Id>document-addin-id</Id>"));
+        assert!(!rendered.contains("custom-addin-id"));
+        assert!(rendered.contains(r#"<DisplayName DefaultValue="Erato for Documents" />"#));
+        assert!(rendered.contains(&format!(
+            r#"<ProviderName>{}</ProviderName>"#,
+            MsOfficeAddinManifestConfig::default().provider_name
+        )));
+        assert!(rendered.contains(
+            r#"<SourceLocation DefaultValue="https://app.example.com/base/office-addin/word" />"#
+        ));
+        assert!(rendered.contains(
+            r#"<bt:Url id="taskPaneUrl" DefaultValue="https://app.example.com/base/office-addin/word" />"#
+        ));
+        assert!(!rendered.contains("localhost:3002"));
+    }
+
+    #[test]
+    fn render_office_addin_document_manifest_never_emits_launch_events() {
+        let template = stock_manifest_template(OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME);
+        let rendered = render_office_addin_manifest(
+            &template,
+            "https://app.example.com/base",
+            &addin_config_with_launch_events(&["onNewMessageComposeHandler"]),
+            OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME,
+            None,
+        );
+
+        assert!(!rendered.contains("LaunchEvent"));
+        assert!(!rendered.contains("<Runtimes>"));
+    }
+
+    #[test]
+    fn render_office_addin_mail_manifest_keeps_the_mail_identity() {
+        let template = stock_manifest_template(OFFICE_ADDIN_MANIFEST_FILE_NAME);
+        let config = MsOfficeAddinConfig {
+            document: MsOfficeAddinDocumentConfig {
+                addin_id: "document-addin-id".to_string(),
+                manifest: MsOfficeAddinDocumentManifestConfig {
+                    display_name: "Erato for Documents".to_string(),
+                    description: "Erato AI assistant for Word documents".to_string(),
+                },
+            },
+            ..addin_config(MsOfficeAddinManifestConfig::default())
+        };
+
+        let rendered = render_office_addin_manifest(
+            &template,
+            "https://app.example.com/base",
+            &config,
+            OFFICE_ADDIN_MANIFEST_FILE_NAME,
+            None,
+        );
+
+        assert!(rendered.contains("<Id>custom-addin-id</Id>"));
+        assert!(!rendered.contains("document-addin-id"));
+        assert!(!rendered.contains("Erato for Documents"));
+    }
+
+    fn presentation_addin_config() -> MsOfficeAddinConfig {
+        MsOfficeAddinConfig {
+            presentation: MsOfficeAddinPresentationConfig {
+                addin_id: "0b9e4f7a-3c2d-4e1f-8a6b-5d4c3b2a1f00".to_string(),
+                manifest: MsOfficeAddinPresentationManifestConfig {
+                    display_name: "Erato for Slides".to_string(),
+                    description: "Erato AI assistant for slide decks".to_string(),
+                },
+            },
+            document: MsOfficeAddinDocumentConfig {
+                addin_id: "document-addin-id".to_string(),
+                ..MsOfficeAddinDocumentConfig::default()
+            },
+            ..addin_config(MsOfficeAddinManifestConfig::default())
+        }
+    }
+
+    #[test]
+    fn office_addin_presentation_manifest_template_declares_the_powerpoint_task_pane_shape() {
+        let template = stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME);
+
+        assert!(template.contains(r#"xsi:type="TaskPaneApp""#));
+        assert_eq!(template.matches("<Host Name=").count(), 1);
+        assert!(template.contains(r#"<Host Name="Presentation" />"#));
+        assert!(template.contains(r#"<Host xsi:type="Presentation">"#));
+        assert!(!template.contains(r#""Document""#));
+        assert!(template.contains("<Permissions>ReadWriteDocument</Permissions>"));
+        assert!(template.contains(DOCUMENT_COMMANDS_START));
+        assert!(template.contains(DOCUMENT_COMMANDS_END));
+        for placeholder in OFFICE_ADDIN_MANIFEST_LAUNCH_EVENT_PLACEHOLDERS {
+            assert!(
+                !template.contains(placeholder),
+                "the presentation template must not carry {placeholder}"
+            );
+        }
+    }
+
+    /// Office LTSC 2024 stops at PowerPointApi 1.5. Any API set requirement
+    /// hides the add-in from hosts below it, so the pane decides at run time.
+    #[test]
+    fn office_addin_presentation_manifest_declares_no_api_set_minimum() {
+        let template = stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME);
+        for distribution in [
+            OfficeAddinDistribution::IntegratedApps,
+            OfficeAddinDistribution::Sharepoint,
+        ] {
+            let rendered = render_office_addin_manifest(
+                &prepare_document_manifest(&template, &distribution).unwrap(),
+                "https://app.example.com/base",
+                &presentation_addin_config(),
+                OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+                None,
+            );
+            for forbidden in ["<Requirements", "<Sets", "<Set ", "PowerPointApi"] {
+                assert!(
+                    !rendered.contains(forbidden),
+                    "{distribution:?} variant contains {forbidden}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn render_office_addin_presentation_manifest_uses_its_own_identity_and_the_powerpoint_route() {
+        let template = stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME);
+        let rendered = render_office_addin_manifest(
+            &prepare_document_manifest(&template, &OfficeAddinDistribution::IntegratedApps)
+                .unwrap(),
+            "https://app.example.com/base",
+            &presentation_addin_config(),
+            OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+            Some("42"),
+        );
+
+        assert!(
+            !rendered.contains("{{"),
+            "unsubstituted placeholder in: {rendered}"
+        );
+        assert!(!rendered.contains("OFFICE_ADDIN_DOCUMENT_COMMANDS_"));
+        assert!(rendered.contains("<Id>0b9e4f7a-3c2d-4e1f-8a6b-5d4c3b2a1f00</Id>"));
+        assert!(!rendered.contains("custom-addin-id"));
+        assert!(!rendered.contains("document-addin-id"));
+        assert!(rendered.contains(r#"<DisplayName DefaultValue="Erato for Slides" />"#));
+        assert!(
+            rendered
+                .contains(r#"<Description DefaultValue="Erato AI assistant for slide decks" />"#)
+        );
+        assert!(rendered.contains(&format!(
+            "<Version>{}</Version>",
+            office_addin_manifest_version(Some("42"))
+        )));
+        assert!(rendered.contains(
+            r#"<SourceLocation DefaultValue="https://app.example.com/base/office-addin/powerpoint" />"#
+        ));
+        assert!(rendered.contains(
+            r#"<bt:Url id="taskPaneUrl" DefaultValue="https://app.example.com/base/office-addin/powerpoint" />"#
+        ));
+        assert!(rendered.contains(r#"<ExtensionPoint xsi:type="PrimaryCommandSurface">"#));
+        assert!(!rendered.contains("localhost:3002"));
+    }
+
+    #[test]
+    fn render_office_addin_presentation_manifest_normalises_the_configured_id() {
+        let mut config = presentation_addin_config();
+        config.presentation.addin_id = "  0B9E4F7A-3C2D-4E1F-8A6B-5D4C3B2A1F00\n".to_string();
+        let rendered = render_office_addin_manifest(
+            &prepare_document_manifest(
+                &stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME),
+                &OfficeAddinDistribution::IntegratedApps,
+            )
+            .unwrap(),
+            "https://app.example.com/base",
+            &config,
+            OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+            None,
+        );
+
+        assert!(rendered.contains("<Id>0b9e4f7a-3c2d-4e1f-8a6b-5d4c3b2a1f00</Id>"));
+    }
+
+    #[test]
+    fn render_office_addin_presentation_manifest_inherits_the_mail_branding() {
+        let template = stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME);
+        let config = MsOfficeAddinConfig {
+            manifest: MsOfficeAddinManifestConfig {
+                provider_name: "Contoso & Co".to_string(),
+                display_name: "Contoso Mail".to_string(),
+                support_url: "https://example.com/support".to_string(),
+                group_label: "Contoso".to_string(),
+                button_label: "Open Contoso".to_string(),
+                button_description: "Open the Contoso assistant".to_string(),
+                icon_path: "assets/contoso-color.png".to_string(),
+                icon_80_path: "/public/common/custom-theme/contoso/ribbon-80.png".to_string(),
+                ..MsOfficeAddinManifestConfig::default()
+            },
+            ..presentation_addin_config()
+        };
+
+        let rendered = render_office_addin_manifest(
+            &prepare_document_manifest(&template, &OfficeAddinDistribution::IntegratedApps)
+                .unwrap(),
+            "https://app.example.com/base",
+            &config,
+            OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+            None,
+        );
+
+        assert!(rendered.contains("<ProviderName>Contoso &amp; Co</ProviderName>"));
+        assert!(rendered.contains(r#"<DisplayName DefaultValue="Erato for Slides" />"#));
+        assert!(!rendered.contains("Contoso Mail"));
+        assert!(rendered.contains(r#"<SupportUrl DefaultValue="https://example.com/support" />"#));
+        assert!(rendered.contains(r#"<bt:String id="groupLabel" DefaultValue="Contoso" />"#));
+        assert!(rendered.contains(r#"<bt:String id="buttonLabel" DefaultValue="Open Contoso" />"#));
+        assert!(rendered.contains(
+            r#"<IconUrl DefaultValue="https://app.example.com/base/public/platform-office-addin/assets/contoso-color.png" />"#
+        ));
+        assert!(rendered.contains(
+            r#"<bt:Image id="icon80" DefaultValue="https://app.example.com/base/public/common/custom-theme/contoso/ribbon-80.png" />"#
+        ));
+    }
+
+    #[test]
+    fn render_office_addin_presentation_manifest_never_emits_launch_events() {
+        let template = stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME);
+        let rendered = render_office_addin_manifest(
+            &prepare_document_manifest(&template, &OfficeAddinDistribution::IntegratedApps)
+                .unwrap(),
+            "https://app.example.com/base",
+            &addin_config_with_launch_events(&["onNewMessageComposeHandler"]),
+            OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+            None,
+        );
+
+        assert!(!rendered.contains("LaunchEvent"));
+        assert!(!rendered.contains("<Runtimes>"));
+    }
+
+    #[test]
+    fn presentation_distribution_omits_sharepoint_commands_and_keeps_identity() {
+        let template = stock_manifest_template(OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME);
+        let config = presentation_addin_config();
+        let render = |distribution| {
+            render_office_addin_manifest(
+                &prepare_document_manifest(&template, &distribution).unwrap(),
+                "https://app.example.com/base",
+                &config,
+                OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+                None,
+            )
+        };
+        let standard = render(OfficeAddinDistribution::IntegratedApps);
+        let sharepoint = render(OfficeAddinDistribution::Sharepoint);
+        assert!(standard.contains("<VersionOverrides"));
+        assert!(!sharepoint.contains("VersionOverrides"));
+        assert!(!sharepoint.contains("PrimaryCommandSurface"));
+        for xml in [&standard, &sharepoint] {
+            assert!(xml.contains("<Id>0b9e4f7a-3c2d-4e1f-8a6b-5d4c3b2a1f00</Id>"));
+            assert!(xml.contains(r#"<Host Name="Presentation" />"#));
+            assert!(xml.contains(r#"<SourceLocation DefaultValue="https://app.example.com/base/office-addin/powerpoint" />"#));
+        }
+        let uri = "/office-addin/manifest-presentation.xml?distribution=sharepoint"
+            .parse()
+            .unwrap();
+        let Query(query) = Query::<TaskPaneAddinManifestQuery>::try_from_uri(&uri).unwrap();
+        assert_eq!(
+            query.distribution,
+            Some(OfficeAddinDistribution::Sharepoint)
+        );
+    }
+
+    #[test]
+    fn stock_defaults_give_each_office_manifest_a_distinct_identity() {
+        let config = MsOfficeAddinConfig::default();
+        let ids = [
+            OFFICE_ADDIN_MANIFEST_FILE_NAME,
+            OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME,
+            OFFICE_ADDIN_PRESENTATION_MANIFEST_FILE_NAME,
+        ]
+        .map(|name| {
+            let rendered = render_office_addin_manifest(
+                &prepare_document_manifest(
+                    &stock_manifest_template(name),
+                    &OfficeAddinDistribution::IntegratedApps,
+                )
+                .unwrap(),
+                "https://app.example.com",
+                &config,
+                name,
+                None,
+            );
+            rendered
+                .split_once("<Id>")
+                .and_then(|(_, rest)| rest.split_once("</Id>"))
+                .map(|(id, _)| id.to_string())
+                .unwrap()
+        });
+        assert_eq!(
+            ids,
+            [
+                config.addin_id.clone(),
+                config.document.addin_id.clone(),
+                config.presentation.addin_id.clone(),
+            ]
+        );
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[0], ids[2]);
+        assert_ne!(ids[1], ids[2]);
+    }
+
+    /// Adding the PowerPoint manifest must not change what Outlook and Word
+    /// deployments already serve.
+    #[test]
+    fn presentation_settings_leave_the_outlook_and_word_manifests_unchanged() {
+        let changed = MsOfficeAddinConfig {
+            presentation: MsOfficeAddinPresentationConfig {
+                addin_id: "0b9e4f7a-3c2d-4e1f-8a6b-5d4c3b2a1f00".to_string(),
+                manifest: MsOfficeAddinPresentationManifestConfig {
+                    display_name: "Erato for Slides".to_string(),
+                    description: "Erato AI assistant for slide decks".to_string(),
+                },
+            },
+            ..MsOfficeAddinConfig::default()
+        };
+        for name in [
+            OFFICE_ADDIN_MANIFEST_FILE_NAME,
+            OFFICE_ADDIN_EXCHANGE_SERVER_MANIFEST_FILE_NAME,
+            OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME,
+        ] {
+            let template = stock_manifest_template(name);
+            for distribution in [
+                OfficeAddinDistribution::IntegratedApps,
+                OfficeAddinDistribution::Sharepoint,
+            ] {
+                let template = if name == OFFICE_ADDIN_DOCUMENT_MANIFEST_FILE_NAME {
+                    prepare_document_manifest(&template, &distribution).unwrap()
+                } else {
+                    template.clone()
+                };
+                let render = |config: &MsOfficeAddinConfig| {
+                    render_office_addin_manifest(
+                        &template,
+                        "https://app.example.com/base",
+                        config,
+                        name,
+                        Some("42"),
+                    )
+                };
+                let rendered = render(&changed);
+                assert_eq!(rendered, render(&MsOfficeAddinConfig::default()), "{name}");
+                assert!(!rendered.contains("0b9e4f7a-3c2d-4e1f-8a6b-5d4c3b2a1f00"));
+                assert!(!rendered.contains("Erato for Slides"));
+                assert!(!rendered.contains("/office-addin/powerpoint"));
+            }
+        }
     }
 
     /// The Exchange Server variant is excluded by manifest name, not merely by
@@ -1221,6 +2063,53 @@ mod tests {
         ));
         assert!(rendered.contains(r#"DefaultValue="Open Contoso""#));
         assert!(rendered.contains(r#"DefaultValue="Open Contoso&apos;s assistant""#));
+    }
+
+    #[test]
+    fn changing_branding_sources_preserves_every_office_manifest_url() {
+        let original = MsOfficeAddinConfig::default();
+        let mut branded = original.clone();
+        branded.favicon_path = Some("/public/common/custom-theme/acme/favicon.png".into());
+        branded.manifest.icon_source_path = Some("./color.png".into());
+        branded.manifest.high_resolution_icon_source_path = Some("./color.png".into());
+        branded.manifest.icon_16_source_path = Some("./ribbon-16.png".into());
+        branded.manifest.icon_32_source_path = Some("./ribbon-32.png".into());
+        branded.manifest.icon_80_source_path = Some("./ribbon-80.png".into());
+        for (name, template) in [
+            (
+                "manifest.xml",
+                include_str!("../../../../office-addin/manifests/manifest.xml"),
+            ),
+            (
+                "manifest-document.xml",
+                include_str!("../../../../office-addin/manifests/manifest-document.xml"),
+            ),
+            (
+                "manifest-presentation.xml",
+                include_str!("../../../../office-addin/manifests/manifest-presentation.xml"),
+            ),
+            (
+                "manifest-exchange-server.xml",
+                include_str!("../../../../office-addin/manifests/manifest.xml"),
+            ),
+        ] {
+            assert_eq!(
+                render_office_addin_manifest(
+                    template,
+                    "https://app.example.com/base",
+                    &original,
+                    name,
+                    None
+                ),
+                render_office_addin_manifest(
+                    template,
+                    "https://app.example.com/base",
+                    &branded,
+                    name,
+                    None
+                )
+            );
+        }
     }
 
     #[test]

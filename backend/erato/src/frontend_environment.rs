@@ -1,13 +1,16 @@
 //! Inlined version of the frontend-environment crate (to simplify dependency version alignment)
-pub use self::axum::serve_files_with_script;
-use crate::config::{AppConfig, TranslationPoCompilationMode};
+pub use self::axum::frontend_files_service;
+#[cfg(test)]
+use self::axum::serve_files_with_script;
+use crate::config::{AppConfig, MsOfficeAddinWordApplyPolicy, VoiceSwitches};
 use crate::distribution::Distribution;
 use crate::distribution::component_kits::ComponentKit;
 use crate::distribution::frontend_bundles::{
-    FrontendRewrite, MAIN_FRONTEND_MOUNT_PATH, OFFICE_ADDIN_LEGACY_MOUNT_PATH,
+    FingerprintedFiles, FrontendRewrite, MAIN_FRONTEND_MOUNT_PATH, OFFICE_ADDIN_LEGACY_MOUNT_PATH,
     OFFICE_ADDIN_MOUNT_PATH,
 };
-use crate::distribution::translations::TranslationDistribution;
+use crate::distribution::translations::TranslationCatalogs;
+use crate::models::chat::ChatCreatedVia;
 use ::axum::http::HeaderValue;
 use lol_html::html_content::ContentType;
 use lol_html::{HtmlRewriter, Settings, element};
@@ -26,13 +29,23 @@ const FRONTEND_ENV_KEY_FRONTEND_PLATFORM: &str = "FRONTEND_PLATFORM";
 const FRONTEND_ENV_KEY_FRONTEND_PUBLIC_BASE_PATH: &str = "FRONTEND_PUBLIC_BASE_PATH";
 const FRONTEND_ENV_KEY_COMMON_PUBLIC_BASE_PATH: &str = "COMMON_PUBLIC_BASE_PATH";
 const FRONTEND_ENV_KEY_THEME_CUSTOMER_NAME: &str = "THEME_CUSTOMER_NAME";
+const FRONTEND_ENV_KEY_FAVICON_PATH: &str = "FAVICON_PATH";
+const FRONTEND_ENV_KEY_MESSAGE_EDITING_ENABLED: &str = "MESSAGE_EDITING_ENABLED";
+const FRONTEND_ENV_KEY_MESSAGE_REGENERATION_ENABLED: &str = "MESSAGE_REGENERATION_ENABLED";
+const FRONTEND_ENV_KEY_CHAT_HISTORY_FILTERS_ENABLED: &str = "CHAT_HISTORY_FILTERS_ENABLED";
 const FRONTEND_ENV_KEY_DISABLE_UPLOAD: &str = "DISABLE_UPLOAD";
 const FRONTEND_ENV_KEY_MAX_FILES_PER_MESSAGE: &str = "MAX_FILES_PER_MESSAGE";
 const FRONTEND_ENV_KEY_DISABLE_CHAT_INPUT_AUTOFOCUS: &str = "DISABLE_CHAT_INPUT_AUTOFOCUS";
+const FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN: &str = "KEEP_TOOLS_DROPDOWN_OPEN";
+const FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE: &str = "SHARING_USER_DISPLAY_MODE";
+const FRONTEND_ENV_KEY_ASSISTANT_GROUP_SHARING_NOTICE: &str = "ASSISTANT_GROUP_SHARING_NOTICE";
+const FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY: &str = "SHOW_USAGE_ADVISORY";
 const FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT: &str = "CHAT_INPUT_EMPTY_STATE_LAYOUT";
 const FRONTEND_ENV_KEY_DISABLE_LOGOUT: &str = "DISABLE_LOGOUT";
 const FRONTEND_ENV_KEY_ASSISTANTS_ENABLED: &str = "ASSISTANTS_ENABLED";
 const FRONTEND_ENV_KEY_ASSISTANTS_ENABLE_EDIT_SHARING: &str = "ASSISTANTS_ENABLE_EDIT_SHARING";
+const FRONTEND_ENV_KEY_ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING: &str =
+    "ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING";
 const FRONTEND_ENV_KEY_ASSISTANTS_SHOW_RECENT_ITEMS: &str = "ASSISTANTS_SHOW_RECENT_ITEMS";
 const FRONTEND_ENV_KEY_ASSISTANTS_SHOW_RECENT_ITEMS_COLLAPSIBLE: &str =
     "ASSISTANTS_SHOW_RECENT_ITEMS_COLLAPSIBLE";
@@ -44,16 +57,30 @@ const FRONTEND_ENV_KEY_ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH: &str =
     "ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH";
 const FRONTEND_ENV_KEY_ASSISTANTS_MAX_FILES: &str = "ASSISTANTS_MAX_FILES";
 const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED: &str = "ASSISTANTS_DELEGATION_ENABLED";
+const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER: &str =
+    "ASSISTANTS_DELEGATION_DEDICATED_PICKER";
 const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND: &str =
     "ASSISTANTS_DELEGATION_ALLOW_BACKGROUND";
 const FRONTEND_ENV_KEY_DELEGATION_TASKS_ENABLED: &str = "DELEGATION_TASKS_ENABLED";
+const FRONTEND_ENV_KEY_DELEGATION_TASKS_ALLOW_ASYNC: &str = "DELEGATION_TASKS_ALLOW_ASYNC";
 const FRONTEND_ENV_KEY_STARTER_PROMPTS_ENABLED: &str = "STARTER_PROMPTS_ENABLED";
+const FRONTEND_ENV_KEY_SCHEDULED_ENABLED: &str = "SCHEDULED_ENABLED";
+const FRONTEND_ENV_KEY_TEAMS_APP_NAME: &str = "TEAMS_APP_NAME";
 const FRONTEND_ENV_KEY_PROMPT_OPTIMIZER_ENABLED: &str = "PROMPT_OPTIMIZER_ENABLED";
+const FRONTEND_ENV_KEY_MESSAGE_TEXT_QUOTE_ENABLED: &str = "MESSAGE_TEXT_QUOTE_ENABLED";
+const FRONTEND_ENV_KEY_MESSAGE_TEXT_EXPLAIN_ENABLED: &str = "MESSAGE_TEXT_EXPLAIN_ENABLED";
 const FRONTEND_ENV_KEY_USER_PREFERENCES_ENABLED: &str = "USER_PREFERENCES_ENABLED";
+const FRONTEND_ENV_KEY_DISCLAIMERS_TAB_ENABLED: &str = "DISCLAIMERS_TAB_ENABLED";
+const FRONTEND_ENV_KEY_BUDGET_TAB_ENABLED: &str = "BUDGET_TAB_ENABLED";
 const FRONTEND_ENV_KEY_USER_PREFERENCES_DATA_TAB_ENABLED: &str =
     "USER_PREFERENCES_DATA_TAB_ENABLED";
 const FRONTEND_ENV_KEY_MCP_SERVERS_TAB_ENABLED: &str = "MCP_SERVERS_TAB_ENABLED";
+const FRONTEND_ENV_KEY_MCP_SERVERS_IN_CHAT_INPUT_ENABLED: &str =
+    "MCP_SERVERS_IN_CHAT_INPUT_ENABLED";
+const FRONTEND_ENV_KEY_MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED: &str =
+    "MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED";
 const FRONTEND_ENV_KEY_SHAREPOINT_ENABLED: &str = "SHAREPOINT_ENABLED";
+const FRONTEND_ENV_KEY_SHAREPOINT_FILE_SEARCH_ENABLED: &str = "SHAREPOINT_FILE_SEARCH_ENABLED";
 const FRONTEND_ENV_KEY_SHAREPOINT_SHOW_DISCLAIMER: &str = "SHAREPOINT_SHOW_DISCLAIMER";
 const FRONTEND_ENV_KEY_CHAT_SHARING_ENABLED: &str = "CHAT_SHARING_ENABLED";
 const FRONTEND_ENV_KEY_MESSAGE_FEEDBACK_ENABLED: &str = "MESSAGE_FEEDBACK_ENABLED";
@@ -75,6 +102,25 @@ const FRONTEND_ENV_KEY_AUDIO_DICTATION_MAX_RECORDING_DURATION_SECONDS: &str =
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_ENABLED: &str = "AUDIO_CONVERSATIONAL_ENABLED";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_MAX_RECORDING_DURATION_SECONDS: &str =
     "AUDIO_CONVERSATIONAL_MAX_RECORDING_DURATION_SECONDS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS: &str =
+    "AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS: &str =
+    "AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_MIN_SPEECH_MS: &str =
+    "AUDIO_CONVERSATIONAL_MIN_SPEECH_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS: &str =
+    "AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS: &str =
+    "AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS: &str =
+    "AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS: &str =
+    "AUDIO_CONVERSATIONAL_HESITATION_WORDS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATIONS: &str = "AUDIO_CONVERSATIONAL_HESITATIONS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE: &str =
+    "AUDIO_CONVERSATIONAL_TALK_OVER_VOICE";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS: &str =
+    "AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS";
 const FRONTEND_ENV_KEY_SIDEBAR_COLLAPSED_MODE: &str = "SIDEBAR_COLLAPSED_MODE";
 const FRONTEND_ENV_KEY_SIDEBAR_LOGO_PATH: &str = "SIDEBAR_LOGO_PATH";
 const FRONTEND_ENV_KEY_SIDEBAR_LOGO_DARK_PATH: &str = "SIDEBAR_LOGO_DARK_PATH";
@@ -82,6 +128,7 @@ const FRONTEND_ENV_KEY_SIDEBAR_CHAT_HISTORY_SHOW_METADATA: &str =
     "SIDEBAR_CHAT_HISTORY_SHOW_METADATA";
 const FRONTEND_ENV_KEY_PINNED_CHATS_ENABLED: &str = "PINNED_CHATS_ENABLED";
 const FRONTEND_ENV_KEY_PINNED_CHATS_LIMIT: &str = "PINNED_CHATS_LIMIT";
+const FRONTEND_ENV_KEY_CHAT_CREATED_VIA_SOURCES: &str = "CHAT_CREATED_VIA_SOURCES";
 const FRONTEND_ENV_KEY_MSAL_CLIENT_ID: &str = "MSAL_CLIENT_ID";
 const FRONTEND_ENV_KEY_MSAL_AUTHORITY: &str = "MSAL_AUTHORITY";
 const FRONTEND_ENV_KEY_MASK_REASONING_TRACE_TEXT: &str = "MASK_REASONING_TRACE_TEXT";
@@ -109,6 +156,10 @@ const TEAMS_M365_FRAME_ANCESTORS: &[&str] = &[
     "https://outlook.office365.com",
     "https://outlook-sdf.office365.com",
 ];
+/// CSP requires every ancestor to match, including the Word web frame and SharePoint host.
+/// Deployments can extend this set through frontend.extra_frame_ancestors.
+const WORD_OFFICE_FRAME_ANCESTORS: &[&str] =
+    &["https://*.officeapps.live.com", "https://*.sharepoint.com"];
 
 #[derive(Debug, Clone, Default)]
 /// Map of values that will be provided as environment-variable-like global variables to the frontend.
@@ -126,7 +177,7 @@ enum FrontendKind {
     OfficeAddin,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, erato_memory::HeapSize)]
 pub struct ServedFrontend {
     pub bundle_path: String,
     pub environment: FrontedEnvironment,
@@ -141,12 +192,16 @@ pub struct ServedFrontend {
     /// component kits resolve shared bare specifiers to app-bundle chunks.
     /// Set for host frontends that expose component-kit shared modules.
     pub import_map_json: Option<String>,
+    pub fingerprinted_files: FingerprintedFiles,
 }
 
-#[derive(Debug)]
+#[derive(Debug, erato_memory::HeapSize)]
 pub struct FrontendRegistry {
     frontends: Vec<ServedFrontend>,
-    translations: TranslationDistribution,
+    configured_voices: ConfiguredVoices,
+    branding: crate::distribution::branding::BrandingAssets,
+    #[heap_size(skip)]
+    file_etags: crate::frontend_static_files::FileEtags,
 }
 
 impl FrontendRegistry {
@@ -166,10 +221,17 @@ impl FrontendRegistry {
     }
 }
 
+/// `voice_command_words` are the lists built at startup, whose checked
+/// confirmation phrases the web app shows.
 pub fn build_frontend_registry(
     config: &AppConfig,
     distribution: &Distribution,
+    voice_command_words: &crate::services::approval_voice_commands::CommandWordsByLanguage,
 ) -> FrontendRegistry {
+    let phrases = approval_voice_phrases(config, voice_command_words);
+    let build_frontend_environment = |config: &AppConfig, kind: FrontendKind| {
+        build_frontend_environment_with(config, kind, phrases.as_ref())
+    };
     let component_kits = distribution.component_kits.kits().to_vec();
     let content_security_policy = build_content_security_policy(config);
     let bundles = &distribution.frontend_bundles;
@@ -194,6 +256,7 @@ pub fn build_frontend_registry(
         rewrites: bundles.office_addin.rewrites().to_vec(),
         content_security_policy: content_security_policy.clone(),
         import_map_json: addin_import_map_json,
+        fingerprinted_files: bundles.office_addin.fingerprinted_files().clone(),
     }];
 
     if bundles.office_addin.serve_legacy_path() {
@@ -208,6 +271,7 @@ pub fn build_frontend_registry(
             rewrites: bundles.office_addin.rewrites().to_vec(),
             content_security_policy: content_security_policy.clone(),
             import_map_json: addin_legacy_import_map_json,
+            fingerprinted_files: bundles.office_addin.fingerprinted_files().clone(),
         });
     }
 
@@ -222,6 +286,7 @@ pub fn build_frontend_registry(
         rewrites: bundles.main.rewrites().to_vec(),
         content_security_policy: content_security_policy.clone(),
         import_map_json: bundles.main.import_map_json().map(ToOwned::to_owned),
+        fingerprinted_files: bundles.main.fingerprinted_files().clone(),
     });
 
     for component_kit in component_kits {
@@ -236,12 +301,17 @@ pub fn build_frontend_registry(
             rewrites: Vec::new(),
             content_security_policy: content_security_policy.clone(),
             import_map_json: None,
+            // Kits can change without a server update; none of their files
+            // count as fingerprinted.
+            fingerprinted_files: FingerprintedFiles::default(),
         });
     }
 
     FrontendRegistry {
         frontends,
-        translations: distribution.translations.clone(),
+        configured_voices: ConfiguredVoices::of(config),
+        branding: distribution.branding.clone(),
+        file_etags: crate::frontend_static_files::FileEtags::default(),
     }
 }
 
@@ -256,6 +326,7 @@ fn build_content_security_policy(config: &AppConfig) -> Option<HeaderValue> {
             OUTLOOK_OFFICE_FRAME_ANCESTORS
                 .iter()
                 .chain(TEAMS_M365_FRAME_ANCESTORS.iter())
+                .chain(WORD_OFFICE_FRAME_ANCESTORS.iter())
                 .map(ToString::to_string),
         );
     }
@@ -276,11 +347,131 @@ fn build_content_security_policy(config: &AppConfig) -> Option<HeaderValue> {
     )
 }
 
+/// Whether a voice is configured for conversational mode and for read
+/// aloud, so a feature switched on while Erato runs speaks only with one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, erato_memory::HeapSize)]
+pub struct ConfiguredVoices {
+    conversational: bool,
+    read_aloud: bool,
+}
+
+impl ConfiguredVoices {
+    fn of(config: &AppConfig) -> Self {
+        let voice = |id: &Option<String>| config.speech_provider(id.as_deref()).is_some();
+        Self {
+            conversational: voice(&config.audio_conversational.speech_provider),
+            read_aloud: voice(&config.audio_read_aloud.speech_provider),
+        }
+    }
+}
+
+/// The page's voice switches. Injected per request from the live switches,
+/// so the admin panel switches a voice feature without a restart.
+fn voice_switch_environment(
+    voices: ConfiguredVoices,
+    switches: VoiceSwitches,
+) -> [(&'static str, Value); 5] {
+    [
+        (
+            FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_ENABLED,
+            Value::Bool(switches.conversational),
+        ),
+        (
+            "SPEECH_ENABLED",
+            Value::Bool(switches.conversational && voices.conversational),
+        ),
+        (
+            "APPROVAL_VOICE_COMMANDS_ENABLED",
+            Value::Bool(switches.voice_commands),
+        ),
+        (
+            "APPROVAL_VOICE_DECISIONS_ENABLED",
+            Value::Bool(switches.voice_decisions),
+        ),
+        (
+            "READ_ALOUD_ENABLED",
+            Value::Bool(switches.read_aloud && voices.read_aloud),
+        ),
+    ]
+}
+
+/// What the page needs before it can draw: the theme's page colour (web app
+/// only; the add-in panes keep their host's look) and which optional
+/// translation files exist, so it asks for nothing that would answer "not
+/// found". Read per request: theme files and translation overrides change
+/// without a restart.
+fn start_environment(
+    branding: &crate::distribution::branding::BrandingAssets,
+    override_locales: Vec<&str>,
+    web: bool,
+) -> Vec<(&'static str, Value)> {
+    let mut entries = vec![(
+        "TRANSLATION_OVERRIDE_LOCALES",
+        Value::from(override_locales),
+    )];
+    if let Some(locales) = branding.theme_translation_locales() {
+        entries.push(("THEME_TRANSLATION_LOCALES", Value::from(locales)));
+    }
+    if web && let Some(colors) = branding.start_page_colors() {
+        entries.push(("THEME_START_COLORS", Value::Object(colors)));
+    }
+    entries
+}
+
+/// The confirmation phrase each language approves with, as shown, once a
+/// deployment configures one; the web app ships the built-in ones.
+fn approval_voice_phrases(
+    config: &AppConfig,
+    words: &crate::services::approval_voice_commands::CommandWordsByLanguage,
+) -> Option<Value> {
+    (!config.approval_voice_decisions.phrases.is_empty())
+        .then(|| serde_json::to_value(words.shown_phrases()).unwrap_or(Value::Null))
+}
+
+#[cfg(test)]
 fn build_frontend_environment(
     config: &AppConfig,
     frontend_kind: FrontendKind,
 ) -> FrontedEnvironment {
+    let (words, _) = crate::services::approval_voice_commands::CommandWordsByLanguage::build(
+        &config.approval_voice_commands.words,
+        &config.approval_voice_decisions.phrases,
+    );
+    build_frontend_environment_with(
+        config,
+        frontend_kind,
+        approval_voice_phrases(config, &words).as_ref(),
+    )
+}
+
+fn build_frontend_environment_with(
+    config: &AppConfig,
+    frontend_kind: FrontendKind,
+    approval_voice_phrases: Option<&Value>,
+) -> FrontedEnvironment {
     let mut env = FrontedEnvironment::default();
+
+    // Public asset URLs only; never expose local branding source paths.
+    let office = &config.integrations.ms_office;
+    env.additional_environment.insert(
+        "BRANDING_OVERVIEW".to_string(),
+        serde_json::json!({
+            "officeEnabled": office.addin.enabled,
+            "teamsEnabled": office.teams.enabled,
+            "office": {
+                "icon": office.addin.manifest.icon_path,
+                "highResolutionIcon": office.addin.manifest.high_resolution_icon_path,
+                "icon16": office.addin.manifest.icon_16_path,
+                "icon32": office.addin.manifest.icon_32_path,
+                "icon80": office.addin.manifest.icon_80_path,
+            },
+            "teams": {
+                "color": office.teams.manifest.color_icon,
+                "outline": office.teams.manifest.outline_icon,
+                "color32x32": office.teams.manifest.small_color_icon,
+            },
+        }),
+    );
 
     let api_root_url = "/api/".to_string();
 
@@ -311,7 +502,32 @@ fn build_frontend_environment(
         );
     }
 
+    for (key, enabled) in [
+        (
+            FRONTEND_ENV_KEY_MESSAGE_EDITING_ENABLED,
+            config.frontend.enable_message_editing,
+        ),
+        (
+            FRONTEND_ENV_KEY_MESSAGE_REGENERATION_ENABLED,
+            config.frontend.enable_message_regeneration,
+        ),
+        (
+            FRONTEND_ENV_KEY_CHAT_HISTORY_FILTERS_ENABLED,
+            config.frontend.enable_chat_history_filters,
+        ),
+    ] {
+        env.additional_environment
+            .insert(key.to_string(), Value::Bool(enabled));
+    }
+
     // Inject frontend configuration flags
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_FAVICON_PATH.to_string(),
+        Value::String(match frontend_kind {
+            FrontendKind::Web => config.frontend.favicon_path.clone(),
+            FrontendKind::OfficeAddin => format!("{OFFICE_ADDIN_MOUNT_PATH}/favicon.svg"),
+        }),
+    );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_DISABLE_UPLOAD.to_string(),
         Value::Bool(config.frontend.disable_upload),
@@ -323,6 +539,24 @@ fn build_frontend_environment(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_DISABLE_CHAT_INPUT_AUTOFOCUS.to_string(),
         Value::Bool(config.frontend.disable_chat_input_autofocus),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN.to_string(),
+        Value::Bool(config.frontend.keep_tools_dropdown_open),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE.to_string(),
+        serde_json::json!(config.frontend.sharing.user_display_mode),
+    );
+    if let Some(notice) = &config.frontend.sharing.assistant_group_sharing_notice {
+        env.additional_environment.insert(
+            FRONTEND_ENV_KEY_ASSISTANT_GROUP_SHARING_NOTICE.to_string(),
+            Value::String(notice.clone()),
+        );
+    }
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY.to_string(),
+        Value::Bool(config.frontend.show_usage_advisory),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT.to_string(),
@@ -345,6 +579,10 @@ fn build_frontend_environment(
         Value::Bool(config.assistants.enable_edit_sharing),
     );
     env.additional_environment.insert(
+        FRONTEND_ENV_KEY_ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING.to_string(),
+        Value::Bool(config.assistants.enable_direct_organization_sharing),
+    );
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_SHOW_RECENT_ITEMS.to_string(),
         Value::Bool(config.assistants.show_recent_items),
     );
@@ -364,6 +602,11 @@ fn build_frontend_environment(
         FRONTEND_ENV_KEY_ASSISTANTS_MAX_FILES.to_string(),
         Value::Number(config.assistants.max_files.into()),
     );
+    env.additional_environment.insert(
+        "ASSISTANTS_TOOLS_MENU_DESCRIPTION_DISPLAY".to_string(),
+        serde_json::to_value(config.assistants.tools_menu_description_display)
+            .expect("assistant description display is serializable"),
+    );
     if let Some(max_length) = config.assistants.max_system_prompt_length {
         env.additional_environment.insert(
             FRONTEND_ENV_KEY_ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH.to_string(),
@@ -375,6 +618,14 @@ fn build_frontend_environment(
         Value::Bool(config.delegation.assistants.enabled),
     );
     env.additional_environment.insert(
+        FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER.to_string(),
+        Value::Bool(config.delegation.assistants.dedicated_picker),
+    );
+    env.additional_environment.insert(
+        "ASSISTANTS_DISCOVERY_ENABLED".to_string(),
+        Value::Bool(config.delegation.assistants.discovery_available()),
+    );
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND.to_string(),
         Value::Bool(config.delegation.allow_background),
     );
@@ -383,16 +634,70 @@ fn build_frontend_environment(
         Value::Bool(config.delegation.tasks.enabled),
     );
     env.additional_environment.insert(
+        FRONTEND_ENV_KEY_DELEGATION_TASKS_ALLOW_ASYNC.to_string(),
+        // Derived, not a config leaf of its own: the flag is exactly "may the
+        // model offer async", which `run_modes` already says.
+        Value::Bool(
+            config.delegation.tasks.enabled
+                && config
+                    .delegation
+                    .tasks
+                    .run_modes
+                    .contains(&erato_config::config::TaskRunMode::Async),
+        ),
+    );
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_STARTER_PROMPTS_ENABLED.to_string(),
         Value::Bool(config.starter_prompts.enabled),
     );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_SCHEDULED_ENABLED.to_string(),
+        // Reminders only arrive while the executor runs, so the page follows it.
+        Value::Bool(config.scheduled_deliveries.enabled),
+    );
+    let teams = &config.integrations.ms_office.teams;
+    if teams.bot.enabled {
+        // The name users search for in Teams, as the bot names itself.
+        env.additional_environment.insert(
+            FRONTEND_ENV_KEY_TEAMS_APP_NAME.to_string(),
+            Value::String(teams.manifest.short_name.clone()),
+        );
+    }
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_PROMPT_OPTIMIZER_ENABLED.to_string(),
         Value::Bool(config.prompt_optimizer.enabled),
     );
     env.additional_environment.insert(
+        FRONTEND_ENV_KEY_MESSAGE_TEXT_QUOTE_ENABLED.to_string(),
+        Value::Bool(config.message_text_actions.quote_enabled),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_MESSAGE_TEXT_EXPLAIN_ENABLED.to_string(),
+        Value::Bool(config.message_text_actions.explain.enabled),
+    );
+    env.additional_environment.insert(
+        "CHAT_HISTORY_COMPACTION_ENABLED".into(),
+        Value::Bool(config.chat_history_compaction.enabled),
+    );
+    env.additional_environment.insert(
+        "CHAT_HISTORY_COMPACTION_THRESHOLD_PERCENTAGE".into(),
+        serde_json::json!(
+            config
+                .chat_history_compaction
+                .trigger_on_token_limit_threshold_percentage
+        ),
+    );
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_USER_PREFERENCES_ENABLED.to_string(),
         Value::Bool(config.user_preferences.enabled),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_DISCLAIMERS_TAB_ENABLED.to_string(),
+        Value::Bool(config.disclaimers.settings_tab_visible()),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_BUDGET_TAB_ENABLED.to_string(),
+        Value::Bool(frontend_kind == FrontendKind::Web && config.budget.frontend_tab_enabled()),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_USER_PREFERENCES_DATA_TAB_ENABLED.to_string(),
@@ -403,11 +708,33 @@ fn build_frontend_environment(
         Value::Bool(config.mcp_servers_global.show_frontend_tab),
     );
     env.additional_environment.insert(
+        FRONTEND_ENV_KEY_MCP_SERVERS_IN_CHAT_INPUT_ENABLED.to_string(),
+        Value::Bool(
+            config
+                .mcp_servers_global
+                .show_in_chat_input
+                .unwrap_or(config.mcp_servers_global.show_frontend_tab),
+        ),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED.to_string(),
+        Value::Bool(
+            config
+                .mcp_servers_global
+                .show_in_assistant_editor
+                .unwrap_or(config.mcp_servers_global.show_frontend_tab),
+        ),
+    );
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_SHAREPOINT_ENABLED.to_string(),
         Value::Bool(
             config.integrations.sharepoint.enabled
                 && config.integrations.sharepoint.file_upload_enabled,
         ),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_SHAREPOINT_FILE_SEARCH_ENABLED.to_string(),
+        Value::Bool(config.integrations.sharepoint.file_search_enabled),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_SHAREPOINT_SHOW_DISCLAIMER.to_string(),
@@ -468,19 +795,124 @@ fn build_frontend_environment(
         FRONTEND_ENV_KEY_AUDIO_DICTATION_MAX_RECORDING_DURATION_SECONDS.to_string(),
         Value::Number(config.audio_dictation.max_recording_duration_seconds.into()),
     );
-    env.additional_environment.insert(
-        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_ENABLED.to_string(),
-        Value::Bool(config.audio_conversational.enabled),
-    );
+    for (key, value) in voice_switch_environment(
+        ConfiguredVoices::of(config),
+        VoiceSwitches::from_app_config(config),
+    ) {
+        env.additional_environment.insert(key.to_string(), value);
+    }
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_MAX_RECORDING_DURATION_SECONDS.to_string(),
         Value::Number(
             config
                 .audio_conversational
+                .transcription
                 .max_recording_duration_seconds
                 .into(),
         ),
     );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS.to_string(),
+        Value::Number(config.audio_conversational.end_of_turn_silence_ms.into()),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS.to_string(),
+        Value::Number(
+            config
+                .audio_conversational
+                .card_end_of_turn_silence_ms
+                .into(),
+        ),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_MIN_SPEECH_MS.to_string(),
+        Value::Number(config.audio_conversational.min_speech_ms.into()),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS.to_string(),
+        Value::Number(config.audio_conversational.card_min_speech_ms.into()),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS.to_string(),
+        Value::Number(config.audio_conversational.voice_start_buffer_ms.into()),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS.to_string(),
+        Value::Number(config.audio_conversational.voice_start_max_wait_ms.into()),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS.to_string(),
+        Value::Array(
+            config
+                .audio_conversational
+                .effective_hesitation_words()
+                .into_iter()
+                .map(Value::String)
+                .collect(),
+        ),
+    );
+    if !config.audio_conversational.hesitations.is_empty() {
+        let by_language: serde_json::Map<String, Value> = config
+            .audio_conversational
+            .hesitations
+            .keys()
+            .map(|language| {
+                let words = config
+                    .audio_conversational
+                    .effective_hesitation_words_for(language);
+                (
+                    language.clone(),
+                    Value::Array(words.into_iter().map(Value::String).collect()),
+                )
+            })
+            .collect();
+        env.additional_environment.insert(
+            FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATIONS.to_string(),
+            Value::Object(by_language),
+        );
+    }
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE.to_string(),
+        Value::Bool(config.audio_conversational.talk_over_voice),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS.to_string(),
+        Value::Number(
+            config
+                .audio_conversational
+                .talk_over_voice_min_speech_ms
+                .into(),
+        ),
+    );
+    if let Some(phrases) = approval_voice_phrases {
+        env.additional_environment
+            .insert("APPROVAL_VOICE_PHRASES".to_string(), phrases.clone());
+    }
+    // The deployment's natural sentence variants for approval cards read
+    // aloud; how much is said and how it is worded is asked per user.
+    if !config.approval_speech.sentences.is_empty() {
+        env.additional_environment.insert(
+            "APPROVAL_SPEECH_SENTENCES".to_string(),
+            serde_json::to_value(&config.approval_speech.sentences).unwrap_or(Value::Null),
+        );
+    }
+    if !config.approval_speech.words.is_empty() {
+        env.additional_environment.insert(
+            "APPROVAL_SPEECH_WORDS".to_string(),
+            serde_json::to_value(erato_config::approval_speech_words::spoken_card_languages(
+                &config.approval_speech.words,
+            ))
+            .unwrap_or(Value::Null),
+        );
+    }
+    // The deployment's number words, so that the voice can tell a number or
+    // date a person said in words.
+    if !config.spoken_number_words.is_empty() {
+        env.additional_environment.insert(
+            "SPOKEN_NUMBER_WORDS".to_string(),
+            serde_json::to_value(&config.spoken_number_words).unwrap_or(Value::Null),
+        );
+    }
     // Always inject max upload size (use configured value or default)
     let max_upload_size = config
         .max_upload_size_bytes()
@@ -522,6 +954,15 @@ fn build_frontend_environment(
         FRONTEND_ENV_KEY_PINNED_CHATS_LIMIT.to_string(),
         Value::Number(config.frontend.pinned_chats_limit.into()),
     );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_CHAT_CREATED_VIA_SOURCES.to_string(),
+        Value::Array(
+            chat_created_via_sources(config)
+                .into_iter()
+                .map(|via| Value::String(via.as_str().to_owned()))
+                .collect(),
+        ),
+    );
 
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_MASK_REASONING_TRACE_TEXT.to_string(),
@@ -542,15 +983,40 @@ fn build_frontend_environment(
         env.additional_environment
             .insert("DESKTOP_SIDECAR_URL".to_owned(), Value::String(endpoint));
     }
+    env.additional_environment.insert(
+        "DESKTOP_SIDECAR_WINDOWS_LAUNCH_SCHEME".into(),
+        Value::String(config.desktop_sidecar.windows_launch_scheme()),
+    );
 
     // Inject pairs from frontend.additional_environment
     for (key, value) in &config.additional_frontend_environment() {
         // An explicit sidecar port is the shared source of truth for downloads and clients.
-        if key == "DESKTOP_SIDECAR_URL" && config.desktop_sidecar.port.is_some() {
+        if (key == "DESKTOP_SIDECAR_URL" && config.desktop_sidecar.port.is_some())
+            || key == "DESKTOP_SIDECAR_WINDOWS_LAUNCH_SCHEME"
+        {
             continue;
         }
         env.additional_environment
             .insert(key.clone(), value.clone());
+    }
+
+    for (key, path) in [
+        ("THEME_LOGO_PATH", &config.frontend.logo_path),
+        ("THEME_LOGO_DARK_PATH", &config.frontend.logo_dark_path),
+        (
+            "THEME_ASSISTANT_AVATAR_PATH",
+            &config.frontend.assistant_avatar_path,
+        ),
+        ("SIDEBAR_LOGO_PATH", &config.frontend.sidebar_logo_path),
+        (
+            "SIDEBAR_LOGO_DARK_PATH",
+            &config.frontend.sidebar_logo_dark_path,
+        ),
+    ] {
+        if let Some(path) = path {
+            env.additional_environment
+                .insert(key.to_string(), Value::String(path.clone()));
+        }
     }
 
     if frontend_kind == FrontendKind::OfficeAddin {
@@ -564,16 +1030,42 @@ fn build_frontend_environment(
             FRONTEND_ENV_KEY_MSAL_AUTHORITY.to_string(),
             Value::String(config.integrations.ms_office.addin.msal_authority.clone()),
         );
+        let default_settings = &config.integrations.ms_office.addin.default_settings;
+        let word_apply = &default_settings.word_apply;
+        let comment_writes = &default_settings.comment_writes;
+        let word_apply_host = |policy: MsOfficeAddinWordApplyPolicy| {
+            serde_json::json!({
+                "in_place": policy.in_place,
+                "whole_document_import": policy.whole_document_import,
+                "package_read": policy.package_read,
+            })
+        };
         env.additional_environment.insert(
             FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS.to_string(),
             serde_json::json!({
-                "mode": config.integrations.ms_office.addin.default_settings.mode,
-                "compose_inherits_from_read": config
-                    .integrations
-                    .ms_office
-                    .addin
-                    .default_settings
-                    .compose_inherits_from_read,
+                "mode": default_settings.mode,
+                "compose_inherits_from_read": default_settings.compose_inherits_from_read,
+                "word_include_document": default_settings.word_include_document,
+                "word_apply": {
+                    "pc": word_apply_host(word_apply.pc_policy()),
+                    "mac": word_apply_host(word_apply.mac_policy()),
+                    "web": word_apply_host(word_apply.web_policy()),
+                },
+                "comment_label": default_settings.comment_label,
+                "comment_author": default_settings.comment_author,
+                "comment_author_enforced": default_settings.comment_author_enforced,
+                "comment_assistant_author": default_settings.comment_assistant_author,
+                "comment_writes": {
+                    "add": comment_writes.add,
+                    "respond": comment_writes.respond,
+                    "modify": comment_writes.modify,
+                    "assistant_author": comment_writes.assistant_author,
+                    "max_rows": {
+                        "add": comment_writes.max_rows.add,
+                        "respond": comment_writes.max_rows.respond,
+                        "modify": comment_writes.max_rows.modify,
+                    },
+                },
             }),
         );
     }
@@ -581,43 +1073,40 @@ fn build_frontend_environment(
     env
 }
 
+/// Surfaces chats can be created from in this deployment, for the chat list's
+/// source filter. `legacy` is always listed: older chats exist regardless of
+/// which integrations are enabled now.
+fn chat_created_via_sources(config: &AppConfig) -> Vec<ChatCreatedVia> {
+    let ms_office = &config.integrations.ms_office;
+    let mut sources = vec![ChatCreatedVia::Web];
+    // Excel and PowerPoint are left out until a deployment can roll their
+    // panes out: the filter would offer sources no user can create chats from.
+    if ms_office.addin.enabled {
+        sources.extend([
+            ChatCreatedVia::Outlook,
+            ChatCreatedVia::Word,
+            ChatCreatedVia::OfficeAddin,
+        ]);
+    }
+    if ms_office.teams.enabled {
+        sources.push(ChatCreatedVia::MsTeamsTab);
+    }
+    if ms_office.teams.bot.enabled {
+        sources.push(ChatCreatedVia::MsTeamsBot);
+    }
+    sources.push(ChatCreatedVia::Legacy);
+    sources
+}
+
 #[derive(Debug, Clone)]
-pub struct DeploymentVersion(pub Option<String>, pub String);
+pub struct DeploymentVersion(pub Option<String>);
 
 impl DeploymentVersion {
     /// Read the deployment version from the ERATO_DEPLOYMENT_VERSION environment variable.
     /// This bypasses the config.rs mechanism and reads directly from the environment.
     pub fn from_env() -> Self {
-        let version = std::env::var("ERATO_DEPLOYMENT_VERSION").ok();
-        Self(version, random_hex_string())
+        Self(std::env::var("ERATO_DEPLOYMENT_VERSION").ok())
     }
-
-    fn etag_value_for_path(
-        &self,
-        request_path: &str,
-        translation_po_compilation_mode: TranslationPoCompilationMode,
-    ) -> Option<String> {
-        self.0.as_ref().map(|version| {
-            let etag_seed = if translation_po_compilation_mode
-                == TranslationPoCompilationMode::JustInTime
-                && TranslationDistribution::is_messages_json_path(request_path)
-            {
-                format!("{version}-{}", self.1)
-            } else {
-                version.clone()
-            };
-            format!("\"{etag_seed}\"")
-        })
-    }
-}
-
-fn random_hex_string() -> String {
-    let bytes: [u8; 16] = rand::random();
-    let mut hex = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    hex
 }
 
 fn matches_mount_path(request_path: &str, mount_path: &str) -> bool {
@@ -650,8 +1139,10 @@ pub fn inject_environment_script_tag(
         script_tag.write_str("window.").unwrap();
         script_tag.write_str(key).unwrap();
         script_tag.write_str(" = ").unwrap();
+        // `<` only occurs inside JSON strings, where `\u003c` reads the same;
+        // a value holding `</script>` would otherwise end the tag.
         script_tag
-            .write_str(&serde_json::to_string(&value)?)
+            .write_str(&serde_json::to_string(&value)?.replace('<', "\\u003c"))
             .unwrap();
         script_tag.write_str(";\n").unwrap();
     }
@@ -697,6 +1188,22 @@ pub fn inject_environment_script_tag(
                     }
                     Ok(())
                 }),
+                element!(
+                    "link[rel~=\"icon\"], link[rel=\"apple-touch-icon\"]",
+                    |el| {
+                        if let Some(path) = frontend_env
+                            .additional_environment
+                            .get(FRONTEND_ENV_KEY_FAVICON_PATH)
+                            .and_then(Value::as_str)
+                            .filter(|path| *path != "/favicon.svg")
+                        {
+                            el.set_attribute("href", path)?;
+                            el.remove_attribute("type");
+                            el.remove_attribute("sizes");
+                        }
+                        Ok(())
+                    }
+                ),
                 element!("link[rel=\"modulepreload\"][href]", |el| {
                     // Vite emits the runtime entry as a preload because the app imports it too.
                     if let Some(href) = el.get_attribute("href")
@@ -753,6 +1260,12 @@ pub mod axum {
     use super::*;
     use ::axum::body::{Body, Bytes};
 
+    use crate::frontend_static_files::{
+        CompressibleResponse, IMMUTABLE_CACHE_CONTROL, ensure_vary_accept_encoding,
+        finish_encoded_response, names_build_metadata, prepare_file_request, resolve_bundle_file,
+    };
+    use crate::http_validators::matching_entity_tag;
+    use ::axum::handler::HandlerWithoutStateExt;
     use ::axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, Uri};
     use ::axum::response::Response;
     use ::axum::{BoxError, Extension, http};
@@ -761,6 +1274,7 @@ pub mod axum {
     use std::convert::Infallible;
     use std::path::PathBuf;
     use std::sync::Arc;
+    use tower_http::compression::{CompressionBody, CompressionLayer};
     use tower_http::services::{ServeDir, ServeFile};
 
     fn insert_content_security_policy(
@@ -852,58 +1366,142 @@ pub mod axum {
                     .boxed_unsync(),
             )
             .unwrap();
+        ensure_vary_accept_encoding(response.headers_mut());
         insert_content_security_policy(response.headers_mut(), content_security_policy);
         response
     }
 
-    fn cache_control_for_path(request_path: &str) -> &'static str {
-        if TranslationDistribution::is_messages_json_path(request_path) {
-            "no-cache"
+    /// Only names the build declared as content-hashed may be kept without
+    /// asking. Every other file is checked on each use: a fixed-name file can
+    /// change with a server update or a customer's kit, and a stale copy next
+    /// to new code breaks the page (its per-file entity tag makes the check a
+    /// 304).
+    fn cache_control_for_file(fingerprinted: bool) -> &'static str {
+        if fingerprinted {
+            IMMUTABLE_CACHE_CONTROL
         } else {
-            "public, max-age=3600, stale-while-revalidate=604800"
+            "no-cache"
         }
     }
 
-    fn client_etag_matches(client_etag: Option<&HeaderValue>, etag_value: &str) -> bool {
-        client_etag.and_then(|etag| etag.to_str().ok()) == Some(etag_value)
-    }
-
-    fn apply_non_html_cache_headers(
-        res: &mut Response<UnsyncBoxBody<Bytes, BoxError>>,
+    fn apply_file_cache_headers<B>(
+        res: &mut Response<B>,
         etag_value: Option<&str>,
         cache_control: &'static str,
     ) {
-        if let Some(etag_value) = etag_value {
-            res.headers_mut().insert(
-                http::header::ETAG,
-                HeaderValue::from_str(etag_value).unwrap(),
-            );
-            res.headers_mut().insert(
+        let status = res.status();
+        let headers = res.headers_mut();
+        if status.is_success() || status == StatusCode::NOT_MODIFIED {
+            if let Some(etag_value) = etag_value
+                && let Ok(etag_value) = HeaderValue::from_str(etag_value)
+            {
+                headers.insert(http::header::ETAG, etag_value);
+            }
+            headers.insert(
                 http::header::CACHE_CONTROL,
                 HeaderValue::from_static(cache_control),
             );
         } else {
-            // No deployment version - use no-cache as a safe fallback
-            res.headers_mut().insert(
+            headers.remove(http::header::ETAG);
+            headers.insert(
                 http::header::CACHE_CONTROL,
                 HeaderValue::from_static("no-cache"),
             );
         }
     }
 
+    fn box_file_response<B>(response: Response<B>) -> Response<UnsyncBoxBody<Bytes, BoxError>>
+    where
+        B: ::axum::body::HttpBody<Data = Bytes> + Send + 'static,
+        B::Error: Into<BoxError>,
+    {
+        response.map(|body| body.map_err(Into::into).boxed_unsync())
+    }
+
+    /// The service the router falls back to: the file handler below, with
+    /// on-the-fly compression for responses that have no precompressed copy.
+    /// Only frontend files pass through here; `/api/` routes never do.
+    pub fn frontend_files_service() -> impl tower::Service<
+        Request<Body>,
+        Response = Response<CompressionBody<Body>>,
+        Error = Infallible,
+        Future: Send + 'static,
+    > + Clone
+    + Send
+    + Sync
+    + 'static {
+        tower::ServiceBuilder::new()
+            .map_response(finish_encoded_response)
+            .layer(CompressionLayer::new().compress_when(CompressibleResponse))
+            .service(serve_files_with_script.into_service())
+    }
+
     /// Static file handler that injects a script tag with environment variables into HTML files.
-    /// Also handles cache headers for static files based on deployment version.
+    /// Also sets cache validators and cache rules for every other file.
     pub async fn serve_files_with_script(
         Extension(frontend_registry): Extension<Arc<FrontendRegistry>>,
-        Extension(deployment_version): Extension<DeploymentVersion>,
+        Extension(reloadable): Extension<
+            Arc<tokio::sync::RwLock<crate::distribution::runtime::ReloadableAppState>>,
+        >,
         req: Request<Body>,
     ) -> Result<Response<UnsyncBoxBody<Bytes, BoxError>>, Infallible> {
         let request_path = req.uri().path().to_string();
         let Some(frontend) = frontend_registry.resolve(&request_path) else {
             return Ok(not_found_response());
         };
+        if names_build_metadata(&request_path) {
+            return Ok(not_found_response());
+        }
+        let client_etag = req.headers().get(http::header::IF_NONE_MATCH).cloned();
 
-        let frontend_environment = frontend.environment.clone();
+        let translation_catalogs = if TranslationCatalogs::is_messages_json_path(&request_path) {
+            Some(reloadable.read().await.translation_catalogs.clone())
+        } else {
+            None
+        };
+        if let Some(catalogs) = &translation_catalogs
+            && request_path.starts_with("/public/common/custom-theme/")
+            && let Ok(source) = frontend_registry.branding.resolve_source(
+                &request_path.replace("/messages.json", "/messages.po"),
+                false,
+            )
+            && let Some(compiled) = catalogs.compile_messages_json_source(&source)
+        {
+            let Ok(compiled) = compiled else {
+                return Ok(internal_server_error_response());
+            };
+            if let Some(matched) = matching_entity_tag(client_etag.as_ref(), &compiled.etag) {
+                return Ok(not_modified_response(matched, "no-cache", None));
+            }
+            return Ok(Response::builder()
+                .header(http::header::CONTENT_TYPE, "application/json")
+                .header(http::header::CACHE_CONTROL, "no-cache")
+                .header(http::header::ETAG, compiled.etag)
+                .body(full_body(Bytes::from(compiled.body)))
+                .unwrap());
+        }
+
+        if let Some(source) = frontend_registry.branding.served_source(&request_path) {
+            let Ok(source) = source else {
+                return Ok(not_found_response());
+            };
+            let etag_value = frontend_registry.file_etags.etag_for(&source).await;
+            if let Some(etag_value) = &etag_value
+                && let Some(matched) = matching_entity_tag(client_etag.as_ref(), etag_value)
+            {
+                return Ok(not_modified_response(matched, "no-cache", None));
+            }
+            let mut response = box_file_response(
+                ServeFile::new(source)
+                    .try_call(prepare_file_request(req, etag_value.as_deref()))
+                    .await
+                    .unwrap(),
+            );
+            apply_file_cache_headers(&mut response, etag_value.as_deref(), "no-cache");
+            return Ok(response);
+        }
+
+        let mut frontend_environment = frontend.environment.clone();
         let component_kits = frontend.component_kits.clone();
         let import_map_json = frontend.import_map_json.clone();
         let content_security_policy = frontend.content_security_policy.clone();
@@ -923,30 +1521,22 @@ pub mod axum {
             })
         });
 
-        // Check if the client sent an If-None-Match header for ETag validation
-        let client_etag = req.headers().get(http::header::IF_NONE_MATCH).cloned();
-
         // Check if we have any rewrite rules that match
         let stripped_path = frontend_relative_path(req.uri().path(), &frontend.mount_path);
         let req = rewrite_request_path(req, &frontend.mount_path);
         let rewritten_request_path = req.uri().path().to_string();
 
-        if let Some((po_path, compilation)) = frontend_registry
-            .translations
-            .compile_messages_json_for_request(&bundle_dir_path, &rewritten_request_path)
+        if let Some(catalogs) = &translation_catalogs
+            && let Some((po_path, compilation)) = catalogs
+                .compile_messages_json_for_request(&bundle_dir_path, &rewritten_request_path)
         {
             match compilation {
-                Ok(body) => {
-                    let cache_control = cache_control_for_path(&request_path);
-                    let etag_value = deployment_version.etag_value_for_path(
-                        &request_path,
-                        frontend_registry.translations.compilation_mode(),
-                    );
-                    if let Some(etag_value) = &etag_value
-                        && client_etag_matches(client_etag.as_ref(), etag_value)
+                Ok(compiled) => {
+                    let cache_control = "no-cache";
+                    if let Some(matched) = matching_entity_tag(client_etag.as_ref(), &compiled.etag)
                     {
                         return Ok(not_modified_response(
-                            etag_value.clone(),
+                            matched,
                             cache_control,
                             content_security_policy.as_ref(),
                         ));
@@ -955,9 +1545,9 @@ pub mod axum {
                     let mut res = Response::builder()
                         .status(StatusCode::OK)
                         .header(http::header::CONTENT_TYPE, "application/json")
-                        .body(full_body(Bytes::from(body)))
+                        .body(full_body(Bytes::from(compiled.body)))
                         .unwrap();
-                    apply_non_html_cache_headers(&mut res, etag_value.as_deref(), cache_control);
+                    apply_file_cache_headers(&mut res, Some(&compiled.etag), cache_control);
                     insert_content_security_policy(
                         res.headers_mut(),
                         content_security_policy.as_ref(),
@@ -985,6 +1575,38 @@ pub mod axum {
             })
             .flatten();
 
+        // A file the request names directly. HTML that gets the environment
+        // injected is rewritten per request and carries no validator; SPA
+        // routes and directories resolve to such HTML.
+        let named_file = rewritten_path
+            .is_none()
+            .then(|| resolve_bundle_file(&bundle_dir_path, &rewritten_request_path))
+            .flatten()
+            .filter(|(path, _)| {
+                !should_inject_environment
+                    || !path
+                        .extension()
+                        .is_some_and(|extension| extension == "html" || extension == "htm")
+            });
+        let etag_value = match &named_file {
+            Some((path, _)) => frontend_registry.file_etags.etag_for(path).await,
+            None => None,
+        };
+        let fingerprinted = named_file
+            .as_ref()
+            .is_some_and(|(_, relative)| frontend.fingerprinted_files.contains(relative));
+        let cache_control = cache_control_for_file(fingerprinted);
+        if let Some(etag_value) = &etag_value
+            && let Some(matched) = matching_entity_tag(client_etag.as_ref(), etag_value)
+        {
+            return Ok(not_modified_response(
+                matched,
+                cache_control,
+                content_security_policy.as_ref(),
+            ));
+        }
+        let req = prepare_file_request(req, etag_value.as_deref());
+
         // Create the static files service with the rewritten path if applicable
         let res = if let Some(rewritten_path) = rewritten_path {
             let rewritten_file_path = crate::latency::sync_span("frontend.canonicalize_rewrite")
@@ -998,14 +1620,24 @@ pub mod axum {
                 .try_call(req)
                 .await
                 .unwrap()
-        } else if let Some(fallback_path) = fallback_path {
-            ServeDir::new(bundle_dir_path)
-                .not_found_service(ServeFile::new(fallback_path))
-                .try_call(req)
-                .await
-                .unwrap()
         } else {
-            ServeDir::new(bundle_dir_path).try_call(req).await.unwrap()
+            // Copies made at build time are used only where the name changes
+            // with the content, so a copy can never be older than its file.
+            // That also keeps HTML, which is rewritten below, uncompressed here.
+            let serve_dir = ServeDir::new(bundle_dir_path);
+            let mut serve_dir = if fingerprinted {
+                serve_dir.precompressed_br().precompressed_gzip()
+            } else {
+                serve_dir
+            };
+            match fallback_path {
+                Some(fallback_path) => serve_dir
+                    .not_found_service(ServeFile::new(fallback_path))
+                    .try_call(req)
+                    .await
+                    .unwrap(),
+                None => serve_dir.try_call(req).await.unwrap(),
+            }
         };
 
         let headers = res.headers().clone();
@@ -1013,6 +1645,34 @@ pub mod axum {
             headers.get(http::header::CONTENT_TYPE) == Some(&HeaderValue::from_static("text/html"));
 
         if is_html && should_inject_environment {
+            let reloadable = reloadable.read().await;
+            let start = start_environment(
+                &frontend_registry.branding,
+                reloadable.distribution_bundle.translation_locales(),
+                frontend.mount_path == MAIN_FRONTEND_MOUNT_PATH,
+            );
+            for (key, value) in voice_switch_environment(
+                frontend_registry.configured_voices,
+                reloadable.voice_switches,
+            )
+            .into_iter()
+            .chain(start)
+            {
+                frontend_environment
+                    .additional_environment
+                    .insert(key.to_string(), value);
+            }
+            frontend_environment.additional_environment.insert(
+                "BROWSER_INBOX_ENABLED".into(),
+                Value::Bool(
+                    reloadable.release_notes.enabled
+                        || frontend_environment
+                            .additional_environment
+                            .get(FRONTEND_ENV_KEY_SCHEDULED_ENABLED)
+                            == Some(&Value::Bool(true)),
+                ),
+            );
+            drop(reloadable);
             // HTML files: inject environment variables and prevent caching (for auth)
             let mut res = res.map(move |body| {
                 let body_bytes = body.map_err(Into::into).boxed_unsync();
@@ -1055,26 +1715,8 @@ pub mod axum {
 
             Ok(res)
         } else {
-            // Non-HTML files (theme files, locales, etc.): add cache headers based on deployment version
-            let mut res = res.map(|body| body.map_err(Into::into).boxed_unsync());
-            let cache_control = cache_control_for_path(&request_path);
-            let etag_value = deployment_version.etag_value_for_path(
-                &request_path,
-                frontend_registry.translations.compilation_mode(),
-            );
-
-            if let Some(etag_value) = &etag_value {
-                // Check if the client's ETag matches our current version
-                if client_etag_matches(client_etag.as_ref(), etag_value) {
-                    // ETag matches - return 304 Not Modified
-                    return Ok(not_modified_response(
-                        etag_value.clone(),
-                        cache_control,
-                        content_security_policy.as_ref(),
-                    ));
-                }
-            }
-            apply_non_html_cache_headers(&mut res, etag_value.as_deref(), cache_control);
+            let mut res = box_file_response(res);
+            apply_file_cache_headers(&mut res, etag_value.as_deref(), cache_control);
             insert_content_security_policy(res.headers_mut(), content_security_policy.as_ref());
 
             Ok(res)
@@ -1082,15 +1724,807 @@ pub mod axum {
     }
 }
 
+impl erato_memory::HeapSize for FrontedEnvironment {
+    fn heap_size(&self, c: &mut erato_memory::Context) {
+        c.estimated(
+            self.additional_environment.iter().count() * std::mem::size_of::<(String, Value)>(),
+        );
+        for (key, value) in self.additional_environment.iter() {
+            key.heap_size(c);
+            value.heap_size(c);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::DisclaimerConfig;
     use std::path::PathBuf;
+
+    #[test]
+    fn disclaimers_frontend_html_exposes_only_tab_visibility() {
+        let mut config = AppConfig::default();
+        for (enabled, populated, expected) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+        ] {
+            config.disclaimers.enable_settings_tab = enabled;
+            config.disclaimers.disclaimers.clear();
+            if populated {
+                config.disclaimers.disclaimers.insert(
+                    "fixture-notice-id".into(),
+                    DisclaimerConfig {
+                        title: "Fixture notice title".into(),
+                        content: "Fixture notice body".into(),
+                    },
+                );
+            }
+            for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+                let environment = build_frontend_environment(&config, kind);
+                let mut html = Vec::new();
+                inject_environment_script_tag(
+                    b"<html><head></head><body></body></html>",
+                    &mut html,
+                    &environment,
+                    &[],
+                    None,
+                )
+                .unwrap();
+                let html = String::from_utf8(html).unwrap();
+                assert!(html.contains(&format!("window.DISCLAIMERS_TAB_ENABLED = {expected};")));
+                assert!(!html.contains("fixture-notice-id"));
+                assert!(!html.contains("Fixture notice title"));
+                assert!(!html.contains("Fixture notice body"));
+            }
+        }
+    }
+
+    #[test]
+    fn direct_organization_sharing_is_exposed_to_the_frontend() {
+        let mut config = AppConfig::default();
+        let configured = serde_json::from_value(serde_json::json!({
+            "enable_direct_organization_sharing": false
+        }))
+        .unwrap();
+        let default = serde_json::from_value(serde_json::json!({})).unwrap();
+
+        for (assistants, expected) in [
+            (config.assistants.clone(), true),
+            (default, true),
+            (configured, false),
+        ] {
+            config.assistants = assistants;
+            let environment = build_frontend_environment(&config, FrontendKind::Web);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING),
+                Some(&Value::Bool(expected))
+            );
+        }
+    }
+
+    #[test]
+    fn scheduled_page_follows_the_delivery_executor() {
+        let mut config = AppConfig::default();
+        for enabled in [true, false] {
+            config.scheduled_deliveries.enabled = enabled;
+            let environment = build_frontend_environment(&config, FrontendKind::Web);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_SCHEDULED_ENABLED),
+                Some(&Value::Bool(enabled))
+            );
+        }
+    }
+
+    #[test]
+    fn end_of_turn_silence_reaches_web_and_office_addin() {
+        let mut config = AppConfig::default();
+        for (silence_ms, kind) in [
+            (1800, FrontendKind::Web),
+            (1200, FrontendKind::Web),
+            (1200, FrontendKind::OfficeAddin),
+        ] {
+            config.audio_conversational.end_of_turn_silence_ms = silence_ms;
+            config.audio_conversational.card_end_of_turn_silence_ms = silence_ms - 500;
+            let environment = build_frontend_environment(&config, kind);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS),
+                Some(&Value::Number(silence_ms.into()))
+            );
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS),
+                Some(&Value::Number((silence_ms - 500).into()))
+            );
+        }
+    }
+
+    #[test]
+    fn hesitations_per_language_reach_web_and_office_addin_with_the_shared_list() {
+        let mut config = AppConfig::default();
+        config.audio_conversational.hesitation_words = vec!["erm".into()];
+        config.audio_conversational.hesitation_words_replace_base = true;
+        config.audio_conversational.hesitations =
+            std::collections::HashMap::from([("fr".to_string(), vec!["euh".to_string()])]);
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let environment = build_frontend_environment(&config, kind);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATIONS),
+                Some(&serde_json::json!({"fr": ["erm", "euh"]}))
+            );
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS),
+                Some(&serde_json::json!(["erm"]))
+            );
+        }
+    }
+
+    #[test]
+    fn minimum_speech_and_voice_start_reach_web_and_office_addin() {
+        let mut config = AppConfig::default();
+        config.audio_conversational.min_speech_ms = 300;
+        config.audio_conversational.card_min_speech_ms = 96;
+        config.audio_conversational.voice_start_buffer_ms = 0;
+        config.audio_conversational.voice_start_max_wait_ms = 500;
+        config.audio_conversational.hesitation_words = vec!["euh".into()];
+        config.audio_conversational.hesitation_words_replace_base = true;
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let environment = build_frontend_environment(&config, kind);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS),
+                Some(&serde_json::json!(["euh"]))
+            );
+            for (key, value) in [
+                (FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_MIN_SPEECH_MS, 300),
+                (FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS, 96),
+                (
+                    FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS,
+                    0,
+                ),
+                (
+                    FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS,
+                    500,
+                ),
+            ] {
+                assert_eq!(
+                    environment.additional_environment.get(key),
+                    Some(&Value::Number(value.into())),
+                    "{key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn talk_over_voice_reaches_web_and_office_addin() {
+        let mut config = AppConfig::default();
+        for (enabled, min_speech_ms, kind) in [
+            (false, 500, FrontendKind::Web),
+            (true, 700, FrontendKind::Web),
+            (true, 700, FrontendKind::OfficeAddin),
+        ] {
+            config.audio_conversational.talk_over_voice = enabled;
+            config.audio_conversational.talk_over_voice_min_speech_ms = min_speech_ms;
+            let environment = build_frontend_environment(&config, kind);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE),
+                Some(&Value::Bool(enabled))
+            );
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS),
+                Some(&Value::Number(min_speech_ms.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn approval_voice_commands_switch_reaches_web_and_office_addin() {
+        let mut config = AppConfig::default();
+        for (enabled, kind) in [
+            (false, FrontendKind::Web),
+            (true, FrontendKind::Web),
+            (true, FrontendKind::OfficeAddin),
+        ] {
+            config.approval_voice_commands.enabled = enabled;
+            let environment = build_frontend_environment(&config, kind);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get("APPROVAL_VOICE_COMMANDS_ENABLED"),
+                Some(&Value::Bool(enabled))
+            );
+        }
+    }
+
+    #[test]
+    fn deciding_by_voice_reaches_the_web_only_with_voice_commands_on() {
+        for (enabled, decisions, expected) in [
+            (false, true, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            let mut config = AppConfig::default();
+            config.approval_voice_commands.enabled = enabled;
+            config.approval_voice_decisions.enabled = decisions;
+            let environment = build_frontend_environment(&config, FrontendKind::Web);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get("APPROVAL_VOICE_DECISIONS_ENABLED"),
+                Some(&Value::Bool(expected))
+            );
+        }
+    }
+
+    #[test]
+    fn the_page_gets_the_live_voice_switches_not_the_startup_ones() {
+        let live = VoiceSwitches {
+            conversational: true,
+            read_aloud: true,
+            voice_commands: true,
+            voice_decisions: false,
+        };
+        let environment: std::collections::HashMap<_, _> =
+            voice_switch_environment(ConfiguredVoices::default(), live)
+                .into_iter()
+                .collect();
+        assert_eq!(
+            environment[FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_ENABLED],
+            Value::Bool(true)
+        );
+        assert_eq!(
+            environment["APPROVAL_VOICE_COMMANDS_ENABLED"],
+            Value::Bool(true)
+        );
+        assert_eq!(
+            environment["APPROVAL_VOICE_DECISIONS_ENABLED"],
+            Value::Bool(false)
+        );
+        // Without a voice configured, switching speech on speaks nothing.
+        assert_eq!(environment["SPEECH_ENABLED"], Value::Bool(false));
+        assert_eq!(environment["READ_ALOUD_ENABLED"], Value::Bool(false));
+        let voices = ConfiguredVoices {
+            conversational: true,
+            read_aloud: true,
+        };
+        let spoken: std::collections::HashMap<_, _> =
+            voice_switch_environment(voices, live).into_iter().collect();
+        assert_eq!(spoken["SPEECH_ENABLED"], Value::Bool(true));
+        assert_eq!(spoken["READ_ALOUD_ENABLED"], Value::Bool(true));
+    }
+
+    #[tokio::test]
+    async fn a_served_page_carries_the_switches_of_the_last_reload() {
+        use ::axum::{Extension, body::Body, http::Request};
+        use http_body_util::BodyExt;
+        let dir = tempfile::tempdir().unwrap();
+        let web = dir.path().join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(
+            web.join("index.html"),
+            "<html><head></head><body></body></html>",
+        )
+        .unwrap();
+        std::fs::write(web.join("404.html"), "Not Found").unwrap();
+        let mut config = AppConfig::default();
+        config.frontend.web_frontend_bundle_path = web.display().to_string();
+        let distribution = Distribution::load(&config);
+        let registry = std::sync::Arc::new(build_frontend_registry(
+            &config,
+            &distribution,
+            &Default::default(),
+        ));
+        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+            crate::distribution::runtime::ReloadableAppState::new(
+                &config,
+                &distribution,
+                crate::services::mcp_manager::McpServers::new(&config),
+            ),
+        ));
+        let page = || async {
+            let response = serve_files_with_script(
+                Extension(registry.clone()),
+                Extension(reloadable.clone()),
+                Request::builder()
+                    .uri("/index.html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            String::from_utf8(
+                response
+                    .into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec(),
+            )
+            .unwrap()
+        };
+        assert!(
+            page()
+                .await
+                .contains("window.APPROVAL_VOICE_COMMANDS_ENABLED = false;")
+        );
+
+        let switched = VoiceSwitches {
+            voice_commands: true,
+            voice_decisions: true,
+            ..VoiceSwitches::from_app_config(&config)
+        };
+        reloadable.write().await.voice_switches = switched;
+        let served = page().await;
+        assert!(
+            served.contains("window.APPROVAL_VOICE_COMMANDS_ENABLED = true;"),
+            "{served}"
+        );
+        assert!(
+            served.contains("window.APPROVAL_VOICE_DECISIONS_ENABLED = true;"),
+            "{served}"
+        );
+    }
+
+    #[test]
+    fn the_start_environment_gives_the_page_colour_to_the_web_app_only() {
+        use serde_json::json;
+        use std::collections::HashMap;
+        let dir = tempfile::tempdir().unwrap();
+        let theme = dir.path().join("web/custom-theme/acme");
+        std::fs::create_dir_all(theme.join("locales/de")).unwrap();
+        std::fs::write(theme.join("locales/de/messages.po"), "").unwrap();
+        std::fs::write(
+            theme.join("theme.json"),
+            r##"{"theme":{"light":{"colors":{"shell":{"page":"#fafafa"}}}}}"##,
+        )
+        .unwrap();
+        let mut config = AppConfig::default();
+        config.frontend.web_frontend_bundle_path = dir.path().join("web").display().to_string();
+        config.frontend.theme = Some("acme".into());
+        let branding = crate::distribution::branding::BrandingAssets::from_config(&config);
+
+        let web: HashMap<_, _> = start_environment(&branding, vec!["fr"], true)
+            .into_iter()
+            .collect();
+        assert_eq!(web["THEME_START_COLORS"], json!({ "light": "#fafafa" }));
+        assert_eq!(web["THEME_TRANSLATION_LOCALES"], json!(["de"]));
+        assert_eq!(web["TRANSLATION_OVERRIDE_LOCALES"], json!(["fr"]));
+
+        let pane: HashMap<_, _> = start_environment(&branding, vec![], false)
+            .into_iter()
+            .collect();
+        assert!(!pane.contains_key("THEME_START_COLORS"));
+        assert_eq!(pane["THEME_TRANSLATION_LOCALES"], json!(["de"]));
+    }
+
+    #[test]
+    fn injected_values_cannot_end_the_script_tag() {
+        use serde_json::json;
+        let mut env = FrontedEnvironment::default();
+        env.additional_environment
+            .insert("TEXT".into(), json!("</script><script>alert(1)</script>"));
+        let mut output = Vec::new();
+        inject_environment_script_tag(b"<html><head></head></html>", &mut output, &env, &[], None)
+            .unwrap();
+        let html = String::from_utf8(output).unwrap();
+        assert!(
+            html.contains(r#"window.TEXT = "\u003c/script>\u003cscript>alert(1)\u003c/script>";"#),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn approval_speech_sentences_reach_the_frontend_when_set() {
+        let mut config = AppConfig::default();
+        let get = |config: &AppConfig| {
+            build_frontend_environment(config, FrontendKind::Web)
+                .additional_environment
+                .get("APPROVAL_SPEECH_SENTENCES")
+                .cloned()
+        };
+        assert_eq!(get(&config), None);
+        config.approval_speech.sentences = std::collections::HashMap::from([(
+            "de".to_string(),
+            std::collections::HashMap::from([(
+                "changed".to_string(),
+                "{field} geht {from} {to}.".to_string(),
+            )]),
+        )]);
+        assert_eq!(
+            get(&config),
+            Some(serde_json::json!({"de": {"changed": "{field} geht {from} {to}."}}))
+        );
+    }
+
+    #[test]
+    fn approval_speech_words_reach_web_and_office_addin_merged_when_set() {
+        let mut config = AppConfig::default();
+        let get = |config: &AppConfig, kind| {
+            build_frontend_environment(config, kind)
+                .additional_environment
+                .get("APPROVAL_SPEECH_WORDS")
+                .cloned()
+        };
+        assert_eq!(get(&config, FrontendKind::Web), None);
+        config.approval_speech.words = std::collections::HashMap::from([(
+            "fr".to_string(),
+            erato_config::approval_speech_words::ApprovalSpeechWords {
+                full_card: Some(true),
+                numbers: vec!["zéro".into(), "un".into()],
+                ..Default::default()
+            },
+        )]);
+        let built_in = serde_json::to_value(
+            erato_config::approval_speech_words::language_base().approval_speech_words,
+        )
+        .unwrap();
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let words = get(&config, kind).expect("spoken card words");
+            assert_eq!(words["fr"]["full_card"], Value::Bool(true));
+            assert_eq!(words["fr"]["locale"], serde_json::json!("fr"));
+            assert_eq!(words["fr"]["numbers"], serde_json::json!(["zéro", "un"]));
+            assert_eq!(words["de"], built_in["de"]);
+        }
+    }
+
+    #[test]
+    fn confirmation_phrases_reach_web_and_office_addin_checked_when_set() {
+        let mut config = AppConfig::default();
+        let get = |config: &AppConfig, kind| {
+            build_frontend_environment(config, kind)
+                .additional_environment
+                .get("APPROVAL_VOICE_PHRASES")
+                .cloned()
+        };
+        assert_eq!(get(&config, FrontendKind::Web), None);
+        let phrase = |phrase: &str| erato_config::confirmation_phrases::ConfirmationPhraseConfig {
+            phrase: phrase.to_string(),
+            ..Default::default()
+        };
+        config.approval_voice_decisions.phrases = std::collections::HashMap::from([
+            ("fr".to_string(), phrase("Je confirme l'action")),
+            ("es".to_string(), phrase("Sí")),
+        ]);
+        let words = |words: &[&str]| words.iter().map(|word| word.to_string()).collect();
+        config.approval_voice_commands.words = std::collections::HashMap::from([(
+            "fr".to_string(),
+            erato_config::voice_command_words::VoiceCommandWordLists {
+                yes_particles: words(&["oui"]),
+                casual_approvals: words(&["d'accord"]),
+                ..Default::default()
+            },
+        )]);
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            assert_eq!(
+                get(&config, kind),
+                Some(serde_json::json!({
+                    "de": "Ich bestätige",
+                    "en": "I confirm",
+                    "fr": "Je confirme l'action",
+                }))
+            );
+        }
+    }
+
+    #[test]
+    fn spoken_number_words_reach_the_frontend_when_set() {
+        let mut config = AppConfig::default();
+        let get = |config: &AppConfig| {
+            build_frontend_environment(config, FrontendKind::Web)
+                .additional_environment
+                .get("SPOKEN_NUMBER_WORDS")
+                .cloned()
+        };
+        assert_eq!(get(&config), None);
+        config.spoken_number_words = std::collections::HashMap::from([(
+            "de".to_string(),
+            erato_config::config::SpokenNumberWordsConfig {
+                numbers: std::collections::HashMap::from([("zwanzig".to_string(), 20)]),
+                joiners: vec!["und".to_string()],
+                ..Default::default()
+            },
+        )]);
+        let words = get(&config).expect("number words");
+        assert_eq!(words["de"]["numbers"], serde_json::json!({"zwanzig": 20}));
+        assert_eq!(words["de"]["joiners"], serde_json::json!(["und"]));
+    }
+
+    #[test]
+    fn teams_app_name_is_exposed_only_with_the_bot() {
+        let mut config = AppConfig::default();
+        config.integrations.ms_office.teams.manifest.short_name = "Hugo".into();
+        let environment = build_frontend_environment(&config, FrontendKind::Web);
+        assert_eq!(
+            environment
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_TEAMS_APP_NAME),
+            None
+        );
+
+        config.integrations.ms_office.teams.bot.enabled = true;
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let environment = build_frontend_environment(&config, kind);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_TEAMS_APP_NAME),
+                Some(&Value::String("Hugo".into()))
+            );
+        }
+    }
+
+    #[test]
+    fn sharepoint_file_search_toggle_is_exposed_to_frontends() {
+        let mut config = AppConfig::default();
+        assert!(config.integrations.sharepoint.file_search_enabled);
+        for enabled in [true, false] {
+            config.integrations.sharepoint.file_search_enabled = enabled;
+            let environment = build_frontend_environment(&config, FrontendKind::Web);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_SHAREPOINT_FILE_SEARCH_ENABLED),
+                Some(&Value::Bool(enabled))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn office_branding_is_served_at_stable_urls_with_actual_content_types() {
+        use ::axum::{Extension, body::Body, http::Request};
+        use http_body_util::BodyExt;
+        let dir = tempfile::tempdir().unwrap();
+        let theme = dir.path().join("web/custom-theme/acme");
+        std::fs::create_dir_all(&theme).unwrap();
+        std::fs::create_dir_all(dir.path().join("office")).unwrap();
+        std::fs::write(theme.join("icon.png"), b"theme-png").unwrap();
+        std::fs::write(theme.join("theme.json"), br#"{"name":"Acme","theme":{}}"#).unwrap();
+        std::fs::create_dir_all(theme.join("locales/en")).unwrap();
+        std::fs::write(theme.join("locales/en/messages.po"), "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"branding.assistant_name\"\nmsgstr \"Acme\"\n").unwrap();
+        let mut config = AppConfig::default();
+        config.frontend.theme = Some("acme".into());
+        config.frontend.web_frontend_bundle_path = dir.path().join("web").display().to_string();
+        config.frontend.favicon_path = "/public/common/custom-theme/acme/icon.png".into();
+        config.frontend.translation_po_compilation_mode =
+            crate::config::TranslationPoCompilationMode::JustInTime;
+        config.integrations.ms_office.addin.enabled = true;
+        config.integrations.ms_office.addin.frontend_bundle_path =
+            dir.path().join("office").display().to_string();
+        config
+            .integrations
+            .ms_office
+            .addin
+            .manifest
+            .icon_source_path = Some("./icon.png".into());
+        let distribution = Distribution::load(&config);
+        let registry = std::sync::Arc::new(build_frontend_registry(
+            &config,
+            &distribution,
+            &Default::default(),
+        ));
+        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+            crate::distribution::runtime::ReloadableAppState::new(
+                &config,
+                &distribution,
+                crate::services::mcp_manager::McpServers::new(&config),
+            ),
+        ));
+        for (asset, content_type, expected) in [
+            ("theme.json", "application/json", "Acme"),
+            ("locales/en/messages.json", "application/json", "Acme"),
+        ] {
+            let response = serve_files_with_script(
+                Extension(registry.clone()),
+                Extension(reloadable.clone()),
+                Request::builder()
+                    .uri(format!("/public/common/custom-theme/acme/{asset}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["content-type"], content_type);
+            assert!(
+                String::from_utf8(
+                    response
+                        .into_body()
+                        .collect()
+                        .await
+                        .unwrap()
+                        .to_bytes()
+                        .to_vec()
+                )
+                .unwrap()
+                .contains(expected)
+            );
+        }
+        for mount in [OFFICE_ADDIN_MOUNT_PATH, OFFICE_ADDIN_LEGACY_MOUNT_PATH] {
+            for asset in [
+                "favicon.svg",
+                "favicon.ico",
+                "assets/color-icon-192x192.png",
+            ] {
+                let response = serve_files_with_script(
+                    Extension(registry.clone()),
+                    Extension(reloadable.clone()),
+                    Request::builder()
+                        .uri(format!("{mount}/{asset}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(response.status(), 200);
+                assert_eq!(response.headers()["content-type"], "image/png");
+                assert_eq!(response.headers()["cache-control"], "no-cache");
+                assert_eq!(
+                    response
+                        .into_body()
+                        .collect()
+                        .await
+                        .unwrap()
+                        .to_bytes()
+                        .as_ref(),
+                    b"theme-png"
+                );
+            }
+        }
+        let environment = build_frontend_environment(&config, FrontendKind::OfficeAddin);
+        let input = br#"<html><head><link rel="icon" href="/old.ico"></head></html>"#;
+        let mut output = Vec::new();
+        inject_environment_script_tag(input, &mut output, &environment, &[], None).unwrap();
+        assert!(
+            String::from_utf8(output)
+                .unwrap()
+                .contains(r#"href="/public/platform-office-addin/favicon.svg""#)
+        );
+    }
+
+    #[test]
+    fn typed_branding_overrides_legacy_values_on_every_frontend() {
+        let mut config = AppConfig::default();
+        config.frontend.logo_path = Some("/typed.svg".into());
+        config.frontend.logo_dark_path = Some("/typed-dark.svg".into());
+        config.frontend.assistant_avatar_path = Some("/typed-avatar.svg".into());
+        for (key, expected) in [
+            ("THEME_LOGO_PATH", "/typed.svg"),
+            ("THEME_LOGO_DARK_PATH", "/typed-dark.svg"),
+            ("THEME_ASSISTANT_AVATAR_PATH", "/typed-avatar.svg"),
+        ] {
+            config
+                .frontend
+                .additional_environment
+                .insert(key.into(), Value::String("/legacy.svg".into()));
+            for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+                let mut output = Vec::new();
+                inject_environment_script_tag(
+                    b"<html><head></head></html>",
+                    &mut output,
+                    &build_frontend_environment(&config, kind),
+                    &[],
+                    None,
+                )
+                .unwrap();
+                let output = String::from_utf8(output).unwrap();
+                assert!(output.contains(&format!("window.{key} = \"{expected}\";")));
+                assert!(!output.contains(&format!("window.{key} = \"/legacy.svg\";")));
+            }
+        }
+    }
+
+    #[test]
+    fn branding_overview_exposes_manifest_urls_but_not_local_sources() {
+        let mut config = AppConfig::default();
+        config.integrations.ms_office.addin.enabled = true;
+        config.integrations.ms_office.addin.manifest.icon_path =
+            "https://example.com/icon.png".into();
+        config
+            .integrations
+            .ms_office
+            .addin
+            .manifest
+            .icon_source_path = Some("private-source.png".into());
+        config.integrations.ms_office.teams.manifest.outline_icon =
+            "assets/custom-outline.png".into();
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let env = build_frontend_environment(&config, kind);
+            let overview = env.additional_environment.get("BRANDING_OVERVIEW").unwrap();
+            assert_eq!(overview["officeEnabled"], true);
+            assert_eq!(overview["office"]["icon"], "https://example.com/icon.png");
+            assert_eq!(overview["teams"]["outline"], "assets/custom-outline.png");
+            assert!(!overview.to_string().contains("private-source.png"));
+        }
+    }
+
+    #[test]
+    fn favicon_path_is_injected_into_frontend_environment() {
+        let mut config = AppConfig::default();
+        for path in ["/favicon.svg", "/public/common/custom-theme/acme/icon.png"] {
+            config.frontend.favicon_path = path.to_string();
+            let environment = build_frontend_environment(&config, FrontendKind::Web);
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_FAVICON_PATH),
+                Some(&Value::String(path.to_string()))
+            );
+            let input = br#"<html><head><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple.png"></head></html>"#;
+            let mut output = Vec::new();
+            inject_environment_script_tag(input, &mut output, &environment, &[], None).unwrap();
+            let output = String::from_utf8(output).unwrap();
+            if path == "/favicon.svg" {
+                assert!(output.contains(r#"href="/favicon.ico" sizes="any""#));
+                assert!(output.contains(r#"href="/favicon.svg" type="image/svg+xml""#));
+            } else {
+                assert_eq!(output.matches(&format!("href=\"{path}\"")).count(), 3);
+                assert!(!output.contains("image/svg+xml"));
+                assert!(!output.contains("sizes="));
+            }
+            if path == "/favicon.svg" {
+                assert!(output.contains(r#"rel="apple-touch-icon" href="/apple.png""#));
+            }
+        }
+    }
+
+    #[test]
+    fn mcp_visibility_inherits_and_overrides_for_both_frontends() {
+        for parent in [false, true] {
+            for chat in [None, Some(false), Some(true)] {
+                for assistant in [None, Some(false), Some(true)] {
+                    let mut config = AppConfig::default();
+                    config.mcp_servers_global.show_frontend_tab = parent;
+                    config.mcp_servers_global.show_in_chat_input = chat;
+                    config.mcp_servers_global.show_in_assistant_editor = assistant;
+                    for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+                        let environment = build_frontend_environment(&config, kind);
+                        for (key, expected) in [
+                            (FRONTEND_ENV_KEY_MCP_SERVERS_TAB_ENABLED, parent),
+                            (
+                                FRONTEND_ENV_KEY_MCP_SERVERS_IN_CHAT_INPUT_ENABLED,
+                                chat.unwrap_or(parent),
+                            ),
+                            (
+                                FRONTEND_ENV_KEY_MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED,
+                                assistant.unwrap_or(parent),
+                            ),
+                        ] {
+                            assert_eq!(
+                                environment.additional_environment.get(key),
+                                Some(&Value::Bool(expected))
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn desktop_sidecar_endpoint_matches_bootstrap_for_both_frontends() {
         let mut config = AppConfig::default();
         config.desktop_sidecar.port = Some(23124);
+        config.desktop_sidecar.launch_suffix = Some("-staging".into());
         config.frontend.additional_environment.insert(
             "DESKTOP_SIDECAR_URL".into(),
             Value::String("http://127.0.0.1:23123/erato/sidecar/rpc".into()),
@@ -1101,6 +2535,12 @@ mod tests {
             let scheme = if tls { "https" } else { "http" };
             for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
                 let environment = build_frontend_environment(&config, kind);
+                assert_eq!(
+                    environment
+                        .additional_environment
+                        .get("DESKTOP_SIDECAR_WINDOWS_LAUNCH_SCHEME"),
+                    Some(&Value::String("erato-launch-staging".into()))
+                );
                 let values: Vec<_> = environment
                     .additional_environment
                     .iter()
@@ -1117,6 +2557,85 @@ mod tests {
         }
     }
 
+    #[test]
+    fn office_addin_default_settings_are_only_emitted_to_the_office_addin() {
+        let mut config = AppConfig::default();
+        assert_eq!(
+            build_frontend_environment(&config, FrontendKind::OfficeAddin)
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS),
+            Some(&serde_json::json!({
+                "mode": "ask",
+                "compose_inherits_from_read": true,
+                "word_include_document": true,
+                "word_apply": {
+                    "pc": {"in_place": true, "whole_document_import": "allowed", "package_read": true},
+                    "mac": {"in_place": true, "whole_document_import": "allowed", "package_read": true},
+                    "web": {"in_place": true, "whole_document_import": "off", "package_read": true},
+                },
+                "comment_label": "Erato AI:",
+                "comment_author": "user",
+                "comment_author_enforced": false,
+                "comment_assistant_author": "Erato (AI) for {user}",
+                "comment_writes": {
+                    "add": null,
+                    "respond": null,
+                    "modify": null,
+                    "assistant_author": null,
+                    "max_rows": {"add": null, "respond": null, "modify": null},
+                },
+            }))
+        );
+
+        let default_settings = &mut config.integrations.ms_office.addin.default_settings;
+        default_settings.mode = crate::config::MsOfficeAddinSessionMode::Resume;
+        default_settings.compose_inherits_from_read = false;
+        default_settings.word_include_document = false;
+        default_settings.word_apply.mac.in_place = Some(false);
+        default_settings.word_apply.web.whole_document_import =
+            Some(crate::config::MsOfficeAddinWordWholeDocumentImport::Off);
+        default_settings.word_apply.web.package_read = Some(false);
+        default_settings.comment_label = "KI:".to_string();
+        default_settings.comment_author = crate::config::MsOfficeAddinCommentAuthor::Assistant;
+        default_settings.comment_author_enforced = true;
+        default_settings.comment_assistant_author = "Erato (KI) für {user}".to_string();
+        default_settings.comment_writes.respond =
+            Some(crate::config::MsOfficeAddinCommentWriteMode::Copy);
+        default_settings.comment_writes.assistant_author = Some(false);
+        default_settings.comment_writes.max_rows.add = Some(10);
+        assert_eq!(
+            build_frontend_environment(&config, FrontendKind::OfficeAddin)
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS),
+            Some(&serde_json::json!({
+                "mode": "resume",
+                "compose_inherits_from_read": false,
+                "word_include_document": false,
+                "word_apply": {
+                    "pc": {"in_place": true, "whole_document_import": "allowed", "package_read": true},
+                    "mac": {"in_place": false, "whole_document_import": "allowed", "package_read": true},
+                    "web": {"in_place": true, "whole_document_import": "off", "package_read": false},
+                },
+                "comment_label": "KI:",
+                "comment_author": "assistant",
+                "comment_author_enforced": true,
+                "comment_assistant_author": "Erato (KI) für {user}",
+                "comment_writes": {
+                    "add": null,
+                    "respond": "copy",
+                    "modify": null,
+                    "assistant_author": false,
+                    "max_rows": {"add": 10, "respond": null, "modify": null},
+                },
+            }))
+        );
+        assert!(
+            !build_frontend_environment(&config, FrontendKind::Web)
+                .additional_environment
+                .contains_key(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS)
+        );
+    }
+
     fn served_frontend(mount_path: &str, enabled: bool) -> ServedFrontend {
         ServedFrontend {
             bundle_path: "./public".to_string(),
@@ -1129,6 +2648,7 @@ mod tests {
             rewrites: Vec::new(),
             content_security_policy: Some(HeaderValue::from_static("frame-ancestors 'self'")),
             import_map_json: None,
+            fingerprinted_files: FingerprintedFiles::default(),
         }
     }
 
@@ -1148,7 +2668,7 @@ mod tests {
     }
 
     #[test]
-    fn content_security_policy_includes_outlook_and_teams_when_office_addin_is_enabled() {
+    fn content_security_policy_includes_outlook_teams_and_word_when_office_addin_is_enabled() {
         let mut config = AppConfig::default();
         config.integrations.ms_office.addin.enabled = true;
 
@@ -1159,7 +2679,8 @@ mod tests {
                 " https://outlook.office.com https://outlook.cloud.microsoft",
                 " https://teams.microsoft.com https://*.teams.microsoft.com",
                 " https://*.microsoft365.com https://*.office.com https://*.cloud.microsoft",
-                " https://outlook.office365.com https://outlook-sdf.office365.com"
+                " https://outlook.office365.com https://outlook-sdf.office365.com",
+                " https://*.officeapps.live.com https://*.sharepoint.com"
             ))
         );
     }
@@ -1234,6 +2755,27 @@ mod tests {
     }
 
     #[test]
+    fn reduced_ui_controls_are_exposed_to_the_frontend() {
+        for enabled in [true, false] {
+            let mut config = AppConfig::default();
+            config.frontend.enable_message_editing = enabled;
+            config.frontend.enable_message_regeneration = enabled;
+            config.frontend.enable_chat_history_filters = enabled;
+            let environment = build_frontend_environment(&config, FrontendKind::Web);
+            for key in [
+                FRONTEND_ENV_KEY_MESSAGE_EDITING_ENABLED,
+                FRONTEND_ENV_KEY_MESSAGE_REGENERATION_ENABLED,
+                FRONTEND_ENV_KEY_CHAT_HISTORY_FILTERS_ENABLED,
+            ] {
+                assert_eq!(
+                    environment.additional_environment.get(key),
+                    Some(&Value::Bool(enabled))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn chat_input_empty_state_layout_is_exposed_to_the_frontend() {
         let default_environment =
             build_frontend_environment(&AppConfig::default(), FrontendKind::Web);
@@ -1255,12 +2797,70 @@ mod tests {
         );
     }
 
+    /// The async gate is derived, so it must track `run_modes` rather than
+    /// being a flag of its own that a deployment can set inconsistently.
+    ///
+    /// Both halves matter: a deployment with `async` configured but the whole
+    /// task route off must not advertise it, and one with the route on but
+    /// only `wait` offered must not either.
+    #[test]
+    fn delegation_tasks_allow_async_follows_run_modes() {
+        let cases = [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+        ];
+        for (tasks_enabled, offers_async, expected) in cases {
+            let mut config = AppConfig::default();
+            config.delegation.tasks.enabled = tasks_enabled;
+            config.delegation.tasks.run_modes = if offers_async {
+                vec![
+                    erato_config::config::TaskRunMode::Wait,
+                    erato_config::config::TaskRunMode::Async,
+                ]
+            } else {
+                vec![erato_config::config::TaskRunMode::Wait]
+            };
+
+            for frontend_kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+                let environment = build_frontend_environment(&config, frontend_kind);
+                assert_eq!(
+                    environment
+                        .additional_environment
+                        .get(FRONTEND_ENV_KEY_DELEGATION_TASKS_ALLOW_ASYNC),
+                    Some(&Value::Bool(expected)),
+                    "enabled={tasks_enabled} offers_async={offers_async} on {frontend_kind:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn assistant_description_display_is_injected_for_both_frontends() {
+        for mode in ["none", "truncated", "full"] {
+            let mut config = AppConfig::default();
+            config.assistants.tools_menu_description_display =
+                serde_json::from_value(Value::String(mode.to_string())).unwrap();
+            for frontend_kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+                let environment = build_frontend_environment(&config, frontend_kind);
+                assert_eq!(
+                    environment
+                        .additional_environment
+                        .get("ASSISTANTS_TOOLS_MENU_DESCRIPTION_DISPLAY"),
+                    Some(&Value::String(mode.to_string()))
+                );
+            }
+        }
+    }
+
     #[test]
     fn assistants_delegation_enabled_is_injected_for_both_frontends() {
         let mut config = AppConfig::default();
         config.assistants.enabled = true;
         config.delegation.assistants.enabled = true;
         config.delegation.allow_background = true;
+        config.delegation.assistants.dedicated_picker = true;
 
         for frontend_kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
             let environment = build_frontend_environment(&config, frontend_kind);
@@ -1268,6 +2868,12 @@ mod tests {
                 environment
                     .additional_environment
                     .get(FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED),
+                Some(&Value::Bool(true))
+            );
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER),
                 Some(&Value::Bool(true))
             );
             assert_eq!(
@@ -1299,6 +2905,35 @@ mod tests {
                 Some(&Value::Bool(true))
             );
         }
+    }
+
+    #[test]
+    fn chat_created_via_sources_follow_enabled_integrations() {
+        let sources = |config: &AppConfig| {
+            build_frontend_environment(config, FrontendKind::Web)
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_CHAT_CREATED_VIA_SOURCES)
+                .cloned()
+        };
+
+        let mut config = AppConfig::default();
+        assert_eq!(sources(&config), Some(serde_json::json!(["web", "legacy"])));
+
+        config.integrations.ms_office.addin.enabled = true;
+        config.integrations.ms_office.teams.enabled = true;
+        config.integrations.ms_office.teams.bot.enabled = true;
+        assert_eq!(
+            sources(&config),
+            Some(serde_json::json!([
+                "web",
+                "outlook",
+                "word",
+                "office_addin",
+                "ms_teams_tab",
+                "ms_teams_bot",
+                "legacy"
+            ]))
+        );
     }
 
     #[test]
@@ -1342,14 +2977,17 @@ mod tests {
 
     #[test]
     fn specific_mount_path_matches_before_root() {
-        let distribution = Distribution::load(&AppConfig::default());
         let registry = FrontendRegistry {
+            configured_voices: ConfiguredVoices::default(),
             frontends: vec![
                 served_frontend("/public/platform-office-addin", true),
                 served_frontend("/office-addin", true),
                 served_frontend("/", true),
             ],
-            translations: distribution.translations,
+            branding: crate::distribution::branding::BrandingAssets::from_config(
+                &AppConfig::default(),
+            ),
+            file_etags: crate::frontend_static_files::FileEtags::default(),
         };
 
         let frontend = registry
@@ -1360,13 +2998,16 @@ mod tests {
 
     #[test]
     fn disabled_specific_mount_path_does_not_fall_back_to_root() {
-        let distribution = Distribution::load(&AppConfig::default());
         let registry = FrontendRegistry {
+            configured_voices: ConfiguredVoices::default(),
             frontends: vec![
                 served_frontend("/office-addin", false),
                 served_frontend("/", true),
             ],
-            translations: distribution.translations,
+            branding: crate::distribution::branding::BrandingAssets::from_config(
+                &AppConfig::default(),
+            ),
+            file_etags: crate::frontend_static_files::FileEtags::default(),
         };
 
         assert!(registry.resolve("/office-addin").is_none());
@@ -1404,7 +3045,7 @@ mod tests {
             bundle_dir.path().to_string_lossy().into_owned();
 
         let distribution = Distribution::load(&config);
-        let registry = build_frontend_registry(&config, &distribution);
+        let registry = build_frontend_registry(&config, &distribution, &Default::default());
         let legacy_frontend = registry
             .frontends
             .iter()
@@ -1565,37 +3206,506 @@ mod tests {
         assert!(runtime_script_index < kit_script_index);
         assert!(kit_script_index < main_script_index);
     }
-    #[test]
-    fn deployment_version_etag_for_jit_i18n_messages_json_uses_runtime_cache_buster() {
-        let deployment_version =
-            DeploymentVersion(Some("deployment-123".to_string()), "abcdef".to_string());
 
+    #[tokio::test]
+    async fn jit_messages_json_revalidation_returns_recompiled_catalog_after_po_change() {
+        use ::axum::http::{Request, header};
+        use ::axum::{Extension, body::Body};
+        use http_body_util::BodyExt;
+        let dir = tempfile::tempdir().unwrap();
+        let web = dir.path().join("web");
+        let locale = web.join("public/common/locales/de");
+        std::fs::create_dir_all(&locale).unwrap();
+        std::fs::write(web.join("404.html"), "Not Found").unwrap();
+        let po_path = locale.join("messages.po");
+        std::fs::write(
+            &po_path,
+            "#. js-lingui-explicit-id\nmsgid \"common.cancel\"\nmsgstr \"Abbrechen\"\n",
+        )
+        .unwrap();
+        let mut config = AppConfig::default();
+        config.frontend.web_frontend_bundle_path = web.display().to_string();
+        config.frontend.translation_po_compilation_mode =
+            crate::config::TranslationPoCompilationMode::JustInTime;
+        let distribution = Distribution::load(&config);
+        let registry = std::sync::Arc::new(build_frontend_registry(
+            &config,
+            &distribution,
+            &Default::default(),
+        ));
+        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+            crate::distribution::runtime::ReloadableAppState::new(
+                &config,
+                &distribution,
+                crate::services::mcp_manager::McpServers::new(&config),
+            ),
+        ));
+        let request = |if_none_match: Option<&str>| {
+            let mut request = Request::builder().uri("/public/common/locales/de/messages.json");
+            if let Some(etag) = if_none_match {
+                request = request.header(header::IF_NONE_MATCH, etag);
+            }
+            serve_files_with_script(
+                Extension(registry.clone()),
+                Extension(reloadable.clone()),
+                request.body(Body::empty()).unwrap(),
+            )
+        };
+
+        let response = request(None).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let etag = response.headers()[header::ETAG]
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(request(Some(&etag)).await.unwrap().status(), 304);
+
+        std::fs::write(
+            &po_path,
+            "#. js-lingui-explicit-id\nmsgid \"common.cancel\"\nmsgstr \"Abbrechen\"\n\n\
+             #. js-lingui-explicit-id\nmsgid \"common.close\"\nmsgstr \"Schließen\"\n",
+        )
+        .unwrap();
+        let response = request(Some(&etag)).await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_ne!(response.headers()[header::ETAG], etag.as_str());
+        let body: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
         assert_eq!(
-            deployment_version
-                .etag_value_for_path(
-                    "/public/common/locales/de/messages.json",
-                    TranslationPoCompilationMode::JustInTime
+            body["messages"]["common.close"],
+            serde_json::json!(["Schließen"])
+        );
+    }
+
+    /// Serves the requests the way the router does, through the compression
+    /// layer, with a web bundle and an add-in bundle laid out as the build
+    /// writes them.
+    struct FileServingFixture {
+        _dir: tempfile::TempDir,
+        web: std::path::PathBuf,
+        registry: std::sync::Arc<FrontendRegistry>,
+        reloadable:
+            std::sync::Arc<tokio::sync::RwLock<crate::distribution::runtime::ReloadableAppState>>,
+    }
+
+    const FINGERPRINTED_SCRIPT: &str = "public/common/assets/app-Cf4s1aiG.js";
+
+    impl FileServingFixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let web = dir.path().join("web");
+            let office = dir.path().join("office");
+            let kit = dir.path().join("kits/example");
+            let script_body = "console.log('erato');\n".repeat(100);
+            for (root, files) in [
+                (
+                    &web,
+                    vec![
+                        ("index.html", format!("<html><head></head><body>{}</body></html>", "<p>x</p>".repeat(200))),
+                        ("404.html", "<html><head></head><body>missing</body></html>".to_string()),
+                        (
+                            ".vite/manifest.json",
+                            serde_json::json!({ "index.html": { "file": FINGERPRINTED_SCRIPT } }).to_string(),
+                        ),
+                        (FINGERPRINTED_SCRIPT, script_body.clone()),
+                        ("public/common/assets/app-Cf4s1aiG.js.br", "br-copy".to_string()),
+                        ("public/common/assets/app-Cf4s1aiG.js.gz", "gz-copy".to_string()),
+                        ("public/common/assets/unlisted-Zz9Yy8Xx.js", script_body.clone()),
+                        (
+                            "public/common/assets/unlisted-Zz9Yy8Xx.js.br",
+                            "stale-copy".to_string(),
+                        ),
+                        ("public/common/voice-runtime/manifest.json", format!("{{\"files\":\"{}\"}}", "a".repeat(2000))),
+                        ("custom-theme/acme/theme.json", r#"{"name":"Acme","theme":{}}"#.to_string()),
+                        // The image nests the add-in build inside the web build.
+                        (
+                            "platform-office-addin/.vite/manifest.json",
+                            serde_json::json!({ "index.html": { "file": "assets/main-AbCdEf12.js" } }).to_string(),
+                        ),
+                    ],
+                ),
+                (
+                    &kit,
+                    vec![
+                        ("index-Ab12Cd34.js", script_body.clone()),
+                        ("style.css", "a{color:red}".to_string()),
+                        ("commands.html", "<html><body>commands</body></html>".to_string()),
+                        (".vite/manifest.json", "{}".to_string()),
+                    ],
+                ),
+                (
+                    &office,
+                    vec![
+                        ("index.html", "<html><head></head><body>pane</body></html>".to_string()),
+                        ("404.html", "<html><head></head><body>missing</body></html>".to_string()),
+                        (
+                            ".vite/manifest.json",
+                            serde_json::json!({ "index.html": { "file": "assets/main-AbCdEf12.js" } }).to_string(),
+                        ),
+                        ("assets/main-AbCdEf12.js", script_body.clone()),
+                        ("assets/ribbon-icon-16.png", "png".to_string()),
+                    ],
+                ),
+            ] {
+                for (path, content) in files {
+                    let path = root.join(path);
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::write(path, content).unwrap();
+                }
+            }
+            let mut config = AppConfig::default();
+            config.frontend.theme = Some("acme".into());
+            config.frontend.web_frontend_bundle_path = web.display().to_string();
+            config.integrations.ms_office.addin.enabled = true;
+            config.integrations.ms_office.addin.frontend_bundle_path = office.display().to_string();
+            config.frontend.component_kits.directory =
+                dir.path().join("kits").display().to_string();
+            let distribution = Distribution::load(&config);
+            let registry = std::sync::Arc::new(build_frontend_registry(
+                &config,
+                &distribution,
+                &Default::default(),
+            ));
+            let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+                crate::distribution::runtime::ReloadableAppState::new(
+                    &config,
+                    &distribution,
+                    crate::services::mcp_manager::McpServers::new(&config),
+                ),
+            ));
+            Self {
+                _dir: dir,
+                web,
+                registry,
+                reloadable,
+            }
+        }
+
+        async fn get(
+            &self,
+            path: &str,
+            headers: &[(&str, &str)],
+        ) -> (::axum::http::Response<()>, Vec<u8>) {
+            use http_body_util::BodyExt;
+            use tower::ServiceExt;
+            let mut request = ::axum::http::Request::builder().uri(path);
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let mut request = request.body(::axum::body::Body::empty()).unwrap();
+            request.extensions_mut().insert(self.registry.clone());
+            request.extensions_mut().insert(self.reloadable.clone());
+            let response = frontend_files_service().oneshot(request).await.unwrap();
+            let (parts, body) = response.into_parts();
+            let body = body.collect().await.unwrap().to_bytes().to_vec();
+            (::axum::http::Response::from_parts(parts, ()), body)
+        }
+    }
+
+    fn header<'a>(response: &'a ::axum::http::Response<()>, name: &str) -> Option<&'a str> {
+        response
+            .headers()
+            .get(name)
+            .map(|value| value.to_str().unwrap())
+    }
+
+    #[tokio::test]
+    async fn fingerprinted_files_are_kept_for_a_year_and_sent_precompressed() {
+        let fixture = FileServingFixture::new();
+        let path = format!("/{FINGERPRINTED_SCRIPT}");
+
+        let (response, body) = fixture.get(&path, &[("accept-encoding", "gzip, br")]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            header(&response, "cache-control"),
+            Some(crate::frontend_static_files::IMMUTABLE_CACHE_CONTROL)
+        );
+        assert_eq!(header(&response, "content-encoding"), Some("br"));
+        assert_eq!(body, b"br-copy");
+        assert!(
+            header(&response, "vary")
+                .unwrap()
+                .contains("accept-encoding")
+        );
+        assert_eq!(header(&response, "accept-ranges"), None);
+        let weak_etag = header(&response, "etag").unwrap().to_string();
+        assert!(weak_etag.starts_with("W/\""), "{weak_etag}");
+
+        let (response, body) = fixture.get(&path, &[("accept-encoding", "gzip")]).await;
+        assert_eq!(header(&response, "content-encoding"), Some("gzip"));
+        assert_eq!(body, b"gz-copy");
+
+        let (response, body) = fixture.get(&path, &[]).await;
+        assert_eq!(header(&response, "content-encoding"), None);
+        assert_eq!(body.len(), "console.log('erato');\n".len() * 100);
+        let strong_etag = header(&response, "etag").unwrap().to_string();
+        assert_eq!(format!("W/{strong_etag}"), weak_etag);
+        assert!(
+            header(&response, "vary")
+                .unwrap()
+                .contains("accept-encoding")
+        );
+
+        let (response, _) = fixture
+            .get(
+                &path,
+                &[("if-none-match", &weak_etag), ("accept-encoding", "br")],
+            )
+            .await;
+        assert_eq!(response.status(), 304);
+        assert_eq!(header(&response, "etag"), Some(weak_etag.as_str()));
+        assert_eq!(
+            header(&response, "cache-control"),
+            Some(crate::frontend_static_files::IMMUTABLE_CACHE_CONTROL)
+        );
+    }
+
+    #[tokio::test]
+    async fn byte_ranges_come_from_the_uncompressed_file() {
+        let fixture = FileServingFixture::new();
+
+        let (response, body) = fixture
+            .get(
+                &format!("/{FINGERPRINTED_SCRIPT}"),
+                &[("accept-encoding", "br, gzip"), ("range", "bytes=0-6")],
+            )
+            .await;
+
+        assert_eq!(response.status(), 206);
+        assert_eq!(header(&response, "content-encoding"), None);
+        assert_eq!(body, b"console");
+        let etag = header(&response, "etag").unwrap().to_string();
+        assert!(!etag.starts_with("W/"));
+
+        for (if_range, expected_status) in [
+            (etag.clone(), 206),
+            (format!("W/{etag}"), 200),
+            ("\"older\"".to_string(), 200),
+            ("Fri, 01 Jan 2100 00:00:00 GMT".to_string(), 200),
+        ] {
+            let (response, _) = fixture
+                .get(
+                    &format!("/{FINGERPRINTED_SCRIPT}"),
+                    &[("range", "bytes=0-6"), ("if-range", &if_range)],
                 )
-                .as_deref(),
-            Some("\"deployment-123-abcdef\"")
+                .await;
+            assert_eq!(response.status(), expected_status, "If-Range {if_range}");
+        }
+    }
+
+    #[tokio::test]
+    async fn other_bundle_files_are_checked_on_each_use_by_content() {
+        let fixture = FileServingFixture::new();
+        let path = "/public/common/assets/unlisted-Zz9Yy8Xx.js";
+
+        for other in [path, "/public/common/voice-runtime/manifest.json"] {
+            let (response, _) = fixture.get(other, &[]).await;
+            assert_eq!(response.status(), 200, "{other}");
+            assert_eq!(
+                header(&response, "cache-control"),
+                Some("no-cache"),
+                "{other}"
+            );
+        }
+        let (response, _) = fixture.get(path, &[]).await;
+        let etag = header(&response, "etag").unwrap().to_string();
+        let (_, body) = fixture.get(path, &[("accept-encoding", "br")]).await;
+        assert_ne!(
+            body, b"stale-copy",
+            "build-time copies are used only for fingerprinted files"
+        );
+
+        let (response, _) = fixture.get(path, &[("if-none-match", &etag)]).await;
+        assert_eq!(
+            response.status(),
+            304,
+            "unchanged file after a server update"
+        );
+
+        std::fs::write(
+            fixture
+                .web
+                .join("public/common/assets/unlisted-Zz9Yy8Xx.js"),
+            "changed();",
+        )
+        .unwrap();
+        let (response, body) = fixture
+            .get(
+                path,
+                &[
+                    ("if-none-match", &etag),
+                    ("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT"),
+                ],
+            )
+            .await;
+        assert_eq!(
+            response.status(),
+            200,
+            "If-None-Match outranks If-Modified-Since"
+        );
+        assert_eq!(body, b"changed();");
+    }
+
+    #[tokio::test]
+    async fn files_without_a_precompressed_copy_are_compressed_on_the_fly() {
+        use std::io::Read;
+        let fixture = FileServingFixture::new();
+        let path = "/public/common/voice-runtime/manifest.json";
+
+        let (plain_response, plain) = fixture.get(path, &[]).await;
+        let (response, body) = fixture.get(path, &[("accept-encoding", "gzip")]).await;
+
+        assert_eq!(header(&response, "content-encoding"), Some("gzip"));
+        assert!(
+            header(&response, "vary")
+                .unwrap()
+                .contains("accept-encoding")
         );
         assert_eq!(
-            deployment_version
-                .etag_value_for_path(
-                    "/public/common/locales/de/messages.json",
-                    TranslationPoCompilationMode::Precompiled
-                )
-                .as_deref(),
-            Some("\"deployment-123\"")
+            header(&response, "etag").unwrap(),
+            format!("W/{}", header(&plain_response, "etag").unwrap())
         );
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(body.as_slice())
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, plain);
+    }
+
+    #[tokio::test]
+    async fn pages_stay_never_kept_and_are_compressed() {
+        let fixture = FileServingFixture::new();
+
+        for path in ["/", "/public/platform-office-addin/"] {
+            let (response, _) = fixture.get(path, &[("accept-encoding", "br")]).await;
+            assert_eq!(response.status(), 200, "{path}");
+            assert_eq!(
+                header(&response, "cache-control"),
+                Some("no-cache, no-store, must-revalidate, private"),
+                "{path}"
+            );
+            assert_eq!(header(&response, "etag"), None, "{path}");
+        }
+        let (response, body) = fixture.get("/", &[("accept-encoding", "gzip")]).await;
+        assert_eq!(header(&response, "content-encoding"), Some("gzip"));
+        let mut page = String::new();
+        std::io::Read::read_to_string(
+            &mut flate2::read::GzDecoder::new(body.as_slice()),
+            &mut page,
+        )
+        .unwrap();
+        assert!(
+            page.contains("<script"),
+            "environment injected before compression"
+        );
+
+        let (response, _) = fixture
+            .get(
+                "/",
+                &[("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT")],
+            )
+            .await;
+        assert_eq!(response.status(), 200);
         assert_eq!(
-            deployment_version
-                .etag_value_for_path(
-                    "/public/common/assets/index.js",
-                    TranslationPoCompilationMode::JustInTime
-                )
-                .as_deref(),
-            Some("\"deployment-123\"")
+            header(&response, "cache-control"),
+            Some("no-cache, no-store, must-revalidate, private")
         );
+    }
+
+    #[tokio::test]
+    async fn build_manifests_are_not_served() {
+        let fixture = FileServingFixture::new();
+
+        for path in [
+            "/.vite/manifest.json",
+            "//.vite/manifest.json",
+            "/./.vite/manifest.json",
+            "/%2Evite/manifest.json",
+            "/public/platform-office-addin/.vite/manifest.json",
+            "/public/platform-office-addin//.vite/manifest.json",
+            "/platform-office-addin/.vite/manifest.json",
+            "/public/component-kits/example/.vite/manifest.json",
+        ] {
+            let (response, _) = fixture.get(path, &[]).await;
+            assert_eq!(response.status(), 404, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn office_addin_files_follow_the_addin_build_manifest() {
+        let fixture = FileServingFixture::new();
+
+        let (response, _) = fixture
+            .get("/public/platform-office-addin/assets/main-AbCdEf12.js", &[])
+            .await;
+        assert_eq!(
+            header(&response, "cache-control"),
+            Some(crate::frontend_static_files::IMMUTABLE_CACHE_CONTROL)
+        );
+
+        let (response, _) = fixture
+            .get(
+                "/public/platform-office-addin/assets/ribbon-icon-16.png",
+                &[("accept-encoding", "br")],
+            )
+            .await;
+        // Manifest icons are branding files: always revalidated.
+        assert_eq!(header(&response, "cache-control"), Some("no-cache"));
+        assert_eq!(header(&response, "content-encoding"), None);
+    }
+
+    #[tokio::test]
+    async fn component_kit_files_are_checked_on_each_use_by_content() {
+        let fixture = FileServingFixture::new();
+
+        for path in [
+            "/public/component-kits/example/index-Ab12Cd34.js",
+            "/public/component-kits/example/style.css",
+            "/public/component-kits/example/commands.html",
+        ] {
+            let (response, _) = fixture.get(path, &[]).await;
+            assert_eq!(response.status(), 200, "{path}");
+            assert_eq!(
+                header(&response, "cache-control"),
+                Some("no-cache"),
+                "{path}"
+            );
+            let etag = header(&response, "etag")
+                .unwrap_or_else(|| panic!("{path} has an entity tag"))
+                .to_string();
+            let (response, _) = fixture.get(path, &[("if-none-match", &etag)]).await;
+            assert_eq!(response.status(), 304, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn theme_files_are_always_revalidated_by_content() {
+        let fixture = FileServingFixture::new();
+        let path = "/public/common/custom-theme/acme/theme.json";
+
+        let (response, _) = fixture.get(path, &[]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(header(&response, "cache-control"), Some("no-cache"));
+        let etag = header(&response, "etag").unwrap().to_string();
+
+        let (response, _) = fixture.get(path, &[("if-none-match", &etag)]).await;
+        assert_eq!(response.status(), 304);
+        assert_eq!(header(&response, "cache-control"), Some("no-cache"));
+    }
+
+    #[tokio::test]
+    async fn missing_files_are_not_cached() {
+        let fixture = FileServingFixture::new();
+
+        let (response, _) = fixture
+            .get("/public/common/assets/gone-Aa1Bb2Cc.js", &[])
+            .await;
+        assert_eq!(response.status(), 404);
+        assert_eq!(
+            header(&response, "cache-control"),
+            Some("no-cache, no-store, must-revalidate, private")
+        );
+        assert_eq!(header(&response, "etag"), None);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "erato"
-version = "0.6.2"
+version = "0.9.0"
 license = "AGPL-3.0-or-later"
 edition = "2024"
 
@@ -10,21 +10,24 @@ name = "gen-openapi"
 path = "./src/gen_openapi.rs"
 
 [[bin]]
-name = "gen-config-reference"
-path = "./src/gen_config_reference.rs"
-
-[[bin]]
 name = "record-chat-provider-reqwest"
 path = "./src/record_chat_provider_reqwest.rs"
 
 [dependencies]
 erato_config = { path = "../erato_config" }
+erato_memory = { path = "../erato_memory" }
+
+# Checks which language a spoken turn's words are in. Each language adds its
+# models to the binary (about 4 MB a language with Latin script), so only
+# these are built in; any other language follows the recognizer alone.
+lingua = { version = "=1.8.0", default-features = false, features = ["english", "german", "french", "spanish", "italian", "portuguese", "dutch", "polish", "turkish", "russian", "ukrainian", "arabic", "hindi", "chinese", "japanese", "korean"] }
 
 # Dependencies: Server
 axum = { version = "0.8.4", features = ["macros", "ws"] }
 axum-extra = { version = "0.10.1", features = ["typed-header", "multipart"] }
 headers = "0.4.0"
-tower-http = { version = "0.6.2",  features = ["fs", "cors", "limit", "set-header", "trace"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.6.2",  features = ["fs", "cors", "limit", "set-header", "trace", "compression-br", "compression-gzip"] }
 http-body-util = "0.1.2"
 lol_html = "2.2.0"
 ordered-multimap = { version = "0.7.3",  features = ["serde"]}
@@ -41,14 +44,21 @@ sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "r
 # Dependencies: General I/O
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = { version = "1.0.138", features = ["raw_value"] }
+jsonschema = { version = "0.32.1", default-features = false }
+csv = "1.4"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
 cab = "0.6.0"
 msi = "0.10.0"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.1.0", default-features = false, features = ["deflate"] }
+tar = "0.4.46"
+flate2 = "1.1.8"
 
 # Dependencies: Outgoing HTTP
-reqwest = { version = "0.13.1", default-features = false, features = ["rustls", "charset", "http2", "system-proxy", "multipart"] }
+reqwest = { version = "0.13.1", default-features = false, features = ["rustls", "charset", "http2", "system-proxy", "multipart", "stream", "json", "form"] }
 reqwest-middleware = "0.5.1"
 reqwest-tracing = { version = "0.7.1", features = ["opentelemetry_0_32"] }
+tokio-tungstenite = { version = "0.28.0", features = ["rustls-tls-webpki-roots"] }
+webpki-roots = "1.0.10"
 
 # Dependencies: Security
 rcgen = { version = "0.14.8", default-features = false, features = ["ring", "pem", "x509-parser"] }
@@ -56,9 +66,16 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 x509-parser = "0.18"
 time = "0.3"
 aes-gcm-siv = "0.11.1"
+aes = "0.9.1"
+cbc = { version = "0.2.1", features = ["alloc"] }
+uuid = { version = "1", features = ["v4", "v5", "v7"] }
 hmac = "0.13.0"
-jsonwebtoken = "10.4.0"
+jsonwebtoken = { version = "10.4.0", features = ["aws_lc_rs"] }
 regorus = "0.5.0"
+# Runs the web's tool call cards for Adaptive Card surfaces (services::adaptive_cards).
+# Without C assertions, freeing an engine after a failed render can leak
+# instead of aborting the process.
+rquickjs = { version = "0.14.0", features = ["disable-assertions"] }
 sha2 = "0.11.0"
 
 # Dependencies: Async runtime
@@ -74,12 +91,14 @@ ractor_actors = { version = "0.5.0", default-features = false, features = ["time
 cron = "0.16.0"
 
 # Dependencies: LLM / GenAI
-genai = { version = "0.6.0-beta.19-WIP", git = "https://github.com/EratoLab/rust-genai.git", rev = "0edafffd027d47c9c5bb87311e93043779c333de" }
-tiktoken-rs = "0.12.0"
+# Upstream v0.7.0-rc.4 + retained fork patches and Gemini streaming/replay ID fixes.
+genai = { version = "0.7.0-rc.4", git = "https://github.com/EratoLab/rust-genai.git", rev = "566216ba76c1d22862eb2b1465dc8ea5c5e11076" }
+tiktoken-rs = "=0.12.0"
 
 # Dependencies: MCP
 rmcp = { version = "=3.2.0", features = ["auth", "client", "reqwest", "transport-streamable-http-client-reqwest"] }
 rmcp-sse = { path = "../rmcp-sse" }
+sse-stream = "0.2.6"
 erato_mcp_oauth = { path = "../erato_mcp_oauth" }
 
 # Dependencies: Observability
@@ -99,12 +118,13 @@ eyre = "0.6.12"
 color-eyre = "0.6.3"
 
 # Dependencies: File storage & file handling
-opendal = { version = "0.56.0", features = ["services-s3", "services-azblob"] }
+opendal = { version = "0.59.5", features = ["services-s3", "services-azblob"] }
 infer = "0.19.0"
 magika = "1.1.0"
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "api-24"] }
-xberg = { version = "1.0.0-rc.29", features = ["pdf", "excel", "office", "email", "html", "archives"] }
+xberg = { version = "1.3.10", features = ["pdf", "excel", "office", "email", "html", "archives"] }
 html-to-markdown-rs = { version = "3.8.3" }
+pulldown-cmark = { version = "0.13.0", default-features = false }
 ical = "0.11.0"
 
 # Dependencies: Integgration / MS Graph API client for Sharepoint/OneDrive
@@ -124,8 +144,11 @@ moka = { version = "0.12.13", features = ["future"] }
 # serde feature declared directly: previously reached only via feature
 # unification from sqlx/sea-orm.
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 url = "2.5.8"
 unicode-normalization = "0.1.25"
+# Parses SQL a tool call reads with, so the voice can say what it looks up.
+sqlparser = { version = "0.64.0", default-features = false, features = ["std"] }
 
 # Dependencies: Optional feature: tokio-console / profiling
 # Tokio console for async debugging
@@ -133,7 +156,13 @@ console-subscriber = { version = "0.5.0", optional = true }
 dial9-utils = { version = "0.5.0", optional = true, default-features = false, features = ["tracing-layer"] }
 dial9 = { version = "0.5.0", optional = true, default-features = false, features = ["tokio", "cpu-profiling", "memory-profiling", "process-resource"] }
 jemalloc_pprof = { version = "0.8.2", optional = true, features = ["flamegraph", "symbolize"] }
-tikv-jemallocator = { version = "0.6.1", optional = true, features = ["profiling", "unprefixed_malloc_on_supported_platforms"] }
+sentencex = "0.1.35"
+linkify = "0.11"
+# Linux allocator/statistics are independent of heap sampling. musl lacks
+# jemalloc background-thread support in this version and uses the system allocator.
+[target.'cfg(all(target_os = "linux", not(target_env = "musl")))'.dependencies]
+tikv-jemallocator = { version = "0.6.1", features = ["unprefixed_malloc_on_supported_platforms", "background_threads_runtime_support"] }
+tikv-jemalloc-ctl = { version = "0.6.1", features = ["stats", "use_std"] }
 
 [dependencies.sentry]
 version = "0.41.0"
@@ -143,6 +172,8 @@ default-features = false
 features = ["backtrace", "contexts", "panic", "reqwest", "rustls"]
 
 [dev-dependencies]
+opendal = { version = "0.59.5", features = ["services-memory"] }
+sea-orm = { version = "2.0.0-rc.40", default-features = false, features = ["proxy"] }
 test-log = "0.2.14"
 ctor = "0.2.9"
 axum-test = { version = "17.0.0", features = ["ws"] }
@@ -150,6 +181,7 @@ tempfile = "3.14.0"
 mocktail = { git = "https://github.com/EratoLab/mocktail.git", rev = "4a99543bcfe0511db6eea524a037a670b96a6faf" }
 insta = "1.47.2"
 mock-mcp-server = { path = "../mock-mcp-server" }
+mock-llm-server = { path = "../mock-llm-server" }
 #env_logger = "0.11.2"
 #pretty_assertions = "1.4.0"
 
@@ -157,5 +189,5 @@ mock-mcp-server = { path = "../mock-mcp-server" }
 default = ["sentry"]
 sentry = ["dep:sentry", "dep:sentry-tower"]
 tokio-console = ["dep:console-subscriber"]
-profiling = ["dep:jemalloc_pprof", "dep:tikv-jemallocator"]
+profiling = ["dep:jemalloc_pprof", "tikv-jemallocator/profiling"]
 profiling-dial9 = ["dep:dial9", "dep:dial9-utils"]

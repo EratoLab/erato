@@ -36,6 +36,71 @@ public/custom-theme/my-company/
         └── messages.po
 ```
 
+## Shared branding across web, Office and Teams
+
+Mount a single theme directory at `<frontend.web_frontend_bundle_path>/custom-theme/acme` (in the standard container, `/app/public/custom-theme/acme`). The shared browser URL is `/public/common/custom-theme/acme`. No `THEME_PATH`, generic branding environment keys, or duplicate Office mount is needed.
+
+```toml
+[frontend]
+theme = "acme"
+# Optional deployment overrides; omit to use theme.json and conventional files:
+# logo_path = "/public/common/custom-theme/acme/logo.svg"
+# logo_dark_path = "/public/common/custom-theme/acme/logo-dark.svg"
+# sidebar_logo_path = "/public/common/custom-theme/acme/sidebar-logo.svg"
+# sidebar_logo_dark_path = "/public/common/custom-theme/acme/sidebar-logo-dark.svg"
+# assistant_avatar_path = "/public/common/custom-theme/acme/assistant-avatar.svg"
+favicon_path = "/public/common/custom-theme/acme/favicon.svg"
+
+[integrations.ms_office.addin]
+enabled = true
+msal_client_id = "00000000-0000-0000-0000-000000000000"
+# Omit to inherit frontend.favicon_path:
+favicon_path = "/public/common/custom-theme/acme/office-favicon.png"
+
+[integrations.ms_office.addin.manifest]
+# Source locations change served images, preserving existing manifest URLs:
+icon_source_path = "./teams-color.png"
+high_resolution_icon_source_path = "./teams-color.png"
+icon_16_source_path = "./ribbon-16.png"
+icon_32_source_path = "./ribbon-32.png"
+icon_80_source_path = "./ribbon-80.png"
+
+[integrations.ms_office.teams]
+enabled = true
+
+[integrations.ms_office.teams.manifest]
+# Existing package entry names stay unchanged:
+color_icon_source_path = "./teams-color.png"           # 192×192 PNG
+outline_icon_source_path = "./teams-outline.png"       # 32×32 PNG
+small_color_icon_source_path = "./teams-small.png"     # 32×32 PNG
+```
+
+The same directory can contain:
+
+```json
+{
+  "name": "Acme",
+  "theme": {},
+  "logo": { "path": "./logo.svg", "darkPath": "./logo-dark.svg" },
+  "assets": {
+    "sidebarLogo": {
+      "path": "./sidebar-logo.svg",
+      "darkPath": "./sidebar-logo-dark.svg"
+    },
+    "assistantAvatar": { "path": "./assistant-avatar.svg" }
+  },
+  "icons": { "navigation": { "chat": "./icons/chat.svg" } }
+}
+```
+
+Browser asset precedence is typed deployment URL override, legacy per-asset environment override, explicit theme declaration, existing conventional theme filename, then built-in defaults. Declarations resolve beside the successfully loaded `theme.json`; they are trusted without probing. An omitted declaration uses conventional filenames. `assets` entries set to `null` disable optional images; deployment overrides still win. Application logos without a declared dark variant use the light declaration. Conventional dark logos fall back to the light file before the built-in dark logo. Optional sidebar/avatar files that are missing remain absent.
+
+Office first tries its platform `theme.json`, then the shared theme. Conventional assets are checked beside the loaded theme, then in the named shared theme. A platform theme directory with no matching file cannot hide the shared asset. The legacy `THEME_PATH` remains a conventional directory override. Relative navigation icon declarations also follow the loaded theme directory. Root-relative browser URLs and absolute URLs remain unchanged.
+
+Server-side icon sources are distinct from browser URLs and ZIP names. Explicit source paths win, then existing files in the platform theme, shared theme and Office bundle. Sources accept paths relative to the named theme or local shared-public URLs; missing explicit sources fail, and remote sources and traversal are rejected. Conventional manifest icons may live under `assets/` inside the theme or directly beside `theme.json`. Existing Office icon URL settings and Teams bundle-relative package filenames retain their meaning.
+
+Office manifest icon URLs, task-pane/launch/runtime URLs, legacy routes, and Teams ZIP paths remain stable when source settings or themes change. Office icon requests at canonical and legacy URLs return the configured bytes. Teams clients cache installed package icons: changing the server's source updates newly downloaded ZIPs; showing those bytes in an already installed Teams app still requires installing an updated package with a higher version. Browser favicon badges use the configured favicon; touch/home-screen links use it when overridden.
+
 ## Theme Structure
 
 ### theme.json
@@ -124,12 +189,16 @@ The `theme.json` file defines the color scheme for both light and dark modes:
 }
 ```
 
+### The first screen's colour
+
+The server writes each mode's page colour into the page itself, so a start shows the theme's colour before any code or `theme.json` loads. It takes `colors.shell.page`, or `colors.background.secondary` when that is unset, from `theme.light` and `theme.dark`. Write that value as a plain colour (`#f5f5f5`, `rgb(…)`): a `var(…)` reference has nothing to resolve against at that point, so the start falls back to the default theme's colour until the theme has loaded. The same holds for a page colour set only in `theme.css`.
+
 ## Typed Theme Tokens
 
 The typed theme contract is grouped semantically so starter themes can express shell styling without immediately falling back to `theme.css` or custom components.
 
 - `colors.shell` covers app, page, sidebar, chat shell, modal, and dropdown surfaces
-- `colors.message` covers user and assistant message surfaces plus shared hover and controls surfaces
+- `colors.message` covers user and assistant message surfaces plus shared hover and controls surfaces, and `colors.message.highlight` (`--theme-highlight-mark`), the mark kept on a passage while its Explain card is open
 - `colors.overlay` covers backdrops such as the modal overlay
 - `radius` covers base, shell, input, control, message, modal, dropdown, card, and pill radii
 - `spacing` covers shell, message, controls, sidebar density, chat input, and dropdown spacing
@@ -163,13 +232,15 @@ If `VITE_THEME_CONFIG_PATH` or `THEME_CONFIG_PATH` points to a specific `theme.j
 
 For shell-level overrides in `theme.css`, prefer the app-owned `data-ui` and `data-role` hooks over DOM-depth selectors or Tailwind class names.
 
-- `data-ui="app-shell"`
+- `data-ui="app-shell"` (the outermost one is the app's viewport box; its height and padding follow the visible viewport, system bars and an open on-screen keyboard, and are the app's to set. While an on-screen keyboard is up, `html[data-virtual-keyboard]` is set: `"open"` while the box takes the part of the page above the keyboard, `"covers"` while the keyboard covers the page's lower part and the box keeps its size (the phone app's own chat input on an empty chat's centered start screen); dialogs and toasts keep above the keyboard either way. Behind the box the body takes `colors.shell.page`)
 - `data-ui="page-shell"`
 - `data-ui="sidebar"`
+- `data-ui="sidebar-scrim"` (the layer over the page beside the open sidebar on a screen narrower than 640 px, where the open sidebar pushes the page aside by its own width and the page shows as a card over the sidebar; a tap on it closes the sidebar. It carries `sidebar-scrim-geometry` for the card's corner and position, and `sidebar-scrim-skin`: clear, with the shadow along the card's edge (`--sidebar-page-shadow`), so a theme can tint the page from there. The page itself carries `sidebar-page-geometry`; the corner of both is `--sidebar-page-radius`, set on `:root` so they keep the same one (in an app with system glass the 55 px applies unless the theme keeps its own shapes), and the shadow is `--sidebar-page-shadow`, set on `:root` and `:root[data-theme="dark"]`. New Chat sits at the sidebar's foot there as `data-ui="sidebar-new-chat-button"`)
 - `data-ui="sidebar-header"` and `data-ui="sidebar-footer"` (the bands along the sidebar's top and bottom edge, drawn by one component on the host and in the Office add-in's history drawer alike. Both carry the class `sidebar-section-skin` for fill and divider colour, and in their normal form `sidebar-band-geometry`, whose min-height derives from the tallest control a band hosts plus the band's own padding, so header and footer stay equal at any token values instead of pinning a literal each. A band whose single child carries the sidebar inset and the row height itself — the add-in drawer's Settings row — swaps that geometry class for `sidebar-band-flush`, which zeroes the band's padding on source order alone: the two rules have the same specificity and the flush one comes later, so nothing in the family needs `!important`. A theme's own stylesheet is appended after both, which is where the trap is: a padding rule written on `sidebar-section-skin` in `theme.css` re-pads the flush band as well and pushes the drawer's Settings row off the edge it is meant to span. Put band padding on `sidebar-band-geometry` instead and the flush band stays flush. Neither band writes a `style` attribute, so everything they paint stays reachable from a stylesheet)
 - `data-ui="sidebar-toggle"` (the control that opens and closes the sidebar, everywhere it is drawn: the host header in both states, the trigger floating over the conversation while the sidebar is hidden, the add-in's pane trigger and its history-drawer header. `data-surface` says which paint it takes, taking `floating` for a trigger that sits outside `[data-ui="sidebar"]`, `framed` for the same frame in normal flow (the add-in's chat header row) and `flush` inside a band that already paints; the first two also carry the class `floating-control-skin`, which is where their corner (`radius.shell`), hairline, shadow and opaque base come from. That base is the point of the class: a floating trigger sits outside the element a theme scopes its sidebar blur to, so the skin lays `--theme-shell-app` down first and paints `--theme-shell-sidebar` over it, and a translucent sidebar colour still reads solid there instead of showing the conversation through the control. A flush one carries none of that and keeps the corner every icon control has, `radius.control` — so the family reads two radius tokens on purpose, the shell's for a control standing on the shell and the control's for one sitting in a band. The shape is announced on `data-surface` and never on `data-variant`, because the control keeps the `data-variant="sidebar-icon"` the shared button emits — the attribute the shipped customer themes key their sidebar-control rules on. `aria-expanded` says which way it points and the glyph inside is what turns: a rule that rotates the button instead flips the attention badge riding its corner from top-right to bottom-left, and one that takes the control out of position moves that badge off the control altogether)
 - `data-ui="chat-history-list"`
 - `data-ui="chat-history-item"` (carries `data-selected="true"` on the open conversation's row; the `aria-current="page"` sits on the link or click wrapper around it)
+- `data-ui="list-toolbar"`, `data-ui="list-group-heading"`, `data-ui="action-bar"`, `data-ui="master-detail"` and `data-ui="detail-pane"` (the window layout pieces the desktop app shares with the rest of the library; the pane's fixed heading is `detail-pane-head` and its scrolling content is `detail-pane-body`. `--theme-spacing-window-gutter` sets their side padding, and a `selectable-row`'s unless `--theme-spacing-selectable-row-padding-x` overrides it)
 - `data-ui="chat-header"`
 - `data-ui="chat-body"`
 - `data-ui="chat-input-shell"`
@@ -178,12 +249,21 @@ For shell-level overrides in `theme.css`, prefer the app-owned `data-ui` and `da
 - `data-ui="message-body"`
 - `data-ui="message-attachments"`
 - `data-ui="message-controls"`
+- `data-ui="message-content"` (the root of a message's text, which is also what the toolbar on marked text recognises as message text)
+- `data-ui="message-text-actions"` (the toolbar on marked text, a popover panel) and `data-ui="message-explain"` (the Explain card inside a message, a `card` under its own name; each turn in it is `message-explain-turn` and a follow-up question `message-explain-question`)
 - `data-ui="modal-overlay"`
-- `data-ui="modal-shell"`
+- `data-ui="modal-shell"` (both carry `data-placement` when the dialog is not centred: `bottom` for a sheet at the foot of a narrow pane, `fullscreen` for a dialog that covers the screen inside the safe areas, as the settings do below 640 px. A full-screen shell has no corner and no shadow, and its overlay paints `--theme-shell-modal` instead of the dimmed, blurred scrim, so `[data-ui="modal-shell"][data-placement="fullscreen"]` is the selector for a narrow-screen dialog look: a phone, the Office add-in's task pane, or any window under 640 px. A theme that paints the shell with its own `background-color` rule rather than `--theme-shell-modal` should paint `[data-ui="modal-overlay"][data-placement="fullscreen"]` the same, or the safe-area strips around the dialog keep the token's colour. On a narrow touch screen, under 640px without a mouse or trackpad, every dialog that is not full screen is a bottom sheet instead, and both hooks carry `data-sheet`: the shell spans the width, rounds its top corners only with `radius.modal`, takes its content's height up to the screen below the status bar, pads its foot by the bottom safe area, rises when it opens and slides away when it closes (neither under reduced motion), and a swipe down on its grabber or header closes it. The sheet rules sit on `modal-overlay-skin` and `modal-shell-skin` (its size too, so a caller's width utilities cannot narrow it) at the weight of the class alone, so a `theme.css` rule on those classes still wins; `[data-ui="modal-shell"][data-sheet]` scopes a rule to the sheet, and `:not([data-sheet])` keeps a theme's own all-round corner off it)
+- `data-ui="modal-header"` (the band with a dialog's title, back and close buttons; on a sheet the swipe that closes it starts here) and `data-ui="modal-grabber"` (the sheet's grabber bar at its top edge, a 36 by 5 px capsule in `colors.foreground.muted` at 45%)
+- `data-ui="modal-back"` (the back button before a dialog's title while it shows one of its pages, as the settings do on a narrow screen. It shares the close button's shape, `modal-close-geometry`, so a rule on that class sizes both)
+- `data-ui="settings-page-list"` (on a narrow screen, the list of settings sections that open as pages: a card under its own name, holding a list with one `list-row` per section, each ending in a chevron) and `data-ui="settings-page"` (the content of one such page while it shows)
 - `data-ui="dropdown-panel"` (the panel `DropdownMenu` draws — an instance name rather than a family hook: a caller renames it through the `dataUi` prop, as the model selector does with `model-selector-menu`)
 - `data-ui="chat-input-add-menu"`, `data-ui="chat-input-mention-menu"`, `data-ui="chat-input-delegation-run-mode-menu"`, `data-ui="chat-history-filter-menu"` and `data-ui="chat-history-filter-menu-submenu"` (the app's other popover panels. The row container inside each of these repeats the panel's name with a `-content` suffix, spelled `chat-input-delegation-run-mode-content` for the run-mode menu; the submenu has no separate body. A panel whose caller names none falls back to `data-ui="anchored-popover-panel"`)
 - `data-ui="popover-section-header"` and `data-ui="popover-separator"` (the label above a run of menu rows, and the hairline between two runs, wherever a panel above draws them)
-- `data-ui="list-row"` (a row in a plain vertical list of choices outside a menu and outside the sidebar, such as the assistant mention browser; it also carries the class `list-row-geometry`. A row that only frames a control it does not own — a checkbox whose click belongs to the checkbox — is not one of these; where one is drawn as a framed choice it is a card and carries the card hooks below)
+- `data-ui="list-row"` (a row in a plain vertical list of choices outside a menu and outside the sidebar, such as the assistant mention browser; it also carries the class `list-row-geometry`. A row that only frames a control it does not own — a checkbox whose click belongs to the checkbox — is not one of these: the library draws it as a `selectable-row` (next), and the app's older framed checkbox rows are still cards and carry the card hooks below)
+- `data-ui="selectable-row"` (a row that frames a checkbox, as in the desktop review window's item list; it also carries the classes `selectable-row-geometry` and `selectable-row-skin`. Its cells are `data-ui="selectable-row-check"` (the label around the checkbox), `selectable-row-icon`, `selectable-row-title`, `selectable-row-open` (the title's open button, where the row opens a detail), `selectable-row-meta`, `selectable-row-end` (a date) and `selectable-row-trailing` (the status column). The frame states itself with `data-selected`, `data-tone` (`warning` or `error`), `data-current` while its detail is shown, `data-disabled`, `data-layout` (`columns` or `stacked`) and `aria-busy`. State moves variables and the skin paints them: declare `--selectable-row-bg`, `--selectable-row-fg`, `--selectable-row-meta`, `--selectable-row-icon` and `--selectable-row-divider` on the hook, and `--selectable-row-meta-width` or `--selectable-row-end-width` to resize those columns. Tone comes after selection, so a flagged row that is also selected keeps its warning fill. The selected fill is `--theme-selectable-row-selected-bg` (default `background.secondary`), and the height and padding are `--theme-spacing-selectable-row-height`, `--theme-spacing-selectable-row-padding-y` and `--theme-spacing-selectable-row-padding-x`; `theme.json` has no key for these, so a `theme.css` sets them)
+- `data-ui="checkbox"` (the native checkbox the library draws, on the input itself) and `data-ui="checkbox-field"` (the label wrapped around one that has visible text). The tick takes `accent-color`, which is the accent foreground by default. An on/off setting that is a row of its own on a narrow screen's settings page is the same input with the `switch` attribute and `role="switch"`, label first and control last; select it with `[data-ui="checkbox"][switch]`. WebKit draws it as a switch, other browsers as a checkbox
+- `data-ui="progress"` and `data-ui="progress-fill"` (a determinate progress bar and its fill, with the classes `progress-geometry`, `progress-skin` and `progress-fill-skin`; `data-tone="warning"` and `data-size` (`sm` or `md`) on the bar. Declare `--progress-track` and `--progress-fill` on the hook to recolour it; the corner is `radius.pill`)
+- `data-ui="detail-fields"` (a label and value list, a `<dl>`, such as the sender, recipients and date above a previewed item)
 - `data-ui="menu-item"` (every actionable row inside those popover panels; it also carries the class `dropdown-item-geometry`, and states itself on the same element with `aria-checked` where the row is a toggle, `aria-expanded` while its flyout is open, `aria-disabled` when it is unavailable but still keyboard-reachable, and `data-tone="error"` on a destructive row. A static status line inside a panel states none of that, so it keeps the geometry class and takes no hook)
 - `data-ui="card"` (the family default, worn by every framed surface that names no hook of its own: the settings and hub panels, the wells that hold a divided list, the drive cards in the file picker, the framed checkbox rows. Its bands are `data-ui="card-media"`, `data-ui="card-header"`, `data-ui="card-body"` and `data-ui="card-footer"`, in that order, and the first and last of them round to the frame. `data-variant` on the frame says which kind of card it is, taking `surface`, `interactive`, `selectable` or `expandable`, and `data-tone` carries a non-neutral tone, taking `muted`, `accent`, `info`, `success`, `warning` or `error`. Every card also carries the classes described below)
 - `data-ui="entity-row"`
@@ -203,7 +283,17 @@ For shell-level overrides in `theme.css`, prefer the app-owned `data-ui` and `da
 - `data-ui="alert"` (the shared inline error, warning, info and success banners; `data-tone` on the same element says which one, taking `error`, `warning`, `info` or `success`, so a theme can restyle a single tone or the whole family. A few hand-rolled banners still sit outside this hook and carry only their tone colours)
 - `data-ui="spinner"` (every loading ring the app and the Office add-in draw, and those of a component kit that adopts the host spinner; declare `--spinner-track`, `--spinner-head`, `--spinner-thickness` and `--spinner-duration` on it to restyle all of them at once; the head defaults to `--theme-fg-secondary` and the track to a 25% dilution of it, which keeps the ink a full circle so the ring stays centred as it turns and cannot wash out to a lone arc on a faded control). A ring that carries a visible caption wraps two sub-parts, `data-ui="spinner-ring"` and `data-ui="spinner-label"`.
 
+The app's hover looks apply only under a mouse or trackpad, `@media (hover: hover) and (pointer: fine)`; on a touch screen the same look shows while a control is pressed. A `:hover` rule in `theme.css` applies on a touch screen too and stays on whatever was tapped last. Put it inside that media query, and give it a pressed twin for touch screens: the same declarations on `:active` inside `@media not all and (hover: hover) and (pointer: fine)`.
+
+On a narrow touch screen (under 640px and without a mouse or trackpad) the composer is one line: "+", the text field and its buttons side by side, with the selected tools counted on "+" and the model chosen in the "+" menu. `data-ui="chat-input-shell"` then carries `data-layout="one-line"`. Its padding is the same on every side and its corners take `radius.input` up to half its single-line height, so a theme with a large radius gets a capsule and one with a small radius keeps its corners. At the foot of a chat it floats as far from the screen's sides as from its bottom. Its padding on every side is `spacing.input.compactPaddingX`, so `compactPaddingY` does not apply there. These rules carry the weight of a single `[data-ui]` selector, so a `theme.css` rule on `[data-ui="chat-input-shell"]`, which loads later, wins over them.
+
+On the same narrow touch screens controls take the size iOS uses for a tap: every Button outside the composer is at least `--touch-target-min` (44px) in both directions, never smaller than the theme's own `spacing.control.minHeight` sizes, and so are the dialog close button and menu rows. Message text is at least 17px and menu rows' text likewise, or the theme's `typography.fontSize.base` and `sm` where those are larger; form fields keep at least 16px text, below which iOS zooms the page into a field. The sizes sit in the geometry classes and on the `data-ui="message-content"` and `data-ui="menu-item"` hooks, so a `theme.css` rule on the same selector still wins, on phones too; a theme that shrinks controls and wants phones to keep the tap size scopes that rule to `@media (hover: hover) and (pointer: fine)`. Host components use the Tailwind variant `touch-phone:` for the same condition; a kit's own stylesheet writes it out as `@media (max-width: 639.98px) { @media not all and (hover: hover) and (pointer: fine) { … } }`. Glyphs grow there too, as iOS draws them: the line icons in the composer's buttons (the "+", the microphone, send) take `--phone-glyph-composer` (28px) and those in a message's action row `--phone-glyph-inline` (22px), both with a heavier line; set on `:root`, a theme can change them. A Button marks its icon slot `data-slot="icon"` for such rules. The time under a message stays on one line and moves under the buttons where the row is too narrow.
+
+Inside an app that draws floating glass controls around the page (an app shell offering the `systemGlass` capability, such as the iPhone app; it leaves the capability out while the phone's Reduce Transparency setting is on) the page marks `<html data-system-glass>` and its navigation layer matches: the composer at the foot of a chat, the floating `sidebar-toggle`, the dialog close and back buttons (`modal-close-skin`) and every `anchored-popover-skin` panel become translucent and blur what lies behind: the theme's own `colors.shell.chatInput` (menus: `colors.shell.dropdown`) laid over `colors.shell.chatBody` and let through at 75%, so a see-through theme colour does not make them clearer, with the theme's `elevation.input` shadow on the round controls. The round controls carry only a glyph and let more through, `--glass-control-opacity` (55%, 70% in dark mode, where the glyph needs more fill for 3:1 over a light picture), behind a stronger blur, `--glass-control-blur`, and swell a little while pressed (not under Reduce Motion); set those two on `html[data-system-glass]` to change the round controls; every glass surface draws a light rim, brighter along its top edge (`--glass-rim-top`, `--glass-rim`, set on `html[data-system-glass]` and its dark variant). Messages, cards, dialogs and the sidebar stay solid; under the phone's Increase Contrast setting the fills are opaque again. Muted text on the glass (the composer's placeholder, the muted labels in menus) is the theme's `colors.foreground.muted` mixed towards `colors.foreground.primary`, keeping 55% of the muted colour in light mode, 60% in dark menus and 25% for the dark composer's placeholder. That is what the shipped themes need for 4.5:1 with white or black content behind the glass; a theme whose glass surface is lighter in dark mode may need its own `colors.foreground.muted`. While nothing stands below the composer (the usage notice does), the chat scrolls on under it down to the screen's edge: there `data-ui="chat-conversation-shell"` carries the composer's height as `--chat-composer-height`, and the list pads its end by `--chat-composer-overlap`, that height plus the bottom safe area. In the same app the shapes come from the system: buttons become capsules, icon buttons and the floating sidebar button circles, the one-line composer a capsule, menus take a 26px and dialogs a 28px corner. A theme that keeps its own corners there sets `"shapes": "theme"` at the top level of `theme.json`, beside `name` (the default is `"system"`); the page then carries `data-theme-shapes="theme"` and the radius tokens apply as everywhere else. The glass paint has the weight of the hook or class alone, so a `theme.css` rule on the same selector wins, as do the controls' own hover and focus styles; the system's radii outrank a theme's `:root` tokens, which is what `"shapes": "theme"` is for. `html[data-system-glass]` scopes a rule to such an app. A phone browser gets neither. The settings pages there look like the phone's own settings: the full-screen dialog and its overlay take `colors.background.secondary`, the title sits level with the round buttons without a line under it, and `settings-page-list` and each `settings-page` are sections on `colors.background.primary` with a 26px corner (the theme's `radius.card` under `"shapes": "theme"`, both through `--settings-group-radius`), the list's rows 52px tall.
+
 Every popover panel (dropdown menus, the chat "+" menu, the history filter menu and its flyout, the mention and run-mode menus) also carries the class `anchored-popover-skin`, and every menu row the class `dropdown-item-geometry`. Both are stable hooks: one rule on the skin restyles the whole popover family, and one rule on the row class reshapes every menu row. Every one of those rows is drawn by the same component, `Row variant="menu"`, which is what emits that class alongside the `menu-item` hook, so the two always arrive together. The skin also declares `--dropdown-item-radius`, the derived row corner described above; the rows only read it, so a retune belongs on the skin and never on a row.
+
+Inside an app with system glass, on a phone, a chat also runs on up under the status bar, as it runs under the composer at its foot. The page `data-ui="chat-conversation-dropzone"` reaches into the top safe area, the top row `data-ui="chat-top-bar"` floats over the list at the safe area's edge, and the list pads its top by `--chat-top-overlap`: the top safe area plus the row's height, which the page carries as `--chat-top-bar-height` (without a row, the floating sidebar button's 44px plus 1rem). A band in `colors.shell.chatBody` fades the text out under the status bar. Share is a round glass button there, `data-ui="chat-share-button"` with `floating-control-skin` like the sidebar button, its glyph in `colors.foreground.accent` while the chat's link is live; elsewhere it keeps its word. The two round buttons draw their glyphs at 22px.
 
 Every card carries the same three classes: two on the frame, `card-geometry` for the corner it takes from `--card-radius` and `card-skin` for border, fill and shadow, and one on its body, `card-body-geometry`, which paints the inset from `--card-inset` and publishes the corner and inset a nested card derives from. A card with no content of its own has no body, so a rule that has to reach every card belongs on the frame classes. `card-skin` is the only rule in the family that sets a final value; tone, hover, selection and expansion move the variables it reads, which gives a theme two knobs instead of one:
 
@@ -270,6 +360,7 @@ That test exists because on the theme side the failure is invisible. A shipped c
 | `list-row-geometry`                                                    | Plain list row corner                                                          | geometry | after the layer     |
 | `message-frame-geometry`                                               | Framed alert, worn by the composer's non-alert notices as well                 | geometry | `@layer components` |
 | `modal-close-geometry`                                                 | Dialog close button; a circle                                                  | geometry | `@layer components` |
+| `modal-close-skin`                                                     | Dialog close and back button paint (glass in an app with system glass)         | skin     | after the layer     |
 | `modal-overlay-skin`                                                   | Dialog scrim                                                                   | skin     | after the layer     |
 | `modal-section-geometry`                                               | Dialog section padding                                                         | geometry | `@layer components` |
 | `modal-shell-frame-geometry`                                           | Dialog maximum width and height                                                | geometry | `@layer components` |
@@ -277,6 +368,11 @@ That test exists because on the theme side the failure is invisible. A shipped c
 | `option-card-geometry`                                                 | Option card corner                                                             | geometry | `@layer components` |
 | `page-shell-skin`                                                      | Page shell background                                                          | skin     | after the layer     |
 | `pill-geometry`                                                        | Badge, chip and status pill capsule                                            | geometry | `@layer components` |
+| `progress-fill-skin`                                                   | Progress bar fill and its width transition                                     | skin     | after the layer     |
+| `progress-geometry`                                                    | Progress bar track height and corner                                           | geometry | `@layer components` |
+| `progress-skin`                                                        | Progress bar track, per `data-tone`                                            | skin     | after the layer     |
+| `selectable-row-geometry`                                              | Checkbox row grid, height, padding and corner                                  | geometry | `@layer components` |
+| `selectable-row-skin`                                                  | Checkbox row fill, text, divider and focus ring                                | skin     | after the layer     |
 | `sidebar-band-geometry`                                                | Sidebar header and footer band: derived minimum height and padding             | geometry | after the layer     |
 | `sidebar-content-col-geometry`                                         | Sidebar row content column                                                     | geometry | after the layer     |
 | `sidebar-icon-col-geometry`                                            | Sidebar row icon column                                                        | geometry | after the layer     |
@@ -284,8 +380,11 @@ That test exists because on the theme side the failure is invisible. A shipped c
 | `sidebar-icon-col-geometry-logo`                                       | Its logo variant                                                               | geometry | after the layer     |
 | `sidebar-inset-geometry`                                               | Sidebar horizontal inset                                                       | geometry | after the layer     |
 | `sidebar-label-col-geometry`                                           | Sidebar row label column                                                       | geometry | after the layer     |
+| `sidebar-page-geometry`                                                | Page pushed aside by the open narrow sidebar: card, corner, z-order            | geometry | `@layer components` |
 | `sidebar-row-geometry`                                                 | Sidebar row minimum height and corner                                          | geometry | after the layer     |
 | `sidebar-row-selected`                                                 | Selected sidebar row fill                                                      | state    | after the layer     |
+| `sidebar-scrim-geometry`                                               | Layer over the pushed page: its corner and place                               | geometry | `@layer components` |
+| `sidebar-scrim-skin`                                                   | Layer over the pushed page: edge shadow (`--sidebar-page-shadow`)              | skin     | after the layer     |
 | `sidebar-section-skin`                                                 | Sidebar band fill and divider                                                  | skin     | after the layer     |
 | `sidebar-skin`                                                         | Sidebar background                                                             | skin     | after the layer     |
 | `sidebar-trailing-col-geometry`                                        | Sidebar row trailing column                                                    | geometry | after the layer     |
@@ -385,7 +484,9 @@ The names people use for these surfaces rarely match the component names, and th
 | Sidebar rows and nav rows                                                                     | `chat-history-item`, `.sidebar-row-geometry`; state via `data-selected` / `aria-current` | `radius.shell`                                                                                                             | set `radius.shell`                                                                                                      |
 | Sidebar header and footer bands, add-in drawer bands                                          | `sidebar-header`, `sidebar-footer`; class `.sidebar-band-geometry`                       | none, the bands are square and read no radius token                                                                        | style the hooks; a flush band swaps the geometry class for `.sidebar-band-flush`                                        |
 | Sidebar and drawer toggle, floating history trigger                                           | `sidebar-toggle` (`data-surface`), class `.floating-control-skin`                        | `radius.shell` on a floating or framed one, from the skin; `radius.control` on a flush one                                 | set `radius.shell`, or re-declare `--theme-radius-shell` on the hook                                                    |
+| Page pushed aside by the open sidebar below 640 px, and its scrim                             | class `.sidebar-page-geometry`, `.sidebar-scrim-geometry`                                | `radius.card`; with system glass the screen's corners, 55 px                                                               | set `radius.card` (outside the glass app), or `--sidebar-page-radius` on `:root`                                        |
 | List rows in a modal or card well (mention browser)                                           | `list-row`, `.list-row-geometry`                                                         | `radius.control`                                                                                                           | set `radius.control`, or a rule on `.list-row-geometry`                                                                 |
+| Checkbox rows in a list (desktop review window)                                               | `selectable-row`, class `selectable-row-geometry`                                        | `--theme-radius-selectable-row`, `0` by default                                                                            | declare `--theme-radius-selectable-row` in `theme.css`; `theme.json` has no key for it                                  |
 | Badge, chip, status pill                                                                      | class `pill-geometry`                                                                    | `radius.pill`                                                                                                              | set `radius.pill`                                                                                                       |
 | Avatar circle                                                                                 | class `avatar-geometry`                                                                  | `50%`, a circle reads no radius token                                                                                      | none, a circle stays a circle                                                                                           |
 | Alert, inline error or warning banner                                                         | `alert`                                                                                  | `radius.base`; the framed alerts inside a chat take `radius.message`                                                       | set `radius.base`, or `radius.message` for the framed form                                                              |
@@ -511,6 +612,18 @@ msgstr "Sie"
 >
 > For technical details on how the translation override system works, see [Internationalization (i18n)](./internationalization_i18n#how-theme-translation-overrides-work).
 
+To customize the AI usage notice below the chat input, override
+`chat.ai_usage_advisory` in your theme's `locales/<locale>/messages.po`. The
+notice supports Markdown links and emphasis. Keep the copy short so it fits the
+existing space below the input. The notice only shows when
+[`frontend.show_usage_advisory`](../configuration#frontendshow_usage_advisory)
+is `true`, and never on screens narrower than 768 px.
+
+```po
+msgid "chat.ai_usage_advisory"
+msgstr "AI-generated answers may contain errors. Read our [AI usage policy](https://example.com/ai-policy)."
+```
+
 ### User Display Name Priority
 
 When displaying user messages, the system follows this priority:
@@ -581,7 +694,7 @@ Relative paths (starting with `./`) are resolved to `/custom-theme/your-company/
 | `fileTypes`  | File type icons in upload and file preview | pdf, image, document, spreadsheet, presentation, text, code, archive, audio, video, other |
 | `status`     | Status indicators in alerts and tool calls | info, warning, error, success, in_progress                                                |
 | `actions`    | Action button icons (future extensibility) | copy, edit, delete, share, plus, close, check, refresh                                    |
-| `navigation` | Sidebar navigation menu item icons         | assistants, newChat, search                                                               |
+| `navigation` | Sidebar navigation menu item icons         | assistants, newChat, search, scheduled                                                    |
 
 ### File Structure with Custom Icons
 

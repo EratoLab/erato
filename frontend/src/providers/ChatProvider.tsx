@@ -1,6 +1,16 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useBudgetStatus } from "@/hooks/budget/useBudgetStatus";
 import {
@@ -10,16 +20,25 @@ import {
 } from "@/hooks/chat";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
 import { useFileDropzone, useFileUploadStore } from "@/hooks/files";
+import { isMessageBlockedByPromptInjection } from "@/types/chat";
 import { mapMessageToUiMessage } from "@/utils/adapters/messageAdapter";
 import { getSupportedFileTypes } from "@/utils/capabilitiesToFileTypes";
-
 import {
-  useChatInputFeature,
-  usePinnedChatsFeature,
-} from "./FeatureConfigProvider";
+  useStableChatMessages,
+  useStableValue,
+} from "@/utils/chat/stableValues";
+import {
+  createValueStore,
+  useValueStore,
+  useValueStoreSelector,
+} from "@/utils/chat/valueStore";
+
+import { useChatInputFeature } from "./FeatureConfigProvider";
 import { useFileCapabilitiesContext } from "./FileCapabilitiesProvider";
 
+import type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
 import type { ContinueToolApprovalInput } from "@/hooks/chat/useChatMessaging";
+import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ChatsError,
   ChatMessagesError,
@@ -33,6 +52,7 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
 import type { AssistantMention } from "@/utils/chat/assistantMentions";
+import type { ValueStore, WritableValueStore } from "@/utils/chat/valueStore";
 import type { FileType } from "@/utils/fileTypes";
 import type { ReactNode } from "react";
 
@@ -91,16 +111,21 @@ export interface ChatContextValue {
     mcpWriteToolsEnabled?: boolean,
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
+    prepare?: SendMessagePreparation,
+    reasoningEfforts?: ReasoningEfforts,
   ) => Promise<string | undefined>;
   editMessage: (
     messageId: string,
     newContent: string,
     replaceInputFileIds?: string[],
     selectedFacetIds?: string[],
+    actionFacet?: { id: string; args?: Record<string, string> },
+    onAdmitted?: () => void,
   ) => Promise<void>;
   regenerateMessage: (
     currentMessageId: string,
     selectedFacetIds?: string[],
+    actionFacet?: { id: string; args?: Record<string, string> },
   ) => Promise<void>;
   cancelMessage: () => void;
   /**
@@ -133,15 +158,185 @@ export interface ChatContextValue {
   currentChatLastModel: ChatModel | null;
 }
 
+type ChatTranscriptKey = "messages" | "messageOrder" | "streamingContent";
+
+export type ChatTranscriptValue = Pick<ChatContextValue, ChatTranscriptKey>;
+
+/** The chat context without the transcript, so it stays put while a reply streams. */
+export type ChatSessionValue = Omit<ChatContextValue, ChatTranscriptKey> & {
+  hasMessages: boolean;
+  isLastMessageBlockedByPromptInjection: boolean;
+  /** The latest transcript for event handlers; reading it does not subscribe. */
+  getTranscript: () => ChatTranscriptValue;
+};
+
+/**
+ * The chat, for readers outside the hooks. Its identity follows the session,
+ * and its transcript fields read the latest transcript when they are read: a
+ * reader sees the latest messages whenever it renders, but no longer
+ * re-renders on every streamed token. `useChatContext` or `useChatTranscript`
+ * re-render on every token.
+ */
 export const ChatContext = createContext<ChatContextValue | null>(null);
 
+/** The session, for readers outside the hooks; it changes only with the session. */
+export const ChatSessionContext = createContext<ChatSessionValue | null>(null);
+
+/**
+ * The transcript, for readers outside the hooks: one object for the provider's
+ * lifetime whose fields read the latest transcript, so, as with `ChatContext`,
+ * a reader sees the latest messages whenever it renders but is not re-rendered
+ * by a token.
+ */
+export const ChatTranscriptContext = createContext<ChatTranscriptValue | null>(
+  null,
+);
+
+interface ChatStores {
+  value: WritableValueStore<ChatContextValue>;
+  session: WritableValueStore<ChatSessionValue>;
+  transcript: WritableValueStore<ChatTranscriptValue>;
+}
+
+// Stores rather than context values: a value that changes with every
+// streamed token would make React search the whole chat below it for
+// readers on each token, even though almost none of them read the messages.
+const ChatStoresContext = createContext<ChatStores | null>(null);
+
+const NO_STORE: ValueStore<null> = {
+  get: () => null,
+  subscribe: () => () => {},
+};
+
+const useStoredOrNull = <T,>(store: ValueStore<T> | undefined): T | null =>
+  useValueStore<T | null>(store ?? NO_STORE);
+
+const transcriptGetters = (
+  getTranscript: () => ChatTranscriptValue,
+): PropertyDescriptorMap => ({
+  messages: { enumerable: true, get: () => getTranscript().messages },
+  messageOrder: { enumerable: true, get: () => getTranscript().messageOrder },
+  streamingContent: {
+    enumerable: true,
+    get: () => getTranscript().streamingContent,
+  },
+});
+
+/** The whole chat; re-renders on every streamed token. */
 export const useChatContext = () => {
-  const context = useContext(ChatContext);
+  const context = useStoredOrNull(useContext(ChatStoresContext)?.value);
   if (!context) {
     throw new Error("useChatContext must be used within a ChatProvider");
   }
   return context;
 };
+
+export const useChatSession = () => {
+  const session = useOptionalChatSession();
+  if (!session) {
+    throw new Error("useChatSession must be used within a ChatProvider");
+  }
+  return session;
+};
+
+/** The session, or null outside a chat provider (isolated stories and tests). */
+export function useOptionalChatSession(): ChatSessionValue | null {
+  return useStoredOrNull(useContext(ChatStoresContext)?.session);
+}
+
+/** The transcript; re-renders on every streamed token. */
+export const useChatTranscript = () => {
+  const transcript = useStoredOrNull(useContext(ChatStoresContext)?.transcript);
+  if (!transcript) {
+    throw new Error("useChatTranscript must be used within a ChatProvider");
+  }
+  return transcript;
+};
+
+/**
+ * A value derived from the transcript, or from null outside a chat provider;
+ * re-renders only when `isEqual` says the derived value changed, so tokens
+ * streamed into other messages pass by.
+ */
+export function useChatTranscriptSelector<T>(
+  select: (transcript: ChatTranscriptValue | null) => T,
+  isEqual: (previous: T, next: T) => boolean = Object.is,
+): T {
+  return useValueStoreSelector<ChatTranscriptValue | null, T>(
+    useContext(ChatStoresContext)?.transcript ?? NO_STORE,
+    select,
+    isEqual,
+  );
+}
+
+/**
+ * Provides a chat context value whole, for `useChatContext`, and in two
+ * halves: the session, which keeps its identity while only messages change,
+ * and the transcript, which changes on every streamed token.
+ *
+ * Readers get a new value right after this provider commits and before the
+ * browser paints. A component that something else re-renders in the same pass
+ * as the provider still renders, and runs its effects, with the previous
+ * session and transcript; it gets the new ones in the pass that follows.
+ */
+export function ChatContextProviders({
+  value,
+  children,
+}: {
+  value: ChatContextValue;
+  children: ReactNode;
+}) {
+  const { messages, messageOrder, streamingContent, ...rest } = value;
+  const transcript = useMemo<ChatTranscriptValue>(
+    () => ({ messages, messageOrder, streamingContent }),
+    [messages, messageOrder, streamingContent],
+  );
+  const latestTranscript = useRef(transcript);
+  useInsertionEffect(() => {
+    latestTranscript.current = transcript;
+  });
+  const getTranscript = useCallback(() => latestTranscript.current, []);
+  const session = useStableValue<ChatSessionValue>({
+    ...rest,
+    hasMessages: messageOrder.length > 0,
+    isLastMessageBlockedByPromptInjection: isMessageBlockedByPromptInjection(
+      messages[messageOrder[messageOrder.length - 1]],
+    ),
+    getTranscript,
+  });
+  const [stores] = useState<ChatStores>(() => ({
+    value: createValueStore(value),
+    session: createValueStore(session),
+    transcript: createValueStore(transcript),
+  }));
+  // All three in one effect, so readers of any of them re-render together.
+  useLayoutEffect(() => {
+    stores.session.set(session);
+    stores.transcript.set(transcript);
+    stores.value.set(value);
+  }, [stores, session, transcript, value]);
+  const contextView = useMemo(
+    () =>
+      Object.defineProperties({ ...session }, transcriptGetters(getTranscript)),
+    [session, getTranscript],
+  ) as unknown as ChatContextValue;
+  const transcriptView = useMemo(
+    () => Object.defineProperties({}, transcriptGetters(getTranscript)),
+    [getTranscript],
+  ) as ChatTranscriptValue;
+
+  return (
+    <ChatStoresContext.Provider value={stores}>
+      <ChatSessionContext.Provider value={session}>
+        <ChatContext.Provider value={contextView}>
+          <ChatTranscriptContext.Provider value={transcriptView}>
+            {children}
+          </ChatTranscriptContext.Provider>
+        </ChatContext.Provider>
+      </ChatSessionContext.Provider>
+    </ChatStoresContext.Provider>
+  );
+}
 
 interface ChatProviderProps {
   children: ReactNode;
@@ -167,8 +362,6 @@ export function ChatProvider({
     return getSupportedFileTypes(capabilities);
   }, [acceptedFileTypesProp, capabilities]);
 
-  const { enabled: pinnedChatsEnabled, maxItems: pinnedChatsLimit } =
-    usePinnedChatsFeature();
   const { maxFiles: maxFilesPerMessage } = useChatInputFeature();
 
   // Get the chat history functionality
@@ -189,7 +382,7 @@ export function ChatProvider({
     isNewChatPending,
     pinnedChats,
     pinChat,
-  } = useChatHistory({ pinnedChatsEnabled, pinnedChatsLimit });
+  } = useChatHistory();
 
   const [newChatCounter, setNewChatCounter] = useState(0);
 
@@ -200,11 +393,7 @@ export function ChatProvider({
   }, [currentChatId]);
 
   // Use model history hook for historical model information
-  const { currentChatLastModel } = useModelHistory({
-    currentChatId,
-    chats,
-    pinnedChats,
-  });
+  const { currentChatLastModel } = useModelHistory({ currentChatId });
 
   // Custom createNewChat that also increments the counter
   const createNewChat = useMemo(() => {
@@ -275,73 +464,71 @@ export function ChatProvider({
   const isLoading = isHistoryLoading || isMessagingLoading;
   const error = historyError ?? messagingError;
 
+  // Unchanged messages keep their objects across streamed updates, so the
+  // transcript's consumers can skip them; the order stays the same array too.
+  const transformedMessages = useStableChatMessages(
+    useMemo(
+      () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- isUserMessage can be undefined based on props type
+        Object.entries(messages || {}).reduce(
+          (acc, [id, msg]) => {
+            // Check if this is a streaming message (either actively streaming or completed but waiting for real message)
+            const isStreamingMessage =
+              msg.role === "assistant" &&
+              ((isStreaming && msg.status === "sending") || // Actively streaming
+                (!isStreaming &&
+                  msg.status === "complete" &&
+                  msg.id.includes("temp-"))); // Streaming completed but placeholder
+
+            if (isStreamingMessage) {
+              // Determine loading state based on streaming status
+              // "thinking" - optimistic placeholder before backend confirms (isStreaming=false, status="sending", temp ID)
+              // "typing" - backend confirmed and actively streaming (isStreaming=true)
+              // "done" - streaming completed, waiting for refetch
+              const isOptimisticPlaceholder =
+                !isStreaming &&
+                msg.status === "sending" &&
+                msg.id.startsWith("temp-assistant-");
+              const loadingState = isOptimisticPlaceholder
+                ? "thinking"
+                : isStreaming
+                  ? "typing"
+                  : "done";
+
+              acc[id] = {
+                ...msg,
+                sender: msg.role,
+                authorId: "assistant_id",
+                loading: {
+                  state: loadingState,
+                },
+              };
+            } else {
+              acc[id] = mapMessageToUiMessage(msg);
+            }
+            return acc;
+          },
+          {} as Record<string, ChatMessage>,
+        ),
+      [messages, isStreaming],
+    ),
+  );
+  const orderedMessageIds = useStableValue(
+    useMemo(
+      () =>
+        // With the refetch pattern, we prioritize server ordering
+        // and just sort by created timestamp for simplicity
+        Object.keys(transformedMessages).sort(
+          (a, b) =>
+            new Date(transformedMessages[a].createdAt).getTime() -
+            new Date(transformedMessages[b].createdAt).getTime(),
+        ),
+      [transformedMessages],
+    ),
+  );
+
   // Memoize the context value to prevent unnecessary re-renders
   const contextValue = useMemo(() => {
-    // Transform messages from useChatMessaging to include the "sender" field required by UI components
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- isUserMessage can be undefined based on props type
-    const transformedMessages = Object.entries(messages || {}).reduce(
-      (acc, [id, msg]) => {
-        // Check if this is a streaming message (either actively streaming or completed but waiting for real message)
-        const isStreamingMessage =
-          msg.role === "assistant" &&
-          ((isStreaming && msg.status === "sending") || // Actively streaming
-            (!isStreaming &&
-              msg.status === "complete" &&
-              msg.id.includes("temp-"))); // Streaming completed but placeholder
-
-        if (isStreamingMessage) {
-          // Determine loading state based on streaming status
-          // "thinking" - optimistic placeholder before backend confirms (isStreaming=false, status="sending", temp ID)
-          // "typing" - backend confirmed and actively streaming (isStreaming=true)
-          // "done" - streaming completed, waiting for refetch
-          const isOptimisticPlaceholder =
-            !isStreaming &&
-            msg.status === "sending" &&
-            msg.id.startsWith("temp-assistant-");
-          const loadingState = isOptimisticPlaceholder
-            ? "thinking"
-            : isStreaming
-              ? "typing"
-              : "done";
-
-          acc[id] = {
-            ...msg,
-            sender: msg.role,
-            authorId: "assistant_id",
-            loading: {
-              state: loadingState,
-            },
-          };
-        } else {
-          acc[id] = mapMessageToUiMessage(msg);
-        }
-        return acc;
-      },
-      {} as Record<string, ChatMessage>,
-    );
-
-    // Create a properly ordered message array based on previous_message_id relationships
-    const createMessageOrder = (
-      messagesToOrder: Record<string, ChatMessage>,
-    ): string[] => {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- isUserMessage can be undefined based on props type
-      if (!messagesToOrder || Object.keys(messagesToOrder).length === 0) {
-        return [];
-      }
-
-      // With the refetch pattern, we prioritize server ordering
-      // and just sort by created timestamp for simplicity
-      const orderedIds = Object.keys(messagesToOrder).sort((a, b) => {
-        const dateA = new Date(messagesToOrder[a].createdAt);
-        const dateB = new Date(messagesToOrder[b].createdAt);
-        return dateA.getTime() - dateB.getTime();
-      });
-      return orderedIds;
-    };
-
-    // Create the message order
-    const orderedMessageIds = createMessageOrder(transformedMessages);
-
     return {
       // Chat history
       chats,
@@ -416,7 +603,8 @@ export function ChatProvider({
     isFetchingNextHistoryPage,
 
     // Messaging dependencies
-    messages,
+    transformedMessages,
+    orderedMessageIds,
     isMessagingLoading,
     isStreaming,
     isPendingResponse,
@@ -453,6 +641,6 @@ export function ChatProvider({
   ]);
 
   return (
-    <ChatContext.Provider value={contextValue}>{children}</ChatContext.Provider>
+    <ChatContextProviders value={contextValue}>{children}</ChatContextProviders>
   );
 }

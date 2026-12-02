@@ -5,14 +5,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDebounce } from "use-debounce";
 
-import { buildChatHistoryRowMenuItems } from "@/components/ui/Chat/ChatHistoryList";
 import { ChatShareDialog } from "@/components/ui/Chat/ChatShareDialog";
 import { EditChatTitleDialog } from "@/components/ui/Chat/EditChatTitleDialog";
+import {
+  dismissChatActionFailure,
+  runChatAction,
+} from "@/components/ui/Chat/chatActionFeedback";
 import {
   ArchivedChatPill,
   archivedChatLabel,
 } from "@/components/ui/Chat/chatArchiveActions";
-import { notifyUnarchiveFailed } from "@/components/ui/Chat/unarchiveFeedback";
 import { Card } from "@/components/ui/Container/Card";
 import { PageHeader } from "@/components/ui/Container/PageHeader";
 import { Button } from "@/components/ui/Controls/Button";
@@ -21,7 +23,8 @@ import { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
 import { Input } from "@/components/ui/Input/Input";
 import { MessageTimestamp } from "@/components/ui/Message/MessageTimestamp";
 import { SearchIcon, CloseIcon } from "@/components/ui/icons";
-import { useChatHistoryFilterStore } from "@/hooks/chat/store/chatHistoryFilterStore";
+import { useChatHistoryListFilters } from "@/hooks/chat/store/chatHistoryFilterStore";
+import { useChatWaitsOnly } from "@/hooks/chat/store/generationStatusStore";
 import { useChatRowStatus } from "@/hooks/chat/useChatRowStatus";
 import { buildRecentChatsFilterParams } from "@/hooks/chat/useInfiniteRecentChats";
 import { usePageAlignment } from "@/hooks/ui";
@@ -30,11 +33,14 @@ import {
   recentChatsQuery,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
-import { useChatContext } from "@/providers/ChatProvider";
+import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
+import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
+import { useChatSession } from "@/providers/ChatProvider";
 import {
   useChatInputFeature,
   useChatSharingFeature,
   usePinnedChatsFeature,
+  useSidebarFeature,
 } from "@/providers/FeatureConfigProvider";
 import { getChatUrl } from "@/utils/chat/urlUtils";
 import { createLogger } from "@/utils/debugLogger";
@@ -85,7 +91,37 @@ const SearchResultRow = ({
   // The search payload carries no generation state, but the stores are keyed
   // by chat id, so the row reads the same status the sidebar does.
   const status = useChatRowStatus(result.chatId);
+  const waitingOnly = useChatWaitsOnly(result.chatId);
   const archivedLabel = result.isArchived ? archivedChatLabel() : null;
+  const menu = rowMenu(
+    {
+      archived: result.isArchived,
+      isPinned: result.isPinned,
+      canEdit: result.canEdit,
+      // Asserted rather than resolved: the search payload carries no
+      // provenance, so a delegated run listed here is still offered
+      // the archive actions the sidebar withholds from it.
+      isRun: false,
+      status,
+      waitingOnly,
+    },
+    {
+      pinnedChatsCount,
+      pinnedChatsLimit,
+      onPin: pinnedChatsEnabled ? onPin : undefined,
+      onShare: chatSharingEnabled ? onShare : undefined,
+      onEditTitle: onRename,
+      onArchive,
+      onUnarchive,
+    },
+  );
+  const nativeMenu = useSystemMenu({
+    id: `search-row:${result.chatId}`,
+    mode: "show",
+    entries: menu.entries,
+    title: result.chatTitle,
+    onChoose: menu.choose,
+  });
 
   return (
     <Card
@@ -124,29 +160,7 @@ const SearchResultRow = ({
           e.stopPropagation();
         }}
       >
-        <DropdownMenu
-          items={buildChatHistoryRowMenuItems(
-            {
-              archived: result.isArchived,
-              isPinned: result.isPinned,
-              canEdit: result.canEdit,
-              // Asserted rather than resolved: the search payload carries no
-              // provenance, so a delegated run listed here is still offered
-              // the archive actions the sidebar withholds from it.
-              isRun: false,
-              status,
-            },
-            {
-              pinnedChatsCount,
-              pinnedChatsLimit,
-              onPin: pinnedChatsEnabled ? onPin : undefined,
-              onShare: chatSharingEnabled ? onShare : undefined,
-              onEditTitle: onRename,
-              onArchive,
-              onUnarchive,
-            },
-          )}
-        />
+        <DropdownMenu items={menu.items} nativeMenu={nativeMenu} />
       </div>
     </Card>
   );
@@ -171,7 +185,7 @@ export default function SearchPage() {
     refetchHistory,
     pinChat,
     pinnedChats,
-  } = useChatContext();
+  } = useChatSession();
 
   // Get feature configurations
   const { autofocus: shouldAutofocus } = useChatInputFeature();
@@ -190,7 +204,9 @@ export default function SearchPage() {
   const backendSearchQuery = debouncedSearchQuery.trim();
   const isShowingRecent = backendSearchQuery === "";
 
-  const statusFilter = useChatHistoryFilterStore((state) => state.statusFilter);
+  const { statusFilter } = useChatHistoryListFilters(
+    useSidebarFeature().chatHistoryFiltersEnabled,
+  );
   // Status follows the sidebar's filter, which is on screen here, so an archive
   // from either surface edits the same cache entries.
   const searchQueryParams = {
@@ -307,23 +323,22 @@ export default function SearchPage() {
     searchResults.find((result) => result.chatId === titleDialogChatId) ?? null;
 
   const handleArchiveResult = async (chatId: string) => {
-    await archiveChat(chatId);
-    await Promise.all([refetchHistory(), refetchSearchResults()]);
+    if (await runChatAction("archive", chatId, () => archiveChat(chatId))) {
+      await Promise.all([refetchHistory(), refetchSearchResults()]);
+    }
   };
 
   const handleUnarchiveResult = async (chatId: string) => {
-    try {
-      await unarchiveChat(chatId);
-    } catch {
-      notifyUnarchiveFailed();
-      return;
+    if (await runChatAction("unarchive", chatId, () => unarchiveChat(chatId))) {
+      await Promise.all([refetchHistory(), refetchSearchResults()]);
     }
-    await Promise.all([refetchHistory(), refetchSearchResults()]);
   };
 
   const handlePinResult = async (chatId: string, isPinned: boolean) => {
-    await pinChat(chatId, isPinned);
-    await refetchSearchResults();
+    const action = isPinned ? "pin" : "unpin";
+    if (await runChatAction(action, chatId, () => pinChat(chatId, isPinned))) {
+      await refetchSearchResults();
+    }
   };
 
   const handleSubmitEditTitleDialog = async (title: string) => {
@@ -336,9 +351,14 @@ export default function SearchPage() {
       // updateChatTitle already invalidates the recent-chats query, which
       // refetches every loaded page. Only the separate search-results query
       // still needs an explicit refetch to reflect the new title.
-      await updateChatTitle(titleDialogChatId, title);
-      await refetchSearchResults();
-      setTitleDialogChatId(null);
+      if (
+        await runChatAction("rename", titleDialogChatId, () =>
+          updateChatTitle(titleDialogChatId, title),
+        )
+      ) {
+        await refetchSearchResults();
+        setTitleDialogChatId(null);
+      }
     } finally {
       setIsUpdatingChatTitle(false);
     }
@@ -347,6 +367,9 @@ export default function SearchPage() {
   const handleCloseEditTitleDialog = () => {
     if (isUpdatingChatTitle) {
       return;
+    }
+    if (titleDialogChatId) {
+      dismissChatActionFailure("rename", titleDialogChatId);
     }
     setTitleDialogChatId(null);
   };

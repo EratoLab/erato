@@ -1,10 +1,11 @@
 import { t } from "@lingui/core/macro";
-import { skipToken } from "@tanstack/react-query";
+import { skipToken, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { formatDistanceToNow } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 
+import { TransferOwnershipDialog } from "@/components/ui/Assistant/TransferOwnershipDialog";
 import { Card } from "@/components/ui/Container/Card";
 import { PageHeader } from "@/components/ui/Container/PageHeader";
 import { Button } from "@/components/ui/Controls/Button";
@@ -13,7 +14,10 @@ import { TabRail } from "@/components/ui/Controls/TabRail";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
 import { Input } from "@/components/ui/Input";
+import { MarkdownExcerpt } from "@/components/ui/Markdown/ReadOnlyMarkdown";
 import { SharingDialog, SharingErrorBoundary } from "@/components/ui/Sharing";
+import { toast } from "@/components/ui/Toast";
+import { usePageErrorToast } from "@/components/ui/Toast/usePageErrorToast";
 import {
   ArrowLeftIcon,
   CheckCircleIcon,
@@ -26,8 +30,14 @@ import {
   ShareIcon,
 } from "@/components/ui/icons";
 import { usePageAlignment } from "@/hooks/ui";
+import { assistantMenuLabel, useAssistantPins } from "@/hooks/useAssistantPins";
 import { useDateFnsLocale } from "@/hooks/useDateFnsLocale";
 import {
+  assistantPinsQuery,
+  frequentAssistantsQuery,
+  getAssistantQuery,
+  listAssistantsQuery,
+  startingAssistantQuery,
   useArchiveAssistant,
   useAssistantHubConfig,
   useListAssistantHubAssistants,
@@ -45,6 +55,7 @@ import {
   isAssistantHubReviewDeclinedStatus,
 } from "./assistantHubUtils";
 
+import type { DropdownMenuItem } from "@/components/ui/Controls/DropdownMenu";
 import type {
   Assistant,
   AssistantHubCategory,
@@ -54,6 +65,9 @@ import type {
 
 const logger = createLogger("UI", "AssistantsPage");
 const ASSISTANT_HUB_PAGE_SIZE = 18;
+/** Error toasts stay until dismissed, so the next archive replaces them. */
+const assistantArchiveToastKey = (assistantId: string) =>
+  `assistant-archive:${assistantId}`;
 
 export type AssistantsLandingView =
   | "hub"
@@ -73,8 +87,15 @@ const viewRoutes: Record<AssistantsLandingView, string> = {
   owned_by_user: "/assistants/created",
 };
 
-const sortHubVersions = (versions: AssistantHubVersion[]) =>
+const sortHubVersions = (
+  versions: AssistantHubVersion[],
+  pinned: ReadonlyMap<string, string>,
+) =>
   [...versions].sort((left, right) => {
+    const pinOrder =
+      Number(pinned.has(right.hub_assistant_id)) -
+      Number(pinned.has(left.hub_assistant_id));
+    if (pinOrder) return pinOrder;
     if (left.featured !== right.featured) return left.featured ? -1 : 1;
     return (
       new Date(right.published_at ?? right.updated_at).getTime() -
@@ -330,7 +351,28 @@ function HubLandingView({
   );
   const isCategoryPage = config.enable_categories && categoryId != null;
   const versions = useMemo(() => data?.versions ?? [], [data?.versions]);
-  const sortedVersions = useMemo(() => sortHubVersions(versions), [versions]);
+  const pins = useAssistantPins();
+  const sortedVersions = useMemo(
+    () => sortHubVersions(versions, pins.hubPins),
+    [versions, pins.hubPins],
+  );
+  const versionCard = (version: AssistantHubVersion) => (
+    <AssistantHubVersionCard
+      key={version.version_id}
+      version={version}
+      categories={categories}
+      ratingMode={config.rating_mode}
+      actions={
+        <DropdownMenu
+          triggerAriaLabel={assistantMenuLabel(version.assistant.name)}
+          items={
+            pins.menu(version.assistant_id, version.hub_assistant_id).items
+          }
+        />
+      }
+      onOpen={() => navigate(`/assistant-hub/${version.hub_assistant_id}`)}
+    />
+  );
   const featuredVersions = useMemo(
     () => sortedVersions.filter((version) => version.featured),
     [sortedVersions],
@@ -529,17 +571,7 @@ function HubLandingView({
               </div>
               {featuredVersions.length > 0 ? (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {featuredVersions.map((version) => (
-                    <AssistantHubVersionCard
-                      key={version.version_id}
-                      version={version}
-                      categories={categories}
-                      ratingMode={config.rating_mode}
-                      onOpen={() =>
-                        navigate(`/assistant-hub/${version.hub_assistant_id}`)
-                      }
-                    />
-                  ))}
+                  {featuredVersions.map(versionCard)}
                 </div>
               ) : (
                 <Card
@@ -589,17 +621,7 @@ function HubLandingView({
                 </h2>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {visibleAllVersions.map((version) => (
-                  <AssistantHubVersionCard
-                    key={version.version_id}
-                    version={version}
-                    categories={categories}
-                    ratingMode={config.rating_mode}
-                    onOpen={() =>
-                      navigate(`/assistant-hub/${version.hub_assistant_id}`)
-                    }
-                  />
-                ))}
+                {visibleAllVersions.map(versionCard)}
               </div>
               {hasMoreAssistants && (
                 <div
@@ -634,17 +656,7 @@ function HubLandingView({
               </h2>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filteredVersions.map((version) => (
-                <AssistantHubVersionCard
-                  key={version.version_id}
-                  version={version}
-                  categories={categories}
-                  ratingMode={config.rating_mode}
-                  onOpen={() =>
-                    navigate(`/assistant-hub/${version.hub_assistant_id}`)
-                  }
-                />
-              ))}
+              {filteredVersions.map(versionCard)}
             </div>
           </section>
         )}
@@ -653,9 +665,12 @@ function HubLandingView({
 }
 
 function AssistantListCard({
+  pinItems,
   assistant,
   hubStatus,
   hubEnabled,
+  isArchiving,
+  onTransfer,
   onArchive,
   onEdit,
   onShare,
@@ -663,8 +678,11 @@ function AssistantListCard({
   onSubmitToHub,
 }: {
   assistant: Assistant;
+  pinItems: DropdownMenuItem[];
   hubStatus?: OwnedAssistantStatus;
   hubEnabled: boolean;
+  isArchiving: boolean;
+  onTransfer: () => void;
   onArchive: () => void;
   onEdit: () => void;
   onShare: () => void;
@@ -695,7 +713,7 @@ function AssistantListCard({
         type="button"
         className="min-w-0 flex-1 text-left"
         onClick={onStartChat}
-        disabled={isArchived}
+        disabled={isArchived || isArchiving}
       >
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-semibold text-theme-fg-primary">
@@ -709,7 +727,7 @@ function AssistantListCard({
         </div>
         {assistant.description && (
           <p className="mt-2 line-clamp-2 text-sm text-theme-fg-secondary">
-            {assistant.description}
+            <MarkdownExcerpt>{assistant.description}</MarkdownExcerpt>
           </p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-theme-fg-muted">
@@ -721,71 +739,107 @@ function AssistantListCard({
           </span>
         </div>
       </button>
-      {!isArchived && (
+      {!isArchived && isArchiving && (
+        <span
+          role="status"
+          className="inline-flex shrink-0 items-center gap-2 text-sm text-theme-fg-secondary"
+        >
+          <SpinnerIcon size="sm" aria-hidden="true" />
+          {t({
+            id: "preferences.dialog.dataTab.archiveAll.archiving",
+            message: "Archiving...",
+          })}
+        </span>
+      )}
+      {!isArchived && !isArchiving && (
         <div className="flex shrink-0 flex-wrap gap-2">
-          {assistant.can_edit && (
-            <DropdownMenu
-              items={[
-                ...(enabled && usageViewEnabled
-                  ? [
-                      {
-                        label: t({
-                          id: "assistant.usage.title",
-                          message: "Assistants usage view",
-                        }),
-                        onClick: () =>
-                          navigate(`/assistants/${assistant.id}/usage`),
-                      },
-                    ]
-                  : []),
-                {
-                  label: t({
-                    id: "sharing.action.share",
-                    message: "Share",
-                  }),
-                  icon: <ShareIcon className="size-4" />,
-                  onClick: onShare,
-                },
-                {
-                  label: t({
-                    id: "assistants.action.edit",
-                    message: "Edit",
-                  }),
-                  icon: <EditIcon className="size-4" />,
-                  onClick: onEdit,
-                },
-                ...(hubEnabled
-                  ? [
-                      {
-                        label: t({
-                          id: "assistantHub.action.submit",
-                          message: "Submit to Hub",
-                        }),
-                        icon: <CheckCircleIcon className="size-4" />,
-                        onClick: onSubmitToHub,
-                      },
-                    ]
-                  : []),
-                {
-                  label: t({
-                    id: "assistants.action.archive",
-                    message: "Archive",
-                  }),
-                  icon: <LogOutIcon className="size-4" />,
-                  onClick: onArchive,
-                  confirmAction: true,
-                  confirmTitle: t({
-                    id: "assistants.archive.confirmTitle",
-                    message: "Confirm Archive",
-                  }),
-                  confirmMessage: t({
-                    id: "assistants.archive.confirmMessage",
-                    message: "Are you sure you want to archive this assistant?",
-                  }),
-                },
-              ]}
-            />
-          )}
+          <DropdownMenu
+            triggerAriaLabel={assistantMenuLabel(assistant.name)}
+            items={[
+              ...pinItems,
+              ...(enabled &&
+              usageViewEnabled &&
+              (assistant.can_edit ||
+                assistant.can_share ||
+                assistant.can_transfer_ownership)
+                ? [
+                    {
+                      label: t({
+                        id: "assistant.usage.title",
+                        message: "Assistants usage view",
+                      }),
+                      onClick: () =>
+                        navigate(`/assistants/${assistant.id}/usage`),
+                    },
+                  ]
+                : []),
+              ...(assistant.can_share
+                ? [
+                    {
+                      label: t({
+                        id: "sharing.action.share",
+                        message: "Share",
+                      }),
+                      icon: <ShareIcon className="size-4" />,
+                      onClick: onShare,
+                    },
+                  ]
+                : []),
+              ...(assistant.can_edit
+                ? [
+                    {
+                      label: t({
+                        id: "assistants.action.edit",
+                        message: "Edit",
+                      }),
+                      icon: <EditIcon className="size-4" />,
+                      onClick: onEdit,
+                    },
+                  ]
+                : []),
+              ...(assistant.can_transfer_ownership && hubEnabled
+                ? [
+                    {
+                      label: t({
+                        id: "assistantHub.action.submit",
+                        message: "Submit to Hub",
+                      }),
+                      icon: <CheckCircleIcon className="size-4" />,
+                      onClick: onSubmitToHub,
+                    },
+                  ]
+                : []),
+              ...(assistant.can_transfer_ownership
+                ? [
+                    {
+                      label: t({
+                        id: "assistant.transfer.action",
+                        message: "Transfer ownership",
+                      }),
+                      onClick: onTransfer,
+                    },
+                    {
+                      label: t({
+                        id: "assistants.action.archive",
+                        message: "Archive",
+                      }),
+                      icon: <LogOutIcon className="size-4" />,
+                      onClick: onArchive,
+                      confirmAction: true,
+                      confirmTitle: t({
+                        id: "assistants.archive.confirmTitle",
+                        message: "Confirm Archive",
+                      }),
+                      confirmMessage: t({
+                        id: "assistants.archive.confirmMessage",
+                        message:
+                          "Are you sure you want to archive this assistant?",
+                      }),
+                    },
+                  ]
+                : []),
+            ]}
+          />
           <Button variant="secondary" size="sm" onClick={onStartChat}>
             {t({
               id: "assistants.action.newChat",
@@ -807,17 +861,21 @@ function AssistantListView({
   searchQuery: string;
   view: Exclude<AssistantsLandingView, "hub">;
 }) {
+  const showError = usePageErrorToast();
   const navigate = useNavigate();
   const isCreatedView = view === "owned_by_user";
   const [statusFilter, setStatusFilter] =
     useState<OwnedAssistantStatusFilter>("all");
-  const [sharingAssistant, setSharingAssistant] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
-  const { data, isLoading, error, refetch } = useListAssistants({
+  const [transferId, setTransferId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [archivingIds, setArchivingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const { data, isLoading, error } = useListAssistants({
     queryParams: {
       sharing_relation: view,
+      ...(!isCreatedView && hubEnabled ? { include_published: true } : {}),
       ...(isCreatedView && hubEnabled ? { include_archived: true } : {}),
     },
   });
@@ -829,7 +887,20 @@ function AssistantListView({
     hubEnabled && isCreatedView ? {} : skipToken,
   );
   const archiveAssistantMutation = useArchiveAssistant();
-  const assistants = useMemo(() => data ?? [], [data]);
+  const pins = useAssistantPins();
+  const assistants = useMemo(
+    () =>
+      [...(data ?? [])].sort(
+        (a, b) => Number(pins.ids.has(b.id)) - Number(pins.ids.has(a.id)),
+      ),
+    [data, pins.ids],
+  );
+  const transferAssistant = assistants.find(
+    (a) => a.id === transferId && a.can_transfer_ownership,
+  );
+  const sharingAssistant = assistants.find(
+    (a) => a.id === sharingId && a.can_share,
+  );
   const hubVersions = useMemo(
     () => hubVersionsData?.versions ?? [],
     [hubVersionsData?.versions],
@@ -882,14 +953,46 @@ function AssistantListView({
       });
 
   const handleArchive = async (assistantId: string) => {
+    toast.dismissKey(assistantArchiveToastKey(assistantId));
+    setArchivingIds((prev) => new Set(prev).add(assistantId));
     try {
       await archiveAssistantMutation.mutateAsync({
         pathParams: { assistantId },
         body: {},
       });
-      await refetch();
+      queryClient.removeQueries({
+        queryKey: getAssistantQuery({ pathParams: { assistantId } }).queryKey,
+        exact: true,
+      });
+      // Other views cache the assistant too (mention list, start-screen pick,
+      // sidebar); the page stays, so only the list refetch is awaited.
+      void queryClient.invalidateQueries({
+        queryKey: assistantPinsQuery({}).queryKey,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: frequentAssistantsQuery({}).queryKey,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: startingAssistantQuery({}).queryKey,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: listAssistantsQuery({}).queryKey,
+      });
     } catch (archiveError) {
       logger.error("Failed to archive assistant:", archiveError);
+      showError({
+        dedupeKey: assistantArchiveToastKey(assistantId),
+        title: t({
+          id: "assistants.archive.error",
+          message: "Failed to archive assistant. Please try again.",
+        }),
+      });
+    } finally {
+      setArchivingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(assistantId);
+        return next;
+      });
     }
   };
 
@@ -1016,20 +1119,18 @@ function AssistantListView({
                 <AssistantListCard
                   key={assistant.id}
                   assistant={assistant}
+                  pinItems={pins.menu(assistant.id).items}
                   hubStatus={
                     isCreatedView && hubEnabled
                       ? assistantStatuses.get(assistant.id)
                       : undefined
                   }
                   hubEnabled={hubEnabled}
+                  isArchiving={archivingIds.has(assistant.id)}
                   onStartChat={() => navigate(`/a/${assistant.id}`)}
                   onEdit={() => navigate(`/assistants/${assistant.id}/edit`)}
-                  onShare={() =>
-                    setSharingAssistant({
-                      id: assistant.id,
-                      name: assistant.name,
-                    })
-                  }
+                  onTransfer={() => setTransferId(assistant.id)}
+                  onShare={() => setSharingId(assistant.id)}
                   onSubmitToHub={() =>
                     navigate(`/assistant-hub/submit/${assistant.id}`)
                   }
@@ -1042,11 +1143,17 @@ function AssistantListView({
           </section>
         )}
 
+      {transferAssistant && (
+        <TransferOwnershipDialog
+          assistant={transferAssistant}
+          onClose={() => setTransferId(null)}
+        />
+      )}
       {sharingAssistant && (
-        <SharingErrorBoundary onReset={() => setSharingAssistant(null)}>
+        <SharingErrorBoundary onReset={() => setSharingId(null)}>
           <SharingDialog
             isOpen={true}
-            onClose={() => setSharingAssistant(null)}
+            onClose={() => setSharingId(null)}
             resourceType="assistant"
             resourceId={sharingAssistant.id}
             resourceName={sharingAssistant.name}

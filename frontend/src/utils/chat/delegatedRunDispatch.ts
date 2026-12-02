@@ -15,7 +15,7 @@
  * exists, inviting a false terminal transition.
  */
 import {
-  DELEGATION_TOOL_NAME,
+  isDelegationToolName,
   parseDelegationEnvelope,
 } from "@/lib/delegation/delegationEnvelope";
 import { recentChatsQuery } from "@/lib/generated/v1betaApi/v1betaApiComponents";
@@ -66,7 +66,7 @@ export function seedDispatchedDelegatedRun(
   originChatId: string,
   update: MessageSubmitStreamingResponseToolCallUpdate,
 ): boolean {
-  if (update.tool_name !== DELEGATION_TOOL_NAME) {
+  if (!isDelegationToolName(update.tool_name)) {
     return false;
   }
   const envelope = parseDelegationEnvelope(update.output ?? undefined);
@@ -97,12 +97,17 @@ export function seedDispatchedDelegatedRun(
       last_message_at: new Date().toISOString(),
       can_edit: true,
       is_pinned: false,
+      // This row IS the delegated run, not an origin awaiting one.
+      delegated_runs_in_flight: false,
       // Inherited from the origin chat on the server; like the title, the
       // real value arrives with the refetched listing.
       mcp_write_tools_enabled: true,
       disabled_mcp_server_ids: [],
       disabled_mcp_tools: [],
       file_uploads: [],
+      // Also inherited from the origin chat; the runs list never filters by
+      // it, and the refetched listing carries the real value.
+      created_via: "legacy",
     };
     if (!current) {
       return {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { assistantCardButton } from "./shared";
 
 const createAssistantAndOpenChat = async (
   page: Page,
@@ -19,9 +20,7 @@ const createAssistantAndOpenChat = async (
   });
   await page.waitForURL("/assistants/created", { timeout: 5000 });
 
-  const assistantButton = page.getByRole("button", {
-    name: new RegExp(assistantName),
-  });
+  const assistantButton = assistantCardButton(page, assistantName);
   await expect(assistantButton).toBeVisible();
   await assistantButton.click();
 

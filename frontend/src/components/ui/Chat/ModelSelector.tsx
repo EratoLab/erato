@@ -5,17 +5,27 @@
  * available models using a dropdown interface.
  */
 import { t } from "@lingui/core/macro";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
-import { getOptionalTranslation } from "@/hooks/i18n";
+import {
+  describeModelMenu,
+  modelChoice,
+  modelDescription,
+} from "@/lib/shell/menus/describeModelMenu";
+import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
 import { DropdownMenu } from "../Controls/DropdownMenu";
 import { ChevronDownIcon, ResolvedIcon } from "../icons";
+import {
+  ReasoningModelPicker,
+  type EffortControls,
+} from "./ReasoningModelPicker";
 
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
 import type { ChatModel } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 interface ModelSelectorProps {
+  effortControls?: EffortControls;
   /** Array of available models to choose from */
   availableModels: ChatModel[];
   /** Currently selected model */
@@ -39,15 +49,8 @@ interface ModelSelectorProps {
   align?: "left" | "right";
 }
 
-function resolveModelDescription(model: ChatModel): string | null {
-  if (!model.model_description) {
-    return null;
-  }
-
-  // eslint-disable-next-line lingui/no-unlocalized-strings -- Translation key is dynamic by chat provider ID
-  const translationId = `chat_models.${model.chat_provider_id}.description`;
-  return getOptionalTranslation(translationId) ?? model.model_description;
-}
+const modelOfEntry = (models: readonly ChatModel[], itemId: string) =>
+  models.find((model) => model.chat_provider_id === modelChoice(itemId));
 
 export function ModelSelectorOptionContent({
   model,
@@ -58,7 +61,7 @@ export function ModelSelectorOptionContent({
   compact?: boolean;
   reserveIconSpace?: boolean;
 }) {
-  const description = resolveModelDescription(model);
+  const description = modelDescription(model);
   const shouldShowIconSlot = reserveIconSpace || Boolean(model.model_icon);
 
   return (
@@ -95,6 +98,7 @@ export function ModelSelectorOptionContent({
 
 export const ModelSelector = ({
   availableModels,
+  effortControls,
   selectedModel,
   onModelChange,
   allowNoSelection = false,
@@ -116,18 +120,38 @@ export const ModelSelector = ({
     [availableModels],
   );
 
-  // Convert available models to dropdown menu items
-  const dropdownItems: DropdownMenuItem[] = useMemo(() => {
-    const items = availableModels.map((model) => ({
-      label: (
-        <ModelSelectorOptionContent
-          model={model}
-          reserveIconSpace={shouldReserveIconSpace}
-        />
+  // One description of the models, for the dropdown and the app's menu.
+  const entries = useMemo(
+    () =>
+      describeModelMenu(
+        {
+          models: availableModels,
+          selectedId: selectedModel?.chat_provider_id ?? null,
+          ready: !disabled,
+        },
+        { descriptions: true },
       ),
-      onClick: () => onModelChange(model),
-      checked: selectedModel?.chat_provider_id === model.chat_provider_id,
-    }));
+    [availableModels, selectedModel, disabled],
+  );
+  // The rows and their ticks are the description's; each draws its model as
+  // the picker does, from the fields the description reads too.
+  const dropdownItems: DropdownMenuItem[] = useMemo(() => {
+    const items: DropdownMenuItem[] = entries.flatMap((entry) => {
+      const model = modelOfEntry(availableModels, entry.id);
+      if (!model) return [];
+      return [
+        {
+          label: (
+            <ModelSelectorOptionContent
+              model={model}
+              reserveIconSpace={shouldReserveIconSpace}
+            />
+          ),
+          onClick: () => onModelChange(model),
+          checked: entry.state === "on",
+        },
+      ];
+    });
 
     if (allowNoSelection) {
       items.unshift({
@@ -145,6 +169,7 @@ export const ModelSelector = ({
   }, [
     allowNoSelection,
     availableModels,
+    entries,
     noneLabel,
     onClearSelection,
     onModelChange,
@@ -152,10 +177,38 @@ export const ModelSelector = ({
     shouldReserveIconSpace,
   ]);
 
+  const menuId = useId();
+  const nativeMenu = useSystemMenu({
+    id: `model:${menuId}`,
+    mode: "attach",
+    // "No default model" is a row the description does not have.
+    entries:
+      effortControls || allowNoSelection || availableModels.length < 2
+        ? null
+        : entries,
+    onChoose: (itemId) => {
+      const chosen = modelOfEntry(availableModels, itemId);
+      if (chosen) onModelChange(chosen);
+    },
+  });
+
   // Don't render if no models available
   if (availableModels.length === 0) {
     return null;
   }
+
+  if (effortControls)
+    return (
+      <ReasoningModelPicker
+        models={availableModels}
+        selected={selectedModel}
+        controls={effortControls}
+        select={onModelChange}
+        disabled={disabled}
+        align={align}
+        className={className}
+      />
+    );
 
   // If only one model available, show read-only display
   if (availableModels.length === 1 && !allowNoSelection) {
@@ -179,6 +232,7 @@ export const ModelSelector = ({
     <div className={`flex items-center ${className}`}>
       <DropdownMenu
         items={dropdownItems}
+        nativeMenu={nativeMenu}
         align={align}
         onOpenChange={setIsDropdownOpen}
         dataUi="model-selector-menu"

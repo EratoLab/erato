@@ -8,6 +8,7 @@ import { ExampleChatInputAttachmentPreview } from "./components/ExampleChatInput
 import { ExampleChatMessageRenderer } from "./components/ExampleChatMessageRenderer";
 import { ExampleChatTopLeftAccessory } from "./components/ExampleChatTopLeftAccessory";
 import { ExampleChatWelcomeScreen } from "./components/ExampleChatWelcomeScreen";
+import { ExampleComposerContextChipFace } from "./components/ExampleComposerContextChipFace";
 import { ExampleEratoEmailCodeBlock } from "./components/ExampleEratoEmailCodeBlock";
 import { ExampleFileSourceSelector } from "./components/ExampleFileSourceSelector";
 import { ExampleGroupedAttachmentsPreview } from "./components/ExampleGroupedAttachmentsPreview";
@@ -35,7 +36,7 @@ if (ERATO_SHARED_SURFACE_VERSION !== EXPECTED_SHARED_SURFACE_VERSION) {
 
 const componentKit: ComponentKitRegistration = {
   name: "example",
-  builtAgainstSharedSurfaceMinor: 9,
+  builtAgainstSharedSurfaceMinor: 11,
   components: [
     {
       extensionPoint: "AssistantFileSourceSelector",
@@ -51,6 +52,13 @@ const componentKit: ComponentKitRegistration = {
       extensionPoint: "ChatInputAttachmentPreview",
       component: ExampleChatInputAttachmentPreview,
       priority: 50,
+      builtAgainstSharedSurfaceMinor: 20,
+    },
+    {
+      extensionPoint: "ComposerContextChipFace",
+      component: ExampleComposerContextChipFace,
+      priority: 50,
+      builtAgainstSharedSurfaceMinor: 19,
     },
     {
       extensionPoint: "ChatGroupedAttachmentsPreview",
@@ -81,11 +89,13 @@ const componentKit: ComponentKitRegistration = {
       extensionPoint: "MessageControls",
       component: ExampleMessageControls,
       priority: 50,
+      builtAgainstSharedSurfaceMinor: 27,
     },
     {
       extensionPoint: "ChatMessageRenderer",
       component: ExampleChatMessageRenderer,
       priority: 50,
+      builtAgainstSharedSurfaceMinor: 21,
     },
     {
       extensionPoint: "ChatTopLeftAccessory",

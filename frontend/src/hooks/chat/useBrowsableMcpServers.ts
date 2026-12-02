@@ -1,8 +1,16 @@
 import { skipToken } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { useListMcpServers } from "@/lib/generated/v1betaApi/v1betaApiComponents";
-import { useUserPreferencesFeature } from "@/providers/FeatureConfigProvider";
+import {
+  useChatDetail,
+  useGetAssistant,
+  useListMcpServers,
+} from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import {
+  useChatInputFeature,
+  useUserPreferencesFeature,
+} from "@/providers/FeatureConfigProvider";
+import { sortMcpServersByName } from "@/utils/chat/mcpServerOrder";
 
 import type { McpServerStatus } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -13,33 +21,85 @@ const SERVERS_STALE_TIME_MS = 5 * 60 * 1000;
 export interface BrowsableMcpServers {
   /** Every composer-side connector affordance is gated on this. */
   isAvailable: boolean;
-  /** Every server the user may see, connected or not, for the browser. */
+  /**
+   * The servers this chat can use, connected or not, sorted by name. In an
+   * assistant's chat only the assistant's own servers are listed.
+   */
   servers: McpServerStatus[];
 }
 
 /**
- * The MCP servers the composer may offer to browse. Available only where the
- * host enables the Servers & Tools settings — the same flag the settings
- * dialog reads, injected by the host through the feature config — and the
- * listing returns at least one server for this user (connected or not: a
- * server still awaiting authorization is offered so the browser can reach
- * its Authorize affordance); the query stays unissued while the flag is
- * off, so a deployment without MCP pays nothing.
+ * MCP discovery for the composer, independently configurable from preferences.
+ *
+ * An assistant that names its servers limits the chat to them on the server
+ * side, so listing the others would offer switches that change nothing. An
+ * assistant without a list (`mcp_server_ids` absent) limits nothing. The
+ * assistant is the one handed in for a new chat, else the one stored with the
+ * existing chat: hosts pass `assistantId` only until the chat exists. While
+ * either is still loading the group stays hidden rather than briefly offering
+ * servers it may not use; if one cannot be loaded, the full list is shown and
+ * the backend keeps enforcing the limit.
  */
-export function useBrowsableMcpServers(): BrowsableMcpServers {
+export function useBrowsableMcpServers({
+  assistantId,
+  chatId,
+}: {
+  assistantId?: string;
+  chatId?: string | null;
+} = {}): BrowsableMcpServers {
   const { mcpServersTabEnabled } = useUserPreferencesFeature();
+  const { mcpServersEnabled = mcpServersTabEnabled } = useChatInputFeature();
 
-  const { data } = useListMcpServers(mcpServersTabEnabled ? {} : skipToken, {
+  const { data } = useListMcpServers(mcpServersEnabled ? {} : skipToken, {
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: SERVERS_STALE_TIME_MS,
   });
+  // Same query as the per-chat connector hooks, so it is read once.
+  const readsChatAssistant = mcpServersEnabled && !assistantId && !!chatId;
+  const chatQuery = useChatDetail(
+    readsChatAssistant && chatId ? { pathParams: { chatId } } : skipToken,
+    { retry: false, refetchOnWindowFocus: false },
+  );
+  const isChatPending = readsChatAssistant && chatQuery.isPending;
+  const chatAssistantId = readsChatAssistant
+    ? chatQuery.data?.assistant_id
+    : undefined;
+
+  // The chat's assistant is read only when none was handed in.
+  const effectiveAssistantId = chatAssistantId ?? assistantId;
+  const scopedAssistantId =
+    mcpServersEnabled && effectiveAssistantId ? effectiveAssistantId : null;
+  const assistantQuery = useGetAssistant(
+    scopedAssistantId
+      ? { pathParams: { assistantId: scopedAssistantId } }
+      : skipToken,
+    { refetchOnWindowFocus: false },
+  );
+
+  const assistantServerIds = assistantQuery.data?.mcp_server_ids;
+  const isAssistantPending =
+    scopedAssistantId !== null && assistantQuery.isPending;
 
   return useMemo(() => {
-    const servers = data?.servers ?? [];
+    if (!mcpServersEnabled || isChatPending || isAssistantPending) {
+      return { isAvailable: false, servers: [] };
+    }
+    const listed = data?.servers ?? [];
+    const scoped =
+      assistantServerIds == null
+        ? listed
+        : listed.filter((server) => assistantServerIds.includes(server.id));
+    const servers = sortMcpServersByName(scoped);
     return {
-      isAvailable: mcpServersTabEnabled && servers.length > 0,
+      isAvailable: servers.length > 0,
       servers,
     };
-  }, [data, mcpServersTabEnabled]);
+  }, [
+    assistantServerIds,
+    data,
+    isAssistantPending,
+    isChatPending,
+    mcpServersEnabled,
+  ]);
 }

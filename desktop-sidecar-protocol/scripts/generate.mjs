@@ -18,6 +18,163 @@ const outputDirectory =
 
 const typeTargets = [
   [
+    "schemas/configuration/policy-guides.schema.json",
+    "policy-guides.ts",
+    "PolicyGuides",
+  ],
+  [
+    "schemas/methods/sidecar-status-v1-params.schema.json",
+    "sidecar-status-v1-params.ts",
+    "SidecarStatusV1Params",
+  ],
+  [
+    "schemas/methods/sidecar-status-v1-result.schema.json",
+    "sidecar-status-v1-result.ts",
+    "SidecarStatusV1Result",
+  ],
+  [
+    "schemas/methods/sidecar-install-ui-package-v1-params.schema.json",
+    "sidecar-install-ui-package-v1-params.ts",
+    "SidecarInstallUiPackageV1Params",
+  ],
+  [
+    "schemas/methods/sidecar-install-ui-package-v1-result.schema.json",
+    "sidecar-install-ui-package-v1-result.ts",
+    "SidecarInstallUiPackageV1Result",
+  ],
+  [
+    "schemas/methods/sidecar-request-permission-v1-params.schema.json",
+    "sidecar-request-permission-v1-params.ts",
+    "SidecarRequestPermissionV1Params",
+  ],
+  [
+    "schemas/methods/sidecar-request-permission-v1-result.schema.json",
+    "sidecar-request-permission-v1-result.ts",
+    "SidecarRequestPermissionV1Result",
+  ],
+
+  ["schemas/jobs/tool-call.schema.json", "job-tool-call.ts", "JobToolCall"],
+  [
+    "schemas/jobs/call-tool-result.schema.json",
+    "call-tool-result.ts",
+    "CallToolResult",
+  ],
+  [
+    "schemas/jobs/sidecar-structured-content.schema.json",
+    "sidecar-structured-content.ts",
+    "SidecarStructuredContent",
+  ],
+  [
+    "schemas/jobs/job-call-result.schema.json",
+    "job-call-result.ts",
+    "JobCallResult",
+  ],
+  ["schemas/jobs/job-status.schema.json", "job-status.ts", "JobStatus"],
+  [
+    "schemas/jobs/jobs-capability.schema.json",
+    "jobs-capability.ts",
+    "JobsCapability",
+  ],
+  ["schemas/jobs/provider.schema.json", "tool-provider.ts", "ToolProvider"],
+  [
+    "schemas/jobs/provider-table.schema.json",
+    "tool-provider-table.ts",
+    "ToolProviderTable",
+  ],
+  [
+    "schemas/methods/jobs-start-v1-params.schema.json",
+    "jobs-start-v1-params.ts",
+    "JobsStartV1Params",
+  ],
+  [
+    "schemas/methods/jobs-start-v1-result.schema.json",
+    "jobs-start-v1-result.ts",
+    "JobsStartV1Result",
+  ],
+  [
+    "schemas/methods/jobs-status-v1-params.schema.json",
+    "jobs-status-v1-params.ts",
+    "JobsStatusV1Params",
+  ],
+  [
+    "schemas/methods/jobs-status-v1-result.schema.json",
+    "jobs-status-v1-result.ts",
+    "JobsStatusV1Result",
+  ],
+  [
+    "schemas/methods/jobs-read-v1-params.schema.json",
+    "jobs-read-v1-params.ts",
+    "JobsReadV1Params",
+  ],
+  [
+    "schemas/methods/jobs-read-v1-result.schema.json",
+    "jobs-read-v1-result.ts",
+    "JobsReadV1Result",
+  ],
+  [
+    "schemas/methods/jobs-ack-v1-params.schema.json",
+    "jobs-ack-v1-params.ts",
+    "JobsAckV1Params",
+  ],
+  [
+    "schemas/methods/jobs-ack-v1-result.schema.json",
+    "jobs-ack-v1-result.ts",
+    "JobsAckV1Result",
+  ],
+  [
+    "schemas/methods/jobs-cancel-v1-params.schema.json",
+    "jobs-cancel-v1-params.ts",
+    "JobsCancelV1Params",
+  ],
+  [
+    "schemas/methods/jobs-cancel-v1-result.schema.json",
+    "jobs-cancel-v1-result.ts",
+    "JobsCancelV1Result",
+  ],
+  [
+    "schemas/methods/jobs-review-v1-params.schema.json",
+    "jobs-review-v1-params.ts",
+    "JobsReviewV1Params",
+  ],
+  [
+    "schemas/methods/jobs-review-v1-result.schema.json",
+    "jobs-review-v1-result.ts",
+    "JobsReviewV1Result",
+  ],
+
+  [
+    "schemas/methods/indexing-benchmark-list-v1-params.schema.json",
+    "indexing-benchmark-list-v1-params.ts",
+    "IndexingBenchmarkListV1Params",
+  ],
+  [
+    "schemas/methods/indexing-benchmark-list-v1-result.schema.json",
+    "indexing-benchmark-list-v1-result.ts",
+    "IndexingBenchmarkListV1Result",
+  ],
+
+  [
+    "schemas/methods/indexing-benchmark-start-v1-params.schema.json",
+    "indexing-benchmark-start-v1-params.ts",
+    "IndexingBenchmarkStartV1Params",
+  ],
+  [
+    "schemas/methods/indexing-benchmark-start-v1-result.schema.json",
+    "indexing-benchmark-start-v1-result.ts",
+    "IndexingBenchmarkStartV1Result",
+  ],
+  [
+    "schemas/methods/indexing-benchmark-status-v1-params.schema.json",
+    "indexing-benchmark-status-v1-params.ts",
+    "IndexingBenchmarkStatusV1Params",
+  ],
+  [
+    "schemas/methods/indexing-benchmark-status-v1-result.schema.json",
+    "indexing-benchmark-status-v1-result.ts",
+    "IndexingBenchmarkStatusV1Result",
+  ],
+
+  [
     "schemas/methods/indexing-start-v1-params.schema.json",
     "indexing-start-v1-params.ts",
     "IndexingStartV1Params",
@@ -41,6 +198,21 @@ const typeTargets = [
     "schemas/methods/search-query-v1-params.schema.json",
     "search-query-v1-params.ts",
     "SearchQueryV1Params",
+  ],
+  [
+    "schemas/methods/search-metadata-filter.schema.json",
+    "search-metadata-filter.ts",
+    "SearchMetadataFilter",
+  ],
+  [
+    "schemas/methods/search-metadata-fields-v1-params.schema.json",
+    "search-metadata-fields-v1-params.ts",
+    "SearchMetadataFieldsV1Params",
+  ],
+  [
+    "schemas/methods/search-metadata-fields-v1-result.schema.json",
+    "search-metadata-fields-v1-result.ts",
+    "SearchMetadataFieldsV1Result",
   ],
   [
     "schemas/methods/search-query-v1-result.schema.json",
@@ -109,6 +281,21 @@ const typeTargets = [
     "OutlookMailbox",
   ],
   [
+    "schemas/outlook/mailbox-reference.schema.json",
+    "outlook-mailbox-reference.ts",
+    "OutlookMailboxReference",
+  ],
+  [
+    "schemas/outlook/message-reference.schema.json",
+    "outlook-message-reference.ts",
+    "OutlookMessageReference",
+  ],
+  [
+    "schemas/outlook/file-provenance.schema.json",
+    "outlook-file-provenance.ts",
+    "OutlookFileProvenance",
+  ],
+  [
     "schemas/outlook/email-summary.schema.json",
     "outlook-email-summary.ts",
     "OutlookEmailSummary",
@@ -147,6 +334,16 @@ const typeTargets = [
     "schemas/methods/sidecar-configure-v1-result.schema.json",
     "sidecar-configure-v1-result.ts",
     "SidecarConfigureV1Result",
+  ],
+  [
+    "schemas/methods/sidecar-open-data-directory-v1-params.schema.json",
+    "sidecar-open-data-directory-v1-params.ts",
+    "SidecarOpenDataDirectoryV1Params",
+  ],
+  [
+    "schemas/methods/sidecar-open-data-directory-v1-result.schema.json",
+    "sidecar-open-data-directory-v1-result.ts",
+    "SidecarOpenDataDirectoryV1Result",
   ],
   [
     "schemas/methods/sidecar-restart-v1-params.schema.json",
@@ -248,9 +445,112 @@ const typeTargets = [
     "outlook-search-emails-v1-result.ts",
     "OutlookSearchEmailsV1Result",
   ],
+  [
+    "schemas/source/source-capabilities.schema.json",
+    "source-capabilities.ts",
+    "SourceCapabilities",
+  ],
+  [
+    "schemas/source/source-descriptor.schema.json",
+    "source-descriptor.ts",
+    "SourceDescriptor",
+  ],
+  [
+    "schemas/source/folder-hierarchy-node.schema.json",
+    "folder-hierarchy-node.ts",
+    "SourceFolderHierarchyNode",
+  ],
+  [
+    "schemas/methods/sources-list-v1-params.schema.json",
+    "sources-list-v1-params.ts",
+    "SourcesListV1Params",
+  ],
+  [
+    "schemas/methods/sources-list-v1-result.schema.json",
+    "sources-list-v1-result.ts",
+    "SourcesListV1Result",
+  ],
+  [
+    "schemas/methods/sources-get-folder-hierarchy-v1-params.schema.json",
+    "sources-get-folder-hierarchy-v1-params.ts",
+    "SourcesGetFolderHierarchyV1Params",
+  ],
+  [
+    "schemas/methods/sources-get-folder-hierarchy-v1-result.schema.json",
+    "sources-get-folder-hierarchy-v1-result.ts",
+    "SourcesGetFolderHierarchyV1Result",
+  ],
+  [
+    "schemas/methods/sources-get-document-v1-params.schema.json",
+    "sources-get-document-v1-params.ts",
+    "SourcesGetDocumentV1Params",
+  ],
+  [
+    "schemas/methods/sources-get-document-v1-result.schema.json",
+    "sources-get-document-v1-result.ts",
+    "SourcesGetDocumentV1Result",
+  ],
 ];
 
 const validatorTargets = {
+  validateSidecarStatusV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-status-v1-params.schema.json",
+  validateSidecarStatusV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-status-v1-result.schema.json",
+  validateSidecarInstallUiPackageV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-install-ui-package-v1-params.schema.json",
+  validateSidecarInstallUiPackageV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-install-ui-package-v1-result.schema.json",
+  validateSidecarRequestPermissionV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-request-permission-v1-params.schema.json",
+  validateSidecarRequestPermissionV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-request-permission-v1-result.schema.json",
+
+  validateToolProviderTable:
+    "https://schemas.erato.ai/desktop-sidecar/v1/jobs/provider-table.schema.json",
+  validateSidecarStructuredContent:
+    "https://schemas.erato.ai/desktop-sidecar/v1/jobs/sidecar-structured-content.schema.json",
+  validateJobsStartV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-start-v1-params.schema.json",
+  validateJobsStartV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-start-v1-result.schema.json",
+  validateJobsStatusV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-status-v1-params.schema.json",
+  validateJobsStatusV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-status-v1-result.schema.json",
+  validateJobsReadV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-read-v1-params.schema.json",
+  validateJobsReadV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-read-v1-result.schema.json",
+  validateJobsAckV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-ack-v1-params.schema.json",
+  validateJobsAckV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-ack-v1-result.schema.json",
+  validateJobsCancelV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-cancel-v1-params.schema.json",
+  validateJobsCancelV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-cancel-v1-result.schema.json",
+  validateJobsReviewV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-review-v1-params.schema.json",
+  validateJobsReviewV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-review-v1-result.schema.json",
+
+  validateOutlookFileProvenance:
+    "https://schemas.erato.ai/desktop-sidecar/v1/outlook/file-provenance.schema.json",
+  validateIndexingBenchmarkListV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-benchmark-list-v1-params.schema.json",
+  validateIndexingBenchmarkListV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-benchmark-list-v1-result.schema.json",
+
+  validateIndexingBenchmarkStartV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-benchmark-start-v1-params.schema.json",
+  validateIndexingBenchmarkStartV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-benchmark-start-v1-result.schema.json",
+  validateIndexingBenchmarkStatusV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-benchmark-status-v1-params.schema.json",
+  validateIndexingBenchmarkStatusV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-benchmark-status-v1-result.schema.json",
+
   validateIndexingStartV1Params:
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-start-v1-params.schema.json",
   validateIndexingStartV1Result:
@@ -263,6 +563,10 @@ const validatorTargets = {
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/search-query-v1-params.schema.json",
   validateSearchQueryV1Result:
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/search-query-v1-result.schema.json",
+  validateSearchMetadataFieldsV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/search-metadata-fields-v1-params.schema.json",
+  validateSearchMetadataFieldsV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/search-metadata-fields-v1-result.schema.json",
   validateIndexingResetV1Result:
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-reset-v1-result.schema.json",
   validateIndexingResetV1Params:
@@ -287,6 +591,10 @@ const validatorTargets = {
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/diagnostics-echo-v1-params.schema.json",
   validateDiagnosticsEchoV1Result:
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/diagnostics-echo-v1-result.schema.json",
+  validateSidecarOpenDataDirectoryV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-open-data-directory-v1-params.schema.json",
+  validateSidecarOpenDataDirectoryV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-open-data-directory-v1-result.schema.json",
   validateSidecarRestartV1Params:
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-restart-v1-params.schema.json",
   validateSidecarRestartV1Result:
@@ -315,6 +623,18 @@ const validatorTargets = {
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/outlook-search-emails-v1-params.schema.json",
   validateOutlookSearchEmailsV1Result:
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/outlook-search-emails-v1-result.schema.json",
+  validateSourcesListV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-list-v1-params.schema.json",
+  validateSourcesListV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-list-v1-result.schema.json",
+  validateSourcesGetFolderHierarchyV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-get-folder-hierarchy-v1-params.schema.json",
+  validateSourcesGetFolderHierarchyV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-get-folder-hierarchy-v1-result.schema.json",
+  validateSourcesGetDocumentV1Params:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-get-document-v1-params.schema.json",
+  validateSourcesGetDocumentV1Result:
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-get-document-v1-result.schema.json",
 };
 
 await rm(outputDirectory, { recursive: true, force: true });
@@ -328,6 +648,7 @@ for (const [schemaPath, outputName] of typeTargets) {
     cwd: path.dirname(absoluteSchemaPath),
     declareExternallyReferenced: true,
     enableConstEnums: false,
+    maxItems: -1,
     format: true,
     strictIndexSignatures: false,
     style: { semi: true, singleQuote: false, trailingComma: "all" },
@@ -373,6 +694,10 @@ const validatorSource = `${standaloneCode(ajv, validatorTargets)}\n`
   .replace(
     /const (formats\d+) = require\("ajv-formats\/dist\/formats"\)\.fullFormats\["date-time"\];/g,
     "const $1 = { validate: (value) => /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/.test(value) && !Number.isNaN(Date.parse(value)) };",
+  )
+  .replace(
+    /const (formats\d+) = require\("ajv-formats\/dist\/formats"\)\.fullFormats\.uri;/g,
+    "const $1 = (value) => /^(?:[a-z][a-z0-9+\\-.]*:)(?:\\/?\\/)?[^\\s]*$/i.test(value);",
   );
 await writeFile(
   path.join(outputDirectory, "validators.mjs"),
@@ -401,5 +726,22 @@ ${Object.keys(validatorTargets)
 await writeFile(
   path.join(outputDirectory, "validators.d.mts"),
   validatorDeclarations,
+  "utf8",
+);
+
+// The built-in provider table is language-neutral data. Clients receive it as
+// a typed constant, so they need no JSON module support.
+const sidecarProvider = await readJson(
+  path.join(root, "providers", "sidecar.json"),
+);
+const providerSource = `/* This file is generated from providers/sidecar.json. Do not edit. */
+import type { ToolProviderTable } from "./tool-provider-table.js";
+
+/** The \`sidecar\` provider: its closed tool enumeration and what each tool composes. */
+export const SIDECAR_PROVIDER: ToolProviderTable = ${JSON.stringify(sidecarProvider, null, 2)};
+`;
+await writeFile(
+  path.join(outputDirectory, "providers.ts"),
+  providerSource,
   "utf8",
 );

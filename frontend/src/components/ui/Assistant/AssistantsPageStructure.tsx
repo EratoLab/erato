@@ -5,10 +5,14 @@ import { useLocation } from "react-router-dom";
 import { ChatHistorySidebar } from "@/components/ui/Chat/ChatHistorySidebar";
 import { ChatShareDialog } from "@/components/ui/Chat/ChatShareDialog";
 import { EditChatTitleDialog } from "@/components/ui/Chat/EditChatTitleDialog";
-import { notifyUnarchiveFailed } from "@/components/ui/Chat/unarchiveFeedback";
+import {
+  dismissChatActionFailure,
+  runChatAction,
+} from "@/components/ui/Chat/chatActionFeedback";
+import { useSidebarPage } from "@/components/ui/Chat/sidebarPage";
 import { useSidebar } from "@/hooks/ui";
 import { useProfile } from "@/hooks/useProfile";
-import { useChatContext } from "@/providers/ChatProvider";
+import { useChatSession } from "@/providers/ChatProvider";
 import {
   useChatSharingFeature,
   usePinnedChatsFeature,
@@ -41,7 +45,7 @@ export default function AssistantsPageStructure({
     isFetchingNextHistoryPage,
     isHistoryLoading: chatHistoryLoading,
     historyError: chatHistoryError,
-  } = useChatContext();
+  } = useChatSession();
 
   const { profile } = useProfile();
   const {
@@ -88,16 +92,18 @@ export default function AssistantsPageStructure({
 
   // Handle archiving a session
   const handleArchiveSession = (sessionId: string) => {
-    void archiveChat(sessionId);
+    void runChatAction("archive", sessionId, () => archiveChat(sessionId));
   };
 
   const handleUnarchiveSession = (sessionId: string) => {
-    void unarchiveChat(sessionId).catch(notifyUnarchiveFailed);
+    void runChatAction("unarchive", sessionId, () => unarchiveChat(sessionId));
   };
 
   const handlePinSession = useCallback(
     (sessionId: string, isPinned: boolean) => {
-      void pinChat(sessionId, isPinned);
+      void runChatAction(isPinned ? "pin" : "unpin", sessionId, () =>
+        pinChat(sessionId, isPinned),
+      );
     },
     [pinChat],
   );
@@ -124,12 +130,18 @@ export default function AssistantsPageStructure({
 
   const handleCloseEditTitleDialog = useCallback(() => {
     if (isUpdatingChatTitle) return;
+    if (titleDialogChatId) {
+      dismissChatActionFailure("rename", titleDialogChatId);
+    }
     setTitleDialogChatId(null);
-  }, [isUpdatingChatTitle]);
+  }, [isUpdatingChatTitle, titleDialogChatId]);
 
   const activeTitleDialogSession = useMemo(
-    () => sessions.find((session) => session.id === titleDialogChatId) ?? null,
-    [sessions, titleDialogChatId],
+    () =>
+      pinnedSessions.find((session) => session.id === titleDialogChatId) ??
+      sessions.find((session) => session.id === titleDialogChatId) ??
+      null,
+    [pinnedSessions, sessions, titleDialogChatId],
   );
 
   const handleSubmitEditTitleDialog = useCallback(
@@ -142,8 +154,13 @@ export default function AssistantsPageStructure({
         setIsUpdatingChatTitle(true);
         // updateChatTitle already invalidates the recent-chats query, which
         // refetches every loaded page — no extra refetch needed here.
-        await updateChatTitle(titleDialogChatId, title);
-        setTitleDialogChatId(null);
+        if (
+          await runChatAction("rename", titleDialogChatId, () =>
+            updateChatTitle(titleDialogChatId, title),
+          )
+        ) {
+          setTitleDialogChatId(null);
+        }
       } finally {
         setIsUpdatingChatTitle(false);
       }
@@ -166,9 +183,12 @@ export default function AssistantsPageStructure({
     `AssistantsPageStructure render. Path: ${pathname}, currentChatId: ${currentChatId ?? "null"}`,
   );
 
+  const sidebarPage = useSidebarPage(sidebarCollapsed, collapsedMode);
+
   return (
     <div className="flex size-full flex-col sm:flex-row" data-ui="page-shell">
       <ChatHistorySidebar
+        pageRef={sidebarPage.ref}
         collapsed={sidebarCollapsed}
         onNewChat={() => void handleNewChat()}
         onToggleCollapse={onToggleCollapse}
@@ -195,20 +215,10 @@ export default function AssistantsPageStructure({
 
       {/* Main assistants content area */}
       <div
+        {...sidebarPage}
         className={clsx(
           "flex h-full min-w-0 flex-1 flex-col",
-          // Add left margin based on sidebar state to prevent overlap with fixed sidebar
-          // Transition margin to match sidebar animation (300ms)
-          "transition-[margin] duration-300 ease-in-out motion-reduce:transition-none",
-          // When expanded: the user-resize override, else the theme width
-          !sidebarCollapsed &&
-            "sm:ml-[var(--sidebar-width-override,var(--theme-layout-sidebar-width))]",
-          // When collapsed in slim mode: narrow width from the slim token
-          sidebarCollapsed &&
-            collapsedMode === "slim" &&
-            "sm:ml-[var(--theme-layout-sidebar-slim-width)]",
-          // When collapsed in hidden mode: no margin (sidebar is off-screen)
-          // (default, no class needed)
+          sidebarPage.className,
         )}
       >
         {children}

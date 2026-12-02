@@ -1,15 +1,12 @@
 use erato_mcp_oauth::AuthorizationManager;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use mock_mcp_server::oauth::{self, OAuthConfig, MCP_PATH, MISMATCH, RESOURCE, SCOPE};
 use reqwest::{Client, StatusCode, Url};
-use rmcp::{
-    transport::{
-        auth::{InMemoryCredentialStore, InMemoryStateStore, OAuthClientConfig},
-        streamable_http_client::StreamableHttpClientTransportConfig,
-        CredentialStore, StreamableHttpClientTransport,
-    },
-    ServiceExt,
+use rmcp::transport::{
+    auth::{InMemoryCredentialStore, InMemoryStateStore, OAuthClientConfig},
+    streamable_http_client::StreamableHttpClientTransportConfig,
+    CredentialStore, StreamableHttpClientTransport,
 };
 
 type Params = HashMap<String, String>;
@@ -20,6 +17,8 @@ struct Fixture {
     config: OAuthConfig,
     client: Client,
     task: tokio::task::JoinHandle<()>,
+    authorization_params: BTreeMap<String, String>,
+    mode: mock_mcp_server::MockProtocolMode,
 }
 
 impl Drop for Fixture {
@@ -37,11 +36,19 @@ impl Fixture {
         configure: impl FnOnce(&mut OAuthConfig),
         modify: impl FnOnce(axum::Router) -> axum::Router,
     ) -> Self {
+        Self::with_protocol(configure, mock_mcp_server::MockProtocolMode::Legacy, modify).await
+    }
+
+    async fn with_protocol(
+        configure: impl FnOnce(&mut OAuthConfig),
+        mode: mock_mcp_server::MockProtocolMode,
+        modify: impl FnOnce(axum::Router) -> axum::Router,
+    ) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let mut config = OAuthConfig::entra(base_url.clone());
         configure(&mut config);
-        let router = modify(oauth::router(config.clone()));
+        let router = modify(oauth::router_with_protocol(config.clone(), mode));
         let task = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
@@ -50,10 +57,12 @@ impl Fixture {
             base_url,
             config,
             task,
+            mode,
             client: Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .unwrap(),
+            authorization_params: BTreeMap::new(),
         }
     }
 
@@ -73,6 +82,7 @@ impl Fixture {
         )
         .await
         .unwrap();
+        manager.set_authorization_params(self.authorization_params.clone());
         manager.set_credential_store(credentials.clone());
         manager.set_state_store(states.clone());
         let metadata = manager.resolve_metadata().await.unwrap().metadata;
@@ -116,7 +126,14 @@ impl Fixture {
             StreamableHttpClientTransportConfig::with_uri(self.endpoint.clone())
                 .auth_header(access_token),
         );
-        let service = ().serve(transport).await.unwrap();
+        use rmcp::service::{ClientLifecycleMode, ClientServiceExt};
+        let lifecycle = match self.mode {
+            mock_mcp_server::MockProtocolMode::Legacy => ClientLifecycleMode::Initialize,
+            _ => ClientLifecycleMode::Discover {
+                preferred_versions: vec![rmcp::model::ProtocolVersion::V_2026_07_28],
+            },
+        };
+        let service = ().serve_with_lifecycle(transport, lifecycle).await.unwrap();
         let result = service
             .call_tool(rmcp::model::CallToolRequestParams::new("list_files"))
             .await
@@ -384,6 +401,95 @@ async fn configured_headers_reach_discovery_exchange_and_refresh() {
 }
 
 #[tokio::test]
+async fn authorization_params_reach_authorize_but_not_registration_exchange_or_refresh() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let token_requests = Arc::new(AtomicUsize::new(0));
+    let registration_requests = Arc::new(AtomicUsize::new(0));
+    let tokens = token_requests.clone();
+    let registrations = registration_requests.clone();
+    let mut fixture = Fixture::with_router(
+        |_| {},
+        |router| {
+            router.layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request, next: axum::middleware::Next| {
+                    let tokens = tokens.clone();
+                    let registrations = registrations.clone();
+                    async move {
+                        let path = request.uri().path().to_owned();
+                        let pairs = url::form_urlencoded::parse(
+                            request.uri().query().unwrap_or_default().as_bytes(),
+                        )
+                        .into_owned()
+                        .collect::<Vec<_>>();
+                        if path == "/oauth/authorize" {
+                            for (key, value) in [
+                                ("audience", "https://api.example.com"),
+                                ("prompt", "consent"),
+                            ] {
+                                assert_eq!(pairs.iter().filter(|(name, _)| name == key).count(), 1);
+                                assert!(pairs.contains(&(key.into(), value.into())));
+                            }
+                        } else {
+                            assert!(!pairs
+                                .iter()
+                                .any(|(key, _)| key == "audience" || key == "prompt"));
+                        }
+                        if path == "/oauth/token" || path == "/oauth/register" {
+                            let (parts, body) = request.into_parts();
+                            let bytes = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();
+                            if path == "/oauth/token" {
+                                tokens.fetch_add(1, Ordering::SeqCst);
+                                let params: Params =
+                                    url::form_urlencoded::parse(&bytes).into_owned().collect();
+                                assert!(!params.contains_key("audience"));
+                                assert!(!params.contains_key("prompt"));
+                            } else {
+                                registrations.fetch_add(1, Ordering::SeqCst);
+                                let params: serde_json::Value =
+                                    serde_json::from_slice(&bytes).unwrap();
+                                assert!(params.get("audience").is_none());
+                                assert!(params.get("prompt").is_none());
+                            }
+                            return next
+                                .run(axum::extract::Request::from_parts(
+                                    parts,
+                                    axum::body::Body::from(bytes),
+                                ))
+                                .await;
+                        }
+                        next.run(request).await
+                    }
+                },
+            ))
+        },
+    )
+    .await;
+    fixture.authorization_params = BTreeMap::from([
+        ("audience".into(), "https://api.example.com".into()),
+        ("prompt".into(), "consent".into()),
+        ("State".into(), "must-be-ignored".into()),
+        ("resource".into(), "https://wrong.example.com".into()),
+    ]);
+    let mut manager = fixture
+        .manager(
+            None,
+            &InMemoryCredentialStore::new(),
+            &InMemoryStateStore::new(),
+        )
+        .await;
+    manager
+        .register_client("Erato test", "http://localhost/callback", &[SCOPE])
+        .await
+        .unwrap();
+    fixture.round_trip(None).await;
+    assert_eq!(registration_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(token_requests.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
 async fn discovery_cannot_redirect_to_another_origin() {
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
@@ -499,4 +605,17 @@ async fn dynamic_registration_retains_resource_compatibility() {
         .call_mcp(manager.get_access_token().await.unwrap())
         .await;
     manager.refresh_token().await.unwrap();
+}
+
+#[tokio::test]
+async fn modern_oauth_supports_exchange_authenticated_calls_and_refresh() {
+    for mode in [
+        mock_mcp_server::MockProtocolMode::Stateless,
+        mock_mcp_server::MockProtocolMode::Dual,
+    ] {
+        Fixture::with_protocol(|_| {}, mode, |router| router)
+            .await
+            .round_trip(None)
+            .await;
+    }
 }

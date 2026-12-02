@@ -1,20 +1,44 @@
 import clsx from "clsx";
 import { debounce } from "lodash";
-import { memo, useCallback, useMemo, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useEffect,
+  useInsertionEffect,
+  useRef,
+  useState,
+} from "react";
 
+import { messageAttachmentFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
+import { useSpeechPlayback } from "@/hooks/audio/speechPlayback";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
-import { useMessageListVirtualization, useScrollEvents } from "@/hooks/ui";
+import { useResolvedFiles } from "@/hooks/files/useResolvedFiles";
+import { useMessageListVirtualization } from "@/hooks/ui";
 import { usePaginatedData } from "@/hooks/ui/usePaginatedData";
 import { useScrollToBottom } from "@/hooks/useScrollToBottom";
+import { getAssistantTurns } from "@/utils/chat/assistantTurns";
+import {
+  conversationRestingTop,
+  usePersonTurn,
+} from "@/utils/chat/conversationFollow";
+import { contentSize } from "@/utils/chat/messageUtils";
+import {
+  isSameMessage,
+  shallowEqual,
+  useStableEntries,
+  useStableValue,
+} from "@/utils/chat/stableValues";
+import { getTaskResultFolds, taskResultOf } from "@/utils/chat/taskResultFolds";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
 import { MessageListHeader } from "./MessageListHeader";
-import {
-  useMessageClassNameHelper,
-  useMessageAnimations,
-} from "./MessageListUtils";
+import { useMessageClassNameHelper } from "./MessageListUtils";
+import { MessageTextActionsToolbar } from "./MessageTextActionsToolbar";
+import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { StandardMessageList } from "./StandardMessageList";
 import { VirtualizedMessageList } from "./VirtualizedMessageList";
+import { ConversationMessagesProvider } from "../Message/ConversationMessages";
 
 import type { ChatMessageProps } from "../Chat/ChatMessage";
 import type {
@@ -239,8 +263,14 @@ const getImageFilePointerFilename = (
   }
 };
 
+const EMPTY_ASSISTANT_FILES: FileUploadItem[] = [];
+const NO_MODEL_SWITCHES: Record<string, ModelSwitch> = {};
+const mockImagePointerFiles = new WeakMap<ContentPart, FileUploadItem>();
+
 const toMockImagePointerFile = (part: ContentPart): FileUploadItem | null => {
   if (part.content_type === "image_file_pointer") {
+    const cached = mockImagePointerFiles.get(part);
+    if (cached) return cached;
     const filename = getImageFilePointerFilename(
       part.preview_url ?? part.download_url,
       part.file_upload_id,
@@ -255,7 +285,7 @@ const toMockImagePointerFile = (part: ContentPart): FileUploadItem | null => {
           [...fileCapability.operations, "analyze_image"],
     };
 
-    return {
+    const file: FileUploadItem = {
       id: part.file_upload_id,
       filename,
       file_capability: capability,
@@ -264,154 +294,11 @@ const toMockImagePointerFile = (part: ContentPart): FileUploadItem | null => {
       download_url: part.download_url ?? "",
       preview_url: part.preview_url ?? part.download_url ?? undefined,
     };
+    mockImagePointerFiles.set(part, file);
+    return file;
   }
   return null;
 };
-
-// Separate hook for managing message loading and streaming behavior
-function useMessageLoading({
-  messageOrder,
-  messages,
-  scrollToBottom,
-  isScrolledUp,
-  autoScrollPaused,
-}: {
-  messageOrder: string[];
-  messages: Record<string, ChatMessage>;
-  scrollToBottom: () => void;
-  isScrolledUp: boolean;
-  autoScrollPaused: boolean;
-}) {
-  // Track the last loading state to avoid unwanted scroll when message completes
-  const lastLoadingState = useRef<string | null>(null);
-  // Track the last streaming content length to avoid unnecessary scrolls
-  const lastContentLength = useRef<number>(0);
-  // Track the current message ID to reset content length when message changes
-  const lastMessageId = useRef<string | null>(null);
-
-  // Force scroll to bottom when a message is actively streaming
-  useEffect(() => {
-    // Check if the last message is from the assistant and is still loading
-    if (messageOrder.length > 0) {
-      const currentLastMessageId = messageOrder[messageOrder.length - 1];
-      const lastMessage = messages[currentLastMessageId];
-
-      // Reset content length if this is a new message
-      if (lastMessageId.current !== currentLastMessageId) {
-        lastContentLength.current = 0;
-        lastMessageId.current = currentLastMessageId;
-      }
-
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (lastMessage?.sender === "assistant") {
-        // Only scroll if message is loading or just completed (typing/thinking/done)
-        if (
-          lastMessage.loading &&
-          (lastMessage.loading.state === "typing" ||
-            lastMessage.loading.state === "thinking" ||
-            lastMessage.loading.state === "done")
-        ) {
-          // Only scroll on significant content changes to improve performance
-          // This reduces the number of scroll operations during rapid streaming
-          const contentLength = lastMessage.content.length;
-          if (contentLength - lastContentLength.current > 10) {
-            // Only scroll after 10 new chars
-            // Update last content length reference
-            lastContentLength.current = contentLength;
-
-            // Update last loading state reference
-            lastLoadingState.current = lastMessage.loading.state;
-
-            // Only scroll to bottom during active streaming if user hasn't scrolled up
-            // This allows user to interrupt auto-scroll by scrolling up
-            if (!isScrolledUp && !autoScrollPaused) {
-              scrollToBottom();
-            }
-          }
-        }
-        // Don't scroll when message changes from loading to done
-        // This prevents the unwanted "scroll up and down" at the end
-      }
-    }
-  }, [messageOrder, messages, scrollToBottom, isScrolledUp, autoScrollPaused]);
-}
-
-/* eslint-disable lingui/no-unlocalized-strings -- KeyboardEvent.key constants, not user-facing text. */
-const scrollAwayFromBottomKeyboardKeys = new Set(["ArrowUp", "Home", "PageUp"]);
-
-const scrollTowardBottomKeyboardKeys = new Set([
-  "ArrowDown",
-  "End",
-  "PageDown",
-]);
-/* eslint-enable lingui/no-unlocalized-strings */
-
-const autoScrollPauseBottomThresholdPx = 4;
-const autoScrollResumeBottomThresholdPx = 100;
-
-const isNearScrollBottom = (container: HTMLElement, thresholdPx: number) => {
-  const distanceFromBottom =
-    container.scrollHeight - container.scrollTop - container.clientHeight;
-
-  return distanceFromBottom <= thresholdPx;
-};
-
-function useManualScrollPause({
-  messageOrder,
-  messages,
-}: {
-  messageOrder: string[];
-  messages: Record<string, ChatMessage>;
-}) {
-  const activeCompletionMessageId = useMemo(() => {
-    if (messageOrder.length === 0) return null;
-
-    const lastMessageId = messageOrder[messageOrder.length - 1];
-    const lastMessage = messages[lastMessageId];
-    const loadingState = lastMessage.loading?.state;
-    const isActiveAssistantCompletion =
-      lastMessage.sender === "assistant" &&
-      (loadingState === "typing" ||
-        loadingState === "thinking" ||
-        loadingState === "done");
-
-    return isActiveAssistantCompletion ? lastMessageId : null;
-  }, [messageOrder, messages]);
-
-  const [pausedCompletionMessageId, setPausedCompletionMessageId] = useState<
-    string | null
-  >(null);
-
-  useEffect(() => {
-    if (!activeCompletionMessageId) {
-      setPausedCompletionMessageId(null);
-    }
-  }, [activeCompletionMessageId]);
-
-  const pauseAutoScrollForActiveCompletion = useCallback(() => {
-    if (activeCompletionMessageId) {
-      setPausedCompletionMessageId(activeCompletionMessageId);
-    }
-  }, [activeCompletionMessageId]);
-
-  const resumeAutoScrollForActiveCompletion = useCallback(() => {
-    if (activeCompletionMessageId) {
-      setPausedCompletionMessageId((currentPausedCompletionMessageId) =>
-        currentPausedCompletionMessageId === activeCompletionMessageId
-          ? null
-          : currentPausedCompletionMessageId,
-      );
-    }
-  }, [activeCompletionMessageId]);
-
-  return {
-    isAutoScrollPaused:
-      activeCompletionMessageId !== null &&
-      pausedCompletionMessageId === activeCompletionMessageId,
-    pauseAutoScrollForActiveCompletion,
-    resumeAutoScrollForActiveCompletion,
-  };
-}
 
 // Hook to manage loading more messages when near top
 function useLoadMoreOnScroll({
@@ -433,13 +320,118 @@ function useLoadMoreOnScroll({
   }, [isNearTop, hasOlderMessages, isPending, handleLoadMore]);
 }
 
+interface LastSeenSnapshot {
+  sessionId: string | null;
+  messageId: string;
+  createdAt: number;
+  contentSize: number;
+}
+
+const takeLastSeenSnapshot = (
+  messageOrder: string[],
+  messages: Record<string, ChatMessage>,
+  sessionId: string | null,
+): LastSeenSnapshot | null => {
+  const messageId = messageOrder.at(-1);
+  if (messageId === undefined) return null;
+
+  const message = messages[messageId];
+  return {
+    sessionId,
+    messageId,
+    createdAt: Date.parse(message.createdAt),
+    contentSize: contentSize(message.content),
+  };
+};
+
+// Counts assistant output that arrived below the viewport since the user left
+// the bottom: messages after the last one they saw, plus that message itself
+// if it kept streaming. The user's own sends are not counted.
+function useUnseenMessageCount({
+  messageOrder,
+  messages,
+  currentSessionId,
+  isAwayFromBottom,
+  foldedTaskResultRowIds,
+}: {
+  messageOrder: string[];
+  messages: Record<string, ChatMessage>;
+  currentSessionId: string | null;
+  isAwayFromBottom: boolean;
+  foldedTaskResultRowIds: ReadonlySet<string>;
+}) {
+  const [lastSeen, setLastSeen] = useState<LastSeenSnapshot | null>(null);
+
+  useEffect(() => {
+    if (!isAwayFromBottom) {
+      setLastSeen(null);
+      return;
+    }
+
+    // Switching chats keeps this list mounted with a stale scroll position,
+    // so the new chat's existing messages become the baseline.
+    setLastSeen((current) =>
+      current?.sessionId === currentSessionId
+        ? current
+        : takeLastSeenSnapshot(messageOrder, messages, currentSessionId),
+    );
+  }, [isAwayFromBottom, currentSessionId, messageOrder, messages]);
+
+  return useMemo(() => {
+    if (!isAwayFromBottom || lastSeen?.sessionId !== currentSessionId) {
+      return 0;
+    }
+
+    // The last seen message disappears when its optimistic id is replaced
+    // (createdAt is preserved) or an edit/regenerate drops it, so fall back
+    // to timestamps; history loaded above is never newer.
+    const lastSeenIndex = messageOrder.indexOf(lastSeen.messageId);
+    let count = 0;
+
+    messageOrder.forEach((messageId, index) => {
+      const message = messages[messageId];
+      if (
+        message.role === "user" &&
+        (!taskResultOf(message) || foldedTaskResultRowIds.has(messageId))
+      )
+        return;
+
+      const isUnseen =
+        lastSeenIndex >= 0
+          ? index > lastSeenIndex
+          : Date.parse(message.createdAt) >= lastSeen.createdAt;
+      if (isUnseen) count += 1;
+    });
+
+    if (lastSeenIndex >= 0) {
+      const lastSeenMessage = messages[lastSeen.messageId];
+      // Growth only: the post-stream refetch may normalize persisted content.
+      if (
+        lastSeenMessage.role !== "user" &&
+        contentSize(lastSeenMessage.content) > lastSeen.contentSize
+      ) {
+        count += 1;
+      }
+    }
+
+    return count;
+  }, [
+    isAwayFromBottom,
+    lastSeen,
+    currentSessionId,
+    messageOrder,
+    messages,
+    foldedTaskResultRowIds,
+  ]);
+}
+
 /**
  * MessageList component for rendering chat messages with scroll behavior
  */
 export const MessageList = memo<MessageListProps>(
   ({
-    messages,
-    messageOrder,
+    messages: incomingMessages,
+    messageOrder: incomingMessageOrder,
     loadOlderMessages,
     hasOlderMessages,
     isPending,
@@ -453,177 +445,85 @@ export const MessageList = memo<MessageListProps>(
     userDisplayNameOverride,
     controls,
     messageRenderer,
-    controlsContext,
-    onMessageAction,
+    controlsContext: incomingControlsContext,
+    onMessageAction: incomingOnMessageAction,
     className,
     useVirtualization = false,
     virtualizationThreshold = 30,
     onScrollToBottomRef,
     onFilePreview,
-    assistantFiles = [],
+    assistantFiles = EMPTY_ASSISTANT_FILES,
     onViewFeedback,
     isTransitioning,
     emptyStateComponent,
-    modelSwitches,
+    modelSwitches: incomingModelSwitches,
   }) => {
+    // Hosts rebuild these on every streamed update; the memoized rows below
+    // should re-render only for the message that actually changed.
+    const messages = useStableEntries(incomingMessages, isSameMessage);
+    const messageOrder = useStableValue(incomingMessageOrder);
+    const modelSwitches = useStableEntries(
+      incomingModelSwitches ?? NO_MODEL_SWITCHES,
+      shallowEqual,
+    );
+    const taskResultFolds = useMemo(
+      () => getTaskResultFolds(messages, messageOrder),
+      [messages, messageOrder],
+    );
+    const assistantTurns = useMemo(() => {
+      const markedIds = new Set(
+        messageOrder.filter((id) => {
+          const fold = taskResultFolds.byReplyId[id];
+          return Boolean(
+            modelSwitches[id] ?? (fold && modelSwitches[fold.rowId]),
+          );
+        }),
+      );
+      return getAssistantTurns(
+        messages,
+        messageOrder,
+        taskResultFolds.foldedRowIds,
+        markedIds,
+      );
+    }, [messages, messageOrder, taskResultFolds, modelSwitches]);
+    const controlsContext = useStableValue(incomingControlsContext);
+    const latestOnMessageAction = useRef(incomingOnMessageAction);
+    // Before any layout effect, so a row calling it from one sees this render's.
+    useInsertionEffect(() => {
+      latestOnMessageAction.current = incomingOnMessageAction;
+    });
+    const onMessageAction = useCallback(
+      (action: MessageAction) => latestOnMessageAction.current(action),
+      [],
+    );
     const uploadedFiles = useFileUploadStore((state) => state.uploadedFiles);
 
-    const lastMessageLoadingContent = useMemo(() => {
-      const result =
-        messageOrder.length > 0 &&
-        messages[messageOrder[messageOrder.length - 1]].loading
-          ? messages[messageOrder[messageOrder.length - 1]].content
-          : null;
+    // Audio mode with spoken replies: a waiting card and the start of a
+    // written answer stay in view while the person listens.
+    const followsConversation = useSpeechPlayback(
+      (state) => state.conversational,
+    );
+    const { turn, replying } = usePersonTurn(messageOrder, messages);
+    const lastMessageId = useRef(messageOrder.at(-1));
+    lastMessageId.current = messageOrder.at(-1);
+    const restingTopInList = useMemo(
+      () =>
+        followsConversation
+          ? (container: HTMLDivElement) =>
+              conversationRestingTop(container, lastMessageId.current)
+          : undefined,
+      [followsConversation],
+    );
 
-      return result;
-    }, [messageOrder, messages]);
-
-    const {
-      isAutoScrollPaused,
-      pauseAutoScrollForActiveCompletion,
-      resumeAutoScrollForActiveCompletion,
-    } = useManualScrollPause({ messageOrder, messages });
-
-    // Use our custom hooks for scroll behavior and pagination
-    const {
-      containerRef,
-      isScrolledUp,
-      isNearTop,
-      checkScrollPosition,
-      scrollToBottom,
-    } = useScrollToBottom({
-      enabled: true,
-      useSmoothScroll: true,
-      transitionDuration: 300,
-      isTransitioning: isPending || isTransitioning,
-      autoScrollPaused: isAutoScrollPaused,
-      deps: [messageOrder.length, currentSessionId, lastMessageLoadingContent],
-    });
-
-    useEffect(() => {
-      const container = containerRef.current;
-      if (!container) return;
-
-      let lastTouchY: number | null = null;
-
-      let lastScrollTop = container.scrollTop;
-
-      const resumeIfNearBottom = () => {
-        if (isNearScrollBottom(container, autoScrollResumeBottomThresholdPx)) {
-          resumeAutoScrollForActiveCompletion();
-          scrollToBottom();
-        }
-      };
-
-      const pauseIfAwayFromBottom = () => {
-        if (!isNearScrollBottom(container, autoScrollPauseBottomThresholdPx)) {
-          pauseAutoScrollForActiveCompletion();
-        }
-      };
-
-      const handleWheel = (event: WheelEvent) => {
-        if (event.deltaY < 0) {
-          pauseIfAwayFromBottom();
-          return;
-        }
-
-        if (event.deltaY > 0) {
-          resumeIfNearBottom();
-        }
-      };
-
-      const handleTouchStart = (event: TouchEvent) => {
-        lastTouchY = event.touches.length > 0 ? event.touches[0].clientY : null;
-      };
-
-      const handleTouchMove = (event: TouchEvent) => {
-        if (lastTouchY === null || event.touches.length === 0) {
-          return;
-        }
-
-        const currentTouchY = event.touches[0].clientY;
-
-        if (currentTouchY > lastTouchY) {
-          pauseIfAwayFromBottom();
-        } else if (currentTouchY < lastTouchY) {
-          resumeIfNearBottom();
-        }
-
-        lastTouchY = currentTouchY;
-      };
-
-      const handleKeyDown = (event: KeyboardEvent) => {
-        if (
-          scrollAwayFromBottomKeyboardKeys.has(event.key) ||
-          (event.key === " " && event.shiftKey)
-        ) {
-          pauseIfAwayFromBottom();
-          return;
-        }
-
-        if (
-          scrollTowardBottomKeyboardKeys.has(event.key) ||
-          (event.key === " " && !event.shiftKey)
-        ) {
-          resumeIfNearBottom();
-        }
-      };
-
-      const handlePointerDown = (event: PointerEvent) => {
-        const bounds = container.getBoundingClientRect();
-        const scrollbarWidth = container.offsetWidth - container.clientWidth;
-
-        if (
-          scrollbarWidth > 0 &&
-          event.clientX >= bounds.right - scrollbarWidth
-        ) {
-          pauseAutoScrollForActiveCompletion();
-        }
-      };
-
-      const handleScroll = () => {
-        const currentScrollTop = container.scrollTop;
-        const isScrollingDown = currentScrollTop > lastScrollTop;
-        lastScrollTop = currentScrollTop;
-
-        if (isAutoScrollPaused) {
-          if (isScrollingDown) {
-            resumeIfNearBottom();
-          }
-          return;
-        }
-
-        if (!isScrollingDown) {
-          pauseIfAwayFromBottom();
-        }
-      };
-
-      container.addEventListener("wheel", handleWheel, { passive: true });
-      container.addEventListener("touchstart", handleTouchStart, {
-        passive: true,
+    const { containerRef, isScrolledUp, isNearTop, scrollToBottom } =
+      useScrollToBottom({
+        isTransitioning: isPending || isTransitioning,
+        chat: currentSessionId ?? "",
+        turn,
+        replying,
+        content: messages,
+        restingTop: restingTopInList,
       });
-      container.addEventListener("touchmove", handleTouchMove, {
-        passive: true,
-      });
-      container.addEventListener("keydown", handleKeyDown);
-      container.addEventListener("pointerdown", handlePointerDown);
-      container.addEventListener("scroll", handleScroll, { passive: true });
-
-      return () => {
-        container.removeEventListener("wheel", handleWheel);
-        container.removeEventListener("touchstart", handleTouchStart);
-        container.removeEventListener("touchmove", handleTouchMove);
-        container.removeEventListener("keydown", handleKeyDown);
-        container.removeEventListener("pointerdown", handlePointerDown);
-        container.removeEventListener("scroll", handleScroll);
-      };
-    }, [
-      containerRef,
-      isAutoScrollPaused,
-      pauseAutoScrollForActiveCompletion,
-      resumeAutoScrollForActiveCompletion,
-      scrollToBottom,
-    ]);
 
     // Expose scrollToBottom function to parent component
     useEffect(() => {
@@ -631,15 +531,6 @@ export const MessageList = memo<MessageListProps>(
         onScrollToBottomRef(scrollToBottom);
       }
     }, [onScrollToBottomRef, scrollToBottom]);
-
-    // Use the message loading hook
-    useMessageLoading({
-      messageOrder,
-      messages,
-      scrollToBottom,
-      isScrolledUp,
-      autoScrollPaused: isAutoScrollPaused,
-    });
 
     // Set up pagination for message data
     const { visibleData, hasMore, loadMore, isNewlyLoaded } = usePaginatedData({
@@ -650,16 +541,13 @@ export const MessageList = memo<MessageListProps>(
       direction: "backward", // Use backward pagination for chat (older messages first)
     });
 
-    // Add a message when user scrolls back down to new messages
-    useEffect(() => {
-      // Don't show any notification while loading or if no messages
-      if (isPending || messageOrder.length === 0) return;
-
-      // User was scrolled up but now scrolled back down, check if there are new messages
-      if (isScrolledUp === false && visibleData.length < messageOrder.length) {
-        // This is where you'd show a "new messages" indicator if desired
-      }
-    }, [isScrolledUp, isPending, messageOrder.length, visibleData.length]);
+    const newMessageCount = useUnseenMessageCount({
+      messageOrder,
+      messages,
+      currentSessionId,
+      isAwayFromBottom: isScrolledUp,
+      foldedTaskResultRowIds: taskResultFolds.foldedRowIds,
+    });
 
     // Create debounced function with useMemo
     const debouncedLoadMore = useMemo(
@@ -714,16 +602,6 @@ export const MessageList = memo<MessageListProps>(
     // Helper function to get CSS classes for message highlighting
     const getMessageClassName = useMessageClassNameHelper();
 
-    // Inject message animations
-    useMessageAnimations();
-
-    // Use our hook for scroll events
-    useScrollEvents({
-      containerRef,
-      onScroll: checkScrollPosition,
-      deps: [apiMessagesResponse],
-    });
-
     // Use our hook to load more messages when scrolling to top
     useLoadMoreOnScroll({
       isNearTop,
@@ -734,7 +612,7 @@ export const MessageList = memo<MessageListProps>(
 
     // Collect all known file records for attachment previews and
     // erato-file:// link resolution.
-    const allFilesById = useMemo(() => {
+    const knownFilesById = useMemo(() => {
       const fileMap: Record<string, FileUploadItem> = {};
 
       // Assistant files are available even before they appear in message payloads.
@@ -757,13 +635,24 @@ export const MessageList = memo<MessageListProps>(
 
         message.content.forEach((part) => {
           const pointerFile = toMockImagePointerFile(part);
-          if (pointerFile) {
+          if (pointerFile && !(pointerFile.id in fileMap)) {
             fileMap[pointerFile.id] = pointerFile;
           }
         });
       });
       return fileMap;
     }, [assistantFiles, messageOrder, messages, uploadedFiles]);
+
+    const attachmentIds = useMemo(
+      () =>
+        messageOrder.flatMap((id) =>
+          messageAttachmentFileIds(messages[id] as UiChatMessage),
+        ),
+      [messageOrder, messages],
+    );
+    const allFilesById = useStableValue(
+      useResolvedFiles(attachmentIds, knownFilesById),
+    );
 
     // Check if there are no messages to display
     const showEmptyState = messageOrder.length === 0 && !isPending;
@@ -802,9 +691,11 @@ export const MessageList = memo<MessageListProps>(
     const containerClass = useMemo(() => {
       return clsx(
         "chat-body-skin flex flex-1 flex-col overflow-y-auto",
-        "[padding:var(--theme-spacing-shell-padding-y)_calc(var(--theme-spacing-shell-padding-x)/2)]",
+        // A composer or top bar floating over the list (globals.css) sets
+        // the overlaps, so the first and last messages scroll clear of them.
+        "[padding:calc(var(--theme-spacing-shell-padding-y)+var(--chat-top-overlap,0px))_calc(var(--theme-spacing-shell-padding-x)/2)_calc(var(--theme-spacing-shell-padding-y)+var(--chat-composer-overlap,0px))]",
         "gap-[var(--theme-spacing-shell-gap)]",
-        "sm:[padding:var(--theme-spacing-shell-padding-y)_var(--theme-spacing-shell-padding-x)]",
+        "sm:[padding:calc(var(--theme-spacing-shell-padding-y)+var(--chat-top-overlap,0px))_var(--theme-spacing-shell-padding-x)_calc(var(--theme-spacing-shell-padding-y)+var(--chat-composer-overlap,0px))]",
         className,
         // Apply transition properties without changing opacity
         // This creates a smoother experience when content changes
@@ -878,64 +769,83 @@ export const MessageList = memo<MessageListProps>(
     );
 
     return (
-      <div
-        ref={containerRef}
-        className={containerClass}
-        data-testid="message-list"
-        data-ui="chat-body"
-        onCopy={handleCopyPlainText}
-      >
-        {renderMessageListHeader}
-        {showEmptyState && emptyStateComponent ? (
-          <div className="flex min-h-[300px] w-full items-center justify-center pb-6 pt-16 sm:pb-10 sm:pt-24">
-            {emptyStateComponent}
-          </div>
-        ) : (
-          <div className="mx-auto w-full" style={contentWidthStyle}>
-            {shouldUseVirtualization ? (
-              <VirtualizedMessageList
-                messages={messages}
-                visibleData={visibleData}
-                containerSize={containerSize}
-                isNewlyLoaded={isNewlyLoaded}
-                getMessageClassName={getMessageClassName}
-                maxWidth={maxWidth}
-                showTimestamps={showTimestamps}
-                showAvatars={showAvatars}
-                userProfile={userProfile}
-                userDisplayNameOverride={userDisplayNameOverride}
-                controls={controls}
-                messageRenderer={messageRenderer}
-                controlsContext={controlsContext}
-                onMessageAction={onMessageAction}
-                onFilePreview={onFilePreview}
-                onViewFeedback={onViewFeedback}
-                allFilesById={allFilesById}
-                modelSwitches={modelSwitches}
-              />
-            ) : (
-              <StandardMessageList
-                messages={messages}
-                visibleData={visibleData}
-                isNewlyLoaded={isNewlyLoaded}
-                getMessageClassName={getMessageClassName}
-                maxWidth={maxWidth}
-                showTimestamps={showTimestamps}
-                showAvatars={showAvatars}
-                userProfile={userProfile}
-                userDisplayNameOverride={userDisplayNameOverride}
-                controls={controls}
-                messageRenderer={messageRenderer}
-                controlsContext={controlsContext}
-                onMessageAction={onMessageAction}
-                onFilePreview={onFilePreview}
-                onViewFeedback={onViewFeedback}
-                allFilesById={allFilesById}
-                modelSwitches={modelSwitches}
-              />
-            )}
-          </div>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={containerRef}
+          className={containerClass}
+          data-testid="message-list"
+          data-ui="chat-body"
+          onCopy={handleCopyPlainText}
+        >
+          {renderMessageListHeader}
+          {showEmptyState && emptyStateComponent ? (
+            <div className="flex min-h-[300px] w-full items-center justify-center pb-6 pt-16 sm:pb-10 sm:pt-24">
+              {emptyStateComponent}
+            </div>
+          ) : (
+            <div className="mx-auto w-full" style={contentWidthStyle}>
+              <ConversationMessagesProvider messages={messages}>
+                {shouldUseVirtualization ? (
+                  <VirtualizedMessageList
+                    messages={messages}
+                    visibleData={visibleData}
+                    containerSize={containerSize}
+                    isNewlyLoaded={isNewlyLoaded}
+                    getMessageClassName={getMessageClassName}
+                    maxWidth={maxWidth}
+                    showTimestamps={showTimestamps}
+                    showAvatars={showAvatars}
+                    userProfile={userProfile}
+                    userDisplayNameOverride={userDisplayNameOverride}
+                    controls={controls}
+                    messageRenderer={messageRenderer}
+                    controlsContext={controlsContext}
+                    onMessageAction={onMessageAction}
+                    onFilePreview={onFilePreview}
+                    onViewFeedback={onViewFeedback}
+                    allFilesById={allFilesById}
+                    modelSwitches={modelSwitches}
+                    taskResultFolds={taskResultFolds}
+                    assistantTurns={assistantTurns}
+                  />
+                ) : (
+                  <StandardMessageList
+                    messages={messages}
+                    visibleData={visibleData}
+                    isNewlyLoaded={isNewlyLoaded}
+                    getMessageClassName={getMessageClassName}
+                    maxWidth={maxWidth}
+                    showTimestamps={showTimestamps}
+                    showAvatars={showAvatars}
+                    userProfile={userProfile}
+                    userDisplayNameOverride={userDisplayNameOverride}
+                    controls={controls}
+                    messageRenderer={messageRenderer}
+                    controlsContext={controlsContext}
+                    onMessageAction={onMessageAction}
+                    onFilePreview={onFilePreview}
+                    onViewFeedback={onViewFeedback}
+                    allFilesById={allFilesById}
+                    modelSwitches={modelSwitches}
+                    taskResultFolds={taskResultFolds}
+                    assistantTurns={assistantTurns}
+                  />
+                )}
+              </ConversationMessagesProvider>
+            </div>
+          )}
+        </div>
+        {newMessageCount > 0 && (
+          <ScrollToBottomButton
+            onClick={scrollToBottom}
+            newMessageCount={newMessageCount}
+          />
         )}
+        <MessageTextActionsToolbar
+          containerRef={containerRef}
+          messages={messages}
+          messageOrder={messageOrder}
+        />
       </div>
     );
   },

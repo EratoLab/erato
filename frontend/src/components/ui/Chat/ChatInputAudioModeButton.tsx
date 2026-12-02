@@ -1,16 +1,19 @@
-import { t } from "@lingui/core/macro";
+import {
+  audioModeButtonLabel,
+  audioModeStatusText,
+} from "@/lib/shell/composer/composerTexts";
 
-import { Waveform, audioLevelsToBarHeights } from "./Waveform";
+import {
+  AUDIO_MODE_STATIC_BAR_PATTERN,
+  Waveform,
+  audioLevelsToBarHeights,
+} from "./Waveform";
 import { WaveformButton } from "./WaveformButton";
 import { Button } from "../Controls/Button";
-
-// Symmetric, gently peaked pattern shown in idle (resting) state. Values
-// flow through the same `max(v, 2) * 2` scale + 14px clamp as live bars,
-// so these map to {6px, 10px, 14px, 10px, 6px}.
-export const AUDIO_MODE_STATIC_BAR_PATTERN: readonly number[] = [3, 5, 7, 5, 3];
+import { CloseIcon } from "../icons";
 
 type ChatInputAudioModeButtonCommonProps = {
-  /** Toggle handler - starts listening when idle, stops when active. */
+  /** Starts audio mode when idle; ends it in every other state. */
   onToggle: () => void;
   disabled?: boolean;
 };
@@ -19,6 +22,8 @@ type ChatInputAudioModeButtonIdleProps = ChatInputAudioModeButtonCommonProps & {
   isRecording: false;
   /** Optional override for the resting-state pattern. */
   staticBars?: readonly number[];
+  /** Send's variant: the button stands in send's place. */
+  variant?: "primary" | "secondary";
 };
 
 type ChatInputAudioModeButtonRecordingProps =
@@ -34,7 +39,23 @@ type ChatInputAudioModeButtonRecordingProps =
      * audio. Clicking still stops/cancels audio mode.
      */
     isStarting?: boolean;
+    /**
+     * Audio mode is on with the microphone closed: the voice speaks, a card
+     * waits, or the answer is still coming. Shows the resting pattern; a
+     * click still ends audio mode.
+     */
+    isQuiet?: boolean;
+    /** Announced while it listens; defaults to "Listening". */
+    listeningLabel?: string;
+    /** Test ids of the button, its waveform and its stop icon. */
+    testIds?: { root: string; waveform: string; stopIcon: string };
   };
+
+const SEND_SLOT_TEST_IDS = {
+  root: "chat-input-audio-mode-stop",
+  waveform: "chat-input-audio-mode-recording-waveform",
+  stopIcon: "chat-input-audio-mode-stop-icon",
+};
 
 type ChatInputAudioModeButtonProps =
   | ChatInputAudioModeButtonIdleProps
@@ -47,6 +68,7 @@ type ChatInputAudioModeButtonProps =
  */
 export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
   if (props.isRecording) {
+    const testIds = props.testIds ?? SEND_SLOT_TEST_IDS;
     if (props.isStarting) {
       return (
         <Button
@@ -55,9 +77,9 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
           size="sm"
           onClick={props.onToggle}
           disabled={props.disabled}
-          aria-label={t`Stop audio mode`}
-          title={t`Stop audio mode`}
-          data-testid="chat-input-audio-mode-stop"
+          aria-label={audioModeButtonLabel(true)}
+          title={audioModeButtonLabel(true)}
+          data-testid={testIds.root}
           busy
           iconClassName="text-[var(--theme-fg-primary)]"
         />
@@ -67,15 +89,23 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
     return (
       <WaveformButton
         onClick={props.onToggle}
-        bars={props.recordingBars}
+        // Ends the conversation: the ×, not the square that stops an answer.
+        hoverIcon={<CloseIcon className="size-4" />}
+        bars={
+          props.isQuiet ? AUDIO_MODE_STATIC_BAR_PATTERN : props.recordingBars
+        }
         disabled={props.disabled}
-        ariaLabel={t`Stop audio mode`}
-        statusLabel={t`Listening`}
-        testIds={{
-          root: "chat-input-audio-mode-stop",
-          waveform: "chat-input-audio-mode-recording-waveform",
-          stopIcon: "chat-input-audio-mode-stop-icon",
-        }}
+        ariaLabel={audioModeButtonLabel(true)}
+        statusLabel={
+          props.isQuiet
+            ? audioModeStatusText("on")
+            : (props.listeningLabel ?? audioModeStatusText("listening"))
+        }
+        testIds={
+          props.isQuiet
+            ? { ...testIds, waveform: "chat-input-audio-mode-quiet-waveform" }
+            : testIds
+        }
       />
     );
   }
@@ -85,18 +115,22 @@ export function ChatInputAudioModeButton(props: ChatInputAudioModeButtonProps) {
   return (
     <Button
       type="button"
-      variant="secondary"
+      variant={props.variant ?? "secondary"}
       size="sm"
       onClick={props.onToggle}
       disabled={props.disabled}
-      aria-label={t`Start audio mode`}
-      title={t`Start audio mode`}
+      aria-label={audioModeButtonLabel(false)}
+      title={audioModeButtonLabel(false)}
       data-testid="chat-input-audio-mode-start"
       icon={
         <Waveform
           heights={audioLevelsToBarHeights(staticBars)}
           testId="chat-input-audio-mode-static-waveform"
-          className="text-[var(--theme-fg-primary)]"
+          className={
+            props.variant === "primary"
+              ? undefined
+              : "text-[var(--theme-fg-primary)]"
+          }
         />
       }
     />

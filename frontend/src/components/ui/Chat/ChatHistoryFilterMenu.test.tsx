@@ -6,14 +6,21 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChatHistoryFilterStore } from "@/hooks/chat/store/chatHistoryFilterStore";
 import { messages as enMessages } from "@/locales/en/messages.json";
+import {
+  emitHostShellEvent,
+  installHostShell,
+  removeHostShell,
+} from "@/test/hostShellStub";
 
 import { ChatHistoryFilterMenu } from "./ChatHistoryFilterMenu";
 
+import type { ChatHistorySource } from "@/hooks/chat/store/chatHistoryFilterStore";
 import type { Messages } from "@lingui/core";
 
 describe("ChatHistoryFilterMenu", () => {
@@ -24,12 +31,17 @@ describe("ChatHistoryFilterMenu", () => {
     useChatHistoryFilterStore.getState().resetToDefaults();
   });
 
-  function renderMenu(assistantsEnabled = true, delegationEnabled = true) {
+  function renderMenu(
+    assistantsEnabled = true,
+    delegationEnabled = true,
+    availableSources: readonly ChatHistorySource[] = [],
+  ) {
     return render(
       <I18nProvider i18n={i18n}>
         <ChatHistoryFilterMenu
           assistantsEnabled={assistantsEnabled}
           delegationEnabled={delegationEnabled}
+          availableSources={availableSources}
         />
       </I18nProvider>,
     );
@@ -106,6 +118,75 @@ describe("ChatHistoryFilterMenu", () => {
       expect(state.delegatedFilter).toBe("shown");
       expect(state.typeFilter).toBe("assistant");
       flushCloseDelay();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers the source row only when an integration is available", () => {
+    renderMenu(true, true, ["web", "legacy"]);
+    openMenu();
+    expect(
+      screen.queryByTestId("chat-history-filter-menu-row-source"),
+    ).not.toBeInTheDocument();
+
+    cleanup();
+    renderMenu(true, true, ["web", "teams", "legacy"]);
+    openMenu();
+    expect(
+      screen.getByTestId("chat-history-filter-menu-row-source"),
+    ).toHaveTextContent("All");
+  });
+
+  it("picks a source mode and several sources without closing the menu", () => {
+    vi.useFakeTimers();
+    try {
+      renderMenu(true, true, ["web", "outlook", "teams", "legacy"]);
+      openMenu();
+      fireEvent.click(
+        screen.getByTestId("chat-history-filter-menu-row-source"),
+      );
+
+      const teams = screen.getByTestId(
+        "chat-history-filter-menu-option-source-teams",
+      );
+      expect(teams).toHaveAttribute("role", "menuitemcheckbox");
+      // Sources only matter once a mode narrows the list.
+      expect(teams).toHaveAttribute("aria-disabled", "true");
+      expect(
+        screen.queryByTestId("chat-history-filter-menu-option-source-word"),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByTestId("chat-history-filter-menu-option-source-hide"),
+      );
+      fireEvent.click(teams);
+      fireEvent.click(
+        screen.getByTestId("chat-history-filter-menu-option-source-legacy"),
+      );
+      flushCloseDelay();
+
+      expect(useChatHistoryFilterStore.getState().sourceFilter).toEqual({
+        mode: "hide",
+        sources: ["teams", "legacy"],
+      });
+      expect(teams).toHaveAttribute("aria-checked", "true");
+      expect(
+        screen.getByTestId("chat-history-filter-menu-submenu"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId("chat-history-filter-menu-row-source"),
+      ).toHaveTextContent("Hiding: Teams, Older chats");
+      expect(
+        screen.getByTestId("chat-history-filter-menu-active-indicator"),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("chat-history-filter-menu-reset"));
+      flushCloseDelay();
+      expect(useChatHistoryFilterStore.getState().sourceFilter).toEqual({
+        mode: "all",
+        sources: [],
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -339,5 +420,168 @@ describe("ChatHistoryFilterMenu", () => {
     expect(
       screen.getByTestId("chat-history-filter-menu-option-status-all"),
     ).toHaveClass("dropdown-item-geometry");
+  });
+
+  describe("on a phone", () => {
+    // A probe that resolves a length reports that length as its width; every
+    // other box, the panel included, sits 100px down the screen.
+    const lengths: Record<string, number> = {
+      "var(--theme-layout-dropdown-viewport-margin)": 8,
+      "var(--safe-area-top)": 59,
+      "var(--safe-area-bottom)": 34,
+      "var(--safe-area-left)": 0,
+      "var(--safe-area-right)": 0,
+    };
+    const viewportListeners = new Set<() => void>();
+    const visualViewport = {
+      offsetTop: 0,
+      height: 0,
+      addEventListener: (_: string, listener: () => void) =>
+        viewportListeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        viewportListeners.delete(listener),
+    };
+    const setUp = (submenuHeight: number, keyboardTop?: number) => {
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect",
+      ).mockImplementation(function (this: HTMLElement) {
+        const width = this.style.width ? (lengths[this.style.width] ?? 0) : 200;
+        return DOMRect.fromRect({ x: 0, y: 100, width, height: 40 });
+      });
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+        function (this: HTMLElement) {
+          return this.dataset.testid === "chat-history-filter-menu-submenu"
+            ? submenuHeight
+            : 0;
+        },
+      );
+      if (keyboardTop !== undefined) {
+        Object.defineProperty(window, "visualViewport", {
+          configurable: true,
+          value: visualViewport,
+        });
+        visualViewport.height = keyboardTop;
+      }
+    };
+    const openStatusFlyout = () => {
+      renderMenu();
+      openMenu();
+      fireEvent.click(
+        screen.getByTestId("chat-history-filter-menu-row-status"),
+      );
+      return screen.getByTestId("chat-history-filter-menu-submenu");
+    };
+
+    afterEach(() => {
+      viewportListeners.clear();
+      Reflect.deleteProperty(window, "visualViewport");
+      vi.restoreAllMocks();
+    });
+
+    it("keeps the flyout above the home bar and the on-screen keyboard", () => {
+      // The keyboard starts at 420; above it the home bar (34) and the margin.
+      setUp(300, 420);
+
+      const flyout = openStatusFlyout();
+
+      // Its bottom at 420 - 34 - 8 = 378: 378 - 300 - 100 below the panel top.
+      expect(flyout.style.top).toBe("-22px");
+      expect(flyout.style.maxHeight).toBe(`${378 - 59 - 8}px`);
+    });
+
+    it("keeps a flyout taller than the room below the status bar, scrolling it", () => {
+      setUp(400, 420);
+
+      const flyout = openStatusFlyout();
+
+      // Its top at 59 + 8 = 67, 33 above the panel's top.
+      expect(flyout.style.top).toBe("-33px");
+      expect(flyout.style.maxHeight).toBe("311px");
+      // The rows scroll, not the glass panel around them.
+      expect(flyout.style.overflowY).toBe("");
+      expect(flyout.firstElementChild).toHaveClass("overflow-y-auto");
+    });
+
+    it("moves back beside its row once the keyboard goes", () => {
+      setUp(300, 420);
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+        (callback) => {
+          callback(0);
+          return 0;
+        },
+      );
+      const flyout = openStatusFlyout();
+      expect(flyout.style.top).toBe("-22px");
+
+      visualViewport.height = window.innerHeight;
+      act(() => viewportListeners.forEach((listener) => listener()));
+
+      expect(flyout.style.top).toBe("0px");
+    });
+
+    it("stays beside its row where there is room", () => {
+      setUp(200);
+
+      expect(openStatusFlyout().style.top).toBe("0px");
+    });
+  });
+
+  describe("in an app with system menus", () => {
+    afterEach(() => removeHostShell());
+
+    it("shows the system's menu with each row's value, and applies a flip at once", async () => {
+      let close: (answer: unknown) => void = () => {};
+      const request = installHostShell(
+        { systemMenus: 1 },
+        vi.fn((method: string) =>
+          method === "systemMenus.show"
+            ? new Promise((resolve) => (close = resolve))
+            : Promise.resolve({ updated: true }),
+        ),
+      );
+      renderMenu(true, true, ["web", "outlook"]);
+      openMenu();
+
+      expect(
+        screen.queryByTestId("chat-history-filter-menu-row-type"),
+      ).toBeNull();
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "systemMenus.show",
+          expect.objectContaining({ id: "chat-history-filter" }),
+        ),
+      );
+      const { items } = request.mock.calls[0][1] as {
+        items: { children: { id: string; subtitle?: string }[] }[];
+      };
+      expect(items[0].children.map((row) => [row.id, row.subtitle])).toEqual([
+        ["type", "All"],
+        ["status", "Active"],
+        ["delegated", "Hidden"],
+        ["source", "All"],
+      ]);
+
+      act(() =>
+        emitHostShellEvent("systemMenus.toggled", {
+          id: "chat-history-filter",
+          itemId: "sourceMode:only",
+          on: true,
+        }),
+      );
+      expect(useChatHistoryFilterStore.getState().sourceFilter.mode).toBe(
+        "only",
+      );
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "systemMenus.update",
+          expect.objectContaining({ id: "chat-history-filter" }),
+        ),
+      );
+      close({ shown: true, chosen: "groupBy:none" });
+      await waitFor(() =>
+        expect(useChatHistoryFilterStore.getState().groupBy).toBe("none"),
+      );
+    });
   });
 });

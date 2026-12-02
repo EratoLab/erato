@@ -1,7 +1,7 @@
 use crate::config::{I18nLanguageConfig, LanguageDetectionPriority};
-use crate::models::user::get_or_create_user;
+use crate::models::user::{get_or_create_user, record_entra_object_id};
 use crate::models::user_preference::get_user_preferences;
-use crate::normalize_profile::{IdTokenProfile, normalize_profile};
+use crate::normalize_profile::{IdTokenProfile, has_groups_overage, normalize_profile};
 use crate::policy::prelude::Subject;
 use crate::state::AppState;
 use axum::extract::{Request, State};
@@ -18,6 +18,13 @@ use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UserProfile {
+    /// Effective decision, including the configured default when no user override exists.
+    #[serde(default)]
+    pub client_tool_file_approval: crate::config::ClientToolFileApproval,
+    /// Per-tool decisions keyed by qualified `namespace/name`; absent tools keep their default.
+    #[serde(default)]
+    pub client_tool_decisions:
+        std::collections::BTreeMap<String, crate::models::user_preference::ClientToolDecision>,
     pub id: String,
     /// The user's email address. Shouldn't be used as a unique identifier, as it may change.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,8 +51,7 @@ pub struct UserProfile {
     pub preferred_language: String,
     /// List of groups the user belongs to.
     ///
-    /// This is derived from the `groups` claim in the ID token.
-    /// If the claim is not present, this will be an empty list.
+    /// Derived from the ID token's `groups` claim, or Microsoft Graph for Entra overage.
     pub groups: Vec<String>,
     /// Organization user ID from the `oid` claim (Entra ID specific).
     ///
@@ -54,7 +60,7 @@ pub struct UserProfile {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub organization_user_id: Option<String>,
-    /// Organization group IDs from the `groups` claim.
+    /// Organization membership IDs from the token or Entra overage resolution.
     ///
     /// These can be used as subject_id when creating share grants
     /// with subject_id_type "organization_group_id".
@@ -97,6 +103,57 @@ pub struct UserProfile {
     /// an admin's audience pin, while "never set" inherits it.
     #[serde(default)]
     pub preference_starting_assistant_cleared: bool,
+    /// The IANA time zone the user's client last reported (web app or
+    /// Teams). Local times the user enters, such as a reminder's date and
+    /// time, are resolved in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_time_zone: Option<String>,
+    /// The language (BCP 47) the user's client last reported, used for
+    /// messages Erato sends later, such as reminders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_language: Option<String>,
+    /// How much approval cards say aloud, as the user chose; absent follows
+    /// the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_approval_speech_amount: Option<crate::config::ApprovalSpeechAmount>,
+    /// How approval cards are worded aloud, as the user chose; absent
+    /// follows the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_approval_speech_wording: Option<crate::config::ApprovalSpeechWording>,
+    /// What the voice says while the user waits, as the user chose; absent
+    /// follows the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_wait_lines_amount: Option<erato_config::wait_lines::WaitLinesAmount>,
+    /// How replies are spoken in conversation, as the user chose; absent
+    /// follows the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_reply_speech_wording: Option<erato_config::reply_speech::ReplySpeechWording>,
+    /// Whether the chat shows what the voice said, as the user chose; absent
+    /// follows the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_reply_speech_show_in_chat: Option<bool>,
+    /// Whether replies are spoken in conversation, as the user chose; absent
+    /// follows the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_reply_speech_spoken: Option<bool>,
+    /// Whether approval cards are read aloud in conversation, as the user
+    /// chose; absent follows the organisation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_approval_speech_spoken: Option<bool>,
+    /// The languages the user speaks, first = main, as ISO 639-1 codes;
+    /// absent follows the app language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub preference_spoken_languages: Option<Vec<String>>,
 }
 
 impl UserProfile {
@@ -104,6 +161,8 @@ impl UserProfile {
         let preferred_language = profile.preferred_language.unwrap_or_default();
         Self {
             id: user_id,
+            client_tool_file_approval: Default::default(),
+            client_tool_decisions: Default::default(),
             email: profile.email,
             name: profile.name,
             picture: profile.picture,
@@ -119,6 +178,16 @@ impl UserProfile {
             preference_starting_hub_assistant_id: None,
             preference_starting_assistant_id: None,
             preference_starting_assistant_cleared: false,
+            preference_time_zone: None,
+            preference_language: None,
+            preference_approval_speech_amount: None,
+            preference_approval_speech_wording: None,
+            preference_wait_lines_amount: None,
+            preference_reply_speech_wording: None,
+            preference_reply_speech_show_in_chat: None,
+            preference_reply_speech_spoken: None,
+            preference_approval_speech_spoken: None,
+            preference_spoken_languages: None,
         }
     }
 
@@ -167,6 +236,11 @@ impl UserProfile {
         prefs: Option<crate::db::entity::user_preferences::Model>,
     ) {
         if let Some(prefs) = prefs {
+            if let Some(value) = prefs.client_tool_file_approval {
+                self.client_tool_file_approval =
+                    serde_json::from_value(serde_json::Value::String(value))
+                        .unwrap_or(crate::config::ClientToolFileApproval::NeverAllow);
+            }
             self.preference_nickname = prefs.nickname;
             self.preference_job_title = prefs.job_title;
             self.preference_assistant_custom_instructions = prefs.assistant_custom_instructions;
@@ -178,6 +252,33 @@ impl UserProfile {
             self.preference_starting_assistant_id =
                 prefs.starting_assistant_id.map(|id| id.to_string());
             self.preference_starting_assistant_cleared = prefs.starting_assistant_cleared;
+            self.preference_time_zone = prefs.time_zone;
+            self.preference_language = prefs.language;
+            self.preference_approval_speech_amount = prefs
+                .approval_speech_amount
+                .as_deref()
+                .and_then(crate::models::user_preference::parse_style_name);
+            self.preference_approval_speech_wording = prefs
+                .approval_speech_wording
+                .as_deref()
+                .and_then(crate::models::user_preference::parse_style_name);
+            self.preference_wait_lines_amount = prefs
+                .wait_lines_amount
+                .as_deref()
+                .and_then(crate::models::user_preference::parse_style_name);
+            self.preference_reply_speech_wording = prefs
+                .reply_speech_wording
+                .as_deref()
+                .and_then(crate::models::user_preference::parse_style_name);
+            self.preference_reply_speech_show_in_chat = prefs.reply_speech_show_in_chat;
+            self.preference_reply_speech_spoken = prefs.reply_speech_spoken;
+            self.preference_approval_speech_spoken = prefs.approval_speech_spoken;
+            self.preference_spoken_languages =
+                crate::models::user_preference::stored_spoken_languages(prefs.spoken_languages);
+            self.client_tool_decisions =
+                crate::models::user_preference::client_tool_decisions_from_json(
+                    &prefs.client_tool_decisions,
+                );
         }
     }
 }
@@ -232,6 +333,7 @@ pub async fn user_profile_from_token(
     app_state: &AppState,
     token: &str,
     accept_language_header: Option<&str>,
+    forwarded_access_token: Option<&str>,
 ) -> Result<(UserProfile, Value), StatusCode> {
     // Decode the token
     // We don't validate anything, as we always run behind oauth2-proxy which handles verification
@@ -242,7 +344,18 @@ pub async fn user_profile_from_token(
     let id_token_claims = token_data.claims;
 
     let normalized_profile = normalize_profile(id_token_claims.clone());
-    let normalized_profile = normalized_profile.map_err(|_e| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut normalized_profile =
+        normalized_profile.map_err(|_e| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if app_state.config.integrations.entra_id.group_overage.enabled
+        && has_groups_overage(&id_token_claims)
+        && let Some(resolver) = &app_state.entra_group_overage
+    {
+        let groups = resolver
+            .resolve_groups(&id_token_claims, forwarded_access_token)
+            .await;
+        normalized_profile.organization_group_ids = groups.clone();
+        normalized_profile.groups = groups;
+    }
 
     let user = get_or_create_user(
         &app_state.db,
@@ -252,23 +365,52 @@ pub async fn user_profile_from_token(
     )
     .await
     .map_err(|_e| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if let Some(entra_object_id) = normalized_profile.organization_user_id.as_deref()
+        && let Err(error) = record_entra_object_id(&app_state.db, &user, entra_object_id).await
+    {
+        // Best effort: only the Teams bot depends on it, and the next login retries.
+        tracing::warn!(%error, user_id = %user.id, "Failed to record the Entra object ID");
+    }
 
-    let user_id = user.id.to_string();
+    let user_id = user.id;
     let id_token_xms_pl = normalized_profile.id_token_xms_pl.clone();
     let id_token_xms_tpl = normalized_profile.id_token_xms_tpl.clone();
-    let mut user_profile = UserProfile::from_id_token_profile(normalized_profile, user_id);
-    user_profile.determine_final_language_with_config(
+    let user_profile = UserProfile::from_id_token_profile(normalized_profile, user_id.to_string());
+    let user_profile = complete_user_profile(
+        app_state,
+        user_profile,
+        &user_id,
         accept_language_header,
-        &app_state.config.i18n.language,
         id_token_xms_pl.as_deref(),
         id_token_xms_tpl.as_deref(),
-    );
-    let prefs = get_user_preferences(&app_state.db, &user.id)
-        .await
-        .map_err(|_e| StatusCode::INTERNAL_SERVER_ERROR)?;
-    user_profile.apply_user_preferences(prefs);
+    )
+    .await?;
 
     Ok((user_profile, id_token_claims))
+}
+
+/// Resolve the final language and apply stored preferences. Shared by the
+/// token-based login and the Teams bot, which builds its profile from Graph.
+pub(crate) async fn complete_user_profile(
+    app_state: &AppState,
+    mut user_profile: UserProfile,
+    user_id: &sea_orm::prelude::Uuid,
+    accept_language_header: Option<&str>,
+    id_token_xms_pl: Option<&str>,
+    id_token_xms_tpl: Option<&str>,
+) -> Result<UserProfile, StatusCode> {
+    user_profile.determine_final_language_with_config(
+        accept_language_header,
+        &app_state.reloadable.read().await.i18n.language,
+        id_token_xms_pl,
+        id_token_xms_tpl,
+    );
+    let prefs = get_user_preferences(&app_state.db, user_id)
+        .await
+        .map_err(|_e| StatusCode::INTERNAL_SERVER_ERROR)?;
+    user_profile.client_tool_file_approval = app_state.config.desktop_sidecar.file_upload_approval;
+    user_profile.apply_user_preferences(prefs);
+    Ok(user_profile)
 }
 
 /// Middleware that extracts and validates user profile from JWT token
@@ -308,6 +450,7 @@ pub(crate) async fn user_profile_middleware(
             &app_state,
             auth_header.token(),
             accept_language_header.as_deref(),
+            forwarded_access_token.as_deref(),
         ),
     )
     .await
@@ -326,7 +469,18 @@ pub(crate) async fn user_profile_middleware(
 
 const SUPPORTED_LANGUAGES: [&str; 5] = ["en", "de", "fr", "pl", "es"];
 
-fn normalize_supported_language(raw_language: Option<&str>) -> Option<&str> {
+/// Warns at startup for language data no card or voice can reach today:
+/// their language always passes [`normalize_supported_language`].
+pub(crate) fn warn_unreachable_voice_language(what: &str, language: &str) {
+    if !SUPPORTED_LANGUAGES.contains(&language) {
+        tracing::warn!(
+            "{what} for `{language}` are kept but unused until that language is supported; the voice uses only {}.",
+            SUPPORTED_LANGUAGES.join(", ")
+        );
+    }
+}
+
+pub(super) fn normalize_supported_language(raw_language: Option<&str>) -> Option<&str> {
     let raw_language = raw_language?;
 
     for candidate in parse_language_candidates(raw_language) {

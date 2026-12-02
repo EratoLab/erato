@@ -1,9 +1,14 @@
 //! Runtime distribution artifacts loaded from the database.
 
-use crate::config::{AppConfig, ConfigSourceFile, McpRuntimeConfig};
+use crate::config::{
+    AppConfig, ConfigSourceFile, I18nRuntimeConfig, McpRuntimeConfig, TeamsInactivityNudgeConfig,
+    VoiceSwitches,
+};
 use crate::db::entity::prelude::RuntimeConfiguration;
 use crate::db::entity::runtime_configuration;
-use crate::distribution::experience_policy;
+use crate::distribution::desktop_ui::{self, DesktopUiPackage};
+use crate::distribution::translations::TranslationCatalogs;
+use crate::distribution::{Distribution, experience_policy};
 use crate::models::runtime_configuration::{
     ERATO_BACKEND_SOURCE_SERVICE, ERATO_TOML_SOURCE_TYPE, EXPERIENCE_POLICY_SOURCE_TYPE,
 };
@@ -14,12 +19,13 @@ use axum::body::Bytes;
 use eyre::{Report, WrapErr, eyre};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 pub const ADMIN_PANEL_SOURCE_SERVICE: &str = "erato_admin_panel";
 const TRANSLATION_PO_SOURCE_TYPE: &str = "translation_po";
 
 /// A file that is made available by a runtime distribution producer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, erato_memory::HeapSize)]
 pub struct DistributionFile {
     pub filename: String,
     pub contents: String,
@@ -33,16 +39,31 @@ pub struct DistributionBundle {
 }
 
 /// Evaluated MCP configuration and the session manager that serves it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, erato_memory::HeapSize)]
 pub struct McpAppState {
     pub config: McpRuntimeConfig,
     pub servers: McpServers,
 }
 
 impl DistributionBundle {
+    /// Logical payloads in the published bundle, without cloning shared Bytes.
+    /// Excludes filenames, container overhead and responses retaining old bundles.
+    pub(crate) fn payload_bytes(&self) -> (usize, usize) {
+        (
+            self.files.iter().map(|file| file.contents.len()).sum(),
+            self.compiled_translations
+                .values()
+                .map(|value| match value {
+                    Ok(bytes) => bytes.len(),
+                    Err(error) => error.len(),
+                })
+                .sum(),
+        )
+    }
+
     // Compile once per replacement bundle, before publishing it. Cache failures
     // too, preserving per-catalog HTTP errors without retrying on every request.
-    fn from_files(files: Vec<DistributionFile>) -> Self {
+    pub(crate) fn from_files(files: Vec<DistributionFile>) -> Self {
         let compiler = TranslationPoCache::default();
         let mut compiled_translations = HashMap::new();
         for file in &files {
@@ -91,34 +112,115 @@ impl DistributionBundle {
 #[derive(Clone, Debug)]
 pub struct ReloadableAppState {
     pub distribution_bundle: DistributionBundle,
+    pub i18n: I18nRuntimeConfig,
+    pub translation_catalogs: TranslationCatalogs,
     /// `None` means no policy row exists — a valid complete state, distinct
     /// from a failed load, which keeps the previous policy. Kept out of the
     /// bundle above, whose files are served unauthenticated.
     pub experience_policy: Option<experience_policy::ExperiencePolicyDocument>,
     pub mcp: McpAppState,
+    /// The desktop UI package served to sidecars; `None` without a `ui`
+    /// artifact or when assembly failed. Rebuilt with the bundle, whose
+    /// translation overrides it carries.
+    pub desktop_ui_package: Option<Arc<DesktopUiPackage>>,
+    /// The ordered release catalogue, visible only after audience resolution.
+    pub release_notes: crate::config::ReleaseNotesConfig,
+    /// The Teams inactivity nudge's settings, layered from the same sources
+    /// as `mcp` so an admin-panel override applies without a restart. The
+    /// nudge producer reads them on every use (`ms_teams_bot::nudge`). A
+    /// section that fails validation keeps the previous settings, as a
+    /// malformed policy does, so it cannot hold up the rest of a reload.
+    pub teams_nudge: TeamsInactivityNudgeConfig,
+    /// The voice features' on/off switches, layered from the same sources so
+    /// the admin panel switches them without a restart. Handlers and the
+    /// page read them per request; a section that fails its checks keeps
+    /// the previous switches, as the nudge does.
+    pub voice_switches: VoiceSwitches,
 }
 
 impl ReloadableAppState {
     #[must_use]
-    pub fn new(config: &AppConfig, mcp_servers: McpServers) -> Self {
+    pub fn new(config: &AppConfig, distribution: &Distribution, mcp_servers: McpServers) -> Self {
+        let distribution_bundle = DistributionBundle::default();
+        let i18n = I18nRuntimeConfig::from_app_config(config);
+        let translation_catalogs = TranslationCatalogs::new(&i18n);
         Self {
-            distribution_bundle: DistributionBundle::default(),
+            desktop_ui_package: desktop_ui::assemble_for_state(
+                config,
+                distribution,
+                &translation_catalogs,
+                &distribution_bundle,
+            ),
+            distribution_bundle,
+            i18n,
+            translation_catalogs,
             experience_policy: None,
             mcp: McpAppState {
                 config: McpRuntimeConfig::from_app_config(config),
                 servers: mcp_servers,
             },
+            release_notes: config.release_notes.clone(),
+            teams_nudge: config
+                .integrations
+                .ms_office
+                .teams
+                .bot
+                .inactivity_nudge
+                .clone(),
+            voice_switches: VoiceSwitches::from_app_config(config),
         }
     }
 }
 
 impl ReloadableAppState {
     pub async fn load(app_state: &AppState) -> Result<Self, Report> {
+        crate::metrics::components::scope(
+            crate::metrics::components::Component::RuntimeDistribution,
+            Self::load_memory_inner(app_state),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn load_memory_inner(app_state: &AppState) -> Result<Self, Report> {
         // Scoped so the read guard drops here: callers assign the result into
         // a `write()` on the same lock.
-        let (previous_policy, previous_mcp) = {
+        let (
+            previous_policy,
+            previous_mcp,
+            previous_nudge,
+            previous_i18n,
+            previous_catalogs,
+            previous_voice,
+        ) = {
             let previous = app_state.reloadable.read().await;
-            (previous.experience_policy.clone(), previous.mcp.clone())
+            (
+                previous.experience_policy.clone(),
+                previous.mcp.clone(),
+                previous.teams_nudge.clone(),
+                previous.i18n.clone(),
+                previous.translation_catalogs.clone(),
+                previous.voice_switches,
+            )
+        };
+
+        let mut config_sources = load_toml_sources(app_state, ERATO_BACKEND_SOURCE_SERVICE).await?;
+        config_sources.extend(load_toml_sources(app_state, ADMIN_PANEL_SOURCE_SERVICE).await?);
+        let mcp_config = McpRuntimeConfig::from_toml_sources(&config_sources)?;
+        let i18n = match I18nRuntimeConfig::from_toml_sources(&config_sources) {
+            Ok(i18n) => i18n,
+            Err(error) => {
+                tracing::error!(%error, "Failed to load internationalization settings; keeping the previous settings");
+                previous_i18n.clone()
+            }
+        };
+        let translation_catalogs = if i18n.translation_po_compilation_mode
+            == previous_i18n.translation_po_compilation_mode
+            && i18n.language.default_language == previous_i18n.language.default_language
+        {
+            previous_catalogs
+        } else {
+            TranslationCatalogs::new(&i18n)
         };
 
         let translation_rows = RuntimeConfiguration::find()
@@ -145,10 +247,23 @@ impl ReloadableAppState {
             });
         }
 
-        let distribution_bundle =
-            tokio::task::spawn_blocking(move || DistributionBundle::from_files(files))
-                .await
-                .wrap_err("Runtime translation compilation task failed")?;
+        let (distribution_bundle, desktop_ui_package) = {
+            let config = app_state.config.clone();
+            let distribution = app_state.distribution.clone();
+            let translation_catalogs = translation_catalogs.clone();
+            tokio::task::spawn_blocking(move || {
+                let bundle = DistributionBundle::from_files(files);
+                let package = desktop_ui::assemble_for_state(
+                    &config,
+                    &distribution,
+                    &translation_catalogs,
+                    &bundle,
+                );
+                (bundle, package)
+            })
+            .await
+            .wrap_err("Runtime translation compilation task failed")?
+        };
 
         // A malformed policy must not take the translation bundle down: carry
         // the previous policy forward so the swap stays one complete write. On
@@ -160,10 +275,6 @@ impl ReloadableAppState {
                 previous_policy
             }
         };
-
-        let mut config_sources = load_toml_sources(app_state, ERATO_BACKEND_SOURCE_SERVICE).await?;
-        config_sources.extend(load_toml_sources(app_state, ADMIN_PANEL_SOURCE_SERVICE).await?);
-        let mcp_config = McpRuntimeConfig::from_toml_sources(&config_sources)?;
 
         let changed_server_ids = if previous_mcp.config == mcp_config {
             Vec::new()
@@ -177,15 +288,99 @@ impl ReloadableAppState {
             );
         }
 
+        let release_notes =
+            match crate::config::ReleaseNotesConfig::from_toml_sources(&config_sources) {
+                Ok(notes) => notes,
+                Err(error) => {
+                    // Fail closed for news without blocking policy or translation reloads.
+                    tracing::error!(%error, "Invalid release notes catalogue");
+                    Default::default()
+                }
+            };
+        let teams_nudge = load_teams_nudge(app_state, &config_sources, previous_nudge);
+        let voice_switches = load_voice_switches(app_state, &config_sources, previous_voice);
+
         Ok(Self {
             distribution_bundle,
+            i18n,
+            translation_catalogs,
             experience_policy,
             mcp: McpAppState {
                 config: mcp_config,
                 servers: previous_mcp.servers,
             },
+            desktop_ui_package,
+            release_notes,
+            teams_nudge,
+            voice_switches,
         })
     }
+}
+
+/// The Teams inactivity nudge's section from the layered sources, or the
+/// previous settings when it fails validation. Whether the bot is enabled
+/// and whether scheduled deliveries run are startup settings: the section is
+/// validated against the first, and switching the nudge on without the
+/// second is accepted but logged, because nothing would be sent.
+fn load_teams_nudge(
+    app_state: &AppState,
+    config_sources: &[ConfigSourceFile],
+    previous: TeamsInactivityNudgeConfig,
+) -> TeamsInactivityNudgeConfig {
+    let bot_enabled = app_state.config.integrations.ms_office.teams.bot.enabled;
+    let next = match TeamsInactivityNudgeConfig::from_toml_sources(config_sources, bot_enabled) {
+        Ok(next) => next,
+        Err(error) => {
+            tracing::error!(
+                %error,
+                "Failed to load the Teams inactivity nudge settings; keeping the previous settings"
+            );
+            return previous;
+        }
+    };
+    if next != previous {
+        if next.enabled && !app_state.config.scheduled_deliveries.enabled {
+            tracing::warn!(
+                "The Teams inactivity nudge is enabled, but `scheduled_deliveries.enabled` is off; \
+                 no tips are sent until it is on, which takes a restart"
+            );
+        }
+        tracing::info!(
+            enabled = next.enabled,
+            "Reloaded the Teams inactivity nudge settings"
+        );
+    }
+    next
+}
+
+/// The voice switches from the layered sources. When they fail the checks a
+/// feature switched on must pass, the previous ones, with what the sources
+/// switch off switched off all the same.
+fn load_voice_switches(
+    app_state: &AppState,
+    config_sources: &[ConfigSourceFile],
+    previous: VoiceSwitches,
+) -> VoiceSwitches {
+    let next = match VoiceSwitches::from_toml_sources(config_sources, &app_state.config) {
+        Ok(next) => next,
+        Err(refused) => {
+            tracing::error!(
+                error = %refused.error,
+                "Failed to load the voice switches; keeping the previous switches, except those the sources switch off"
+            );
+            refused.keep(previous)
+        }
+    };
+    if next != previous {
+        tracing::info!(
+            conversational = next.conversational,
+            read_aloud = next.read_aloud,
+            voice_commands = next.voice_commands,
+            voice_decisions = next.voice_decisions,
+            "Reloaded the voice switches"
+        );
+    }
+    next
 }
 
 /// Load the org-wide experience policy from the runtime configuration table.
@@ -287,6 +482,26 @@ pub fn translation_filename(locale: &str) -> Result<String, Report> {
     Ok(format!("overrides/{locale}.po"))
 }
 
+impl erato_memory::HeapSize for DistributionBundle {
+    fn heap_size(&self, c: &mut erato_memory::Context) {
+        c.measure(&self.files);
+        c.estimated(
+            self.compiled_translations.capacity()
+                * (std::mem::size_of::<(String, Result<Bytes, String>)>() + 1),
+        );
+        for (name, value) in &self.compiled_translations {
+            c.measure(name);
+            match value {
+                Ok(bytes) => {
+                    c.estimated(bytes.len());
+                    c.unmeasured("Bytes shared backing", 1);
+                }
+                Err(error) => c.measure(error),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,6 +522,11 @@ mod tests {
             .compiled_translation("overrides/de.po")
             .unwrap()
             .unwrap();
+        assert_eq!(
+            old.payload_bytes(),
+            (old.files[0].contents.len(), first.len())
+        );
+        assert_eq!(DistributionBundle::default().payload_bytes(), (0, 0));
         let again = old
             .compiled_translation("overrides/de.po")
             .unwrap()

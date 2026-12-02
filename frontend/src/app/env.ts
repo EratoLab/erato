@@ -7,12 +7,42 @@ import {
   DEFAULT_MAX_FILES_PER_MESSAGE,
 } from "@/utils/fileUploadLimits";
 
+import type {
+  ConfirmationPhrases,
+  SpokenCardLanguage,
+} from "@/lib/toolCallGist/spokenLanguageData";
+import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
+
+export type AssistantToolsMenuDescriptionDisplay =
+  | "none"
+  | "truncated"
+  | "full";
+
+export type FrontendPlatform =
+  | "common"
+  | "platform-office-addin"
+  | "platform-desktop-ui";
+
+export type SharingUserDisplayMode = "name" | "name_and_email";
+
+export const sharingUserDisplayMode = (): SharingUserDisplayMode =>
+  window.SHARING_USER_DISPLAY_MODE ?? "name";
+
+export const assistantGroupSharingNotice = () =>
+  window.ASSISTANT_GROUP_SHARING_NOTICE?.trim();
+
 export type Env = {
+  sharingUserDisplayMode?: SharingUserDisplayMode;
   apiRootUrl: string;
-  frontendPlatform: "common" | "platform-office-addin";
+  frontendPlatform: FrontendPlatform;
   frontendPublicBasePath: string;
   commonPublicBasePath: string;
   themeCustomerName: string | null;
+  /** Languages the theme has a catalog for; null when the server does not say. */
+  themeTranslationLocales: string[] | null;
+  /** Languages with a runtime translation override; null when the server does not say. */
+  translationOverrideLocales: string[] | null;
+  faviconPath: string;
   themePath: string | null;
   themeConfigPath: string | null;
   themeLogoPath: string | null;
@@ -21,14 +51,21 @@ export type Env = {
   disableUpload: boolean;
   maxFilesPerMessage?: number;
   disableChatInputAutofocus: boolean;
+  keepToolsDropdownOpen?: boolean;
+  showUsageAdvisory?: boolean;
   chatInputEmptyStateLayout: "bottom" | "centered";
   disableLogout: boolean;
   assistantsEnabled: boolean;
+  assistantsDiscoveryEnabled?: boolean;
   assistantsDelegationEnabled: boolean;
   assistantsDelegationAllowBackground: boolean;
+  assistantsDelegationDedicatedPicker: boolean;
   delegationTasksEnabled: boolean;
+  delegationTasksAllowAsync: boolean;
   assistantsEnableEditSharing?: boolean;
+  assistantsEnableDirectOrganizationSharing?: boolean;
   assistantsUsageViewEnabled?: boolean;
+  assistantsToolsMenuDescriptionDisplay?: AssistantToolsMenuDescriptionDisplay;
   assistantsShowRecentItems: boolean;
   assistantsShowRecentItemsCollapsible: boolean;
   assistantContextWarningThreshold: number;
@@ -37,12 +74,24 @@ export type Env = {
   assistantsMaxFiles?: number;
   starterPromptsEnabled: boolean;
   promptOptimizerEnabled: boolean;
+  messageTextQuoteEnabled?: boolean;
+  messageTextExplainEnabled?: boolean;
+  chatHistoryCompactionEnabled?: boolean;
+  chatHistoryCompactionThresholdPercentage?: number;
   userPreferencesEnabled: boolean;
   userPreferencesDataTabEnabled: boolean;
+  disclaimersTabEnabled?: boolean;
+  budgetTabEnabled?: boolean;
   mcpServersTabEnabled: boolean;
+  mcpServersInChatInputEnabled?: boolean;
+  mcpServersInAssistantEditorEnabled?: boolean;
   sharepointEnabled: boolean;
+  sharepointFileSearchEnabled?: boolean;
   sharepointShowDisclaimer: boolean;
   chatSharingEnabled: boolean;
+  messageEditingEnabled: boolean;
+  messageRegenerationEnabled: boolean;
+  chatHistoryFiltersEnabled: boolean;
   messageFeedbackEnabled: boolean;
   messageFeedbackCommentsEnabled: boolean;
   messageFeedbackEditTimeLimitSeconds: number | null;
@@ -55,7 +104,55 @@ export type Env = {
   audioDictationEnabled: boolean;
   audioDictationMaxRecordingDurationSeconds: number;
   audioConversationalEnabled: boolean;
+  speechEnabled?: boolean;
+  readAloudEnabled?: boolean;
+  approvalVoiceCommandsEnabled?: boolean;
+  /** A waiting card may be decided by voice; only the phrase approves. */
+  approvalVoiceDecisionsEnabled?: boolean;
+  /** The deployment's natural sentence variants for spoken approval cards, by language. */
+  approvalSpeechSentences?: Partial<
+    Record<string, Partial<Record<string, string>>>
+  >;
+  /** The deployment's number words, by language, to read numbers said in words. */
+  spokenNumberWords?: Partial<Record<string, NumberWords>>;
+  /**
+   * The words spoken approval cards say as code and read the user's words
+   * with, by language: the built-in German and English ones merged with the
+   * deployment's.
+   */
+  approvalSpeechWords?: Partial<Record<string, SpokenCardLanguage>>;
+  /**
+   * The confirmation phrase each language approves a card with, as shown,
+   * when the deployment configures one; the built-in ones otherwise.
+   */
+  approvalVoicePhrases?: ConfirmationPhrases;
   audioConversationalMaxRecordingDurationSeconds: number;
+  audioConversationalEndOfTurnSilenceMs?: number;
+  audioConversationalCardEndOfTurnSilenceMs?: number;
+  audioConversationalMinSpeechMs?: number;
+  audioConversationalCardMinSpeechMs?: number;
+  audioConversationalVoiceStartBufferMs?: number;
+  audioConversationalVoiceStartMaxWaitMs?: number;
+  audioConversationalHesitationWords?: string[];
+  /**
+   * The whole hesitation list of each language that has its own, for a
+   * user whose interface is in it; any other uses the list above.
+   */
+  audioConversationalHesitations?: Partial<Record<string, string[]>>;
+  /** The user can speak over a reply's voice, and the voice yields. */
+  audioConversationalTalkOverVoice?: boolean;
+  /** Speech over the voice that stops it, in milliseconds. */
+  audioConversationalTalkOverVoiceMinSpeechMs?: number;
+  /**
+   * While a microphone with echo cancellation is open, the voice plays as a
+   * media stream, so the browser's echo canceller removes it.
+   */
+  audioConversationalVoiceMediaStreamOutput?: boolean;
+  /**
+   * Where the app shell offers its voice audio, a conversation's voice and
+   * microphone go through it instead of the page.
+   */
+  audioConversationalShellVoice?: boolean;
   maxUploadSizeBytes: number;
   sidebarCollapsedMode: "hidden" | "slim";
   sidebarLogoPath: string | null;
@@ -63,20 +160,36 @@ export type Env = {
   sidebarChatHistoryShowMetadata: boolean;
   pinnedChatsEnabled?: boolean;
   pinnedChatsLimit?: number;
+  /** `created_via` values chats can have in this deployment. */
+  chatCreatedViaSources?: string[];
   msalClientId: string | null;
   msalAuthority: string | null;
   maskReasoningTraceText: boolean;
   desktopSidecarSettingsTabEnabled: boolean;
+  browserInboxEnabled?: boolean;
+  scheduledEnabled: boolean;
+  /** The deployment's Teams app name, set only when its Teams bot runs. */
+  teamsAppName: string | null;
 };
 
 declare global {
   // These are injected from the backend (see frontend_environment.rs and related)
   interface Window {
+    BRANDING_OVERVIEW?: {
+      officeEnabled: boolean;
+      teamsEnabled: boolean;
+      office: Record<string, string>;
+      teams: Record<string, string>;
+    };
     API_ROOT_URL?: string;
     FRONTEND_PLATFORM?: string;
     FRONTEND_PUBLIC_BASE_PATH?: string;
     COMMON_PUBLIC_BASE_PATH?: string;
     THEME_CUSTOMER_NAME?: string;
+    THEME_TRANSLATION_LOCALES?: unknown;
+    TRANSLATION_OVERRIDE_LOCALES?: unknown;
+    THEME_START_COLORS?: unknown;
+    FAVICON_PATH?: string;
     THEME_PATH?: string;
     THEME_CONFIG_PATH?: string;
     THEME_LOGO_PATH?: string;
@@ -85,14 +198,23 @@ declare global {
     DISABLE_UPLOAD?: boolean;
     MAX_FILES_PER_MESSAGE?: number;
     DISABLE_CHAT_INPUT_AUTOFOCUS?: boolean;
+    KEEP_TOOLS_DROPDOWN_OPEN?: boolean;
+    SHARING_USER_DISPLAY_MODE?: SharingUserDisplayMode;
+    ASSISTANT_GROUP_SHARING_NOTICE?: string;
+    SHOW_USAGE_ADVISORY?: boolean;
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;
     ASSISTANTS_ENABLED?: boolean;
+    ASSISTANTS_DISCOVERY_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ALLOW_BACKGROUND?: boolean;
+    ASSISTANTS_DELEGATION_DEDICATED_PICKER?: boolean;
     DELEGATION_TASKS_ENABLED?: boolean;
+    DELEGATION_TASKS_ALLOW_ASYNC?: boolean;
     ASSISTANTS_ENABLE_EDIT_SHARING?: boolean;
+    ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING?: boolean;
     ASSISTANTS_USAGE_VIEW_ENABLED?: boolean;
+    ASSISTANTS_TOOLS_MENU_DESCRIPTION_DISPLAY?: string;
     ASSISTANTS_SHOW_RECENT_ITEMS?: boolean;
     ASSISTANTS_SHOW_RECENT_ITEMS_COLLAPSIBLE?: boolean;
     ASSISTANTS_CONTEXT_WARNING_THRESHOLD?: number;
@@ -101,12 +223,24 @@ declare global {
     ASSISTANTS_MAX_FILES?: number;
     STARTER_PROMPTS_ENABLED?: boolean;
     PROMPT_OPTIMIZER_ENABLED?: boolean;
+    MESSAGE_TEXT_QUOTE_ENABLED?: boolean;
+    MESSAGE_TEXT_EXPLAIN_ENABLED?: boolean;
+    CHAT_HISTORY_COMPACTION_ENABLED?: boolean;
+    CHAT_HISTORY_COMPACTION_THRESHOLD_PERCENTAGE?: number;
     USER_PREFERENCES_ENABLED?: boolean;
     USER_PREFERENCES_DATA_TAB_ENABLED?: boolean;
+    DISCLAIMERS_TAB_ENABLED?: boolean;
+    BUDGET_TAB_ENABLED?: boolean;
     MCP_SERVERS_TAB_ENABLED?: boolean;
+    MCP_SERVERS_IN_CHAT_INPUT_ENABLED?: boolean;
+    MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED?: boolean;
     SHAREPOINT_ENABLED?: boolean;
+    SHAREPOINT_FILE_SEARCH_ENABLED?: boolean;
     SHAREPOINT_SHOW_DISCLAIMER?: boolean;
     CHAT_SHARING_ENABLED?: boolean;
+    MESSAGE_EDITING_ENABLED?: boolean;
+    MESSAGE_REGENERATION_ENABLED?: boolean;
+    CHAT_HISTORY_FILTERS_ENABLED?: boolean;
     MESSAGE_FEEDBACK_ENABLED?: boolean;
     MESSAGE_FEEDBACK_COMMENTS_ENABLED?: boolean;
     MESSAGE_FEEDBACK_EDIT_TIME_LIMIT_SECONDS?: number;
@@ -121,16 +255,44 @@ declare global {
     AUDIO_DICTATION_ENABLED?: boolean;
     AUDIO_DICTATION_MAX_RECORDING_DURATION_SECONDS?: number;
     AUDIO_CONVERSATIONAL_ENABLED?: boolean;
+    SPEECH_ENABLED?: boolean;
+    READ_ALOUD_ENABLED?: boolean;
+    APPROVAL_VOICE_COMMANDS_ENABLED?: boolean;
+    APPROVAL_VOICE_DECISIONS_ENABLED?: boolean;
+    APPROVAL_SPEECH_SENTENCES?: Partial<
+      Record<string, Partial<Record<string, string>>>
+    >;
+    SPOKEN_NUMBER_WORDS?: Partial<Record<string, NumberWords>>;
+    APPROVAL_SPEECH_WORDS?: Partial<Record<string, SpokenCardLanguage>>;
+    APPROVAL_VOICE_PHRASES?: ConfirmationPhrases;
     AUDIO_CONVERSATIONAL_MAX_RECORDING_DURATION_SECONDS?: number;
+    AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS?: number;
+    AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS?: number;
+    AUDIO_CONVERSATIONAL_MIN_SPEECH_MS?: number;
+    AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS?: number;
+    AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS?: number;
+    AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS?: number;
+    AUDIO_CONVERSATIONAL_HESITATION_WORDS?: string[];
+    AUDIO_CONVERSATIONAL_HESITATIONS?: Partial<Record<string, string[]>>;
+    AUDIO_CONVERSATIONAL_TALK_OVER_VOICE?: boolean;
+    AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS?: number;
+    /** From frontend.additional_environment; only false turns it off. */
+    AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT?: boolean | string;
+    /** From frontend.additional_environment; only false turns it off. */
+    AUDIO_CONVERSATIONAL_SHELL_VOICE?: boolean | string;
     SIDEBAR_LOGO_PATH?: string;
     SIDEBAR_LOGO_DARK_PATH?: string;
     SIDEBAR_CHAT_HISTORY_SHOW_METADATA?: boolean;
     PINNED_CHATS_ENABLED?: boolean;
     PINNED_CHATS_LIMIT?: number;
+    CHAT_CREATED_VIA_SOURCES?: string[];
     MSAL_CLIENT_ID?: string;
     MSAL_AUTHORITY?: string;
     MASK_REASONING_TRACE_TEXT?: boolean;
     DESKTOP_SIDECAR_SHOW_SETTINGS_TAB?: boolean;
+    BROWSER_INBOX_ENABLED?: boolean;
+    SCHEDULED_ENABLED?: boolean;
+    TEAMS_APP_NAME?: string;
     __E2E_COMPONENT_VARIANT__?: string;
     __E2E_FACET_ID__?: string;
   }
@@ -143,6 +305,35 @@ const DEFAULT_MAX_BODY_LIMIT_BYTES = 50 * 1024 * 1024;
 const COMMON_PUBLIC_BASE_PATH = "/public/common";
 // eslint-disable-next-line lingui/no-unlocalized-strings
 const OFFICE_ADDIN_PUBLIC_BASE_PATH = "/public/platform-office-addin";
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const DESKTOP_UI_PUBLIC_BASE_PATH = "/public/platform-desktop-ui";
+
+function asLocaleList(value: unknown): string[] | null {
+  return Array.isArray(value) &&
+    value.every((entry): entry is string => typeof entry === "string")
+    ? value
+    : null;
+}
+
+function asFrontendPlatform(value: string | undefined): FrontendPlatform {
+  return value === "platform-office-addin" || value === "platform-desktop-ui"
+    ? value
+    : "common";
+}
+
+function defaultFrontendPublicBasePath(platform: FrontendPlatform): string {
+  switch (platform) {
+    case "platform-office-addin":
+      return OFFICE_ADDIN_PUBLIC_BASE_PATH;
+    case "platform-desktop-ui":
+      return DESKTOP_UI_PUBLIC_BASE_PATH;
+    case "common":
+      return COMMON_PUBLIC_BASE_PATH;
+  }
+}
+// A browser URL, not a user-facing string.
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const DEFAULT_FAVICON_PATH = "/favicon.svg";
 
 function normalizeChatInputEmptyStateLayout(
   value: string | null | undefined,
@@ -157,18 +348,13 @@ export const env = (): Env => {
       "API_ROOT_URL not set (checked VITE_API_ROOT_URL and window.API_ROOT_URL)",
     );
   }
-  const frontendPlatform =
-    (import.meta.env.VITE_FRONTEND_PLATFORM ??
-      window.FRONTEND_PLATFORM ??
-      "common") === "platform-office-addin"
-      ? "platform-office-addin"
-      : "common";
+  const frontendPlatform = asFrontendPlatform(
+    import.meta.env.VITE_FRONTEND_PLATFORM ?? window.FRONTEND_PLATFORM,
+  );
   const frontendPublicBasePath =
     import.meta.env.VITE_FRONTEND_PUBLIC_BASE_PATH ??
     window.FRONTEND_PUBLIC_BASE_PATH ??
-    (frontendPlatform === "platform-office-addin"
-      ? OFFICE_ADDIN_PUBLIC_BASE_PATH
-      : COMMON_PUBLIC_BASE_PATH);
+    defaultFrontendPublicBasePath(frontendPlatform);
   const commonPublicBasePath =
     import.meta.env.VITE_COMMON_PUBLIC_BASE_PATH ??
     window.COMMON_PUBLIC_BASE_PATH ??
@@ -222,6 +408,14 @@ export const env = (): Env => {
       window.CHAT_INPUT_EMPTY_STATE_LAYOUT ??
       "centered",
   );
+  const keepToolsDropdownOpen =
+    import.meta.env.VITE_KEEP_TOOLS_DROPDOWN_OPEN !== undefined
+      ? import.meta.env.VITE_KEEP_TOOLS_DROPDOWN_OPEN === "true"
+      : (window.KEEP_TOOLS_DROPDOWN_OPEN ?? false);
+  const showUsageAdvisory =
+    import.meta.env.VITE_SHOW_USAGE_ADVISORY !== undefined
+      ? import.meta.env.VITE_SHOW_USAGE_ADVISORY === "true"
+      : (window.SHOW_USAGE_ADVISORY ?? false);
   const disableLogout =
     import.meta.env.VITE_DISABLE_LOGOUT === "true"
       ? true
@@ -234,6 +428,9 @@ export const env = (): Env => {
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ENABLED === "true"
       ? true
       : (window.ASSISTANTS_DELEGATION_ENABLED ?? false);
+  const assistantsDelegationDedicatedPicker =
+    window.ASSISTANTS_DELEGATION_DEDICATED_PICKER ??
+    import.meta.env.VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER === "true";
   const assistantsDelegationAllowBackground =
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND === "true"
       ? true
@@ -242,6 +439,10 @@ export const env = (): Env => {
     import.meta.env.VITE_DELEGATION_TASKS_ENABLED === "true"
       ? true
       : (window.DELEGATION_TASKS_ENABLED ?? false);
+  const delegationTasksAllowAsync =
+    import.meta.env.VITE_DELEGATION_TASKS_ALLOW_ASYNC === "true"
+      ? true
+      : (window.DELEGATION_TASKS_ALLOW_ASYNC ?? false);
   const assistantsUsageViewEnabled =
     import.meta.env.VITE_ASSISTANTS_USAGE_VIEW_ENABLED === "true" ||
     (window.ASSISTANTS_USAGE_VIEW_ENABLED ?? false);
@@ -249,6 +450,15 @@ export const env = (): Env => {
     import.meta.env.VITE_ASSISTANTS_ENABLE_EDIT_SHARING === "false"
       ? false
       : (window.ASSISTANTS_ENABLE_EDIT_SHARING ?? true);
+  const assistantsEnableDirectOrganizationSharing =
+    window.ASSISTANTS_ENABLE_DIRECT_ORGANIZATION_SHARING ?? true;
+  const descriptionDisplay =
+    import.meta.env.VITE_ASSISTANTS_TOOLS_MENU_DESCRIPTION_DISPLAY ??
+    window.ASSISTANTS_TOOLS_MENU_DESCRIPTION_DISPLAY;
+  const assistantsToolsMenuDescriptionDisplay: AssistantToolsMenuDescriptionDisplay =
+    descriptionDisplay === "none" || descriptionDisplay === "full"
+      ? descriptionDisplay
+      : "truncated";
   const assistantsShowRecentItems =
     import.meta.env.VITE_ASSISTANTS_SHOW_RECENT_ITEMS === "true"
       ? true
@@ -292,6 +502,15 @@ export const env = (): Env => {
     import.meta.env.VITE_MCP_SERVERS_TAB_ENABLED === "true"
       ? true
       : (window.MCP_SERVERS_TAB_ENABLED ?? false);
+  const mcpServersInChatInputEnabled =
+    import.meta.env.VITE_MCP_SERVERS_IN_CHAT_INPUT_ENABLED !== undefined
+      ? import.meta.env.VITE_MCP_SERVERS_IN_CHAT_INPUT_ENABLED === "true"
+      : (window.MCP_SERVERS_IN_CHAT_INPUT_ENABLED ?? mcpServersTabEnabled);
+  const mcpServersInAssistantEditorEnabled =
+    import.meta.env.VITE_MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED !== undefined
+      ? import.meta.env.VITE_MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED === "true"
+      : (window.MCP_SERVERS_IN_ASSISTANT_EDITOR_ENABLED ??
+        mcpServersTabEnabled);
   const sharepointEnabled =
     import.meta.env.VITE_SHAREPOINT_ENABLED === "true"
       ? true
@@ -300,10 +519,26 @@ export const env = (): Env => {
     import.meta.env.VITE_SHAREPOINT_SHOW_DISCLAIMER === "true"
       ? true
       : (window.SHAREPOINT_SHOW_DISCLAIMER ?? false);
+  const sharepointFileSearchEnabled =
+    import.meta.env.VITE_SHAREPOINT_FILE_SEARCH_ENABLED !== undefined
+      ? import.meta.env.VITE_SHAREPOINT_FILE_SEARCH_ENABLED === "true"
+      : (window.SHAREPOINT_FILE_SEARCH_ENABLED ?? true);
   const chatSharingEnabled =
     import.meta.env.VITE_CHAT_SHARING_ENABLED === "true"
       ? true
       : (window.CHAT_SHARING_ENABLED ?? false);
+  const messageEditingEnabled =
+    import.meta.env.VITE_MESSAGE_EDITING_ENABLED !== undefined
+      ? import.meta.env.VITE_MESSAGE_EDITING_ENABLED === "true"
+      : (window.MESSAGE_EDITING_ENABLED ?? true);
+  const messageRegenerationEnabled =
+    import.meta.env.VITE_MESSAGE_REGENERATION_ENABLED !== undefined
+      ? import.meta.env.VITE_MESSAGE_REGENERATION_ENABLED === "true"
+      : (window.MESSAGE_REGENERATION_ENABLED ?? true);
+  const chatHistoryFiltersEnabled =
+    import.meta.env.VITE_CHAT_HISTORY_FILTERS_ENABLED !== undefined
+      ? import.meta.env.VITE_CHAT_HISTORY_FILTERS_ENABLED === "true"
+      : (window.CHAT_HISTORY_FILTERS_ENABLED ?? true);
   const messageFeedbackEnabled =
     import.meta.env.VITE_MESSAGE_FEEDBACK_ENABLED === "true"
       ? true
@@ -366,6 +601,55 @@ export const env = (): Env => {
           .VITE_AUDIO_CONVERSATIONAL_MAX_RECORDING_DURATION_SECONDS,
       )
     : (window.AUDIO_CONVERSATIONAL_MAX_RECORDING_DURATION_SECONDS ?? 20 * 60);
+  const audioConversationalEndOfTurnSilenceMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS
+    ? Number(import.meta.env.VITE_AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS)
+    : window.AUDIO_CONVERSATIONAL_END_OF_TURN_SILENCE_MS;
+  const audioConversationalCardEndOfTurnSilenceMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS
+    ? Number(
+        import.meta.env.VITE_AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS,
+      )
+    : window.AUDIO_CONVERSATIONAL_CARD_END_OF_TURN_SILENCE_MS;
+  const audioConversationalMinSpeechMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_MIN_SPEECH_MS
+    ? Number(import.meta.env.VITE_AUDIO_CONVERSATIONAL_MIN_SPEECH_MS)
+    : window.AUDIO_CONVERSATIONAL_MIN_SPEECH_MS;
+  const audioConversationalCardMinSpeechMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS
+    ? Number(import.meta.env.VITE_AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS)
+    : window.AUDIO_CONVERSATIONAL_CARD_MIN_SPEECH_MS;
+  const audioConversationalVoiceStartBufferMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS
+    ? Number(import.meta.env.VITE_AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS)
+    : window.AUDIO_CONVERSATIONAL_VOICE_START_BUFFER_MS;
+  const audioConversationalVoiceStartMaxWaitMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS
+    ? Number(import.meta.env.VITE_AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS)
+    : window.AUDIO_CONVERSATIONAL_VOICE_START_MAX_WAIT_MS;
+  const audioConversationalHesitationWords = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_HESITATION_WORDS
+    ? String(import.meta.env.VITE_AUDIO_CONVERSATIONAL_HESITATION_WORDS)
+        .split(",")
+        .map((word) => word.trim())
+        .filter(Boolean)
+    : window.AUDIO_CONVERSATIONAL_HESITATION_WORDS;
+  const audioConversationalTalkOverVoice =
+    import.meta.env.VITE_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE !== undefined
+      ? import.meta.env.VITE_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE === "true"
+      : (window.AUDIO_CONVERSATIONAL_TALK_OVER_VOICE ?? false);
+  const audioConversationalTalkOverVoiceMinSpeechMs = import.meta.env
+    .VITE_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS
+    ? Number(
+        import.meta.env.VITE_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS,
+      )
+    : window.AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS;
+  const voiceMediaStreamOutput =
+    import.meta.env.VITE_AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT ??
+    window.AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT;
+  const shellVoice =
+    import.meta.env.VITE_AUDIO_CONVERSATIONAL_SHELL_VOICE ??
+    window.AUDIO_CONVERSATIONAL_SHELL_VOICE;
 
   const sidebarCollapsedMode =
     import.meta.env.VITE_SIDEBAR_COLLAPSED_MODE ??
@@ -397,6 +681,13 @@ export const env = (): Env => {
   const pinnedChatsLimit = import.meta.env.VITE_PINNED_CHATS_LIMIT
     ? Number(import.meta.env.VITE_PINNED_CHATS_LIMIT)
     : (window.PINNED_CHATS_LIMIT ?? 5);
+  const chatCreatedViaSources = import.meta.env.VITE_CHAT_CREATED_VIA_SOURCES
+    ? String(import.meta.env.VITE_CHAT_CREATED_VIA_SOURCES).split(",")
+    : Array.isArray(window.CHAT_CREATED_VIA_SOURCES)
+      ? window.CHAT_CREATED_VIA_SOURCES.filter(
+          (value): value is string => typeof value === "string",
+        )
+      : undefined;
   const msalClientId =
     import.meta.env.VITE_MSAL_CLIENT_ID ?? window.MSAL_CLIENT_ID ?? null;
   const msalAuthority =
@@ -409,6 +700,15 @@ export const env = (): Env => {
     import.meta.env.VITE_DESKTOP_SIDECAR_SHOW_SETTINGS_TAB === "true"
       ? true
       : (window.DESKTOP_SIDECAR_SHOW_SETTINGS_TAB ?? false);
+  const scheduledEnabled =
+    import.meta.env.VITE_SCHEDULED_ENABLED === "true"
+      ? true
+      : (window.SCHEDULED_ENABLED ?? false);
+  let teamsAppName: string | null =
+    import.meta.env.VITE_TEAMS_APP_NAME ?? window.TEAMS_APP_NAME ?? null;
+  if (!teamsAppName?.trim()) {
+    teamsAppName = null;
+  }
 
   return {
     apiRootUrl,
@@ -416,22 +716,38 @@ export const env = (): Env => {
     frontendPublicBasePath,
     commonPublicBasePath,
     themeCustomerName: customerName,
+    themeTranslationLocales: asLocaleList(window.THEME_TRANSLATION_LOCALES),
+    translationOverrideLocales: asLocaleList(
+      window.TRANSLATION_OVERRIDE_LOCALES,
+    ),
     themePath,
     themeConfigPath,
     themeLogoPath,
     themeLogoDarkPath,
     themeAssistantAvatarPath,
+    faviconPath:
+      import.meta.env.VITE_FAVICON_PATH ??
+      window.FAVICON_PATH ??
+      DEFAULT_FAVICON_PATH,
     disableUpload,
     maxFilesPerMessage,
     disableChatInputAutofocus,
+    keepToolsDropdownOpen,
+    sharingUserDisplayMode: sharingUserDisplayMode(),
+    showUsageAdvisory,
     chatInputEmptyStateLayout,
     disableLogout,
     assistantsEnabled,
+    assistantsDiscoveryEnabled: window.ASSISTANTS_DISCOVERY_ENABLED ?? false,
     assistantsDelegationEnabled,
     assistantsDelegationAllowBackground,
+    assistantsDelegationDedicatedPicker,
     delegationTasksEnabled,
+    delegationTasksAllowAsync,
     assistantsEnableEditSharing,
+    assistantsEnableDirectOrganizationSharing,
     assistantsUsageViewEnabled,
+    assistantsToolsMenuDescriptionDisplay,
     assistantsShowRecentItems,
     assistantsShowRecentItemsCollapsible,
     assistantContextWarningThreshold,
@@ -440,12 +756,34 @@ export const env = (): Env => {
     assistantsMaxFiles,
     starterPromptsEnabled,
     promptOptimizerEnabled,
+    messageTextQuoteEnabled:
+      import.meta.env.VITE_MESSAGE_TEXT_QUOTE_ENABLED === "true"
+        ? true
+        : (window.MESSAGE_TEXT_QUOTE_ENABLED ?? false),
+    messageTextExplainEnabled:
+      import.meta.env.VITE_MESSAGE_TEXT_EXPLAIN_ENABLED === "true"
+        ? true
+        : (window.MESSAGE_TEXT_EXPLAIN_ENABLED ?? false),
+    chatHistoryCompactionEnabled:
+      import.meta.env.VITE_CHAT_HISTORY_COMPACTION_ENABLED === "true"
+        ? true
+        : (window.CHAT_HISTORY_COMPACTION_ENABLED ?? false),
+    chatHistoryCompactionThresholdPercentage:
+      window.CHAT_HISTORY_COMPACTION_THRESHOLD_PERCENTAGE ?? 80,
     userPreferencesEnabled,
     userPreferencesDataTabEnabled,
+    disclaimersTabEnabled: window.DISCLAIMERS_TAB_ENABLED ?? false,
+    budgetTabEnabled: window.BUDGET_TAB_ENABLED ?? false,
     mcpServersTabEnabled,
+    mcpServersInChatInputEnabled,
+    mcpServersInAssistantEditorEnabled,
     sharepointEnabled,
+    sharepointFileSearchEnabled,
     sharepointShowDisclaimer,
     chatSharingEnabled,
+    messageEditingEnabled,
+    messageRegenerationEnabled,
+    chatHistoryFiltersEnabled,
     messageFeedbackEnabled,
     messageFeedbackCommentsEnabled,
     messageFeedbackEditTimeLimitSeconds,
@@ -458,7 +796,41 @@ export const env = (): Env => {
     audioDictationEnabled,
     audioDictationMaxRecordingDurationSeconds,
     audioConversationalEnabled,
+    speechEnabled:
+      import.meta.env.VITE_SPEECH_ENABLED !== undefined
+        ? import.meta.env.VITE_SPEECH_ENABLED === "true"
+        : (window.SPEECH_ENABLED ?? false),
+    readAloudEnabled:
+      import.meta.env.VITE_READ_ALOUD_ENABLED !== undefined
+        ? import.meta.env.VITE_READ_ALOUD_ENABLED === "true"
+        : (window.READ_ALOUD_ENABLED ?? false),
+    approvalVoiceCommandsEnabled:
+      import.meta.env.VITE_APPROVAL_VOICE_COMMANDS_ENABLED !== undefined
+        ? import.meta.env.VITE_APPROVAL_VOICE_COMMANDS_ENABLED === "true"
+        : (window.APPROVAL_VOICE_COMMANDS_ENABLED ?? false),
+    approvalVoiceDecisionsEnabled:
+      import.meta.env.VITE_APPROVAL_VOICE_DECISIONS_ENABLED !== undefined
+        ? import.meta.env.VITE_APPROVAL_VOICE_DECISIONS_ENABLED === "true"
+        : (window.APPROVAL_VOICE_DECISIONS_ENABLED ?? false),
+    approvalSpeechSentences: window.APPROVAL_SPEECH_SENTENCES,
+    spokenNumberWords: window.SPOKEN_NUMBER_WORDS,
+    approvalSpeechWords: window.APPROVAL_SPEECH_WORDS,
+    approvalVoicePhrases: window.APPROVAL_VOICE_PHRASES,
     audioConversationalMaxRecordingDurationSeconds,
+    audioConversationalEndOfTurnSilenceMs,
+    audioConversationalCardEndOfTurnSilenceMs,
+    audioConversationalMinSpeechMs,
+    audioConversationalCardMinSpeechMs,
+    audioConversationalVoiceStartBufferMs,
+    audioConversationalVoiceStartMaxWaitMs,
+    audioConversationalHesitationWords,
+    audioConversationalHesitations: window.AUDIO_CONVERSATIONAL_HESITATIONS,
+    audioConversationalTalkOverVoice,
+    audioConversationalTalkOverVoiceMinSpeechMs,
+    audioConversationalVoiceMediaStreamOutput:
+      voiceMediaStreamOutput !== false && voiceMediaStreamOutput !== "false",
+    audioConversationalShellVoice:
+      shellVoice !== false && shellVoice !== "false",
     maxUploadSizeBytes,
     sidebarCollapsedMode: sidebarCollapsedMode as "hidden" | "slim",
     sidebarLogoPath,
@@ -466,9 +838,13 @@ export const env = (): Env => {
     sidebarChatHistoryShowMetadata,
     pinnedChatsEnabled,
     pinnedChatsLimit,
+    chatCreatedViaSources,
     msalClientId,
     msalAuthority,
     maskReasoningTraceText,
     desktopSidecarSettingsTabEnabled,
+    browserInboxEnabled: window.BROWSER_INBOX_ENABLED ?? false,
+    scheduledEnabled,
+    teamsAppName,
   };
 };

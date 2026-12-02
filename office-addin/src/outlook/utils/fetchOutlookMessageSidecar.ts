@@ -1,3 +1,10 @@
+import {
+  readSidecarConversation,
+  resolveSidecarMailbox,
+  SidecarConversationUnavailableError,
+  sidecarSourceError,
+} from "@erato/frontend/library";
+
 import type { OutlookMessageFetcher } from "./fetchOutlookMessage";
 import type {
   FetchConversationOptions,
@@ -39,27 +46,34 @@ interface ConversionProgress {
 
 /**
  * Wrap an {@link OutlookMessageFetcher} so conversation loads go through the
- * desktop sidecar — whole thread plus any-size attachments read from the local
+ * desktop sidecar — whole thread plus locally available attachments read from the local
  * Outlook store — when it is available, bypassing the `makeEwsRequestAsync`
  * size caps that otherwise degrade Exchange SE threads to byte-less markers.
  *
  * Only `fetchConversationMessages` is overridden; every other capability
  * delegates unchanged. The conversation itself failing (unsupported, no mailbox
  * match, RPC error) falls back to the wrapped fetcher, so the result is never
- * worse than the EWS path. The sidecar carries message bodies and attachment
+ * worse than the EWS path. A mailbox whose store cannot be read as
+ * conversations at all (new Outlook for Mac) goes to that fallback after one
+ * mailbox lookup, since the host rebuilds this fetcher for every selected item. The sidecar carries message bodies and attachment
  * bytes inline in the result; an attachment it could not read arrives with no
  * bytes, degrading just that item to a marker and marking the result `partial`
  * rather than discarding the whole thread.
  */
+let reportedUnsupportedStore = false;
+
 export function createSidecarOutlookMessageFetcher(
   context: SidecarFetcherContext,
 ): OutlookMessageFetcher {
   const { inner, client } = context;
+  let unsupportedStore = false;
   return {
     ...inner,
     fetchConversationMessages: async (conversationId, options) => {
       if (
+        unsupportedStore ||
         !client.supports(GET_CONVERSATION) ||
+        !client.supports("outlook.list_mailboxes.v1") ||
         !context.anchorInternetMessageId ||
         !context.userEmailAddress
       ) {
@@ -70,6 +84,24 @@ export function createSidecarOutlookMessageFetcher(
       } catch (error) {
         if (options?.signal?.aborted) {
           throw error;
+        }
+        if (
+          (error instanceof SidecarConversationUnavailableError &&
+            error.code === "unsupported_source") ||
+          sidecarSourceError(error) === "unsupported_source"
+        ) {
+          unsupportedStore = true;
+          if (!reportedUnsupportedStore) {
+            reportedUnsupportedStore = true;
+            console.info(
+              "The local Outlook store cannot be read as conversations; loading conversations through Exchange instead.",
+            );
+          }
+        } else {
+          console.warn(
+            "Could not load the conversation from the desktop sidecar; loading it through Exchange instead:",
+            error,
+          );
         }
         return inner.fetchConversationMessages(conversationId, options);
       }
@@ -86,24 +118,26 @@ async function fetchConversationViaSidecar(
   const userEmailAddress = context.userEmailAddress!;
   const signal = options?.signal;
 
-  const mailboxId = await resolveMailboxId(client, userEmailAddress, signal);
-  if (!mailboxId) {
+  const mailbox = await resolveSidecarMailbox(client, userEmailAddress, signal);
+  if (!mailbox) {
     throw new Error("No local Outlook mailbox matches the signed-in user.");
   }
-
-  const conversation = await client.invoke(
-    GET_CONVERSATION,
-    { mailboxId, anchor: { internetMessageId: anchorInternetMessageId } },
-    { signal },
-  );
-
-  if (conversation.messages.length === 0) {
-    // A conversation always contains at least its anchor, so an empty result
-    // means the anchor Message-ID was not resolvable in the local store (a
-    // format mismatch, or an item not yet synced to the OST). Fall back to EWS
-    // rather than presenting an empty thread.
-    throw new Error("The sidecar returned no messages for the anchor.");
+  if (mailbox.capabilities?.conversations === false) {
+    throw new SidecarConversationUnavailableError(
+      "unsupported_source",
+      "The local Outlook store cannot be read as conversations.",
+      { state: "partial" },
+    );
   }
+
+  const conversation = await readSidecarConversation(
+    client,
+    {
+      mailboxId: mailbox.id,
+      anchor: { internetMessageId: anchorInternetMessageId },
+    },
+    signal,
+  );
 
   const progress: ConversionProgress = { partial: conversation.state !== "ok" };
   const messages = conversation.messages.map((message) =>
@@ -111,23 +145,6 @@ async function fetchConversationViaSidecar(
   );
 
   return { messages, state: progress.partial ? "partial" : "ok" };
-}
-
-async function resolveMailboxId(
-  client: DesktopSidecarClient,
-  userEmailAddress: string,
-  signal: AbortSignal | undefined,
-): Promise<string | null> {
-  const { mailboxes } = await client.invoke(
-    "outlook.list_mailboxes.v1",
-    {},
-    { signal },
-  );
-  const target = userEmailAddress.trim().toLowerCase();
-  const match = mailboxes.find(
-    (mailbox) => mailbox.emailAddress?.trim().toLowerCase() === target,
-  );
-  return match?.id ?? null;
 }
 
 function mapConversationMessage(

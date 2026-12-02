@@ -27,6 +27,15 @@ import type {
 } from "@/hooks/chat/store/chatHistoryFilterStore";
 import type { RecentChat } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
+let mockedFiltersEnabled = true;
+let mockedPinnedChatsEnabled = false;
+vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useOptionalFeatureConfig: () => ({
+    sidebar: { chatHistoryFiltersEnabled: mockedFiltersEnabled },
+    pinnedChats: { enabled: mockedPinnedChatsEnabled, maxItems: 5 },
+  }),
+}));
+
 const mockUseInfiniteQuery = vi.hoisted(() => vi.fn());
 
 const mockNavigate = vi.fn();
@@ -69,6 +78,7 @@ vi.mock("@tanstack/react-query", () => ({
 const listedChat = (id: string): RecentChat => ({
   id,
   title_resolved: `Title of ${id}`,
+  created_via: "web",
   can_edit: true,
   file_uploads: [],
   last_message_at: "2026-01-01T12:00:00.000Z",
@@ -76,6 +86,7 @@ const listedChat = (id: string): RecentChat => ({
   mcp_write_tools_enabled: true,
   disabled_mcp_server_ids: [],
   disabled_mcp_tools: [],
+  delegated_runs_in_flight: false,
   last_selected_facets: ["listed-facet"],
 });
 
@@ -108,6 +119,7 @@ const pending = { id: PENDING_ID, createdAt: "2026-02-02T08:00:00.000Z" };
 
 describe("useChatHistory pending chat placeholder", () => {
   beforeEach(() => {
+    mockedFiltersEnabled = true;
     vi.clearAllMocks();
     mockLocation = { pathname: "/chat" };
     mockParams = {};
@@ -278,7 +290,26 @@ describe("deriveTitleHint", () => {
 });
 
 describe("recent-chats filter wiring", () => {
+  it("ignores saved filters on the first request when deployment filtering is disabled", () => {
+    mockedFiltersEnabled = false;
+    useChatHistoryFilterStore.setState({
+      typeFilter: "assistant",
+      statusFilter: "all",
+      delegatedFilter: "shown",
+      sourceFilter: { mode: "only", sources: ["teams"] },
+    });
+    renderHook(() => useChatHistory());
+    const query = mockUseInfiniteQuery.mock.calls[0][0];
+    query.queryFn({ pageParam: 0 });
+    expect(vi.mocked(fetchRecentChats)).toHaveBeenCalledWith(
+      expect.objectContaining({ queryParams: { limit: 30, offset: 0 } }),
+      undefined,
+    );
+    expect(useChatHistoryFilterStore.getState().typeFilter).toBe("assistant");
+  });
+
   beforeEach(() => {
+    mockedFiltersEnabled = true;
     vi.clearAllMocks();
     mockLocation = { pathname: "/chat" };
     mockParams = {};
@@ -365,6 +396,24 @@ describe("recent-chats filter wiring", () => {
       }),
       undefined,
     );
+  });
+
+  it("asks for the sidebar's lists when called without options", () => {
+    mockedPinnedChatsEnabled = true;
+    try {
+      renderHook(() => useChatHistory());
+      renderHook(() =>
+        useChatHistory({ pinnedChatsEnabled: true, pinnedChatsLimit: 5 }),
+      );
+    } finally {
+      mockedPinnedChatsEnabled = false;
+    }
+
+    const keys = mockUseInfiniteQuery.mock.calls.map(
+      ([options]) => (options as { queryKey: unknown }).queryKey,
+    );
+    expect(keys[0]).toEqual(keys[2]);
+    expect(keys[1]).toEqual(keys[3]);
   });
 
   it("keeps the pinned query unfiltered", () => {

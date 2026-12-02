@@ -1,9 +1,26 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { userEvent } from "@storybook/test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FrequentAssistantsList } from "@/components/ui/Chat/FrequentAssistantsList";
+import { useToastStore } from "@/components/ui/Toast/toastStore";
+import {
+  frequentAssistantsQuery,
+  getAssistantQuery,
+  listAssistantsQuery,
+  startingAssistantQuery,
+} from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { messages as enMessages } from "@/locales/en/messages.json";
 
 import AssistantsPage from "../AssistantsPage";
@@ -37,6 +54,7 @@ const useListMyAssistantHubVersions = vi.fn((_variables?: unknown) => ({
   isLoading: false,
   error: null,
 }));
+const archiveAssistant = vi.fn();
 
 vi.mock("@/providers/FeatureConfigProvider", () => ({
   useAssistantsFeature: () => ({ enabled: true, usageViewEnabled: false }),
@@ -57,34 +75,44 @@ vi.mock("@/hooks/ui/useThemedIcon", () => ({
   useThemedIcon: () => null,
 }));
 
-vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
-  useArchiveAssistant: () => ({
-    mutateAsync: vi.fn(),
+vi.mock(
+  "@/lib/generated/v1betaApi/v1betaApiComponents",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/lib/generated/v1betaApi/v1betaApiComponents")
+    >()),
+    useFrequentAssistants: () => ({
+      data: { assistants: [{ id: "recent", name: "Recent" }] },
+      isLoading: false,
+    }),
+    useArchiveAssistant: () => ({
+      mutateAsync: archiveAssistant,
+    }),
+    useAssistantHubConfig: () => ({
+      data: assistantHubConfigLoading
+        ? undefined
+        : {
+            enabled: assistantHubEnabled,
+            enable_categories: assistantHubCategoriesEnabled,
+            can_review: true,
+            categories: [
+              {
+                id: "productivity",
+                display_name: "Productivity",
+                icon: "Sparkles",
+              },
+            ],
+          },
+      isLoading: assistantHubConfigLoading,
+      error: null,
+    }),
+    useListAssistantHubAssistants: (variables: unknown) =>
+      useListAssistantHubAssistants(variables),
+    useListAssistants: (variables: unknown) => useListAssistants(variables),
+    useListMyAssistantHubVersions: (variables: unknown) =>
+      useListMyAssistantHubVersions(variables),
   }),
-  useAssistantHubConfig: () => ({
-    data: assistantHubConfigLoading
-      ? undefined
-      : {
-          enabled: assistantHubEnabled,
-          enable_categories: assistantHubCategoriesEnabled,
-          can_review: true,
-          categories: [
-            {
-              id: "productivity",
-              display_name: "Productivity",
-              icon: "Sparkles",
-            },
-          ],
-        },
-    isLoading: assistantHubConfigLoading,
-    error: null,
-  }),
-  useListAssistantHubAssistants: (variables: unknown) =>
-    useListAssistantHubAssistants(variables),
-  useListAssistants: (variables: unknown) => useListAssistants(variables),
-  useListMyAssistantHubVersions: (variables: unknown) =>
-    useListMyAssistantHubVersions(variables),
-}));
+);
 
 vi.mock("../assistantHubUtils", () => ({
   AssistantHubBreadcrumb: ({
@@ -144,6 +172,9 @@ const createAssistant = (
   description: `${name} description`,
   prompt: `${name} prompt`,
   can_edit: true,
+  can_share: true,
+  can_transfer_ownership: true,
+  starter_prompts: [],
   enforce_facet_settings: false,
   archived_at: archivedAt,
   created_at: "2026-01-01T00:00:00Z",
@@ -166,27 +197,38 @@ const createHubVersion = ({
     submitted_at: "2026-01-02T00:00:00Z",
   }) as AssistantHubVersion;
 
-function renderRoutes(initialEntry: string) {
+function renderRoutes(
+  initialEntry: string,
+  queryClient = new QueryClient(),
+  sidebar = false,
+) {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <I18nProvider i18n={i18n}>
-        <Routes>
-          <Route
-            path="/assistant-hub"
-            element={<AssistantsPage view="hub" />}
-          />
-          <Route
-            path="/assistants"
-            element={<AssistantsPage view="shared_with_user" />}
-          />
-          <Route
-            path="/assistants/created"
-            element={<AssistantsPage view="owned_by_user" />}
-          />
-        </Routes>
-        <LocationProbe />
-      </I18nProvider>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <I18nProvider i18n={i18n}>
+          {sidebar && (
+            <aside>
+              <FrequentAssistantsList />
+            </aside>
+          )}
+          <Routes>
+            <Route
+              path="/assistant-hub"
+              element={<AssistantsPage view="hub" />}
+            />
+            <Route
+              path="/assistants"
+              element={<AssistantsPage view="shared_with_user" />}
+            />
+            <Route
+              path="/assistants/created"
+              element={<AssistantsPage view="owned_by_user" />}
+            />
+          </Routes>
+          <LocationProbe />
+        </I18nProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -205,6 +247,12 @@ describe("AssistantsPage", () => {
     useListAssistants.mockClear();
     useListAssistantHubAssistants.mockClear();
     useListMyAssistantHubVersions.mockClear();
+    archiveAssistant.mockReset();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ assistants: [], limit: 5 })),
+    );
+    useToastStore.setState({ toasts: [] });
     i18n.load("en", enMessages as unknown as Messages);
     i18n.activate("en");
   });
@@ -275,6 +323,7 @@ describe("AssistantsPage", () => {
         assistant: {
           created_at: "2026-01-01T00:00:00Z",
           description: "Featured assistant description",
+          starter_prompts: [],
           enforce_facet_settings: false,
           id: "featured-snapshot",
           name: "Featured assistant",
@@ -322,6 +371,7 @@ describe("AssistantsPage", () => {
         }),
         assistant: {
           created_at: "2026-01-01T00:00:00Z",
+          starter_prompts: [],
           enforce_facet_settings: false,
           id: "uncategorized-snapshot",
           name: "Uncategorized assistant",
@@ -346,7 +396,7 @@ describe("AssistantsPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows all assistants in endlessly scrolling pages of 18", () => {
+  it("orders pins before Hub pagination and keeps search membership", async () => {
     let intersectionCallback: IntersectionObserverCallback | undefined;
     vi.stubGlobal(
       "IntersectionObserver",
@@ -375,6 +425,7 @@ describe("AssistantsPage", () => {
       }),
       assistant: {
         created_at: "2026-01-01T00:00:00Z",
+        starter_prompts: [],
         enforce_facet_settings: false,
         id: `assistant-${index}`,
         name: `Assistant ${index}`,
@@ -382,6 +433,10 @@ describe("AssistantsPage", () => {
         updated_at: "2026-01-02T00:00:00Z",
       },
       category_ids: [],
+      keywords: [],
+      long_description: "",
+      version_number: "1.0",
+      assistant_id: `assistant-${index}`,
       featured: false,
       hub_assistant_id: `hub-${index}`,
       published_at: "2026-01-02T00:00:00Z",
@@ -389,7 +444,27 @@ describe("AssistantsPage", () => {
       version_id: `version-${index}`,
     }));
 
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          limit: 5,
+          assistants: [
+            {
+              id: "assistant-18",
+              name: "Assistant 18",
+              hub_assistant_id: "hub-18",
+            },
+          ],
+        }),
+      ),
+    );
     renderRoutes("/assistant-hub");
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /^Actions for/ })[0],
+      ).toHaveAccessibleName("Actions for Assistant 18"),
+    );
 
     expect(
       screen.getByRole("heading", { name: "All assistants" }),
@@ -410,6 +485,15 @@ describe("AssistantsPage", () => {
     expect(
       screen.queryByTestId("assistant-hub-load-more-sentinel"),
     ).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Assistant 13" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Actions for Assistant 13" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Actions for Assistant 18" }),
+    ).toBeNull();
   });
 
   it("keeps the shared assistants URL available when the hub is enabled", () => {
@@ -421,7 +505,10 @@ describe("AssistantsPage", () => {
       "true",
     );
     expect(useListAssistants).toHaveBeenCalledWith({
-      queryParams: { sharing_relation: "shared_with_user" },
+      queryParams: {
+        sharing_relation: "shared_with_user",
+        include_published: true,
+      },
     });
   });
 
@@ -555,5 +642,290 @@ describe("AssistantsPage", () => {
       queryParams: { sharing_relation: "shared_with_user" },
     });
     expect(useListAssistantHubAssistants).not.toHaveBeenCalled();
+  });
+
+  it("renders a clamped Markdown excerpt inside the assistant's chat button", () => {
+    assistants = [
+      {
+        ...createAssistant("writer", "Writer"),
+        description:
+          "**Draft reports.**\n\n- Check facts\n- Read the [style guide][guide].\n\n[guide]: https://example.com/style",
+      },
+    ];
+
+    renderRoutes("/assistants");
+
+    const card = within(screen.getByTestId("assistant-list-item"));
+    const button = card.getByRole("button", { name: /^Writer/ });
+    expect(button).toBeEnabled();
+    button.focus();
+    expect(button).toHaveFocus();
+    expect(
+      within(button).getByText(
+        "Draft reports. Check facts Read the style guide.",
+      ),
+    ).toHaveClass("line-clamp-2");
+    expect(card.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    "uses the editor's server sharing permission (%s)",
+    (canShare) => {
+      assistants = [
+        {
+          ...createAssistant("writer", "Writer"),
+          can_share: canShare,
+          can_transfer_ownership: false,
+        },
+      ];
+      renderRoutes("/assistants");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Writer" }),
+      );
+      expect(screen.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+      expect(Boolean(screen.queryByRole("menuitem", { name: "Share" }))).toBe(
+        canShare,
+      );
+      for (const action of ["Archive", "Transfer ownership", "Submit to Hub"]) {
+        expect(screen.queryByRole("menuitem", { name: action })).toBeNull();
+      }
+    },
+  );
+
+  it("shares pins across the Hub, sidebar and read-only listing, including after reload", async () => {
+    const user = userEvent.setup();
+    const writer = {
+      ...createAssistant("published", "Writer"),
+      can_edit: false,
+      can_transfer_ownership: false,
+      can_share: false,
+    };
+    assistants = [createAssistant("other", "Other"), writer];
+    publishedHubVersions = [
+      {
+        ...createHubVersion({
+          sourceAssistantId: "draft",
+          status: "review_accepted",
+          isPublished: true,
+        }),
+        assistant_id: writer.id,
+        assistant: writer,
+        featured: false,
+        category_ids: [],
+        hub_assistant_id: "hub",
+        version_id: "v1",
+      },
+    ];
+    let pinned: string | null = null;
+    let reject = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init: RequestInit) => {
+        if (init.method === "PUT") {
+          if (reject) return new Response(null, { status: 409 });
+          const body = JSON.parse(String(init.body));
+          pinned = body.pinned ? body.assistant_id : null;
+          return new Response(null, { status: 204 });
+        }
+        return Response.json({
+          assistants: pinned
+            ? [
+                {
+                  id: pinned,
+                  hub_assistant_id: pinned === writer.id ? "hub" : null,
+                  name: pinned === writer.id ? "Writer" : "Recent",
+                },
+              ]
+            : [],
+          limit: 1,
+        });
+      }),
+    );
+    async function choose(region: HTMLElement, label: string, name = "Writer") {
+      const button = within(region).getByRole("button", {
+        name: `Actions for ${name}`,
+      });
+      button.focus();
+      await act(() => user.keyboard("{ArrowDown}"));
+      const item = await screen.findByRole("menuitem", { name: label });
+      await waitFor(() => expect(item).toBeEnabled());
+      await waitFor(() => expect(item).toHaveFocus());
+      await act(() => user.keyboard("{Enter}"));
+      await waitFor(() =>
+        expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
+      );
+    }
+
+    const client = new QueryClient();
+    const hub = renderRoutes("/assistant-hub", client, true);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const hubCards = document.querySelector<HTMLElement>(
+      '[data-ui="assistant-hub-all-assistants"]',
+    )!;
+    await choose(hubCards, "Pin assistant");
+    const sidebar = () => screen.getByRole("complementary");
+    const first = () => within(sidebar()).getAllByRole("button")[0];
+    await waitFor(() => expect(first()).toHaveTextContent("Writer"));
+    expect(screen.getByTestId("location")).toHaveTextContent("/assistant-hub");
+    await choose(hubCards, "Unpin assistant");
+    await waitFor(() => expect(first()).toHaveTextContent("Recent"));
+    await choose(hubCards, "Pin assistant");
+    await waitFor(() => expect(first()).toHaveTextContent("Writer"));
+    hub.unmount();
+
+    renderRoutes("/assistants", new QueryClient(), true);
+    await waitFor(() => expect(first()).toHaveTextContent("Writer"));
+    const writerCard = () =>
+      screen
+        .getByText("Writer", { selector: "h3" })
+        .closest<HTMLElement>('[data-ui="assistant-list-card"]')!;
+    expect(screen.getAllByTestId("assistant-list-item")[0]).toBe(writerCard());
+    await choose(writerCard(), "Unpin assistant");
+    await waitFor(() => expect(first()).toHaveTextContent("Recent"));
+    expect(screen.getAllByTestId("assistant-list-item")[1]).toBe(writerCard());
+    reject = true;
+    await choose(writerCard(), "Pin assistant");
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts[0]?.title).toMatch(/Unpin one/),
+    );
+    reject = false;
+    await choose(writerCard(), "Pin assistant");
+    await waitFor(() => expect(first()).toHaveTextContent("Writer"));
+    await choose(sidebar(), "Unpin assistant");
+    await waitFor(() => expect(first()).toHaveTextContent("Recent"));
+    await choose(sidebar(), "Pin assistant", "Recent");
+    await waitFor(() => expect(pinned).toBe("recent"));
+    expect(
+      within(sidebar()).getAllByRole("button", { name: "Recent" }),
+    ).toHaveLength(1);
+    fireEvent.click(
+      within(writerCard()).getByRole("button", { name: "Actions for Writer" }),
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: /Pin assistant.*Unpin one/ }),
+    ).toBeDisabled();
+    expect(screen.getByTestId("location")).toHaveTextContent("/assistants");
+  });
+
+  it("opens the current Hub publication from a previously rendered sidebar pin", async () => {
+    let version = "old";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          assistants: [
+            {
+              id: version,
+              hub_assistant_id: "hub",
+              name: "Published assistant",
+            },
+          ],
+          limit: 5,
+        }),
+      ),
+    );
+    renderRoutes("/assistants", new QueryClient(), true);
+    const open = await within(screen.getByRole("complementary")).findByRole(
+      "button",
+      { name: "Published assistant" },
+    );
+    version = "new";
+    fireEvent.click(open);
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/a/new"),
+    );
+  });
+
+  describe("archiving an assistant", () => {
+    const settle = () =>
+      act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    const card = () => screen.getByTestId("assistant-list-item");
+    const confirmArchive = () => {
+      fireEvent.click(
+        within(card()).getByRole("button", { name: "Actions for Writer" }),
+      );
+      fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    };
+    const archived = { id: "writer", archived_at: "2026-01-04T00:00:00Z" };
+
+    beforeEach(() => {
+      assistantHubEnabled = false;
+      assistants = [createAssistant("writer", "Writer")];
+    });
+
+    it("shows the card as archiving until the archive lands", async () => {
+      let finish!: (value: typeof archived) => void;
+      archiveAssistant.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      renderRoutes("/assistants/created");
+
+      confirmArchive();
+
+      expect(within(card()).getByRole("status")).toHaveTextContent(
+        "Archiving...",
+      );
+      expect(
+        within(card()).queryByRole("button", { name: "New Chat" }),
+      ).not.toBeInTheDocument();
+
+      finish(archived);
+      await settle();
+
+      expect(within(card()).queryByRole("status")).not.toBeInTheDocument();
+      expect(archiveAssistant).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a failed archive in a toast and keeps the card usable", async () => {
+      archiveAssistant.mockRejectedValue(new Error("boom"));
+      renderRoutes("/assistants/created");
+
+      confirmArchive();
+      await settle();
+
+      expect(
+        useToastStore
+          .getState()
+          .toasts.map((toast) => [toast.variant, toast.title]),
+      ).toEqual([["error", "Failed to archive assistant. Please try again."]]);
+      expect(
+        within(card()).getByRole("button", { name: "New Chat" }),
+      ).toBeEnabled();
+    });
+
+    it("marks the other assistant listings stale so they drop the archived assistant", async () => {
+      const queryClient = new QueryClient();
+      const startingPickerKey = listAssistantsQuery({
+        queryParams: { sharing_relation: "all" },
+      }).queryKey;
+      const frequentKey = frequentAssistantsQuery({
+        queryParams: { limit: 5 },
+      }).queryKey;
+      const startingAssistantKey = startingAssistantQuery({}).queryKey;
+      const detailKey = getAssistantQuery({
+        pathParams: { assistantId: "writer" },
+      }).queryKey;
+      queryClient.setQueryData(detailKey, { id: "writer" });
+      queryClient.setQueryData(startingPickerKey, []);
+      queryClient.setQueryData(frequentKey, { assistants: [] });
+      queryClient.setQueryData(startingAssistantKey, {});
+      archiveAssistant.mockResolvedValue(archived);
+      renderRoutes("/assistants/created", queryClient);
+
+      confirmArchive();
+      await settle();
+
+      expect(queryClient.getQueryState(detailKey)).toBeUndefined();
+      for (const queryKey of [
+        startingPickerKey,
+        frequentKey,
+        startingAssistantKey,
+      ]) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      }
+    });
   });
 });

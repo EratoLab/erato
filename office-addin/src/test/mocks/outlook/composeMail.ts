@@ -7,12 +7,16 @@ import { vi } from "vitest";
 export function createMockMessageCompose(
   overrides: Partial<{
     conversationId: string | null;
-    subject: { getAsync: ReturnType<typeof vi.fn> };
+    subject: {
+      getAsync: ReturnType<typeof vi.fn>;
+      setAsync?: ReturnType<typeof vi.fn>;
+    };
     to: { getAsync: ReturnType<typeof vi.fn> };
     cc: { getAsync: ReturnType<typeof vi.fn> };
     body: {
       getAsync: ReturnType<typeof vi.fn>;
       getTypeAsync?: ReturnType<typeof vi.fn>;
+      setAsync?: ReturnType<typeof vi.fn>;
       setSelectedDataAsync: ReturnType<typeof vi.fn>;
       prependAsync: ReturnType<typeof vi.fn>;
     };

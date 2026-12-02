@@ -23,14 +23,22 @@ be used as a compatibility shortcut.
 
 Each application method has a stable capability identifier and major revision,
 encoded in its name (for example, `diagnostics.echo.v1`). Within a method major,
-changes MUST be additive: new fields are optional, new enum values are possible,
-and existing required fields, types, and meanings do not change. A breaking
-change creates a new method major. Sidecars MAY expose multiple majors. Clients
-MUST invoke only an explicitly compiled and advertised major.
+changes MUST be additive: new fields are optional, open string vocabularies may
+gain values, and existing required fields, types, and meanings do not change. A
+breaking change creates a new method major. Sidecars MAY expose multiple
+majors. Clients MUST invoke only an explicitly compiled and advertised major.
 
-Receivers MUST ignore unknown object fields, capabilities, methods, and enum
-values unless a security decision depends on them. A client MUST NOT
-dynamically invoke an unknown method merely because discovery advertises it.
+Receivers MUST ignore unknown object fields, capabilities, and methods. Security
+decisions MUST depend only on explicitly specified fields and rules, and MUST
+NOT grant authority based on an unknown field. A client MUST NOT dynamically
+invoke an unknown method merely because discovery advertises it. Fields with
+open vocabularies MUST be specified as strings, and receivers MUST handle
+unrecognized values safely. Every object accepted or emitted at a protocol
+boundary MUST allow unknown properties, including security-sensitive and signed
+objects. Authentication, authorization, consent, execution limits, and output
+privacy are enforced by producer and consumer behavior, not by closing wire
+schemas. Explicit enum fields remain closed; a field that accepts future values
+MUST use a string contract and define a safe consumer fallback.
 
 ## 2. Request ownership and readiness
 
@@ -55,7 +63,7 @@ prior exchange. The sidecar does not store or validate client readiness.
 Application requests are invalid in the client until `ready`. The sidecar still
 validates and authorizes every application request independently against its
 current state. Batching is disabled in 1.0; a top-level JSON array is an invalid
-request. JSON request and response bodies MUST NOT exceed 262,144 bytes.
+request. A job's batch of tool calls is the parameters of one request. JSON request bodies MUST NOT exceed 262,144 bytes; response bodies are bounded by the larger response cap ([TRANSPORT.md](./TRANSPORT.md)).
 Implementations MUST reject duplicate object keys at their parsing boundary
 when their JSON library exposes that distinction.
 
@@ -67,8 +75,8 @@ when their JSON library exposes that distinction.
    If there is no overlap, it returns error `-32010` with
    `kind: "incompatible_protocol"` and its supported versions.
 3. The result contains the selected protocol, sidecar name/build, opaque
-   sidecar instance ID, and live OpenRPC document for the current user and
-   organization.
+   sidecar instance ID, the installation ID when the sidecar has one, and the
+   live OpenRPC document for the current user and organization.
 4. Implemented application methods in the document carry an
    `x-erato-capability` descriptor whose availability is `enabled` or
    `disabled`. A missing capability is not implemented.
@@ -83,6 +91,31 @@ The catalogue digest is `sha256:` followed by lowercase SHA-256 of RFC 8785
 canonical JSON for the discovery document after omitting
 `x-erato-catalogue.digest`. The revision is an opaque non-empty string and MUST
 change whenever effective capability availability or schemas change.
+
+The instance ID is new on every start. The installation ID (`installationId`,
+package 0.1.43) is stable for one sidecar installation and OS user profile:
+every page of that installation receives the same value, in any browser or
+Office host, and it survives restarts and updates. Clients use it as the
+routing device of executor bindings they share across their windows on that
+computer. It is not a credential and proves nothing about the caller. A sidecar
+MAY omit it; a client then falls back to an id of its own.
+
+Package 0.1.44 adds `strict`, whether the sidecar runs in strict mode as its
+bootstrap installed it; `jobs`, the job envelope's limits; and `providers`, the
+providers whose tools `jobs.start.v1` accepts ([DELEGATION.md](./DELEGATION.md)).
+A client runs tools as jobs only when `jobs` is present, a `sidecar` provider
+reports `available: true`, and `jobs.start.v1` and `jobs.status.v1` are
+enabled; earlier sidecars omit all three and serve the direct RPCs.
+
+Package 0.1.46 adds `ui`, present when the sidecar hosts the desktop UI in its
+own windows: `host_apis`, the host API numbers it implements; `seed`, the
+package compiled into its binary (`version`, optional `digest`) or null; and
+`installed`, the deployment package it currently serves (`version`, `digest`)
+or null while it serves the seed. A client that sees `ui` fetches the
+deployment's package token from its backend and sends `ui_package` with
+`sidecar.configure.v1` ([section 11](#desktop-ui-package)). Sidecars that do
+not report `ui` ignore `ui_package`; clients send `ui_package` only when
+discovery reports `ui`.
 
 ## 4. Capability changes
 
@@ -115,7 +148,9 @@ Cancellation is independently authorized using the same Origin, OS user, and
 organization policy as the original request.
 
 JSON-RPC request bodies carry ordinary JSON only and are capped at 262,144
-bytes. Response bodies MAY carry inline base64 bytes — for example the message
+bytes. `sidecar.install_ui_package.v1` splits the desktop UI archive into
+base64 chunks for that reason ([section 11](#desktop-ui-package)). Response
+bodies MAY carry inline base64 bytes — for example the message
 bodies and attachments of `outlook.get_conversation.v1` — and are bounded by a
 separate, larger response cap. A dedicated transfer profile for very large
 payloads may be introduced later, but is not part of 1.0.
@@ -138,6 +173,11 @@ are:
 `-32602` remains the code for invalid parameters and `-32601` for an unknown
 method. Error `data` follows `schemas/bootstrap/error-data.schema.json`. Human
 messages MUST NOT contain secrets, filesystem contents, or stack traces.
+
+Methods that read a source's content MAY add `data.sourceError`, an open string
+that says why the content could not be produced (§21). The code and `kind` stay
+what they were without it, so older clients are unaffected. A `-32602` error has
+no protocol `kind`; its `data`, when present, carries only `sourceError`.
 
 ## 7. Validation boundary
 
@@ -210,18 +250,52 @@ each method entry.
 
 The `sidecar.configure.v1` capability replaces the current
 `user_configuration` and `organization_configuration` layers. Both layers are
-extensible objects. Sidecars MUST accept and persist unknown properties so that
-future configuration additions do not require a new method major.
+extensible objects. For configuration calls accepted by the sidecar's trust
+policy, sidecars MUST preserve unknown properties so that future configuration
+additions do not require a new method major. The sidecar itself decides whether
+to trust outside configuration calls and whether to apply their values; it may
+reject or ignore untrusted configuration. A successful RPC alone is not evidence
+of policy enforcement. Configuration delivery does not authorize content access or export.
 
 Each layer has a nullable `show_tray_icon` property. A non-null user value takes
 precedence over a non-null organization value. When both values are null or
 absent, the sidecar default is to show the tray icon. Applying configuration
 that is identical to the persisted configuration is a no-op.
 
-The complete configuration payload MUST be persisted in the current user's
+The complete accepted configuration payload MUST be persisted in the current user's
 platform-default configuration directory and restored on process startup.
 Applying a changed effective `show_tray_icon` value MUST update the running
 sidecar without requiring a restart.
+
+### Policy guides
+
+`organization_configuration.policy_guides` is an optional object containing a
+`policies` map keyed by policy ID. Each definition contains `enabled`, `question`,
+`choice_refuse`, `choice_allow`, an ordered `decision_providers` array of IDs and
+arbitrary JSON-valued `metadata`. Disabled definitions are retained but are not
+evaluated. User-layer `policy_guides` must not override organization definitions.
+
+The policy map is replaced as a whole with each accepted configuration update.
+`{"policies": {}}` explicitly clears existing definitions; an absent field in a
+replacement configuration also removes the prior field. Preserve metadata,
+provider order and unknown fields, including when returning saved configuration.
+Older sidecars may store these definitions without applying them. Old clients
+that do not send the field remain compatible with `sidecar.configure.v1`.
+
+The backend's evaluator uses the first provider ID, resolving configured provider
+replacements. It does not fall back to later entries. Provider IDs are references,
+not local execution capabilities; provider definitions and credentials are not
+included. The question and both descriptions form a predicate whose true
+probability means refusal (`choice_refuse`); false means allow (`choice_allow`).
+A provider declining to answer is distinct from this policy-refusal probability.
+Metadata is not model input. Content selection, thresholds, native evaluation and
+enforcement attachment points are separate consumer responsibilities.
+
+Clients preserving the user layer first read saved configuration. If that read is
+unavailable or denied, they must not invent an empty user layer and overwrite it.
+Optional mailbox initialization failures must not block an otherwise valid
+configuration send. Sidecar rejection is respected without bypass or a claim of
+successful application.
 
 ### Indexing configuration
 
@@ -235,9 +309,42 @@ empty array uses defaults. Disabling prevents new discovery and processing,
 including queued work, without deleting searchable data. In-flight work may
 finish. Priority changes apply to subsequent work without restarting.
 
+Source-aware implementations additionally report `indexing_sources`, a nullable
+array of `{source_id, enabled, priority}` using IDs from `sources.list.v1`.
+The same whole-array inheritance and priority rules apply. These source policies
+are authoritative; `indexing_mailboxes` is a compatibility projection for older
+clients. Source edits MUST preserve unrelated and temporarily disconnected source
+policies. A legacy mailbox edit applies to all sources belonging to that mailbox
+and MUST preserve source-only policies such as Teams. Unknown source IDs are
+preserved but do not schedule work until discovered. Unlisted sources use the
+implementation's source defaults; `sources.list.v1` reports the effective
+`indexingEnabled` and `indexingPriority` of every source, and clients that show
+or write a policy for an unlisted source SHOULD start from those values rather
+than assume `9007199254740991`. Clients MUST NOT infer support for source
+controls from `sources.list.v1` alone: older servers may list sources but merely
+preserve unknown configuration fields. Reporting `indexing_sources` in status
+configuration indicates support for applying these controls.
+
+Clients SHOULD send `signed_in_user`, next to the two layers, on every
+configure: `{user_id, tenant_id, email, user_principal_name}` of the user signed
+in to the client, where `user_id` is the Entra object id (`oid`) and `tenant_id`
+the tenant (`tid`) when known, or null when the sign-in is not an Entra ID
+identity. It is not authentication and grants no access; the sidecar uses it
+only to choose source defaults, enabling the sources that read this work
+account (a Teams identity with the same object id, an Outlook mailbox with the
+same address) and leaving guest identities and other accounts disabled.
+`sources.list.v1` reports each source's `defaultEnabled` and `defaultReason`.
+Explicit user and organization policies always take precedence over defaults.
+
+Each signed-in Teams identity (one tenant as one user) in a local IndexedDB
+cache is its own source and carries its `account`. Several identities, including
+guest identities of the same person in other tenants, can share one cache; each
+has its own source policy and statistics. Distinct caches are distinct sources
+even if their display names match.
+
 Updated status responses include `configuration` containing both persisted
 layers so clients can preserve unrelated properties when editing. Clients must
-not overwrite saved settings on connection. If both mailbox arrays are null or
+not overwrite saved settings on connection. If both mailbox and source arrays are null or
 absent, clients should match the signed-in user's email case-insensitively to a
 discovered mailbox and send a configure request assigning it priority `0`.
 Explicit arrays, including empty arrays, must not be initialized again.
@@ -270,7 +377,115 @@ and one slot; independent extraction/reweighting work consumes its own.
 `indexing.status.v1.effectiveConfiguration` reports the resolved values. Existing
 `sidecar.configure.v1` retains its empty success result for compatibility.
 
-## 12. Sidecar restart
+### Desktop UI package
+
+`ui_package` (package 0.1.46) is an optional object `{url, token, digest,
+host_api}` beside the two layers: the absolute URL of the deployment's desktop
+UI package archive, whose manifest is at `<url>/manifest.json`; the bearer
+token both requests carry; the manifest digest of the package the backend
+currently serves; and the host API the package targets, as the backend's token
+endpoint returned them ([DISTRIBUTION.md](./DISTRIBUTION.md#8-desktop-ui-package)).
+Sidecars that do not report `ui` ignore `ui_package`; clients send `ui_package`
+only when discovery reports `ui`, with a freshly fetched token on every
+configure. Older clients that do not send the field remain compatible.
+
+The token is deployment-level: it authorizes the two package requests and
+nothing else, is no user credential, and expires (24 hours in the reference
+backend). A sidecar MUST NOT write the token to persistent storage, log it, or
+return it through `indexing.status.v1.configuration`; it MAY keep it in memory,
+for at most the token's lifetime, to repeat the check. The sidecar downloads the
+package when `digest` differs from the digest of its installed package and
+`host_api` is one it lists in `ui.host_apis`; it verifies the archive against
+its manifest and installs it atomically. A failed download or verification
+keeps the installed package, or the seed, and does not fail the configure
+request. Delivery of `ui_package` is not evidence that the package was
+installed; the next discovery reports `installed`.
+
+**Download state (package 0.1.47).** On a sidecar that reports `ui`,
+`sidecar.status.v1` reports `ui_package`. It is absent on sidecars that host
+no desktop UI and on sidecars built before 0.1.47, and null until this sidecar
+process has accepted a valid `ui_package` through `sidecar.configure.v1`.
+
+| Field          | Meaning                                                                                                                                                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`        | `current`: the installed deployment package has `digest`. `pending`: a check, a download or a relay toward `digest` is queued or running. `failed`: the last check, download or relay for `digest` ended without installing it. Clients treat an unknown value as `pending`: they keep polling and never relay. |
+| `digest`       | The package the state is about: the digest the backend's manifest named in the last check, or the latest offered digest when no manifest was read. With `current` it is the installed package's digest.                                                                                                         |
+| `reason`       | Present only with `failed`, from the table below. Clients treat an unknown value as `other`.                                                                                                                                                                                                                    |
+| `attempted_at` | When the last check, download or relay for `digest` started, as an RFC 3339 UTC string at second precision; while a relay runs, the relay's start time. Null when nothing has been attempted, for example when the offered digest was already installed.                                                        |
+| `relay`        | Whether this caller may relay `digest` now. True only if `state` is `failed`, `reason` is `network`, `proxy` or `tls`, `digest` equals the latest offered digest, that offer came from the calling Origin within the token lifetime, and no relay is in flight. Always false without an Origin.                 |
+
+The sidecar derives the state in this order: `current` if the installed
+package's digest equals `digest`, even while a periodic refresh runs or fails;
+otherwise `pending` while a direct check is queued or running or a relay upload
+is in flight; otherwise `failed` with the last attempt's reason if the last
+attempt for `digest` failed; otherwise `pending`. Once `sidecar.configure.v1`
+with a valid `ui_package` has returned, `sidecar.status.v1` reports that offer:
+`pending` if it started a check, `current` if the digest is installed, and
+`failed` with the stored reason if the digest is within its install-failure
+backoff.
+
+| `reason`       | When                                                                                                                                                                                                                     | Relay |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| `network`      | Transport failure with no proxy involved: the name did not resolve, the connection was refused or reset, a connect or request timeout ran out, or the connection failed mid-transfer.                                    | Yes   |
+| `proxy`        | The request went through a proxy and failed (CONNECT refused, 407, an invalid proxy setting), or failed for a `network` reason while a proxy was used or PAC or WPAD is configured, which the sidecar does not evaluate. | Yes   |
+| `tls`          | Certificate verification or handshake failure.                                                                                                                                                                           | Yes   |
+| `unauthorized` | 401. The sidecar drops the offer; the next configure brings a new token.                                                                                                                                                 | No    |
+| `not_found`    | 404. The deployment serves no package.                                                                                                                                                                                   | No    |
+| `verification` | The manifest or archive is malformed, exceeds its budget, names another digest or host API, or fails verification.                                                                                                       | No    |
+| `storage`      | The archive could not be written or activated on the local disk.                                                                                                                                                         | No    |
+| `other`        | Any other status (redirects are not followed), or a failure inside the sidecar.                                                                                                                                          | No    |
+
+**Relay (package 0.1.47).** The sidecar downloads the package itself. When
+its download failed for a `network`, `proxy` or `tls` reason,
+`sidecar.status.v1` reports `relay: true` to the Origin whose offer it tried,
+and that client MAY relay the archive with `sidecar.install_ui_package.v1`. A
+client relays only when discovery reports `ui`, both methods are enabled, and
+the status reports `failed` with `relay: true` and the digest the client
+offered. A client that holds an upload in flight for the digest it offered MAY
+continue it, with the same `upload_id`, while the status reports `pending`, but
+not while it reports an unknown state.
+
+The client fetches the archive from the offered `url` with
+`Authorization: Bearer <token>`. It MUST NOT follow redirects, and it MUST NOT
+relay an archive whose `ETag` names another digest. It sends the archive in
+chunks of exactly 131,072 bytes, except the last, base64 encoded, under one
+random `upload_id`; `chunk_count` is `ceil(total_bytes / 131072)`. A full chunk
+request is about 175 KB, within the 262,144-byte request cap.
+
+The sidecar accepts only the digest the same Origin offered last, within the
+token lifetime. It assembles one upload at a time, in memory, at most 9,437,184
+bytes (72 chunks). It discards an upload idle for 120 s since its last stored
+chunk or older than 10 minutes, and one whose offer changed or expired; the
+status then falls back to the failure underneath, so a client can start over
+from chunk 0. It answers each chunk with one of these states:
+
+- `continue` with `next_chunk_index`: send that chunk of this upload next. A
+  retransmitted or out-of-order chunk is ignored and answered with the chunk
+  the sidecar expects, `0` when no upload is in flight.
+- `installed`: the package with `digest` is installed, also when it already
+  was or a stored archive with that digest verified; stop.
+- `busy`: another upload, or the sidecar's own download, is in flight; retry
+  the same chunk later.
+- `refused` with `reason`: `not_offered` (the calling Origin's latest valid
+  offer names another digest, or there is none), `not_eligible` (the status
+  would report `relay: false`), `verification` or `storage` (the assembled
+  archive failed). Do not retry this upload. Clients treat an unknown state as
+  `refused` and an unknown reason as final for the upload.
+
+The sidecar answers `-32602` when `chunk_count`, `chunk_index` or the decoded
+chunk length contradicts `total_bytes`, or a chunk of the upload in flight
+carries another `digest`, `total_bytes` or `chunk_count`, and leaves the upload
+untouched. It verifies and installs the assembled archive exactly as a
+downloaded one, and answers the last chunk only after the install finished. A
+refused relay has the same six-hour backoff as a refused download, for both
+paths. The method is idempotent per `(upload_id, chunk_index)` and per digest;
+a client MAY retry a chunk. A client SHOULD NOT relay from several windows at
+once. Sidecars that host no desktop UI mark the method disabled with
+`desktop_ui_not_hosted` and answer it with `-32011` and that reason code.
+
+## 12. Sidecar actions
+
+### Restart
 
 The `sidecar.restart.v1` capability requests a process restart for development
 and operational workflows. A successful result contains `accepted: true`. The
@@ -287,12 +502,25 @@ available again; the replacement sidecar has a new instance ID. Implementations
 MUST reject the request with a protocol error rather than returning
 `accepted: false` when restart cannot be scheduled.
 
+### Open the data directory
+
+`sidecar.open_data_directory.v1` opens the sidecar's per-user data directory in
+the platform file manager. It takes an empty object and returns `{ "opened":
+true }` only after the operating system accepts the open request. Failure to
+launch the file manager MUST return `sidecar_internal`; implementations MUST
+not return the directory path to the client.
+
 ## 13. Local Outlook actions
 
 `outlook.list_mailboxes.v1` returns mailboxes and message stores exposed by the
 logged-in user's local Outlook installation. When the platform exposes an
 Outlook profile concept, the mailbox includes its `profileName`; standalone
 stores and platforms without profiles omit that field.
+
+A mailbox MAY carry `capabilities` (§21) and `sourceIds`, the IDs of its
+`sources.list.v1` sources. Its `source` names the local storage format; known
+values are `pst`, `ost`, `macOsProfile`, `macOsHxAccount` (new Outlook for Mac)
+and `windowsNewOutlook` (new Outlook for Windows).
 
 Each mailbox has a short opaque `id` that the client MUST return unchanged as
 `mailboxId` to `outlook.list_emails.v1`. The ID MUST be unique among mailboxes
@@ -311,7 +539,9 @@ steps by `sequence` makes both deliveries render identically.
 
 `outlook.list_emails.v1` returns at most 50 of the newest locally indexed
 messages for the selected mailbox. Results are metadata summaries; neither
-action returns message bodies or attachments. Implementations MUST use
+action returns message bodies or attachments. An email `id` is opaque, contains
+no filesystem path, and is the same for a message in `outlook.list_emails.v1`
+and `outlook.search_emails.v1`. Implementations MUST use
 read-only storage access. A mailbox enumeration MAY succeed partially and
 report inaccessible local sources in `warnings`; a failure to enumerate the
 active platform's Outlook profile is a `sidecar_internal` error.
@@ -377,7 +607,13 @@ to false to reduce payload size; each defaults to true. These only omit extra
 segment rows. Global resource measurements, discovery and aggregate rows are
 unchanged. The server MUST include aggregate `email` and `file` rows for each
 reported generation, even when a kind has zero documents. Source rows include
-mailbox IDs when known. File type groups are mutually exclusive: PDF, Office,
+mailbox IDs when known. Sidecars indexing Teams messages also report
+`teams_message` segments, including an aggregate row even when no Teams messages
+are indexed. Teams segments have null `mailboxId` and `fileType`; source
+breakdowns identify the Teams source with `sourceId`. Earlier sidecars may omit
+Teams segments entirely.
+
+File type groups are mutually exclusive: PDF, Office,
 text, image, embedded email, archive and other; `fileType: null` means all types.
 An embedded `.eml` attachment is a `file` with `fileType: "email"`. A standalone
 file and an attachment are both `file`; attachment age derives from its parent.
@@ -483,7 +719,12 @@ includes terminal failures and is not ETA to make every document searchable.
 ### Coverage, depth and health
 
 Coverage partitions knownEligible into indexedCurrent, emptyCurrent,
-unindexableCurrent, stale and neverProcessed; each document occurs in one state.
+unindexableCurrent, missingFromLocalCacheCurrent (when reported), stale and
+neverProcessed; each document occurs in one state. The optional missing-cache
+counter identifies current revisions whose local content is unavailable. These
+are terminal outcomes, distinct from empty documents and extraction failures.
+Older servers may omit the counter; explicit null still means unknown. Clients
+MUST NOT claim full searchable coverage for missing-cache documents.
 An older failed receipt is stale if its revision no longer matches. Pending
 deletions are separate. Failed documents never increase searchable coverage.
 
@@ -499,7 +740,12 @@ Return null if no nonempty covered interval can be established. Undated document
 are counted and excluded; discoveryComplete and gap counts accompany the boundary.
 Aggregate depth is unknown when contributing sources have incompatible date
 bases. Aggregate boundaries MUST honor gaps in every contributing source; incomplete
-source discovery MUST NOT be described as complete mailbox coverage.
+source discovery MUST NOT be described as complete mailbox coverage. The optional
+`missingFromLocalCacheDocuments` counts current revisions whose content is missing
+from the local cache. Earlier sidecars report processing times instead of document
+dates in `fullyIndexedSince` and `processedSince`, so clients MUST NOT present
+those fields from servers that lack `indexedRange`. Clients SHOULD present the
+indexed range instead of depth.
 
 Freshness measures discovery-to-first-searchable-commit latency (p50/p95 in
 seconds), excluding failed/empty/deleted work. Building generations report null
@@ -523,6 +769,90 @@ The conformance fixture `indexing-statistics.json` is synthetic sample data,
 including a rebuild; the mock server returns it deterministically with effective
 settings resolved from the most recent configure call. It does not simulate
 resource consumption, scheduling or persisted configuration across mock restarts.
+
+### Indexed range
+
+`discovery[].indexedRange` states which period of a source's documents search
+can be relied on for. Servers that support it MUST report it on every discovery
+entry; older sidecars omit it. Start and stop results carry it too. It follows the
+inventory refresh cadence, so it can be about ten seconds old.
+
+The range is measured in the active generation with the visibility rules of
+search: deleted documents, disabled or retired sources, and attachments whose
+parent is deleted or belongs to another source do not take part. A document's
+date follows `dateBasis`: `emailReceivedAtThenSentAt` for Outlook sources, where
+an attachment takes its parent email's date, and `teamsMessageTimestamp` for
+Teams. Implementations SHOULD treat dates before 1980 or more than two days in
+the future as undated. Each dated document is in one of three states:
+
+- searchable: the active generation holds an indexed or empty receipt for it,
+  including a receipt for an older revision;
+- terminal: not searchable, and its current revision is unindexable or missing
+  from the local cache;
+- unprocessed: everything else, including retry-deferred and blocked work.
+
+`from` is the newest date of an unprocessed document older than the newest
+searchable document, exclusive. When there is none, `from` is the date of the
+oldest searchable document, inclusive. While unprocessed documents are dated at
+or after the newest searchable date, `through` is that date, exclusive when one
+of them shares it and inclusive otherwise, and `pendingNewer` counts them.
+Otherwise `through` is null and `pendingNewer` is zero. `olderPending` counts the
+unprocessed dated documents older than the range, so `olderPending` plus
+`pendingNewer` is every unprocessed dated document.
+
+The guarantee: every document dated inside the range, after `from` and up to
+`through`, or with no upper bound when `through` is null, is searchable or
+terminal. `unsearchable` counts the terminal documents inside the range; they
+do not end it. It also counts searchable documents inside the range whose full
+content is missing from the local cache, such as an email of which only a
+preview is cached: search sees only that preview. `undated` counts documents
+without a usable date, in any state; they are outside every range.
+
+`observedAt` is when the sidecar last confirmed the local store, either at the
+end of a complete enumeration or with a check that found the store unchanged.
+Documents that reach the store after it are unknown until the next enumeration.
+When `through` is null, clients present `observedAt`, not the newest document
+date, as the end of the range: a quiet mailbox would otherwise seem to end at its
+last mail. `inventory` is `localStore` when the sidecar enumerates a complete
+local store (classic Outlook), `syncCache` when it enumerates the complete
+local cache of a synchronizing client (new Outlook for Mac and Windows), and
+`cacheObservations` when it sees only what the application keeps cached
+(Teams). A sync cache holds only part of the server mailbox, and of some
+messages only a preview or a truncated body. With either cache value, older documents may never
+have reached the device; with `cacheObservations`, documents that left the
+cache stay searchable.
+
+`inventoryComplete` and `searchableDocuments` are optional for older v1 servers.
+The count includes visible indexed or empty receipts, including undated documents.
+A positive count means indexed content can be searched even before the first
+complete enumeration. Clients MUST NOT suppress queries or discard hits because
+a date range is unavailable.
+
+When inventory is incomplete and searchable documents exist, `unavailableReason`
+is `inventory_incomplete`; `from` and `through` are null. Clients MUST describe
+this as partial search availability, without promising contiguous date coverage
+or saying that nothing is searchable. Known extraction backlog and unknown
+inventory are separate: a drained backlog does not make inventory complete.
+`discovery[].state` can be `partial`; its lifecycle is `indexing` while known
+work remains and `partial` once it drains. Disabled, stopped, unavailable and
+blocked processing take precedence. An inventory warning alone MUST NOT turn
+useful partial progress into a blocked source after repeated partial rescans.
+Raw scan failure details remain available for diagnostics. Incomplete scans MUST
+continue to preserve unseen documents and defer deletion reconciliation.
+
+No range is claimed while the source inventory is incomplete. Without
+a claim, `from` and `through` are null, `olderPending` counts every unprocessed
+dated document, and `unavailableReason` says why. `from` is null exactly when
+`unavailableReason` is set. Common reasons are `not_enumerated`,
+`no_searchable_documents`, `no_dated_searchable_documents`, `source_disabled` and
+`index_not_initialized`. A source with searchable documents but no usable dates
+uses `no_dated_searchable_documents`; clients MUST retain its hits.
+Counts are null only when they cannot be read.
+
+`dateBasis`, `inventory` and `unavailableReason` are open strings. A client that
+does not recognize an `inventory` value treats it as `cacheObservations`. Like
+every protocol timestamp, `at`, `observedAt` and `sampledAt` are UTC strings
+ending in `Z`; a timestamp with an offset fails validation of the whole result.
 
 ## 16. Full indexing reset
 
@@ -617,20 +947,418 @@ start and stop return the same complete statistics shape as `indexing.status.v1`
 Stop does not change persistent configuration. Configure alone does not resume a
 stopped index. A successful stop returns state `stopped`.
 
-`search.query.v1` searches individual indexed emails and files across sources.
+`search.query.v1` searches individual indexed emails, files and Teams messages
+across sources.
 It complements `outlook.search_emails.v1`; attachments are independent results,
 and conversationKey associates results without indexing grouped conversations.
 Filters are combined with AND: sender is a case-insensitive exact address or name,
-mailboxId identifies a mailbox, kind selects email/file, fileType matches MIME type
+mailboxId identifies a mailbox, kind selects `email`, `file` or `teams_message`, fileType matches MIME type
 or filename extension, and dateFrom/dateTo are Unix seconds with an inclusive lower bound and exclusive upper bound. Reversed
 date bounds are invalid params. Files inherit available sender/mailbox/date/thread
 metadata from their parent email. Missing metadata does not satisfy a filter.
-Empty text performs a filtered listing. Text searches use exact BM25, one result
-per document using its highest scoring chunk, descending score then documentId
-for deterministic ties. limit defaults to 20 and is capped at 100. Scores are
-relative ranking values, not probabilities. The response contains result metadata
-and execution counters; it does not contain extracted document contents.
+The optional `metadata_filters` array expresses source- and implementation-specific
+metadata predicates. Each entry has a `field`, `operator`, and `value`; entries are
+combined with AND semantics. Values may be arrays for operators such as `in`, and
+the sidecar may expose virtual fields whose predicates are rewritten to an
+implementation-specific query.
+Empty text performs a filtered listing, ordered by date, newest first, with
+undated documents last and documentId breaking ties. Text searches use exact
+BM25, one result per document using its highest scoring chunk, descending score
+then documentId for deterministic ties. limit defaults to 20 and is capped at 100. Scores are
+relative ranking values, not probabilities. Each hit may include `uri`, a URI
+identifying the document and ideally an externally retrievable URL, and
+`external_ids`, a list of `{key, value}` objects containing externally relatable
+identifiers. Both fields are optional in the v1 compatibility schema so current
+clients can communicate with previous sidecars; current sidecars SHOULD include
+them for every returned document. Identifier keys are open-ended and values are
+strings, so adding a new identifier kind does not require a protocol change.
+A hit MAY name its `sourceId` so clients can apply that source's capabilities
+(§21). `conversationKey` is opaque and contains no filesystem path. The
+response contains result metadata and execution counters; it does not contain
+extracted document contents.
 Search uses a consistent active generation and never creates an index. With no
 active index it returns `capability_unavailable`, reason `index_not_initialized`;
 during reset the reason is `index_reset_in_progress`. The mock returns an empty
 synthetic search result and models lifecycle state, not actual BM25 or rebuilding.
+
+Current sidecars also report the searched period in `coverage`, and
+`limitReached`; older sidecars omit both. `coverage.sources` lists every enabled
+source the filters can match, whether or not it returned hits. Each entry has the
+source's identity and the same range values that `indexing.status.v1` reports in
+`discovery[].indexedRange`, as of `coverage.sampledAt`. `coverage.basis` is
+`index` for text searches, which find only searchable documents, and `catalog`
+for empty-text listings, which read the discovered inventory and can also return
+documents outside the range. `limitReached` is true when more documents matched
+than `limit` returned. A sidecar that cannot tell MAY report true whenever it
+returned exactly `limit` hits. A listing that reached its limit covers only back
+to its oldest hit, because listings are newest first.
+
+`search.metadata_fields.v1` lists the metadata fields exposed by the sidecar for
+these filters. Each field describes its supported operators, value type, human-
+readable description, and applicable document kinds.
+
+## Mailbox indexing benchmarks
+
+`indexing.benchmark.start.v1` accepts a discovered `mailboxId` and an optional
+`mode` (`fiveMinutes`, the default, or `fullMailbox`). It returns a durably persisted
+`runId` and snapshot. `indexing.benchmark.status.v1` accepts that ID and returns
+current/final statistics. Mailbox IDs accept the compact IDs from mailbox discovery
+and their equivalent hyphenated UUID representation.
+Unknown mailboxes, unknown run IDs, and overlapping starts are invalid
+parameters. RPC run IDs and final results survive process restarts.
+
+The sidecar drains normal indexing before timing the benchmark, creates a fresh
+temporary index, and runs one mailbox scan with CPU-count parallelism and no
+normal indexing rate limit. States are `preparing`, `running`, `completed`, and
+`failed`. Full-mailbox mode attempts each discovered document once; extraction
+failures are counted without retries. Five-minute mode cancels work at 300
+seconds; in-flight source/database operations must drain before completion. Runs
+may finish earlier when the mailbox is exhausted. The temporary index is deleted
+on completion/failure, and the runtime index is preserved. Normal indexing resumes
+if it was running before the benchmark; ordinary stop/start requests during a run
+update whether indexing should resume. Rebuilds are rejected during a benchmark.
+
+Snapshots report chosen parallelism, elapsed seconds, discovered/indexed/failed
+document counts, counts by email/attachment MIME type, discovery completion, and
+time-limit status. The optional `missingFromLocalCacheDocuments` counts documents
+whose content is not in the local cache; they are not failed documents.
+`completed` does not imply zero extraction failures or a fully scanned mailbox. `mailboxBytes` sums source sizes represented by successful work:
+PST/OST email message sizes include attachments and are counted once; macOS OLK
+email and separately indexed attachment files contribute their file sizes.
+`emailsWithUnknownSize` explicitly counts indexed emails omitted from the byte
+sum. Sizes are not allocated disk usage or index size. Terminal failures carry an
+`error`; timed-out runs can complete successfully with partial statistics.
+
+`indexing.benchmark.list.v1` rediscovers run IDs after frontend state loss. It
+accepts optional `limit` (1–100, default 50) and `offset` (nonnegative, default 0).
+The result contains `runs` and `nextOffset` (null at the end). Summaries contain
+`runId`, `mailboxId`, `mode`, `state`, `startedAt`, and nullable `finishedAt`, sorted
+by start time descending with run ID as a descending tie-breaker. Use the status
+RPC for full results. New runs can shift offset pages; refresh from offset zero
+when polling. Empty history or an offset beyond the end returns an empty page.
+
+The sidecar atomically persists each RPC run before acknowledging its start and
+persists its final snapshot after completion. History has no automatic 32-run
+expiry and is independent of the disposable benchmark index. On startup,
+previously preparing/running records are marked failed with an interruption error
+and finish timestamp; partial volatile counters are not restored. Standalone CLI
+runs continue to return their results directly without writing runtime history.
+
+## Catalog document retrieval
+
+`sources.get_document.v1` accepts a `documentId` UUID from search results and
+optional `subject_scope` (`subject`, the default, or `subject_with_thread`).
+No filesystem path or source locator is accepted from clients. The result is
+`{ filename, mimeType, contentBase64 }`, using standard padded base64; empty
+files have an empty `contentBase64`. An optional `warnings` array names parts
+of the export that are only a preview or were omitted; each entry has a `code`,
+and may have `message`, `documentId` and `sourceError`. Known codes include
+`body_preview_only`, `message_omitted` and `attachment_unavailable`.
+
+- Files, including email attachments, return their original payload bytes.
+  Thread scope has no effect on files. Storage containers are decoded.
+- Emails return `message/rfc822` `.eml` files with locally available attachments,
+  including nested attached emails. Thread scope returns one synthetic
+  `multipart/mixed` envelope containing a `message/rfc822` part per email,
+  matching the Office add-in's `synthesizeThreadEml` representation. Members
+  are ordered chronologically and scoped to the same source and mailbox.
+  Missing thread identity selects only the subject. The thread covers catalog
+  members, not uncached server-side history. A member other than the subject
+  that cannot be read is omitted: a leading `text/plain` part lists it, and a
+  `message_omitted` warning carries its `documentId` and, when known, its
+  `sourceError`. Only a failure of the subject fails a thread export.
+- A new Outlook for Mac (`macOsHxAccount`) email of which only a preview is
+  cached exports that preview as its `text/plain` body, beginning with a
+  bracketed note that it is a preview. The message carries the header
+  `X-Erato-Body: preview`, and the result a `body_preview_only` warning. In a
+  thread export, the leading `text/plain` part names such members too.
+- A new Outlook for Mac (`macOsHxAccount`) email, in a single or a thread
+  export, includes the attachments cached on this device, inline ones with
+  their `Content-ID`. An attachment that is not cached is left out instead of
+  failing the export: the result carries an `attachment_unavailable` warning
+  with `sourceError` `missing_from_local_cache` and the attachment's
+  `documentId`, or the email's when the attachment is not indexed. An
+  attachment that cannot be read or would exceed the size limit is left out
+  the same way, with a `sourceError` naming the cause when it is known. An
+  email whose header says it has file attachments but whose attachment list is
+  not on this device gets one such warning with the email's `documentId`, and
+  `sourceError` `missing_from_local_cache` when Outlook has not synced the
+  list. The header flag does not count inline images, so an email whose list
+  is not on this device and whose only attachments are inline images is
+  exported without them and without such a warning. In a thread export, the
+  leading `text/plain` part names left-out attachments too. Exporting an
+  uncached attachment's own document fails with `missing_from_local_cache`.
+- Teams messages return `application/json` (`teams-chat.json`) using the frontend
+  `TeamsTranscriptIndex` version 1 structure from
+  `frontend/src/utils/teams/teamsTranscriptIndex.ts`: `version`, `exportedAt`,
+  `timeZone`, `sections`, and `messages`. Unlike Markdown exports this is the
+  JSON payload itself, without a Markdown comment wrapper. Each message keeps
+  its structured conversation/message reference, sender, UTC timestamp, text,
+  and deep link when known. Unavailable edit timestamps/subjects are null;
+  assets are empty because cached shared-file payloads are not exported.
+  Thread scope selects at most 50 earlier and 50 later non-deleted cached
+  messages plus the anchor, chronologically with message ID as tie-breaker.
+  Channel messages stay within the anchor's reply chain; chats stay within
+  their conversation. Fewer cached neighbors are returned without padding.
+
+Unknown or deleted IDs return `invalid_params` with `sourceError`
+`document_not_found`. Missing, truncated, changed, unsupported, or unreadable
+source content returns `sidecar_internal`, without silently dropping email
+attachments or substituting indexed text; `sourceError` names the cause when it
+is known (§21). Only new Outlook for Mac emails leave attachments out, each with
+a warning except for the inline images described above; an email of any other
+source fails instead.
+Retrieval requires local content; it does not download missing content. An
+email whose body is not completely cached fails with
+`missing_from_local_cache`, including a preview-only or truncated email from any
+other source. Sidecars before protocol 0.1.37 fail that way for new Outlook for
+Mac previews too, and sidecars before 0.1.38 export new Outlook for Mac emails
+without their attachments and without a warning. Exports are limited to 47 MiB
+before the outer base64 encoding to fit the client's 64 MiB response limit.
+Oversized exports return `sidecar_internal` with `export_too_large`.
+
+## 20. Document external identities and attachment navigation
+
+`outlook.get_conversation.v1` messages and attachments, `search.query.v1` hits,
+and `sources.get_document.v1` results expose `external_ids`: an array of
+`{key, value}` objects for that document. Current sidecars SHOULD always include
+it, using an empty array when no external identity is known. Keys are open-ended;
+known keys include `email_message_id`, `ews_id`, and `teams_message_id`. Values
+are opaque, case-sensitive strings and MUST be preserved exactly. In particular,
+an EWS ID MUST NOT be fabricated from an Internet Message-ID or a local record ID.
+A conversation carries identities separately on each message and attachment,
+so IDs from different documents cannot be confused. For a thread export,
+`external_ids` identifies the requested subject, not every exported message.
+
+Attachments also expose `topLevelParent`, an object with `external_ids` and an
+optional `documentId` UUID. It identifies the outermost containing document
+(the mailbox message for Outlook), never a folder or an intermediate embedded
+message. Clients can use its external IDs directly for navigation, or pass its
+`documentId` to `sources.get_document.v1` when present. Live conversation retrieval
+can return the parent's IDs before it is indexed, in which case `documentId` is
+omitted. Parent IDs MUST NOT be copied into the attachment's own `external_ids`.
+Top-level documents and attachments whose parent cannot be resolved omit
+`topLevelParent`; an empty parent `external_ids` array means the parent is known
+but has no external IDs. Deleted parents MUST NOT be returned.
+
+These new fields are optional in the v1 schemas so responses from older sidecars
+remain valid. Clients MUST tolerate missing fields and unknown identifier keys.
+
+### 20.1. Outlook identifier formats and mailbox scope
+
+The following keys identify different representations; clients MUST NOT pass one
+representation to an API expecting another or infer its type from its contents.
+
+| Key                | Meaning                                                                                                                      | Intended consumer                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `email_message_id` | Internet Message-ID header                                                                                                   | Mailbox-scoped rediscovery; not necessarily unique and not a navigation ID |
+| `ews_id`           | Opaque, case-sensitive EWS item identifier                                                                                   | Outlook Office.js message display                                          |
+| `outlook_entry_id` | Native message `PR_ENTRYID`, encoded as an even-length hexadecimal string, as returned by Classic Outlook `MailItem.EntryID` | Classic Outlook item navigation                                            |
+| `outlook_store_id` | The corresponding native Outlook store ID, encoded as an even-length hexadecimal string, as returned by `Store.StoreID`      | Selecting/verifying the message store                                      |
+
+Producers SHOULD include the native store ID with a native message EntryID when
+both are available. These are the actual IDs of the same item/store in the local
+Outlook profile, not parser-generated PST node IDs, local record IDs, an EWS
+envelope converted to hex, or an immutable Exchange entry substituted for the
+current native EntryID. Producers MUST omit IDs whose format or ownership they
+cannot establish. An identifier's presence is not proof that navigation works.
+Native IDs are local navigation hints and may become stale after moves, imports,
+profile changes, or changes of device; they MUST NOT replace durable source data.
+Conflicting values for the same known key MUST be treated as ambiguous by an
+opener, rather than choosing the first value. Unknown keys MUST be preserved.
+
+The standalone `OutlookMailboxReference` schema captures `mailboxId` (local
+sidecar ID), `emailAddress` (the owning mailbox's SMTP address), and `profileName`
+when known. Search's UUID spelling and Outlook RPCs' compact mailbox ID spelling
+are both valid. A local mailbox/catalog ID has meaning only in its originating
+installation and MUST be resolved against the current sidecar before use. It is
+not a Microsoft Graph mailbox identifier. The mailbox address MUST identify the
+item's owner, including a shared mailbox, not be replaced with the signed-in
+user's address. A profile name alone does not identify a mailbox.
+
+### 20.2. Persisted Outlook file provenance
+
+`schemas/outlook/file-provenance.schema.json` defines the standalone
+`OutlookFileProvenance` version 1 contract for subsequent upload/API integration.
+It is not a new field on any existing RPC response and does not itself implement
+upload storage or navigation. Its public TypeScript type and validation function
+are exported by the protocol library. A job result carries it on a file as the
+item metadata `ai.erato/outlookProvenance` ([DELEGATION.md](./DELEGATION.md#results-and-selection)).
+
+The object contains `version: 1` and a nonempty `origins` array. Each origin has
+an optional `document` message reference and an optional `topLevelParent` message
+reference; at least one is required. Each message reference preserves its own
+`external_ids`, optional catalog `documentId`, and optional `mailbox` context.
+A reference requires at least one external ID or a catalog document ID. Missing
+mailbox context is allowed for legacy metadata and MUST remain unknown rather
+than being inferred from the currently active account. Openers must establish
+any missing scope required by their target API before navigation.
+
+Mapping rules for consumers:
+
+- An exported email contributes `document` from the export's own `external_ids`
+  and the requested catalog `documentId`. For `subject_with_thread`, it identifies
+  the requested anchor only; it MUST NOT be applied to every email in the export.
+- An ordinary file attachment contributes `topLevelParent`, using the existing
+  parent reference. Omit `document` when the file has no message identity.
+- An embedded email may have both references. Keep its own identity separate
+  from the containing mailbox message. Do not assume an embedded email's own IDs
+  belong to its parent's mailbox; carry only scope established for that item.
+- Capture mailbox context from the conversation's mailbox or the search/export
+  source's resolved mailbox descriptor. Do not discard it when bytes are uploaded.
+- When equal bytes are deduplicated across emails, preserve all distinct origins.
+  One parent's identity MUST NOT overwrite another. Equality of bytes or Internet
+  Message-ID alone does not establish equality of message references.
+- If neither reference can be populated, omit provenance rather than storing an
+  empty origin. Existing uploads without provenance remain valid.
+
+Provenance is untrusted metadata, not authorization to access a mailbox or an OS
+command. It contains no launch URL, credentials, command line, or local file path.
+Consumers construct host-specific actions from recognized, validated identifiers
+after an explicit user action. A missing/unresolvable original does not invalidate
+the uploaded preview. Graph/EWS resolution and mailbox access remain subject to
+the user's current permissions.
+
+## 21. Source capabilities and source errors
+
+`sources.list.v1` sources and `outlook.list_mailboxes.v1` mailboxes MAY carry
+`capabilities` (`schemas/source/source-capabilities.schema.json`): what the
+sidecar can deliver for that source today.
+
+- `conversations`: `outlook.get_conversation.v1` can read its conversations.
+- `attachments`: email attachments are known, indexed and exportable.
+- `folders`: `sources.get_folder_hierarchy.v1` returns its real folder tree.
+- `recipients`: To, Cc and Bcc are known, so recipient filters can match.
+- `openInOutlook`: documents carry identifiers a local Outlook can open.
+- `documentExport`: `complete`, or `cachedOnly` when `sources.get_document.v1`
+  can export only what the application cached on this device.
+- `metadataFields`: the `search.metadata_fields.v1` names the source fills.
+
+An absent object or member means unknown; older sidecars omit them, and clients
+keep their previous behavior. A false value means the feature cannot work for
+that source now. Clients SHOULD NOT offer it, for example a conversation
+reference on a search hit from a source without `conversations`, and SHOULD say
+that it is unavailable rather than present an empty result. A filter on a field
+missing from `metadataFields` cannot match the source's documents, so an empty
+result says nothing about them. `documentExport` is an open string; clients
+treat an unknown value as `cachedOnly`. Capabilities belong to the current ready
+data and can change when the sidecar is upgraded.
+
+Errors of methods that read a source's content MAY carry `data.sourceError`, an
+open string naming the cause. Clients treat an unknown value like its absence.
+
+| `sourceError`              | Code     | Meaning                                                        |
+| -------------------------- | -------- | -------------------------------------------------------------- |
+| `document_not_found`       | `-32602` | The document or conversation anchor is not in the local store  |
+| `missing_from_local_cache` | `-32016` | The content, or all of it but a preview, is not on this device |
+| `source_changed`           | `-32016` | The local store changed during or since indexing               |
+| `unsupported_source`       | `-32016` | The source's storage format does not support this method       |
+| `export_too_large`         | `-32016` | The export exceeds the response limit                          |
+
+Retrying the same request cannot help for `missing_from_local_cache`,
+`unsupported_source` and `export_too_large`; after `document_not_found` or
+`source_changed`, a client searches again for a current ID.
+
+`outlook.get_conversation.v1` returns `document_not_found` when the mailbox
+holds no message with the anchor's Message-ID. For a mailbox whose storage
+format cannot be read as conversations at all, it keeps returning a result
+with `state: "partial"`, no messages and the warning `unsupported_source`.
+`sources.get_folder_hierarchy.v1` returns `unsupported_source` for a source
+without `folders`, not a placeholder root that would read as an empty mailbox;
+an unknown source ID remains `invalid_params`.
+
+Package 0.1.26 leaves all existing method schemas unchanged. Old clients already
+accept new identifier keys in `external_ids`; new clients continue to accept
+responses without native IDs or parent references. The provenance object's own
+version is independent of the RPC protocol/package version. Consumers MUST reject
+unsupported provenance versions, rather than interpret them as version 1.
+
+## Strict mode and the job envelope
+
+[DELEGATION.md](./DELEGATION.md) defines strict mode and the job envelope
+(`jobs.*`, package 0.1.44), which carries tool calls in both modes.
+`jobs.start.v1` and `jobs.status.v1` hold their response for up to `wait_ms`
+while a job is pending, a long-poll that needs no server push (§2). Version
+0.1.41 lists the settings methods a strict sidecar keeps and the account-level
+results they return there.
+
+## Platform permissions
+
+`sidecar.status.v1` returns a `permissions` map with extensible string keys and
+values `granted`, `not_granted`, `unknown`, or
+`not_appliccable_different_platform` (the wire spelling is intentional).
+Clients omit permissions inapplicable to the sidecar's platform, show unknown
+keys using their key as a fallback label, and handle older sidecars without
+these capabilities. The first permission is `macos_full_disk_access`. On
+sidecars hosting the desktop UI, `sidecar.status.v1` also reports `ui_package`
+([section 11](#desktop-ui-package)).
+
+`sidecar.request_permission.v1` takes `{ "permission": "macos_full_disk_access" }`.
+Its `opened` result acknowledges opening the permission flow, never a grant.
+On macOS this opens Privacy & Security > Full Disk Access in System Settings.
+The user adds/enables the running sidecar application and restarts it. Unknown
+keys or requests for a different platform return InvalidParams. Status polling
+must never itself open a permission dialog. macOS has no public Full Disk Access
+status API; implementations use a best-effort protected-file access check and
+return `unknown` if it cannot determine access.
+
+### Source lifecycle and source scans
+
+`indexing.status.v1.discovery` retains its legacy name for compatibility. Its
+`state`, `discoveryComplete`, error code and timestamps describe the current or
+latest **source scan**, not source discovery (finding stores/accounts on disk).
+New implementations additionally report optional `lifecycle`, `lastEnumeratedAt`
+and `health` fields. Clients use `lifecycle` for the primary source label and
+retain the legacy derivation when it is absent. Existing translated row labels
+map `scanning` to Scanning, `indexing` to Indexing, `partial` to Partial coverage
+and `current` to Up to date.
+
+The durable initial milestone is a completed enumeration, including an inventory
+that changed only at final validation. An early failure or a partial batch does
+not establish this milestone. The milestone survives attempts and process
+restart; a deliberate catalog reset establishes a new initial enumeration.
+Rebuilding only the search generation retains catalog inventory evidence.
+Before the milestone, an incomplete inventory reported as `source_inventory_incomplete`
+uses `indexing` while known extraction work remains and `partial` after it drains.
+Other initial scans remain `scanning`.
+After it, outstanding revisions, worker gaps, pacing, document retry delays and
+routine rescans remain `indexing`. `current` additionally requires no pending
+revisions/deletions and a stable successful inventory verified in the last two
+minutes. A running background scan may reuse that evidence; an enumeration that
+changed at final validation cannot establish a current claim. Range and coverage
+claims remain independent and conservative.
+
+Disabled/stopped/unavailable sources have explicit lifecycle states. Five
+consecutive failed scans spanning at least fifteen minutes escalate to `blocked`,
+including recoverable store-change failures. Inventory incompleteness alone does
+not cause this escalation; blocked document work and stalled active scans still do.
+These counters survive restart and
+are cleared by a successful authoritative scan. Detailed attempt errors remain
+available immediately; transient errors do not replace Scanning or Indexing.
+Document work blocked by the indexer also escalates. A later successful scan
+recovers automatically. An active source scan without a durable attempt
+checkpoint for fifteen minutes is also blocked; a subsequent checkpoint
+recovers it. Batch commits advance the checkpoint, so a large progressing scan
+can run longer than fifteen minutes without being marked blocked.
+
+Source scan requests are currently an in-process sidecar API:
+`IndexingService::request_source_scan(source_id, ScanTrigger::{User,LocalChange})`.
+No cross-process RPC/capability is advertised. Other processes must not assume an
+unadvertised method exists. The existing mailbox-addressed action adapter routes
+through this same scheduler. Outcomes are Accepted, Coalesced, Disabled, Unknown,
+Stopped and Unavailable. Acceptance acknowledges scheduling, not completed
+scanning/indexing, remote fetching, or source enablement.
+
+The scheduler wakes immediately, permits two independent physical stores, and
+serializes all accounts of a shared Teams cache or Hx store set. Requests during
+a scan mark it dirty for a follow-up; bursts coalesce. Requested work takes the
+next eligible slot ahead of periodic work, then configured priority and due
+time, without preempting running work. A job overdue by a full polling interval
+takes precedence over new requests so event storms cannot starve it. Every completion has at least a one-second cooldown;
+failed attempts back off 60/120/240/300 seconds, and requests cannot bypass it.
+Each accepted request includes two delayed cache rechecks, five seconds apart
+(or later under backoff), for hints preceding local writes. Unchanged stores may
+reuse reliable freshness evidence. New batches wake the document work queue
+under the existing indexing policy. Bounded tracing records request outcomes,
+trigger and scheduling time; attempt history associates the trigger with the
+resulting scan. External signal providers are future integrations.

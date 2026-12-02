@@ -346,13 +346,19 @@ test(
       0,
     );
 
-    await expect.poll(() => preferenceUpdates.length).toBeGreaterThan(0);
-    expect(preferenceUpdates[0]).toEqual({
+    // The app also reports the browser's time zone through this route on load,
+    // so pick the write the dialog made rather than the first one.
+    const dialogUpdate = () =>
+      preferenceUpdates.find(
+        (update) => update !== undefined && "preference_nickname" in update,
+      );
+    await expect.poll(dialogUpdate).toBeDefined();
+    expect(dialogUpdate()).toEqual({
       preference_nickname: nickname,
       preference_job_title: jobTitle,
       preference_assistant_custom_instructions: customInstructions,
       preference_assistant_additional_information: additionalInformation,
-      preference_default_chat_provider: null,
+      // An unchanged default provider is omitted to preserve its saved ID.
       preference_starting_hub_assistant_id: null,
       preference_starting_assistant_id: null,
       preference_starting_assistant_cleared: false,

@@ -3,9 +3,9 @@ import { skipToken, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { useTheme } from "@/components/providers/ThemeProvider";
 import {
   chatDetailQuery,
-  fetchCompleteMcpServerOauth,
   fetchUpdateProfilePreferences,
   listMcpServerToolsQuery,
   profileQuery,
@@ -17,24 +17,45 @@ import {
   useListAssistantHubAssistants,
   useListAssistants,
   useListMcpServers,
-  useStartMcpServerOauth,
   useAvailableModels,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
-import { storeMcpOauthCallback } from "@/lib/mcpOauthCallback";
+import {
+  clearMcpAuthorization,
+  startMcpAuthorization,
+} from "@/lib/mcpAuthorization";
 import {
   useAssistantsFeature,
+  useAudioConversationalFeature,
   useAudioDictationFeature,
   useAudioTranscriptionFeature,
   useUserPreferencesFeature,
 } from "@/providers/FeatureConfigProvider";
 
+import { ActivityDisplaySetting } from "./ActivityDisplaySetting";
+import { BudgetPane } from "./BudgetPane";
+import { DisclaimersPane } from "./DisclaimersPane";
+import {
+  OfficeAppsToolDecisions,
+  useApprovalTools,
+} from "./OfficeAppsToolDecisions";
+import { ServersToolsPane } from "./ServersToolsPane";
+import { SettingsPageList, useSettingsPages } from "./SettingsPages";
+import { SettingsSignOut } from "./SettingsSignOut";
+import {
+  StartingAssistantSetting,
+  type StartingAssistantOption,
+  type StartingAssistantPick,
+  type StartScreenChoice,
+} from "./StartingAssistantSetting";
 import { ModelSelector } from "../Chat/ModelSelector";
 import { Button } from "../Controls/Button";
 import { TabRail } from "../Controls/TabRail";
 import { Alert } from "../Feedback/Alert";
 import { FormField, Input, Textarea } from "../Input";
 import { ModalBase } from "../Modal/ModalBase";
+import { toast } from "../Toast";
 import {
+  DocumentIcon,
   LockIcon,
   MediaImageIcon,
   MenuScaleIcon,
@@ -43,14 +64,9 @@ import {
 } from "../icons";
 import { AppearanceTabContent } from "./AppearanceTabContent";
 import { AudioInputTabContent } from "./AudioInputTabContent";
-import { ServersToolsPane } from "./ServersToolsPane";
-import {
-  StartingAssistantSetting,
-  type StartingAssistantOption,
-  type StartingAssistantPick,
-  type StartScreenChoice,
-} from "./StartingAssistantSetting";
 import { TextSizeSetting } from "./TextSizeSetting";
+import { VoiceOutputSetting } from "./VoiceOutputSetting";
+import { mcpAuthorizationToastKey } from "./mcpAuthorizationToasts";
 
 import type {
   ChatModel,
@@ -59,48 +75,60 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { ReactNode } from "react";
 
+/** Error toasts stay until dismissed, so a retry's outcome has to replace them. */
+const PREFERENCES_SAVE_TOAST_KEY = "preferences-save";
+
 type PreferencesTab =
   | "personalization"
   | "appearance"
   | "audio"
   | "serversTools"
-  | "data";
+  | "budget"
+  | "data"
+  | "disclaimers";
 
 interface UserPreferencesDialogProps {
   isOpen: boolean;
   initialTab?: PreferencesTab;
-  onMcpOauthCallbackHandled?: () => void;
   onClose: () => void;
-  pendingMcpOauthCallback?: {
-    code: string;
-    iss?: string;
-    serverId: string;
-    state: string;
-  } | null;
+  selectedMcpServerId?: string;
   userProfile?: UserProfile;
+  /** Given where the person may sign out; the phone's list then ends with Sign out. */
+  onSignOut?: () => void;
 }
 
 export function UserPreferencesDialog({
   isOpen,
   initialTab,
-  onMcpOauthCallbackHandled,
   onClose,
-  pendingMcpOauthCallback,
+  selectedMcpServerId,
   userProfile,
+  onSignOut,
 }: UserPreferencesDialogProps) {
   const navigate = useNavigate();
+  const { followsSystemTextSize } = useTheme();
   const tabGroupId = useId();
   const queryClient = useQueryClient();
   const {
     enabled: personalizationEnabled,
+    budgetTabEnabled,
     dataTabEnabled,
+    disclaimersTabEnabled,
     desktopSidecarTabEnabled,
     mcpServersTabEnabled,
   } = useUserPreferencesFeature();
   const { enabled: audioTranscriptionEnabled } = useAudioTranscriptionFeature();
   const { enabled: audioDictationEnabled } = useAudioDictationFeature();
+  const { enabled: audioConversationalEnabled, speechEnabled } =
+    useAudioConversationalFeature();
+  const voiceOutputSettingsEnabled =
+    audioConversationalEnabled && Boolean(speechEnabled);
+  const showVoiceOutputSettings = voiceOutputSettingsEnabled && isOpen;
+  // Conversation mode records too, and its voice settings live in this tab.
   const audioInputSettingsEnabled =
-    audioTranscriptionEnabled || audioDictationEnabled;
+    audioTranscriptionEnabled ||
+    audioDictationEnabled ||
+    audioConversationalEnabled;
   const defaultTab: PreferencesTab = personalizationEnabled
     ? "personalization"
     : "appearance";
@@ -116,23 +144,15 @@ export function UserPreferencesDialog({
     useState<StartScreenChoice>("inherit");
   const [startingAssistantPick, setStartingAssistantPick] =
     useState<StartingAssistantPick | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [mcpError, setMcpError] = useState<string | null>(null);
-  const [mcpSuccess, setMcpSuccess] = useState<string | null>(null);
-  const [authorizingServerId, setAuthorizingServerId] = useState<string | null>(
-    null,
-  );
   const [disconnectingServerId, setDisconnectingServerId] = useState<
     string | null
   >(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  const [archiveSuccess, setArchiveSuccess] = useState<string | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
   const { mutateAsync: archiveAllChatsMutation } = useArchiveAllChatsEndpoint();
   const { mutateAsync: disconnectMcpServerOauthMutation } =
     useDisconnectMcpServerOauth();
-  const { mutateAsync: startMcpServerOauthMutation } = useStartMcpServerOauth();
   const { data: availableModelsResponse } = useAvailableModels(
     isOpen ? {} : skipToken,
   );
@@ -190,10 +210,81 @@ export function UserPreferencesDialog({
         description: assistant.description,
       }));
   }, [assistantsResponse, hubAssistantsResponse?.versions]);
+  // Decisions for changes in Office apps follow the user to this app too.
+  const approvalTools = useApprovalTools(isOpen);
+  const hasApprovalTools = approvalTools.length > 0;
+
+  const visibleTabs = useMemo(
+    () =>
+      [
+        ...(personalizationEnabled ? (["personalization"] as const) : []),
+        "appearance",
+        ...(audioInputSettingsEnabled ? (["audio"] as const) : []),
+        ...(desktopSidecarTabEnabled || mcpServersTabEnabled || hasApprovalTools
+          ? // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal preferences tab id
+            (["serversTools"] as const)
+          : []),
+        ...(budgetTabEnabled ? (["budget"] as const) : []),
+        ...(dataTabEnabled ? (["data"] as const) : []),
+        ...(disclaimersTabEnabled ? (["disclaimers"] as const) : []),
+      ] satisfies PreferencesTab[],
+    [
+      audioInputSettingsEnabled,
+      budgetTabEnabled,
+      dataTabEnabled,
+      desktopSidecarTabEnabled,
+      disclaimersTabEnabled,
+      hasApprovalTools,
+      mcpServersTabEnabled,
+      personalizationEnabled,
+    ],
+  );
+  const tabLabels = {
+    personalization: t({
+      id: "preferences.dialog.tabs.personalization",
+      message: "Personalization",
+    }),
+    appearance: t({
+      id: "preferences.dialog.tabs.appearance",
+      message: "Appearance",
+    }),
+    audio: t({
+      id: "preferences.dialog.tabs.audio",
+      message: "Audio",
+    }),
+    serversTools: t({
+      id: "preferences.dialog.tabs.serversTools",
+      message: "MCP & Apps",
+    }),
+    budget: t({ id: "preferences.dialog.tabs.budget", message: "Budget" }),
+    data: t({ id: "preferences.dialog.tabs.data", message: "Data" }),
+    disclaimers: t({
+      id: "preferences.dialog.tabs.disclaimers",
+      message: "Disclaimers",
+    }),
+  } satisfies Record<PreferencesTab, string>;
+
+  const requestedDefaultTab =
+    initialTab && visibleTabs.includes(initialTab) ? initialTab : defaultTab;
+  const pages = useSettingsPages({
+    isOpen,
+    tabs: visibleTabs.map((tab) => ({ value: tab, label: tabLabels[tab] })),
+    activeTab,
+    onActiveTabChange: setActiveTab,
+    requestedTab:
+      requestedDefaultTab === initialTab ? requestedDefaultTab : undefined,
+    title: t({ id: "preferences.dialog.title", message: "Preferences" }),
+    backLabel: t({
+      id: "preferences.dialog.backToList",
+      message: "Back to Preferences",
+    }),
+  });
+  const { shownTab } = pages;
+
   // The pane owns rendering the server list; this instance shares its query
   // key and exists so the OAuth callback/disconnect flows can refetch.
   const { refetch: refetchMcpServers } = useListMcpServers(
-    isOpen && activeTab === "serversTools" && mcpServersTabEnabled
+    isOpen && shownTab === "serversTools" && mcpServersTabEnabled
       ? {}
       : skipToken,
     {
@@ -203,51 +294,26 @@ export function UserPreferencesDialog({
     },
   );
 
-  const visibleTabs = useMemo(
-    () =>
-      (personalizationEnabled
-        ? [
-            "personalization",
-            "appearance",
-            ...(audioInputSettingsEnabled ? (["audio"] as const) : []),
-            ...(desktopSidecarTabEnabled || mcpServersTabEnabled
-              ? // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal preferences tab id
-                (["serversTools"] as const)
-              : []),
-            ...(dataTabEnabled ? (["data"] as const) : []),
-          ]
-        : [
-            "appearance",
-            ...(audioInputSettingsEnabled ? (["audio"] as const) : []),
-            ...(desktopSidecarTabEnabled || mcpServersTabEnabled
-              ? // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal preferences tab id
-                (["serversTools"] as const)
-              : []),
-            ...(dataTabEnabled ? (["data"] as const) : []),
-          ]) satisfies PreferencesTab[],
-    [
-      audioInputSettingsEnabled,
-      dataTabEnabled,
-      desktopSidecarTabEnabled,
-      mcpServersTabEnabled,
-      personalizationEnabled,
-    ],
-  );
-  const handledOauthCallbackKeyRef = useRef<string | null>(null);
-  const requestedDefaultTab =
-    initialTab && visibleTabs.includes(initialTab) ? initialTab : defaultTab;
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(requestedDefaultTab);
+    }
+  }, [isOpen, requestedDefaultTab]);
 
+  // Read once per opening: saving a tool decision refetches the profile while
+  // the dialog stays open, which must neither move the user nor drop edits.
+  const hydratedProfileRef = useRef(false);
   useEffect(() => {
     if (!isOpen) {
+      hydratedProfileRef.current = false;
       return;
     }
+    if (hydratedProfileRef.current) {
+      return;
+    }
+    hydratedProfileRef.current = userProfile !== undefined;
 
-    setActiveTab(requestedDefaultTab);
-    setSaveError(null);
-    setMcpError(null);
-    setMcpSuccess(null);
     setArchiveError(null);
-    setArchiveSuccess(null);
     setNickname(userProfile?.preference_nickname ?? "");
     setJobTitle(userProfile?.preference_job_title ?? "");
     setCustomInstructions(
@@ -276,106 +342,37 @@ export function UserPreferencesDialog({
           : "inherit",
     );
     setStartingAssistantPick(storedPick);
-  }, [isOpen, requestedDefaultTab, userProfile]);
+  }, [isOpen, userProfile]);
 
+  const hydratedModelRef = useRef(false);
   useEffect(() => {
     if (!isOpen) {
+      hydratedModelRef.current = false;
       return;
     }
+    if (
+      hydratedModelRef.current ||
+      availableModels.length === 0 ||
+      userProfile === undefined
+    ) {
+      return;
+    }
+    hydratedModelRef.current = true;
 
     setDefaultModel(
       availableModels.find(
         (model) =>
           model.chat_provider_id ===
-          userProfile?.preference_default_chat_provider,
+          userProfile.preference_default_chat_provider,
       ) ?? null,
     );
-  }, [availableModels, isOpen, userProfile?.preference_default_chat_provider]);
+  }, [availableModels, isOpen, userProfile]);
 
   useEffect(() => {
     if (!visibleTabs.includes(activeTab)) {
       setActiveTab(visibleTabs[0]);
     }
   }, [activeTab, visibleTabs]);
-
-  useEffect(() => {
-    if (!isOpen || activeTab !== "serversTools" || !pendingMcpOauthCallback) {
-      return;
-    }
-
-    const callbackKey = [
-      pendingMcpOauthCallback.serverId,
-      pendingMcpOauthCallback.code,
-      pendingMcpOauthCallback.state,
-      pendingMcpOauthCallback.iss ?? "",
-    ].join(":");
-    if (handledOauthCallbackKeyRef.current === callbackKey) {
-      return;
-    }
-    handledOauthCallbackKeyRef.current = callbackKey;
-
-    const completeOauthCallback = async () => {
-      setMcpError(null);
-      setMcpSuccess(null);
-
-      try {
-        const response = await fetchCompleteMcpServerOauth({
-          pathParams: { serverId: pendingMcpOauthCallback.serverId },
-          queryParams: {
-            code: pendingMcpOauthCallback.code,
-            state: pendingMcpOauthCallback.state,
-            ...(pendingMcpOauthCallback.iss !== undefined
-              ? { iss: pendingMcpOauthCallback.iss }
-              : {}),
-          },
-        });
-        await refetchMcpServers();
-
-        if (response.connection_status === "SUCCESS") {
-          setMcpSuccess(
-            t({
-              id: "preferences.dialog.mcpServers.oauth.success",
-              message: "Authorization complete. The server is ready to use.",
-            }),
-          );
-        } else if (response.connection_status === "NEEDS_AUTHENTICATION") {
-          setMcpError(
-            t({
-              id: "preferences.dialog.mcpServers.oauth.incompleteAfterCallback",
-              message:
-                "Authorization did not complete successfully. Please try again.",
-            }),
-          );
-        } else {
-          setMcpError(
-            t({
-              id: "preferences.dialog.mcpServers.oauth.failureAfterCallback",
-              message:
-                "Authorization finished, but the server is still unavailable. Reopen this tab to check again.",
-            }),
-          );
-        }
-      } catch {
-        setMcpError(
-          t({
-            id: "preferences.dialog.mcpServers.oauth.incompleteAfterCallback",
-            message:
-              "Authorization did not complete successfully. Please try again.",
-          }),
-        );
-      } finally {
-        onMcpOauthCallbackHandled?.();
-      }
-    };
-
-    void completeOauthCallback();
-  }, [
-    activeTab,
-    isOpen,
-    onMcpOauthCallbackHandled,
-    pendingMcpOauthCallback,
-    refetchMcpServers,
-  ]);
 
   // What the UI resolves to on save. The two id fields are alternatives, and
   // both go on the wire so the save states which kind was chosen.
@@ -426,32 +423,14 @@ export function UserPreferencesDialog({
     return normalized.length > 0 ? normalized : null;
   };
 
-  const tabLabels = {
-    personalization: t({
-      id: "preferences.dialog.tabs.personalization",
-      message: "Personalization",
-    }),
-    appearance: t({
-      id: "preferences.dialog.tabs.appearance",
-      message: "Appearance",
-    }),
-    audio: t({
-      id: "preferences.dialog.tabs.audio",
-      message: "Audio",
-    }),
-    serversTools: t({
-      id: "preferences.dialog.tabs.serversTools",
-      message: "MCP & Apps",
-    }),
-    data: t({ id: "preferences.dialog.tabs.data", message: "Data" }),
-  } satisfies Record<PreferencesTab, string>;
-
   const tabIcons = {
     personalization: <MenuScaleIcon className="size-4" />,
     appearance: <MediaImageIcon className="size-4" />,
     audio: <VoiceIcon className="size-4" />,
     serversTools: <ResolvedIcon iconId="tools" className="size-4" />,
+    budget: <ResolvedIcon iconId="wallet" className="size-4" />,
     data: <LockIcon className="size-4" />,
+    disclaimers: <DocumentIcon className="size-4" />,
   } satisfies Record<PreferencesTab, ReactNode>;
 
   /* eslint-disable lingui/no-unlocalized-strings -- Internal DOM ids, not user-facing copy */
@@ -460,7 +439,9 @@ export function UserPreferencesDialog({
     appearance: `${tabGroupId}-tab-appearance`,
     audio: `${tabGroupId}-tab-audio`,
     serversTools: `${tabGroupId}-tab-servers-tools`,
+    budget: `${tabGroupId}-tab-budget`,
     data: `${tabGroupId}-tab-data`,
+    disclaimers: `${tabGroupId}-tab-disclaimers`,
   } satisfies Record<PreferencesTab, string>;
 
   const panelIds = {
@@ -468,12 +449,19 @@ export function UserPreferencesDialog({
     appearance: `${tabGroupId}-panel-appearance`,
     audio: `${tabGroupId}-panel-audio`,
     serversTools: `${tabGroupId}-panel-servers-tools`,
+    budget: `${tabGroupId}-panel-budget`,
     data: `${tabGroupId}-panel-data`,
+    disclaimers: `${tabGroupId}-panel-disclaimers`,
   } satisfies Record<PreferencesTab, string>;
   /* eslint-enable lingui/no-unlocalized-strings */
 
+  const handleClose = () => {
+    toast.dismissKey(PREFERENCES_SAVE_TOAST_KEY);
+    onClose();
+  };
+
   const handleSave = async () => {
-    setSaveError(null);
+    toast.dismissKey(PREFERENCES_SAVE_TOAST_KEY);
     setIsSaving(true);
     try {
       const requestBody: UpdateProfilePreferencesRequest = {
@@ -484,8 +472,11 @@ export function UserPreferencesDialog({
         preference_assistant_additional_information: toNullableValue(
           additionalInformation,
         ),
-        preference_default_chat_provider:
-          defaultModel?.chat_provider_id ?? null,
+        ...((defaultModel?.chat_provider_id ?? null) !==
+          (userProfile?.preference_default_chat_provider ?? null) && {
+          preference_default_chat_provider:
+            defaultModel?.chat_provider_id ?? null,
+        }),
         // All three fields go out explicitly on every save: this PUT carries
         // all preference fields, so omitting them would let an unrelated edit
         // wipe the start-screen state. Null ids alone mean "inherit", so the
@@ -508,12 +499,13 @@ export function UserPreferencesDialog({
       });
       onClose();
     } catch {
-      setSaveError(
-        t({
+      toast.error({
+        dedupeKey: PREFERENCES_SAVE_TOAST_KEY,
+        title: t({
           id: "preferences.dialog.save.error",
           message: "Could not save preferences. Please try again.",
         }),
-      );
+      });
     } finally {
       setIsSaving(false);
     }
@@ -521,7 +513,6 @@ export function UserPreferencesDialog({
 
   const handleArchiveAllChats = async () => {
     setArchiveError(null);
-    setArchiveSuccess(null);
     setIsArchiving(true);
     try {
       const recentChatsQueryKey = recentChatsQuery({}).queryKey;
@@ -553,32 +544,12 @@ export function UserPreferencesDialog({
     }
   };
 
-  const handleStartMcpOauth = async (serverId: string) => {
-    setMcpError(null);
-    setMcpSuccess(null);
-    setAuthorizingServerId(serverId);
-
-    try {
-      const response = await startMcpServerOauthMutation({
-        pathParams: { serverId },
-      });
-      storeMcpOauthCallback(response.authorization_url, serverId);
-      window.location.href = response.authorization_url;
-    } catch {
-      setAuthorizingServerId(null);
-      setMcpError(
-        t({
-          id: "preferences.dialog.mcpServers.oauth.startError",
-          message: "Could not start authorization. Please try again.",
-        }),
-      );
-    }
-  };
-
+  // Disconnecting reports the same way authorizing does: the row carries the
+  // wait, a toast states the outcome. The two halves of one connection must
+  // not answer in two different places.
   const handleDisconnectMcpOauth = async (serverId: string) => {
-    setMcpError(null);
-    setMcpSuccess(null);
     setDisconnectingServerId(serverId);
+    clearMcpAuthorization(serverId);
 
     try {
       await disconnectMcpServerOauthMutation({
@@ -591,19 +562,21 @@ export function UserPreferencesDialog({
           .queryKey,
       });
       await refetchMcpServers();
-      setMcpSuccess(
-        t({
+      toast.success({
+        dedupeKey: mcpAuthorizationToastKey(serverId),
+        title: t({
           id: "preferences.dialog.mcpServers.oauth.disconnectSuccess",
           message: "Disconnected successfully.",
         }),
-      );
+      });
     } catch {
-      setMcpError(
-        t({
+      toast.error({
+        dedupeKey: mcpAuthorizationToastKey(serverId),
+        title: t({
           id: "preferences.dialog.mcpServers.oauth.disconnectError",
           message: "Could not disconnect. Please try again.",
         }),
-      );
+      });
     } finally {
       setDisconnectingServerId(null);
     }
@@ -612,49 +585,60 @@ export function UserPreferencesDialog({
   return (
     <ModalBase
       isOpen={isOpen}
-      onClose={onClose}
-      title={t({ id: "preferences.dialog.title", message: "Preferences" })}
-      contentClassName="h-[80vh] max-h-[700px] max-w-4xl"
+      onClose={handleClose}
+      {...pages.modalProps}
+      contentClassName={
+        pages.isNarrow ? undefined : "h-[80vh] max-h-[700px] max-w-4xl"
+      }
     >
       <div className="flex h-full flex-col gap-4 md:flex-row md:gap-5">
-        <aside className="shrink-0 border-b border-theme-border pb-3 md:w-48 md:border-b-0 md:border-r md:pb-0 md:pr-4">
-          <TabRail
-            variant="rail"
-            orientation="vertical"
-            // The rail announces itself as vertical but lays out as a
-            // horizontal strip below `md`, so both arrow pairs have to work.
-            arrowKeys="both"
-            aria-label={t({
-              id: "preferences.dialog.title",
-              message: "Preferences",
-            })}
-            className="overflow-x-auto md:flex-col md:overflow-x-visible"
-            tabClassName="text-left md:w-full"
-            options={visibleTabs.map((tab) => ({
-              value: tab,
-              label: tabLabels[tab],
-              icon: tabIcons[tab],
-              id: tabIds[tab],
-              panelId: panelIds[tab],
-            }))}
-            value={activeTab}
-            onChange={setActiveTab}
-          />
-        </aside>
+        {pages.isNarrow ? null : (
+          <aside className="shrink-0 border-b border-theme-border pb-3 md:w-48 md:border-b-0 md:border-r md:pb-0 md:pr-4">
+            <TabRail
+              variant="rail"
+              orientation="vertical"
+              // The rail announces itself as vertical but lays out as a
+              // horizontal strip below `md`, so both arrow pairs have to work.
+              arrowKeys="both"
+              aria-label={t({
+                id: "preferences.dialog.title",
+                message: "Preferences",
+              })}
+              className="overflow-x-auto md:flex-col md:overflow-x-visible"
+              tabClassName="text-left md:w-full"
+              options={visibleTabs.map((tab) => ({
+                value: tab,
+                label: tabLabels[tab],
+                icon: tabIcons[tab],
+                id: tabIds[tab],
+                panelId: panelIds[tab],
+              }))}
+              value={activeTab}
+              onChange={setActiveTab}
+            />
+          </aside>
+        )}
+
+        {pages.showList ? (
+          <div className="flex flex-col gap-4">
+            <SettingsPageList {...pages.listProps} />
+            {onSignOut ? <SettingsSignOut onSignOut={onSignOut} /> : null}
+          </div>
+        ) : null}
 
         <section
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          className={
+            pages.showList ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"
+          }
           data-testid="user-preferences-dialog"
         >
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
-            {saveError ? <Alert type="error">{saveError}</Alert> : null}
-
             {personalizationEnabled ? (
               <section
-                id={panelIds.personalization}
-                role="tabpanel"
-                aria-labelledby={tabIds.personalization}
-                hidden={activeTab !== "personalization"}
+                {...pages.panelProps("personalization", {
+                  tabId: tabIds.personalization,
+                  panelId: panelIds.personalization,
+                })}
                 className="space-y-4"
               >
                 {availableModels.length > 0 ? (
@@ -776,10 +760,10 @@ export function UserPreferencesDialog({
             ) : null}
 
             <section
-              id={panelIds.appearance}
-              role="tabpanel"
-              aria-labelledby={tabIds.appearance}
-              hidden={activeTab !== "appearance"}
+              {...pages.panelProps("appearance", {
+                tabId: tabIds.appearance,
+                panelId: panelIds.appearance,
+              })}
               className="space-y-4"
             >
               <div className="space-y-1">
@@ -799,18 +783,28 @@ export function UserPreferencesDialog({
 
               <AppearanceTabContent />
 
-              <TextSizeSetting />
+              {followsSystemTextSize ? null : <TextSizeSetting />}
+              <ActivityDisplaySetting />
             </section>
 
             {audioInputSettingsEnabled ? (
               <section
-                id={panelIds.audio}
-                role="tabpanel"
-                aria-labelledby={tabIds.audio}
-                hidden={activeTab !== "audio"}
+                {...pages.panelProps("audio", {
+                  tabId: tabIds.audio,
+                  panelId: panelIds.audio,
+                })}
                 className="space-y-4"
               >
-                <div className="space-y-1">
+                {/* What a person hears comes first: it is what they come to
+                    change most; the microphone follows. */}
+                {showVoiceOutputSettings ? <VoiceOutputSetting /> : null}
+                <div
+                  className={
+                    showVoiceOutputSettings
+                      ? "space-y-1 border-t border-[var(--theme-border-subtle)] pt-4"
+                      : "space-y-1"
+                  }
+                >
                   <h2 className="text-sm font-medium text-theme-fg-primary">
                     {t({
                       id: "preferences.dialog.audio.input.heading",
@@ -826,25 +820,29 @@ export function UserPreferencesDialog({
                   </p>
                 </div>
                 <AudioInputTabContent
-                  isActive={isOpen && activeTab === "audio"}
+                  isActive={isOpen && shownTab === "audio"}
                 />
               </section>
             ) : null}
 
             <section
-              id={panelIds.serversTools}
-              role="tabpanel"
-              aria-labelledby={tabIds.serversTools}
-              hidden={activeTab !== "serversTools"}
+              // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal preferences tab id
+              {...pages.panelProps("serversTools", {
+                tabId: tabIds.serversTools,
+                panelId: panelIds.serversTools,
+              })}
               className="space-y-4"
             >
               <div className="space-y-1">
-                <h2 className="text-sm font-medium text-theme-fg-primary">
-                  {t({
-                    id: "preferences.dialog.serversTools.heading",
-                    message: "MCP & Apps",
-                  })}
-                </h2>
+                {/* On a narrow screen the page title already says it. */}
+                {pages.isNarrow ? null : (
+                  <h2 className="text-sm font-medium text-theme-fg-primary">
+                    {t({
+                      id: "preferences.dialog.serversTools.heading",
+                      message: "MCP & Apps",
+                    })}
+                  </h2>
+                )}
                 <p className="text-sm text-theme-fg-secondary">
                   {t({
                     id: "preferences.dialog.serversTools.description",
@@ -854,41 +852,52 @@ export function UserPreferencesDialog({
                 </p>
               </div>
 
-              {mcpSuccess ? <Alert type="success">{mcpSuccess}</Alert> : null}
-              {mcpError ? <Alert type="error">{mcpError}</Alert> : null}
-
-              {activeTab === "serversTools" ? (
+              {shownTab === "serversTools" ? (
                 <ServersToolsPane
                   isActive={isOpen}
                   mcp={
                     mcpServersTabEnabled
                       ? {
                           onAuthorize: (serverId) => {
-                            void handleStartMcpOauth(serverId);
+                            void startMcpAuthorization(serverId);
                           },
                           onDisconnect: (serverId) => {
                             void handleDisconnectMcpOauth(serverId);
                           },
-                          authorizingServerId,
+                          selectedServerId: selectedMcpServerId,
                           disconnectingServerId,
                         }
                       : null
                   }
                   showDesktopSidecar={desktopSidecarTabEnabled}
-                />
+                >
+                  <OfficeAppsToolDecisions tools={approvalTools} />
+                </ServersToolsPane>
               ) : null}
             </section>
 
+            {budgetTabEnabled ? (
+              <section
+                {...pages.panelProps("budget", {
+                  tabId: tabIds.budget,
+                  panelId: panelIds.budget,
+                })}
+                // A tab panel on a wide screen (its role comes from
+                // panelProps); either way it has to be reachable by keyboard.
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                tabIndex={0}
+              >
+                {isOpen && shownTab === "budget" ? <BudgetPane /> : null}
+              </section>
+            ) : null}
+
             <section
-              id={panelIds.data}
-              role="tabpanel"
-              aria-labelledby={tabIds.data}
-              hidden={activeTab !== "data"}
+              {...pages.panelProps("data", {
+                tabId: tabIds.data,
+                panelId: panelIds.data,
+              })}
               className="space-y-4"
             >
-              {archiveSuccess ? (
-                <Alert type="success">{archiveSuccess}</Alert>
-              ) : null}
               {archiveError ? <Alert type="error">{archiveError}</Alert> : null}
               <Alert type="info">
                 {t({
@@ -926,13 +935,30 @@ export function UserPreferencesDialog({
                 </Button>
               </div>
             </section>
+            {disclaimersTabEnabled ? (
+              <section
+                {...pages.panelProps("disclaimers", {
+                  tabId: tabIds.disclaimers,
+                  panelId: panelIds.disclaimers,
+                })}
+                // A tab panel on a wide screen (its role comes from
+                // panelProps); either way the long text has to be reachable
+                // by keyboard to scroll.
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                tabIndex={0}
+              >
+                {isOpen && shownTab === "disclaimers" ? (
+                  <DisclaimersPane />
+                ) : null}
+              </section>
+            ) : null}
           </div>
 
-          {personalizationEnabled && activeTab === "personalization" ? (
+          {personalizationEnabled && shownTab === "personalization" ? (
             <div className="mt-3 flex justify-end gap-2 border-t border-theme-border pt-3">
               <Button
                 variant="secondary"
-                onClick={onClose}
+                onClick={handleClose}
                 disabled={isSaving}
                 type="button"
               >

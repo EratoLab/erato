@@ -21,6 +21,22 @@ export interface IndexingStatusV1Result {
   configuration?: {
     user_configuration: SidecarConfiguration;
     organization_configuration: SidecarConfiguration;
+    /**
+     * The user signed in to the client, as its Entra ID identity. The sidecar enables by default the sources that read this work account. Null or absent means unknown; sources then keep their own defaults. Clients set it on every configure; older sidecars preserve it without applying it.
+     */
+    signed_in_user?: {
+      /**
+       * Entra object id (oid).
+       */
+      user_id: string;
+      /**
+       * Entra tenant id (tid), when known.
+       */
+      tenant_id?: string | null;
+      email?: string | null;
+      user_principal_name?: string | null;
+      [k: string]: unknown;
+    } | null;
     [k: string]: unknown;
   };
   sampledAt: string;
@@ -37,7 +53,7 @@ export interface IndexingStatusV1Result {
    */
   resetInProgress?: boolean;
   /**
-   * Absolute local filesystem path of the sidecar-managed indexing root, in the sidecar OS native path syntax (not a URI). Report it even before initialization or after reset, without creating the directory. Updated implementations must include it; optional in the wire schema for compatibility with older v1 servers.
+   * Absolute local filesystem path of the sidecar-managed indexing root, in the sidecar OS native path syntax (not a URI). Report it even before initialization or after reset, without creating the directory. Updated implementations must include it, except strict-profile sidecars, which keep local paths native (DELEGATION.md); optional in the wire schema for compatibility with older v1 servers.
    */
   indexingDirectory?: string;
   [k: string]: unknown;
@@ -47,7 +63,7 @@ export interface IndexingStatusV1Result {
  */
 export interface SidecarConfiguration {
   /**
-   * Mailbox indexing overrides. Priority is explicit and independent of array order: lower numbers are processed first, with mailbox ID as a deterministic tie-breaker. Unlisted mailboxes remain enabled with priority 9007199254740991. Null inherits the other layer; an empty array explicitly uses defaults. Mailbox IDs must be unique. Disabling stops new discovery and processing but retains existing searchable data; in-flight work may finish.
+   * Legacy compatibility view of source indexing policies. Mailbox writes map to all associated sources; use indexing_sources for new clients. Disabled source data is retained but excluded from search. Priority is explicit and independent of array order: lower numbers are processed first, with mailbox ID as a deterministic tie-breaker. Unlisted mailboxes remain enabled with priority 9007199254740991. Null inherits the other layer; an empty array explicitly uses defaults. Mailbox IDs must be unique.
    */
   indexing_mailboxes?:
     | {
@@ -72,6 +88,56 @@ export interface SidecarConfiguration {
    * Global maximum document-processing starts per rolling 60 seconds, shared by all workers, kinds and generations. Retry attempts consume this budget; one extraction shared by generations consumes it once. Deletion-only cleanup does not consume it. Null or absence inherits the other layer; the sidecar default is 40. Zero is invalid and does not pause indexing.
    */
   indexing_documents_per_minute?: number | null;
+  /**
+   * Source indexing overrides keyed by sourceId from sources.list.v1. Lower priorities are processed first, independent of array order. Source IDs must be unique. Null inherits the other layer; an empty array uses source defaults. Disabling stops new discovery and processing while retaining the existing index. This is authoritative when supported; indexing_mailboxes is a legacy projection. Older sidecars may preserve this field without applying it.
+   */
+  indexing_sources?:
+    | {
+        enabled: boolean;
+        /**
+         * Indexing priority; lower numbers are processed first. Array order has no effect.
+         */
+        priority: number;
+        source_id: string;
+        [k: string]: unknown;
+      }[]
+    | null;
+  policy_guides?: PolicyGuides;
+  [k: string]: unknown;
+}
+/**
+ * Organization policy map, replaced as a whole. An empty policies map clears prior definitions. User-layer entries do not override organization policy guides.
+ */
+export interface PolicyGuides {
+  policies: {
+    [k: string]: PolicyGuide;
+  };
+  [k: string]: unknown;
+}
+export interface PolicyGuide {
+  /**
+   * Disabled definitions are retained but must not be evaluated.
+   */
+  enabled: boolean;
+  question: string;
+  /**
+   * True predicate: the content should be refused.
+   */
+  choice_refuse: string;
+  /**
+   * False predicate: the content is allowed.
+   */
+  choice_allow: string;
+  /**
+   * Ordered provider IDs, highest priority first. No automatic fallback or local resolution is implied.
+   */
+  decision_providers: string[];
+  /**
+   * Arbitrary JSON values, preserved verbatim and not sent to the model.
+   */
+  metadata: {
+    [k: string]: unknown;
+  };
   [k: string]: unknown;
 }
 export interface EffectiveIndexingConfiguration {
@@ -158,7 +224,7 @@ export interface Generation {
  * Null source/mailbox denotes an all-source aggregate. Non-null scopes are independent views, not additional documents. Null fileType denotes all file types; breakdowns apply only to file rows. There must be one 60-second and one 300-second throughput window per segment.
  */
 export interface Segment {
-  kind: "email" | "file";
+  kind: "email" | "file" | "teams_message";
   sourceId: string | null;
   mailboxId: string | null;
   fileType: ("pdf" | "office" | "text" | "image" | "email" | "archive" | "other") | null;
@@ -203,7 +269,7 @@ export interface Backlog {
   [k: string]: unknown;
 }
 /**
- * knownEligible is the sum of the five mutually exclusive revision states. stale means an older receipt exists, including an older failed receipt. pendingDeletions is separate. These counts do not imply discovery is complete.
+ * knownEligible is the sum of indexedCurrent, emptyCurrent, unindexableCurrent, missingFromLocalCacheCurrent (when reported), stale and neverProcessed. pendingDeletions is separate. These counts do not imply discovery is complete.
  */
 export interface Coverage {
   sampledAt: string;
@@ -215,6 +281,10 @@ export interface Coverage {
   neverProcessed: number | null;
   pendingDeletions: number | null;
   unavailableReason: string | null;
+  /**
+   * Current revisions whose body or attachment content is unavailable in the local cache. A separate terminal outcome from empty or unindexable. Older sidecars may omit this counter; null means unknown.
+   */
+  missingFromLocalCacheCurrent?: number | null;
   [k: string]: unknown;
 }
 /**
@@ -231,6 +301,10 @@ export interface Depth {
   pendingDocuments: number | null;
   unindexableDocuments: number | null;
   undatedDocuments: number | null;
+  /**
+   * Current-revision documents whose content is unavailable in the local cache. Older sidecars omit it.
+   */
+  missingFromLocalCacheDocuments?: number;
   unavailableReason: string | null;
   [k: string]: unknown;
 }
@@ -271,18 +345,94 @@ export interface ErrorCount {
   [k: string]: unknown;
 }
 /**
- * discoveryComplete refers to the current inventory snapshot; a successful older scan does not imply a current scan is complete.
+ * discoveryComplete refers to the current inventory snapshot; a successful older scan does not imply a current scan is complete. Older sidecars omit indexedRange.
  */
 export interface DiscoverySource {
   sourceId: string;
   mailboxId: string | null;
-  state: "notStarted" | "scanning" | "complete" | "failed" | "disabled";
+  state: "notStarted" | "scanning" | "complete" | "failed" | "disabled" | "partial";
   discoveryComplete: boolean;
   scanStartedAt: string | null;
   lastSuccessfulScanAt: string | null;
   discoveredDocuments: number | null;
   accessible: boolean;
   lastErrorCode: string | null;
+  indexedRange?: IndexedRange;
+  /**
+   * Stable source lifecycle, independent of current scan attempts and worker occupancy. Optional for older v1 implementations; clients fall back to legacy derivation.
+   */
+  lifecycle?: "scanning" | "indexing" | "current" | "disabled" | "stopped" | "unavailable" | "blocked" | "partial";
+  /**
+   * Durable inventory milestone. Enumeration reached the end; deletion reconciliation may still be deferred. Retained across scans and process restarts, cleared with a fresh catalog.
+   */
+  lastEnumeratedAt?: string | null;
+  health?: {
+    failureSince: string | null;
+    consecutiveFailures: number;
+    [k: string]: unknown;
+  };
+  [k: string]: unknown;
+}
+/**
+ * Period of this source's dated documents that search can rely on, measured in the active generation with search visibility rules. Every document dated inside the range is searchable or terminal.
+ */
+export interface IndexedRange {
+  /**
+   * Oldest bound of the range. Null when no range can be claimed; unavailableReason says why.
+   */
+  from: IndexedRangeBoundary | null;
+  /**
+   * Newest bound, set only while newer documents are still queued (pendingNewer). Null means the range reaches observedAt.
+   */
+  through: IndexedRangeBoundary | null;
+  /**
+   * When the sidecar last confirmed the local store: the end of a complete enumeration or a passed unchanged-store check. Null before the first complete enumeration.
+   */
+  observedAt: string | null;
+  /**
+   * Unprocessed dated documents newer than the range. Zero when through is null.
+   */
+  pendingNewer: number | null;
+  /**
+   * Unprocessed dated documents older than the range, or all of them when from is null.
+   */
+  olderPending: number | null;
+  /**
+   * Documents inside the range that ended unindexable or missing from the local cache. They do not break the range.
+   */
+  unsearchable: number | null;
+  /**
+   * Documents without a usable date, in any state. They are excluded from the range.
+   */
+  undated: number | null;
+  /**
+   * Which document date the bounds use, such as emailReceivedAtThenSentAt or teamsMessageTimestamp. Extensible.
+   */
+  dateBasis: string;
+  /**
+   * localStore when the sidecar enumerates a complete local store, syncCache when it enumerates the complete local cache of a synchronizing client, cacheObservations when it sees only what the application cached. Extensible; clients treat unknown values as cacheObservations.
+   */
+  inventory: string;
+  /**
+   * Why from is null, such as not_enumerated or no_searchable_documents. Null when a range is claimed.
+   */
+  unavailableReason: string | null;
+  /**
+   * Whether the latest inventory is complete. False means no contiguous date coverage is guaranteed; searchable documents remain usable.
+   */
+  inventoryComplete?: boolean;
+  /**
+   * Visible documents with indexed or empty receipts, including undated documents. Independent of inventory completeness and the known extraction backlog.
+   */
+  searchableDocuments?: number;
+  [k: string]: unknown;
+}
+/**
+ * A document date bounding the indexed range; inclusive says whether documents dated exactly at it are inside the range.
+ */
+export interface IndexedRangeBoundary {
+  at: string;
+  inclusive: boolean;
   [k: string]: unknown;
 }
 export interface SearchStatistics {

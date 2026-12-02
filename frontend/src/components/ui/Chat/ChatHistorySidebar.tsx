@@ -1,8 +1,17 @@
 "use client";
 
 import { plural, t } from "@lingui/core/macro";
+import { skipToken } from "@tanstack/react-query";
 import clsx from "clsx";
-import { memo, useRef, useState, useEffect, useCallback, useMemo } from "react";
+import {
+  Fragment,
+  memo,
+  useRef,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { useNavigate, useLocation } from "react-router-dom";
 
@@ -12,28 +21,63 @@ import {
   componentRegistry,
   resolveComponentOverride,
 } from "@/config/componentRegistry";
+import { discardComposeDraftsOnUnload } from "@/hooks/chat/composeDraftReloadKeeper";
 import {
   hasActiveFilters,
   useChatHistoryFilterFoldback,
-  useSanitizedChatHistoryFilters,
 } from "@/hooks/chat/store/chatHistoryFilterStore";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
 import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
 import { useGenerationIndicatorCount } from "@/hooks/chat/useGenerationIndicatorCount";
-import { useGroupedChatSessions } from "@/hooks/chat/useGroupedChatSessions";
-import { useResponsiveCollapsedMode, useThemedIcon } from "@/hooks/ui";
+import {
+  useGroupedChatSessions,
+  useGroupedLoadMorePaused,
+} from "@/hooks/chat/useGroupedChatSessions";
+import { useScheduledFailureAlertShown } from "@/hooks/scheduled/useScheduledItems";
+import {
+  useIsNarrowScreen,
+  useResponsiveCollapsedMode,
+  useThemedIcon,
+} from "@/hooks/ui";
+import { useMergedRef } from "@/hooks/ui/useMergedRef";
 import { usePersistedState } from "@/hooks/usePersistedState";
-import { useAssistantHubConfig } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { settingsOpenLocation } from "@/lib/disclaimersSettingsLink";
+import {
+  useAssistantHubConfig,
+  useChatDetail,
+} from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { claimLeftEdge, LEFT_EDGE_SWIPE_CAPABILITY } from "@/lib/hostLeftEdge";
+import { hostShellWithCapability } from "@/lib/hostShell";
+import { TOP_BAR_BUTTON_KIND } from "@/lib/shell/contract/topBarButtons";
+import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
+import { chatListSections } from "@/lib/shell/panel/chatListSections";
+import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
+import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
+import {
+  NativeTopBarButtons,
+  useTopBarButton,
+} from "@/lib/shell/topBar/useTopBarButtons";
 import {
   useAssistantsFeature,
+  useScheduledFeature,
   useSidebarFeature,
 } from "@/providers/FeatureConfigProvider";
+import { mapApiUserProfileToUiProfile } from "@/utils/adapters/userProfileAdapter";
 import { UNTITLED_BACKEND_SENTINEL } from "@/utils/chat/recentChatSession";
+import { getAssistantUrl } from "@/utils/chat/urlUtils";
 import { createLogger } from "@/utils/debugLogger";
+import { isImeComposing } from "@/utils/isImeComposing";
 
 import { ChatHistoryFilterMenu } from "./ChatHistoryFilterMenu";
-import { ChatHistoryList, ChatHistoryListSkeleton } from "./ChatHistoryList";
-import { FrequentAssistantsList } from "./FrequentAssistantsList";
+import {
+  ChatHistoryList,
+  ChatHistoryListSkeleton,
+  DEFAULT_PINNED_CHATS_LIMIT,
+} from "./ChatHistoryList";
+import {
+  FREQUENT_ASSISTANTS_LIMIT,
+  FrequentAssistantsList,
+} from "./FrequentAssistantsList";
 import { SidebarBand } from "./SidebarBand";
 import {
   parsePersistedBoolean,
@@ -49,21 +93,20 @@ import {
   useApplySidebarWidth,
 } from "./SidebarResizeHandle";
 import { SidebarToggle } from "./SidebarToggle";
+import { useSidebarPushesPage } from "./sidebarPage";
+import { useChatHistoryFilterMenu } from "./useChatHistoryFilterMenu";
+import { useSidebarDrawerSwipe } from "./useSidebarDrawerSwipe";
+import { Button } from "../Controls/Button";
 import { UserProfileThemeDropdown } from "../Controls/UserProfileThemeDropdown";
-import { SidecarIndexingCard } from "../DesktopSidecar/SidecarIndexingCard";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
-import {
-  SidebarToggleIcon,
-  SearchIcon,
-  EditIcon,
-  PlusIcon,
-  ResolvedIcon,
-} from "../icons";
+import { SidebarToggleIcon, ResolvedIcon } from "../icons";
+import { ERATO_GEOMETRY_CLASS } from "../styles/geometryClassNames";
 
 import type { SidebarToggleSurface } from "./SidebarToggle";
 import type { UserProfile } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { NativeChatListPanelInput } from "@/lib/shell/panel/useNativeChatListPanel";
 import type { ChatSession } from "@/types/chat";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 
 // Create logger for this component
 const logger = createLogger("UI", "ChatHistorySidebar");
@@ -85,37 +128,51 @@ const GENERATION_ANNOUNCE_DEBOUNCE_MS = 1000;
  * it is aria-hidden.
  */
 const SidebarExpandToggle = ({
+  ref,
   surface,
   onToggle,
   className,
   children,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   surface: SidebarToggleSurface;
   onToggle?: () => void;
   className?: string;
   children?: ReactNode;
 }) => {
   const attentionCount = useGenerationIndicatorCount();
+  const own = useRef<HTMLButtonElement | null>(null);
+  const element = useMergedRef(own, ref);
+  const label =
+    attentionCount > 0
+      ? t({
+          id: "chat.history.generation.expandWithAttention",
+          message: plural(attentionCount, {
+            one: "expand sidebar, # chat needs attention",
+            other: "expand sidebar, # chats need attention",
+          }),
+        })
+      : t`expand sidebar`;
+  // The floating one a host app may draw as its own glass button; this one
+  // then keeps its place unseen.
+  const appDraws = useTopBarButton(
+    TOP_BAR_BUTTON_KIND.panel,
+    own,
+    surface === "floating" && onToggle
+      ? { label, badge: attentionCount, onTap: onToggle }
+      : null,
+  );
 
   return (
     <SidebarToggle
+      ref={element}
       surface={surface}
       expanded={false}
       onClick={onToggle}
-      label={
-        attentionCount > 0
-          ? t({
-              id: "chat.history.generation.expandWithAttention",
-              message: plural(attentionCount, {
-                one: "expand sidebar, # chat needs attention",
-                other: "expand sidebar, # chats need attention",
-              }),
-            })
-          : t`expand sidebar`
-      }
+      label={label}
       attentionCount={attentionCount}
       badgeTestId="sidebar-generation-badge"
-      className={className}
+      className={clsx(className, appDraws && "invisible")}
     >
       {children}
     </SidebarToggle>
@@ -153,6 +210,11 @@ export interface ChatHistorySidebarProps {
   hasMoreSessions?: boolean;
   isLoadingMoreSessions?: boolean;
   onLoadMoreSessions?: () => void;
+  /**
+   * The page rendered beside the sidebar (see `useSidebarPage`). On a narrow
+   * screen a drag moves it with the sidebar.
+   */
+  pageRef?: RefObject<HTMLElement | null>;
 }
 
 const SidebarLogo = memo<{
@@ -202,13 +264,21 @@ const SidebarLogo = memo<{
 SidebarLogo.displayName = "SidebarLogo";
 
 const ChatHistoryHeader = memo<{
+  collapseToggleRef?: Ref<HTMLButtonElement>;
   collapsed: boolean;
   isSlimMode: boolean;
   onToggleCollapse?: () => void;
   showTitle?: boolean;
   sidebarLogoPath?: string | null;
 }>(
-  ({ collapsed, isSlimMode, onToggleCollapse, showTitle, sidebarLogoPath }) => (
+  ({
+    collapseToggleRef,
+    collapsed,
+    isSlimMode,
+    onToggleCollapse,
+    showTitle,
+    sidebarLogoPath,
+  }) => (
     <SidebarBand edge="header">
       {/* In slim mode, show logo with hover toggle or just toggle button */}
       {isSlimMode && (
@@ -238,6 +308,7 @@ const ChatHistoryHeader = memo<{
           )}
         >
           <SidebarToggle
+            ref={collapseToggleRef}
             surface="flush"
             expanded
             onClick={onToggleCollapse}
@@ -261,27 +332,35 @@ const ChatHistoryHeader = memo<{
 // eslint-disable-next-line lingui/no-unlocalized-strings
 ChatHistoryHeader.displayName = "ChatHistoryHeader";
 
+const useNewChatIconId = () =>
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal theme icon identifiers, not user-facing text
+  useThemedIcon("navigation", "newChat");
+
+const logNewChat = () => logger.log("[CHAT_FLOW] New chat item clicked");
+
 /** Exported for the add-in's history drawer, which renders the same row. */
 export const NewChatItem = memo<{
   onNewChat?: () => void;
   isSlimMode?: boolean;
 }>(({ onNewChat, isSlimMode = false }) => {
-  // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal theme icon identifiers, not user-facing text
-  const newChatIconId = useThemedIcon("navigation", "newChat");
+  const newChatIconId = useNewChatIconId();
 
   return (
     <SidebarNavigationItem
-      label={t`New Chat`}
+      label={panelTexts.newChat()}
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal route path
+      href="/chat/new"
+      data-ui="sidebar-new-chat-item"
       icon={
         <ResolvedIcon
           iconId={newChatIconId}
-          fallbackIcon={PlusIcon}
+          fallbackIcon={CHAT_LIST_ICONS.newChat}
           className={sidebarNavigationIconClassName}
         />
       }
       isSlimMode={isSlimMode}
       onClick={() => {
-        logger.log("[CHAT_FLOW] New chat item clicked");
+        logNewChat();
         onNewChat?.();
       }}
     />
@@ -300,11 +379,11 @@ const SearchNavigationItem = memo<{
 
   return (
     <SidebarNavigationItem
-      label={t`Search`}
+      label={panelTexts.search()}
       icon={
         <ResolvedIcon
           iconId={searchIconId}
-          fallbackIcon={SearchIcon}
+          fallbackIcon={CHAT_LIST_ICONS.search}
           className={sidebarNavigationIconClassName}
         />
       }
@@ -334,11 +413,11 @@ const AssistantsNavigationItem = memo<{
 
   return (
     <SidebarNavigationItem
-      label={t`Assistants`}
+      label={panelTexts.assistants()}
       icon={
         <ResolvedIcon
           iconId={assistantsIconId}
-          fallbackIcon={EditIcon}
+          fallbackIcon={CHAT_LIST_ICONS.assistants}
           className={sidebarNavigationIconClassName}
         />
       }
@@ -357,18 +436,80 @@ const AssistantsNavigationItem = memo<{
 // eslint-disable-next-line lingui/no-unlocalized-strings
 AssistantsNavigationItem.displayName = "AssistantsNavigationItem";
 
+const ScheduledNavigationItem = memo<{
+  onScheduled?: () => void;
+  isOnScheduledPage?: boolean;
+  isSlimMode?: boolean;
+}>(({ onScheduled, isOnScheduledPage, isSlimMode = false }) => {
+  const scheduledIconId = useThemedIcon("navigation", "scheduled");
+  const failureAlertShown = useScheduledFailureAlertShown();
+
+  return (
+    <SidebarNavigationItem
+      label={panelTexts.scheduled()}
+      warning={failureAlertShown ? panelTexts.scheduledFailed() : undefined}
+      icon={
+        <ResolvedIcon
+          iconId={scheduledIconId}
+          fallbackIcon={CHAT_LIST_ICONS.scheduled}
+          className={sidebarNavigationIconClassName}
+        />
+      }
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal route path
+      href="/scheduled"
+      active={isOnScheduledPage}
+      isSlimMode={isSlimMode}
+      onClick={() => onScheduled?.()}
+      data-ui="sidebar-scheduled-item"
+    />
+  );
+});
+
+// eslint-disable-next-line lingui/no-unlocalized-strings
+ScheduledNavigationItem.displayName = "ScheduledNavigationItem";
+
+/**
+ * New Chat where a thumb reaches it, for the drawer on a narrow screen; the
+ * row at the top stays for the sidebar beside the page.
+ */
+const NewChatButton = ({ onNewChat }: { onNewChat: () => void }) => {
+  const newChatIconId = useNewChatIconId();
+  return (
+    <Button
+      variant="primary"
+      shape="pill"
+      icon={
+        <ResolvedIcon
+          iconId={newChatIconId}
+          fallbackIcon={CHAT_LIST_ICONS.newChat}
+          className="size-4"
+        />
+      }
+      onClick={() => {
+        logNewChat();
+        onNewChat();
+      }}
+      data-ui="sidebar-new-chat-button"
+    >
+      {panelTexts.newChat()}
+    </Button>
+  );
+};
+
 const ChatHistoryFooter = memo<{
   userProfile?: UserProfile;
   onSignOut: () => void;
+  onNewChat?: () => void;
   isSlimMode?: boolean;
-}>(({ userProfile, onSignOut }) => (
-  <SidebarBand edge="footer" className="items-center">
+}>(({ userProfile, onSignOut, onNewChat }) => (
+  <SidebarBand edge="footer" className="items-center gap-2">
+    {onNewChat && <NewChatButton onNewChat={onNewChat} />}
     {/* The trigger's rail-column margin holds in both modes, so the slim
         rail needs no extra centering here. */}
     <UserProfileThemeDropdown
       userProfile={userProfile}
       onSignOut={onSignOut}
-      className="flex w-full items-center"
+      className={clsx("flex items-center", onNewChat ? "ml-auto" : "w-full")}
     />
   </SidebarBand>
 ));
@@ -382,16 +523,13 @@ export const NoFilterMatchesRow = () => (
     className="sidebar-content-col-geometry py-2 pr-3 text-xs text-theme-fg-muted"
     data-testid="chat-history-no-filter-matches"
   >
-    {t({
-      id: "chat.history.filterMenu.noMatches",
-      message: "No chats match the current filters",
-    })}
+    {panelTexts.noFilterMatches()}
   </p>
 );
 
 const ErrorDisplay = ({ error }: { error: Error }) => (
   <div className="flex flex-col items-center justify-center p-4 text-theme-error-fg">
-    <p className="font-medium">{t`Something went wrong`}</p>
+    <p className="font-medium">{panelTexts.failed()}</p>
     <p className="text-sm">{error.message}</p>
     <CopyErrorButton error={error} className="mt-3" />
   </div>
@@ -414,13 +552,14 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     onSessionShare,
     pinnedSessions = [],
     onSessionPin,
-    pinnedChatsLimit = 5,
+    pinnedChatsLimit = DEFAULT_PINNED_CHATS_LIMIT,
     isLoading,
     error,
     userProfile,
     hasMoreSessions = false,
     isLoadingMoreSessions = false,
     onLoadMoreSessions,
+    pageRef,
   }) => {
     const ref = useRef<HTMLElement>(null);
     const navigate = useNavigate();
@@ -433,11 +572,16 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     const isOnAssistantsPage =
       location.pathname.startsWith(assistantsRoute) ||
       location.pathname.startsWith(assistantHubRoute);
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- Internal route path
+    const scheduledRoute = "/scheduled";
+    const isOnScheduledPage = location.pathname.startsWith(scheduledRoute);
+    const { enabled: scheduledEnabled } = useScheduledFeature();
 
     // Get sidebar configuration
     // Logo env overrides are resolved by ThemeProvider, which also decides
     // whether the file exists; only the collapse mode is read here.
-    const { collapsedMode } = useSidebarFeature();
+    const { collapsedMode, chatHistorySources, chatHistoryFiltersEnabled } =
+      useSidebarFeature();
 
     // Get responsive collapsed mode (forces hidden on mobile even if config is slim)
     const effectiveCollapsedMode = useResponsiveCollapsedMode(collapsedMode);
@@ -450,6 +594,92 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     const isHiddenMode = useMemo(
       () => collapsed && effectiveCollapsedMode === "hidden",
       [collapsed, effectiveCollapsedMode],
+    );
+
+    // On a narrow screen the open sidebar pushes the page aside; after a
+    // pick in it the person wants to see where they went.
+    const isNarrowScreen = useIsNarrowScreen();
+    const isDrawerOpen = useSidebarPushesPage(collapsed);
+    const closeDrawerAfterPick = useCallback(() => {
+      if (isDrawerOpen) {
+        onToggleCollapse?.();
+      }
+    }, [isDrawerOpen, onToggleCollapse]);
+
+    const expandToggleRef = useRef<HTMLButtonElement>(null);
+    const collapseToggleRef = useRef<HTMLButtonElement>(null);
+    const dismissDrawer = useCallback(
+      () => onToggleCollapse?.(),
+      [onToggleCollapse],
+    );
+    // Phone browsers keep the left edge for their own back swipe; a host app
+    // can hand it to the page, and then a drag from it opens the drawer.
+    const [edgeShell] = useState(() =>
+      hostShellWithCapability(LEFT_EDGE_SWIPE_CAPABILITY, 1),
+    );
+    const scrimRef = useRef<HTMLDivElement>(null);
+    const edgeRef = useRef<HTMLDivElement>(null);
+    const openDrawer = useCallback(
+      () => onToggleCollapse?.(),
+      [onToggleCollapse],
+    );
+    // The open drawer makes the page inert, so focus goes into the drawer;
+    // once it closes, focus left in it (or dropped to the body by inert)
+    // would sit on a control that has slid out of view, so it goes to the
+    // control that opens the drawer again. Focus elsewhere stays.
+    const wasDrawerOpenRef = useRef(isDrawerOpen);
+    useEffect(() => {
+      if (wasDrawerOpenRef.current === isDrawerOpen) {
+        return;
+      }
+      wasDrawerOpenRef.current = isDrawerOpen;
+      const active = document.activeElement;
+      const inDrawer = Boolean(active && ref.current?.contains(active));
+      if (isDrawerOpen) {
+        if (!inDrawer) {
+          collapseToggleRef.current?.focus({ preventScroll: true });
+        }
+      } else if (inDrawer || !active || active === document.body) {
+        expandToggleRef.current?.focus({ preventScroll: true });
+      }
+    }, [isDrawerOpen]);
+    useEffect(() => {
+      if (!isDrawerOpen) {
+        return;
+      }
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          isImeComposing(event)
+        ) {
+          return;
+        }
+        // A menu or dialog over the drawer takes its Escape first; its own
+        // document listener may run after this one.
+        if (
+          event.target instanceof Element &&
+          event.target.closest(
+            '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]',
+          )
+        ) {
+          return;
+        }
+        dismissDrawer();
+      };
+      document.addEventListener("keydown", handleKeyDown);
+      return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [isDrawerOpen, dismissDrawer]);
+    const handleNewChatPick = useCallback(() => {
+      onNewChat?.();
+      closeDrawerAfterPick();
+    }, [onNewChat, closeDrawerAfterPick]);
+    const handleSessionPick = useCallback(
+      (sessionId: string) => {
+        onSessionSelect(sessionId);
+        closeDrawerAfterPick();
+      },
+      [onSessionSelect, closeDrawerAfterPick],
     );
 
     // Get theme information
@@ -498,11 +728,33 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       (state) => state.statusByChatId,
     );
 
-    const filterCapabilities = { assistantsEnabled, delegationEnabled };
+    // The same object while its values hold: the app's panel describes the
+    // list again whenever it changes.
+    const filterCapabilities = useMemo(
+      () => ({
+        enabled: chatHistoryFiltersEnabled,
+        assistantsEnabled,
+        delegationEnabled,
+        availableSources: chatHistorySources,
+      }),
+      [
+        chatHistoryFiltersEnabled,
+        assistantsEnabled,
+        delegationEnabled,
+        chatHistorySources,
+      ],
+    );
     useChatHistoryFilterFoldback(filterCapabilities);
 
-    const chatHistoryFilters =
-      useSanitizedChatHistoryFilters(filterCapabilities);
+    const { filters: chatHistoryFilters, pick: pickFilter } =
+      useChatHistoryFilterMenu(filterCapabilities);
+    const filterMenu = chatHistoryFiltersEnabled ? (
+      <ChatHistoryFilterMenu
+        assistantsEnabled={assistantsEnabled}
+        delegationEnabled={delegationEnabled}
+        availableSources={chatHistorySources}
+      />
+    ) : undefined;
     // Grouped-mode collapse state is per-mount on purpose: date-bucket keys
     // churn daily, so persisting them would accumulate stale entries.
     const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<
@@ -524,15 +776,42 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       chatHistoryFilters.groupBy,
     );
 
-    // The infinite-scroll sentinel must sit inside a visible list, so it
-    // follows the last still-expanded group rather than simply the last one.
-    // With every group collapsed there is no sentinel at all.
-    const lastExpandedGroupKey = useMemo(
-      () =>
-        recentChatGroups.findLast((group) => !collapsedGroupKeys.has(group.key))
-          ?.key ?? null,
-      [recentChatGroups, collapsedGroupKeys],
+    const isLoadMorePaused = useGroupedLoadMorePaused(
+      recentChatGroups,
+      collapsedGroupKeys,
+      isLoadingMoreSessions,
     );
+    const chatList = useMemo(
+      (): NativeChatListPanelInput["list"] => ({
+        pinned: onSessionPin ? pinnedSessions : null,
+        recent:
+          chatHistoryFilters.groupBy === "none"
+            ? { chats: sessions, folded: !isRecentChatsExpanded }
+            : {
+                groups: recentChatGroups.map((group) => ({
+                  key: group.key,
+                  label: group.label,
+                  chats: group.sessions,
+                  folded: collapsedGroupKeys.has(group.key),
+                })),
+              },
+      }),
+      [
+        onSessionPin,
+        pinnedSessions,
+        chatHistoryFilters.groupBy,
+        sessions,
+        isRecentChatsExpanded,
+        recentChatGroups,
+        collapsedGroupKeys,
+      ],
+    );
+    const listSections = chatListSections({
+      ...chatList,
+      filters: filterMenu !== undefined,
+      filtered: hasActiveFilters(chatHistoryFilters),
+      loadMorePaused: isLoadMorePaused,
+    });
 
     // Tab title is owned here rather than by ChatHistoryList: several list
     // instances render at once (pinned + one per group), and an instance not
@@ -548,12 +827,21 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
           : undefined,
       [sessions, pinnedSessions, currentSessionId],
     );
+    // Delegated runs and chats hidden by filters may have no listing row.
+    // Fetch their own details so a direct link still gets a browser title.
+    const { data: currentChatDetail } = useChatDetail(
+      currentSessionId && !currentSession
+        ? { pathParams: { chatId: currentSessionId } }
+        : skipToken,
+    );
     const rawCurrentTitle =
-      currentSession?.titleResolved ?? currentSession?.title;
+      currentSession?.titleResolved ??
+      currentSession?.title ??
+      currentChatDetail?.title_resolved;
     const currentSessionTitle =
       rawCurrentTitle && rawCurrentTitle !== UNTITLED_BACKEND_SENTINEL
         ? rawCurrentTitle
-        : (currentTitleHint ?? currentSession?.title);
+        : (currentTitleHint ?? rawCurrentTitle);
 
     useEffect(() => {
       if (typeof currentSessionTitle === "undefined") {
@@ -563,54 +851,10 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       document.title = `${currentSessionTitle} - ${pageTitle}`;
     }, [currentSessionTitle]);
 
-    // Screen-reader summary of generation activity, excluding the chat the
-    // user is viewing.
-    const generationLiveSummary = useMemo(() => {
-      let running = 0;
-      let finished = 0;
-      let errored = 0;
-      for (const [chatId, status] of Object.entries(generationStatusByChatId)) {
-        if (!status || chatId === currentSessionId) continue;
-        if (status.kind === "running") running += 1;
-        else if (status.kind === "finished") finished += 1;
-        else if (status.kind === "error") errored += 1;
-      }
-      const parts: string[] = [];
-      if (running > 0) {
-        parts.push(
-          t({
-            id: "chat.history.generation.liveRunning",
-            message: plural(running, {
-              one: "# chat generating",
-              other: "# chats generating",
-            }),
-          }),
-        );
-      }
-      if (finished > 0) {
-        parts.push(
-          t({
-            id: "chat.history.generation.liveFinished",
-            message: plural(finished, {
-              one: "# chat finished",
-              other: "# chats finished",
-            }),
-          }),
-        );
-      }
-      if (errored > 0) {
-        parts.push(
-          t({
-            id: "chat.history.generation.liveError",
-            message: plural(errored, {
-              one: "# chat failed",
-              other: "# chats failed",
-            }),
-          }),
-        );
-      }
-      return parts.join(", ");
-    }, [generationStatusByChatId, currentSessionId]);
+    const generationLiveSummary = useMemo(
+      () => generationSummary(generationStatusByChatId, currentSessionId),
+      [generationStatusByChatId, currentSessionId],
+    );
 
     // Debounced so a burst of transitions produces one announcement.
     const [generationAnnouncement, setGenerationAnnouncement] = useState("");
@@ -641,6 +885,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
 
       try {
         const signOutUrl = "/oauth2/sign_out"; // eslint-disable-line lingui/no-unlocalized-strings
+        discardComposeDraftsOnUnload();
         window.location.href = signOutUrl;
 
         setTimeout(() => {
@@ -655,12 +900,127 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     const handleSearchClick = useCallback(() => {
       logger.log("[CHAT_FLOW] Navigating to search page");
       navigate("/search");
-    }, [navigate]);
+      closeDrawerAfterPick();
+    }, [navigate, closeDrawerAfterPick]);
 
     const handleAssistantsClick = useCallback(() => {
       logger.log("[ASSISTANTS_FLOW] Navigating to assistants page");
       navigate(assistantsLandingRoute);
-    }, [assistantsLandingRoute, navigate]);
+      closeDrawerAfterPick();
+    }, [assistantsLandingRoute, navigate, closeDrawerAfterPick]);
+
+    const handleScheduledClick = useCallback(() => {
+      navigate(scheduledRoute);
+      closeDrawerAfterPick();
+    }, [navigate, closeDrawerAfterPick]);
+
+    const handleRecentAssistantPick = useCallback(
+      (assistantId: string) => {
+        navigate(getAssistantUrl(assistantId));
+        closeDrawerAfterPick();
+      },
+      [navigate, closeDrawerAfterPick],
+    );
+
+    const nativePanel = useNativeChatListPanel({
+      enabled:
+        isNarrowScreen &&
+        onToggleCollapse !== undefined &&
+        componentRegistry.ChatHistoryList == null,
+      list: chatList,
+      folds: {
+        pinned: !isPinnedChatsExpanded,
+        assistants: !isAssistantsExpanded,
+      },
+      setFolded: {
+        pinned: (folded) => setIsPinnedChatsExpanded(!folded),
+        recent: (folded) => setIsRecentChatsExpanded(!folded),
+        assistants: (folded) => setIsAssistantsExpanded(!folded),
+        group: (key, folded) => setGroupExpanded(key, !folded),
+      },
+      filter: chatHistoryFiltersEnabled
+        ? {
+            values: chatHistoryFilters,
+            capabilities: filterCapabilities,
+            pick: pickFilter,
+          }
+        : null,
+      more: {
+        hasMore: hasMoreSessions,
+        loading: isLoadingMoreSessions,
+        paused: isLoadMorePaused,
+      },
+      isLoading,
+      error,
+      currentSessionId: currentSessionId === "" ? null : currentSessionId,
+      showTimestamps,
+      rows: {
+        onSessionArchive,
+        onSessionUnarchive,
+        onSessionEditTitle,
+        onSessionShare,
+        onSessionPin,
+        pinnedChatsCount: pinnedSessions.length,
+        pinnedChatsLimit,
+      },
+      navigation: {
+        activePage: isOnSearchPage
+          ? "search"
+          : isOnAssistantsPage
+            ? "assistants"
+            : isOnScheduledPage
+              ? "scheduled"
+              : null,
+        assistants: showAssistantsNavigation,
+        scheduled: scheduledEnabled,
+        recentAssistants: {
+          shown: assistantsEnabled && assistantsShowRecent,
+          collapsible: assistantsShowRecentCollapsible,
+        },
+      },
+      accountName: mapApiUserProfileToUiProfile(userProfile)?.name,
+      on: {
+        selectSession: handleSessionPick,
+        newChat: handleNewChatPick,
+        header: {
+          search: handleSearchClick,
+          assistants: handleAssistantsClick,
+          scheduled: handleScheduledClick,
+        },
+        assistant: handleRecentAssistantPick,
+        loadMore: onLoadMoreSessions,
+        // The settings dialog stays the web account menu's, mounted while
+        // its drawer is out of view.
+        settings: () =>
+          navigate(settingsOpenLocation(location), { replace: true }),
+        signOut: handleSignOut,
+      },
+    });
+    // While the app draws the list as its own panel, the left edge and the
+    // gesture for a side panel are the app's, and the web drawer stays shut.
+    const drawerEdgeShell =
+      isNarrowScreen && onToggleCollapse && !nativePanel.drawn
+        ? edgeShell
+        : null;
+    const edgeOpensDrawer = drawerEdgeShell !== null;
+    useEffect(
+      () => (drawerEdgeShell ? claimLeftEdge(drawerEdgeShell) : undefined),
+      [drawerEdgeShell],
+    );
+    useSidebarDrawerSwipe({
+      enabled:
+        isNarrowScreen && Boolean(onToggleCollapse) && !nativePanel.drawn,
+      isOpen: isDrawerOpen,
+      drawerRef: ref,
+      scrimRef,
+      edgeRef,
+      pageRef,
+      onOpen: openDrawer,
+      onClose: dismissDrawer,
+    });
+    useEffect(() => {
+      if (nativePanel.drawn && isDrawerOpen) dismissDrawer();
+    }, [nativePanel.drawn, isDrawerOpen, dismissDrawer]);
 
     // Width is runtime state (slim vs expanded); the surface lives in
     // .sidebar-skin so [data-ui="sidebar"] stays themeable. The override
@@ -672,6 +1032,9 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
         width: isSlimMode
           ? "var(--theme-layout-sidebar-slim-width)"
           : "var(--sidebar-width-override, var(--theme-layout-sidebar-width))",
+        // A large text size scales the rem width past a narrow screen; a
+        // strip beside the drawer stays to tap it closed.
+        maxWidth: "calc(100vw - 3rem)",
       }),
       [isSlimMode],
     );
@@ -695,21 +1058,78 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
           >
             {generationAnnouncement}
           </div>
+          {edgeOpensDrawer && (
+            <div
+              ref={edgeRef}
+              aria-hidden="true"
+              className={clsx(
+                "viewport-layer fixed inset-y-0 left-0 z-[43] w-[calc(var(--safe-area-left,0px)+20px)] touch-none",
+                !isHiddenMode && "pointer-events-none",
+              )}
+              data-ui="sidebar-edge"
+              data-testid="sidebar-edge"
+            />
+          )}
+          {/* The round buttons over the page's top, Share among them, for a
+              host app that draws them: mounted with the sidebar, which every
+              page with the floating toggle has. A kit's own content in that
+              row on a chat keeps the row the page's on every page, so it
+              looks the same everywhere. */}
+          <NativeTopBarButtons
+            kitRow={componentRegistry.ChatTopLeftAccessory != null}
+          />
           {/* Placement stays here: the add-in's floating trigger disagrees
               about the z-index. */}
           {isHiddenMode && (
             <SidebarExpandToggle
+              ref={expandToggleRef}
               surface="floating"
-              onToggle={onToggleCollapse}
-              className="absolute left-2 top-2 z-30"
+              onToggle={nativePanel.drawn ? nativePanel.open : onToggleCollapse}
+              className="absolute left-2 top-2 z-[43] touch-phone:left-[var(--phone-edge-inset)]"
+            />
+          )}
+
+          {/* On a narrow screen the open sidebar pushes the page aside, and
+              this lies over what stays in view of it. Stacking there: the
+              sidebar 40, the page 41, this 42, the edge strip and the
+              floating toggle 43. A tap here only closes the sidebar; the
+              control underneath never gets that tap. */}
+          {isNarrowScreen && (
+            <div
+              ref={scrimRef}
+              role="presentation"
+              // A press here leaves focus where it is, so the close sees it
+              // was in the drawer even where a browser keeps a focused page
+              // control out of the inert rule.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={dismissDrawer}
+              className={clsx(
+                "viewport-layer fixed inset-0 z-[42] touch-pan-y",
+                ERATO_GEOMETRY_CLASS.sidebarScrimGeometry,
+                ERATO_GEOMETRY_CLASS.sidebarScrimSkin,
+                "transition-[opacity,transform] duration-300 ease-in-out motion-reduce:transition-none",
+                isDrawerOpen ? "opacity-100" : "pointer-events-none opacity-0",
+              )}
+              data-sidebar-pushed={isDrawerOpen ? "" : undefined}
+              data-ui="sidebar-scrim"
+              data-testid="sidebar-scrim"
             />
           )}
 
           <aside
             ref={ref}
             className={clsx(
-              "flex h-full flex-col border-r",
-              "fixed inset-y-0 left-0 z-40",
+              "flex h-full flex-col",
+              // On a narrow screen the pushed page's shadow is the edge.
+              !isNarrowScreen && "border-r",
+              // Fixed, so the app's safe-area padding does not reach it. It
+              // starts beside the left inset, where the page's margin for it
+              // starts too.
+              "viewport-layer fixed inset-y-0 left-[var(--safe-area-left)] z-40",
+              // A sideways drag stays the drawer's to cancel; see
+              // useSidebarDrawerSwipe.
+              isNarrowScreen && "touch-pan-y",
+              "pb-[var(--safe-area-bottom)] pt-[var(--safe-area-top)]",
               "transition-[width,transform,opacity] duration-300 ease-in-out motion-reduce:transition-none",
               // Hidden mode: slide completely off-screen
               isHiddenMode && "pointer-events-none -translate-x-full opacity-0",
@@ -719,12 +1139,17 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
               className,
             )}
             style={sidebarShellStyle}
+            data-pushes-page={isNarrowScreen ? "" : undefined}
+            // Slid out of view on a narrow screen: out of reach for Tab and
+            // screen readers too.
+            inert={isNarrowScreen && isHiddenMode ? true : undefined}
             data-ui="sidebar"
             data-sidebar-mode={
               isHiddenMode ? "hidden" : isSlimMode ? "slim" : "expanded"
             }
           >
             <ChatHistoryHeader
+              collapseToggleRef={collapseToggleRef}
               collapsed={collapsed}
               isSlimMode={isSlimMode}
               onToggleCollapse={onToggleCollapse}
@@ -733,7 +1158,12 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
             />
             <div className="flex min-h-0 flex-1 flex-col">
               {/* New Chat Item */}
-              <NewChatItem onNewChat={onNewChat} isSlimMode={isSlimMode} />
+              {!isNarrowScreen && (
+                <NewChatItem
+                  onNewChat={handleNewChatPick}
+                  isSlimMode={isSlimMode}
+                />
+              )}
 
               {/* Search Navigation Item */}
               <SearchNavigationItem
@@ -751,6 +1181,14 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                 />
               )}
 
+              {scheduledEnabled && (
+                <ScheduledNavigationItem
+                  onScheduled={handleScheduledClick}
+                  isOnScheduledPage={isOnScheduledPage}
+                  isSlimMode={isSlimMode}
+                />
+              )}
+
               {/* Divider separating navigation items from content lists */}
               <div
                 className={clsx(
@@ -761,12 +1199,11 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
               />
 
               {/* Optional recent assistants section */}
-              {assistantsEnabled &&
-                assistantsShowRecent &&
+              {showAssistantsNavigation &&
                 !collapsed &&
-                (assistantsShowRecentCollapsible ? (
+                (assistantsShowRecent && assistantsShowRecentCollapsible ? (
                   <CollapsibleSection
-                    title={t`Assistants`}
+                    title={panelTexts.assistants()}
                     defaultExpanded={true}
                     expanded={isAssistantsExpanded}
                     onExpandedChange={setIsAssistantsExpanded}
@@ -777,8 +1214,10 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     )}
                   >
                     <FrequentAssistantsList
-                      limit={5}
+                      showRecent={assistantsEnabled && assistantsShowRecent}
+                      limit={FREQUENT_ASSISTANTS_LIMIT}
                       showBottomDivider={true}
+                      onAssistantSelect={handleRecentAssistantPick}
                     />
                   </CollapsibleSection>
                 ) : (
@@ -791,8 +1230,10 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     )}
                   >
                     <FrequentAssistantsList
-                      limit={5}
+                      showRecent={assistantsEnabled && assistantsShowRecent}
+                      limit={FREQUENT_ASSISTANTS_LIMIT}
                       showBottomDivider={true}
+                      onAssistantSelect={handleRecentAssistantPick}
                     />
                   </div>
                 ))}
@@ -813,152 +1254,103 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
                     <ChatHistoryListSkeleton />
                   </div>
                 ) : (
-                  <>
-                    {pinnedSessions.length > 0 && onSessionPin && (
-                      <CollapsibleSection
-                        title={t({
-                          id: "chat.history.pinned",
-                          message: "Pinned",
-                        })}
-                        defaultExpanded={true}
-                        expanded={isPinnedChatsExpanded}
-                        onExpandedChange={setIsPinnedChatsExpanded}
-                      >
-                        <ResolvedChatHistoryList
-                          sessions={pinnedSessions}
-                          currentSessionId={currentSessionId}
-                          onSessionSelect={onSessionSelect}
-                          onSessionArchive={onSessionArchive}
-                          onSessionUnarchive={onSessionUnarchive}
-                          onSessionEditTitle={onSessionEditTitle}
-                          onSessionShare={onSessionShare}
-                          onSessionPin={onSessionPin}
-                          pinnedChatsCount={pinnedSessions.length}
-                          pinnedChatsLimit={pinnedChatsLimit}
-                          showTimestamps={showTimestamps}
-                        />
-                      </CollapsibleSection>
-                    )}
-                    {chatHistoryFilters.groupBy === "none" ? (
-                      <CollapsibleSection
-                        title={t({
-                          id: "chat.history.recent",
-                          message: "Recent",
-                        })}
-                        defaultExpanded={true}
-                        expanded={isRecentChatsExpanded}
-                        onExpandedChange={setIsRecentChatsExpanded}
-                        actions={
-                          <ChatHistoryFilterMenu
-                            assistantsEnabled={assistantsEnabled}
-                            delegationEnabled={delegationEnabled}
-                          />
+                  listSections.map((section) => {
+                    const list = (chats: ChatSession[], loadsMore: boolean) => (
+                      <ResolvedChatHistoryList
+                        sessions={chats}
+                        currentSessionId={currentSessionId}
+                        onSessionSelect={handleSessionPick}
+                        onSessionArchive={onSessionArchive}
+                        onSessionUnarchive={onSessionUnarchive}
+                        onSessionEditTitle={onSessionEditTitle}
+                        onSessionShare={onSessionShare}
+                        onSessionPin={onSessionPin}
+                        pinnedChatsCount={pinnedSessions.length}
+                        pinnedChatsLimit={pinnedChatsLimit}
+                        showTimestamps={showTimestamps}
+                        hasMore={loadsMore ? hasMoreSessions : false}
+                        isLoadingMore={
+                          loadsMore ? isLoadingMoreSessions : false
                         }
-                      >
-                        {sessions.length === 0 &&
-                        hasActiveFilters(chatHistoryFilters) ? (
-                          <NoFilterMatchesRow />
-                        ) : (
-                          <ResolvedChatHistoryList
-                            sessions={sessions}
-                            currentSessionId={currentSessionId}
-                            onSessionSelect={onSessionSelect}
-                            onSessionArchive={onSessionArchive}
-                            onSessionUnarchive={onSessionUnarchive}
-                            onSessionEditTitle={onSessionEditTitle}
-                            onSessionShare={onSessionShare}
-                            onSessionPin={onSessionPin}
-                            pinnedChatsCount={pinnedSessions.length}
-                            pinnedChatsLimit={pinnedChatsLimit}
-                            showTimestamps={showTimestamps}
-                            hasMore={hasMoreSessions}
-                            isLoadingMore={isLoadingMoreSessions}
-                            onLoadMore={onLoadMoreSessions}
-                          />
-                        )}
-                      </CollapsibleSection>
-                    ) : recentChatGroups.length === 0 ? (
-                      // No group headers exist to host the filter menu, so a
-                      // bare header row keeps its trigger reachable.
-                      <>
-                        <div
-                          className={clsx(
-                            sidebarInsetClassName,
-                            "sidebar-trailing-col-geometry flex items-center justify-end py-1",
-                          )}
-                          data-ui="chat-history-filter-row"
-                        >
-                          <ChatHistoryFilterMenu
-                            assistantsEnabled={assistantsEnabled}
-                            delegationEnabled={delegationEnabled}
-                          />
-                        </div>
-                        {hasActiveFilters(chatHistoryFilters) && (
-                          <div className={sidebarInsetClassName}>
-                            <NoFilterMatchesRow />
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      recentChatGroups.map((group, index) => {
-                        const carriesLoadMore =
-                          group.key === lastExpandedGroupKey;
+                        onLoadMore={loadsMore ? onLoadMoreSessions : undefined}
+                      />
+                    );
+                    switch (section.kind) {
+                      case "pinned":
                         return (
-                          <div key={group.key} data-ui="chat-history-group">
-                            <CollapsibleSection
-                              title={group.label ?? ""}
-                              expanded={!collapsedGroupKeys.has(group.key)}
-                              onExpandedChange={(expanded) =>
-                                setGroupExpanded(group.key, expanded)
-                              }
-                              actions={
-                                index === 0 ? (
-                                  <ChatHistoryFilterMenu
-                                    assistantsEnabled={assistantsEnabled}
-                                    delegationEnabled={delegationEnabled}
-                                  />
-                                ) : undefined
-                              }
+                          <CollapsibleSection
+                            key={section.kind}
+                            title={panelTexts.pinned()}
+                            defaultExpanded={true}
+                            expanded={isPinnedChatsExpanded}
+                            onExpandedChange={setIsPinnedChatsExpanded}
+                          >
+                            {list(section.chats, false)}
+                          </CollapsibleSection>
+                        );
+                      case "recent":
+                        return (
+                          <CollapsibleSection
+                            key={section.kind}
+                            title={panelTexts.recent()}
+                            defaultExpanded={true}
+                            expanded={isRecentChatsExpanded}
+                            onExpandedChange={setIsRecentChatsExpanded}
+                            actions={section.filter ? filterMenu : undefined}
+                          >
+                            {section.noMatches ? (
+                              <NoFilterMatchesRow />
+                            ) : (
+                              list(section.chats, section.loadsMore)
+                            )}
+                          </CollapsibleSection>
+                        );
+                      case "filterRow":
+                        return (
+                          <Fragment key={section.kind}>
+                            <div
+                              className={clsx(
+                                sidebarInsetClassName,
+                                "sidebar-trailing-col-geometry flex items-center justify-end py-1",
+                              )}
+                              data-ui="chat-history-filter-row"
                             >
-                              <ResolvedChatHistoryList
-                                sessions={group.sessions}
-                                currentSessionId={currentSessionId}
-                                onSessionSelect={onSessionSelect}
-                                onSessionArchive={onSessionArchive}
-                                onSessionUnarchive={onSessionUnarchive}
-                                onSessionEditTitle={onSessionEditTitle}
-                                onSessionShare={onSessionShare}
-                                onSessionPin={onSessionPin}
-                                pinnedChatsCount={pinnedSessions.length}
-                                pinnedChatsLimit={pinnedChatsLimit}
-                                showTimestamps={showTimestamps}
-                                hasMore={
-                                  carriesLoadMore ? hasMoreSessions : false
-                                }
-                                isLoadingMore={
-                                  carriesLoadMore
-                                    ? isLoadingMoreSessions
-                                    : false
-                                }
-                                onLoadMore={
-                                  carriesLoadMore
-                                    ? onLoadMoreSessions
-                                    : undefined
-                                }
-                              />
+                              {section.filter ? filterMenu : undefined}
+                            </div>
+                            {section.noMatches && (
+                              <div className={sidebarInsetClassName}>
+                                <NoFilterMatchesRow />
+                              </div>
+                            )}
+                          </Fragment>
+                        );
+                      case "group":
+                        return (
+                          <div
+                            key={section.group.key}
+                            data-ui="chat-history-group"
+                          >
+                            <CollapsibleSection
+                              title={section.group.label ?? ""}
+                              expanded={!section.group.folded}
+                              onExpandedChange={(expanded) =>
+                                setGroupExpanded(section.group.key, expanded)
+                              }
+                              actions={section.filter ? filterMenu : undefined}
+                            >
+                              {list(section.group.chats, section.loadsMore)}
                             </CollapsibleSection>
                           </div>
                         );
-                      })
-                    )}
-                  </>
+                    }
+                  })
                 )}
               </div>
             </div>
-            {!collapsed && <SidecarIndexingCard />}
             <ChatHistoryFooter
               userProfile={userProfile}
               onSignOut={handleSignOut}
+              onNewChat={isNarrowScreen ? handleNewChatPick : undefined}
               isSlimMode={isSlimMode}
             />
             {!collapsed && <SidebarResizeHandle />}

@@ -268,6 +268,9 @@ const ownExports = (filePath) => {
 // beats keeping a dead import alive in a host component.
 const pinnedComponentModules = [
   path.join(componentsDir, "ui", "FileUpload", "FilePreviewLoading.tsx"),
+  // Approval cards no longer show a tool's description; the tool settings
+  // list still does.
+  path.join(componentsDir, "ui", "ToolCall", "McpToolDescription.tsx"),
 ];
 
 // Exports of a registry-reachable module the kit surface withholds on purpose;
@@ -275,15 +278,14 @@ const pinnedComponentModules = [
 const withheldExports = [
   {
     modulePath: path.join(componentsDir, "ui", "Chat", "ChatHistoryList.tsx"),
-    names: ["buildChatHistoryRowMenuItems", "ChatHistoryRowMenuState"],
+    names: [
+      "DEFAULT_PINNED_CHATS_LIMIT",
+      "ChatHistoryRowMenuHandlers",
+      "chatHistoryRowMenuOptions",
+      "ChatHistoryRowActions",
+    ],
     reason:
-      "the builder takes a hand-assembled row state, which is how a caller drops the run and pending-confirmation gates without noticing; a kit overriding ChatHistoryList holds ChatSessions and uses useChatHistoryRow, which resolves that state from the host's stores",
-  },
-  {
-    modulePath: path.join(componentsDir, "ui", "Chat", "ChatHistoryList.tsx"),
-    names: ["DEFAULT_PINNED_CHATS_LIMIT", "ChatHistoryRowMenuHandlers"],
-    reason:
-      "byproducts of the row module rather than anything a kit was offered: the limit reaches an override as a prop the host has already defaulted, and the handler half of ChatHistoryRowMenuOptions is what the host assembles per row",
+      "byproducts of the row module rather than anything a kit was offered: the limit reaches an override as a prop the host has already defaulted, and the handler half of ChatHistoryRowMenuOptions, with the builder that binds it from the list's props, is what the host assembles per row (for the web list and the app's panel alike)",
   },
   {
     modulePath: path.join(componentsDir, "providers", "ThemeProvider.tsx"),

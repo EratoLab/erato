@@ -1,8 +1,5 @@
 import {
-  Button,
-  DEFAULT_MAX_FILES_PER_MESSAGE,
-  GroupedFileAttachmentsPreview,
-  SpinnerIcon,
+  actionFacetEstimate,
   UploadTooLargeError,
   UploadUnknownError,
   fetchUploadFile,
@@ -10,7 +7,6 @@ import {
   getIdToken,
   isUploadTooLarge,
   useChatInputControls,
-  useChatInputFeature,
   useFileCapabilitiesContext,
   useFileUploadStore,
   useUploadFeature,
@@ -18,10 +14,9 @@ import {
   type ChatInputControlsHandle,
   type ChatModel,
   type ComposerSizeLimit,
-  type FileAttachmentGroup,
-  type FileAttachmentGroupItem,
   type ActionFacetRequest,
   type AssistantMention,
+  type ReasoningEfforts,
   type DelegationRunMode,
   type FileType,
   type FileUploadItem,
@@ -31,44 +26,85 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
+  type MutableRefObject,
 } from "react";
 
+import { OutlookComposerMenuContext } from "./OutlookComposerMenuContext";
 import { AddinChatInputCore } from "../../core/AddinChatInputCore";
+import {
+  ACTION_FACET_ARG_MAX_BYTES,
+  cutToUtf8Bytes,
+} from "../../core/clientActions/actionFacetArgs";
+import {
+  useAvailableActionFacetArgs,
+  useAvailableActionFacetIds,
+} from "../../core/clientActions/useAvailableActionFacets";
+import { draftEffortArgs } from "../../core/draftEffortArgs";
+import { useConversationKey } from "../../core/selection/useConversationKey";
 import { useOffice } from "../../providers/OfficeProvider";
-import { useAvailableActionFacetIds } from "../hooks/useAvailableActionFacets";
+import { outlookContextStore } from "../hooks/outlookContextStore";
+import {
+  LIVE_BODY_READ_TIMEOUT_MS,
+  useLiveComposeFields,
+} from "../hooks/useLiveComposeFields";
 import { useOutlookCalendarFetcher } from "../hooks/useOutlookCalendarFetcher";
 import { useOutlookComposeSelection } from "../hooks/useOutlookComposeSelection";
-import { useOutlookEmailSource } from "../providers/OutlookEmailSourceProvider";
+import { useOutlookContextItems } from "../hooks/useOutlookContextItems";
+import { useSchedulingThreadActive } from "../hooks/useSchedulingThreadActive";
+import {
+  useOutlookEmailSource,
+  type StagedEmail,
+} from "../providers/OutlookEmailSourceProvider";
 import {
   NO_ITEM_SEND_IDENTITY,
-  readAppointmentComposeSnapshot,
   useOutlookMailItem,
+  type AppointmentComposeSnapshot,
+  type OutlookMailItemData,
 } from "../providers/OutlookMailItemProvider";
 import {
-  isAppointmentCompose as isAppointmentComposeItem,
-  resolveSupportedMailboxItem,
-} from "../sessionPolicy";
-import {
-  buildDropEmailGroup,
+  dropAttachmentCounts,
   judgeDropEmailParts,
+  senderAndDate,
 } from "../utils/buildDropEmailGroup";
-import { resolveOutlookActionFacet } from "../utils/outlookActionFacet";
+import {
+  outlookAppointmentFingerprint,
+  previewOutlookSend,
+  resolveOutlookActionFacet,
+  withOutlookItemIdentity,
+  type OutlookSentDraft,
+} from "../utils/outlookActionFacet";
 import { OUTLOOK_REPLY_FROM_READ_FACET_ID } from "../utils/outlookClientActions";
 import {
   getComposeBodyType,
   type BodyFormat,
 } from "../utils/outlookComposeWrite";
 import {
+  outlookContextChips,
+  type OutlookAppointmentDisplay,
+  type OutlookContextDisplay,
+} from "../utils/outlookContextChips";
+import {
+  attachmentTypeLabel,
+  formatAppointmentWhen,
+  formatClockTime,
+} from "../utils/outlookContextFormat";
+import {
+  draftPartsFromHtml,
+  draftPartsFromText,
+  readComposeDraftHtml,
+} from "../utils/outlookDraftReplacement";
+import {
   OUTLOOK_SCHEDULE_FACET_ID,
-  isSchedulingThreadFresh,
+  SCHEDULING_THREAD_MAX_AGE_MS,
+  isStickySchedulingOn,
   toLocalOffsetIso,
 } from "../utils/outlookScheduleTool";
+import { planOutlookFiles } from "../utils/outlookSendFiles";
 import { restoreComposerDraft } from "../utils/restoreComposerDraft";
-import { findStagedSendLimit } from "../utils/stagedSendLimit";
 import { EmailTrimError } from "../utils/trimRawEmlBytes";
 import {
   isPolicyExcluded,
@@ -78,6 +114,11 @@ import {
 } from "../utils/validateStagedPart";
 
 import type { DropPipelineState } from "../hooks/useDropPipeline";
+import type {
+  OutlookContextDetailData,
+  OutlookContextHandlers,
+} from "../hooks/useOutlookContextItems";
+import type { StagedThread } from "../utils/buildThreadGroup";
 
 /** Verdicts keyed like the dismissals: thread message id or drop key, then attachment id. */
 type StagedPartVerdicts = ReadonlyMap<
@@ -104,6 +145,8 @@ interface AddinChatInputProps {
     mcpWriteToolsEnabled?: boolean,
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
+    prepare?: undefined,
+    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
   isLoading?: boolean;
@@ -116,10 +159,22 @@ interface AddinChatInputProps {
   initialModel?: ChatModel | null;
   initialSelectedFacetIds?: string[];
   onFacetSelectionChange?: (selectedFacetIds: string[]) => void;
-  showSuggestedEmailSource?: boolean;
+  /**
+   * No message has been sent in this chat yet: the open email and the item's
+   * attachments go by default. On a follow-up they are offered, never sent
+   * unasked.
+   */
+  freshChat?: boolean;
+  /** The open email is staged as a drop (or being read as one): its drop chip stands for it. */
+  openEmailStagedAsDrop?: boolean;
+  /**
+   * Set to the open email's Message-ID while its thread goes with the next
+   * send, so the owner refuses a drop of the same email.
+   */
+  includedEmailMessageIdRef?: MutableRefObject<string | null>;
   /**
    * Called with the dropped emails a send attached, and with a single drop
-   * when the user removes it from its card. The owner clears the drop from
+   * when the user removes its chip. The owner clears the drop from
    * BOTH the provider drop-state and the AddinChat-owned dedup set (the two
    * live in different layers, so neither can release the other alone). A
    * failed upload sends nothing, so the chips stay for a retry.
@@ -129,22 +184,19 @@ interface AddinChatInputProps {
   ) => void;
   uploadFiles?: (files: File[]) => Promise<FileUploadItem[] | undefined>;
   uploadError?: Error | string | null;
-  /** Overrides the limit check this component derives from its staged parts. */
+  /**
+   * Overrides the size and count check the composer runs on its staged files
+   * and the included uploads (the thread, the dropped emails).
+   */
   sizeLimitExceeded?: ComposerSizeLimit | null;
   /**
    * `true` while one or more dropped emails are being expanded or
-   * deduplicated. Gates the send button and renders a non-blocking inline
-   * indicator so the user knows attachments are still materializing.
+   * deduplicated. Gates the send button and draws a progress chip so the
+   * user knows attachments are still materializing.
    */
   isExpandingDroppedEmails?: boolean;
-  /** Which step the dropped items are in; refines the indicator's copy. */
+  /** Which step the dropped items are in; refines the progress chip's copy. */
   dropPipeline?: DropPipelineState;
-  /**
-   * Forwarded to `ChatInput.virtualFiles`. The add-in passes its previewed
-   * email body here so the token estimate covers it without polluting
-   * `attachedFilesState`. Pass a memoized array.
-   */
-  virtualFiles?: File[];
   /**
    * Forwarded to `ChatInput.maxFiles`. The add-in lifts the cap above the
    * web default (5) because Outlook drops expand one email into body + N
@@ -204,6 +256,92 @@ function dropPipelineLabel(pipeline: DropPipelineState | undefined): string {
   }
 }
 
+function formatAttendees(
+  attendees: { displayName: string; emailAddress: string }[] | undefined,
+): string | undefined {
+  return attendees
+    ?.map((attendee) => attendee.emailAddress || attendee.displayName)
+    .join(", ");
+}
+
+function attendeeNames(
+  attendees: readonly { displayName: string; emailAddress: string }[],
+): string[] {
+  return attendees.map(
+    (attendee) => attendee.displayName || attendee.emailAddress,
+  );
+}
+
+function appointmentDisplay(
+  snapshot: AppointmentComposeSnapshot,
+): OutlookAppointmentDisplay {
+  return {
+    subject: snapshot.subject,
+    when: formatAppointmentWhen(snapshot.start, snapshot.end),
+    whenLong: formatAppointmentWhen(snapshot.start, snapshot.end, {
+      long: true,
+    }),
+    location: snapshot.location,
+    attendees: attendeeNames([
+      ...snapshot.requiredAttendees,
+      ...snapshot.optionalAttendees,
+    ]),
+  };
+}
+
+/** The facets that may carry a message draft's To/CC/BCC. */
+const RECIPIENT_FACET_IDS = [
+  "outlook_rewrite_selection",
+  "outlook_review_draft",
+  "compose_email",
+] as const;
+
+// Classic Outlook was seen dropping callbacks (ERMAIN-431); without a format
+// the send still goes, as when the item races away from compose.
+const SEND_BODY_FORMAT_TIMEOUT_MS = 2_000;
+
+/** A compose body with text, or an appointment its facet can carry. */
+function isDraftCarriable(
+  mailItem: OutlookMailItemData | null,
+  body: string,
+  appointmentContextAvailable: boolean,
+): boolean {
+  const appointment = mailItem?.itemKind === "appointment";
+  return (
+    !!mailItem?.isComposeMode &&
+    (body.length > 0 || appointment) &&
+    (!appointment || appointmentContextAvailable)
+  );
+}
+
+async function readComposeBodyFormat(): Promise<BodyFormat | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      getComposeBodyType(),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(
+          () => resolve(undefined),
+          SEND_BODY_FORMAT_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A polite region for what no chip says: drops being read and added, a thread added from "+". */
+function useHostAnnouncer(): [string, (text: string) => void] {
+  const [text, setText] = useState("");
+  const announce = useCallback((next: string) => {
+    setText((current) => (current === next ? `${next}\u200b` : next));
+  }, []);
+  return [text, announce];
+}
+
 export const AddinChatInput = forwardRef<
   ChatInputControlsHandle,
   AddinChatInputProps
@@ -211,7 +349,9 @@ export const AddinChatInput = forwardRef<
   {
     chatId,
     className,
-    showSuggestedEmailSource = false,
+    freshChat = false,
+    openEmailStagedAsDrop = false,
+    includedEmailMessageIdRef,
     isExpandingDroppedEmails = false,
     dropPipeline,
     onEmailSourceDropsSent,
@@ -223,8 +363,9 @@ export const AddinChatInput = forwardRef<
   },
   ref,
 ) {
-  const { host } = useOffice();
+  const { host, mailboxUser } = useOffice();
   const availableFacetIds = useAvailableActionFacetIds();
+  const availableFacetArgs = useAvailableActionFacetArgs();
   const composeEmailAvailable = availableFacetIds.has("compose_email");
   const appointmentRewriteAvailable = availableFacetIds.has(
     "outlook_rewrite_appointment_selection",
@@ -243,88 +384,157 @@ export const AddinChatInput = forwardRef<
   const composeSelection = useOutlookComposeSelection();
   const { mailItem, itemIdentity } = useOutlookMailItem();
   const isAppointmentCompose = mailItem?.itemKind === "appointment";
-  const [isSelectionDismissed, setIsSelectionDismissed] = useState(false);
+
+  // Every (x)/(+) choice lives in memory, per conversation, and the
+  // item-scoped ones end with the mail item (ERMAIN-431 for the selection).
+  const conversationKey = useConversationKey(
+    chatId,
+    mailboxUser?.emailAddress ?? "",
+  );
+  const itemKey = itemIdentity ?? "";
+  const selectionKey = composeSelection.data
+    ? `${composeSelection.sourceProperty}:${composeSelection.data}`
+    : "";
+  const choices = outlookContextStore.useChoices(conversationKey, {
+    itemKey,
+    selectionKey,
+  });
   // Appointment facets are config-defined (subscription content, not
   // builtins): when the backend doesn't advertise them, the resolver would
-  // drop the facet — so the selection/draft context must not count as
-  // included, or the chips would promise context the send doesn't carry.
-  const hasActiveSelection =
+  // drop the facet, so the selection and draft must not count as included.
+  const selectionCarriable =
     composeSelection.data.length > 0 &&
-    !isSelectionDismissed &&
     (!isAppointmentCompose || appointmentRewriteAvailable);
+  const hasActiveSelection = selectionCarriable && !choices.selectionDismissed;
 
-  // Draft-as-context (#1): a non-empty compose body is eligible to ride along
-  // as `outlook_review_draft`, but the user can switch it off via the draft
-  // chip. Default on; reset to on when the Outlook item changes (a new draft).
-  const draftBodyText = mailItem?.bodyText ?? mailItem?.bodyHtml ?? "";
-  const [isDraftDismissed, setIsDraftDismissed] = useState(false);
-  const lastDraftItemIdentityRef = useRef(itemIdentity);
-  if (itemIdentity !== lastDraftItemIdentityRef.current) {
-    lastDraftItemIdentityRef.current = itemIdentity;
-    setIsDraftDismissed(false);
-    // A dismissal must not outlive the item it suppressed (ERMAIN-431).
-    setIsSelectionDismissed(false);
-  }
-  const isDraftContextIncluded =
-    !!mailItem?.isComposeMode &&
-    (draftBodyText.length > 0 || isAppointmentCompose) &&
-    !isDraftDismissed &&
-    (!isAppointmentCompose || appointmentContextAvailable);
-  // Show the draft chip only when it's actually what we'd send: a live
-  // selection takes priority (rewrite wins over review), so hide it then.
-  const hasDraftContextChip =
-    host === "Outlook" && isDraftContextIncluded && !hasActiveSelection;
-
-  // Draft de-dup marker (#4): the fingerprint of the draft context we last
-  // sent in this chat (raw body for message drafts, metadata fingerprint for
-  // appointments). Client-side by design — the backend is action-facet
-  // toggle-stateless. Reset when the chat changes so a fresh chat re-sends
-  // the draft.
-  const lastSentDraftFingerprintRef = useRef<string | null>(null);
+  // Appointment de-dup marker: what the last send left in this chat (see
+  // `OutlookSentDraft`). Message drafts always carry their current body.
+  // Reset when the chat changes so a fresh chat re-sends the appointment.
+  // The send reads the ref; the draft chip reads the state.
+  const lastSentDraftRef = useRef<OutlookSentDraft | null>(null);
+  const [lastSentDraft, setLastSentDraft] = useState<OutlookSentDraft | null>(
+    null,
+  );
+  const rememberSentDraft = useCallback((next: OutlookSentDraft | null) => {
+    lastSentDraftRef.current = next;
+    setLastSentDraft(next);
+  }, []);
   const lastDraftChatIdRef = useRef(chatId);
   if (chatId !== lastDraftChatIdRef.current) {
     // Reset the dedup marker when the chat genuinely changes — but NOT when a
     // brand-new chat just received its id on first send (null → id is the same
     // conversation continuing). Otherwise the second message would needlessly
-    // re-send the unchanged draft.
+    // re-send the unchanged appointment.
     const isNewChatGettingItsId =
       lastDraftChatIdRef.current == null && chatId != null;
     lastDraftChatIdRef.current = chatId;
     if (!isNewChatGettingItsId) {
-      lastSentDraftFingerprintRef.current = null;
+      lastSentDraftRef.current = null;
+      if (lastSentDraft !== null) setLastSentDraft(null);
     }
   }
 
-  // Reset dismiss when the selection changes (user selects new text). The ref
-  // tracks the previous render's value UNCONDITIONALLY: updating it only
-  // inside the reset branch made a dismiss permanent for a same-text
-  // re-selection (dismiss → deselect → select the same passage again read as
-  // "unchanged" because the ref still held that passage; ERMAIN-431). A
-  // deselect-then-reselect gesture now always passes through "" and re-arms.
-  const lastSelectionDataRef = useRef(composeSelection.data);
-  const previousSelectionData = lastSelectionDataRef.current;
-  lastSelectionDataRef.current = composeSelection.data;
-  if (
-    composeSelection.data !== previousSelectionData &&
-    composeSelection.data.length > 0
-  ) {
-    setIsSelectionDismissed(false);
-  }
+  // Ending scheduling holds for the signal the user ended; Erato reading the
+  // calendar again turns it back on.
+  const schedulingFresh = useSchedulingThreadActive(lastSchedulingSignalAt);
+  const schedulingThreadActive =
+    schedulingFresh && lastSchedulingSignalAt !== choices.schedulingEndedAt;
+  // What the send falls back to per field when a live appointment read fails.
+  const appointmentFallback = useMemo<AppointmentComposeSnapshot>(
+    () => ({
+      subject: mailItem?.subject ?? "",
+      organizer: mailItem?.organizer ?? null,
+      requiredAttendees: mailItem?.requiredAttendees ?? [],
+      optionalAttendees: mailItem?.optionalAttendees ?? [],
+      location: mailItem?.location ?? "",
+      start: mailItem?.start ?? null,
+      end: mailItem?.end ?? null,
+      bodyText: mailItem?.bodyText ?? null,
+      bodyHtml: mailItem?.bodyHtml ?? null,
+    }),
+    [mailItem],
+  );
+  const reviewCarriesRecipients = !!availableFacetArgs
+    .get("outlook_review_draft")
+    ?.has("recipients");
+  const { fields: liveComposeFields, refresh: refreshLiveDraft } =
+    useLiveComposeFields({
+      watch:
+        host !== "Outlook" || !mailItem?.isComposeMode
+          ? null
+          : isAppointmentCompose
+            ? "appointment"
+            : "message",
+      itemIdentity,
+      readRecipients: RECIPIENT_FACET_IDS.some((id) =>
+        availableFacetArgs.get(id)?.has("recipients"),
+      ),
+      appointmentFallback,
+    });
+
+  // A non-empty compose body (or an appointment) can ride along as
+  // `outlook_review_draft`; its chip switches it off until the item changes.
+  const draftBodyText =
+    liveComposeFields.bodyText ??
+    mailItem?.bodyText ??
+    mailItem?.bodyHtml ??
+    "";
+  const draftAvailable = isDraftCarriable(
+    mailItem,
+    draftBodyText,
+    appointmentContextAvailable,
+  );
+  const isDraftContextIncluded = draftAvailable && !choices.draftOff;
+  // The appointment as render time last read it.
+  const seenAppointmentFingerprint =
+    isAppointmentCompose && mailItem
+      ? (liveComposeFields.appointmentFingerprint ??
+        outlookAppointmentFingerprint(mailItem))
+      : undefined;
+  // The chips say what the send would do with the draft and selection, from
+  // the same resolver, so they never claim context the send leaves out.
+  const sendPreview = previewOutlookSend({
+    itemKind: mailItem?.itemKind ?? null,
+    hasActiveSelection,
+    selectionData: composeSelection.data,
+    selectionSource: composeSelection.sourceProperty,
+    draftContextIncluded: isDraftContextIncluded,
+    draftBody: draftBodyText,
+    draftContextFingerprint: seenAppointmentFingerprint,
+    availableFacetArgs,
+    isComposeMode: !!mailItem?.isComposeMode,
+    composeEmailAvailable,
+    appointmentRewriteAvailable,
+    appointmentContextAvailable,
+    isReadMode:
+      !!mailItem && mailItem.itemKind === "message" && !mailItem.isComposeMode,
+    replyFromReadAvailable,
+    scheduleFacetAvailable,
+    calendarAvailable: calendarFetcher !== null,
+    schedulingThreadActive,
+    lastSentDraft,
+    liveRecipients: liveComposeFields.recipients,
+  });
   const {
-    hasSelectedEmailSource,
-    isEmailBodyIncluded,
-    emailBodyFile,
     emailSubject,
-    isLoadingEmailBody,
-    emailThreadLoadError,
-    selectedAttachmentItems,
-    isLoadingAttachments,
-    removeEmailBody,
-    removeAttachment,
-    resolveSelectedFilesForSend,
-    parentReplyContext,
-    isLoadingParentReplyContext,
     stagedEmails,
+    currentThread,
+    threadFile,
+    threadStatus,
+    threadTrimError,
+    emailThreadSignIn,
+    signingIn,
+    retryEmailThread,
+    signInForEmail,
+    restoreEmailBody,
+    itemAttachments,
+    dismissedAttachmentIds,
+    isLoadingAttachments,
+    removeAttachment,
+    restoreAttachment,
+    resolveSelectedFilesForSend,
+    getFileProvenance,
+    parentReplyContext,
     dismissStagedEmailAttachment,
     restoreStagedEmailAttachment,
     dismissStagedEmailBody,
@@ -334,11 +544,9 @@ export const AddinChatInput = forwardRef<
     isDropResolutionStale,
     resolvedDrops,
     resolvedParts,
-    resolvedTotalBytes,
   } = useOutlookEmailSource();
   const { maxSizeBytes: globalMaxSizeBytes, maxSizeFormatted } =
     useUploadFeature();
-  const { maxFiles: maxFilesPerMessage } = useChatInputFeature();
   const { capabilities, isLoading: isLoadingCapabilities } =
     useFileCapabilitiesContext();
   // A declined send's error and the drops staged at that moment. The composer
@@ -373,39 +581,23 @@ export const AddinChatInput = forwardRef<
       ),
     [chatInputControls],
   );
-  // Drop-staged emails are always user-driven, so they bypass the
-  // `showSuggestedEmailSource` gate (which is for the auto-suggest of the
-  // currently-open email when the chat is still fresh). Without this the
-  // preview region stays hidden after a drop into a chat that already has
-  // messages.
-  const hasDroppedStagedEmails = stagedEmails.some(
-    (staged) => staged.source === "drop",
+  const threadStaged = useMemo(
+    () =>
+      stagedEmails.find(
+        (staged): staged is StagedThread => staged.source === "current-thread",
+      ) ?? null,
+    [stagedEmails],
   );
-  const shouldUseSuggestedEmailSource =
-    (showSuggestedEmailSource && hasSelectedEmailSource) ||
-    hasDroppedStagedEmails;
-  const isWaitingForSuggestedEmail =
-    showSuggestedEmailSource &&
-    !hasDroppedStagedEmails &&
-    isLoadingEmailBody &&
-    !emailThreadLoadError;
-  // Render the email-source preview whenever there is *something* to show:
-  // a real attachment, an in-flight attachment fetch, or the reply-context
-  // chip (resolved or still loading). Without this gate the preview region
-  // would render an empty card whenever the host is Outlook in compose
-  // mode but Graph hasn't yet returned a parent message.
-  const shouldShowEmailSourcePreview =
-    host === "Outlook" &&
-    (hasDroppedStagedEmails ||
-      (showSuggestedEmailSource &&
-        (hasSelectedEmailSource ||
-          isLoadingEmailBody ||
-          emailThreadLoadError ||
-          isLoadingAttachments ||
-          parentReplyContext !== null ||
-          isLoadingParentReplyContext)));
-  // One verdict per rendered attachment row, shared by the rows and the
-  // exclusions handed to the provider so the two can never disagree.
+  const stagedDrops = useMemo(
+    () =>
+      stagedEmails.filter(
+        (staged): staged is Extract<StagedEmail, { source: "drop" }> =>
+          staged.source === "drop",
+      ),
+    [stagedEmails],
+  );
+  // One verdict per checklist row, shared by the rows and the exclusions
+  // handed to the provider so the two can never disagree.
   const { stagedPartVerdicts, policyExclusions } = useMemo<{
     stagedPartVerdicts: StagedPartVerdicts;
     policyExclusions: ReadonlyMap<string, string[]>;
@@ -454,393 +646,457 @@ export const AddinChatInput = forwardRef<
     }
   }, [policyExclusions, setPolicyExcludedAttachmentIds]);
 
-  // The composer's own attachments, mirrored here so the limit check can
-  // count them next to the staged emails it will upload alongside.
-  const [composerFiles, setComposerFiles] = useState<FileUploadItem[]>([]);
-  const handleFileAttachments = useCallback(
-    (files: FileUploadItem[]) => {
-      ownerHandleFileAttachments?.(files);
-      // The composer reports from inside a state updater.
-      void Promise.resolve().then(() => setComposerFiles(files));
-    },
-    [ownerHandleFileAttachments],
+  // The thread's conversation, known while it loads too, so an email already
+  // sent in this chat stays hidden when the user comes back to it.
+  const threadConversationId =
+    currentThread?.conversationId ?? mailItem?.conversationId ?? null;
+  const attachmentMode: "compose" | "read" = mailItem?.isComposeMode
+    ? "compose"
+    : "read";
+  const resolvedDropByKey = useMemo(
+    () => new Map(resolvedDrops.map((drop) => [drop.key, drop])),
+    [resolvedDrops],
   );
-  // The server caps a message at its own per-message count, whatever the
-  // composer was told.
-  const maxFiles = Math.min(
-    chatInputProps.maxFiles ?? DEFAULT_MAX_FILES_PER_MESSAGE,
-    maxFilesPerMessage,
+  const includedMessageCount = threadStaged
+    ? threadStaged.thread.messages.filter(
+        (message) => !threadStaged.dismissedMessageIds.has(message.id),
+      ).length
+    : 0;
+  // Ticked in the group's checklist (the provider) and not switched off by
+  // its own chip (this conversation's store).
+  const attachmentsOffIds = choices.attachmentsOffIds;
+  const attachmentTicked = useCallback(
+    (id: string) =>
+      !dismissedAttachmentIds.includes(id) && !attachmentsOffIds.has(id),
+    [attachmentsOffIds, dismissedAttachmentIds],
   );
-  const stagedLimitExceeded = useMemo<ComposerSizeLimit | null>(
+  // Which files the send uploads, one decision per file; the chips render
+  // this plan and the send uploads exactly it.
+  const plan = useMemo(
     () =>
-      findStagedSendLimit(
-        // The send only uploads the staged emails on this path.
-        shouldUseSuggestedEmailSource ? resolvedParts : [],
-        composerFiles,
-        {
-          maxBytes: globalMaxSizeBytes,
-          maxFormatted: maxSizeFormatted,
-          maxFiles,
+      planOutlookFiles({
+        freshChat,
+        thread: {
+          status: threadStatus,
+          signIn: emailThreadSignIn,
+          messageCount: threadStaged?.thread.messages.length ?? 0,
+          includedMessageCount,
+          file: threadFile,
+          stale: isThreadEmlStale,
+          partKey: threadStaged?.key ?? null,
+          trimError: threadTrimError !== null,
+          conversationId: threadConversationId,
+          choice: choices.threadChoice,
+          sentInChat:
+            threadConversationId !== null &&
+            choices.threadsSentInChat.has(threadConversationId),
+          stagedAsDrop: openEmailStagedAsDrop,
         },
-      ),
+        attachments: {
+          mode: attachmentMode,
+          items: itemAttachments.map((attachment) => ({
+            id: attachment.id,
+            cloud: attachment.cloud,
+            ticked: attachmentTicked(attachment.id),
+          })),
+          loading: isLoadingAttachments,
+          groupOff: choices.attachmentsGroupOff,
+          includeOnFollowUpIds: choices.includeOnFollowUpIds,
+          sentIds: choices.sentAttachmentIds,
+        },
+        drops: stagedDrops.map((staged) => {
+          const resolved = resolvedDropByKey.get(staged.key);
+          return {
+            key: staged.key,
+            file: resolved?.file ?? null,
+            size: resolved?.size ?? 0,
+            error: !!resolved?.error,
+          };
+        }),
+        dropsStale: isDropResolutionStale,
+      }),
     [
-      composerFiles,
-      globalMaxSizeBytes,
-      maxFiles,
-      maxSizeFormatted,
-      resolvedParts,
-      shouldUseSuggestedEmailSource,
+      attachmentMode,
+      attachmentTicked,
+      choices,
+      emailThreadSignIn,
+      freshChat,
+      includedMessageCount,
+      isDropResolutionStale,
+      isLoadingAttachments,
+      isThreadEmlStale,
+      itemAttachments,
+      openEmailStagedAsDrop,
+      resolvedDropByKey,
+      stagedDrops,
+      threadConversationId,
+      threadFile,
+      threadStaged,
+      threadStatus,
+      threadTrimError,
     ],
   );
-  const sizeLimitExceeded = ownerSizeLimitExceeded ?? stagedLimitExceeded;
 
-  const emailSourceGroups = useMemo<FileAttachmentGroup[]>(() => {
-    const groups: FileAttachmentGroup[] = [];
-    const updatingLabel = t({
-      id: "officeAddin.fileSource.updatingThread",
-      message: "Updating…",
-    });
-    // What the send would upload right now, against the upload limit.
-    const used = formatFileSize(resolvedTotalBytes);
-    const limit = maxSizeFormatted;
-    const usedOfLimitLabel =
-      isThreadEmlStale || isDropResolutionStale
-        ? updatingLabel
-        : t({
-            id: "officeAddin.chatInput.stagedSize",
-            message: `${used} of ${limit}`,
-          });
-
-    if (
-      showSuggestedEmailSource &&
-      !hasDroppedStagedEmails &&
-      stagedEmails.every((staged) => staged.source !== "current-thread") &&
-      (isLoadingEmailBody || emailThreadLoadError)
-    ) {
-      groups.push({
-        id: "current-email-thread-status",
-        label:
-          emailSubject ||
-          t({
-            id: "officeAddin.chatInput.emailFallback",
-            message: "Email",
-          }),
-        metaLabel: "",
-        items: isLoadingEmailBody
-          ? [
-              {
-                kind: "loading",
-                id: "current-email-thread-loading",
-                label: t({
-                  id: "officeAddin.chatInput.loadingEmailThread",
-                  message: "Loading email thread...",
-                }),
-                description: t({
-                  id: "officeAddin.chatInput.loadingEmailThreadDescription",
-                  message: "Preparing the email context",
-                }),
-              },
-            ]
-          : [
-              {
-                kind: "status",
-                id: "current-email-thread-error",
-                tone: "error",
-                label: t({
-                  id: "officeAddin.chatInput.emailThreadLoadError",
-                  message: "Couldn't load the email thread",
-                }),
-                description: t({
-                  id: "officeAddin.chatInput.emailThreadLoadErrorDescription",
-                  message: "You can still send without this email context.",
-                }),
-              },
-            ],
-      });
-    }
-
-    // Reply-context chip (compose mode) — read-only, not threaded into
-    // `resolveSelectedFilesForSend` (the parent body reaches the LLM via
-    // the `outlook_review_draft.full_body` action facet).
-    if (parentReplyContext || isLoadingParentReplyContext) {
-      const items: FileAttachmentGroupItem[] = [];
-      if (parentReplyContext) {
-        const senderLabel =
-          parentReplyContext.fromName?.trim() ||
-          parentReplyContext.fromAddress?.trim() ||
-          "";
-        const subjectLabel =
-          parentReplyContext.subject.trim() ||
-          t({
-            id: "officeAddin.chatInput.replyContext.untitled",
-            message: "(no subject)",
-          });
-        items.push({
-          kind: "context",
-          id: "reply-context",
-          file: {
-            id: "reply-context",
-            filename: subjectLabel,
-            displayName: senderLabel
-              ? `${subjectLabel} — ${senderLabel}`
-              : subjectLabel,
-          },
-          labelOverride: t({
-            id: "officeAddin.chatInput.replyContext.label",
-            message: "Reply context",
-          }),
-        });
-      } else {
-        items.push({ kind: "loading", id: "reply-context-loading" });
-      }
-      groups.push({
-        id: "reply-context",
-        label: t({
-          id: "officeAddin.chatInput.replyContext.groupLabel",
-          message: "Reply context",
-        }),
-        metaLabel: "",
-        items,
-      });
-    }
-
-    // Staged emails: the currently-open Outlook conversation renders as one
-    // card with each thread message nested inside (threadMessageGroup items);
-    // drag-dropped .eml files render as flat cards (one per drop).
-    for (const staged of stagedEmails) {
-      if (staged.source === "current-thread") {
-        const messageCount = staged.thread.messages.length;
-        const items: FileAttachmentGroupItem[] = staged.thread.messages.map(
-          (message) => {
-            const senderLabel =
-              message.from?.name?.trim() ||
-              message.from?.address?.trim() ||
-              t({
-                id: "officeAddin.chatInput.unknownSender",
-                message: "Unknown sender",
-              });
-            const dateLabel = message.date
-              ? new Date(message.date).toLocaleString()
-              : "";
-            const sublabel = [dateLabel, message.subject]
-              .filter((part) => part.trim().length > 0)
-              .join(" · ");
-
-            const attachmentItems = message.attachments
-              .filter((attachment) => !attachment.isInline)
-              .map((attachment) => {
-                const dismissed = staged.dismissedAttachmentIds.has(
-                  attachment.id,
-                );
-                const validation = stagedPartVerdicts
-                  .get(message.id)
-                  ?.get(attachment.id);
-                const excluded = !!validation && isPolicyExcluded(validation);
-                return {
-                  id: attachment.id,
-                  file: {
-                    id: attachment.id,
-                    filename: attachment.filename,
-                    size: attachment.size,
-                  },
-                  selected: !dismissed,
-                  onToggle: excluded
-                    ? undefined
-                    : () => {
-                        if (dismissed) {
-                          restoreStagedEmailAttachment(
-                            message.id,
-                            attachment.id,
-                          );
-                        } else {
-                          dismissStagedEmailAttachment(
-                            message.id,
-                            attachment.id,
-                          );
-                        }
-                      },
-                  validation,
-                };
-              });
-
-            const messageDismissed = staged.dismissedMessageIds.has(message.id);
-            return {
-              kind: "threadMessageGroup" as const,
-              id: message.id,
-              label: senderLabel,
-              sublabel,
-              selected: !messageDismissed,
-              onToggle: () => {
-                if (messageDismissed) {
-                  restoreStagedEmailBody(message.id);
-                } else {
-                  dismissStagedEmailBody(message.id);
-                }
-              },
-              defaultCollapsed: true,
-              attachments: attachmentItems,
-            };
-          },
-        );
-
-        groups.push({
-          id: `staged-email:${staged.key}`,
-          label:
-            staged.thread.subject ||
-            emailSubject ||
-            t({
-              id: "officeAddin.chatInput.emailFallback",
-              message: "Email",
-            }),
-          metaLabel: `${
-            messageCount === 1 ? t`1 message` : t`${messageCount} messages`
-          } · ${usedOfLimitLabel}`,
-          items,
-          collapsible: true,
-          defaultCollapsed: true,
-        });
-        continue;
-      }
-
-      // source === "drop" — one .eml dragged onto the chat.
-      // The trimmed file is what gets sent, so its size is the one to show;
-      // a dismissed or failed drop has none and falls back to the original.
-      const resolvedDrop = resolvedDrops.find(
-        (drop) => drop.key === staged.key,
-      );
-      groups.push(
-        buildDropEmailGroup(staged, {
-          resolvedSize: resolvedDrop?.file?.size,
-          bodyMetaLabel: isDropResolutionStale ? updatingLabel : undefined,
-          verdicts: stagedPartVerdicts.get(staged.key),
-          fallbackSubject: emailSubject,
-          dismissBody: () => dismissStagedEmailBody(staged.key),
-          restoreBody: () => restoreStagedEmailBody(staged.key),
-          dismissAttachment: (attachmentId) =>
-            dismissStagedEmailAttachment(staged.key, attachmentId),
-          restoreAttachment: (attachmentId) =>
-            restoreStagedEmailAttachment(staged.key, attachmentId),
-        }),
-      );
-    }
-
-    // Office.js compose-mode attachments fallback. These are only relevant
-    // when no `.eml` is staged (compose mode); in read mode they would be
-    // redundant copies of the in-eml attachments shown in the staged group.
-    if (stagedEmails.length === 0) {
-      const items: FileAttachmentGroupItem[] = [];
-
-      if (isEmailBodyIncluded && emailBodyFile) {
-        items.push({
-          kind: "attachment",
-          id: "email-body",
-          file: {
-            id: "email-body",
-            filename: emailBodyFile.name,
-            displayName: "Email thread",
-            size: emailBodyFile.size,
-          },
-          labelOverride: t({
-            id: "officeAddin.chatInput.emailLabel",
-            message: "Email",
-          }),
-        });
-      }
-
-      for (const attachmentItem of selectedAttachmentItems) {
-        items.push({
-          kind: "attachment",
-          id: attachmentItem.id,
-          file: attachmentItem,
-        });
-      }
-
-      if (isLoadingAttachments) {
-        items.push({ kind: "loading", id: "attachments-loading" });
-      }
-
-      if (items.length > 0) {
-        groups.push({
-          id: "current-email-fallback",
-          label:
-            emailSubject ||
-            t({
-              id: "officeAddin.chatInput.emailFallback",
-              message: "Email",
-            }),
-          metaLabel: "",
-          items,
-        });
-      }
-    }
-
-    return groups;
+  // The owner refuses a drop of the email the next send already carries. Set
+  // after the commit: a drop is handled asynchronously, never mid-render.
+  useLayoutEffect(() => {
+    if (!includedEmailMessageIdRef) return;
+    includedEmailMessageIdRef.current = plan.uploadThread
+      ? (mailItem?.internetMessageId ?? null)
+      : null;
   }, [
-    dismissStagedEmailAttachment,
-    dismissStagedEmailBody,
-    emailBodyFile,
-    emailThreadLoadError,
-    emailSubject,
-    hasDroppedStagedEmails,
-    isDropResolutionStale,
-    isEmailBodyIncluded,
-    isLoadingAttachments,
-    isLoadingEmailBody,
-    isLoadingParentReplyContext,
-    isThreadEmlStale,
-    maxSizeFormatted,
-    parentReplyContext,
-    resolvedDrops,
-    resolvedTotalBytes,
-    restoreStagedEmailAttachment,
-    restoreStagedEmailBody,
-    selectedAttachmentItems,
-    showSuggestedEmailSource,
-    stagedEmails,
-    stagedPartVerdicts,
+    includedEmailMessageIdRef,
+    mailItem?.internetMessageId,
+    plan.uploadThread,
   ]);
 
-  // A dropped email leaves through the same door a sent one does, so the
-  // owner releases its dedup claim too. The card shows it only when expanded.
-  const emailSourceGroupActions = useMemo(() => {
-    const actions: Partial<Record<string, ReactNode>> = {};
-    for (const staged of stagedEmails) {
-      if (staged.source !== "drop") continue;
-      const drop = {
-        key: staged.key,
-        messageId: staged.parsed.messageId ?? null,
-      };
-      actions[`staged-email:${staged.key}`] = (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="self-start px-0 text-xs"
-          disabled={isUploadingEmail}
-          onClick={() => onEmailSourceDropsSent?.([drop])}
-          data-testid={`addin-staged-email-remove-${staged.key}`}
-        >
-          {t({
-            id: "officeAddin.chatInput.removeDroppedEmail",
-            message: "Remove",
-          })}
-        </Button>
+  const [hostAnnouncement, announce] = useHostAnnouncer();
+  // The lane says nothing of chips that appear, so the drop pipeline's start
+  // and outcome are said here.
+  const dropCount = stagedDrops.length;
+  const dropsBeforeRef = useRef<number | null>(null);
+  const dropTotal = dropPipeline?.total ?? 0;
+  useEffect(() => {
+    if (isExpandingDroppedEmails && dropsBeforeRef.current === null) {
+      dropsBeforeRef.current = dropCount;
+      const count = Math.max(1, dropTotal);
+      announce(
+        t({
+          id: "officeAddin.outlook.context.drop.announce.reading",
+          message: plural(count, {
+            one: "Reading # dropped email.",
+            other: "Reading # dropped emails.",
+          }),
+        }),
       );
-    }
-    return actions;
-  }, [isUploadingEmail, onEmailSourceDropsSent, stagedEmails]);
-
-  const handleRemoveEmailSourceFile = useCallback(
-    (fileId: string) => {
-      if (fileId === "email-body") {
-        removeEmailBody();
-        return;
+    } else if (!isExpandingDroppedEmails && dropsBeforeRef.current !== null) {
+      const count = dropCount - dropsBeforeRef.current;
+      dropsBeforeRef.current = null;
+      if (count > 0) {
+        announce(
+          t({
+            id: "officeAddin.outlook.context.drop.announce.added",
+            message: plural(count, {
+              one: "# email added.",
+              other: "# emails added.",
+            }),
+          }),
+        );
       }
+    }
+  }, [announce, dropCount, dropTotal, isExpandingDroppedEmails]);
 
-      removeAttachment(fileId);
+  const recipientNames = (
+    recipients: readonly { displayName: string; emailAddress: string }[] = [],
+  ) => attendeeNames(recipients);
+  const liveRecipientList = liveComposeFields.recipientList;
+  const display: OutlookContextDisplay = {
+    freshChat,
+    itemKind: mailItem?.itemKind ?? null,
+    selection:
+      host === "Outlook" && selectionCarriable
+        ? { text: composeSelection.data, dismissed: choices.selectionDismissed }
+        : null,
+    draft:
+      host === "Outlook" && draftAvailable
+        ? {
+            kind: isAppointmentCompose ? "appointment" : "message",
+            off: choices.draftOff,
+            body: draftBodyText,
+            parent: parentReplyContext
+              ? {
+                  subject: parentReplyContext.subject,
+                  sender:
+                    parentReplyContext.fromName?.trim() ||
+                    parentReplyContext.fromAddress?.trim() ||
+                    "",
+                }
+              : null,
+            recipients:
+              !isAppointmentCompose && reviewCarriesRecipients
+                ? {
+                    to: recipientNames(liveRecipientList?.to ?? mailItem?.to),
+                    cc: recipientNames(liveRecipientList?.cc ?? mailItem?.cc),
+                  }
+                : null,
+            appointment: isAppointmentCompose
+              ? appointmentDisplay(
+                  liveComposeFields.appointment ?? appointmentFallback,
+                )
+              : null,
+          }
+        : null,
+    thread: {
+      subject: threadStaged?.thread.subject || emailSubject,
+      sizeLabel: threadFile ? formatFileSize(threadFile.size) : null,
+      stale: isThreadEmlStale,
+      signingIn,
+      includedMessages: includedMessageCount,
+      totalMessages: threadStaged?.thread.messages.length ?? 0,
     },
-    [removeAttachment, removeEmailBody],
+    maxSizeFormatted,
+    attachments: {
+      mode: attachmentMode,
+      rows: itemAttachments.map((attachment) => ({
+        id: attachment.id,
+        name: attachment.name,
+        size: attachment.size,
+        sizeLabel: formatFileSize(attachment.size),
+        type: attachmentTypeLabel(attachment.name, attachment.contentType),
+        ticked: attachmentTicked(attachment.id),
+        cloud: attachment.cloud,
+      })),
+      groupOff: choices.attachmentsGroupOff,
+    },
+    drops: stagedDrops.map((staged) => ({
+      key: staged.key,
+      subject: staged.parsed.subject ?? "",
+      senderAndDate: senderAndDate(staged.parsed),
+      ...dropAttachmentCounts(staged, stagedPartVerdicts.get(staged.key)),
+    })),
+    dropProgress: isExpandingDroppedEmails
+      ? dropPipelineLabel(dropPipeline)
+      : null,
+    schedulingUntil:
+      sendPreview.mode === "scheduling" && lastSchedulingSignalAt
+        ? formatClockTime(
+            new Date(
+              Date.parse(lastSchedulingSignalAt) + SCHEDULING_THREAD_MAX_AGE_MS,
+            ),
+          )
+        : null,
+    formatSize: formatFileSize,
+  };
+  const models = outlookContextChips(sendPreview, plan, display);
+
+  const handlers = useMemo<OutlookContextHandlers>(
+    () => ({
+      dismissSelection: () =>
+        outlookContextStore.dismissSelection(
+          conversationKey,
+          itemKey,
+          selectionKey,
+        ),
+      rearmSelection: () =>
+        outlookContextStore.rearmSelection(
+          conversationKey,
+          itemKey,
+          selectionKey,
+        ),
+      sendDraftInstead: () =>
+        outlookContextStore.dismissSelection(
+          conversationKey,
+          itemKey,
+          selectionKey,
+        ),
+      setDraftOff: (off) =>
+        outlookContextStore.setDraftOff(conversationKey, itemKey, off),
+      excludeThread: () =>
+        outlookContextStore.setThreadChoice(
+          conversationKey,
+          itemKey,
+          "excluded",
+        ),
+      includeThread: () =>
+        outlookContextStore.setThreadChoice(
+          conversationKey,
+          itemKey,
+          "included",
+        ),
+      retryThread: retryEmailThread,
+      signInForEmail: () => void signInForEmail(),
+      restoreEveryMessage: restoreEmailBody,
+      dismissAttachment: (id) =>
+        outlookContextStore.setAttachmentOff(
+          conversationKey,
+          itemKey,
+          id,
+          true,
+        ),
+      restoreAttachment: (id) => {
+        outlookContextStore.setAttachmentOff(
+          conversationKey,
+          itemKey,
+          id,
+          false,
+        );
+        restoreAttachment(id);
+      },
+      untickAttachment: removeAttachment,
+      tickAttachment: (id) => {
+        restoreAttachment(id);
+        outlookContextStore.setAttachmentOff(
+          conversationKey,
+          itemKey,
+          id,
+          false,
+        );
+      },
+      includeAttachmentsOnFollowUp: (ids) =>
+        outlookContextStore.includeAttachmentsOnFollowUp(
+          conversationKey,
+          itemKey,
+          ids,
+        ),
+      setAttachmentsGroupOff: (off) =>
+        outlookContextStore.setAttachmentsGroupOff(
+          conversationKey,
+          itemKey,
+          off,
+        ),
+      // A dropped email leaves through the same door a sent one does, so the
+      // owner releases its dedup claim too.
+      removeDrop: (key) => {
+        const staged = stagedDrops.find((drop) => drop.key === key);
+        onEmailSourceDropsSent?.([
+          { key, messageId: staged?.parsed.messageId ?? null },
+        ]);
+      },
+      endScheduling: () => {
+        if (lastSchedulingSignalAt === null) return;
+        outlookContextStore.endScheduling(
+          conversationKey,
+          itemKey,
+          lastSchedulingSignalAt,
+        );
+      },
+      thread: {
+        dismissMessage: dismissStagedEmailBody,
+        restoreMessage: restoreStagedEmailBody,
+        dismissAttachment: dismissStagedEmailAttachment,
+        restoreAttachment: restoreStagedEmailAttachment,
+      },
+      dismissDropAttachment: dismissStagedEmailAttachment,
+      restoreDropAttachment: restoreStagedEmailAttachment,
+    }),
+    [
+      conversationKey,
+      dismissStagedEmailAttachment,
+      dismissStagedEmailBody,
+      itemKey,
+      lastSchedulingSignalAt,
+      onEmailSourceDropsSent,
+      removeAttachment,
+      restoreAttachment,
+      restoreEmailBody,
+      restoreStagedEmailAttachment,
+      restoreStagedEmailBody,
+      retryEmailThread,
+      selectionKey,
+      signInForEmail,
+      stagedDrops,
+    ],
   );
+
+  const updatingLabel = t({
+    id: "officeAddin.fileSource.updatingThread",
+    message: "Updating…",
+  });
+  const detail = useMemo<OutlookContextDetailData>(
+    () => ({
+      threadStaged,
+      threadVerdicts: stagedPartVerdicts,
+      threadExcluded: choices.threadChoice === "excluded",
+      threadFile,
+      drops: stagedDrops,
+      dropVerdicts: stagedPartVerdicts,
+      dropFiles: new Map(
+        stagedDrops.map((staged) => [
+          staged.key,
+          resolvedDropByKey.get(staged.key)?.file ?? null,
+        ]),
+      ),
+      dropSizeLabels: new Map(
+        stagedDrops.map((staged) => [
+          staged.key,
+          isDropResolutionStale
+            ? updatingLabel
+            : formatFileSize(
+                resolvedDropByKey.get(staged.key)?.file?.size ??
+                  staged.parsed.rawEmlFile.size,
+              ),
+        ]),
+      ),
+      fallbackSubject: emailSubject,
+      refreshDraft: refreshLiveDraft,
+    }),
+    [
+      choices.threadChoice,
+      emailSubject,
+      isDropResolutionStale,
+      refreshLiveDraft,
+      resolvedDropByKey,
+      stagedDrops,
+      stagedPartVerdicts,
+      threadFile,
+      threadStaged,
+      updatingLabel,
+    ],
+  );
+  // The facet the chips were built from: the same resolver run as the Send's.
+  const facetEstimate = useMemo(
+    () =>
+      sendPreview.facet ? actionFacetEstimate(sendPreview.facet) : undefined,
+    [sendPreview.facet],
+  );
+  const { items: contextItems, modes: composerModes } = useOutlookContextItems({
+    models,
+    handlers,
+    detail,
+    sending: isUploadingEmail,
+    facetEstimate,
+  });
+
+  const menuState = useMemo(() => {
+    const disposition = plan.thread;
+    const row =
+      disposition.kind === "none"
+        ? ("none" as const)
+        : disposition.kind === "hidden"
+          ? disposition.why === "dropped"
+            ? ("dropped" as const)
+            : ("add-again" as const)
+          : ("in-composer" as const);
+    return {
+      thread: {
+        row,
+        fileName:
+          threadFile?.name ??
+          (threadStaged?.thread.subject ||
+            emailSubject ||
+            t({ id: "officeAddin.chatInput.emailFallback", message: "Email" })),
+        size: threadFile?.size ?? null,
+        addAgain: () => {
+          if (threadConversationId === null) return;
+          outlookContextStore.includeThreadAgain(
+            conversationKey,
+            itemKey,
+            threadConversationId,
+          );
+        },
+      },
+      // A row is "in the composer" only while its bytes ride in a chip: its
+      // own, or the thread's on a send that carries the thread. Otherwise
+      // the menu adds it as a file of its own.
+      attachments:
+        plan.attachments.length > 0 ||
+        disposition.kind === "sent" ||
+        disposition.kind === "loading"
+          ? ("in-composer" as const)
+          : ("upload" as const),
+      announce,
+    };
+  }, [
+    announce,
+    conversationKey,
+    emailSubject,
+    itemKey,
+    plan.attachments.length,
+    plan.thread,
+    threadConversationId,
+    threadFile,
+    threadStaged,
+  ]);
 
   const wrappedOnSendMessage = useCallback(
     async (
@@ -853,41 +1109,49 @@ export const AddinChatInput = forwardRef<
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
+      reasoningEfforts?: ReasoningEfforts,
     ) => {
       // Capture the item identity BEFORE any await: the uploads below can
       // take long enough for the user to switch emails, and the wrong-item
       // guard must be anchored to the item the user actually sent from. A
       // send with NO item open records the no-item sentinel — a real value,
       // so neutral-context completions still count as fresh (item-independent
-      // actions like create-appointment can auto-prompt) while item-bound
+      // actions like create-appointment can run) while item-bound
       // executors treat it as a mismatch and fail closed.
       const sendItemIdentity = itemIdentity ?? NO_ITEM_SEND_IDENTITY;
+      const sendConversationKey = conversationKey;
+      const sendItemKey = itemKey;
       setSendFailure(null);
 
-      // Appointment fields are re-read from the LIVE item at send time:
-      // editing an appointment form fires no ItemChanged, so the provider's
-      // bind-time state is frozen at pane-open and would ship a stale (often
-      // empty) snapshot — and poison the de-dup fingerprint with it. Reads
-      // are bounded and fall back per-field to the provider state, so a
-      // wedged host degrades to the old behavior instead of losing the send.
-      const liveItem = resolveSupportedMailboxItem(Office.context.mailbox.item);
-      const appointmentSnapshot =
-        isAppointmentCompose && liveItem && isAppointmentComposeItem(liveItem)
-          ? await readAppointmentComposeSnapshot(liveItem, {
-              subject: mailItem?.subject ?? "",
-              organizer: mailItem?.organizer ?? null,
-              requiredAttendees: mailItem?.requiredAttendees ?? [],
-              optionalAttendees: mailItem?.optionalAttendees ?? [],
-              location: mailItem?.location ?? "",
-              start: mailItem?.start ?? null,
-              end: mailItem?.end ?? null,
-              bodyText: mailItem?.bodyText ?? null,
-              bodyHtml: mailItem?.bodyHtml ?? null,
-            })
-          : null;
+      // The draft is re-read from the LIVE item at send time: body edits fire
+      // no event, so render time can hold an older body (text typed just
+      // before Send, or a draft that was empty when it opened). The read also
+      // lands in render state, so the chip after the send shows it. Each read
+      // is bounded (message 2 s, appointment 5 s per field) and falls back to
+      // what render time read last, so a wedged host degrades to the old
+      // behavior instead of holding the send.
+      const splitsDraft =
+        mailItem?.itemKind === "message" &&
+        mailItem.isComposeMode &&
+        !choices.draftOff &&
+        !!availableFacetArgs.get("outlook_review_draft")?.has("kept_tail");
+      const [live, bodyFormat, draftHtml] = await Promise.all([
+        refreshLiveDraft(),
+        // The live item can race away from compose (pinned pane, the user
+        // clicked a received email mid-send). The message must still go out,
+        // just without a compose body format.
+        mailItem?.isComposeMode ? readComposeBodyFormat() : undefined,
+        splitsDraft
+          ? readComposeDraftHtml(LIVE_BODY_READ_TIMEOUT_MS)
+          : undefined,
+      ]);
+      const recipients = live.recipients;
+      const appointmentSnapshot = isAppointmentCompose
+        ? (live.appointment ?? null)
+        : null;
 
       // Build the action facet (selection rewrite vs. draft review) via a pure
-      // resolver so the selection-priority and draft de-dup rules stay testable.
+      // resolver so selection priority and appointment de-dup stay testable.
       //
       // `outlook_review_draft` only ever carries the user's OWN draft: compose
       // mode is required (`isDraftContextIncluded`), so a read-mode email body
@@ -896,48 +1160,42 @@ export const AddinChatInput = forwardRef<
       // no value to a writing-review prompt and blow the backend's per-arg size
       // cap; text coercion still preserves quoted history (`>` lines), bullet
       // lists, and link URLs, so the model keeps the full conversation context.
-      let bodyFormat: BodyFormat | undefined;
-      if (mailItem?.isComposeMode) {
-        try {
-          bodyFormat = await getComposeBodyType();
-        } catch {
-          // The live item can race away from compose (pinned pane, the user
-          // clicked a received email mid-send). The message must still go
-          // out — just without a compose body format.
-          bodyFormat = undefined;
-        }
-      }
       const draftBody = appointmentSnapshot
         ? (appointmentSnapshot.bodyText ?? appointmentSnapshot.bodyHtml ?? "")
-        : draftBodyText;
-      const draftContextFingerprint = appointmentSnapshot
-        ? JSON.stringify({
-            subject: appointmentSnapshot.subject,
-            body: draftBody,
-            requiredAttendees: appointmentSnapshot.requiredAttendees,
-            optionalAttendees: appointmentSnapshot.optionalAttendees,
-            location: appointmentSnapshot.location,
-            start: appointmentSnapshot.start?.toISOString() ?? "",
-            end: appointmentSnapshot.end?.toISOString() ?? "",
-          })
+        : (live.bodyText ?? draftBodyText);
+      // A draft whose HTML did not come back in time is split as text, so the
+      // model never sees an unfilled kept part.
+      const split = splitsDraft
+        ? bodyFormat === "html" && draftHtml !== undefined
+          ? draftPartsFromHtml(draftHtml)
+          : draftPartsFromText(draftBody)
         : undefined;
-      const formatAttendees = (
-        attendees: { displayName: string; emailAddress: string }[] | undefined,
-      ) =>
-        attendees
-          ?.map((attendee) => attendee.emailAddress || attendee.displayName)
-          .join(", ");
-      const { facet: actionFacet, sentDraftFingerprint } =
+      const draftParts = split && {
+        ...split,
+        keptTail: cutToUtf8Bytes(split.keptTail, ACTION_FACET_ARG_MAX_BYTES),
+      };
+      const draftContextFingerprint = appointmentSnapshot
+        ? outlookAppointmentFingerprint(appointmentSnapshot)
+        : undefined;
+      const { facet: resolvedFacet, sentDraftFingerprint } =
         resolveOutlookActionFacet({
           itemKind: mailItem?.itemKind ?? null,
           hasActiveSelection,
           selectionData: composeSelection.data,
           selectionSource: composeSelection.sourceProperty,
-          draftContextIncluded: isDraftContextIncluded,
+          draftContextIncluded:
+            isDraftCarriable(
+              mailItem,
+              draftBody,
+              appointmentContextAvailable,
+            ) && !choices.draftOff,
           draftBody,
-          lastSentDraftFingerprint: lastSentDraftFingerprintRef.current,
+          draftParts,
+          lastSentDraftFingerprint: lastSentDraftRef.current?.sent ?? null,
           draftContextFingerprint,
           bodyFormat,
+          recipients,
+          availableFacetArgs,
           isComposeMode: !!mailItem?.isComposeMode,
           composeEmailAvailable,
           appointmentRewriteAvailable,
@@ -966,18 +1224,26 @@ export const AddinChatInput = forwardRef<
           replyFromReadAvailable,
           scheduleFacetAvailable,
           calendarAvailable: calendarFetcher !== null,
-          schedulingThreadActive: isSchedulingThreadFresh(
+          // Judged again here rather than read from render: the send can
+          // come after the window closed and before the re-render.
+          schedulingThreadActive: isStickySchedulingOn(
             lastSchedulingSignalAt,
+            choices.schedulingEndedAt,
             Date.now(),
           ),
           nowIso: toLocalOffsetIso(new Date().toISOString()),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         });
+      const actionFacet = withOutlookItemIdentity(
+        resolvedFacet,
+        itemIdentity,
+        availableFacetArgs,
+      );
       // Rolled back on a declined send: the marker means "already sent".
-      const previousDraftFingerprint = lastSentDraftFingerprintRef.current;
+      const previousSentDraft = lastSentDraftRef.current;
       if (sentDraftFingerprint !== null) {
-        // Remember what we sent so an unchanged follow-up de-dupes (#4).
-        lastSentDraftFingerprintRef.current = sentDraftFingerprint;
+        // Unchanged appointment context can be omitted on follow-ups.
+        rememberSentDraft({ sent: sentDraftFingerprint, recipients });
       }
 
       // Snapshot the dropped emails staged for this send. They are cleared only
@@ -985,18 +1251,28 @@ export const AddinChatInput = forwardRef<
       // succeeded) — the chat-message dispatch itself is fire-and-forget, so the
       // upload is the meaningful "were these attached?" boundary. Clearing
       // releases both the provider drop-state and the dedup claim via the owner.
-      const sentDrops = stagedEmails.flatMap((staged) =>
-        staged.source === "drop"
-          ? [{ key: staged.key, messageId: staged.parsed.messageId ?? null }]
-          : [],
-      );
+      const sentDrops = stagedDrops.map((staged) => ({
+        key: staged.key,
+        messageId: staged.parsed.messageId ?? null,
+      }));
       const clearSentDrops = () => {
         if (sentDrops.length > 0) {
           onEmailSourceDropsSent?.(sentDrops);
         }
       };
+      // What a dispatched send carried, so the chips can say "sent earlier"
+      // and one-message choices end; a declined send records nothing.
+      const recordSent = (sent: {
+        threadSent: boolean;
+        attachmentIdsSent: string[];
+      }) =>
+        outlookContextStore.afterSend(sendConversationKey, {
+          itemKey: sendItemKey,
+          threadSent: sent.threadSent ? threadConversationId : null,
+          attachmentIdsSent: sent.attachmentIdsSent,
+        });
 
-      if (!shouldUseSuggestedEmailSource) {
+      if (!plan.uploads) {
         chatInputProps.onSendMessage(
           message,
           inputFileIds,
@@ -1009,7 +1285,9 @@ export const AddinChatInput = forwardRef<
           mcpWriteToolsEnabled,
           disabledMcpServerIds,
           disabledMcpTools,
+          ...draftEffortArgs(reasoningEfforts),
         );
+        recordSent({ threadSent: false, attachmentIdsSent: [] });
         return;
       }
 
@@ -1018,20 +1296,24 @@ export const AddinChatInput = forwardRef<
       // draft comes back, and the dedup marker forgets the draft it never sent.
       const declineSend = (error: Error) => {
         setSendFailure({ error, dropKeys: sentDrops.map((drop) => drop.key) });
-        lastSentDraftFingerprintRef.current = previousDraftFingerprint;
+        rememberSentDraft(previousSentDraft);
         restoreDraft(message, inputFileIds);
       };
-      let resolvedFileIds: string[] = [];
+      const resolvedFileIds: string[] = [];
       // Outside the try so the catch can name the files.
       let attemptedFileNames: string[] = [];
+      let sent = { threadSent: false, attachmentIdsSent: [] as string[] };
 
       try {
-        const filesToUpload = await resolveSelectedFilesForSend();
+        const { files: filesToUpload, sentAttachmentIds } =
+          await resolveSelectedFilesForSend(plan);
+        sent = {
+          threadSent: threadFile !== null && filesToUpload.includes(threadFile),
+          attachmentIdsSent: sentAttachmentIds,
+        };
         if (filesToUpload.length === 0) {
           // No files resolved (e.g. only dismissed drops remain), but the
-          // action facet must still ride along: the dedup marker was already
-          // advanced above, so omitting the facet here would send without it
-          // AND then suppress the same unchanged draft on the next send.
+          // request still needs its current draft or appointment context.
           chatInputProps.onSendMessage(
             message,
             inputFileIds,
@@ -1044,10 +1326,12 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
+            ...draftEffortArgs(reasoningEfforts),
           );
           // No upload was attempted (e.g. only dismissed drops remain) and
           // nothing failed, so the staged drops are safe to clear.
           clearSentDrops();
+          recordSent(sent);
           return;
         }
 
@@ -1069,21 +1353,24 @@ export const AddinChatInput = forwardRef<
 
         attemptedFileNames = filesToUpload.map((file) => file.name);
 
-        const formData = new FormData();
-        filesToUpload.forEach((file) => {
-          formData.append("file", file, file.name);
-        });
-
         const idToken = getIdToken();
-        const result = await fetchUploadFile({
-          queryParams: chatId ? { chat_id: chatId } : {},
-          body: formData as never,
-          headers: {
-            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-          },
-        });
-
-        resolvedFileIds = result.files.map((file) => file.id);
+        // Multipart provenance applies to the whole request. Keep each source
+        // separate so dropped mail never inherits the open thread's identity.
+        for (const file of filesToUpload) {
+          const formData = new FormData();
+          const provenance = getFileProvenance(file);
+          if (provenance)
+            formData.append("outlook_provenance", JSON.stringify(provenance));
+          formData.append("file", file, file.name);
+          const result = await fetchUploadFile({
+            queryParams: chatId ? { chat_id: chatId } : {},
+            body: formData as never,
+            headers: {
+              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+            },
+          });
+          resolvedFileIds.push(...result.files.map((uploaded) => uploaded.id));
+        }
       } catch (error) {
         if (error instanceof EmailTrimError) {
           // The untrimmed original would ship what the user removed.
@@ -1135,36 +1422,47 @@ export const AddinChatInput = forwardRef<
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        ...draftEffortArgs(reasoningEfforts),
       );
 
       clearSentDrops();
+      recordSent(sent);
     },
     [
+      availableFacetArgs,
       calendarFetcher,
       chatId,
       chatInputProps,
+      choices.draftOff,
+      choices.schedulingEndedAt,
       composeEmailAvailable,
       appointmentContextAvailable,
       appointmentRewriteAvailable,
       composeSelection.data,
       composeSelection.sourceProperty,
+      conversationKey,
       draftBodyText,
       globalMaxSizeBytes,
       hasActiveSelection,
       isAppointmentCompose,
-      isDraftContextIncluded,
       itemIdentity,
+      itemKey,
       lastSchedulingSignalAt,
       mailItem,
       maxSizeFormatted,
       onEmailSourceDropsSent,
+      plan,
+      refreshLiveDraft,
+      rememberSentDraft,
       replyFromReadAvailable,
       resolvedParts,
       resolveSelectedFilesForSend,
+      getFileProvenance,
       restoreDraft,
       scheduleFacetAvailable,
-      shouldUseSuggestedEmailSource,
-      stagedEmails,
+      stagedDrops,
+      threadConversationId,
+      threadFile,
     ],
   );
 
@@ -1176,132 +1474,28 @@ export const AddinChatInput = forwardRef<
           : "flex min-w-0 flex-col"
       }
     >
-      {shouldShowEmailSourcePreview && (
-        <div className="mx-auto w-full max-w-[var(--theme-layout-chat-input-max-width)] overflow-hidden overscroll-none px-2 pb-1 sm:px-4">
-          <div
-            className="max-h-[40vh] overflow-y-auto overscroll-none pr-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-focus"
-            role="region"
-            // The attachment preview is a bounded scroll area in the task pane;
-            // keyboard users need a focus target before arrow/page scrolling.
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-            tabIndex={0}
-            aria-label={t({
-              id: "officeAddin.chatInput.emailSourcePreviewRegion",
-              message: "Email context preview",
-            })}
-          >
-            <GroupedFileAttachmentsPreview
-              groups={emailSourceGroups}
-              groupActions={emailSourceGroupActions}
-              onRemoveFile={handleRemoveEmailSourceFile}
-              disabled={isUploadingEmail}
-              showFileTypes={true}
-              showFileSizes={true}
-              defaultVisibleItems={10}
-              stickyGroupHeaders={true}
-            />
-          </div>
-        </div>
-      )}
-
-      {isExpandingDroppedEmails && (
-        <div className="mx-auto w-full max-w-[var(--theme-layout-chat-input-max-width)] px-2 pb-1 sm:px-4">
-          <div
-            className="flex items-center gap-2 rounded-[var(--theme-radius-message)] border border-theme-border bg-theme-bg-secondary px-3 py-1.5 text-xs text-theme-fg-secondary"
-            role="status"
-            aria-live="polite"
-            data-testid="addin-chat-email-expansion-indicator"
-          >
-            <SpinnerIcon size="sm" aria-hidden />
-            <span className="min-w-0 truncate">
-              {dropPipelineLabel(dropPipeline)}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {host === "Outlook" && hasActiveSelection && (
-        <div className="mx-auto w-full max-w-[var(--theme-layout-chat-input-max-width)] px-2 pb-1 sm:px-4">
-          <div className="flex items-center gap-2 rounded-[var(--theme-radius-message)] border border-theme-border bg-theme-bg-secondary px-3 py-1.5 text-xs text-theme-fg-secondary">
-            <span className="shrink-0">&#x2702;</span>
-            <span className="min-w-0 truncate">
-              &ldquo;{composeSelection.data.slice(0, 80)}
-              {composeSelection.data.length > 80 ? "..." : ""}&rdquo;
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsSelectionDismissed(true)}
-              className="ml-auto shrink-0 rounded-[var(--theme-radius-control)] p-0.5 hover:bg-theme-bg-tertiary"
-              aria-label={t({
-                id: "officeAddin.chatInput.dismissSelection",
-                message: "Dismiss selection",
-              })}
-            >
-              &#x2715;
-            </button>
-          </div>
-        </div>
-      )}
-
-      {hasDraftContextChip && (
-        <div className="mx-auto w-full max-w-[var(--theme-layout-chat-input-max-width)] px-2 pb-1 sm:px-4">
-          <div className="flex items-center gap-2 rounded-[var(--theme-radius-message)] border border-theme-border bg-theme-bg-secondary px-3 py-1.5 text-xs text-theme-fg-secondary">
-            <span className="shrink-0">&#x1F4DD;</span>
-            <span className="min-w-0 truncate">
-              {isAppointmentCompose
-                ? t({
-                    id: "officeAddin.chatInput.appointmentContext",
-                    message: "Appointment details are included as context",
-                  })
-                : t({
-                    id: "officeAddin.chatInput.draftContext",
-                    message: "Your draft is included as context",
-                  })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsDraftDismissed(true)}
-              className="ml-auto shrink-0 rounded-[var(--theme-radius-control)] p-0.5 hover:bg-theme-bg-tertiary"
-              aria-label={
-                isAppointmentCompose
-                  ? t({
-                      id: "officeAddin.chatInput.dismissAppointmentContext",
-                      message: "Don't include appointment details",
-                    })
-                  : t({
-                      id: "officeAddin.chatInput.dismissDraftContext",
-                      message: "Don't include draft",
-                    })
-              }
-            >
-              &#x2715;
-            </button>
-          </div>
-        </div>
-      )}
-
-      <AddinChatInputCore
-        ref={ref}
-        chatId={chatId}
-        {...chatInputProps}
-        handleFileAttachments={handleFileAttachments}
-        sizeLimitExceeded={sizeLimitExceeded}
-        uploadError={sendFailure?.error ?? ownerUploadError}
-        // The action facet rides along implicitly with every send from
-        // here, so the write switch pauses Reply and Send as well.
-        pausesHostActionsWhenWritesOff
-        onSendMessage={(
-          message,
-          inputFileIds,
-          modelId,
-          selectedFacetIds,
-          mentionedAssistants,
-          delegationRunMode,
-          mcpWriteToolsEnabled,
-          disabledMcpServerIds,
-          disabledMcpTools,
-        ) => {
-          void wrappedOnSendMessage(
+      <div
+        className="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="outlook-drop-announcer"
+      >
+        {hostAnnouncement}
+      </div>
+      <OutlookComposerMenuContext.Provider value={menuState}>
+        <AddinChatInputCore
+          ref={ref}
+          chatId={chatId}
+          {...chatInputProps}
+          handleFileAttachments={ownerHandleFileAttachments}
+          sizeLimitExceeded={ownerSizeLimitExceeded}
+          uploadError={sendFailure?.error ?? ownerUploadError}
+          contextItems={contextItems}
+          composerModes={composerModes}
+          // The action facet rides along implicitly with every send from
+          // here, so the write switch pauses Reply and Send as well.
+          pausesHostActionsWhenWritesOff
+          onSendMessage={(
             message,
             inputFileIds,
             modelId,
@@ -1311,15 +1505,32 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
-          );
-        }}
-        disabled={
-          isUploadingEmail ||
-          isExpandingDroppedEmails ||
-          isWaitingForSuggestedEmail ||
-          chatInputProps.disabled
-        }
-      />
+            reasoningEfforts,
+          ) => {
+            void wrappedOnSendMessage(
+              message,
+              inputFileIds,
+              modelId,
+              selectedFacetIds,
+              mentionedAssistants,
+              delegationRunMode,
+              mcpWriteToolsEnabled,
+              disabledMcpServerIds,
+              disabledMcpTools,
+              ...(reasoningEfforts
+                ? ([reasoningEfforts] as const)
+                : ([] as const)),
+            );
+          }}
+          disabled={
+            isUploadingEmail ||
+            isExpandingDroppedEmails ||
+            plan.waitingForThread ||
+            plan.waitingForDrops ||
+            chatInputProps.disabled
+          }
+        />
+      </OutlookComposerMenuContext.Provider>
     </div>
   );
 });

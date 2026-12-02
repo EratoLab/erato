@@ -1,7 +1,13 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import clsx from "clsx";
+import { Fragment } from "react";
 
-import { AttachmentTile, type AttachmentTileSize } from "./AttachmentTile";
+import {
+  AttachmentTile,
+  type AttachmentTileSize,
+  type AttachmentTileProps,
+  type AttachmentTileStatus,
+} from "./AttachmentTile";
 import { getFileName, getFileType } from "./FilePreviewBase";
 import { Button } from "../Controls/Button";
 
@@ -13,6 +19,13 @@ export interface AttachmentTileItem {
   file: FileResource;
   previewUrl?: string | null;
   labelOverride?: string;
+  /** A sent recording's completed transcript; tiles do not draw it. */
+  transcript?: string;
+  /** Replaces the derived meta line, e.g. a staged recording's "Transcribing…". */
+  metaLabel?: string;
+  status?: AttachmentTileStatus;
+  /** Overrides the list's `disabled` for this tile, e.g. a recording that can still be canceled. */
+  disabled?: boolean;
 }
 
 /** Mirrors the tile's own media test, so banding matches what each tile draws. */
@@ -21,6 +34,10 @@ const isMediaItem = (item: AttachmentTileItem) =>
 
 export interface AttachmentTileListProps {
   items: AttachmentTileItem[];
+  /** Draw a tile using the list's per-file callbacks and state. */
+  renderAttachment?: (props: AttachmentTileProps) => React.ReactNode;
+  /** Replace the tile area's layout, retaining the host count and bulk controls. */
+  renderItems?: (items: React.ReactNode) => React.ReactNode;
   size?: AttachmentTileSize;
   onRemove?: (id: string) => void;
   onRemoveAll?: () => void;
@@ -42,13 +59,26 @@ export interface AttachmentTileListProps {
    * worse than a tall message.
    */
   capHeight?: boolean;
+  /**
+   * Keeps the count and "Remove all" in view at the foot of a scroll area the
+   * list does not own (the composer's shared staged area).
+   */
+  stickyBulkControls?: boolean;
   /** Shows the staged count against the host's limit, e.g. "3/50". */
   maxFiles?: number;
+  /**
+   * Files staged in all, when some are shown elsewhere. The count label reads
+   * it against `maxFiles` beside the files shown here, which are all that
+   * "Remove all" removes and names.
+   */
+  stagedCount?: number;
   className?: string;
 }
 
 export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
   items,
+  renderAttachment,
+  renderItems,
   size = "compact",
   onRemove,
   onRemoveAll,
@@ -58,7 +88,9 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
   disabled = false,
   removeAllThreshold = 3,
   capHeight = false,
+  stickyBulkControls = false,
   maxFiles,
+  stagedCount,
   className,
 }) => {
   if (items.length === 0) {
@@ -68,11 +100,32 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
   const showRemoveAll =
     Boolean(onRemoveAll) && items.length >= removeAllThreshold;
   const count = items.length;
+  const staged = stagedCount ?? count;
+  // With files staged elsewhere, "Remove all" takes only the ones shown here,
+  // so both the count and the button's name say how many that is.
+  const someShownElsewhere = staged !== count;
   const countLabel = maxFiles
-    ? `${count}/${maxFiles}`
+    ? someShownElsewhere
+      ? t({
+          id: "chat.attachments.shown_of_staged",
+          message: plural(count, {
+            one: `# file · ${staged}/${maxFiles}`,
+            other: `# files · ${staged}/${maxFiles}`,
+          }),
+        })
+      : `${count}/${maxFiles}`
     : count === 1
       ? t`1 file`
       : t`${count} files`;
+  const removeAllName = someShownElsewhere
+    ? t({
+        id: "chat.attachments.remove_all_shown",
+        message: plural(count, {
+          one: "Remove all: # file",
+          other: "Remove all: # files",
+        }),
+      })
+    : t`Remove all attachments`;
 
   // Thumbnails and pills have different heights, so interleaving them leaves
   // ragged holes wherever the wrap breaks. Banding by kind keeps each row one
@@ -80,59 +133,81 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
   const media = items.filter(isMediaItem);
   const documents = items.filter((item) => !isMediaItem(item));
 
-  const renderTile = (item: AttachmentTileItem) => (
-    <AttachmentTile
-      key={item.id}
-      file={item.file}
-      previewUrl={item.previewUrl}
-      size={size}
-      labelOverride={item.labelOverride}
-      showCaption={showCaptions}
-      expandable={expandable}
-      disabled={disabled}
-      onRemove={onRemove ? () => onRemove(item.id) : undefined}
-      onActivate={onActivate ? () => onActivate(item) : undefined}
-    />
-  );
+  const renderTile = (item: AttachmentTileItem) => {
+    const props: AttachmentTileProps = {
+      file: item.file,
+      previewUrl: item.previewUrl,
+      size,
+      labelOverride: item.labelOverride,
+      ...(item.metaLabel !== undefined ? { metaLabel: item.metaLabel } : {}),
+      ...(item.status ? { status: item.status } : {}),
+      showCaption: showCaptions,
+      expandable,
+      disabled: item.disabled ?? disabled,
+      onRemove: onRemove ? () => onRemove(item.id) : undefined,
+      onActivate: onActivate ? () => onActivate(item) : undefined,
+    };
+    return (
+      <Fragment key={item.id}>
+        {renderAttachment ? (
+          renderAttachment(props)
+        ) : (
+          <AttachmentTile {...props} />
+        )}
+      </Fragment>
+    );
+  };
 
   return (
     <div className={clsx("flex flex-col gap-2", className)}>
-      <div
-        className={clsx(
-          "flex flex-col gap-2",
-          // `overflow-y-auto` silently promotes `overflow-x` from `visible` to
-          // `auto` per spec, which clips the remove button's overhang and can
-          // raise a phantom horizontal scrollbar. So the cap pays for the
-          // overhang in padding, takes it back in margin to leave the tiles
-          // where they were, and pins `overflow-x` explicitly.
-          capHeight &&
-            "-mr-1 -mt-1 overflow-y-auto overflow-x-hidden pr-1 pt-1",
-        )}
-        style={
-          capHeight
-            ? {
-                maxHeight:
-                  "var(--theme-layout-attachment-tile-staged-max-height)",
-              }
-            : undefined
-        }
-      >
-        {media.length > 0 && (
-          <div className="flex flex-wrap items-start gap-2">
-            {media.map(renderTile)}
-          </div>
-        )}
-        {documents.length > 0 && (
-          <div className="flex flex-wrap items-start gap-2">
-            {documents.map(renderTile)}
-          </div>
-        )}
-      </div>
+      {renderItems ? (
+        renderItems(items.map(renderTile))
+      ) : (
+        <div
+          className={clsx(
+            "flex flex-col gap-2",
+            // `overflow-y-auto` silently promotes `overflow-x` from `visible` to
+            // `auto` per spec, which clips the remove button's overhang and can
+            // raise a phantom horizontal scrollbar. So the cap pays for the
+            // overhang in padding, takes it back in margin to leave the tiles
+            // where they were, and pins `overflow-x` explicitly. The left side
+            // pays for a tile's focus ring, which sits outside its frame.
+            capHeight &&
+              "-mx-1 -mt-1 overflow-y-auto overflow-x-hidden px-1 pt-1",
+          )}
+          style={
+            capHeight
+              ? {
+                  maxHeight:
+                    "var(--theme-layout-attachment-tile-staged-max-height)",
+                }
+              : undefined
+          }
+        >
+          {media.length > 0 && (
+            <div className="flex flex-wrap items-start gap-2">
+              {media.map(renderTile)}
+            </div>
+          )}
+          {documents.length > 0 && (
+            <div className="flex flex-wrap items-start gap-2">
+              {documents.map(renderTile)}
+            </div>
+          )}
+        </div>
+      )}
       {/* The count rides along with the bulk control rather than appearing
           on its own: a list short enough not to need one is also too short to
           overflow the cap, so there is nothing the count would warn about. */}
       {showRemoveAll && (
-        <div className="flex items-center justify-between gap-2">
+        <div
+          className={clsx(
+            "flex items-center justify-between gap-2",
+            stickyBulkControls &&
+              "sticky bottom-0 z-[1] bg-[var(--theme-shell-chat-input)]",
+          )}
+          data-ui={stickyBulkControls ? "attachment-bulk-controls" : undefined}
+        >
           <span className="text-xs text-[var(--theme-fg-muted)]">
             {countLabel}
           </span>
@@ -141,7 +216,7 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
             variant="ghost"
             size="sm"
             className="px-0 text-xs text-[var(--theme-fg-muted)]"
-            aria-label={t`Remove all attachments`}
+            aria-label={removeAllName}
             disabled={disabled}
           >
             {t`Remove all`}

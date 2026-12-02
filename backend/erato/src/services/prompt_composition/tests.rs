@@ -1,6 +1,16 @@
 #[cfg(test)]
 mod test_cases {
+    #[path = "compaction.rs"]
+    mod compaction;
+    #[path = "facet_placement.rs"]
+    mod facet_placement;
+    #[path = "replayed_images.rs"]
+    mod replayed_images;
+    use super::super::replay_policy::{
+        LEGACY_KEPT_KEY, LEGACY_RECEIPT_NOTE, RECEIPT_MARKER_KEY, ToolReplayPolicy, is_size_marker,
+    };
     use super::super::traits::{FileResolver, MessageRepository, PromptProvider};
+    use super::super::transforms::replay_assistant_content;
     use super::super::transforms::{
         build_abstract_sequence, build_abstract_sequence_with_facet_tool_expansions,
         resolve_sequence,
@@ -17,6 +27,7 @@ mod test_cases {
     };
     use crate::server::api::v1beta::message_streaming::{FileContent, FileContentsForGeneration};
     use crate::services::genai::into_openai_request_parts;
+    use crate::services::template_rendering::contexts::system_prompt::SystemPromptContext;
     use async_trait::async_trait;
     use eyre::{OptionExt, Report, eyre};
     use sea_orm::prelude::{DateTimeWithTimeZone, Uuid};
@@ -85,6 +96,12 @@ mod test_cases {
                     updated_at: chrono::Utc::now().into(),
                 },
             );
+        }
+
+        fn set_generation_parameters(&mut self, message_id: Uuid, parameters: JsonValue) {
+            if let Some(message) = self.messages.get_mut(&message_id) {
+                message.generation_parameters = Some(parameters);
+            }
         }
 
         // Update a message's generation_input_messages field to simulate persistence
@@ -215,6 +232,7 @@ mod test_cases {
     struct MockPromptProvider {
         system_prompt: Option<String>,
         assistant_config: Option<AssistantWithFiles>,
+        replay_policy: ToolReplayPolicy,
     }
 
     impl MockPromptProvider {
@@ -222,7 +240,13 @@ mod test_cases {
             Self {
                 system_prompt: None,
                 assistant_config: None,
+                replay_policy: ToolReplayPolicy::default(),
             }
+        }
+
+        fn with_replay_policy(mut self, replay_policy: ToolReplayPolicy) -> Self {
+            self.replay_policy = replay_policy;
+            self
         }
 
         fn with_system_prompt(mut self, prompt: &str) -> Self {
@@ -237,6 +261,8 @@ mod test_cases {
                 owner_user_id: Uuid::new_v4(),
                 name: name.to_string(),
                 description: None,
+                welcome_message: None,
+                starter_prompts: serde_json::json!([]),
                 prompt: prompt.to_string(),
                 mcp_server_ids: None,
                 facet_ids: None,
@@ -256,11 +282,7 @@ mod test_cases {
         async fn get_system_prompt(
             &self,
             _chat_provider_config: &ChatProviderConfig,
-            _preferred_language: Option<&str>,
-            _user_preference_nickname: Option<&str>,
-            _user_preference_job_title: Option<&str>,
-            _user_preference_assistant_custom_instructions: Option<&str>,
-            _user_preference_assistant_additional_information: Option<&str>,
+            _ctx: SystemPromptContext<'_>,
         ) -> Result<Option<String>, Report> {
             Ok(self.system_prompt.clone())
         }
@@ -283,6 +305,10 @@ mod test_cases {
                     prompt_name
                 )),
             }
+        }
+
+        fn tool_replay_policy(&self) -> ToolReplayPolicy {
+            self.replay_policy.clone()
         }
     }
 
@@ -311,12 +337,16 @@ mod test_cases {
             generation_ended_at: None,
             mcp_write_tools_enabled: true,
             disabled_mcp_server_ids: Vec::new(),
+            reasoning_efforts: serde_json::json!({}),
             disabled_mcp_tools: Vec::new(),
+            created_via: "legacy".to_string(),
         }
     }
 
     fn create_test_chat_provider_config() -> ChatProviderConfig {
         ChatProviderConfig {
+            archived: false,
+            enable_embedded_image_retrieval_tool: None,
             provider_kind: "openai".to_string(),
             model_name: "gpt-4".to_string(),
             validate_availability: false,
@@ -517,6 +547,141 @@ mod test_cases {
         assert_eq!(assistant_messages.len(), 1); // msg2
     }
 
+    /// A delivered task result survives into LATER turns.
+    ///
+    /// The history walk drops every user row except the one just submitted, so
+    /// without the dedicated arm a delivered result would reach the model on
+    /// exactly one turn and then vanish from the conversation that contains it.
+    /// Mutation: gate the TaskResult push on `prev_msg.id == *previous_message_id`
+    /// and this fails.
+    #[tokio::test]
+    async fn a_delivered_task_result_is_composed_into_later_turns() {
+        let mut message_repo = MockMessageRepository::new();
+        let prompt_provider = MockPromptProvider::new();
+
+        let asked_id = Uuid::new_v4();
+        let answered_id = Uuid::new_v4();
+        let delivered_id = Uuid::new_v4();
+        let reacted_id = Uuid::new_v4();
+        let current_id = Uuid::new_v4();
+
+        message_repo.add_message(asked_id, None, MessageRole::User, "Start a task");
+        message_repo.add_message(
+            answered_id,
+            Some(asked_id),
+            MessageRole::Assistant,
+            "Started",
+        );
+        message_repo.add_message_with_content(
+            delivered_id,
+            Some(answered_id),
+            MessageRole::User,
+            vec![ContentPart::TaskResult(
+                crate::models::message::ContentPartTaskResult {
+                    child_chat_id: Uuid::new_v4(),
+                    parent_tool_call_id: "call-1".to_string(),
+                    status: "completed".to_string(),
+                    reason: None,
+                    summary: "THE-CHILD-ANSWER".to_string(),
+                    truncated: false,
+                    sequence: 0,
+                    redeliveries: 0,
+                    model: None,
+                },
+            )],
+        );
+        message_repo.add_message(
+            reacted_id,
+            Some(delivered_id),
+            MessageRole::Assistant,
+            "Noted",
+        );
+        // Two turns after the delivery, the result must still be there.
+        message_repo.add_message(current_id, Some(reacted_id), MessageRole::User, "And now?");
+
+        let chat = create_test_chat();
+        let config = create_test_chat_provider_config();
+
+        let seq = build_abstract_sequence(
+            &message_repo,
+            &prompt_provider,
+            &chat,
+            &current_id,
+            vec![],
+            &config,
+            &FacetsConfig::default(),
+            &[],
+            None,
+        )
+        .await
+        .expect("sequence builds");
+
+        let delivered: Vec<_> = seq
+            .parts
+            .iter()
+            .filter(|p| matches!(p, AbstractChatSequencePart::TaskResult { .. }))
+            .collect();
+        assert_eq!(
+            delivered.len(),
+            1,
+            "the delivered task result must still be in the sequence two turns later"
+        );
+    }
+
+    /// A task result is emitted once, not once per turn it has survived.
+    #[tokio::test]
+    async fn a_delivered_task_result_is_not_duplicated() {
+        let mut message_repo = MockMessageRepository::new();
+        let prompt_provider = MockPromptProvider::new();
+
+        let delivered_id = Uuid::new_v4();
+        let current_id = Uuid::new_v4();
+        message_repo.add_message_with_content(
+            delivered_id,
+            None,
+            MessageRole::User,
+            vec![ContentPart::TaskResult(
+                crate::models::message::ContentPartTaskResult {
+                    child_chat_id: Uuid::new_v4(),
+                    parent_tool_call_id: "call-1".to_string(),
+                    status: "completed".to_string(),
+                    reason: None,
+                    summary: "ONCE".to_string(),
+                    truncated: false,
+                    sequence: 0,
+                    redeliveries: 0,
+                    model: None,
+                },
+            )],
+        );
+        message_repo.add_message(current_id, Some(delivered_id), MessageRole::User, "next");
+
+        let chat = create_test_chat();
+        let config = create_test_chat_provider_config();
+
+        let seq = build_abstract_sequence(
+            &message_repo,
+            &prompt_provider,
+            &chat,
+            &current_id,
+            vec![],
+            &config,
+            &FacetsConfig::default(),
+            &[],
+            None,
+        )
+        .await
+        .expect("sequence builds");
+
+        assert_eq!(
+            seq.parts
+                .iter()
+                .filter(|p| matches!(p, AbstractChatSequencePart::TaskResult { .. }))
+                .count(),
+            1
+        );
+    }
+
     #[tokio::test]
     async fn test_build_abstract_sequence_with_assistant_files_on_first_message() {
         let mut message_repo = MockMessageRepository::new();
@@ -525,6 +690,8 @@ mod test_cases {
         let file_id = Uuid::new_v4();
         let now: DateTimeWithTimeZone = chrono::Utc::now().into();
         let file_info = FileInfo {
+            external_id_ews_id: None,
+            outlook_provenance: None,
             id: file_id,
             filename: "assistant_file.txt".to_string(),
             file_storage_provider_id: "test".to_string(),
@@ -584,6 +751,8 @@ mod test_cases {
         let file_id = Uuid::new_v4();
         let now: DateTimeWithTimeZone = chrono::Utc::now().into();
         let file_info = FileInfo {
+            external_id_ews_id: None,
+            outlook_provenance: None,
             id: file_id,
             filename: "assistant_file.txt".to_string(),
             file_storage_provider_id: "test".to_string(),
@@ -843,6 +1012,8 @@ mod test_cases {
         );
 
         let file_info = FileInfo {
+            external_id_ews_id: None,
+            outlook_provenance: None,
             id: assistant_file_id,
             filename: "context.txt".to_string(),
             file_storage_provider_id: "test".to_string(),
@@ -964,6 +1135,8 @@ mod test_cases {
 
         let now: DateTimeWithTimeZone = chrono::Utc::now().into();
         let assistant_file_info = FileInfo {
+            external_id_ews_id: None,
+            outlook_provenance: None,
             id: assistant_file_id,
             filename: "assistant_context.txt".to_string(),
             file_storage_provider_id: "test".to_string(),
@@ -1155,6 +1328,8 @@ mod test_cases {
 
         let now: DateTimeWithTimeZone = chrono::Utc::now().into();
         let file_info = FileInfo {
+            external_id_ews_id: None,
+            outlook_provenance: None,
             id: assistant_file_id,
             filename: "context.txt".to_string(),
             file_storage_provider_id: "test".to_string(),
@@ -2591,7 +2766,10 @@ mod test_cases {
                 client_actions: vec![],
                 presentation: None,
                 client_actions_always_ask: vec![],
+                grant_scope: Default::default(),
+                draft_block_actions: Default::default(),
                 tool_call_allowlist: vec![],
+                delegation: None,
             },
         )]);
 
@@ -2613,6 +2791,7 @@ mod test_cases {
             Some(&action_facet),
             &action_facet_configs,
             None,
+            &Default::default(),
         )
         .await
         .expect("Failed to build abstract sequence");
@@ -2726,6 +2905,7 @@ mod test_cases {
             None,
             &HashMap::new(),
             Some("outlook"),
+            &Default::default(),
         )
         .await
         .expect("Failed to build abstract sequence");
@@ -2760,6 +2940,43 @@ mod test_cases {
         assert!(system_texts.iter().any(|t| t.contains("OUTLOOK BASELINE")));
         assert!(system_texts.iter().any(|t| t.contains("GLOBAL BASELINE")));
         assert!(!system_texts.iter().any(|t| t.contains("TEAMS BASELINE")));
+
+        // The Teams bot reports its own platform, and a `teams` baseline
+        // still applies to it.
+        let bot_seq = build_abstract_sequence_with_facet_tool_expansions(
+            &message_repo,
+            &prompt_provider,
+            &chat,
+            &msg1_id,
+            vec![],
+            &config,
+            &facets,
+            &[],
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &HashMap::new(),
+            Some(crate::ms_teams_bot::TEAMS_BOT_PLATFORM),
+            &Default::default(),
+        )
+        .await
+        .expect("Failed to build abstract sequence");
+        let mut bot_ids: Vec<&str> = bot_seq
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                AbstractChatSequencePart::FacetAdditionalSystemPrompt { facet_id, .. } => {
+                    Some(facet_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        bot_ids.sort();
+        assert_eq!(bot_ids, ["global_baseline", "teams_baseline"]);
     }
 
     #[tokio::test]
@@ -2825,7 +3042,10 @@ mod test_cases {
                 client_actions: vec![],
                 presentation: None,
                 client_actions_always_ask: vec![],
+                grant_scope: Default::default(),
+                draft_block_actions: Default::default(),
                 tool_call_allowlist: vec![],
+                delegation: None,
             },
         )]);
 
@@ -2847,6 +3067,7 @@ mod test_cases {
             Some(&action_facet),
             &action_facet_configs,
             None,
+            &Default::default(),
         )
         .await
         .expect("Failed to build second abstract sequence");
@@ -2888,11 +3109,11 @@ mod test_cases {
             "Action facet marker should be present in a user message"
         );
 
-        // Full sequence: base_system + action_facet + user1 + assistant + user2
+        // Full sequence: base_system + user1 + assistant + action_facet + user2
         assert_eq!(
             resolved2.messages.len(),
             5,
-            "Expected 5 messages (base_system + action_facet + user1 + assistant + user2), found {}",
+            "Expected 5 messages (base_system + user1 + assistant + action_facet + user2), found {}",
             resolved2.messages.len()
         );
     }
@@ -2929,6 +3150,7 @@ mod test_cases {
                 kind,
                 origin_chat_id: Some(Uuid::new_v4()),
                 origin_message_id: None,
+                parent_message_id: None,
                 origin_assistant_id: None,
                 rebase_cutoff: None,
                 depth: 1,
@@ -2936,6 +3158,8 @@ mod test_cases {
                 legacy_expected_output: None,
                 legacy_constraints: None,
                 run_mode: None,
+                result_delivery: None,
+                retry_of: None,
             }),
             task: Some(crate::models::chat::TaskSpec {
                 expected_output: expected_output.map(str::to_string),
@@ -2979,6 +3203,7 @@ mod test_cases {
                 kind: crate::models::chat::ChatProvenanceKind::Delegation,
                 origin_chat_id: Some(Uuid::new_v4()),
                 origin_message_id: None,
+                parent_message_id: None,
                 origin_assistant_id: None,
                 rebase_cutoff: None,
                 depth: 1,
@@ -2986,6 +3211,8 @@ mod test_cases {
                 legacy_expected_output: None,
                 legacy_constraints: None,
                 run_mode: None,
+                result_delivery: None,
+                retry_of: None,
             }),
             task: Some(crate::models::chat::TaskSpec {
                 expected_output: Some("A single number.".to_string()),
@@ -3336,6 +3563,930 @@ mod test_cases {
                 render_placeholder_template("Check: {{code}}", &args),
                 "Check: a < b && c > d"
             );
+        }
+    }
+
+    // ============================================================================
+    // Prior-turn receipts (ERMAIN-868)
+    // ============================================================================
+
+    mod prior_turn_receipts {
+        use super::*;
+        use crate::config::{
+            ClientToolConfig, ClientToolReplayConfig, ClientToolReplayMode, ClientToolsConfig,
+        };
+        use crate::services::delegation::DELEGATE_TO_ASSISTANT_TOOL_NAME;
+        use serde_json::json;
+
+        const READ: &str = "read_document_blocks";
+        const SUBMIT: &str = "submit_document_plan";
+
+        fn receipt_tool(name: &str, input: &[&str], output: &[&str]) -> ClientToolConfig {
+            ClientToolConfig {
+                name: name.into(),
+                namespace: Some("word".into()),
+                replay: ClientToolReplayConfig {
+                    mode: ClientToolReplayMode::Receipt,
+                    keep_input_fields: input.iter().map(|s| s.to_string()).collect(),
+                    keep_output_fields: output.iter().map(|s| s.to_string()).collect(),
+                    max_input_field_bytes: None,
+                },
+                ..Default::default()
+            }
+        }
+
+        /// The kept argument fields of the read and the plan, and the read's
+        /// argument bound.
+        struct WordArguments {
+            read: &'static [&'static str],
+            read_bound: Option<usize>,
+            plan: &'static [&'static str],
+        }
+
+        /// erato-action-facets before ERMAIN-1274.
+        const OLD_PACKAGE: WordArguments = WordArguments {
+            read: &["$.snapshot"],
+            read_bound: None,
+            plan: &["$.snapshot"],
+        };
+
+        /// erato-action-facets since ERMAIN-1274.
+        const PACKAGE: WordArguments = WordArguments {
+            read: &[
+                "$.snapshot",
+                "$.cursor",
+                "$.documentIdentity",
+                "$.section",
+                "$.target",
+                "$.table_cell",
+                "$.include",
+            ],
+            read_bound: Some(24 * 1024),
+            plan: &[
+                "$.version",
+                "$.snapshot",
+                "$.readToken",
+                "$.scope",
+                "$.draft_id",
+                "$.revision",
+                "$.table_cell",
+                "$.scoped_edit",
+            ],
+        };
+
+        fn word_policy() -> ToolReplayPolicy {
+            word_policy_keeping(&OLD_PACKAGE)
+        }
+
+        fn word_policy_keeping(arguments: &WordArguments) -> ToolReplayPolicy {
+            let mut tools = ClientToolsConfig::default();
+            let mut read = receipt_tool(
+                READ,
+                arguments.read,
+                &[
+                    "$.status",
+                    "$.error",
+                    "$.result.snapshot",
+                    "$.result.blocksRead",
+                    "$.result.blocksTotal",
+                    "$.result.complete",
+                ],
+            );
+            read.replay.max_input_field_bytes = arguments.read_bound;
+            tools.tools.insert("word_read".into(), read);
+            tools.tools.insert(
+                "word_submit".into(),
+                receipt_tool(
+                    SUBMIT,
+                    arguments.plan,
+                    &[
+                        "$.status",
+                        "$.error",
+                        "$.result.draft_id",
+                        "$.result.snapshot",
+                        "$.result.action",
+                        "$.submission.status",
+                    ],
+                ),
+            );
+            ToolReplayPolicy::from_client_tools(&tools)
+        }
+
+        fn page_body(turn: u32, page: u32) -> String {
+            format!("PAGE-BODY-{turn}-{page}")
+        }
+
+        fn plan_body(turn: u32, label: &str) -> String {
+            format!("PLAN-BODY-{turn}-{label}")
+        }
+
+        fn tool_use(call_id: &str, name: &str, input: JsonValue, output: JsonValue) -> ContentPart {
+            ContentPart::ToolUse(ToolUse {
+                tool_call_id: call_id.into(),
+                status: ToolCallStatus::Success,
+                tool_name: name.into(),
+                display: None,
+                progress_message: None,
+                progress: None,
+                total: None,
+                input: Some(input),
+                output: Some(output),
+                result_details: None,
+                allowed_by: None,
+                budget_usage: None,
+                started_at: None,
+                ended_at: None,
+            })
+        }
+
+        fn read_page(turn: u32, page: u32, complete: bool) -> ContentPart {
+            let snapshot = format!("snap-{turn}");
+            tool_use(
+                &format!("read-{turn}-{page}"),
+                READ,
+                json!({"snapshot": snapshot, "cursor": if page == 1 { JsonValue::Null } else { json!(format!("c{page}")) }}),
+                json!({
+                    "status": "success",
+                    "result": {
+                        "snapshot": snapshot,
+                        "blocks": [{"ref": format!("b{page}"), "text": page_body(turn, page)}],
+                        "blocksRead": page * 10,
+                        "blocksTotal": 20,
+                        "nextCursor": if complete { JsonValue::Null } else { json!("c2") },
+                        "complete": complete,
+                    },
+                }),
+            )
+        }
+
+        fn submit(turn: u32, label: &str, accepted: bool) -> ContentPart {
+            let call_id = format!("submit-{turn}-{label}");
+            let snapshot = format!("snap-{turn}");
+            let output = if accepted {
+                json!({
+                    "status": "success",
+                    "result": {"draft_id": call_id, "snapshot": snapshot, "action": "word.submit_document_plan"},
+                    "submission": {"status": "accepted", "attempts_remaining": 0},
+                })
+            } else {
+                json!({
+                    "status": "error",
+                    "error": "The plan failed validation.",
+                    "validation_errors": [{"path": "/blocks/0", "code": "compile-plan", "message": "bad"}],
+                    "submission": {"status": "retry", "attempts_remaining": 2},
+                })
+            };
+            tool_use(
+                &call_id,
+                SUBMIT,
+                json!({"snapshot": snapshot, "blocks": [{"text": plan_body(turn, label)}]}),
+                output,
+            )
+        }
+
+        fn search() -> ContentPart {
+            tool_use(
+                "search-1",
+                "search_documents",
+                json!({"query": "SEARCH-QUERY"}),
+                json!({"results": ["SEARCH-RESULT"]}),
+            )
+        }
+
+        fn text(value: &str) -> ContentPart {
+            ContentPart::Text(ContentPartText { text: value.into() })
+        }
+
+        struct Chat {
+            repo: MockMessageRepository,
+            user: [Uuid; 3],
+            assistant: [Uuid; 2],
+            turn_one: Vec<ContentPart>,
+        }
+
+        async fn compose(
+            repo: &MockMessageRepository,
+            provider: &MockPromptProvider,
+            previous_message_id: Uuid,
+        ) -> GenerationInputMessages {
+            let sequence = build_abstract_sequence(
+                repo,
+                provider,
+                &create_test_chat(),
+                &previous_message_id,
+                vec![],
+                &create_test_chat_provider_config(),
+                &FacetsConfig::default(),
+                &[],
+                None,
+            )
+            .await
+            .expect("abstract sequence");
+            resolve_sequence(sequence, repo, &MockFileResolver::new())
+                .await
+                .expect("resolved sequence")
+                .1
+        }
+
+        /// Two Word edits, each persisted the way a generation persists it: the
+        /// composed input becomes the assistant row's snapshot. `snapshot_policy`
+        /// is what the second turn was composed with, so a legacy row can be
+        /// produced by composing it with full replay. `offered` is each
+        /// generation's record of the client tools it offered; a same-named MCP
+        /// tool is left out of it, as MCP wins that collision at offer time.
+        async fn two_edit_chat(
+            snapshot_policy: ToolReplayPolicy,
+            extra: Vec<ContentPart>,
+            offered: Option<&[&str]>,
+        ) -> Chat {
+            let provider = MockPromptProvider::new()
+                .with_system_prompt("You are helpful.")
+                .with_replay_policy(snapshot_policy);
+            let mut repo = MockMessageRepository::new();
+            let user = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+            let assistant = [Uuid::new_v4(), Uuid::new_v4()];
+
+            repo.add_message(user[0], None, MessageRole::User, "Tighten the intro.");
+            let gen_one = compose(&repo, &provider, user[0]).await;
+            let mut turn_one = vec![
+                text("Reading the document."),
+                read_page(1, 1, false),
+                read_page(1, 2, true),
+                submit(1, "accepted", true),
+            ];
+            turn_one.extend(extra);
+            turn_one.push(text("Draft ready for review."));
+            repo.add_message_with_content(
+                assistant[0],
+                Some(user[0]),
+                MessageRole::Assistant,
+                turn_one.clone(),
+            );
+            repo.update_generation_input_messages(assistant[0], &gen_one);
+            record_offer(&mut repo, assistant[0], offered);
+
+            repo.add_message(
+                user[1],
+                Some(assistant[0]),
+                MessageRole::User,
+                "Now shorten the conclusion.",
+            );
+            let gen_two = compose(&repo, &provider, user[1]).await;
+            repo.add_message_with_content(
+                assistant[1],
+                Some(user[1]),
+                MessageRole::Assistant,
+                vec![
+                    read_page(2, 1, true),
+                    submit(2, "rejected", false),
+                    submit(2, "accepted", true),
+                    text("Second draft ready."),
+                ],
+            );
+            repo.update_generation_input_messages(assistant[1], &gen_two);
+            record_offer(&mut repo, assistant[1], offered);
+
+            repo.add_message(
+                user[2],
+                Some(assistant[1]),
+                MessageRole::User,
+                "What did you change?",
+            );
+            Chat {
+                repo,
+                user,
+                assistant,
+                turn_one,
+            }
+        }
+
+        const WORD_TOOLS: Option<&[&str]> = Some(&[READ, SUBMIT]);
+
+        fn record_offer(repo: &mut MockMessageRepository, row: Uuid, offered: Option<&[&str]>) {
+            if let Some(offered) = offered {
+                let tools: serde_json::Map<String, JsonValue> = offered
+                    .iter()
+                    .map(|name| (name.to_string(), json!({"name": name})))
+                    .collect();
+                repo.set_generation_parameters(row, json!({"client_tools": tools}));
+            }
+        }
+
+        fn stored_snapshot(chat: &Chat, assistant: usize) -> GenerationInputMessages {
+            let row = chat.repo.messages[&chat.assistant[assistant]].clone();
+            serde_json::from_value(row.generation_input_messages.expect("snapshot"))
+                .expect("snapshot parses")
+        }
+
+        fn json_text(messages: &GenerationInputMessages) -> String {
+            serde_json::to_string(messages).expect("serializable")
+        }
+
+        fn assert_provider_sequence_is_valid(messages: GenerationInputMessages) {
+            let request = messages.into_chat_request();
+            let openai = into_openai_request_parts(&request).expect("OpenAI request parts");
+            assert_no_orphaned_tool_messages(&openai.messages);
+        }
+
+        fn word_provider() -> MockPromptProvider {
+            MockPromptProvider::new()
+                .with_system_prompt("You are helpful.")
+                .with_replay_policy(word_policy())
+        }
+
+        #[tokio::test]
+        async fn later_turns_replay_earlier_word_edits_as_receipts() {
+            let chat = two_edit_chat(word_policy(), vec![], WORD_TOOLS).await;
+
+            let turn_two = stored_snapshot(&chat, 1);
+            let turn_two_text = json_text(&turn_two);
+            for body in [page_body(1, 1), page_body(1, 2), plan_body(1, "accepted")] {
+                assert!(!turn_two_text.contains(&body), "{body} replayed in turn 2");
+            }
+            assert!(turn_two_text.contains(RECEIPT_MARKER_KEY));
+            let submission = |role: MessageRole| {
+                turn_two
+                    .messages
+                    .iter()
+                    .find_map(|message| match &message.content {
+                        ContentPart::ToolUse(part)
+                            if message.role == role && part.tool_call_id == "submit-1-accepted" =>
+                        {
+                            Some(part.clone())
+                        }
+                        _ => None,
+                    })
+                    .expect("turn 1 submission is still replayed")
+            };
+            let mut response = submission(MessageRole::Tool).output.expect("response");
+            let note = response
+                .as_object_mut()
+                .and_then(|response| response.remove(RECEIPT_MARKER_KEY))
+                .expect("the note sits in the result");
+            assert_eq!(
+                response,
+                json!({
+                    "status": "success",
+                    "result": {"draft_id": "submit-1-accepted", "snapshot": "snap-1", "action": "word.submit_document_plan"},
+                    "submission": {"status": "accepted"},
+                })
+            );
+            assert!(
+                note.as_str()
+                    .is_some_and(|note| note.contains("without these fields: blocks."))
+            );
+            assert_eq!(
+                submission(MessageRole::Assistant).input,
+                Some(json!({"snapshot": "snap-1"}))
+            );
+
+            // Turn 3 replays turn 1 from turn 2's snapshot, where it already is a
+            // receipt, and turn 2 from its raw row.
+            let turn_three = compose(&chat.repo, &word_provider(), chat.user[2]).await;
+            let turn_three_text = json_text(&turn_three);
+            for body in [
+                page_body(1, 1),
+                plan_body(1, "accepted"),
+                page_body(2, 1),
+                plan_body(2, "rejected"),
+                plan_body(2, "accepted"),
+            ] {
+                assert!(
+                    !turn_three_text.contains(&body),
+                    "{body} replayed in turn 3"
+                );
+            }
+            assert!(turn_three_text.contains("submit-1-accepted"));
+            assert!(turn_three_text.contains("\"blocksTotal\":20"));
+
+            // Only the model-facing replay changes: the stored row keeps every
+            // argument and result the add-in reads back on history load.
+            let stored =
+                MessageSchema::validate(&chat.repo.messages[&chat.assistant[0]].raw_message)
+                    .expect("stored row parses");
+            assert_eq!(json!(stored.content), json!(chat.turn_one));
+
+            assert_provider_sequence_is_valid(turn_two);
+            assert_provider_sequence_is_valid(turn_three);
+        }
+
+        #[tokio::test]
+        async fn a_continuation_rebuild_keeps_its_own_turn_in_full() {
+            let chat = two_edit_chat(word_policy(), vec![], WORD_TOOLS).await;
+
+            // What the approval continuation sends: the parked row's own
+            // snapshot, then the row's content through the full replay.
+            let row = MessageSchema::validate(&chat.repo.messages[&chat.assistant[1]].raw_message)
+                .expect("parked row parses");
+            let mut rebuilt = stored_snapshot(&chat, 1);
+            rebuilt
+                .messages
+                .extend(replay_assistant_content(&row.role, row.content));
+            let rebuilt_text = json_text(&rebuilt);
+
+            for body in [
+                page_body(2, 1),
+                plan_body(2, "rejected"),
+                plan_body(2, "accepted"),
+            ] {
+                assert!(
+                    rebuilt_text.contains(&body),
+                    "{body} missing from the parked turn"
+                );
+            }
+            for body in [page_body(1, 1), page_body(1, 2), plan_body(1, "accepted")] {
+                assert!(
+                    !rebuilt_text.contains(&body),
+                    "{body} from an earlier turn replayed"
+                );
+            }
+            assert_provider_sequence_is_valid(rebuilt);
+        }
+
+        /// A snapshot records no origin for its calls, so a legacy snapshot that
+        /// still holds full payloads keeps them; only rows replayed from their own
+        /// content, with an offer record, are compacted.
+        #[tokio::test]
+        async fn a_legacy_snapshot_stays_full_while_newer_rows_compact() {
+            let chat = two_edit_chat(ToolReplayPolicy::default(), vec![], WORD_TOOLS).await;
+            let legacy = json_text(&stored_snapshot(&chat, 1));
+            assert!(legacy.contains(&page_body(1, 1)));
+
+            let turn_three = compose(&chat.repo, &word_provider(), chat.user[2]).await;
+            let turn_three_text = json_text(&turn_three);
+            for body in [page_body(1, 1), page_body(1, 2), plan_body(1, "accepted")] {
+                assert!(turn_three_text.contains(&body), "{body} was guessed away");
+            }
+            for body in [
+                page_body(2, 1),
+                plan_body(2, "rejected"),
+                plan_body(2, "accepted"),
+            ] {
+                assert!(
+                    !turn_three_text.contains(&body),
+                    "{body} replayed in turn 3"
+                );
+            }
+            assert_provider_sequence_is_valid(turn_three);
+        }
+
+        #[tokio::test]
+        async fn rows_without_an_offer_record_replay_exactly_as_before() {
+            let chat = two_edit_chat(word_policy(), vec![], None).await;
+            let default_provider = MockPromptProvider::new().with_system_prompt("You are helpful.");
+            let baseline = json_text(&compose(&chat.repo, &default_provider, chat.user[2]).await);
+            let with_policy = json_text(&compose(&chat.repo, &word_provider(), chat.user[2]).await);
+            assert_eq!(with_policy, baseline);
+            assert!(with_policy.contains(&page_body(1, 1)));
+            assert!(with_policy.contains(&plan_body(2, "accepted")));
+        }
+
+        /// MCP wins a name collision at offer time, so a generation whose read
+        /// tool was an MCP tool records only the submission as a client tool.
+        #[tokio::test]
+        async fn a_same_named_mcp_call_is_never_compacted() {
+            let chat = two_edit_chat(word_policy(), vec![], Some(&[SUBMIT])).await;
+            let turn_three = compose(&chat.repo, &word_provider(), chat.user[2]).await;
+            let turn_three_text = json_text(&turn_three);
+            for body in [page_body(1, 1), page_body(1, 2), page_body(2, 1)] {
+                assert!(
+                    turn_three_text.contains(&body),
+                    "{body} MCP read was compacted"
+                );
+            }
+            for body in [plan_body(1, "accepted"), plan_body(2, "accepted")] {
+                assert!(
+                    !turn_three_text.contains(&body),
+                    "{body} replayed in turn 3"
+                );
+            }
+            assert_provider_sequence_is_valid(turn_three);
+        }
+
+        #[tokio::test]
+        async fn full_replay_and_unconfigured_tools_compose_exactly_as_before() {
+            let chat = two_edit_chat(ToolReplayPolicy::default(), vec![search()], WORD_TOOLS).await;
+            let default_provider = MockPromptProvider::new().with_system_prompt("You are helpful.");
+            let baseline = json_text(&compose(&chat.repo, &default_provider, chat.user[2]).await);
+            assert!(baseline.contains(&page_body(1, 1)));
+
+            let mut tools = ClientToolsConfig::default();
+            tools.tools.insert(
+                "other".into(),
+                receipt_tool("some_other_tool", &["$.id"], &["$.id"]),
+            );
+            tools.tools.insert(
+                "word_full".into(),
+                ClientToolConfig {
+                    name: READ.into(),
+                    ..Default::default()
+                },
+            );
+            let unrelated = MockPromptProvider::new()
+                .with_system_prompt("You are helpful.")
+                .with_replay_policy(ToolReplayPolicy::from_client_tools(&tools));
+            assert_eq!(
+                json_text(&compose(&chat.repo, &unrelated, chat.user[2]).await),
+                baseline
+            );
+
+            // With the Word tools on receipts, a tool outside the policy still
+            // replays verbatim.
+            let stubbed = compose(&chat.repo, &word_provider(), chat.user[2]).await;
+            let search_parts: Vec<_> = stubbed
+                .messages
+                .iter()
+                .filter_map(|message| match &message.content {
+                    ContentPart::ToolUse(part) if part.tool_name == "search_documents" => {
+                        Some(json!(part))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(search_parts.len(), 2);
+            for part in search_parts {
+                assert_eq!(part["input"], json!({"query": "SEARCH-QUERY"}));
+                assert_eq!(part["output"], json!({"results": ["SEARCH-RESULT"]}));
+            }
+            assert_provider_sequence_is_valid(stubbed);
+        }
+
+        fn mcp_call(labelled: bool) -> ContentPart {
+            let ContentPart::ToolUse(mut call) = tool_use(
+                "mcp-1",
+                "notion-create-pages",
+                json!({"pages": [{"title": "Quarterly plan"}]}),
+                json!({"created": ["page-1"]}),
+            ) else {
+                unreachable!()
+            };
+            call.display = labelled.then(|| {
+                serde_json::from_value(json!({
+                    "title": "TOOL-TITLE",
+                    "description": "TOOL-DESCRIPTION",
+                    "description_truncated": false,
+                    "server_name": "SERVER-NAME",
+                    "label": {
+                        "action": "create",
+                        "object_kind": "page",
+                        "items": [{"title": {
+                            "pointer": "/pages/*/title",
+                            "values": [{
+                                "path": "/pages/0/title",
+                                "text": "LABEL-VALUE",
+                                "resolved": "RESOLVED-NAME",
+                            }],
+                        }}],
+                        "arguments": {
+                            "path": "",
+                            "kind": "group",
+                            "children": [{"path": "/pages", "kind": "list"}],
+                        },
+                        "warnings": ["hidden_characters"],
+                        "source": "rules",
+                    },
+                }))
+                .expect("display parses")
+            });
+            ContentPart::ToolUse(call)
+        }
+
+        fn model_input(messages: GenerationInputMessages) -> String {
+            let request = messages.into_chat_request();
+            serde_json::to_string(
+                &into_openai_request_parts(&request)
+                    .expect("OpenAI request parts")
+                    .messages,
+            )
+            .expect("serializable")
+        }
+
+        #[tokio::test]
+        async fn a_replayed_call_keeps_only_its_label_action_and_server_and_the_model_input_is_unchanged()
+         {
+            let labelled = two_edit_chat(word_policy(), vec![mcp_call(true)], WORD_TOOLS).await;
+            let bare = two_edit_chat(word_policy(), vec![mcp_call(false)], WORD_TOOLS).await;
+
+            let snapshot = stored_snapshot(&labelled, 1);
+            let copies: Vec<_> = snapshot
+                .messages
+                .iter()
+                .filter_map(|message| match &message.content {
+                    ContentPart::ToolUse(part) if part.tool_call_id == "mcp-1" => {
+                        Some((message.role.clone(), json!(part.display)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                copies,
+                [
+                    (MessageRole::Assistant, JsonValue::Null),
+                    (
+                        MessageRole::Tool,
+                        json!({
+                            "title": "",
+                            "description_truncated": false,
+                            "server_name": "SERVER-NAME",
+                            "label": {"action": "create", "object_kind": "other", "source": "generic"},
+                        })
+                    ),
+                ]
+            );
+            let snapshot_text = json_text(&snapshot);
+            for kept_out in [
+                "TOOL-TITLE",
+                "TOOL-DESCRIPTION",
+                "LABEL-VALUE",
+                "RESOLVED-NAME",
+                "/pages/*/title",
+            ] {
+                assert!(!snapshot_text.contains(kept_out), "{kept_out} replayed");
+            }
+
+            let replayed = model_input(snapshot);
+            assert!(replayed.contains("Quarterly plan"), "{replayed}");
+            assert_eq!(replayed, model_input(stored_snapshot(&bare, 1)));
+            assert_eq!(
+                model_input(compose(&labelled.repo, &word_provider(), labelled.user[2]).await),
+                model_input(compose(&bare.repo, &word_provider(), bare.user[2]).await)
+            );
+        }
+
+        #[tokio::test]
+        async fn delegation_results_keep_their_trace_stripping_and_framing() {
+            let delegation = tool_use(
+                "delegate-1",
+                DELEGATE_TO_ASSISTANT_TOOL_NAME,
+                json!({"assistant": "Research", "task": "look it up"}),
+                json!({"status": "completed", "result": "DELEGATE-ANSWER", "localTrace": {"steps": ["SECRET-STEP"]}}),
+            );
+            let chat = two_edit_chat(word_policy(), vec![delegation.clone()], WORD_TOOLS).await;
+
+            let expected: Vec<JsonValue> =
+                replay_assistant_content(&MessageRole::Assistant, vec![delegation])
+                    .iter()
+                    .map(|message| json!(message))
+                    .collect();
+            let turn_two = stored_snapshot(&chat, 1);
+            let replayed: Vec<JsonValue> = turn_two
+                .messages
+                .iter()
+                .filter(|message| {
+                    matches!(&message.content, ContentPart::ToolUse(part) if part.tool_call_id == "delegate-1")
+                })
+                .map(|message| json!(message))
+                .collect();
+            assert_eq!(replayed, expected);
+            // The provider reads the response from the tool-role copy only.
+            let response = turn_two
+                .messages
+                .iter()
+                .find_map(|message| match (&message.role, &message.content) {
+                    (MessageRole::Tool, ContentPart::ToolUse(part))
+                        if part.tool_call_id == "delegate-1" =>
+                    {
+                        Some(json!(part.output))
+                    }
+                    _ => None,
+                })
+                .expect("delegation response replayed");
+            assert!(!response.to_string().contains("SECRET-STEP"));
+            assert!(response.to_string().contains("DELEGATE-ANSWER"));
+        }
+
+        const IDENTITY: &str = "https://contoso.example/Documents/Rahmenvertrag.docx";
+
+        fn large_target() -> JsonValue {
+            let queries: Vec<JsonValue> = (0..16)
+                .map(|k| json!({"text": format!("Haftung {k} {}", "Klausel ".repeat(30))}))
+                .collect();
+            json!({"queries": queries})
+        }
+
+        /// Every read form the pane serves, a refused read and two plans.
+        fn long_turn_calls(turn: u32) -> Vec<ContentPart> {
+            let snapshot = format!("snap-{turn}");
+            let refusal = json!({"path": "/section", "code": "read-arguments", "message": "Unexpected field: include."});
+            let read = |n: u32, input: JsonValue, ok: bool| {
+                let output = if ok {
+                    json!({"status": "success", "result": {"snapshot": snapshot, "blocks": [{"text": page_body(turn, n)}], "complete": n.is_multiple_of(2)}})
+                } else {
+                    json!({"status": "error", "error": "Document read validation failed", "validation_errors": [refusal, {"path": "", "code": "read-arguments", "message": "A correct call: {}"}]})
+                };
+                let ContentPart::ToolUse(mut call) =
+                    tool_use(&format!("read-{turn}-{n}"), READ, input, output)
+                else {
+                    unreachable!()
+                };
+                if !ok {
+                    call.status = ToolCallStatus::Error;
+                }
+                ContentPart::ToolUse(call)
+            };
+            let large_blocks: Vec<JsonValue> = (0..60)
+                .map(|k| json!({"id": format!("n{k}"), "type": "paragraph", "text": plan_body(turn, &k.to_string())}))
+                .collect();
+            vec![
+                read(1, json!({"snapshot": snapshot, "cursor": null}), true),
+                read(2, json!({"snapshot": snapshot, "cursor": "c2"}), true),
+                read(
+                    3,
+                    json!({"snapshot": snapshot, "documentIdentity": IDENTITY, "section": {"ref": format!("b{turn}")}}),
+                    true,
+                ),
+                read(
+                    4,
+                    json!({"snapshot": snapshot, "documentIdentity": IDENTITY, "section": {"ref": format!("b{turn}"), "throughRef": "b90", "cursor": "sc2"}}),
+                    true,
+                ),
+                read(
+                    5,
+                    json!({"snapshot": snapshot, "documentIdentity": IDENTITY, "target": {"queries": [{"text": "Haftung"}, {"ref": "b12"}]}, "include": ["text"]}),
+                    true,
+                ),
+                read(
+                    6,
+                    json!({"snapshot": snapshot, "documentIdentity": IDENTITY, "table_cell": {"header": "Stunden", "rowLabel": "West"}}),
+                    true,
+                ),
+                read(
+                    7,
+                    json!({"snapshot": snapshot, "documentIdentity": IDENTITY, "section": {"ref": "b3"}, "include": ["text"]}),
+                    false,
+                ),
+                read(
+                    8,
+                    json!({"snapshot": snapshot, "documentIdentity": IDENTITY, "target": large_target()}),
+                    true,
+                ),
+                tool_use(
+                    &format!("submit-{turn}-scoped"),
+                    SUBMIT,
+                    json!({"snapshot": snapshot, "readToken": "rt", "scoped_edit": {"body": [{"operation": "replace", "source": ["b3"], "blocks": large_blocks}]}}),
+                    json!({"status": "success", "result": {"draft_id": format!("d{turn}")}}),
+                ),
+                tool_use(
+                    &format!("submit-{turn}-cell"),
+                    SUBMIT,
+                    json!({"snapshot": snapshot, "readToken": "rt", "table_cell": {"sourceRef": "b40", "rowIndex": 1, "cellIndex": 2, "text": "12"}}),
+                    json!({"status": "success", "result": {"draft_id": format!("c{turn}")}}),
+                ),
+            ]
+        }
+
+        fn holds_a_placeholder(value: &JsonValue) -> bool {
+            match value {
+                JsonValue::Array(items) => items.iter().any(holds_a_placeholder),
+                JsonValue::Object(members) => {
+                    members.contains_key(RECEIPT_MARKER_KEY)
+                        || members.contains_key(LEGACY_KEPT_KEY)
+                        || members.values().any(holds_a_placeholder)
+                }
+                other => is_size_marker(other),
+            }
+        }
+
+        /// 100 earlier calls over 10 turns, composed turn by turn the way
+        /// generations persist them, so the last turn replays nine of them
+        /// from a snapshot and one from its row. The model copies the shape of
+        /// what it sees, so a replayed call keeps its own arguments, and only
+        /// a plan's body is left out.
+        #[tokio::test]
+        async fn a_long_history_replays_every_earlier_call_with_its_arguments() {
+            for (package, old) in [(PACKAGE, false), (OLD_PACKAGE, true)] {
+                let provider = MockPromptProvider::new()
+                    .with_system_prompt("You are helpful.")
+                    .with_replay_policy(word_policy_keeping(&package));
+                let mut repo = MockMessageRepository::new();
+                let mut originals = HashMap::new();
+                let mut user = Uuid::new_v4();
+                repo.add_message(user, None, MessageRole::User, "Turn 0");
+                for turn in 0..10 {
+                    let composed = compose(&repo, &provider, user).await;
+                    let calls = long_turn_calls(turn);
+                    for call in &calls {
+                        if let ContentPart::ToolUse(call) = call {
+                            originals.insert(call.tool_call_id.clone(), call.clone());
+                        }
+                    }
+                    let assistant = Uuid::new_v4();
+                    repo.add_message_with_content(
+                        assistant,
+                        Some(user),
+                        MessageRole::Assistant,
+                        calls,
+                    );
+                    repo.update_generation_input_messages(assistant, &composed);
+                    record_offer(&mut repo, assistant, WORD_TOOLS);
+                    user = Uuid::new_v4();
+                    repo.add_message(
+                        user,
+                        Some(assistant),
+                        MessageRole::User,
+                        &format!("Turn {}", turn + 1),
+                    );
+                }
+
+                let last = compose(&repo, &provider, user).await;
+                let mut calls = 0;
+                for message in &last.messages {
+                    let ContentPart::ToolUse(call) = &message.content else {
+                        continue;
+                    };
+                    let original = &originals[&call.tool_call_id];
+                    let (input, sent) = (
+                        call.input.as_ref().expect("arguments"),
+                        original.input.as_ref().expect("arguments"),
+                    );
+                    let output = call.output.as_ref().expect("result");
+                    assert!(!holds_a_placeholder(input), "{input}");
+                    if message.role == MessageRole::Assistant {
+                        calls += 1;
+                    }
+                    if old {
+                        assert_eq!(input, &json!({"snapshot": sent["snapshot"]}));
+                    } else if call.tool_call_id.ends_with("-scoped") {
+                        assert_eq!(
+                            input,
+                            &json!({"snapshot": sent["snapshot"], "readToken": "rt"})
+                        );
+                        assert!(output[RECEIPT_MARKER_KEY].as_str().is_some_and(|note| {
+                            note.contains("without these fields: scoped_edit.")
+                        }));
+                    } else {
+                        assert_eq!(input, sent);
+                    }
+                    if call.tool_call_id.ends_with("-7") {
+                        assert_eq!(
+                            output["validation_errors"],
+                            json!([original.output.as_ref().unwrap()["validation_errors"][0]])
+                        );
+                    }
+                }
+                assert_eq!(calls, 100);
+                let text = json_text(&last);
+                for turn in 0..10 {
+                    assert!(
+                        !text.contains(&page_body(turn, 1)),
+                        "turn {turn} page replayed"
+                    );
+                    assert!(
+                        !text.contains(&plan_body(turn, "0")),
+                        "turn {turn} plan replayed"
+                    );
+                }
+                assert_provider_sequence_is_valid(last);
+            }
+        }
+
+        /// Snapshots stored before ERMAIN-1274 hold receipts that wrapped the
+        /// arguments; a later turn replays them as calls.
+        #[tokio::test]
+        async fn a_snapshot_with_legacy_receipts_replays_them_as_calls() {
+            let receipt_call = |role: MessageRole| InputMessage {
+                role,
+                content: tool_use(
+                    "read-0-1",
+                    READ,
+                    json!({RECEIPT_MARKER_KEY: LEGACY_RECEIPT_NOTE, LEGACY_KEPT_KEY: {"snapshot": "snap-0"}}),
+                    json!({RECEIPT_MARKER_KEY: LEGACY_RECEIPT_NOTE, "status": "success", LEGACY_KEPT_KEY: {"status": "success", "result": {"complete": true}}}),
+                ),
+            };
+            let mut repo = MockMessageRepository::new();
+            let [user, assistant, next] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+            repo.add_message(user, None, MessageRole::User, "Read it.");
+            let mut snapshot = compose(&repo, &word_provider(), user).await;
+            snapshot.messages.push(receipt_call(MessageRole::Assistant));
+            snapshot.messages.push(receipt_call(MessageRole::Tool));
+            repo.add_message(assistant, Some(user), MessageRole::Assistant, "Done.");
+            repo.update_generation_input_messages(assistant, &snapshot);
+            repo.add_message(next, Some(assistant), MessageRole::User, "Again.");
+
+            let composed = compose(&repo, &word_provider(), next).await;
+            let replayed: Vec<_> = composed
+                .messages
+                .iter()
+                .filter_map(|message| match &message.content {
+                    ContentPart::ToolUse(call) => Some(call.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(replayed.len(), 2);
+            for call in replayed {
+                assert_eq!(call.input, Some(json!({"snapshot": "snap-0"})));
+                let output = call.output.expect("result");
+                assert_eq!(output["result"], json!({"complete": true}));
+                assert_eq!(output["status"], json!("success"));
+                assert!(output.get(LEGACY_KEPT_KEY).is_none());
+                assert!(
+                    !output[RECEIPT_MARKER_KEY]
+                        .as_str()
+                        .unwrap()
+                        .contains("kept")
+                );
+            }
+            assert_provider_sequence_is_valid(composed);
         }
     }
 }

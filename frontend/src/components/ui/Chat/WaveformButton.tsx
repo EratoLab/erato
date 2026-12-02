@@ -4,6 +4,8 @@ import { Button } from "../Controls/Button";
 import { StopIcon } from "../icons";
 import { Waveform, audioLevelsToBarHeights } from "./Waveform";
 
+import type { ReactNode } from "react";
+
 interface WaveformButtonProps {
   /** Click handler — typically stops the active audio session. */
   onClick: () => void;
@@ -24,6 +26,8 @@ interface WaveformButtonProps {
    * Pressing the button still cancels the in-flight startup.
    */
   isBuffering?: boolean;
+  /** What the waveform swaps to on hover or focus; the stop square by default. */
+  hoverIcon?: ReactNode;
   /**
    * Optional test-ids for the three rendered nodes. Existing tests keep
    * the legacy strings; new consumers should pick stable names per node.
@@ -40,7 +44,7 @@ interface WaveformButtonProps {
 
 /**
  * Composite control used while an audio session is actively running. Renders
- * a live waveform that swaps to a StopIcon on hover/focus so the user can
+ * a live waveform that swaps to a StopIcon (or `hoverIcon`) on hover/focus so the user can
  * end the session. Built on the shared `Button` so outer geometry matches
  * sibling icon buttons (send, model selector, etc.).
  *
@@ -54,6 +58,7 @@ export function WaveformButton({
   ariaLabel,
   statusLabel,
   isBuffering = false,
+  hoverIcon,
   testIds,
 }: WaveformButtonProps) {
   return (
@@ -83,7 +88,7 @@ export function WaveformButton({
               data-testid={testIds?.stopIcon}
               className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
             >
-              <StopIcon className="size-4" />
+              {hoverIcon ?? <StopIcon className="size-4" />}
             </span>
           </span>
         }

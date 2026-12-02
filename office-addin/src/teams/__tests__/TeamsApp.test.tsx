@@ -115,6 +115,7 @@ vi.mock("../../core/SessionAuthProvider", () => ({
   useSessionRedeem: () => ({
     redeemSessionForToken: vi.fn(),
     lastRedeemedAtRef: { current: Number.MAX_SAFE_INTEGER },
+    endsAtRef: { current: null },
   }),
 }));
 
@@ -162,6 +163,7 @@ vi.mock("@erato/frontend/library", async () => {
     useChatMessaging: spies.useChatMessaging,
     useFeatureConfig: () => ({
       upload: { maxSizeBytes: 10 * 1024 * 1024 },
+      sidebar: { chatHistoryShowMetadata: true, chatHistorySources: [] },
     }),
     useUploadFeature: () => ({
       enabled: true,
@@ -257,10 +259,18 @@ describe("Teams personal tab composition", () => {
     renderTab();
     await screen.findByTestId("teams-message-list");
 
-    expect(Object.keys(componentRegistry)).toEqual([
-      "ChatAddMenuExtraContent",
-      "ChatInputAttachmentPreview",
-    ]);
+    expect(Object.keys(componentRegistry)).toEqual(["ChatAddMenuExtraContent"]);
+  });
+
+  it("composes through the Teams composer, whose transcripts are chips", async () => {
+    renderTab();
+    await screen.findByTestId("teams-message-list");
+
+    expect(screen.getByTestId("teams-chat-input")).toBeInTheDocument();
+    expect(screen.getByTestId("teams-composer-announcer")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Teams conversation preview" }),
+    ).toBeNull();
   });
 
   it("selects chats under the Teams storage key, never the neutral one", async () => {

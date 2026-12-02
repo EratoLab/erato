@@ -1,6 +1,15 @@
 /* This file is generated from the canonical JSON schemas. Do not edit. */
 
 /**
+ * Externally relatable identifiers for the document. Identifier keys are open-ended so new identifier kinds do not require a protocol change.
+ */
+export type DocumentExternalIds = {
+  key: string;
+  value: string;
+  [k: string]: unknown;
+}[];
+
+/**
  * The messages of the anchored conversation, oldest first, with bodies and attachment bytes carried inline.
  */
 export interface OutlookGetConversationV1Result {
@@ -28,9 +37,52 @@ export interface OutlookMailbox {
    */
   profileName?: string;
   /**
-   * Implementation-defined local Outlook storage source. Known values include pst, ost, macOsProfile, and windowsOutlook.
+   * Implementation-defined local Outlook storage source. Known values include pst, ost, macOsProfile, macOsHxAccount (new Outlook for Mac), and windowsNewOutlook (new Outlook for Windows).
    */
   source: string;
+  /**
+   * IDs of this mailbox's sources in sources.list.v1. Older sidecars omit it.
+   *
+   * @maxItems 1024
+   */
+  sourceIds?: string[];
+  capabilities?: SourceCapabilities;
+  [k: string]: unknown;
+}
+/**
+ * What the sidecar can deliver for one source or mailbox today. An absent object or an absent member means unknown, as from an older sidecar; clients then keep their previous behavior.
+ */
+export interface SourceCapabilities {
+  /**
+   * outlook.get_conversation.v1 can read this source's conversations.
+   */
+  conversations?: boolean;
+  /**
+   * Email attachments are known, indexed and exportable for this source.
+   */
+  attachments?: boolean;
+  /**
+   * sources.get_folder_hierarchy.v1 returns this source's real folder tree.
+   */
+  folders?: boolean;
+  /**
+   * To, Cc and Bcc recipients are known for this source's emails, so recipient filters can match them.
+   */
+  recipients?: boolean;
+  /**
+   * Documents carry identifiers that let a local Outlook open them.
+   */
+  openInOutlook?: boolean;
+  /**
+   * complete when sources.get_document.v1 exports the full stored content; cachedOnly when it can export only what the application cached on this device, so some documents fail with missing_from_local_cache. Extensible; clients treat unknown values as cachedOnly.
+   */
+  documentExport?: string;
+  /**
+   * Names from search.metadata_fields.v1 that this source fills. A filter on any other field cannot match this source's documents.
+   *
+   * @maxItems 512
+   */
+  metadataFields?: string[];
   [k: string]: unknown;
 }
 /**
@@ -60,6 +112,7 @@ export interface OutlookConversationMessage {
   conversationIndex?: string;
   body?: OutlookMessageBody;
   attachments: OutlookAttachmentReference[];
+  external_ids?: DocumentExternalIds;
   [k: string]: unknown;
 }
 /**
@@ -123,9 +176,22 @@ export interface OutlookAttachmentReference {
    */
   contentBytes?: string;
   /**
-   * Stable code explaining why bytes are not available, present instead of contentBytes. Known values include unsupported_attachment.
+   * Stable code explaining why bytes are not available, present instead of contentBytes. Known values include unsupported_attachment, and sourceError values such as missing_from_local_cache when the bytes are not cached on this device.
    */
   unavailableReason?: string;
+  external_ids?: DocumentExternalIds;
+  topLevelParent?: TopLevelParent;
+  [k: string]: unknown;
+}
+/**
+ * The outermost containing document, never a folder. External IDs belong to that parent, not to the attachment.
+ */
+export interface TopLevelParent {
+  /**
+   * Catalog UUID, when indexed; can be passed to sources.get_document.v1.
+   */
+  documentId?: string;
+  external_ids: DocumentExternalIds;
   [k: string]: unknown;
 }
 /**
@@ -133,7 +199,7 @@ export interface OutlookAttachmentReference {
  */
 export interface OutlookConversationWarning {
   /**
-   * Stable machine-readable warning code. Known values include truncated, attachment_unavailable, and embedded_attachments_omitted.
+   * Stable machine-readable warning code. Known values include truncated, attachment_unavailable, embedded_attachments_omitted, body_preview_only, body_unavailable, body_truncated, and unsupported_source. body_preview_only means the message's body is only the preview its application cached. unsupported_source means the mailbox's store cannot be read as conversations at all: the result has no messages and retrying cannot help.
    */
   code: string;
   message?: string;

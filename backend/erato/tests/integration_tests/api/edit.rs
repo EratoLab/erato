@@ -43,7 +43,10 @@ fn add_action_facets(app_config: &mut erato::config::AppConfig) {
             client_actions: vec![],
             presentation: None,
             client_actions_always_ask: vec![],
+            grant_scope: Default::default(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
     app_config.action_facets.facets.insert(
@@ -56,7 +59,10 @@ fn add_action_facets(app_config: &mut erato::config::AppConfig) {
             client_actions: vec![],
             presentation: None,
             client_actions_always_ask: vec![],
+            grant_scope: Default::default(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
 }

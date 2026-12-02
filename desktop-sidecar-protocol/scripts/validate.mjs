@@ -152,6 +152,12 @@ const validators = {
   "indexing.status.v1:params": ajv.getSchema(
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/indexing-status-v1-params.schema.json",
   ),
+  "search.query.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/search-query-v1-result.schema.json",
+  ),
+  "search.query.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/search-query-v1-params.schema.json",
+  ),
   "rpc.discover:params": ajv.getSchema(
     "https://schemas.erato.ai/desktop-sidecar/v1/bootstrap/discover-params.schema.json",
   ),
@@ -175,6 +181,30 @@ const validators = {
   ),
   "sidecar.progress.v1:result": ajv.getSchema(
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-progress-v1-result.schema.json",
+  ),
+  "sidecar.open_data_directory.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-open-data-directory-v1-params.schema.json",
+  ),
+  "sidecar.open_data_directory.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-open-data-directory-v1-result.schema.json",
+  ),
+  "sidecar.status.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-status-v1-params.schema.json",
+  ),
+  "sidecar.status.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-status-v1-result.schema.json",
+  ),
+  "sidecar.install_ui_package.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-install-ui-package-v1-params.schema.json",
+  ),
+  "sidecar.install_ui_package.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-install-ui-package-v1-result.schema.json",
+  ),
+  "sidecar.request_permission.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-request-permission-v1-params.schema.json",
+  ),
+  "sidecar.request_permission.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-request-permission-v1-result.schema.json",
   ),
   "sidecar.restart.v1:params": ajv.getSchema(
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/sidecar-restart-v1-params.schema.json",
@@ -200,7 +230,64 @@ const validators = {
   "outlook.list_emails.v1:result": ajv.getSchema(
     "https://schemas.erato.ai/desktop-sidecar/v1/methods/outlook-list-emails-v1-result.schema.json",
   ),
+  "outlook.get_conversation.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/outlook-get-conversation-v1-params.schema.json",
+  ),
+  "outlook.get_conversation.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/outlook-get-conversation-v1-result.schema.json",
+  ),
+  "sources.list.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-list-v1-params.schema.json",
+  ),
+  "sources.list.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-list-v1-result.schema.json",
+  ),
+  "sources.get_document.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-get-document-v1-params.schema.json",
+  ),
+  "sources.get_folder_hierarchy.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/sources-get-folder-hierarchy-v1-params.schema.json",
+  ),
+  "jobs.start.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-start-v1-params.schema.json",
+  ),
+  "jobs.start.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-start-v1-result.schema.json",
+  ),
+  "jobs.status.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-status-v1-params.schema.json",
+  ),
+  "jobs.status.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-status-v1-result.schema.json",
+  ),
+  "jobs.read.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-read-v1-params.schema.json",
+  ),
+  "jobs.read.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-read-v1-result.schema.json",
+  ),
+  "jobs.ack.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-ack-v1-params.schema.json",
+  ),
+  "jobs.ack.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-ack-v1-result.schema.json",
+  ),
+  "jobs.cancel.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-cancel-v1-params.schema.json",
+  ),
+  "jobs.cancel.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-cancel-v1-result.schema.json",
+  ),
+  "jobs.review.v1:params": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-review-v1-params.schema.json",
+  ),
+  "jobs.review.v1:result": ajv.getSchema(
+    "https://schemas.erato.ai/desktop-sidecar/v1/methods/jobs-review-v1-result.schema.json",
+  ),
 };
+const validateErrorData = ajv.getSchema(
+  "https://schemas.erato.ai/desktop-sidecar/v1/bootstrap/error-data.schema.json",
+);
 const validateEnvelope = ajv.getSchema(
   "https://schemas.erato.ai/desktop-sidecar/v1/bootstrap/json-rpc-envelope.schema.json",
 );
@@ -245,6 +332,18 @@ for (const exampleFile of await listFiles(
         );
       }
     }
+    // Invalid params have no protocol kind; their data may carry sourceError alone.
+    if (
+      message.error?.data !== undefined &&
+      message.error.code !== -32602 &&
+      !validateErrorData?.(message.error.data)
+    ) {
+      throw new Error(
+        `${exampleFile} has invalid error data: ${formatAjvErrors(
+          validateErrorData?.errors,
+        )}`,
+      );
+    }
     if ("result" in message) {
       const method = pendingMethods.get(String(message.id));
       const validator = validators[`${method}:result`];
@@ -260,6 +359,22 @@ for (const exampleFile of await listFiles(
   }
 }
 
+const validateProviderTable = ajv.getSchema(
+  "https://schemas.erato.ai/desktop-sidecar/v1/jobs/provider-table.schema.json",
+);
+for (const providerFile of await listFiles(
+  path.join(root, "providers"),
+  (filePath) => filePath.endsWith(".json"),
+)) {
+  if (!validateProviderTable?.(await readJson(providerFile))) {
+    throw new Error(
+      `${providerFile} is not a valid provider table: ${formatAjvErrors(
+        validateProviderTable?.errors,
+      )}`,
+    );
+  }
+}
+
 for (const fixtureFile of await listFiles(
   path.join(root, "conformance", "fixtures"),
   (filePath) => filePath.endsWith(".json"),
@@ -268,5 +383,5 @@ for (const fixtureFile of await listFiles(
 }
 
 console.log(
-  `Validated ${schemas.length} schemas, openrpc.json, examples, and conformance fixtures.`,
+  `Validated ${schemas.length} schemas, openrpc.json, examples, provider tables, and conformance fixtures.`,
 );

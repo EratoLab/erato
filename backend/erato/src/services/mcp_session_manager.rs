@@ -1,14 +1,24 @@
+use super::mcp_call_error::{McpCallError, McpCallFailure};
+use super::mcp_stateless::{HttpRequest, HttpServer, RequestError, transport_failure};
 use crate::config::{
     AppConfig, McpRuntimeConfig, McpServerAuthenticationConfig, McpServerConfig,
-    McpServerForwardedCredential,
+    McpServerForwardedCredential, McpSurfaceConfig, McpToolAnnotationsConfig,
 };
 use crate::metrics::report_mcp_active_sessions_for_server;
+use crate::models::message::ToolResultView;
+use crate::services::mcp_apps::{
+    MAX_REMEMBERED_VIEW_FAILURES, McpAppView, VIEW_CACHE_BYTES, VIEW_FAILURE_RETRY_AFTER,
+    VIEW_READ_TIMEOUT, view_uri,
+};
 use crate::services::mcp_manager::{McpRequestAuthContext, ToolDiscoveryResult};
 use crate::services::mcp_oauth::resolve_oauth_access_token;
+use crate::services::mcp_surface::SurfaceHint;
+use crate::services::mcp_tool_annotations::{ResolvedMcpTool, resolve_tool_annotations};
 use crate::services::mcp_transports::{ProgressClientHandler, create_mcp_service};
 use eyre::{Report, eyre};
 use futures::future::join_all;
-use rmcp::model::{CallToolRequestParams, CallToolResult, Tool};
+use moka::{Expiry, future::Cache};
+use rmcp::model::{CallToolRequestParams, CallToolResult, ReadResourceRequestParams, Tool};
 use rmcp::service::{Peer, RoleClient, RunningService};
 use sea_orm::prelude::Uuid;
 use std::collections::{HashMap, HashSet};
@@ -26,26 +36,39 @@ pub enum McpServerConnectionStatus {
 }
 
 /// Represents a single MCP session for a specific chat and server
-#[derive(Debug)]
+#[derive(Debug, erato_memory::HeapSize)]
 struct McpSession {
     /// The rmcp running service (must be kept alive to maintain the connection)
-    _service: RunningService<RoleClient, ProgressClientHandler>,
+    _service: Arc<McpConnection>,
     /// The rmcp peer instance for making requests
+    #[heap_size(opaque)]
     peer: Peer<RoleClient>,
     /// Server ID this session is for
     #[allow(dead_code)]
     server_id: String,
     /// Cached list of available tools
-    tools: Vec<Tool>,
+    tools: Arc<tokio::sync::Mutex<LegacyTools>>,
     /// Timestamp of last activity (tool call or tool list request)
     last_activity: SystemTime,
     /// Maximum idle time before this session is evicted
     max_idle_duration: Duration,
+    /// Do not keep an authenticated transport beyond the exchange refresh deadline.
+    exchange_deadline: Option<std::time::Instant>,
 }
 
-impl Drop for McpSession {
+#[derive(Debug, erato_memory::HeapSize)]
+struct McpConnection(#[heap_size(opaque)] RunningService<RoleClient, ProgressClientHandler>);
+
+impl std::ops::Deref for McpConnection {
+    type Target = RunningService<RoleClient, ProgressClientHandler>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for McpConnection {
     fn drop(&mut self) {
-        self._service.service().clear();
+        self.0.service().clear();
     }
 }
 
@@ -53,17 +76,49 @@ impl McpSession {
     /// Create a new session by connecting to the MCP server
     async fn new(
         server_id: String,
-        config: &McpServerConfig,
+        config: &McpSessionConfig,
         auth_context: &McpRequestAuthContext<'_>,
-        default_max_idle_seconds: u64,
+    ) -> Result<Self, Report> {
+        crate::metrics::components::scope(
+            crate::metrics::components::Component::McpSession,
+            Self::new_memory_inner(server_id, config, auth_context),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn new_memory_inner(
+        server_id: String,
+        config: &McpSessionConfig,
+        auth_context: &McpRequestAuthContext<'_>,
     ) -> Result<Self, Report> {
         debug!(
             server_id = %server_id,
-            transport_type = %config.transport_type,
+            transport_type = %config.server.transport_type,
             "Creating MCP service connection"
         );
 
-        let service = create_mcp_service(&server_id, config, auth_context)
+        let exchange_deadline = if let McpServerAuthenticationConfig::Forwarded { forwarded } =
+            &config.server.authentication
+        {
+            if super::mcp_token_exchange::enabled(forwarded) {
+                Some(
+                    super::mcp_token_exchange::resolve(
+                        &server_id,
+                        &config.server,
+                        forwarded,
+                        auth_context,
+                    )
+                    .await?
+                    .usable_until,
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let service = create_mcp_service(&server_id, &config.server, auth_context)
             .await
             .map_err(|e| eyre!("Failed to create MCP service: {}", e))?;
 
@@ -75,29 +130,18 @@ impl McpSession {
         // Get a peer reference from the running service
         let peer = service.peer().clone();
 
-        // Fetch the initial tool list using Default::default() as shown in the example
-        let tools_result = peer
-            .list_tools(Default::default())
-            .await
-            .map_err(|e| eyre!("Failed to list tools during session initialization: {}", e))?;
-
-        debug!(
-            server_id = %server_id,
-            num_tools = tools_result.tools.len(),
-            "Successfully fetched tools from MCP server"
-        );
-
+        // Erato owns freshness; disable the SDK's independent stale-on-error cache.
+        peer.set_response_cache_config(rmcp::service::ClientCacheConfig::disabled())
+            .await;
+        let tools = LegacyTools::fetch(&server_id, &peer, config).await?;
         Ok(Self {
-            _service: service, // Keep the service alive!
+            _service: Arc::new(McpConnection(service)),
             peer,
             server_id,
-            tools: filter_tools_by_server_config(tools_result.tools, config),
+            tools: Arc::new(tokio::sync::Mutex::new(tools)),
             last_activity: SystemTime::now(),
-            max_idle_duration: Duration::from_secs(
-                config
-                    .max_session_idle_seconds
-                    .unwrap_or(default_max_idle_seconds),
-            ),
+            max_idle_duration: Duration::from_secs(config.max_idle_seconds),
+            exchange_deadline,
         })
     }
 
@@ -111,24 +155,73 @@ impl McpSession {
         if self._service.service().has_active_calls() {
             return false;
         }
+        if self
+            .exchange_deadline
+            .is_some_and(|deadline| deadline <= std::time::Instant::now())
+        {
+            return true;
+        }
         if let Ok(elapsed) = self.last_activity.elapsed() {
             elapsed > self.max_idle_duration
         } else {
             false
         }
     }
+}
 
-    /// Refresh the tools list from the server
-    async fn refresh_tools(&mut self, config: &McpServerConfig) -> Result<(), Report> {
-        let tools_result = self
-            .peer
-            .list_tools(Default::default())
-            .await
-            .map_err(|e| eyre!("Failed to refresh tools: {}", e))?;
+#[derive(Debug, erato_memory::HeapSize)]
+struct LegacyTools {
+    tools: Vec<ResolvedMcpTool>,
+    // Older servers omit TTLs: preserve session-lifetime reuse in that case.
+    expires: Option<tokio::time::Instant>,
+    #[heap_size(skip)]
+    _tool_payload: crate::metrics::memory::PayloadReservation,
+}
 
-        self.tools = filter_tools_by_server_config(tools_result.tools, config);
-        self.touch();
-        Ok(())
+impl LegacyTools {
+    async fn fetch(
+        server_id: &str,
+        peer: &Peer<RoleClient>,
+        config: &McpSessionConfig,
+    ) -> Result<Self, Report> {
+        let mut tools = Vec::new();
+        let mut cursor = None;
+        let mut seen = HashSet::new();
+        let mut expires = None;
+        for _ in 0..1000 {
+            let request = cursor.clone().map(|cursor| {
+                let mut request = rmcp::model::PaginatedRequestParams::default();
+                request.cursor = Some(cursor);
+                request
+            });
+            let page = peer.list_tools(request).await?;
+            if let Some(ttl) = page.ttl_ms {
+                let deadline = tokio::time::Instant::now()
+                    + Duration::from_millis(ttl).min(Duration::from_secs(86400));
+                expires = Some(expires.map_or(deadline, |previous: tokio::time::Instant| {
+                    previous.min(deadline)
+                }));
+            }
+            tools.extend(page.tools);
+            if tools.len() > 10_000 {
+                return Err(eyre!("MCP tool catalog too large"));
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                tools.sort_by(|a, b| a.name.cmp(&b.name));
+                let tools = filter_tools_by_server_config(tools, &config.server);
+                let tool_payload = crate::metrics::memory::mcp_tools(server_id, &tools);
+                return Ok(Self {
+                    tools: config.resolve_tools(tools),
+                    expires,
+                    _tool_payload: tool_payload,
+                });
+            }
+            if !seen.insert(cursor.clone()) {
+                return Err(eyre!("Repeated MCP tool pagination cursor"));
+            }
+        }
+        Err(eyre!("MCP tool list exceeded pagination limit"))
     }
 }
 
@@ -137,6 +230,21 @@ fn filter_tools_by_server_config(tools: Vec<Tool>, config: &McpServerConfig) -> 
         .into_iter()
         .filter(|tool| is_tool_allowed_by_server_config(&tool.name, config))
         .collect()
+}
+
+/// A legacy session's failed call, by what became of it: the server's
+/// JSON-RPC error or a status that refuses the call is its answer, an answer
+/// of another kind one Erato cannot read, and a closed, cancelled or
+/// timed-out call, or one a server or gateway failed, may have run.
+fn call_error(error: rmcp::service::ServiceError) -> Report {
+    use rmcp::service::ServiceError;
+    let failure = match &error {
+        ServiceError::McpError(data) => McpCallFailure::Returned(Some(data.message.to_string())),
+        ServiceError::UnexpectedResponse => McpCallFailure::Unreadable,
+        ServiceError::TransportSend(transport) => transport_failure(transport.error.as_ref()),
+        _ => McpCallFailure::NoAnswer,
+    };
+    McpCallError::report(failure, format!("Failed to call tool: {error}"))
 }
 
 fn is_tool_allowed_by_server_config(tool_name: &str, config: &McpServerConfig) -> bool {
@@ -196,10 +304,11 @@ type SessionAuthKey = Option<String>;
 type SessionKey = (Uuid, String, SessionAuthKey);
 
 /// Chat id under which user-facing tool enumeration keeps its sessions. It is
-/// deliberately distinct from the nil id the connection probe uses and
-/// invalidates on every call, so a settings pane listing servers cannot churn
-/// the session a tool listing was just served from. Idle eviction reclaims it.
+/// separate from chat sessions; connection probes never enter this cache.
+/// Idle eviction reclaims it.
 pub const ENUMERATION_CHAT_ID: Uuid = Uuid::from_u128(0x0e5e_ba4f_7a0b_4c0e_9c0e_5e0e_5e0e_5e0e);
+
+const CONNECTION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The outcome of listing one server's tools on behalf of a user.
 #[derive(Debug, Clone)]
@@ -208,7 +317,7 @@ pub struct McpServerToolEnumeration {
     /// Already filtered by the server's `allow_tools` / `exclude_tools`, so
     /// these rows are exactly what a generation can see. Empty unless
     /// `status` is `Success`.
-    pub tools: Vec<Tool>,
+    pub tools: Vec<ResolvedMcpTool>,
 }
 
 /// Manages MCP sessions on a per-chat basis
@@ -218,8 +327,77 @@ pub struct McpSessionManager {
     sessions: Arc<RwLock<HashMap<SessionKey, McpSession>>>,
     /// Server configurations from the app config
     configuration: Arc<RwLock<McpSessionManagerConfig>>,
+    /// HTTP pools and metadata; never protocol sessions. Replaced on config/auth invalidation.
+    http_servers: tokio::sync::Mutex<HashMap<String, Arc<HttpServer>>>,
+    creation_gates:
+        tokio::sync::Mutex<HashMap<SessionKey, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+    generation: std::sync::Mutex<HashMap<String, u64>>,
+    /// Accepted MCP Apps views by server and URI, for every user when the
+    /// server marked the read public and otherwise per credentials, each kept
+    /// until the tool list it was read under goes stale or the read's own
+    /// `ttlMs` ends, whichever comes first, within `VIEW_CACHE_BYTES` in all.
+    app_views: Cache<AppViewKey, CachedAppView>,
+    /// Why a view was refused or could not be read, kept for
+    /// `VIEW_FAILURE_RETRY_AFTER`. Kept per credentials, unlike accepted
+    /// views: one user's failed read must not hide the view from the others.
+    app_view_failures: Cache<AppViewFailureKey, String>,
     /// Handle to the background cleanup task
     _cleanup_task: JoinHandle<()>,
+}
+
+/// Server, view URI and, for a view kept for one user's credentials only, a
+/// digest of the session auth key. A view kept for every user, and every
+/// view of a server read without credentials, has none.
+type AppViewKey = (String, String, Option<u64>);
+/// Server, view URI and a digest of the session auth key.
+type AppViewFailureKey = (String, String, Option<u64>);
+
+#[derive(Debug, Clone)]
+struct CachedAppView {
+    view: Arc<McpAppView>,
+    /// When the view goes stale: when the tool list it was read under does,
+    /// or sooner when the read's `ttlMs` says so.
+    expires: tokio::time::Instant,
+    /// Whether the server marked the read `cacheScope: "public"`, so that
+    /// every user may get it.
+    public: bool,
+}
+
+struct AppViewExpiry;
+
+impl Expiry<AppViewKey, CachedAppView> for AppViewExpiry {
+    fn expire_after_create(
+        &self,
+        _key: &AppViewKey,
+        cached: &CachedAppView,
+        _created_at: std::time::Instant,
+    ) -> Option<Duration> {
+        Some(
+            cached
+                .expires
+                .saturating_duration_since(tokio::time::Instant::now()),
+        )
+    }
+}
+
+fn app_view_cache() -> Cache<AppViewKey, CachedAppView> {
+    Cache::builder()
+        .max_capacity(VIEW_CACHE_BYTES)
+        .weigher(|(server_id, uri, _): &AppViewKey, cached: &CachedAppView| {
+            let ui = cached.view.ui.as_ref().map_or(0, |ui| ui.to_string().len());
+            (server_id.len() + uri.len() + cached.view.html.len() + ui)
+                .try_into()
+                .unwrap_or(u32::MAX)
+        })
+        .expire_after(AppViewExpiry)
+        .build()
+}
+
+fn app_view_failure_cache() -> Cache<AppViewFailureKey, String> {
+    Cache::builder()
+        .max_capacity(MAX_REMEMBERED_VIEW_FAILURES)
+        .time_to_live(VIEW_FAILURE_RETRY_AFTER)
+        .build()
 }
 
 impl Drop for McpSessionManager {
@@ -228,10 +406,57 @@ impl Drop for McpSessionManager {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, erato_memory::HeapSize)]
 struct McpSessionManagerConfig {
     server_configs: HashMap<String, McpServerConfig>,
     default_max_idle_seconds: u64,
+    default_tool_annotations: McpToolAnnotationsConfig,
+    override_tool_annotations: McpToolAnnotationsConfig,
+    /// What each surface accepts, as configured. Read per call, so a change
+    /// keeps every cached session.
+    surfaces: HashMap<String, McpSurfaceConfig>,
+}
+
+/// Everything that can affect a cached connection and its resolved tools.
+#[derive(Debug, Clone, PartialEq, Eq, erato_memory::HeapSize)]
+struct McpSessionConfig {
+    server: McpServerConfig,
+    max_idle_seconds: u64,
+    default_tool_annotations: McpToolAnnotationsConfig,
+    override_tool_annotations: McpToolAnnotationsConfig,
+}
+
+impl McpSessionConfig {
+    fn resolve_tools(&self, tools: Vec<Tool>) -> Vec<ResolvedMcpTool> {
+        filter_tools_by_server_config(tools, &self.server)
+            .into_iter()
+            .map(|tool| {
+                resolve_tool_annotations(
+                    tool,
+                    &self.server,
+                    &self.default_tool_annotations,
+                    &self.override_tool_annotations,
+                )
+            })
+            .collect()
+    }
+}
+
+impl McpSessionManagerConfig {
+    fn session_config(&self, server_id: &str) -> Result<McpSessionConfig, Report> {
+        let server = self
+            .server_configs
+            .get(server_id)
+            .ok_or_else(|| eyre!("MCP server '{}' not found in configuration", server_id))?;
+        Ok(McpSessionConfig {
+            server: server.clone(),
+            max_idle_seconds: server
+                .max_session_idle_seconds
+                .unwrap_or(self.default_max_idle_seconds),
+            default_tool_annotations: self.default_tool_annotations,
+            override_tool_annotations: self.override_tool_annotations,
+        })
+    }
 }
 
 impl McpSessionManager {
@@ -260,6 +485,14 @@ impl McpSessionManager {
         config: &McpServerConfig,
         auth_context: &McpRequestAuthContext<'_>,
     ) -> Result<SessionAuthKey, Report> {
+        if let McpServerAuthenticationConfig::Forwarded { forwarded } = &config.authentication
+            && super::mcp_token_exchange::enabled(forwarded)
+        {
+            let exchanged =
+                super::mcp_token_exchange::resolve(server_id, config, forwarded, auth_context)
+                    .await?;
+            return Ok(Some(format!("exchange:{}", exchanged.generation)));
+        }
         match &config.authentication {
             McpServerAuthenticationConfig::None | McpServerAuthenticationConfig::Fixed { .. } => {
                 Ok(None)
@@ -301,6 +534,9 @@ impl McpSessionManager {
         let configuration = Arc::new(RwLock::new(McpSessionManagerConfig {
             server_configs,
             default_max_idle_seconds,
+            default_tool_annotations: config.mcp_servers_global.default_tool_annotations,
+            override_tool_annotations: config.mcp_servers_global.override_tool_annotations,
+            surfaces: config.mcp_servers_global.surfaces.clone(),
         }));
 
         // Spawn background cleanup task
@@ -316,6 +552,11 @@ impl McpSessionManager {
             sessions,
             configuration,
             _cleanup_task: cleanup_task,
+            http_servers: Default::default(),
+            creation_gates: Default::default(),
+            generation: Default::default(),
+            app_views: app_view_cache(),
+            app_view_failures: app_view_failure_cache(),
         }
     }
 
@@ -327,6 +568,10 @@ impl McpSessionManager {
             .max_session_idle_seconds
             .unwrap_or(60 * 60);
         let mut configuration = self.configuration.write().await;
+        let global_annotations_changed = configuration.default_tool_annotations
+            != config.mcp_servers_global.default_tool_annotations
+            || configuration.override_tool_annotations
+                != config.mcp_servers_global.override_tool_annotations;
         let mut changed_server_ids: HashSet<String> = configuration
             .server_configs
             .keys()
@@ -335,6 +580,7 @@ impl McpSessionManager {
                 let previous = configuration.server_configs.get(*server_id);
                 let next = config.mcp_servers.get(*server_id);
                 previous != next
+                    || global_annotations_changed
                     || previous.is_some_and(|server| {
                         server
                             .max_session_idle_seconds
@@ -347,9 +593,27 @@ impl McpSessionManager {
             .cloned()
             .collect();
 
+        if !changed_server_ids.is_empty() {
+            let mut generations = self.generation.lock().unwrap();
+            for id in &changed_server_ids {
+                *generations.entry(id.clone()).or_default() += 1;
+            }
+        }
         configuration.server_configs.clone_from(&config.mcp_servers);
         configuration.default_max_idle_seconds = next_default_max_idle_seconds;
+        configuration.default_tool_annotations = config.mcp_servers_global.default_tool_annotations;
+        configuration.override_tool_annotations =
+            config.mcp_servers_global.override_tool_annotations;
+        configuration
+            .surfaces
+            .clone_from(&config.mcp_servers_global.surfaces);
 
+        self.http_servers
+            .lock()
+            .await
+            .retain(|id, _| !changed_server_ids.contains(id));
+        self.forget_app_views(|id| changed_server_ids.contains(id))
+            .await;
         let mut sessions = self.sessions.write().await;
         sessions.retain(|(_, server_id, _), _| !changed_server_ids.contains(server_id));
         Self::update_active_session_metrics(
@@ -439,70 +703,93 @@ impl McpSessionManager {
         server_id: &str,
         auth_context: &McpRequestAuthContext<'_>,
     ) -> Result<SessionKey, Report> {
-        let configuration = self.configuration.read().await;
-        let config = configuration
-            .server_configs
-            .get(server_id)
-            .ok_or_else(|| eyre!("MCP server '{}' not found in configuration", server_id))?;
-        let key = (
-            chat_id,
-            server_id.to_string(),
-            Self::session_auth_key(server_id, config, auth_context).await?,
-        );
-
-        // Check if session already exists
-        {
-            let sessions_guard = self.sessions.read().await;
-            if sessions_guard.contains_key(&key) {
-                return Ok(key);
-            }
-        }
-
-        debug!(
-            chat_id = %chat_id,
-            server_id = %server_id,
-            "Creating new MCP session"
-        );
-
-        let session = McpSession::new(
-            server_id.to_string(),
-            config,
-            auth_context,
-            configuration.default_max_idle_seconds,
-        )
-        .await?;
-
-        let mut sessions_guard = self.sessions.write().await;
-        sessions_guard.entry(key.clone()).or_insert(session);
-        Self::update_active_session_metrics(
-            &sessions_guard,
-            configuration.server_configs.keys().cloned(),
-        );
-
-        info!(
-            chat_id = %chat_id,
-            server_id = %server_id,
-            "Created new MCP session"
-        );
-
-        Ok(key)
-    }
-
-    /// Remove a session from the cache (used when a session becomes invalid)
-    async fn invalidate_session(&self, key: &SessionKey) {
-        let configured_server_ids = self.configured_server_ids().await;
-        let mut sessions_guard = self.sessions.write().await;
-        if sessions_guard.remove(key).is_some() {
-            Self::update_active_session_metrics(&sessions_guard, configured_server_ids.into_iter());
-            info!(
-                chat_id = %key.0,
-                server_id = %key.1,
-                "Invalidated MCP session (will be recreated on next request)"
+        loop {
+            // Copy the snapshot before network awaits. Configuration guards must
+            // never span authentication or connection setup.
+            let (config, generation) = {
+                let configuration = self.configuration.read().await;
+                (
+                    configuration.session_config(server_id)?,
+                    *self.generation.lock().unwrap().get(server_id).unwrap_or(&0),
+                )
+            };
+            let key = (
+                chat_id,
+                server_id.to_string(),
+                Self::session_auth_key(server_id, &config.server, auth_context).await?,
             );
+
+            let gate = {
+                let mut gates = self.creation_gates.lock().await;
+                gates.retain(|_, value| value.strong_count() > 0);
+                let entry = gates.entry(key.clone()).or_default();
+                match entry.upgrade() {
+                    Some(gate) => gate,
+                    None => {
+                        let gate = Arc::new(tokio::sync::Mutex::new(()));
+                        *entry = Arc::downgrade(&gate);
+                        gate
+                    }
+                }
+            };
+            let _creation = gate.lock().await;
+            {
+                let configuration = self.configuration.read().await;
+                if configuration.session_config(server_id)? != config {
+                    continue;
+                }
+                let mut sessions = self.sessions.write().await;
+                if let Some(session) = sessions.get(&key) {
+                    if session
+                        .exchange_deadline
+                        .is_none_or(|deadline| deadline > std::time::Instant::now())
+                    {
+                        return Ok(key);
+                    }
+                    sessions.remove(&key);
+                }
+            }
+
+            debug!(chat_id = %chat_id, server_id = %server_id, "Creating new MCP session");
+            let session = McpSession::new(server_id.to_string(), &config, auth_context).await;
+
+            // An exchange may have refreshed while the connection was opening.
+            // Never store a transport under a different credential generation.
+            if Self::session_auth_key(server_id, &config.server, auth_context).await? != key.2 {
+                continue;
+            }
+            // Keep this guard through insertion: reconfigure takes the same
+            // configuration-then-sessions lock order. A reload during connection
+            // setup cannot put a stale tool list back into the cache.
+            let configuration = self.configuration.read().await;
+            if configuration.session_config(server_id)? != config {
+                continue;
+            }
+            let session = session?;
+            let mut sessions = self.sessions.write().await;
+            if *self.generation.lock().unwrap().get(server_id).unwrap_or(&0) != generation {
+                return Err(eyre!("MCP credentials changed during connection"));
+            }
+            sessions.entry(key.clone()).or_insert(session);
+            Self::update_active_session_metrics(
+                &sessions,
+                configuration.server_configs.keys().cloned(),
+            );
+            info!(chat_id = %chat_id, server_id = %server_id, "Created new MCP session");
+            return Ok(key);
         }
     }
 
     pub async fn invalidate_oauth_sessions_for_token(&self, server_id: &str, access_token: &str) {
+        *self
+            .generation
+            .lock()
+            .unwrap()
+            .entry(server_id.to_owned())
+            .or_default() += 1;
+        // Detached runtimes cannot republish into the replacement caches.
+        self.http_servers.lock().await.remove(server_id);
+        self.forget_app_views(|id| id == server_id).await;
         let session_auth_key = format!("oauth2:{access_token}");
         let configured_server_ids = self.configured_server_ids().await;
         let mut sessions_guard = self.sessions.write().await;
@@ -519,6 +806,249 @@ impl McpSessionManager {
                 server_id = %server_id,
                 "Invalidated cached OAuth-backed MCP sessions for disconnected user"
             );
+        }
+    }
+
+    async fn stateless_request(
+        &self,
+        server_id: &str,
+        auth_context: &McpRequestAuthContext<'_>,
+    ) -> Result<Option<HttpRequest>, Report> {
+        let runtime = {
+            // Coordinate publication with reconfigure, without holding either
+            // lock across authentication or network I/O.
+            let configuration = self.configuration.read().await;
+            let config = configuration
+                .server_configs
+                .get(server_id)
+                .ok_or_else(|| eyre!("MCP server '{}' not found in configuration", server_id))?;
+            if config.transport_type != "streamable_http"
+                || config.protocol_mode == crate::config::McpProtocolMode::Legacy
+            {
+                return Ok(None);
+            }
+            let mut servers = self.http_servers.lock().await;
+            if !servers.contains_key(server_id) {
+                servers.insert(
+                    server_id.to_owned(),
+                    Arc::new(HttpServer::new(config.clone())?),
+                );
+            }
+            servers[server_id].clone()
+        };
+        let request = runtime.request_context(server_id, auth_context).await?;
+        if request.is_stateless().await? {
+            Ok(Some(request))
+        } else {
+            Ok(None)
+        }
+    }
+
+    async fn tools_for_server(
+        &self,
+        chat_id: Uuid,
+        server_id: &str,
+        auth: &McpRequestAuthContext<'_>,
+    ) -> Result<Vec<ResolvedMcpTool>, Report> {
+        Ok(self.tool_list(chat_id, server_id, auth).await?.0)
+    }
+
+    /// The server's tools and when that list goes stale. A legacy list the
+    /// server gave no TTL lives as long as an idle session.
+    async fn tool_list(
+        &self,
+        chat_id: Uuid,
+        server_id: &str,
+        auth: &McpRequestAuthContext<'_>,
+    ) -> Result<(Vec<ResolvedMcpTool>, tokio::time::Instant), Report> {
+        if let Some(request) = self.stateless_request(server_id, auth).await? {
+            let (tools, expires) = request.tool_list(false).await?;
+            let config = self.configuration.read().await.session_config(server_id)?;
+            return Ok((config.resolve_tools(tools), expires));
+        }
+        let key = self.get_or_create_session(chat_id, server_id, auth).await?;
+        let mut sessions = self.sessions.write().await;
+        let session = sessions
+            .get_mut(&key)
+            .ok_or_else(|| eyre!("MCP session invalidated during discovery"))?;
+        session.touch();
+        let connection = session._service.clone();
+        let catalog = session.tools.clone();
+        let max_idle = session.max_idle_duration;
+        drop(sessions);
+        let mut catalog = catalog.lock().await;
+        if catalog
+            .expires
+            .is_some_and(|expires| expires <= tokio::time::Instant::now())
+        {
+            let config = self.configuration.read().await.session_config(server_id)?;
+            *catalog = LegacyTools::fetch(server_id, connection.peer(), &config).await?;
+        }
+        let expires = catalog
+            .expires
+            .unwrap_or_else(|| tokio::time::Instant::now() + max_idle);
+        Ok((catalog.tools.clone(), expires))
+    }
+
+    /// The view at `uri` that a tool of `server_id` declares, for a server
+    /// that enables MCP Apps. Read with `resources/read` in either protocol
+    /// era, within `VIEW_READ_TIMEOUT`, and kept per server and URI until the
+    /// tool list it was read under goes stale, or sooner when the read's
+    /// `ttlMs` ends first. The cache hints of the read decide who gets it: a
+    /// read the server marks `cacheScope: "public"` is kept for every user,
+    /// any other for the credentials it was read with only. A view that is
+    /// refused or cannot be read is not read again for
+    /// `VIEW_FAILURE_RETRY_AFTER`.
+    pub async fn read_app_view(
+        &self,
+        chat_id: Uuid,
+        server_id: &str,
+        uri: &str,
+        auth: &McpRequestAuthContext<'_>,
+    ) -> Result<Arc<McpAppView>, Report> {
+        let config = self.server_config(server_id).await?;
+        if !config.mcp_apps.enabled {
+            return Err(eyre!("MCP Apps are off for this server"));
+        }
+        let (tools, tools_expire) = self.tool_list(chat_id, server_id, auth).await?;
+        if !tools.iter().any(|tool| view_uri(&tool.tool) == Some(uri)) {
+            return Err(eyre!("No tool of this server declares this view"));
+        }
+        let public_key: AppViewKey = (server_id.to_owned(), uri.to_owned(), None);
+        if let Some(cached) = self.app_views.get(&public_key).await {
+            return Ok(cached.view);
+        }
+        // The view kept for these credentials, and why it was refused.
+        let key = {
+            let auth_key = Self::session_auth_key(server_id, &config, auth).await?;
+            let digest = auth_key.map(|auth_key| {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                std::hash::Hash::hash(&auth_key, &mut hasher);
+                std::hash::Hasher::finish(&hasher)
+            });
+            (server_id.to_owned(), uri.to_owned(), digest)
+        };
+        if let Some(cached) = self.app_views.get(&key).await {
+            return Ok(cached.view);
+        }
+        if let Some(reason) = self.app_view_failures.get(&key).await {
+            return Err(eyre!(
+                "{reason} (from an earlier read, not repeated for {VIEW_FAILURE_RETRY_AFTER:?})"
+            ));
+        }
+        let generation = *self.generation.lock().unwrap().get(server_id).unwrap_or(&0);
+        let read = async {
+            match self.stateless_request(server_id, auth).await? {
+                Some(request) => request.read_resource(uri).await,
+                None => {
+                    let key = self.get_or_create_session(chat_id, server_id, auth).await?;
+                    let peer = {
+                        let mut sessions = self.sessions.write().await;
+                        let session = sessions
+                            .get_mut(&key)
+                            .ok_or_else(|| eyre!("MCP session invalidated during resource read"))?;
+                        session.touch();
+                        session.peer.clone()
+                    };
+                    Ok(peer
+                        .read_resource(ReadResourceRequestParams::new(uri))
+                        .await?)
+                }
+            }
+        };
+        // Calls with the same credentials that ask for the view at once share
+        // one read.
+        let outcome = self
+            .app_views
+            .try_get_with(key.clone(), async {
+                let result = tokio::time::timeout(VIEW_READ_TIMEOUT, read)
+                    .await
+                    .map_err(|_| eyre!("the view was not read within {VIEW_READ_TIMEOUT:?}"))??;
+                let now = tokio::time::Instant::now();
+                let fresh_for = tools_expire.saturating_duration_since(now);
+                let fresh_for = result
+                    .ttl_ms
+                    .map_or(fresh_for, |ttl| fresh_for.min(Duration::from_millis(ttl)));
+                Ok::<_, Report>(CachedAppView {
+                    public: result.cache_scope == Some(rmcp::model::CacheScope::Public),
+                    view: Arc::new(McpAppView::from_read_result(uri, result)?),
+                    expires: now + fresh_for,
+                })
+            })
+            .await;
+        // Nothing read across a reload or a credential change is kept.
+        let still_current =
+            *self.generation.lock().unwrap().get(server_id).unwrap_or(&0) == generation;
+        match outcome {
+            Ok(cached) => {
+                if !still_current {
+                    self.app_views.invalidate(&key).await;
+                } else if cached.public && key != public_key {
+                    // Kept for every user from now on, until it goes stale.
+                    self.app_views.invalidate(&key).await;
+                    self.app_views.insert(public_key, cached.clone()).await;
+                }
+                Ok(cached.view)
+            }
+            Err(error) => {
+                let reason = format!("{error:#}");
+                if still_current {
+                    self.app_view_failures.insert(key, reason.clone()).await;
+                }
+                Err(eyre!(reason))
+            }
+        }
+    }
+
+    /// Drops the kept views and remembered failures of the servers
+    /// `is_affected` names.
+    async fn forget_app_views(&self, is_affected: impl Fn(&String) -> bool) {
+        let views: Vec<_> = self.app_views.iter().map(|(key, _)| key).collect();
+        for key in views.iter().filter(|key| is_affected(&key.0)) {
+            self.app_views.invalidate(key.as_ref()).await;
+        }
+        let failures: Vec<_> = self.app_view_failures.iter().map(|(key, _)| key).collect();
+        for key in failures.iter().filter(|key| is_affected(&key.0)) {
+            self.app_view_failures.invalidate(key.as_ref()).await;
+        }
+    }
+
+    /// Whether `server_id` enables MCP Apps views.
+    pub async fn mcp_apps_enabled(&self, server_id: &str) -> bool {
+        self.server_config(server_id)
+            .await
+            .is_ok_and(|server| server.mcp_apps.enabled)
+    }
+
+    /// The view a call of a tool declaring `uri` on `server_id` is shown
+    /// with: none unless the server enables MCP Apps. A view that cannot be
+    /// read or is refused is logged, and the call goes on without one.
+    pub async fn app_view_for_call(
+        &self,
+        chat_id: Uuid,
+        server_id: &str,
+        uri: &str,
+        auth: &McpRequestAuthContext<'_>,
+    ) -> Option<ToolResultView> {
+        if !self.mcp_apps_enabled(server_id).await {
+            return None;
+        }
+        match self.read_app_view(chat_id, server_id, uri, auth).await {
+            Ok(_) => Some(ToolResultView {
+                server_id: server_id.to_owned(),
+                uri: uri.to_owned(),
+                structured_content: None,
+                meta: None,
+            }),
+            Err(error) => {
+                warn!(
+                    server_id,
+                    uri,
+                    error = %error,
+                    "MCP Apps view refused; the tool call is shown without it"
+                );
+                None
+            }
         }
     }
 
@@ -563,7 +1093,7 @@ impl McpSessionManager {
         let mut unavailable_server_ids = Vec::new();
         let mut needing_auth_server_ids = Vec::new();
         let mut missing_credential_server_ids = Vec::new();
-        let server_ids: Vec<String> = self
+        let mut server_ids: Vec<String> = self
             .configuration
             .read()
             .await
@@ -576,20 +1106,22 @@ impl McpSessionManager {
             })
             .cloned()
             .collect();
+        // The configuration is a map: sorted, the tools reach the model in
+        // the same order in every process.
+        server_ids.sort();
 
         let creation_results = join_all(server_ids.iter().map(|server_id| async move {
             (
                 server_id.clone(),
-                self.get_or_create_session(chat_id, server_id, auth_context)
+                self.tools_for_server(chat_id, server_id, auth_context)
                     .await,
             )
         }))
         .await;
 
-        let sessions_guard = self.sessions.read().await;
         for (server_id, creation_result) in creation_results {
-            let key = match creation_result {
-                Ok(key) => key,
+            let tools = match creation_result {
+                Ok(tools) => tools,
                 Err(e) => {
                     if Self::is_missing_forwarded_credential_error(&e) {
                         debug!(
@@ -636,13 +1168,14 @@ impl McpSessionManager {
                     continue;
                 }
             };
-            if let Some(session) = sessions_guard.get(&key) {
-                for tool in &session.tools {
-                    all_tools.push(ManagedTool {
-                        server_id: server_id.clone(),
-                        tool: tool.clone(),
-                    });
-                }
+            for tool in tools {
+                all_tools.push(ManagedTool {
+                    server_id: server_id.clone(),
+                    tool: tool.tool,
+                    approval_argument: tool.approval_argument,
+                    destructive_hint_source: tool.sources.destructive_hint,
+                    offered_as: None,
+                });
             }
         }
 
@@ -671,6 +1204,12 @@ impl McpSessionManager {
     }
 
     fn is_auth_denied_error(error: &Report) -> bool {
+        if error
+            .downcast_ref::<RequestError>()
+            .is_some_and(|e| matches!(e.status, Some(401 | 403)))
+        {
+            return true;
+        }
         let error_msg = error.to_string();
         error_msg.contains("401 Unauthorized") || error_msg.contains("403 Forbidden")
     }
@@ -693,8 +1232,9 @@ impl McpSessionManager {
             || error_msg.contains("connection")
     }
 
-    /// Call a tool on the appropriate MCP server for the given chat
-    /// Automatically retries once with a new session if the session has become invalid
+    /// Call a tool on the appropriate MCP server for the given chat, without
+    /// naming a surface. Automatically retries once with a new session if
+    /// the session has become invalid.
     pub async fn call_tool(
         &self,
         chat_id: Uuid,
@@ -702,21 +1242,57 @@ impl McpSessionManager {
         params: CallToolRequestParams,
         auth_context: &McpRequestAuthContext<'_>,
     ) -> Result<CallToolResult, Report> {
-        self.call_tool_with_progress(chat_id, server_id, params, auth_context, None)
+        self.call_tool_with_progress(chat_id, server_id, params, auth_context, None, None)
             .await
     }
 
+    /// The surface hint a call of `server_id` from `platform` carries: none
+    /// unless the server opted in and the surface is one Erato knows. For a
+    /// server with MCP Apps on, a surface that shows views takes the view
+    /// first.
+    async fn surface_hint(&self, server_id: &str, platform: Option<&str>) -> Option<SurfaceHint> {
+        let platform = platform?;
+        let configuration = self.configuration.read().await;
+        let server = configuration
+            .server_configs
+            .get(server_id)
+            .filter(|server| server.surface_hints)?;
+        let hint = SurfaceHint::resolve(platform, &configuration.surfaces)?;
+        Some(if server.mcp_apps.enabled {
+            hint.with_views()
+        } else {
+            hint
+        })
+    }
+
+    /// Call a tool for a request from `platform`, its `X-Erato-Platform`
+    /// value, which an opted-in server is told along with what that surface
+    /// accepts.
     pub async fn call_tool_with_progress(
         &self,
         chat_id: Uuid,
         server_id: &str,
-        params: CallToolRequestParams,
+        mut params: CallToolRequestParams,
         auth_context: &McpRequestAuthContext<'_>,
+        platform: Option<&str>,
         progress: Option<
             tokio::sync::mpsc::UnboundedSender<rmcp::model::ProgressNotificationParam>,
         >,
     ) -> Result<CallToolResult, Report> {
-        // Try calling the tool with the current session
+        if let Some(surface) = self.surface_hint(server_id, platform).await {
+            surface.add_to_call(&mut params);
+        }
+        if let Some(request) = self.stateless_request(server_id, auth_context).await? {
+            let config = self.server_config(server_id).await?;
+            if !is_tool_allowed_by_server_config(&params.name, &config) {
+                return Err(McpCallError::report(
+                    McpCallFailure::NotSent,
+                    "MCP tool is excluded by server configuration",
+                ));
+            }
+            return request.call_tool(params, progress).await;
+        }
+        // Try calling the tool with the current legacy session
         match self
             .call_tool_internal(
                 chat_id,
@@ -768,6 +1344,7 @@ impl McpSessionManager {
             .ok_or_else(|| eyre!("Session not found after creation"))?;
 
         session.touch();
+        let connection = session._service.clone();
         let peer = session.peer.clone();
         let handler = session._service.service().clone();
         // The SDK allocates the token when sending. Gate notifications until
@@ -783,13 +1360,10 @@ impl McpSessionManager {
                     rmcp::service::PeerRequestOptions::default(),
                 )
                 .await
-                .map_err(|e| eyre!("Failed to call tool: {}", e))?;
+                .map_err(call_error)?;
             let registration = handler.register(request.progress_token.clone(), progress);
             drop(gate);
-            let result = request
-                .await_response()
-                .await
-                .map_err(|e| eyre!("Failed to call tool: {}", e))?;
+            let result = request.await_response().await.map_err(call_error)?;
             drop(registration);
             Ok::<_, Report>(result)
         }
@@ -811,69 +1385,14 @@ impl McpSessionManager {
                 session.touch();
             }
         }
+        drop(connection);
         match result? {
             rmcp::model::ServerResult::CallToolResult(result) => Ok(result),
-            other => Err(eyre!("Unexpected MCP tool response: {:?}", other)),
+            other => Err(McpCallError::report(
+                McpCallFailure::Unreadable,
+                format!("Unexpected MCP tool response: {other:?}"),
+            )),
         }
-    }
-
-    /// Manually refresh the tools list for a specific chat and server
-    /// Automatically retries once with a new session if the session has become invalid
-    pub async fn refresh_tools(
-        &self,
-        chat_id: Uuid,
-        server_id: &str,
-        auth_context: &McpRequestAuthContext<'_>,
-    ) -> Result<(), Report> {
-        match self
-            .refresh_tools_internal(chat_id, server_id, auth_context)
-            .await
-        {
-            Ok(()) => Ok(()),
-            Err(e) if Self::is_session_invalid_error(&e) => {
-                let config = self.server_config(server_id).await?;
-                let key = (
-                    chat_id,
-                    server_id.to_string(),
-                    Self::session_auth_key(server_id, &config, auth_context).await?,
-                );
-                warn!(
-                    chat_id = %chat_id,
-                    server_id = %server_id,
-                    error = %e,
-                    "MCP session appears to be invalid during refresh, recreating and retrying"
-                );
-
-                // Invalidate the session
-                self.invalidate_session(&key).await;
-
-                // Retry with a new session
-                self.refresh_tools_internal(chat_id, server_id, auth_context)
-                    .await
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Internal implementation of refresh_tools without retry logic
-    async fn refresh_tools_internal(
-        &self,
-        chat_id: Uuid,
-        server_id: &str,
-        auth_context: &McpRequestAuthContext<'_>,
-    ) -> Result<(), Report> {
-        let key = self
-            .get_or_create_session(chat_id, server_id, auth_context)
-            .await?;
-        let config = self.server_config(server_id).await?;
-
-        let mut sessions_guard = self.sessions.write().await;
-
-        if let Some(session) = sessions_guard.get_mut(&key) {
-            session.refresh_tools(&config).await?;
-        }
-
-        Ok(())
     }
 
     /// Perform connectivity checks for all configured MCP servers
@@ -910,44 +1429,14 @@ impl McpSessionManager {
                 "Checking MCP server connectivity"
             );
 
-            // Use a dummy chat_id for the connectivity check
-            let test_chat_id = Uuid::nil();
-            let auth_context = McpRequestAuthContext::default();
-
-            match self
-                .get_or_create_session(test_chat_id, server_id, &auth_context)
-                .await
-            {
-                Ok(key) => {
-                    // Get the session to check how many tools are available
-                    let sessions_guard = self.sessions.read().await;
-
-                    if let Some(session) = sessions_guard.get(&key) {
-                        info!(
-                            server_id = %server_id,
-                            num_tools = session.tools.len(),
-                            "✓ MCP server connection successful"
-                        );
-                    }
-                }
-                Err(e) => {
-                    warn!(
-                        server_id = %server_id,
-                        transport_type = %config.transport_type,
-                        url = %config.url,
-                        error = %e,
-                        "✗ Failed to connect to MCP server (server may be unavailable). This is not fatal - the server will be retried when needed."
-                    );
-                }
-            }
-
-            // Drop the startup connectivity-check session immediately.
-            if let Ok(session_auth_key) =
-                Self::session_auth_key(server_id, config, &auth_context).await
-            {
-                let key = (test_chat_id, server_id.clone(), session_auth_key);
-                self.invalidate_session(&key).await;
-            }
+            let status = self
+                .probe_connection(server_id, &McpRequestAuthContext::default())
+                .await;
+            info!(
+                server_id,
+                ?status,
+                "MCP startup connectivity check complete"
+            );
         }
 
         info!("MCP server connectivity checks complete");
@@ -958,24 +1447,31 @@ impl McpSessionManager {
         server_id: &str,
         auth_context: &McpRequestAuthContext<'_>,
     ) -> McpServerConnectionStatus {
-        let Ok(config) = self.server_config(server_id).await else {
-            return McpServerConnectionStatus::Failure;
+        let probe = async {
+            if let Some(request) = self.stateless_request(server_id, auth_context).await? {
+                return request.list_tools(true).await.map(|_| ());
+            }
+            let config = self.server_config(server_id).await?;
+            // Own the connection instead of sharing a cached probe session. Auth
+            // is resolved only by the transport, and dropping this future also
+            // drops the service's cancellation guard.
+            let service = create_mcp_service(server_id, &config, auth_context).await?;
+            // Dropping the service cancels it without delaying the result for
+            // the transport's best-effort remote session deletion.
+            service
+                .peer()
+                .list_tools(Default::default())
+                .await
+                .map(|_| ())
+                .map_err(Report::new)
         };
-
-        let probe_chat_id = Uuid::nil();
-        let result = self
-            .get_or_create_session(probe_chat_id, server_id, auth_context)
-            .await;
-
-        let session_auth_key = Self::session_auth_key(server_id, &config, auth_context)
-            .await
-            .ok();
-        if let Some(session_auth_key) = session_auth_key {
-            self.invalidate_session(&(probe_chat_id, server_id.to_string(), session_auth_key))
-                .await;
+        match tokio::time::timeout(CONNECTION_PROBE_TIMEOUT, probe).await {
+            Ok(result) => Self::connection_status_from_session_result(result),
+            Err(_) => {
+                warn!(server_id, "MCP connection probe timed out");
+                McpServerConnectionStatus::Failure
+            }
         }
-
-        Self::connection_status_from_session_result(result)
     }
 
     /// List one server's tools for a user, keeping the session cached under
@@ -987,21 +1483,9 @@ impl McpSessionManager {
         auth_context: &McpRequestAuthContext<'_>,
     ) -> McpServerToolEnumeration {
         let result = self
-            .get_or_create_session(ENUMERATION_CHAT_ID, server_id, auth_context)
+            .tools_for_server(ENUMERATION_CHAT_ID, server_id, auth_context)
             .await;
-        let tools = match &result {
-            Ok(key) => {
-                let mut sessions_guard = self.sessions.write().await;
-                match sessions_guard.get_mut(key) {
-                    Some(session) => {
-                        session.touch();
-                        session.tools.clone()
-                    }
-                    None => Vec::new(),
-                }
-            }
-            Err(_) => Vec::new(),
-        };
+        let tools = result.as_ref().cloned().unwrap_or_default();
         McpServerToolEnumeration {
             status: Self::connection_status_from_session_result(result),
             tools,
@@ -1018,8 +1502,8 @@ impl McpSessionManager {
             .count()
     }
 
-    fn connection_status_from_session_result(
-        result: Result<SessionKey, Report>,
+    fn connection_status_from_session_result<T>(
+        result: Result<T, Report>,
     ) -> McpServerConnectionStatus {
         match result {
             Ok(_) => McpServerConnectionStatus::Success,
@@ -1042,6 +1526,23 @@ impl McpSessionManager {
 pub struct ManagedTool {
     pub server_id: String,
     pub tool: Tool,
+    /// The server's consent argument when this tool declares it; hidden from
+    /// the model and written by Erato at dispatch.
+    pub approval_argument: Option<String>,
+    /// Who set the tool's destructive hint, which a card names.
+    pub destructive_hint_source: crate::services::mcp_tool_annotations::McpToolAnnotationSource,
+    /// The name the model is offered the tool under, set only where it is not
+    /// `tool.name`: when another server or one of Erato's own tools uses the
+    /// same bare name, it is a name qualified with the server (see
+    /// `mcp_tool_names`). The server is always called with `tool.name`.
+    pub offered_as: Option<String>,
+}
+
+impl ManagedTool {
+    /// The name the tool is offered to the model under and dispatched by.
+    pub fn model_name(&self) -> &str {
+        self.offered_as.as_deref().unwrap_or(&self.tool.name)
+    }
 }
 
 #[cfg(test)]
@@ -1052,6 +1553,7 @@ mod tests {
     };
     use crate::config::{
         AppConfig, McpRuntimeConfig, McpServerAuthenticationConfig, McpServerConfig,
+        McpSurfaceConfig,
     };
     use rmcp::model::Tool;
 
@@ -1060,6 +1562,12 @@ mod tests {
         exclude_tools: Vec<&str>,
     ) -> McpServerConfig {
         McpServerConfig {
+            display_name: None,
+            approval_argument: None,
+            glossary: Default::default(),
+            surface_hints: false,
+            mcp_apps: Default::default(),
+            protocol_mode: Default::default(),
             transport_type: "streamable_http".to_string(),
             url: "http://localhost/mcp".to_string(),
             http_headers: None,
@@ -1069,6 +1577,9 @@ mod tests {
             wait_tools: vec![],
             authentication: McpServerAuthenticationConfig::None,
             max_session_idle_seconds: None,
+            default_tool_annotations: Default::default(),
+            override_tool_annotations: Default::default(),
+            tools: Default::default(),
         }
     }
 
@@ -1180,8 +1691,89 @@ mod tests {
             .insert("added".to_string(), server_config(None, vec![]));
         assert_eq!(manager.reconfigure(&next).await, vec!["added", "changed"]);
     }
+
+    #[tokio::test]
+    async fn surface_lists_reload_without_dropping_sessions() {
+        let mut app_config = AppConfig::default();
+        app_config
+            .mcp_servers
+            .insert("files".to_string(), server_config(None, vec![]));
+        let manager = McpSessionManager::new(&app_config);
+        assert_eq!(manager.surface_hint("files", Some("web")).await, None);
+
+        let mut next = McpRuntimeConfig::from_app_config(&app_config);
+        next.mcp_servers_global.surfaces.insert(
+            "teams-bot".to_string(),
+            McpSurfaceConfig {
+                accept: vec!["image/jpeg".to_string()],
+            },
+        );
+        assert!(manager.reconfigure(&next).await.is_empty());
+        assert_eq!(manager.surface_hint("files", Some("teams-bot")).await, None);
+
+        next.mcp_servers.get_mut("files").unwrap().surface_hints = true;
+        assert_eq!(manager.reconfigure(&next).await, vec!["files"]);
+        assert_eq!(
+            manager
+                .surface_hint("files", Some("teams-bot"))
+                .await
+                .unwrap()
+                .to_value(),
+            serde_json::json!({"surface": "teams-bot", "accept": ["image/jpeg"]})
+        );
+        assert_eq!(manager.surface_hint("files", None).await, None);
+        assert_eq!(manager.surface_hint("other", Some("web")).await, None);
+
+        // With MCP Apps on, the web app takes the view first; the Teams bot
+        // shows no views and keeps its list.
+        next.mcp_servers.get_mut("files").unwrap().mcp_apps = crate::config::McpAppsConfig {
+            enabled: true,
+            sandbox_origin: Some("https://mcp-apps.example.net".to_string()),
+        };
+        manager.reconfigure(&next).await;
+        assert_eq!(
+            manager
+                .surface_hint("files", Some("web"))
+                .await
+                .unwrap()
+                .to_value(),
+            serde_json::json!({"surface": "web",
+                "accept": ["text/html;profile=mcp-app", "image/svg+xml", "image/png"]})
+        );
+        assert_eq!(
+            manager
+                .surface_hint("files", Some("teams-bot"))
+                .await
+                .unwrap()
+                .to_value(),
+            serde_json::json!({"surface": "teams-bot", "accept": ["image/jpeg"]})
+        );
+    }
 }
 
 #[cfg(test)]
 #[path = "mcp_progress_tests.rs"]
 mod progress_tests;
+
+#[cfg(test)]
+#[path = "mcp_apps_tests.rs"]
+mod apps_tests;
+
+impl erato_memory::HeapSize for McpSessionManager {
+    fn heap_size(&self, c: &mut erato_memory::Context) {
+        c.measure(&self.sessions);
+        c.measure(&self.configuration);
+        c.measure(&self.http_servers);
+        c.measure(&self.creation_gates);
+        c.measure(&self.generation);
+        for (key, cached) in self.app_views.iter() {
+            c.measure(&*key);
+            c.measure(&cached.view);
+        }
+        for (key, reason) in self.app_view_failures.iter() {
+            c.measure(&*key);
+            c.measure(&reason);
+        }
+        c.opaque(&self._cleanup_task);
+    }
+}

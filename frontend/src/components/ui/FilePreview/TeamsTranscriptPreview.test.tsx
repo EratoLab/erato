@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { messages as enMessages } from "@/locales/en/messages.json";
+import { forgetStoredTeamsTranscripts } from "@/utils/teams/storedTeamsTranscript";
 import {
   TEAMS_TRANSCRIPT_INDEX_MARKER,
   TEAMS_TRANSCRIPT_INDEX_VERSION,
@@ -109,6 +110,7 @@ vi.mock("./PdfPreview", () => ({
 
 describe("TeamsTranscriptPreview", () => {
   afterEach(() => {
+    forgetStoredTeamsTranscripts();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -120,7 +122,8 @@ describe("TeamsTranscriptPreview", () => {
     expect(await screen.findByText("Product sync")).toBeVisible();
     expect(screen.getByText("Ada Lovelace")).toBeVisible();
     expect(screen.getByText("Can we move the sync?")).toBeVisible();
-    expect(screen.getByText("Ada Lovelace, Grace Hopper")).toBeVisible();
+    // The viewer reads as "You", as chat messages address the user.
+    expect(screen.getByText("Ada Lovelace, You")).toBeVisible();
   });
 
   it("names the uploads a message carried, never by their stored name", async () => {

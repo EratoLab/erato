@@ -40,6 +40,9 @@ async fn test_facets_endpoint(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: Some(false),
         },
     );
     facets.insert(
@@ -56,6 +59,9 @@ async fn test_facets_endpoint(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
 
@@ -114,6 +120,8 @@ async fn test_facets_endpoint(pool: Pool<Postgres>) {
     assert_eq!(facets[0]["id"], "extended_thinking");
     assert_eq!(facets[1]["id"], "web_search");
     assert_eq!(facets[1]["default_enabled"], true);
+    assert_eq!(facets[0]["show_indicator_with_display_name"], false);
+    assert!(facets[1].get("show_indicator_with_display_name").is_none());
 }
 
 /// Action facets expose their configured `client_actions` so the client can
@@ -137,7 +145,10 @@ async fn test_facets_endpoint_exposes_action_facet_client_actions(pool: Pool<Pos
             client_actions: vec!["outlook.reply".to_string(), "outlook.reply_all".to_string()],
             presentation: None,
             client_actions_always_ask: vec![],
+            grant_scope: Default::default(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
     app_config.action_facets.facets.insert(
@@ -150,7 +161,10 @@ async fn test_facets_endpoint_exposes_action_facet_client_actions(pool: Pool<Pos
             client_actions: vec![],
             presentation: None,
             client_actions_always_ask: vec![],
+            grant_scope: Default::default(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
 
@@ -183,6 +197,10 @@ async fn test_facets_endpoint_exposes_action_facet_client_actions(pool: Pool<Pos
     // Sorted by id.
     assert_eq!(action_facets[0]["id"], "outlook_reply_from_read");
     assert_eq!(action_facets[0]["platform"], "outlook");
+    assert_eq!(
+        action_facets[0]["allowed_args"],
+        serde_json::json!(["body_format"])
+    );
     assert_eq!(
         action_facets[0]["client_actions"],
         serde_json::json!(["outlook.reply", "outlook.reply_all"])
@@ -220,7 +238,10 @@ async fn test_facets_endpoint_exposes_auto_prompt_presentation(pool: Pool<Postgr
             client_actions: vec!["outlook.reply".to_string(), "outlook.reply_all".to_string()],
             presentation: Some("auto_prompt".to_string()),
             client_actions_always_ask: vec!["outlook.reply_all".to_string()],
+            grant_scope: HashMap::new(),
+            draft_block_actions: Default::default(),
             tool_call_allowlist: vec![],
+            delegation: None,
         },
     );
 
@@ -256,6 +277,7 @@ async fn test_facets_endpoint_exposes_auto_prompt_presentation(pool: Pool<Postgr
         action_facets[0]["client_actions_always_ask"],
         serde_json::json!(["outlook.reply_all"])
     );
+    assert!(action_facets[0].get("grant_scope").is_none());
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -275,6 +297,9 @@ async fn test_facets_endpoint_filters_by_policy(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
     facets.insert(
@@ -291,6 +316,9 @@ async fn test_facets_endpoint_filters_by_policy(pool: Pool<Postgres>) {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         },
     );
 

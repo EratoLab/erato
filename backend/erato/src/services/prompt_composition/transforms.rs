@@ -3,6 +3,7 @@
 //! This module contains the core logic for transforming chat data through the
 //! three phases: Abstract → Resolved → Concrete
 
+use super::replay_policy::OfferedClientTools;
 use super::traits::{FileResolver, MessageRepository, PromptProvider};
 use super::types::{
     AbstractChatSequence, AbstractChatSequencePart, ActionFacetUserInput, ConcreteChatRequest,
@@ -16,11 +17,13 @@ use crate::db::entity::messages;
 use crate::models::message::{
     ContentPart, ContentPartActionFacetMarker, ContentPartDelegationPreambleMarker,
     ContentPartImageFilePointer, ContentPartText, ContentPartTextFilePointer,
-    GenerationInputMessages, GenerationParameters, InputMessage, MessageRole, MessageSchema,
+    ContentPartTurnInstructionMarker, GenerationInputMessages, GenerationParameters, InputMessage,
+    MessageRole, MessageSchema,
 };
+use crate::services::template_rendering::contexts::system_prompt::SystemPromptContext;
 use eyre::Report;
 use sea_orm::prelude::Uuid;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 const DEFAULT_FACET_PROMPT_TEMPLATE: &str = "The user has requested the use of the \"{{facet_display_name}}\" feature.\n\nPrioritize the use of the following tools:\n{{facet_tools_list}}";
 
@@ -62,6 +65,7 @@ pub async fn build_abstract_sequence(
         None,
         &HashMap::new(),
         None,
+        &BTreeSet::new(),
     )
     .await
 }
@@ -88,8 +92,10 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
     action_facet_configs: &HashMap<String, ActionFacetConfig>,
     // Request platform (from `X-Erato-Platform`). Used to scope hidden facets.
     platform: Option<&str>,
+    turn_instructions: &BTreeSet<super::types::TurnInstruction>,
 ) -> Result<AbstractChatSequence, Report> {
     let mut sequence = AbstractChatSequence::new();
+    sequence.replay_policy = prompt_provider.tool_replay_policy();
 
     // 1. Check if this is the first message
     let previous_message = message_repo.get_message_by_id(previous_message_id).await?;
@@ -100,9 +106,26 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
 
     // 3. Get the previous messages for the conversation history
     // We need these early to check if we should add system prompts
-    let previous_messages = message_repo
-        .get_generation_input_messages(previous_message_id, 10)
-        .await?;
+    // Walk until the latest self-contained assistant snapshot. An arbitrary
+    // row count must not hide a durable compaction boundary.
+    let mut previous_messages = Vec::new();
+    let mut cursor = Some(*previous_message_id);
+    let mut visited = std::collections::HashSet::new();
+    while let Some(id) = cursor {
+        if !visited.insert(id) {
+            return Err(eyre::eyre!("Cycle in message lineage"));
+        }
+        let message = message_repo.get_message_by_id(&id).await?;
+        let checkpoint = crate::models::message::compaction_marker(&message)?.is_some();
+        let snapshot = message.generation_input_messages.is_some()
+            && message.raw_message["role"] == "assistant";
+        cursor = message.previous_message_id;
+        previous_messages.push(message);
+        if checkpoint || snapshot {
+            break;
+        }
+    }
+    previous_messages.reverse();
 
     // 4. Find the most recent message with generation_input_messages
     let most_recent_with_gen_input = previous_messages
@@ -158,11 +181,15 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
         let system_prompt = prompt_provider
             .get_system_prompt(
                 chat_provider_config,
-                preferred_language,
-                user_preference_nickname,
-                user_preference_job_title,
-                user_preference_assistant_custom_instructions,
-                user_preference_assistant_additional_information,
+                SystemPromptContext {
+                    has_assistant: assistant_config.is_some(),
+                    preferred_language,
+                    user_preference_nickname,
+                    user_preference_job_title,
+                    user_preference_assistant_custom_instructions,
+                    user_preference_assistant_additional_information,
+                    ..Default::default()
+                },
             )
             .await?;
         if let Some(prompt) = system_prompt {
@@ -186,7 +213,9 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
             .filter(
                 |(_, facet)| match &facet.hidden_always_active_for_platform {
                     None => true,
-                    Some(required) => platform == Some(required.as_str()),
+                    Some(required) => platform.is_some_and(|platform| {
+                        crate::ms_teams_bot::platform_in_scope(required, platform)
+                    }),
                 },
             )
             .map(|(facet_id, _)| facet_id)
@@ -239,11 +268,17 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
         }
     }
 
+    // Collect tip directives separately: replay must precede them, including
+    // on branches/edits/regeneration. See the placement contract in mod.rs.
+    let mut tip_directives = Vec::new();
+
     // 9.5 Inject facet prompts for newly enabled facets
     let facet_toggle_states =
         detect_facet_toggle_states(&previous_messages, facets, selected_facet_ids);
 
-    for (facet_id, toggle_state) in &facet_toggle_states.states {
+    let mut toggle_states: Vec<_> = facet_toggle_states.states.iter().collect();
+    toggle_states.sort_by_key(|(facet_id, _)| *facet_id);
+    for (facet_id, toggle_state) in toggle_states {
         if !matches!(toggle_state, FacetToggleState::NewlyEnabled) {
             continue;
         }
@@ -266,7 +301,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
             };
 
             if !template.is_empty() {
-                sequence.push(AbstractChatSequencePart::FacetPromptTemplate {
+                tip_directives.push(AbstractChatSequencePart::FacetPromptTemplate {
                     spec: PromptSpec::Static {
                         content: template.to_string(),
                     },
@@ -282,7 +317,7 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
 
         if let Some(prompt) = &facet.additional_system_prompt {
             let prompt = prompt_provider.resolve_prompt_source(prompt).await?;
-            sequence.push(AbstractChatSequencePart::FacetAdditionalSystemPrompt {
+            tip_directives.push(AbstractChatSequencePart::NormalFacetAdditionalPrompt {
                 spec: PromptSpec::Static { content: prompt },
                 facet_id: facet_id.clone(),
             });
@@ -295,11 +330,20 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
     if let Some(af) = action_facet
         && action_facet_configs.contains_key(&af.id)
     {
-        sequence.push(AbstractChatSequencePart::ActionFacetPrompt {
+        tip_directives.push(AbstractChatSequencePart::ActionFacetPrompt {
             facet_id: af.id.clone(),
             args: af.args.clone(),
         });
     }
+
+    // 9.65 Inject the turn instructions (request-scoped, like the action
+    // facet). They follow the facet and action directives so an instruction
+    // about this reply is the last thing before the user's words.
+    tip_directives.extend(
+        turn_instructions
+            .iter()
+            .map(|kind| AbstractChatSequencePart::TurnInstruction { kind: kind.clone() }),
+    );
 
     // 9.7 Inject the delegated run's directive, derived from the chat row on
     // every turn rather than persisted into the child's first user message —
@@ -348,7 +392,8 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                 .map(|role| role == "assistant")
                 .unwrap_or(false)
             {
-                let mut include_raw_assistant = true;
+                let mut include_raw_assistant =
+                    crate::models::message::compaction_marker(prev_msg)?.is_none();
                 if let Some(gen_input_json) = &prev_msg.generation_input_messages
                     && let Ok(gen_input) =
                         serde_json::from_value::<GenerationInputMessages>(gen_input_json.clone())
@@ -401,6 +446,24 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
             match parsed.role {
                 MessageRole::User => {
                     if prev_msg.id == *previous_message_id {
+                        // Additive directives follow ALL selected ancestry and precede
+                        // current content (including task results and attachments).
+                        sequence.parts.append(&mut tip_directives);
+                    }
+                    // A delivered task result is history, not something the
+                    // user typed, so it is emitted for EVERY prior turn — the
+                    // current-row check below deliberately does not gate it.
+                    // Without this the model would see a result exactly once,
+                    // on the turn that reacted to it, and lose it thereafter.
+                    for part in &parsed.content {
+                        if let ContentPart::TaskResult(task_result) = part {
+                            sequence.push(AbstractChatSequencePart::TaskResult {
+                                part: task_result.clone(),
+                            });
+                        }
+                    }
+
+                    if prev_msg.id == *previous_message_id {
                         for part in parsed.content {
                             if let ContentPart::Text(ContentPartText { text }) = part
                                 && !text.is_empty()
@@ -413,6 +476,9 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
                     }
                 }
                 MessageRole::Assistant => {
+                    if crate::models::message::compaction_marker(prev_msg)?.is_some() {
+                        continue;
+                    }
                     sequence.push(AbstractChatSequencePart::PreviousAssistantMessage {
                         message_id: prev_msg.id,
                     });
@@ -422,6 +488,9 @@ pub async fn build_abstract_sequence_with_facet_tool_expansions(
             }
         }
     }
+
+    // Also support a continuation anchored on an assistant row.
+    sequence.parts.append(&mut tip_directives);
 
     // 11. Add current user input files (as file references)
     let _ = is_first_message;
@@ -443,6 +512,19 @@ pub async fn resolve_sequence(
 ) -> Result<(ResolvedChatSequence, GenerationInputMessages), Report> {
     let mut input_messages = Vec::new();
     let mut has_system_message = false;
+    // Composition runs at the start of a user turn, so every tool call it
+    // replays belongs to an earlier one — see `replay_policy`.
+    let replay_policy = abstract_seq.replay_policy;
+    let asks_for_spoken_part = abstract_seq.parts.iter().any(|part| {
+        matches!(
+            part,
+            AbstractChatSequencePart::TurnInstruction {
+                kind: super::types::TurnInstruction::Builtin(
+                    crate::models::message::BuiltinTurnInstruction::SpokenAndWritten
+                ),
+            }
+        )
+    });
 
     for part in abstract_seq.parts {
         match part {
@@ -512,10 +594,27 @@ pub async fn resolve_sequence(
                 };
 
                 input_messages.push(InputMessage {
-                    role: MessageRole::System,
-                    content: ContentPart::Text(ContentPartText { text: content }),
+                    role: MessageRole::User,
+                    content: ContentPart::Text(ContentPartText {
+                        text: facet_reminder(&content),
+                    }),
                 });
-                has_system_message = true;
+            }
+
+            AbstractChatSequencePart::NormalFacetAdditionalPrompt { spec, facet_id: _ } => {
+                let PromptSpec::Static { content } = spec else {
+                    return Err(eyre::eyre!(
+                        "Langfuse prompt should have been resolved earlier"
+                    ));
+                };
+                // User-role reminders preserve chronology on adapters that hoist
+                // System messages. Normal directives persist; actions do not.
+                input_messages.push(InputMessage {
+                    role: MessageRole::User,
+                    content: ContentPart::Text(ContentPartText {
+                        text: facet_reminder(&content),
+                    }),
+                });
             }
 
             AbstractChatSequencePart::FacetAdditionalSystemPrompt { spec, facet_id: _ } => {
@@ -560,6 +659,16 @@ pub async fn resolve_sequence(
                 });
             }
 
+            AbstractChatSequencePart::TurnInstruction { kind } => {
+                input_messages.push(InputMessage {
+                    role: MessageRole::User,
+                    content: ContentPart::TurnInstructionMarker(ContentPartTurnInstructionMarker {
+                        kind: kind.stored(),
+                        language: kind.language().map(str::to_string),
+                    }),
+                });
+            }
+
             AbstractChatSequencePart::DelegationPreamble {
                 expected_output,
                 constraints,
@@ -581,6 +690,17 @@ pub async fn resolve_sequence(
                 });
             }
 
+            AbstractChatSequencePart::TaskResult { part } => {
+                // A marker, like the directives above, so the configured
+                // result template and the untrusted-data frame are applied at
+                // request-build time. Unlike them it is NOT stripped from
+                // prior turns: the result stays in the conversation.
+                input_messages.push(InputMessage {
+                    role: MessageRole::User,
+                    content: ContentPart::TaskResult(part),
+                });
+            }
+
             AbstractChatSequencePart::HistoricMessagesFromGenerationInputMessages {
                 message_id,
             } => {
@@ -597,11 +717,26 @@ pub async fn resolve_sequence(
                                 // this turn derives — see
                                 // `is_prior_turn_directive_message`.
                                 if is_prior_turn_directive_message(&input_msg)
+                                    || matches!(input_msg.content, ContentPart::CompactionMarker(_))
                                     || is_client_action_tool_use_message(&input_msg)
                                 {
                                     continue;
                                 }
+                                // Snapshot messages carry no record of which
+                                // generation made them, so the replay policy is
+                                // not applied here: calls shortened when their
+                                // row was replayed pass through, and older full
+                                // payloads stay full — see `replay_policy`.
+                                // Receipts from before ERMAIN-1274 become real
+                                // calls again.
                                 let input_msg = normalize_historical_input_message(input_msg);
+                                let Some(input_msg) = (if asks_for_spoken_part {
+                                    Some(input_msg)
+                                } else {
+                                    without_spoken_parts(input_msg)
+                                }) else {
+                                    continue;
+                                };
                                 if include_system || !matches!(input_msg.role, MessageRole::System)
                                 {
                                     input_messages.push(input_msg);
@@ -628,37 +763,25 @@ pub async fn resolve_sequence(
             AbstractChatSequencePart::PreviousAssistantMessage { message_id } => {
                 let message = message_repo.get_message_by_id(&message_id).await?;
                 let parsed = MessageSchema::validate(&message.raw_message)?;
-                for content_part in parsed.content {
-                    match content_part {
-                        // Approval lifecycle content is host-side state. The
-                        // ToolUse appended after its resolution is the only
-                        // portion that must be replayed to the provider.
-                        ContentPart::ToolApprovalRequest(_)
-                        | ContentPart::ToolApproval(_)
-                        | ContentPart::ToolRejection(_) => {}
-                        ContentPart::ToolUse(tool_use) => {
-                            // Synthetic client-action proposals never replay
-                            // — see is_client_action_tool_use_message.
-                            if is_synthetic_client_action_tool_use(&tool_use) {
-                                continue;
-                            }
-                            input_messages.push(InputMessage {
-                                role: MessageRole::Assistant,
-                                content: ContentPart::ToolUse(tool_use.clone()),
-                            });
-                            input_messages.push(InputMessage {
-                                role: MessageRole::Tool,
-                                content: ContentPart::ToolUse(strip_ui_only_tool_output(tool_use)),
-                            });
-                        }
-                        content_part => {
-                            input_messages.push(InputMessage {
-                                role: parsed.role.clone(),
-                                content: content_part,
-                            });
-                        }
-                    }
-                }
+                let offered = OfferedClientTools::from_generation_parameters(
+                    message.generation_parameters.as_ref(),
+                );
+                // A turn that asks for a spoken part sees what the user heard
+                // before, so a request to hear more is not taken as already
+                // answered by the longer written text. A turn that does not
+                // ask gets the written text alone, or it would copy the format.
+                let content = parsed
+                    .content
+                    .into_iter()
+                    .filter(|part| asks_for_spoken_part || !matches!(part, ContentPart::Spoken(_)))
+                    .collect();
+                input_messages.extend(
+                    replay_assistant_content(&parsed.role, content)
+                        .into_iter()
+                        .map(|message| {
+                            replay_policy.apply_to_prior_turn_message(message, &offered)
+                        }),
+                );
             }
 
             AbstractChatSequencePart::CurrentUserContent { content } => {
@@ -706,12 +829,122 @@ pub async fn resolve_sequence(
     Ok((resolved, unresolved))
 }
 
+/// An earlier reply from a saved prompt, for a turn that does not ask for a
+/// spoken part: a spoken turn saved its history with the spoken parts, and
+/// this turn would copy them. `None` when nothing but a spoken part is left.
+fn without_spoken_parts(message: InputMessage) -> Option<InputMessage> {
+    if message.role != MessageRole::Assistant {
+        return Some(message);
+    }
+    match message.content {
+        ContentPart::Spoken(_) => None,
+        ContentPart::Text(ContentPartText { text }) => {
+            crate::services::speech::reply_split::without_spoken_markup(&text).map(|text| {
+                InputMessage {
+                    role: message.role,
+                    content: ContentPart::Text(ContentPartText { text }),
+                }
+            })
+        }
+        content => Some(InputMessage {
+            role: message.role,
+            content,
+        }),
+    }
+}
+
+/// Shared with the approval continuation, which rebuilds the model context of a
+/// parked turn from the row rather than from a second, hand-assembled copy: two
+/// derivations of "what the model already saw" drift, and the one that drifts
+/// silently hands the provider a tool response with no matching call.
+///
+/// Always replays in full: the continuation's row is the turn in progress.
+/// Receipts for earlier turns are applied by composition on top of this.
+pub(crate) fn replay_assistant_content(
+    role: &MessageRole,
+    content: Vec<ContentPart>,
+) -> Vec<InputMessage> {
+    let mut input_messages = Vec::new();
+    // A spoken part of the turn in progress replays in the format the turn's
+    // prompt asks for, so a continuation goes on writing it.
+    let mut spoken: Option<String> = None;
+    let flush_spoken = |spoken: &mut Option<String>, input_messages: &mut Vec<InputMessage>| {
+        if let Some(said) = spoken.take() {
+            input_messages.push(InputMessage {
+                role: role.clone(),
+                content: ContentPart::Text(ContentPartText {
+                    text: crate::services::speech::reply_split::spoken_markup(&said),
+                }),
+            });
+        }
+    };
+    for content_part in content {
+        match content_part {
+            ContentPart::Spoken(part) => {
+                flush_spoken(&mut spoken, &mut input_messages);
+                spoken = Some(part.text);
+            }
+            ContentPart::Text(ContentPartText { text }) if spoken.is_some() => {
+                let said = spoken.take().unwrap_or_default();
+                input_messages.push(InputMessage {
+                    role: role.clone(),
+                    content: ContentPart::Text(ContentPartText {
+                        text: format!(
+                            "{}\n\n{text}",
+                            crate::services::speech::reply_split::spoken_markup(&said)
+                        ),
+                    }),
+                });
+            }
+            // Approval lifecycle content is host-side state. The
+            // ToolUse appended after its resolution is the only
+            // portion that must be replayed to the provider.
+            ContentPart::ClientToolPending(_)
+            | ContentPart::ToolApprovalRequest(_)
+            | ContentPart::ToolApproval(_)
+            | ContentPart::ToolRejection(_)
+            | ContentPart::CompactionMarker(_) => {}
+            ContentPart::ToolUse(mut tool_use) => {
+                // Synthetic client-action proposals never replay
+                // — see is_client_action_tool_use_message.
+                if is_synthetic_client_action_tool_use(&tool_use) {
+                    continue;
+                }
+                flush_spoken(&mut spoken, &mut input_messages);
+                // For the UI only; the snapshot stores both copies, so both drop it.
+                // The Tool copy keeps `allowed_by`: the label context reads it.
+                tool_use.result_details = None;
+                input_messages.push(InputMessage {
+                    role: MessageRole::Assistant,
+                    content: ContentPart::ToolUse(crate::models::message::ToolUse {
+                        display: None,
+                        allowed_by: None,
+                        ..tool_use.clone()
+                    }),
+                });
+                input_messages.push(InputMessage {
+                    role: MessageRole::Tool,
+                    content: ContentPart::ToolUse(strip_ui_only_tool_output(tool_use)),
+                });
+            }
+            content_part => {
+                input_messages.push(InputMessage {
+                    role: role.clone(),
+                    content: content_part,
+                });
+            }
+        }
+    }
+    flush_spoken(&mut spoken, &mut input_messages);
+    input_messages
+}
+
 fn normalize_historical_input_message(input_msg: InputMessage) -> InputMessage {
-    input_msg
+    super::replay_policy::upgrade_legacy_receipt(input_msg)
 }
 
 /// True when an `InputMessage` carries a per-turn directive emitted by a
-/// prior turn. Both directive kinds are request-scoped and both are re-derived
+/// prior turn. These directive kinds are request-scoped and are re-derived
 /// for the current turn, so a replayed copy is at best duplication and at
 /// worst a contradiction: action facets ("FOR THIS MESSAGE ONLY") turn into
 /// conflicting format instructions the model drifts between, and a delegation
@@ -719,9 +952,14 @@ fn normalize_historical_input_message(input_msg: InputMessage) -> InputMessage {
 /// emitting it once the run is adopted, and a replayed one would keep telling
 /// a delegate not to address the user who is now writing to it.
 ///
-/// Three shapes need stripping:
+/// A turn instruction describes the turn it was sent with (for example a
+/// reply that is read back); replayed, it would apply to a later turn it
+/// does not describe.
+///
+/// Four shapes need stripping:
 ///   * `ContentPart::ActionFacetMarker` (any role).
 ///   * `ContentPart::DelegationPreambleMarker` (any role).
+///   * `ContentPart::TurnInstructionMarker` (any role).
 ///   * Legacy action-facet format: `System` messages whose text starts with
 ///     the literal `"FOR THIS MESSAGE ONLY:"` prefix from the rendered
 ///     template — for `generation_input_messages` rows persisted before the
@@ -733,7 +971,9 @@ fn normalize_historical_input_message(input_msg: InputMessage) -> InputMessage {
 /// they are left as they are rather than pattern-matched on prompt text.
 fn is_prior_turn_directive_message(input_msg: &InputMessage) -> bool {
     match &input_msg.content {
-        ContentPart::ActionFacetMarker(_) | ContentPart::DelegationPreambleMarker(_) => true,
+        ContentPart::ActionFacetMarker(_)
+        | ContentPart::DelegationPreambleMarker(_)
+        | ContentPart::TurnInstructionMarker(_) => true,
         ContentPart::Text(ContentPartText { text }) => {
             matches!(input_msg.role, MessageRole::System)
                 && text.trim_start().starts_with("FOR THIS MESSAGE ONLY:")
@@ -742,19 +982,57 @@ fn is_prior_turn_directive_message(input_msg: &InputMessage) -> bool {
     }
 }
 
-/// A replayed tool output must carry only what the tool returned. The
-/// delegation trace rides on the same part for the UI's benefit; replaying it
-/// would hand the origin model the delegate's tool inventory and whatever
-/// steered it.
+/// A replayed tool output must carry only what the tool returned, in the form
+/// the model saw it. The delegation trace rides on the same part for the UI's
+/// benefit; replaying it would hand the origin model the delegate's tool
+/// inventory and whatever steered it.
+///
+/// A delegation result is also re-framed here. The stored `output` holds the
+/// child's answer raw — that is what the UI renders — but the model was given
+/// it inside an untrusted-data frame, and from this turn on it is this value,
+/// not the envelope, that becomes the tool response. Without the re-frame the
+/// containment would last exactly one turn.
+///
+/// The display is the UI's too, and a replay is stored with every generation:
+/// only the label's action and the server name stay, never the label's values
+/// or argument tree. The next turn's name index keys results by that server.
 fn strip_ui_only_tool_output(
     mut tool_use: crate::models::message::ToolUse,
 ) -> crate::models::message::ToolUse {
-    if let Some(output) = tool_use
-        .output
-        .as_mut()
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        output.remove(crate::services::delegation::DELEGATION_LOCAL_TRACE_KEY);
+    tool_use.display = tool_use
+        .display
+        .filter(|display| display.label.is_some() || display.server_name.is_some())
+        .map(|display| crate::models::message::ToolDisplayMetadata {
+            title: String::new(),
+            description: None,
+            description_truncated: false,
+            server_name: display.server_name,
+            tool_name: None,
+            read_only: false,
+            closed_world: false,
+            plain_read: false,
+            label: display
+                .label
+                .map(|label| crate::models::message::ToolCallLabel {
+                    action: label.action,
+                    object_kind: Default::default(),
+                    items: Vec::new(),
+                    arguments: None,
+                    warnings: Vec::new(),
+                    source: Default::default(),
+                    change: None,
+                    read: None,
+                    spoken_names: Default::default(),
+                }),
+        });
+    let is_delegation = crate::services::delegation::is_delegation_tool_name(&tool_use.tool_name);
+    if let Some(output) = tool_use.output.as_mut() {
+        if let Some(object) = output.as_object_mut() {
+            object.remove(crate::services::delegation::DELEGATION_LOCAL_TRACE_KEY);
+        }
+        if is_delegation {
+            crate::services::delegation::frame_delegation_result(output);
+        }
     }
     tool_use
 }
@@ -893,6 +1171,10 @@ pub(crate) fn render_placeholder_template(
     result
 }
 
+fn facet_reminder(content: &str) -> String {
+    format!("<system-reminder>\n{content}\n</system-reminder>")
+}
+
 fn render_facet_template(
     template: &str,
     facet_display_name: &str,
@@ -926,4 +1208,241 @@ pub fn to_concrete_request(
         request,
         unresolved: unresolved_messages,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::message::{
+        ToolAllowedBy, ToolCallStatus, ToolResultDetails, ToolResultLink, ToolUse,
+    };
+
+    #[test]
+    fn a_spoken_part_replays_in_the_format_it_was_written_in() {
+        let spoken = |text: &str| {
+            ContentPart::Spoken(crate::models::message::ContentPartSpoken { text: text.into() })
+        };
+        let replayed = replay_assistant_content(
+            &MessageRole::Assistant,
+            vec![
+                spoken("Ich schaue nach."),
+                ContentPart::ToolUse(part("search", serde_json::json!("found"))),
+                spoken("Morgen um zwei. Soll ich ihn eintragen?"),
+                ContentPart::Text(ContentPartText {
+                    text: "Der Termin ist morgen um 14:00. Soll ich ihn eintragen?".into(),
+                }),
+            ],
+        );
+        let texts: Vec<&str> = replayed
+            .iter()
+            .filter_map(|message| match &message.content {
+                ContentPart::Text(text) => Some(text.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "<spoken>Ich schaue nach.</spoken>",
+                "<spoken>Morgen um zwei. Soll ich ihn eintragen?</spoken>\n\nDer Termin ist morgen um 14:00. Soll ich ihn eintragen?",
+            ]
+        );
+        assert!(matches!(replayed[1].content, ContentPart::ToolUse(_)));
+        assert!(
+            replayed
+                .iter()
+                .all(|message| message.role != MessageRole::User)
+        );
+    }
+    use crate::services::delegation::{
+        DELEGATE_TO_ASSISTANT_TOOL_NAME, DelegationResultEnvelope, DelegationRunStatus,
+    };
+    use crate::services::delegation_trace::DelegationTrace;
+
+    fn envelope() -> DelegationResultEnvelope {
+        let child = Uuid::from_u128(7);
+        DelegationResultEnvelope {
+            status: DelegationRunStatus::Completed,
+            reason: None,
+            assistant_id: Some(Uuid::from_u128(1)),
+            assistant_name: Some("Research".to_string()),
+            model: None,
+            delegate_chat_id: child,
+            child_run_id: child,
+            parent_tool_call_id: "call-1".to_string(),
+            result: Some("The answer.".to_string()),
+            truncated: false,
+            client_tools: None,
+        }
+    }
+
+    fn part(tool_name: &str, output: serde_json::Value) -> ToolUse {
+        ToolUse {
+            tool_call_id: "call-1".to_string(),
+            status: ToolCallStatus::Success,
+            tool_name: tool_name.to_string(),
+            display: None,
+            progress_message: None,
+            progress: None,
+            total: None,
+            input: None,
+            output: Some(output),
+            result_details: None,
+            allowed_by: None,
+            budget_usage: None,
+            started_at: None,
+            ended_at: None,
+        }
+    }
+
+    /// The model must see the SAME tool-result text on the turn the delegate
+    /// answered and on every turn after it. The live text comes from the
+    /// envelope; the replayed text comes from the stored part through this
+    /// module's real transform, so this drives the actual replay path rather
+    /// than re-deriving it, and fails if framing is removed from either seam.
+    #[test]
+    fn a_replayed_delegation_result_is_framed_exactly_as_the_live_turn_framed_it() {
+        let envelope = envelope();
+        let live = envelope.model_response_text();
+
+        let stored = envelope.output_value(&DelegationTrace {
+            steps: Vec::new(),
+            total_duration_ms: None,
+        });
+        let replayed = strip_ui_only_tool_output(part(DELEGATE_TO_ASSISTANT_TOOL_NAME, stored));
+        let replayed_text =
+            serde_json::to_string(&replayed.output).expect("serializable tool output");
+
+        // Asserted FIRST and separately: if framing were dropped from both
+        // seams the equality below would still hold, and this test would
+        // quietly certify unframed output.
+        assert!(
+            replayed_text.contains("untrusted-data"),
+            "the replayed result must still be framed: {replayed_text}"
+        );
+        assert_eq!(live, replayed_text);
+    }
+
+    /// The trace is the UI's, not the model's: replaying it would hand the
+    /// origin model the delegate's tool inventory.
+    #[test]
+    fn a_replayed_delegation_result_drops_the_ui_only_trace() {
+        let stored = envelope().output_value(&DelegationTrace {
+            steps: Vec::new(),
+            total_duration_ms: None,
+        });
+        assert!(
+            stored
+                .get(crate::services::delegation::DELEGATION_LOCAL_TRACE_KEY)
+                .is_some()
+        );
+
+        let replayed = strip_ui_only_tool_output(part(DELEGATE_TO_ASSISTANT_TOOL_NAME, stored));
+        let output = replayed.output.expect("output");
+        assert!(
+            output
+                .get(crate::services::delegation::DELEGATION_LOCAL_TRACE_KEY)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_replayed_tool_result_drops_its_result_details() {
+        let mut stored = part("create_row", serde_json::json!("Created row row-1."));
+        stored.result_details = Some(ToolResultDetails {
+            links: vec![ToolResultLink {
+                uri: "https://records.example.test/rows/1".to_string(),
+                host: "records.example.test".to_string(),
+                matches_server_host: false,
+                name: Some("row-1".to_string()),
+                title: Some("SYNTHETIC-LINK-TITLE".to_string()),
+            }],
+            failure: None,
+            view: Some(Box::new(crate::models::message::ToolResultView {
+                server_id: "records".to_string(),
+                uri: "ui://records/SYNTHETIC-VIEW".to_string(),
+                structured_content: Some(serde_json::json!({"rows": "SYNTHETIC-STRUCTURED"})),
+                meta: Some(serde_json::json!({"svg": "SYNTHETIC-RESULT-META"})),
+            })),
+            view_unavailable: false,
+        });
+
+        let replayed = replay_assistant_content(
+            &MessageRole::Assistant,
+            vec![ContentPart::ToolUse(stored.clone())],
+        );
+        assert_eq!(replayed.len(), 2);
+        for message in &replayed {
+            let ContentPart::ToolUse(tool_use) = &message.content else {
+                panic!("not a tool use: {message:?}");
+            };
+            assert_eq!(tool_use.result_details, None);
+            assert_eq!(tool_use.output, stored.output);
+        }
+        let snapshot = serde_json::to_string(&replayed).unwrap();
+        assert!(!snapshot.contains("SYNTHETIC-LINK-TITLE"), "{snapshot}");
+        assert!(!snapshot.contains("records.example.test"), "{snapshot}");
+        assert!(!snapshot.contains("SYNTHETIC-VIEW"), "{snapshot}");
+        assert!(!snapshot.contains("SYNTHETIC-STRUCTURED"), "{snapshot}");
+        assert!(!snapshot.contains("SYNTHETIC-RESULT-META"), "{snapshot}");
+    }
+
+    #[test]
+    fn a_replayed_tool_call_keeps_its_allowed_by_on_the_tool_copy_only() {
+        for allowed_by in [
+            ToolAllowedBy::Policy,
+            ToolAllowedBy::AlwaysAllow,
+            ToolAllowedBy::Other,
+        ] {
+            let stored = ToolUse {
+                allowed_by: Some(allowed_by),
+                ..part("update_row", serde_json::json!("Updated row row-1."))
+            };
+            let replayed = replay_assistant_content(
+                &MessageRole::Assistant,
+                vec![ContentPart::ToolUse(stored)],
+            );
+            let kept: Vec<_> = replayed
+                .iter()
+                .map(|message| match &message.content {
+                    ContentPart::ToolUse(tool_use) => (message.role.clone(), tool_use.allowed_by),
+                    other => panic!("not a tool use: {other:?}"),
+                })
+                .collect();
+            assert_eq!(
+                kept,
+                vec![
+                    (MessageRole::Assistant, None),
+                    (MessageRole::Tool, Some(allowed_by)),
+                ]
+            );
+        }
+    }
+
+    /// Framing keys on the tool that produced the part. Another tool's output
+    /// is passed through untouched, even when it happens to carry a `result`.
+    #[test]
+    fn a_foreign_tools_result_is_not_framed() {
+        let foreign = serde_json::json!({ "result": "plain text", "status": "completed" });
+        let replayed = strip_ui_only_tool_output(part("search_web", foreign.clone()));
+        assert_eq!(replayed.output.expect("output"), foreign);
+    }
+
+    /// A task slot reserved at launch carries no result yet. A process that
+    /// dies mid-batch leaves exactly that shape on disk, and every later
+    /// message in the chat replays it — so it has to pass through intact
+    /// rather than fail on the key it does not have.
+    #[test]
+    fn a_placeholder_that_never_settled_replays_unchanged() {
+        let placeholder = serde_json::json!({
+            "status": "working",
+            "child_run_id": "6f1b5f7e-0000-4000-8000-000000000001",
+            "delegate_chat_id": "6f1b5f7e-0000-4000-8000-000000000001",
+        });
+        let replayed = strip_ui_only_tool_output(part(
+            erato_config::config::DELEGATE_TASK_TOOL_NAME,
+            placeholder.clone(),
+        ));
+        assert_eq!(replayed.output.expect("output"), placeholder);
+    }
 }

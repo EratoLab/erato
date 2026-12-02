@@ -15,6 +15,7 @@ import {
   HalfMoon,
   Computer,
   ChatBubbleEmpty,
+  ChatBubbleQuestion,
   Plus,
   CandlestickChart,
   Check,
@@ -62,6 +63,19 @@ import {
   PinSlash,
   OpenSelectHandGesture,
   Prohibition,
+  Table,
+  Quote,
+  ChatLines,
+  Calendar,
+  Attachment,
+  Shield,
+  ShieldCheck,
+  ShieldXmark,
+  Bell,
+  Clock,
+  Play,
+  SoundHigh,
+  MicrophoneMute,
 } from "iconoir-react";
 
 // Define our own IconProps interface based on common SVG props
@@ -185,6 +199,18 @@ export const CheckCircleIcon = ({ className, ...props }: IconProps) => (
   <CheckCircle className={className} {...props} />
 );
 
+export const ShieldIcon = ({ className, ...props }: IconProps) => (
+  <Shield className={className} {...props} />
+);
+
+export const ShieldCheckIcon = ({ className, ...props }: IconProps) => (
+  <ShieldCheck className={className} {...props} />
+);
+
+export const ShieldXmarkIcon = ({ className, ...props }: IconProps) => (
+  <ShieldXmark className={className} {...props} />
+);
+
 export const CodeIcon = ({ className, ...props }: IconProps) => (
   <Code className={className} {...props} />
 );
@@ -233,6 +259,10 @@ export const MusicNoteIcon = ({ className, ...props }: IconProps) => (
 
 export const MediaVideoIcon = ({ className, ...props }: IconProps) => (
   <MediaVideo className={className} {...props} />
+);
+
+export const MicrophoneMuteIcon = ({ className, ...props }: IconProps) => (
+  <MicrophoneMute className={className} {...props} />
 );
 
 export const VoiceIcon = ({ className, ...props }: IconProps) => (
@@ -357,6 +387,10 @@ export const SpreadsheetIcon = ({ className, ...props }: IconProps) => (
   <Page className={className} {...props} />
 );
 
+export const TableIcon = ({ className, ...props }: IconProps) => (
+  <Table className={className} {...props} />
+);
+
 export const PresentationIcon = ({ className, ...props }: IconProps) => (
   <MultiplePages className={className} {...props} />
 );
@@ -387,6 +421,42 @@ export const GridXmarkIcon = ({ className, ...props }: IconProps) => (
 
 export const LockIcon = ({ className, ...props }: IconProps) => (
   <Lock className={className} {...props} />
+);
+
+export const QuoteIcon = ({ className, ...props }: IconProps) => (
+  <Quote className={className} {...props} />
+);
+
+export const ChatBubbleQuestionIcon = ({ className, ...props }: IconProps) => (
+  <ChatBubbleQuestion className={className} {...props} />
+);
+
+export const ChatLinesIcon = ({ className, ...props }: IconProps) => (
+  <ChatLines className={className} {...props} />
+);
+
+export const CalendarIcon = ({ className, ...props }: IconProps) => (
+  <Calendar className={className} {...props} />
+);
+
+export const AttachmentIcon = ({ className, ...props }: IconProps) => (
+  <Attachment className={className} {...props} />
+);
+
+export const BellIcon = ({ className, ...props }: IconProps) => (
+  <Bell className={className} {...props} />
+);
+
+export const ClockIcon = ({ className, ...props }: IconProps) => (
+  <Clock className={className} {...props} />
+);
+
+export const PlayIcon = ({ className, ...props }: IconProps) => (
+  <Play className={className} {...props} />
+);
+
+export const SpeakerIcon = ({ className, ...props }: IconProps) => (
+  <SoundHigh className={className} {...props} />
 );
 
 export const PinIcon = ({ className, ...props }: IconProps) => (
@@ -454,3 +524,5 @@ export {
 export type { IconProps };
 
 export { ResolvedIcon } from "./ResolvedIcon";
+export { FileIcon, PackageIcon } from "./LabeledFileIcons";
+export type { LabeledFileIconProps } from "./LabeledFileIcons";

@@ -38,6 +38,8 @@ COPY frontend /app/frontend
 RUN pnpm rebuild @swc/core esbuild msw protobufjs unrs-resolver
 RUN NODE_OPTIONS=--max-old-space-size=8192 pnpm run build:lib
 RUN NODE_OPTIONS=--max-old-space-size=8192 pnpm run build
+# Compressed copies the backend sends by content negotiation.
+RUN node scripts/precompress-static-files.mjs out
 
 COPY office-addin/package.json office-addin/pnpm-lock.yaml office-addin/pnpm-workspace.yaml /app/office-addin/
 WORKDIR /app/office-addin
@@ -50,8 +52,11 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm licenses list --prod --js
 
 RUN cp pnpm-lock.yaml /tmp/office-addin-pnpm-lock.yaml
 COPY office-addin /app/office-addin
+# The setup page embeds the published helper source and release checksum.
+COPY site/public/setup/teams /app/site/public/setup/teams
 RUN cp /tmp/office-addin-pnpm-lock.yaml pnpm-lock.yaml
 RUN NODE_OPTIONS=--max-old-space-size=8192 pnpm run build
+RUN node ../frontend/scripts/precompress-static-files.mjs dist
 
 # Final stage - empty image with just the static files for all served frontends
 FROM scratch

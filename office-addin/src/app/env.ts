@@ -47,7 +47,22 @@ export function injectFrontendEnv() {
   if (import.meta.env.VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND === "true") {
     window.ASSISTANTS_DELEGATION_ALLOW_BACKGROUND ??= true;
   }
+  if (import.meta.env.VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER === "true") {
+    window.ASSISTANTS_DELEGATION_DEDICATED_PICKER ??= true;
+  }
   if (import.meta.env.VITE_DELEGATION_TASKS_ENABLED === "true") {
     window.DELEGATION_TASKS_ENABLED ??= true;
+  }
+  if (import.meta.env.VITE_DELEGATION_TASKS_ALLOW_ASYNC === "true") {
+    window.DELEGATION_TASKS_ALLOW_ASYNC ??= true;
+  }
+
+  // Release builds follow the deployment's per-host `word_apply` settings (wordApplyPolicy);
+  // development builds write in place on every host so the in-place writer stays exercised.
+  if (import.meta.env.VITE_WORD_FORCE_IMPORT_APPLY === "true") {
+    window.WORD_FORCE_IMPORT_APPLY ??= true;
+  }
+  if (!import.meta.env.PROD) {
+    window.WORD_IN_PLACE_APPLY ??= true;
   }
 }

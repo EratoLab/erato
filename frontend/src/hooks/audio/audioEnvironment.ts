@@ -5,8 +5,8 @@
  * every engine quirk is a named flag, paired with its evidence and an
  * expiry/removal condition, so a future reader knows *why* the branch
  * exists and *when* it can be deleted. Pure and userAgent-injectable, so
- * it unit-tests without a DOM. Mirrors the `isAudioCaptureSupportedPlatform`
- * capability-probe precedent in `office-addin/src/providers/OfficeProvider.tsx`.
+ * it unit-tests without a DOM. Office host consent is handled separately by
+ * the audioCaptureAccess policy.
  *
  * Scope note (ERMAIN-379): this module covers *audio-capture* engine
  * quirks only. The Firefox `NetworkError` check in `hooks/files/errors.ts`
@@ -61,6 +61,25 @@ export type AudioEnvironment = {
    * reliably auto-resumes after interruption.
    */
   needsGestureResume: boolean;
+
+  /**
+   * After the phone locks, a context can report `"running"` while its clock
+   * stands still: `resume()` does nothing, `suspend()` followed by
+   * `resume()` starts the clock again. Until then everything scheduled on
+   * it stays silent. A visit to the home screen instead turns the context
+   * `"interrupted"` and it recovers by itself.
+   *
+   * Evidence: WebKit in an embedded iOS 27.2 web view on a device, three
+   * lock runs 2026-11-23: every context's clock stood still from the lock
+   * on, the shared playback context still after unlocking; a suspend and
+   * resume after unlocking started it again within 0.3 s (2026-11-24).
+   * While another audio context made at the return was open, no suspend and
+   * resume took; once it closed, a later one did (2026-11-24), hence the
+   * retry when the next voice plays. Not checked in Safari itself. Remove
+   * once a context's clock moves on after unlocking without help (re-check
+   * on a real device: the simulator does not lock like a phone).
+   */
+  clockMayStandStillWhileRunning: boolean;
 };
 
 /**
@@ -92,8 +111,8 @@ export function detectBrowserEngine(userAgent: string): BrowserEngine {
   // Fail open to "unknown" → all capability flags false → treated like
   // Chromium (no WebKit hardening). A WebKit webview with a stripped custom
   // UA (no Safari token, no ip(hone|ad|od) token) would miss the hardening,
-  // but every mainstream browser carries one of those tokens and the add-in
-  // already blocks audio on Mac WKWebView, so the practical risk is nil.
+  // but every mainstream browser carries one of those tokens and Office hosts
+  // separately require DevicePermissionService before permitting capture.
   return "unknown";
 }
 
@@ -107,6 +126,7 @@ export function audioEnvironmentForEngine(
     warmUpEmitsNoiseFloor: isWebKit,
     mayReturnStereoWithoutEchoCancellation: isWebKit,
     needsGestureResume: isWebKit,
+    clockMayStandStillWhileRunning: isWebKit,
   };
 }
 

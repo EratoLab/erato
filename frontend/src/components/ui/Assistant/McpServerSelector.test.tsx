@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
+import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
+
 import { McpServerSelector } from "./McpServerSelector";
 
 import type { McpServerStatus } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -10,16 +12,19 @@ import type React from "react";
 const servers: McpServerStatus[] = [
   {
     id: "search-server",
+    display_name: "search-server",
     authentication_mode: "none",
     connection_status: "SUCCESS",
   },
   {
     id: "oauth-server",
+    display_name: "oauth-server",
     authentication_mode: "oauth2",
     connection_status: "NEEDS_AUTHENTICATION",
   },
   {
     id: "broken-server",
+    display_name: "broken-server",
     authentication_mode: "none",
     connection_status: "FAILURE",
   },
@@ -35,15 +40,19 @@ function renderSelector(
 ) {
   const onSelectionChange = vi.fn();
   const result = render(
-    <MemoryRouter>
-      <McpServerSelector
-        servers={servers}
-        selectedServerIds={[]}
-        onSelectionChange={onSelectionChange}
-        {...props}
-      />
-      <LocationProbe />
-    </MemoryRouter>,
+    <StaticFeatureConfigProvider
+      config={{ userPreferences: { mcpServersTabEnabled: true } }}
+    >
+      <MemoryRouter>
+        <McpServerSelector
+          servers={servers}
+          selectedServerIds={[]}
+          onSelectionChange={onSelectionChange}
+          {...props}
+        />
+        <LocationProbe />
+      </MemoryRouter>
+    </StaticFeatureConfigProvider>,
   );
   return { onSelectionChange, ...result };
 }

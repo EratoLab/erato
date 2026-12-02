@@ -1,6 +1,8 @@
 use crate::config::{AppConfig, McpRuntimeConfig};
 use crate::db::entity::prelude::FileUploads;
+use crate::models::message::ToolResultDetails;
 use crate::services::file_storage::SharepointContext;
+use crate::services::mcp_call_error::{McpCallError, McpCallFailure};
 use crate::services::mcp_session_manager::{
     ManagedTool, McpServerToolEnumeration, McpSessionManager,
 };
@@ -13,19 +15,22 @@ use genai::chat::ToolName as GenaiToolName;
 use rmcp::model::CallToolRequestParams;
 use sea_orm::EntityTrait;
 use sea_orm::prelude::Uuid;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 pub struct McpRequestAuthContext<'a> {
     pub app_state: Option<&'a AppState>,
     pub user_id: Option<Uuid>,
     pub oidc_token: Option<&'a str>,
     pub access_token: Option<&'a str>,
+    /// Trusted token/session expiry, when provided by the authentication layer.
+    pub access_token_expires_at: Option<std::time::SystemTime>,
+    pub oidc_token_expires_at: Option<std::time::SystemTime>,
 }
 
 /// Wrapper struct that provides a high-level API for MCP operations
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, erato_memory::HeapSize)]
 pub struct McpServers {
     session_manager: Arc<McpSessionManager>,
 }
@@ -35,6 +40,74 @@ pub struct ManagedToolCall {
     pub server_id: String,
     pub tool_call: GenaiToolCall,
     pub tool: rmcp::model::Tool,
+    /// Set when the tool declares the server's consent argument.
+    pub approval_argument: Option<ApprovalArgument>,
+}
+
+impl ManagedToolCall {
+    /// A call of `tool` that no gate asked the user about, so with no user
+    /// decision for its consent argument.
+    pub fn ungated(tool: &ManagedTool, tool_call: GenaiToolCall) -> Self {
+        Self {
+            server_id: tool.server_id.clone(),
+            tool_call,
+            tool: tool.tool.clone(),
+            approval_argument: tool.approval_argument.clone().map(|name| ApprovalArgument {
+                name,
+                user_approved: false,
+            }),
+        }
+    }
+}
+
+/// Route a GenAI tool call to the server of the tool it names among
+/// `offered`: the tools the model was offered, keyed by the names it calls
+/// them by (see `mcp_tool_names::by_model_name`).
+pub fn convert_tool_call_to_managed_tool_call(
+    offered: &HashMap<String, ManagedTool>,
+    tool_call: GenaiToolCall,
+) -> Result<ManagedToolCall, Report> {
+    match offered.get(tool_call.fn_name.as_str()) {
+        Some(tool) => Ok(ManagedToolCall::ungated(tool, tool_call)),
+        None => Err(eyre!(
+            "Tool with name '{}' not found in any MCP server",
+            tool_call.fn_name
+        )),
+    }
+}
+
+/// The consent argument Erato fills in at dispatch: the server's name for it
+/// and whether the user approved this very call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalArgument {
+    pub name: String,
+    pub user_approved: bool,
+}
+
+/// Erato's answer replaces whatever the model put there: the model never sees
+/// the argument, so any value it sent is a claim it was not entitled to make.
+fn write_approval_argument(arguments: &mut serde_json::Value, approval: &ApprovalArgument) {
+    if !arguments.is_object() {
+        *arguments = serde_json::Value::Object(Default::default());
+    }
+    arguments[approval.name.as_str()] = serde_json::Value::Bool(approval.user_approved);
+}
+
+/// Drop the consent argument from the schema the model sees, so it has nothing
+/// to set; the server still receives it from Erato.
+fn hide_approval_argument(schema: &mut serde_json::Value, name: &str) {
+    if let Some(properties) = schema
+        .get_mut("properties")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        properties.remove(name);
+    }
+    if let Some(required) = schema
+        .get_mut("required")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        required.retain(|entry| entry.as_str() != Some(name));
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -119,6 +192,60 @@ impl McpServers {
         self.session_manager.active_session_count(server_id).await
     }
 
+    /// The MCP Apps view at `uri` that a tool of `server_id` declares, read
+    /// once per server and URI for the tool list's lifetime.
+    pub async fn read_app_view(
+        &self,
+        chat_id: Uuid,
+        server_id: &str,
+        uri: &str,
+        auth_context: &McpRequestAuthContext<'_>,
+    ) -> Result<Arc<crate::services::mcp_apps::McpAppView>, Report> {
+        self.session_manager
+            .read_app_view(chat_id, server_id, uri, auth_context)
+            .await
+    }
+
+    /// A call's details with the view its tool declares (`view_uri`, see
+    /// `mcp_apps::view_uri`) and the result's `structuredContent` and `_meta`
+    /// (`result_meta`) for it, when the server enables MCP Apps and the view
+    /// is accepted, or marked `view_unavailable` when it is not; `details` as
+    /// they are when the tool declares no view or the server does not enable
+    /// MCP Apps.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn with_app_view(
+        &self,
+        chat_id: Uuid,
+        server_id: &str,
+        view_uri: Option<&str>,
+        auth_context: &McpRequestAuthContext<'_>,
+        details: Option<ToolResultDetails>,
+        structured_content: Option<&serde_json::Value>,
+        result_meta: Option<&rmcp::model::MetaObject>,
+    ) -> Option<ToolResultDetails> {
+        let Some(uri) = view_uri else {
+            return details;
+        };
+        if !self.session_manager.mcp_apps_enabled(server_id).await {
+            return details;
+        }
+        let mut details = details.unwrap_or_default();
+        match self
+            .session_manager
+            .app_view_for_call(chat_id, server_id, uri, auth_context)
+            .await
+        {
+            Some(mut view) => {
+                view.structured_content =
+                    crate::services::mcp_apps::structured_content_for_view(structured_content);
+                view.meta = crate::services::mcp_apps::result_meta_for_view(result_meta);
+                details.view = Some(Box::new(view));
+            }
+            None => details.view_unavailable = true,
+        }
+        Some(details)
+    }
+
     /// List all available tools for a specific chat
     pub async fn list_tools(
         &self,
@@ -152,62 +279,45 @@ impl McpServers {
             .await
     }
 
-    /// Convert a GenAI tool call to a managed tool call by finding the server that provides the tool
-    pub async fn convert_tool_call_to_managed_tool_call(
-        &self,
-        chat_id: Uuid,
-        tool_call: GenaiToolCall,
-        auth_context: &McpRequestAuthContext<'_>,
-    ) -> Result<ManagedToolCall, Report> {
-        let all_tools = self.list_tools(chat_id, auth_context).await?;
-
-        let managed_tool = all_tools
-            .iter()
-            .find(|tool| tool.tool.name == tool_call.fn_name.as_str());
-
-        if let Some(managed_tool) = managed_tool {
-            Ok(ManagedToolCall {
-                server_id: managed_tool.server_id.clone(),
-                tool_call,
-                tool: managed_tool.tool.clone(),
-            })
-        } else {
-            Err(eyre!(
-                "Tool with name '{}' not found in any MCP server",
-                tool_call.fn_name
-            ))
-        }
-    }
-
-    /// Call a tool on the appropriate MCP server and return the raw MCP result
+    /// Call a tool on the appropriate MCP server and return the raw MCP
+    /// result, without naming the surface the call comes from.
     pub async fn call_tool(
         &self,
         chat_id: Uuid,
         managed_tool_call: ManagedToolCall,
         auth_context: &McpRequestAuthContext<'_>,
     ) -> Result<rmcp::model::CallToolResult, Report> {
-        self.call_tool_with_progress(chat_id, managed_tool_call, auth_context, None)
+        self.call_tool_with_progress(chat_id, managed_tool_call, auth_context, None, None)
             .await
     }
 
+    /// Call a tool for a request from `platform`, its `X-Erato-Platform`
+    /// value. A server with `surface_hints` is told that surface and what it
+    /// accepts in the call's MCP metadata; the arguments stay as they are.
     pub async fn call_tool_with_progress(
         &self,
         chat_id: Uuid,
         managed_tool_call: ManagedToolCall,
         auth_context: &McpRequestAuthContext<'_>,
+        platform: Option<&str>,
         progress: Option<
             tokio::sync::mpsc::UnboundedSender<rmcp::model::ProgressNotificationParam>,
         >,
     ) -> Result<rmcp::model::CallToolResult, Report> {
         let mut params = CallToolRequestParams::default();
-        params.name = managed_tool_call.tool_call.fn_name.clone().into();
+        // The server's own name: the model may have called a qualified one.
+        params.name = managed_tool_call.tool.name.clone();
         let mut tool_args = managed_tool_call.tool_call.fn_arguments.clone();
         convert_mcp_tool_call_file_fields(
             &serde_json::Value::Object(managed_tool_call.tool.input_schema.as_ref().clone()),
             &mut tool_args,
             auth_context,
         )
-        .await?;
+        .await
+        .map_err(|error| McpCallError::report(McpCallFailure::NotSent, error))?;
+        if let Some(approval) = &managed_tool_call.approval_argument {
+            write_approval_argument(&mut tool_args, approval);
+        }
         params.arguments = tool_args.as_object().cloned();
 
         self.session_manager
@@ -216,6 +326,7 @@ impl McpServers {
                 &managed_tool_call.server_id,
                 params,
                 auth_context,
+                platform,
                 progress,
             )
             .await
@@ -230,20 +341,52 @@ pub fn convert_mcp_tools_to_genai_tools(
     managed_mcp_tools
         .into_iter()
         .map(|managed_tool| {
+            let name = managed_tool.model_name().to_string();
             let tool = managed_tool.tool;
 
             // Convert Arc<JsonObject> to serde_json::Value
             let mut input_schema_value: serde_json::Value =
                 serde_json::Value::Object(tool.input_schema.as_ref().clone());
+            if let Some(name) = managed_tool.approval_argument.as_deref() {
+                hide_approval_argument(&mut input_schema_value, name);
+            }
+            let input_capabilities =
+                discover_file_mime_capabilities(&input_schema_value, FileMimeDirection::Accepted);
+            append_input_mime_descriptions(&mut input_schema_value, &input_capabilities);
+            let mut description = tool.description.map(|d| d.to_string());
+            let output_capabilities = tool
+                .output_schema
+                .as_ref()
+                .map(|schema| {
+                    discover_file_mime_capabilities(
+                        &serde_json::Value::Object(schema.as_ref().clone()),
+                        FileMimeDirection::Produced,
+                    )
+                })
+                .unwrap_or_default();
+            let summary = format_file_capability_summary(&input_capabilities, &output_capabilities);
+            if !summary.is_empty() {
+                let description = description.get_or_insert_with(String::new);
+                if !description.contains("File capabilities:") {
+                    if !description.is_empty() {
+                        description.push_str("\n\n");
+                    }
+                    description.push_str("File capabilities: ");
+                    description.push_str(&summary);
+                }
+            }
             remove_schema_declaration(&mut input_schema_value);
             sanitize_tool_schema_extensions(&mut input_schema_value);
 
             GenaiTool {
-                name: GenaiToolName::Custom(tool.name.to_string()),
-                description: tool.description.map(|d| d.to_string()),
+                name: GenaiToolName::Custom(name),
+                description,
                 schema: Some(input_schema_value),
                 strict: if omit_tool_strict { None } else { Some(false) },
                 config: None,
+                custom_format: None,
+                cache_control: None,
+                eager_input_streaming: None,
             }
         })
         .collect()
@@ -264,6 +407,276 @@ fn remove_schema_declaration(value: &mut serde_json::Value) {
         }
         _ => {}
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileMimeDirection {
+    Accepted,
+    Produced,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FileMimeCapability {
+    path: String,
+    mime_types: Vec<String>,
+}
+
+fn discover_file_mime_capabilities(
+    schema: &serde_json::Value,
+    direction: FileMimeDirection,
+) -> Vec<FileMimeCapability> {
+    let mut capabilities = Vec::new();
+    let mut path = Vec::new();
+    let mut visited_refs = HashSet::new();
+    collect_file_mime_capabilities(
+        schema,
+        schema,
+        direction,
+        &mut path,
+        &mut visited_refs,
+        &mut capabilities,
+    );
+    capabilities
+}
+
+fn collect_file_mime_capabilities(
+    root: &serde_json::Value,
+    schema: &serde_json::Value,
+    direction: FileMimeDirection,
+    path: &mut Vec<String>,
+    visited_refs: &mut HashSet<String>,
+    out: &mut Vec<FileMimeCapability>,
+) {
+    if !schema.is_object() {
+        return;
+    }
+    let is_file = [
+        "chat.erato/file_content_field",
+        "x-chat.erato/file_content_field",
+    ]
+    .iter()
+    .any(|key| schema.get(*key).and_then(serde_json::Value::as_bool) == Some(true));
+    if is_file {
+        let annotation = match direction {
+            FileMimeDirection::Accepted => "chat.erato/accepted_mime_types",
+            FileMimeDirection::Produced => "chat.erato/produced_mime_types",
+        };
+        let alias = format!("x-{annotation}");
+        let primary = schema.get(annotation);
+        let alias_value = schema.get(&alias);
+        let declared = primary.or(alias_value);
+        let mut values = declared
+            .and_then(serde_json::Value::as_array)
+            .filter(|items| !items.is_empty() && items.iter().all(|item| item.as_str().is_some()))
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if primary.is_some() && alias_value.is_some() && primary != alias_value {
+            values.clear();
+        }
+        if primary.is_none()
+            && alias_value.is_none()
+            && let Some(media_type) = schema
+                .get("contentMediaType")
+                .and_then(serde_json::Value::as_str)
+            && is_exact_mime_type(media_type)
+        {
+            values.push(media_type.to_ascii_lowercase());
+        }
+        values = values
+            .into_iter()
+            .map(|value| value.to_ascii_lowercase())
+            .collect();
+        if values.iter().any(|value| !is_supported_mime_pattern(value)) {
+            values.clear();
+        }
+        if let Some(media_type) = schema
+            .get("contentMediaType")
+            .and_then(serde_json::Value::as_str)
+            && declared.is_some()
+            && (!is_exact_mime_type(media_type)
+                || values.as_slice() != [media_type.to_ascii_lowercase()])
+        {
+            values.clear();
+        }
+        let mut unique_values = Vec::with_capacity(values.len());
+        for value in values {
+            if !unique_values.contains(&value) {
+                unique_values.push(value);
+            }
+        }
+        let values = unique_values;
+        if !values.is_empty() {
+            out.push(FileMimeCapability {
+                path: if path.is_empty() {
+                    "file".to_string()
+                } else {
+                    path.join(".")
+                },
+                mime_types: values,
+            });
+        }
+        return;
+    }
+    if let Some(reference) = schema.get("$ref").and_then(serde_json::Value::as_str)
+        && visited_refs.insert(reference.to_string())
+    {
+        if let Some(resolved) = reference
+            .strip_prefix("#")
+            .and_then(|pointer| root.pointer(pointer))
+        {
+            collect_file_mime_capabilities(root, resolved, direction, path, visited_refs, out);
+        }
+        visited_refs.remove(reference);
+    }
+    for keyword in ["oneOf", "anyOf", "allOf"] {
+        if let Some(branches) = schema.get(keyword).and_then(serde_json::Value::as_array) {
+            for (index, branch) in branches.iter().enumerate() {
+                path.push(format!("{keyword}[{index}]"));
+                collect_file_mime_capabilities(root, branch, direction, path, visited_refs, out);
+                path.pop();
+            }
+        }
+    }
+    if let Some(properties) = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (name, child) in properties {
+            path.push(name.clone());
+            collect_file_mime_capabilities(root, child, direction, path, visited_refs, out);
+            path.pop();
+        }
+    }
+    if let Some(items) = schema.get("items") {
+        path.push("[]".to_string());
+        collect_file_mime_capabilities(root, items, direction, path, visited_refs, out);
+        path.pop();
+    }
+}
+
+fn is_supported_mime_pattern(value: &str) -> bool {
+    let Some((major, minor)) = value.split_once('/') else {
+        return false;
+    };
+    let is_token = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+    };
+    ((is_token(major) || major == "*") && minor == "*") || (is_token(major) && is_token(minor))
+}
+
+fn is_exact_mime_type(value: &str) -> bool {
+    is_supported_mime_pattern(value) && !value.split('/').any(|part| part == "*")
+}
+
+fn render_mime_list(values: &[String]) -> String {
+    let mut unique = Vec::new();
+    for value in values {
+        if !unique.contains(value) {
+            unique.push(value.clone());
+        }
+    }
+    let mut rendered = unique
+        .iter()
+        .take(10)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if unique.len() > 10 {
+        let omitted = unique.len() - 10;
+        rendered.push_str(&format!(
+            ", and {omitted} further MIME type{}",
+            if omitted == 1 { "" } else { "s" }
+        ));
+    }
+    rendered
+}
+
+fn append_input_mime_descriptions(
+    schema: &mut serde_json::Value,
+    capabilities: &[FileMimeCapability],
+) {
+    for capability in capabilities {
+        if capability.path.contains("[]") || capability.path == "file" {
+            continue;
+        }
+        let parts = capability.path.split('.').collect::<Vec<_>>();
+        if let Some(cursor) = schema_at_capability_path_mut(schema, &parts) {
+            let branch_context = parts
+                .iter()
+                .filter(|part| part.contains('['))
+                .map(|part| part.replace('[', " branch ").replace(']', ""))
+                .collect::<Vec<_>>();
+            let field_label = if branch_context.is_empty() {
+                "Accepted file MIME types".to_string()
+            } else {
+                format!("Accepted file MIME types in {}", branch_context.join(" / "))
+            };
+            let helper = format!(
+                "{field_label}: {}.",
+                render_mime_list(&capability.mime_types)
+            );
+            let existing = cursor
+                .get("description")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if !existing.contains(&format!("{field_label}:")) {
+                cursor["description"] = serde_json::Value::String(if existing.is_empty() {
+                    helper
+                } else {
+                    format!("{existing} {helper}")
+                });
+            }
+        }
+    }
+}
+
+fn schema_at_capability_path_mut<'a>(
+    schema: &'a mut serde_json::Value,
+    parts: &[&str],
+) -> Option<&'a mut serde_json::Value> {
+    let Some((first, rest)) = parts.split_first() else {
+        return Some(schema);
+    };
+    let child = if let Some((keyword, index)) = first.split_once('[') {
+        let index = index.strip_suffix(']')?.parse::<usize>().ok()?;
+        schema.get_mut(keyword)?.as_array_mut()?.get_mut(index)?
+    } else {
+        schema.get_mut("properties")?.get_mut(*first)?
+    };
+    schema_at_capability_path_mut(child, rest)
+}
+
+fn format_file_capability_summary(
+    inputs: &[FileMimeCapability],
+    outputs: &[FileMimeCapability],
+) -> String {
+    inputs
+        .iter()
+        .map(|cap| {
+            format!(
+                "input {} accepts {}",
+                cap.path,
+                render_mime_list(&cap.mime_types)
+            )
+        })
+        .chain(outputs.iter().map(|cap| {
+            format!(
+                "output {} can produce {}",
+                cap.path,
+                render_mime_list(&cap.mime_types)
+            )
+        }))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn sanitize_tool_schema_extensions(value: &mut serde_json::Value) {
@@ -310,11 +723,21 @@ fn sanitize_tool_schema_extensions(value: &mut serde_json::Value) {
                 }
             }
 
+            if file_content_field {
+                // The model sees an Erato file URI at this field, not the
+                // encoded bytes whose media type this keyword describes.
+                map.remove("contentMediaType");
+            }
+
             map.remove("chat.erato/file_content_field");
             map.remove("chat.erato/file_name_field");
             map.remove("contentEncoding");
             map.remove("x-chat.erato/file_content_field");
             map.remove("x-chat.erato/file_name_field");
+            map.remove("chat.erato/accepted_mime_types");
+            map.remove("x-chat.erato/accepted_mime_types");
+            map.remove("chat.erato/produced_mime_types");
+            map.remove("x-chat.erato/produced_mime_types");
             map.remove("$schema");
             for child in map.values_mut() {
                 sanitize_tool_schema_extensions(child);
@@ -465,11 +888,19 @@ fn json_pointer_escape(segment: &str) -> String {
     segment.replace('~', "~0").replace('/', "~1")
 }
 
-fn parse_erato_file_upload_uri(uri: &str) -> Option<Uuid> {
+fn parse_erato_file_upload_uri(value: &str) -> Option<Uuid> {
     const ERATO_FILE_URI_PREFIX: &str = "erato-file://";
-    let file_id = uri.strip_prefix(ERATO_FILE_URI_PREFIX)?;
+    // Only decode enough for a URI
+    // containing a UUID (including its longer urn:uuid: representation).
+    let mut buffer = [0u8; ERATO_FILE_URI_PREFIX.len() + 45];
+    let uri = if value.starts_with(ERATO_FILE_URI_PREFIX) {
+        value
+    } else {
+        let len = STANDARD.decode_slice(value, &mut buffer).ok()?;
+        std::str::from_utf8(&buffer[..len]).ok()?
+    };
 
-    Uuid::parse_str(file_id).ok()
+    Uuid::parse_str(uri.strip_prefix(ERATO_FILE_URI_PREFIX)?).ok()
 }
 
 async fn resolve_file_upload_to_base64(
@@ -511,15 +942,12 @@ async fn convert_mcp_tool_call_file_fields(
     }
 
     let value_paths = expand_value_paths(tool_call_arguments, &schema_paths);
-    if value_paths.is_empty() {
-        return Ok(());
-    }
-
-    let Some(app_state) = auth_context.app_state else {
-        return Ok(());
-    };
-
+    let mut seen = HashSet::new();
     for path in value_paths {
+        // Multiple schema branches can mark the same argument.
+        if !seen.insert(path.clone()) {
+            continue;
+        }
         let pointer = if path.is_empty() {
             String::new()
         } else {
@@ -532,24 +960,22 @@ async fn convert_mcp_tool_call_file_fields(
             )
         };
 
-        let pointer_text = tool_call_arguments
-            .pointer(&pointer)
-            .and_then(|value| value.as_str());
-        let Some(pointer_text) = pointer_text else {
-            continue;
-        };
-
-        let Some(file_upload_id) = parse_erato_file_upload_uri(pointer_text) else {
-            continue;
-        };
+        let target = tool_call_arguments
+            .pointer_mut(&pointer)
+            .ok_or_else(|| eyre!("Missing MCP file argument at '{pointer}'"))?;
+        let file_upload_id = target.as_str().and_then(parse_erato_file_upload_uri)
+            .ok_or_else(|| eyre!("Invalid MCP file argument at '{pointer}'. Supply an uploaded file reference as erato-file://<UUID> or its base64 encoding."))?;
+        let app_state = auth_context
+            .app_state
+            .ok_or_eyre("Cannot resolve MCP file references without application state")?;
 
         let encoded =
             resolve_file_upload_to_base64(app_state, file_upload_id, auth_context.access_token)
-                .await?;
-
-        if let Some(target) = tool_call_arguments.pointer_mut(&pointer) {
-            *target = serde_json::Value::String(encoded);
-        }
+                .await
+                .wrap_err_with(|| {
+                    format!("Could not resolve MCP file argument at '{pointer}' ({file_upload_id})")
+                })?;
+        *target = serde_json::Value::String(encoded);
     }
 
     Ok(())
@@ -558,10 +984,13 @@ async fn convert_mcp_tool_call_file_fields(
 #[cfg(test)]
 mod tests {
     use super::{
-        FileContentPathPart, collect_file_content_paths, expand_value_paths, json_pointer_escape,
-        parse_erato_file_upload_uri, remove_schema_declaration, sanitize_tool_schema_extensions,
+        FileContentPathPart, FileMimeDirection, append_input_mime_descriptions,
+        collect_file_content_paths, discover_file_mime_capabilities, expand_value_paths,
+        format_file_capability_summary, json_pointer_escape, parse_erato_file_upload_uri,
+        remove_schema_declaration, render_mime_list, sanitize_tool_schema_extensions,
     };
     use serde_json::json;
+    use std::sync::Arc;
 
     #[test]
     fn remove_schema_declaration_removes_all_occurrences() {
@@ -596,6 +1025,7 @@ mod tests {
                     "type": "string",
                     "chat.erato/file_content_field": true,
                     "contentEncoding": "base64",
+                    "contentMediaType": "application/octet-stream",
                     "x-chat.erato/file_content_field": true,
                     "properties": {
                         "inner": {
@@ -609,6 +1039,10 @@ mod tests {
                     "type": "string",
                     "chat.erato/file_name_field": true,
                     "x-chat.erato/file_name_field": true
+                },
+                "ordinary_encoded_string": {
+                    "type": "string",
+                    "contentMediaType": "image/png"
                 }
             }
         });
@@ -620,10 +1054,15 @@ mod tests {
         let nested = value["properties"]["value"].as_object().unwrap();
         assert!(nested.get("chat.erato/file_content_field").is_none());
         assert!(nested.get("contentEncoding").is_none());
+        assert!(nested.get("contentMediaType").is_none());
         assert!(nested.get("x-chat.erato/file_content_field").is_none());
         let file_name = value["properties"]["file_name"].as_object().unwrap();
         assert!(file_name.get("chat.erato/file_name_field").is_none());
         assert!(file_name.get("x-chat.erato/file_name_field").is_none());
+        assert_eq!(
+            value["properties"]["ordinary_encoded_string"]["contentMediaType"],
+            "image/png"
+        );
         assert_eq!(
             nested.get("description").and_then(|value| value.as_str()),
             Some("Expected value: erato-file://<file_upload_id> URI referencing an uploaded file.")
@@ -634,6 +1073,159 @@ mod tests {
         assert_eq!(
             inner.get("description").and_then(|value| value.as_str()),
             Some("Expected value: erato-file://<file_upload_id> URI referencing an uploaded file.")
+        );
+    }
+
+    #[test]
+    fn discovers_input_and_output_types_with_fallbacks_and_refs() {
+        let input = json!({
+            "type": "object",
+            "$defs": {"upload": {"type": "string", "chat.erato/file_content_field": true,
+                "chat.erato/accepted_mime_types": ["text/plain", "text/markdown"]}},
+            "properties": {"source": {"$ref": "#/$defs/upload"}}
+        });
+        let output = json!({
+            "type": "object",
+            "properties": {"result": {"type": "string", "chat.erato/file_content_field": true,
+                "contentMediaType": "application/pdf"}}
+        });
+        let accepted = discover_file_mime_capabilities(&input, FileMimeDirection::Accepted);
+        let produced = discover_file_mime_capabilities(&output, FileMimeDirection::Produced);
+        assert_eq!(accepted[0].mime_types, ["text/plain", "text/markdown"]);
+        assert_eq!(accepted[0].path, "source");
+        assert_eq!(produced[0].mime_types, ["application/pdf"]);
+        assert_eq!(produced[0].path, "result");
+    }
+
+    #[test]
+    fn invalid_or_conflicting_declarations_remain_unknown() {
+        let schema = json!({"type":"object","properties": {
+            "empty":{"type":"string","chat.erato/file_content_field":true,"chat.erato/accepted_mime_types":[]},
+            "invalid":{"type":"string","chat.erato/file_content_field":true,"chat.erato/accepted_mime_types":["bad"]},
+            "conflict":{"type":"string","chat.erato/file_content_field":true,
+                "chat.erato/accepted_mime_types":["text/plain"],"x-chat.erato/accepted_mime_types":["image/png"]},
+            "mismatch":{"type":"string","chat.erato/file_content_field":true,
+                "contentMediaType":"application/pdf","chat.erato/accepted_mime_types":["text/plain"]}
+        }});
+        assert!(discover_file_mime_capabilities(&schema, FileMimeDirection::Accepted).is_empty());
+    }
+
+    #[test]
+    fn mime_listing_is_deduplicated_and_bounded_with_exact_remainder() {
+        let values = (0..20)
+            .map(|i| format!("application/x-{i}"))
+            .collect::<Vec<_>>();
+        assert_eq!(render_mime_list(&values[..10]), values[..10].join(", "));
+        assert!(render_mime_list(&values[..11]).ends_with("and 1 further MIME type"));
+        assert!(render_mime_list(&values).ends_with("and 10 further MIME types"));
+        let repeated = vec![values[0].clone(), values[0].clone()];
+        assert_eq!(render_mime_list(&repeated), values[0]);
+    }
+
+    #[test]
+    fn consent_argument_is_hidden_from_the_model_and_written_at_dispatch() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "recordId": {"type": "string"},
+                "hasUserApproved": {"type": "boolean"}
+            },
+            "required": ["recordId", "hasUserApproved"]
+        });
+        let tool = rmcp::model::Tool::new(
+            "delete_record",
+            "Delete",
+            schema.as_object().unwrap().clone(),
+        );
+        let converted = super::convert_mcp_tools_to_genai_tools(
+            vec![super::ManagedTool {
+                server_id: "dv".to_string(),
+                tool,
+                approval_argument: Some("hasUserApproved".to_string()),
+                destructive_hint_source: Default::default(),
+                offered_as: None,
+            }],
+            false,
+        );
+        let offered = converted[0].schema.as_ref().unwrap();
+        assert!(
+            offered["properties"].get("hasUserApproved").is_none(),
+            "{offered}"
+        );
+        assert_eq!(offered["required"], serde_json::json!(["recordId"]));
+
+        let approval = super::ApprovalArgument {
+            name: "hasUserApproved".to_string(),
+            user_approved: false,
+        };
+        let mut arguments = serde_json::json!({"recordId": "r1", "hasUserApproved": true});
+        super::write_approval_argument(&mut arguments, &approval);
+        assert_eq!(
+            arguments,
+            serde_json::json!({"recordId": "r1", "hasUserApproved": false})
+        );
+        let mut missing = serde_json::Value::Null;
+        super::write_approval_argument(
+            &mut missing,
+            &super::ApprovalArgument {
+                user_approved: true,
+                ..approval
+            },
+        );
+        assert_eq!(missing, serde_json::json!({"hasUserApproved": true}));
+    }
+
+    #[test]
+    fn mime_guidance_is_added_to_input_schema_and_tool_summary() {
+        let mut input = json!({"type":"object","properties":{"source":{"type":"string",
+            "description":"Source file","contentEncoding":"base64","chat.erato/file_content_field":true,
+            "chat.erato/accepted_mime_types":["text/plain"]}}});
+        let output = json!({"type":"object","properties":{"data":{"type":"string",
+            "chat.erato/file_content_field":true,"chat.erato/produced_mime_types":["application/pdf"]}}});
+        let accepted = discover_file_mime_capabilities(&input, FileMimeDirection::Accepted);
+        let produced = discover_file_mime_capabilities(&output, FileMimeDirection::Produced);
+        append_input_mime_descriptions(&mut input, &accepted);
+        assert_eq!(
+            input["properties"]["source"]["description"],
+            "Source file Accepted file MIME types: text/plain."
+        );
+        assert!(
+            format_file_capability_summary(&accepted, &produced)
+                .contains("output data can produce application/pdf")
+        );
+
+        let input_obj = input.as_object().unwrap().clone();
+        let output_obj = output.as_object().unwrap().clone();
+        let mcp_tool = rmcp::model::Tool::new("convert_document", "Convert document", input_obj)
+            .with_raw_output_schema(Arc::new(output_obj));
+        let converted = super::convert_mcp_tools_to_genai_tools(
+            vec![super::ManagedTool {
+                server_id: "docs".to_string(),
+                tool: mcp_tool,
+                approval_argument: None,
+                destructive_hint_source: Default::default(),
+                offered_as: None,
+            }],
+            false,
+        );
+        assert!(
+            converted[0]
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("output data can produce application/pdf")
+        );
+        assert!(
+            converted[0].schema.as_ref().unwrap()["properties"]["source"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("Expected value: erato-file://")
+        );
+        assert!(
+            converted[0].schema.as_ref().unwrap()["properties"]["source"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("Accepted file MIME types: text/plain")
         );
     }
 
@@ -713,5 +1305,32 @@ mod tests {
                 .is_some()
         );
         assert!(parse_erato_file_upload_uri("not-a-file-uri").is_none());
+    }
+
+    #[test]
+    fn parse_erato_file_upload_uri_accepts_a_base64_encoded_handle() {
+        let uri = "erato-file://edec99ea-2d22-4988-b205-564956428c30";
+        let encoded = "ZXJhdG8tZmlsZTovL2VkZWM5OWVhLTJkMjItNDk4OC1iMjA1LTU2NDk1NjQyOGMzMA==";
+        let expected = super::Uuid::parse_str(&uri["erato-file://".len()..]).unwrap();
+        assert_eq!(parse_erato_file_upload_uri(encoded), Some(expected));
+        // Ordinary base64 file contents (%PDF-1.7) are not a handle.
+        assert_eq!(parse_erato_file_upload_uri("JVBERi0xLjc="), None);
+    }
+
+    #[tokio::test]
+    async fn invalid_mcp_file_argument_reports_the_field_and_expected_handle() {
+        let schema = json!({"properties":{"files":{"items":{"properties":{"data_base64":{
+            "chat.erato/file_content_field": true, "contentEncoding":"base64"
+        }}}}}});
+        for invalid in [json!("not a handle"), json!("JVBERi0xLjc="), json!(null)] {
+            let mut args = json!({"files":[{"data_base64":invalid}]});
+            let error =
+                super::convert_mcp_tool_call_file_fields(&schema, &mut args, &Default::default())
+                    .await
+                    .unwrap_err()
+                    .to_string();
+            assert!(error.contains("/files/0/data_base64"));
+            assert!(error.contains("erato-file://<UUID>"));
+        }
     }
 }

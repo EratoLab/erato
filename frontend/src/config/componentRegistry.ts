@@ -33,21 +33,30 @@ import type { AssistantWelcomeScreenProps } from "@/components/ui/Assistant/Assi
 import type { ChatHistoryListProps } from "@/components/ui/Chat/ChatHistoryList";
 import type { ChatMessageProps } from "@/components/ui/Chat/ChatMessage";
 import type { ChatTopLeftAccessoryProps } from "@/components/ui/Chat/ChatTopLeftAccessory";
+import type { ComposerContextChipFaceProps } from "@/components/ui/Chat/ComposerContext/types";
 import type { StarterPromptsRendererProps } from "@/components/ui/Chat/StarterPromptsSection";
+import type { DetailPaneProps } from "@/components/ui/Container/DetailPane";
+import type { SelectableRowProps } from "@/components/ui/Controls/SelectableRow";
+import type { AlertProps } from "@/components/ui/Feedback/Alert";
 import type { ChatInputAttachmentPreviewProps } from "@/components/ui/FileUpload/FileAttachmentsPreview";
 import type { FileSourceSelectorProps } from "@/components/ui/FileUpload/FileSourceSelector";
 import type { GroupedFileAttachmentsPreviewProps } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
+import type { ActionConfirmationStatus } from "@/components/ui/Message/ActionConfirmationCard";
+import type { ApprovalItemPart } from "@/components/ui/Message/approvalItems";
 import type { TeamsConversationViewProps } from "@/components/ui/Teams/TeamsConversationView";
 import type { WelcomeScreenProps } from "@/components/ui/WelcomeScreen";
+import type { ToolApprovalDecision } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { ComponentKitVersionStance } from "@/shared/surfaceVersion";
 import type { MessageControlsProps } from "@/types/message-controls";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 export interface EratoEmailCodeBlockProps {
   /** The raw text content inside the erato-email code block. */
   content: string;
-  /** Whether the content is HTML (from `erato-email-html` language tag). */
+  /** Whether the draft is HTML, as read from the block itself. */
   isHtml?: boolean;
+  /** Whether the answer holding the draft is still being written. */
+  isStreaming?: boolean;
 }
 
 export interface EratoAppointmentCodeBlockProps {
@@ -56,6 +65,65 @@ export interface EratoAppointmentCodeBlockProps {
    * payload the model emitted (may be incomplete while streaming).
    */
   content: string;
+}
+
+/**
+ * Props for a host card fence: a fenced block whose tag the producing host
+ * listed in `HostArtifact.cardFenceLanguages` (e.g. a document host's
+ * `erato-docx-edits`). One slot serves every such tag, so the renderer
+ * receives the tag to dispatch on.
+ */
+export interface HostCardCodeBlockProps {
+  /** The fence tag as written, one of the artifact's `cardFenceLanguages`. */
+  language: string;
+  /** The raw text inside the fence (may be incomplete while streaming). */
+  content: string;
+}
+
+/** What a host card sends with its decision, beside the decision itself. */
+export interface ApprovalItemDecisionExtras {
+  /**
+   * The user's choices on the host's own card, such as a tick, sent as the
+   * decision's `client_confirmation`. Sent only with an approval of an item
+   * that follows an accepted proposal (`item.follows`); opaque to the server,
+   * at most 4 KiB of JSON.
+   */
+  clientConfirmation?: unknown;
+  /** For `request_change`: what the user wants different, in their words. */
+  changeRequest?: string;
+}
+
+/**
+ * Props for a host's own card for one approval item of the turn's own client
+ * tool call, shown where the chat asks for decisions. The host dispatches on
+ * `${serverId}/${item.tool_name}` and calls `renderDefault()` for any tool it
+ * does not draw.
+ */
+export interface ApprovalItemCardProps {
+  /** The item: `approval_id`, `tool_name`, `input`, `display`, `follows`. */
+  item: ApprovalItemPart;
+  /** The request's `mcp_server_id`: a client tool's namespace. */
+  serverId: string;
+  messageId: string;
+  chatId: string | null;
+  /** Whether Always allow may be offered for this item. */
+  allowAlways: boolean;
+  status: ActionConfirmationStatus;
+  /** Text for a card shown resolved, such as an archived chat's. */
+  resolvedLabel: string | undefined;
+  /** A decision is on its way, or the chat is still settling. */
+  isBusy: boolean;
+  onDecide: (
+    decision: ToolApprovalDecision,
+    extras?: ApprovalItemDecisionExtras,
+  ) => void;
+  /**
+   * The generic card, for tools the host does not draw. A host whose own
+   * review of the item is gone (its pane reloaded) can show it with a line of
+   * its own as `note`; for a chained item it shows the server's title and
+   * summary with the same decisions.
+   */
+  renderDefault: (options?: { note?: ReactNode }) => ReactNode;
 }
 
 /**
@@ -81,16 +149,40 @@ export interface ChatAddMenuExtraContentProps {
   isProcessing?: boolean;
 }
 
+/** Availability of the Outlook chat view; not a server authorization grant. */
+export interface AddinChatAccess {
+  /**
+   * Only `allowed` permits entering or rendering Chat. `loading` means there
+   * is no valid decision for the current user, including after a prior grant.
+   * For a background refresh of the same identity, a policy may keep returning
+   * its existing decision until it has a replacement.
+   */
+  readonly status: "loading" | "allowed" | "denied" | "error";
+}
+
+/**
+ * Optional Outlook chat availability policy. Mounted under ProfileProvider
+ * and outside the start/chat switch, so it can keep observing the signed-in
+ * user's profile while either view is open. Call children with the current
+ * decision, including while loading. This controls UI, not API authorization.
+ */
+export interface AddinChatAccessProviderProps {
+  platform: string;
+  children: (access: AddinChatAccess) => ReactNode;
+}
+
 /**
  * Props for a kit/customer-provided start view hosted by the Office add-in
  * shell. When registered, the Outlook task pane opens on this view instead of
- * the chat and the shell renders an affordance to switch between the two.
+ * the chat. The shell offers Chat when the optional access policy allows it.
  * Everything the view may need is injected via props — registry components
  * cannot import add-in-internal hooks.
  */
 export interface AddinStartViewProps {
   /** Switch the task pane to the regular chat view. */
   openChat: () => void;
+  /** Host decision for any kit-owned chat affordances; openChat is also guarded. */
+  chatAccess?: AddinChatAccess;
   /** Host platform identifier (e.g. "outlook"), as stamped on X-Erato-Platform. */
   platform: string;
   /**
@@ -150,6 +242,20 @@ export interface ComponentRegistry {
    * When null, the default `FileAttachmentsPreview` renders.
    */
   ChatInputAttachmentPreview: ComponentType<ChatInputAttachmentPreviewProps> | null;
+
+  /**
+   * Face of a composer context chip (a Word document, an Outlook draft, a
+   * Teams transcript). The face draws the chip's content only; the host keeps
+   * the lane, roving focus, the always-visible (x)/(+), the detail and the
+   * announcements, and renders the face inside the chip's open button, so a
+   * face must hold nothing focusable or clickable of its own. Context is
+   * drawn by `ChatInput` itself rather than through
+   * `ChatInputAttachmentPreview`, so overriding that slot cannot hide what is
+   * being sent.
+   *
+   * When null, `DefaultComposerContextChipFace` renders.
+   */
+  ComposerContextChipFace: ComponentType<ComposerContextChipFaceProps> | null;
 
   /**
    * Override for the renderer that shows an attached Teams transcript as a
@@ -251,6 +357,31 @@ export interface ComponentRegistry {
   EratoAppointmentCodeBlock: ComponentType<EratoAppointmentCodeBlockProps> | null;
 
   /**
+   * Renderer for host card fences — fenced blocks whose tag the message's
+   * `HostArtifact.cardFenceLanguages` names (never `erato-email` or
+   * `erato-appointment`, which have their own slots). The shared markdown
+   * renderer classifies such a fence as a card (a `<div>` wrapper instead of
+   * the `<pre>` code block) only while this slot is registered; when null the
+   * fence renders as an ordinary code block, whatever the artifact lists.
+   *
+   * Consulted only for messages a host stamped with card fence languages —
+   * the web app never stamps any, so it never reads this.
+   */
+  HostCardCodeBlock: ComponentType<HostCardCodeBlockProps> | null;
+
+  /**
+   * A host's own card for an approval item of the turn's own client tool
+   * call, such as a document change the server applies once the user
+   * decides. Rendered where the chat asks for decisions, in place of the
+   * generic card; the host calls `renderDefault()` for tools it does not
+   * draw. A chained item whose tool cannot run on this device always gets
+   * the generic card, which offers no approval there.
+   *
+   * When null, every item gets the generic card.
+   */
+  ApprovalItemCard: ComponentType<ApprovalItemCardProps> | null;
+
+  /**
    * Start view hosted by the Office add-in shell (Outlook task pane). When a
    * kit registers it, the task pane opens on this view first and the shell
    * shows a toggle to switch to the regular chat and back. When null, the
@@ -260,6 +391,31 @@ export interface ComponentRegistry {
    * tab never read it.
    */
   AddinStartView: ComponentType<AddinStartViewProps> | null;
+  /**
+   * Optional Outlook chat availability policy, independent of AddinStartView.
+   * With no policy, chat remains available unless the deployment requires one.
+   */
+  AddinChatAccessProvider: ComponentType<AddinChatAccessProviderProps> | null;
+
+  /**
+   * Override for one row of the desktop review window's list. Receives the
+   * props of `SelectableRow`, the default. The selection stays the host's:
+   * render the checkbox and report through `onSelectedChange`.
+   */
+  DesktopReviewItemRow: ComponentType<SelectableRowProps> | null;
+
+  /**
+   * Override for the notice above the desktop review window's list. Receives
+   * the props of `Alert`, the default. The text is the host's, render it.
+   */
+  DesktopReviewNotice: ComponentType<AlertProps> | null;
+
+  /**
+   * Override for the frame of the desktop review window's preview. Receives
+   * the props of `DetailPane`, the default. The content is the host's and
+   * includes what sharing the item exports, so render `children` unchanged.
+   */
+  DesktopReviewPreview: ComponentType<DetailPaneProps> | null;
 }
 
 type ComponentRegistryComponent<TKey extends keyof ComponentRegistry> = Exclude<
@@ -299,6 +455,12 @@ declare global {
      * runs; anything but `"enforce"` leaves the built-in default in place.
      */
     ERATO_COMPONENT_KIT_VERSION_STANCE?: ComponentKitVersionStance;
+    /**
+     * Require an Outlook chat policy even if its kit fails to load. Inject via
+     * frontend.additional_environment. Defaults to false; any value other than
+     * false, "false", or undefined requires a policy (malformed values fail shut).
+     */
+    ERATO_ADDIN_CHAT_ACCESS_POLICY_REQUIRED?: boolean | string;
   }
 }
 
@@ -318,6 +480,7 @@ const emptyComponentRegistry = (): ComponentRegistry => ({
   ChatFileSourceSelector: null,
   ChatAddMenuExtraContent: null,
   ChatInputAttachmentPreview: null,
+  ComposerContextChipFace: null,
   TeamsConversationView: null,
   ChatGroupedAttachmentsPreview: null,
   ChatHistoryList: null,
@@ -329,7 +492,13 @@ const emptyComponentRegistry = (): ComponentRegistry => ({
   ChatTopLeftAccessory: null,
   EratoEmailCodeBlock: null,
   EratoAppointmentCodeBlock: null,
+  HostCardCodeBlock: null,
+  ApprovalItemCard: null,
   AddinStartView: null,
+  AddinChatAccessProvider: null,
+  DesktopReviewItemRow: null,
+  DesktopReviewNotice: null,
+  DesktopReviewPreview: null,
 });
 
 const UNDECLARED_SURFACE_MINOR = 0;
@@ -355,6 +524,19 @@ const buildComponentRegistry = (
     }
 
     for (const registration of componentKit.components) {
+      // Runtime kits can be newer than this host (or simply misspell a key).
+      // Check own keys so names such as __proto__ cannot mutate the registry.
+      if (
+        !Object.prototype.hasOwnProperty.call(
+          registry,
+          registration.extensionPoint,
+        )
+      ) {
+        console.error(
+          `component kit "${componentKit.name}" registers unknown extension point "${registration.extensionPoint}". This host cannot use it; skipping the registration.`,
+        );
+        continue;
+      }
       const declared =
         registration.builtAgainstSharedSurfaceMinor ??
         componentKit.builtAgainstSharedSurfaceMinor;
@@ -388,7 +570,12 @@ const buildComponentRegistry = (
         currentPriority === undefined ||
         registration.priority <= currentPriority
       ) {
-        registry[registration.extensionPoint] = registration.component as never;
+        // Written through a widened view: indexing the registry by the key
+        // union makes TypeScript intersect every slot's component type, which
+        // grows past its union limit as slots are added.
+        (registry as Record<keyof ComponentRegistry, unknown>)[
+          registration.extensionPoint
+        ] = registration.component;
         selectedPriorities[registration.extensionPoint] = registration.priority;
       }
     }

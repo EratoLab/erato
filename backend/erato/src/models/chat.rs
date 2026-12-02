@@ -4,10 +4,12 @@ use crate::db::entity_ext::prelude::*;
 use crate::metrics_constants::{
     POSTGRES_QUERY_ARCHIVE_DELEGATED_DESCENDANTS, POSTGRES_QUERY_ARCHIVE_STALE_DELEGATED_RUNS,
     POSTGRES_QUERY_CHAT_GENERATION_IS_RUNNING, POSTGRES_QUERY_COUNT_BACKGROUND_DELEGATED_RUNS,
-    POSTGRES_QUERY_COUNT_RECENT_CHATS, POSTGRES_QUERY_FREQUENT_ASSISTANTS,
+    POSTGRES_QUERY_COUNT_RECENT_CHATS, POSTGRES_QUERY_DELEGATED_RUN_OUTCOME,
+    POSTGRES_QUERY_DELEGATION_RETRY_IN_FLIGHT, POSTGRES_QUERY_FREQUENT_ASSISTANTS,
     POSTGRES_QUERY_LIST_GENERATING_CHATS, POSTGRES_QUERY_LIST_RECENT_CHATS,
+    POSTGRES_QUERY_MARK_RUN_ADOPTED, POSTGRES_QUERY_REDELIVER_BRANCHED_RESULTS,
 };
-use crate::models::message::{DelegationRunMode, GenerationParameters};
+use crate::models::message::{GenerationParameters, ProvenanceRunMode};
 use crate::models::pagination;
 use crate::policy::prelude::*;
 use crate::query_metrics::named_statement_from_sql_and_values;
@@ -17,7 +19,7 @@ use sea_orm::TransactionTrait;
 use sea_orm::prelude::*;
 use sea_orm::{
     ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, FromQueryResult, QueryFilter,
-    QueryOrder,
+    QueryOrder, QuerySelect,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::types::chrono::Utc;
@@ -120,9 +122,39 @@ pub struct TaskSpec {
     /// provenance envelope because nothing in SQL reads them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facet_ids: Vec<String>,
+    /// The MCP allowlist of the turn that planned the run, `None` meaning
+    /// unrestricted. Every turn of the run is offered only MCP tools that
+    /// both this list and its own facets allow, so a task child never
+    /// reaches further than the turn that planned it. Set only on task runs
+    /// (`DelegateRoute::Task`): a mention run stores `None` and runs with the
+    /// mentioned assistant's own tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_mcp_allowlist: Option<Vec<String>>,
+    /// The MCP servers the planning turn's assistant was restricted to,
+    /// `None` meaning unrestricted. Kept on the run because a `bare` child
+    /// has no assistant of its own to carry the restriction. Task runs only,
+    /// like `parent_mcp_allowlist`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_mcp_server_ids: Option<Vec<String>>,
+    /// Server-executed (MCP) tool calls this run may make, resolved from the
+    /// config and the planning facets when it was launched. Resolved at
+    /// launch rather than read live: the run must be bounded by what was
+    /// agreed when it started, not by whatever the config says later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_server_tool_calls_per_task: Option<u32>,
+    /// Client-executed tool calls this run may make. Independent of the
+    /// server budget: neither constrains the other and they are never summed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_client_tool_calls_per_task: Option<u32>,
     /// Whether the run speaks as the origin chat's assistant or the bare model.
     #[serde(default)]
     pub persona: TaskPersona,
+    /// The model the run was launched on. Resolved once at launch so later
+    /// turns, an adoption and a retry keep it rather than falling back to
+    /// whatever default applies by then. Absent on runs launched before the
+    /// model was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<TaskModel>,
     /// How a completed async result re-enters the origin chat.
     #[serde(default)]
     pub scheduling: TaskScheduling,
@@ -130,6 +162,69 @@ pub struct TaskSpec {
     /// branches on, rather than inferring the route from a null assistant.
     #[serde(default)]
     pub route: DelegateRoute,
+    /// The origin `delegate_task` / `delegate_to_assistant` call this run
+    /// answers. Persisted at launch because the delivery path, the backstop
+    /// sweep and a retry all need it, and the sweep runs on runs whose own
+    /// tail never got to write anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_tool_call_id: Option<String>,
+    /// The client tools this run may call on its parent's executor, written
+    /// once at launch. The only way a delegated run is ever offered a client
+    /// tool, and never written for a retry or a mention run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_grant: Option<ClientToolGrant>,
+    /// Set on a client task, whether or not it got a grant, so its result can
+    /// say how it ran and why it had no client tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_task: Option<ClientTaskNote>,
+}
+
+/// A server-asserted grant: the tools a client task may call on the executor
+/// that served the turn which planned it, for as long as that turn owns the
+/// client context. Calls are live unless their tool is in `durable_tools`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClientToolGrant {
+    /// Qualified (`namespace/name`) names.
+    pub tools: Vec<String>,
+    /// The qualified names among `tools` whose calls wait durably for a
+    /// client. Absent on every grant written before the slow path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub durable_tools: Vec<String>,
+    pub binding: crate::services::client_operations::ExecutorBinding,
+    pub owner_chat_id: Uuid,
+    /// The parent's assistant row; the grant holds while its generation runs.
+    pub owner_message_id: Uuid,
+    /// Opaque client context version from the owner turn's action-facet
+    /// arguments, written into each call's input in place of the model's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_ref: Option<String>,
+    /// The page that launched the task said the app behind `binding` runs in
+    /// strict mode. Kept beside the binding, never in it: claims compare the
+    /// binding as a whole. Absent on grants written before ERMAIN-1155.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict_mode: bool,
+}
+
+/// What a client task's result reports about its client side.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClientTaskNote {
+    pub host_context: erato_config::config::ClientToolHostContext,
+    /// Set when the run mode the model asked for was changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_mode: Option<String>,
+    /// Why the task got no client tools, when it got none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// The chat provider a delegated run runs on.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskModel {
+    pub chat_provider_id: String,
+    /// The model the run was set up for but the user may not use;
+    /// `chat_provider_id` is then the model it fell back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_chat_provider_id: Option<String>,
 }
 
 /// The offer route a delegated run came from.
@@ -168,6 +263,13 @@ pub struct ChatProvenance {
     /// The assistant bound to the origin chat at spawn time, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_assistant_id: Option<Uuid>,
+    /// Delegation only, awaited runs only: the origin's assistant row whose
+    /// approval part carries this run's parked request. The link exists so a
+    /// decision taken on this chat's own card can be refused while the origin
+    /// still owns the question — without it the same approval could be
+    /// answered twice, once on each surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_message_id: Option<Uuid>,
     /// History before this instant belongs to a different assistant context:
     /// when the replay anchor predates it, prompt composition re-injects the
     /// current assistant's head and strips the replayed system plane.
@@ -189,14 +291,141 @@ pub struct ChatProvenance {
     /// Legacy counterpart of `legacy_expected_output`.
     #[serde(rename = "constraints", default, skip_serializing)]
     pub legacy_constraints: Option<String>,
-    /// Delegation only: `Some(Background)` for a run the origin turn did not
-    /// await — its result never flowed back. Feeds the run's preamble wording
-    /// and, later, the accounting of concurrently running background runs.
-    /// Awaited runs store nothing, so their envelopes stay byte-identical to
-    /// those written before the field existed.
+    /// Delegation only: `Some(Background)` or `Some(Async)` for a run the
+    /// origin turn did not await. A background run's result never flows back;
+    /// an async run's is delivered into the origin chat as its own row later.
+    /// Feeds the run's preamble wording and the accounting of concurrently
+    /// running detached runs. Awaited runs store nothing, so their envelopes
+    /// stay byte-identical to those written before the field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_mode: Option<DelegationRunMode>,
+    pub run_mode: Option<ProvenanceRunMode>,
+    /// Delegation only, `async` runs only: how this run's result is getting
+    /// back to the chat it was started from.
+    ///
+    /// Lives in `provenance` rather than beside the task spec because SQL
+    /// reads it: the backstop sweep scans for deliveries that never completed,
+    /// and the listing reports whether an origin still has work in flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_delivery: Option<ResultDelivery>,
+    /// Delegation only: the failed run this one was started to replace.
+    /// Written once, at creation, on the NEW child - a retried run's own
+    /// envelope is never touched, so the failure stays on the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<Uuid>,
 }
+
+/// Where a finished `async` task's result has got to on its way back to the
+/// origin chat.
+///
+/// The states are a one-way ladder, and two of them are easy to misread:
+/// `delivered` means the result row is in the conversation but nothing has
+/// reacted to it yet, and `reacted` means a turn has. That split is what lets
+/// a crash-appended row be picked up later by whatever request comes next.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResultDelivery {
+    pub state: ResultDeliveryState,
+    /// Stable id for this delivery attempt; the idempotency key that stops a
+    /// re-run of the delivery path appending the same result twice.
+    pub delivery_id: Uuid,
+    /// The child's own assistant row carrying the answer to deliver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_message_id: Option<Uuid>,
+    /// Terminal status of the run being delivered, from the D-K vocabulary.
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The fencing token on the `claimed -> delivered` compare-and-set.
+    ///
+    /// A fresh v4 per claim *attempt*, not a replica id: two attempts from one
+    /// process must not collide, which is exactly what a pod name cannot
+    /// distinguish. A claim the backstop sweep judged stale and requeued cannot
+    /// then finish under the later claimant's state, because the stalled
+    /// holder's own compare-and-set still names the token it was given and no
+    /// longer matches. `claimed_at` is left to mean only "when", so the sweep
+    /// can use it as a staleness clock without the two jobs interfering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_at: Option<DateTimeWithTimeZone>,
+    /// The `task_result` row appended to the origin chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<Uuid>,
+    /// The assistant row that reacted to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction_message_id: Option<Uuid>,
+    /// Delivery attempts made, including ones deferred because the origin was
+    /// busy.
+    #[serde(default)]
+    pub attempts: u32,
+    /// How many times this result has been delivered again after the origin
+    /// branched away from an earlier delivery.
+    #[serde(default)]
+    pub redeliveries: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redelivery_of: Option<Uuid>,
+    /// Matches `ContentPartTaskResult::sequence`.
+    #[serde(default)]
+    pub sequence: u32,
+    /// The run's model, settled when the delivery is recorded like the
+    /// status: the sweep that may append it has no config to name it with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<crate::services::delegation::TaskModelReport>,
+    pub at: DateTimeWithTimeZone,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultDeliveryState {
+    /// Waiting for an origin that is free to take it.
+    Pending,
+    /// A process has taken it and is appending; a claim that goes stale is
+    /// returned to `pending` by the backstop sweep.
+    Claimed,
+    /// The `task_result` row is in the conversation. Nothing has reacted yet.
+    Delivered,
+    /// A turn has reacted to the result.
+    Reacted,
+    /// The origin moved on — it was archived, or branched away from the row
+    /// this result was delivered onto.
+    Superseded,
+    /// The result cannot be delivered at all.
+    Failed,
+}
+
+impl ResultDeliveryState {
+    /// The wire spelling, matching what the sweep's SQL predicate compares
+    /// against the stored JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ResultDeliveryState::Pending => "pending",
+            ResultDeliveryState::Claimed => "claimed",
+            ResultDeliveryState::Delivered => "delivered",
+            ResultDeliveryState::Reacted => "reacted",
+            ResultDeliveryState::Superseded => "superseded",
+            ResultDeliveryState::Failed => "failed",
+        }
+    }
+}
+
+/// Why a delivery ended where it did, when the reason is the delivery path's own
+/// rather than the run's.
+///
+/// Consts rather than literals at the write sites because these strings are a
+/// wire vocabulary the frontend renders and two independent writers produce
+/// them: the live delivery path and the backstop sweep. A literal in one of the
+/// two is how they drift.
+///
+/// `result_missing` is deliberately absent: it comes from the run's own
+/// vocabulary, `DelegationRunReason::ResultMissing`.
+/// `origin_branched` belongs to the redelivery path and stays there.
+pub(crate) const DELIVERY_REASON_ORIGIN_MISSING: &str = "origin_missing";
+pub(crate) const DELIVERY_REASON_OWNER_MISMATCH: &str = "owner_mismatch";
+pub(crate) const DELIVERY_REASON_ORIGIN_ARCHIVED: &str = "origin_archived";
+/// The child itself was archived while still owing its result. Terminal: an
+/// archived run is finished by construction, so nothing will ever deliver it,
+/// and leaving it `pending` would pin the origin's "runs in flight" indicator
+/// on forever.
+pub(crate) const DELIVERY_REASON_CHILD_ARCHIVED: &str = "child_archived";
 
 impl ChatProvenanceKind {
     /// The wire spelling of the kind, matching what the listing query reads
@@ -257,7 +486,8 @@ impl From<&chats::Model> for Resource {
 /// If `assistant_id` is provided when creating a new chat, the assistant configuration will be stored.
 /// `mcp_write_tools_enabled`, `disabled_mcp_server_ids` and
 /// `disabled_mcp_tools` seed the new chat's tool settings; `None` keeps the
-/// column default.
+/// column default. `created_via` records the surface a new chat is created
+/// from.
 ///
 /// Returns a tuple of (chat model, creation status) where the status indicates whether
 /// the chat was newly created or already existed.
@@ -273,6 +503,7 @@ pub async fn get_or_create_chat(
     mcp_write_tools_enabled: Option<bool>,
     disabled_mcp_server_ids: Option<Vec<String>>,
     disabled_mcp_tools: Option<Vec<String>>,
+    created_via: ChatCreatedVia,
 ) -> Result<(chats::Model, ChatCreationStatus), Report> {
     if let Some(existing_chat_id) = existing_chat_id {
         let existing_chat: Option<chats::Model> =
@@ -283,43 +514,91 @@ pub async fn get_or_create_chat(
         authorize!(policy, subject, &existing_chat, Action::Read)?;
         Ok((existing_chat, ChatCreationStatus::Existing))
     } else {
-        // Authorize that user is allowed to create a chat
-        authorize!(policy, subject, &Resource::ChatSingleton, Action::Create)?;
-
-        // Build assistant_configuration JSON if assistant_id is provided.
-        // Row-state invariant: a chat with no assistant stores SQL NULL here,
-        // never an empty envelope `{}` — the generated `assistant_id` column
-        // reads the same either way, but only one of the two shapes is written.
-        let assistant_configuration = if let Some(aid) = assistant_id {
-            Some(ChatConfiguration::new(*aid).to_json()?)
-        } else {
-            None
-        };
-
-        let new_chat = chats::ActiveModel {
-            owner_user_id: ActiveValue::Set(owner_user_id.to_owned()),
-            assistant_configuration: ActiveValue::Set(assistant_configuration),
-            title_by_user_provided: ActiveValue::Set(title_by_user_provided),
-            mcp_write_tools_enabled: mcp_write_tools_enabled
-                .map(ActiveValue::Set)
-                .unwrap_or(ActiveValue::NotSet),
-            disabled_mcp_server_ids: disabled_mcp_server_ids
-                .map(|ids| ActiveValue::Set(dedup_keep_order(ids)))
-                .unwrap_or(ActiveValue::NotSet),
-            disabled_mcp_tools: disabled_mcp_tools
-                .map(|patterns| ActiveValue::Set(dedup_keep_order(patterns)))
-                .unwrap_or(ActiveValue::NotSet),
-            ..Default::default()
-        };
-        let observation = policy.observe_facts().await?;
-        let txn = conn.begin().await?;
-        let created_chat = chats::Entity::insert(new_chat)
-            .exec_with_returning(&txn)
-            .await?;
-        txn.commit().await?;
-        policy.seed_committed_chat(&created_chat, observation).await;
-        Ok((created_chat, ChatCreationStatus::Created))
+        create_seeded_chat(
+            conn,
+            policy,
+            subject,
+            owner_user_id,
+            assistant_id,
+            title_by_user_provided,
+            mcp_write_tools_enabled,
+            disabled_mcp_server_ids,
+            disabled_mcp_tools,
+            None,
+            created_via,
+        )
+        .await
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn create_seeded_chat(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    owner_user_id: &str,
+    assistant_id: Option<&Uuid>,
+    title_by_user_provided: Option<String>,
+    mcp_write_tools_enabled: Option<bool>,
+    disabled_mcp_server_ids: Option<Vec<String>>,
+    disabled_mcp_tools: Option<Vec<String>>,
+    efforts: Option<&std::collections::HashMap<String, EffortChoice>>,
+    created_via: ChatCreatedVia,
+) -> Result<(chats::Model, ChatCreationStatus), Report> {
+    // Authorize that user is allowed to create a chat
+    authorize!(policy, subject, &Resource::ChatSingleton, Action::Create)?;
+
+    // Build assistant_configuration JSON if assistant_id is provided.
+    // Row-state invariant: a chat with no assistant stores SQL NULL here,
+    // never an empty envelope `{}` — the generated `assistant_id` column
+    // reads the same either way, but only one of the two shapes is written.
+    let assistant_configuration = if let Some(aid) = assistant_id {
+        crate::models::assistant::get_assistant_by_id(conn, policy, subject, *aid).await?;
+        Some(ChatConfiguration::new(*aid).to_json()?)
+    } else {
+        None
+    };
+
+    let mut new_chat = chats::ActiveModel {
+        owner_user_id: ActiveValue::Set(owner_user_id.to_owned()),
+        assistant_configuration: ActiveValue::Set(assistant_configuration),
+        title_by_user_provided: ActiveValue::Set(title_by_user_provided),
+        mcp_write_tools_enabled: mcp_write_tools_enabled
+            .map(ActiveValue::Set)
+            .unwrap_or(ActiveValue::NotSet),
+        disabled_mcp_server_ids: disabled_mcp_server_ids
+            .map(|ids| ActiveValue::Set(dedup_keep_order(ids)))
+            .unwrap_or(ActiveValue::NotSet),
+        disabled_mcp_tools: disabled_mcp_tools
+            .map(|patterns| ActiveValue::Set(dedup_keep_order(patterns)))
+            .unwrap_or(ActiveValue::NotSet),
+        created_via: ActiveValue::Set(created_via.as_str().to_owned()),
+        ..Default::default()
+    };
+    if let Some(efforts) = efforts {
+        let overrides: std::collections::HashMap<_, _> = efforts
+            .iter()
+            .filter_map(|(id, choice)| choice.0.map(|value| (id, value)))
+            .collect();
+        new_chat.reasoning_efforts = ActiveValue::Set(serde_json::to_value(overrides)?);
+    }
+    let observation = policy.observe_facts().await?;
+    let txn = conn.begin().await?;
+    if let Some(id) = assistant_id {
+        // Serialize creation with an archive racing the access check.
+        Assistants::find_by_id(*id)
+            .filter(crate::db::entity::assistants::Column::ArchivedAt.is_null())
+            .lock_shared()
+            .one(&txn)
+            .await?
+            .ok_or_else(|| eyre!("Assistant not found or archived"))?;
+    }
+    let created_chat = chats::Entity::insert(new_chat)
+        .exec_with_returning(&txn)
+        .await?;
+    txn.commit().await?;
+    policy.seed_committed_chat(&created_chat, observation).await;
+    Ok((created_chat, ChatCreationStatus::Created))
 }
 
 /// Get all chats from the database.
@@ -346,6 +625,8 @@ pub async fn get_or_create_chat_by_previous_message_id(
     mcp_write_tools_enabled: Option<bool>,
     disabled_mcp_server_ids: Option<Vec<String>>,
     disabled_mcp_tools: Option<Vec<String>>,
+    efforts: Option<&std::collections::HashMap<String, EffortChoice>>,
+    created_via: ChatCreatedVia,
 ) -> Result<(chats::Model, ChatCreationStatus), Report> {
     if let Some(message_id) = previous_message_id {
         // Find the message to get its chat_id
@@ -370,22 +651,22 @@ pub async fn get_or_create_chat_by_previous_message_id(
             None, // mcp_write_tools_enabled is ignored when existing_chat_id is provided
             None, // disabled_mcp_server_ids is ignored when existing_chat_id is provided
             None, // disabled_mcp_tools is ignored when existing_chat_id is provided
+            created_via,
         )
         .await
     } else {
-        // No previous message ID, so create a new chat using get_or_create_chat
-        // Pass assistant_id here so it gets stored in the new chat's assistant_configuration
-        get_or_create_chat(
+        create_seeded_chat(
             conn,
             policy,
             subject,
-            None,
             owner_user_id,
             assistant_id,
             title_by_user_provided,
             mcp_write_tools_enabled,
             disabled_mcp_server_ids,
             disabled_mcp_tools,
+            efforts,
+            created_via,
         )
         .await
     }
@@ -407,7 +688,8 @@ pub fn chat_is_delegated_run(chat: &chats::Model) -> bool {
 /// `POST /me/chats` pattern) — this function only authorizes chat creation.
 /// The write toggle, the disabled servers and the disabled tools are copied
 /// from the parent row: a run spawned from a chat with writes off, or with a
-/// server or tool switched off, must not regain them.
+/// server or tool switched off, must not regain them. So is `created_via`, so
+/// a run lists under the same surface as the chat it was delegated from.
 ///
 /// `assistant_id` is `None` for a task child that runs on the bare model. The
 /// envelope then simply omits the key, which keeps the generated
@@ -435,6 +717,17 @@ pub async fn create_delegated_chat(
         provenance: Some(provenance),
         task,
     };
+    let created_via = match configuration
+        .provenance
+        .as_ref()
+        .and_then(|provenance| provenance.origin_chat_id)
+    {
+        Some(origin_chat_id) => Chats::find_by_id(origin_chat_id)
+            .one(conn)
+            .await?
+            .map(|origin_chat| origin_chat.created_via),
+        None => None,
+    };
     let new_chat = chats::ActiveModel {
         owner_user_id: ActiveValue::Set(owner_user_id.to_owned()),
         assistant_configuration: ActiveValue::Set(Some(configuration.to_json()?)),
@@ -442,6 +735,9 @@ pub async fn create_delegated_chat(
         mcp_write_tools_enabled: ActiveValue::Set(mcp_write_tools_enabled),
         disabled_mcp_server_ids: ActiveValue::Set(disabled_mcp_server_ids),
         disabled_mcp_tools: ActiveValue::Set(disabled_mcp_tools),
+        created_via: created_via
+            .map(ActiveValue::Set)
+            .unwrap_or(ActiveValue::NotSet),
         ..Default::default()
     };
     Ok(chats::Entity::insert(new_chat)
@@ -464,9 +760,8 @@ pub struct SeedStats {
 ///
 /// The copies get fresh ids, are rewired to each other via
 /// `previous_message_id`, form no sibling groups, and are all part of the
-/// active thread. Payload columns (`raw_message`, snapshots, parameters,
-/// metadata, file-upload ids) are copied verbatim and timestamps are
-/// preserved, so the copied history reads identically to the original. Each
+/// active thread. The copied history preserves timestamps and payloads, with
+/// message-level budget charges retained only on the original rows. Each
 /// distinct file id referenced by the copied messages gets a
 /// `chat_file_uploads` row on the target chat so file resolution works there.
 ///
@@ -498,6 +793,10 @@ pub async fn seed_chat_lineage(
     let mut file_ids: std::collections::BTreeSet<Uuid> = std::collections::BTreeSet::new();
     let mut previous_new_id: Option<Uuid> = None;
     for message in &lineage {
+        let mut generation_metadata = message.generation_metadata.clone();
+        if let Some(metadata) = &mut generation_metadata {
+            crate::models::message::remove_budget_metadata(metadata);
+        }
         let copy = messages::ActiveModel {
             chat_id: ActiveValue::Set(*target_chat_id),
             raw_message: ActiveValue::Set(message.raw_message.clone()),
@@ -509,10 +808,12 @@ pub async fn seed_chat_lineage(
             generation_input_messages: ActiveValue::Set(message.generation_input_messages.clone()),
             input_file_uploads: ActiveValue::Set(message.input_file_uploads.clone()),
             generation_parameters: ActiveValue::Set(message.generation_parameters.clone()),
-            generation_metadata: ActiveValue::Set(message.generation_metadata.clone()),
+            generation_metadata: ActiveValue::Set(generation_metadata),
             input_parameters: ActiveValue::Set(message.input_parameters.clone()),
             ..Default::default()
         };
+        // The message write indexes its persisted file references in the
+        // database. Only input attachments below become chat access grants.
         let inserted = messages::Entity::insert(copy)
             .exec_with_returning(conn)
             .await?;
@@ -554,11 +855,19 @@ pub fn resolve_chat_display_name(
     title_by_user_provided: Option<&str>,
     title_by_summary: Option<&str>,
 ) -> String {
+    chat_title(title_by_user_provided, title_by_summary)
+        .unwrap_or("Untitled Chat")
+        .to_string()
+}
+
+/// The chat's own title, if it has one: the user's, else the summary's.
+pub fn chat_title<'a>(
+    title_by_user_provided: Option<&'a str>,
+    title_by_summary: Option<&'a str>,
+) -> Option<&'a str> {
     title_by_user_provided
         .filter(|name| !name.trim().is_empty())
         .or(title_by_summary.filter(|name| !name.trim().is_empty()))
-        .unwrap_or("Untitled Chat")
-        .to_string()
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -598,6 +907,8 @@ pub struct RecentChat {
     /// Present while the chat's generation is stopped on an MCP tool approval
     /// awaiting the user's decision.
     pub pending_tool_approval_at: Option<DateTimeWithTimeZone>,
+    /// [`PARKED_DECISION_PARTS`] of the row the chat is parked on.
+    pub pending_approval_parts: Option<serde_json::Value>,
     /// Provenance kind when the chat was spawned from another chat
     /// (`delegation`, handoff kinds).
     pub provenance_kind: Option<String>,
@@ -620,6 +931,18 @@ pub struct RecentChat {
     /// columns, which retention clears shortly after a run ends — a
     /// background run's completion must stay reportable indefinitely.
     pub delegated_run_outcome: Option<String>,
+    /// Whether any async delegated run spawned from this chat is still owed
+    /// back to it: a child whose generation has not finished (running with a
+    /// fresh heartbeat, or parked on a tool approval), or whose result is
+    /// pending or claimed delivery. `delivered` is deliberately excluded — a
+    /// `silent` result sits in `delivered` until the user's next turn, and the
+    /// origin is not waiting on it.
+    pub delegated_runs_in_flight: bool,
+    /// The failed delegated run this one was started to replace; present only
+    /// on a retry child. Read out of the provenance envelope by the listing.
+    pub retry_of: Option<Uuid>,
+    /// Surface the chat was created from, as stored (see [`ChatCreatedVia`]).
+    pub created_via: String,
 }
 
 /// Statistics for a list of chats
@@ -660,11 +983,15 @@ struct ChatWithLatestMessage {
     assistant_id: Option<Uuid>,
     active_generation_started_at: Option<DateTimeWithTimeZone>,
     pending_tool_approval_at: Option<DateTimeWithTimeZone>,
+    pending_approval_parts: Option<serde_json::Value>,
     provenance_kind: Option<String>,
     provenance_run_mode: Option<String>,
     origin_chat_id: Option<Uuid>,
     origin_assistant_id: Option<Uuid>,
     delegated_run_outcome: Option<String>,
+    delegated_runs_in_flight: bool,
+    retry_of: Option<Uuid>,
+    created_via: String,
     // Latest message fields
     latest_message_at: DateTimeWithTimeZone,
 }
@@ -677,6 +1004,80 @@ pub enum RecentChatTypeFilter {
     Chat,
     /// Chats that are based on an assistant.
     Assistant,
+}
+
+/// Surface a chat was created from, stored in `chats.created_via`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatCreatedVia {
+    /// Created before the surface was recorded and not attributable since.
+    Legacy,
+    /// The web app.
+    Web,
+    /// The Outlook add-in.
+    Outlook,
+    /// The Word add-in.
+    Word,
+    /// The Excel add-in.
+    Excel,
+    /// The PowerPoint add-in.
+    #[serde(rename = "powerpoint")]
+    PowerPoint,
+    /// The host-neutral Office add-in page.
+    OfficeAddin,
+    /// The Erato tab in Microsoft Teams.
+    MsTeamsTab,
+    /// The Microsoft Teams bot.
+    MsTeamsBot,
+}
+
+impl ChatCreatedVia {
+    pub const ALL: [ChatCreatedVia; 9] = [
+        ChatCreatedVia::Legacy,
+        ChatCreatedVia::Web,
+        ChatCreatedVia::Outlook,
+        ChatCreatedVia::Word,
+        ChatCreatedVia::Excel,
+        ChatCreatedVia::PowerPoint,
+        ChatCreatedVia::OfficeAddin,
+        ChatCreatedVia::MsTeamsTab,
+        ChatCreatedVia::MsTeamsBot,
+    ];
+
+    /// Column value, matching the `chats_created_via_check` constraint.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChatCreatedVia::Legacy => "legacy",
+            ChatCreatedVia::Web => "web",
+            ChatCreatedVia::Outlook => "outlook",
+            ChatCreatedVia::Word => "word",
+            ChatCreatedVia::Excel => "excel",
+            ChatCreatedVia::PowerPoint => "powerpoint",
+            ChatCreatedVia::OfficeAddin => "office_addin",
+            ChatCreatedVia::MsTeamsTab => "ms_teams_tab",
+            ChatCreatedVia::MsTeamsBot => "ms_teams_bot",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<ChatCreatedVia> {
+        Self::ALL.into_iter().find(|via| via.as_str() == value)
+    }
+
+    /// Surface of a chat created over HTTP, from its `X-Erato-Platform` value.
+    /// `teams` over HTTP is always the tab: the Teams bot creates its chats
+    /// in-process with [`ChatCreatedVia::MsTeamsBot`]. Values that name no
+    /// surface fall back to the web app, like a missing header does.
+    pub fn from_platform(platform: &str) -> ChatCreatedVia {
+        match platform {
+            "outlook" => ChatCreatedVia::Outlook,
+            "word" => ChatCreatedVia::Word,
+            "excel" => ChatCreatedVia::Excel,
+            "powerpoint" => ChatCreatedVia::PowerPoint,
+            "addin-neutral" => ChatCreatedVia::OfficeAddin,
+            "teams" => ChatCreatedVia::MsTeamsTab,
+            _ => ChatCreatedVia::Web,
+        }
+    }
 }
 
 /// Filtering and pagination options for recent chat listing.
@@ -701,6 +1102,122 @@ pub struct RecentChatsFilter<'a> {
     /// composes with `include_delegated` rather than overriding it, so
     /// listing a chat's delegated runs requires both.
     pub origin_chat_id: Option<Uuid>,
+    /// If not empty, only chats created via one of these surfaces are returned.
+    pub created_via: &'a [ChatCreatedVia],
+    /// Chats created via one of these surfaces are left out.
+    pub exclude_created_via: &'a [ChatCreatedVia],
+}
+
+/// `AND "chats"."created_via" [NOT] IN (...)`, or nothing for an empty list.
+/// The values are the enum's fixed spellings, so they are inlined rather than
+/// bound.
+fn created_via_condition(values: &[ChatCreatedVia], negate: bool) -> String {
+    if values.is_empty() {
+        return String::new();
+    }
+    let list = values
+        .iter()
+        .map(|via| format!("'{}'", via.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let operator = if negate { "NOT IN" } else { "IN" };
+    format!("AND \"chats\".\"created_via\" {operator} ({list})")
+}
+
+/// SQL expression deriving a delegated run's terminal outcome from the chat's
+/// own messages. Shared verbatim by the recent-chats listing and the
+/// single-chat read below, so a runs-list badge and a retry gate can never
+/// disagree about one run.
+///
+/// Reads `latest_msg`, so every caller must also join
+/// [`latest_message_lateral`].
+///
+/// `generation_stale_after_secs` is interpolated rather than bound, matching
+/// the listing this was lifted from. The parameter keeps that exact name
+/// because the literal interpolates it by name; renaming it silently breaks
+/// the copy.
+fn delegated_run_outcome_expression(generation_stale_after_secs: u64) -> String {
+    format!(
+        r#"CASE
+                WHEN ("chats"."assistant_configuration" #>> '{{provenance,kind}}') IS DISTINCT FROM 'delegation'
+                    OR ("chats"."generation_state" = 'running'
+                        AND "chats"."generation_heartbeat_at" > now() - make_interval(secs => {generation_stale_after_secs}))
+                    OR "chats"."generation_state" = 'awaiting_approval'
+                THEN NULL
+                WHEN "chats"."generation_state" IS DISTINCT FROM 'errored'
+                    AND "latest_msg"."role" = 'assistant'
+                    AND NOT "latest_msg"."has_generation_error"
+                    AND "latest_msg"."has_text_answer"
+                    AND "latest_msg"."created_at" >= "chats"."created_at"
+                THEN 'completed'
+                ELSE 'failed'
+            END"#
+    )
+}
+
+/// The lateral join [`delegated_run_outcome_expression`] reads `latest_msg`
+/// from.
+///
+/// `INNER`, not `LEFT`, on purpose: a chat with no messages at all is invisible
+/// in the listing, so it must also be unretryable, or the badge and the gate
+/// would disagree about a run that never started. It contains no braces, so
+/// unlike the expression above it is a plain literal with nothing to escape.
+fn latest_message_lateral() -> &'static str {
+    r#"INNER JOIN LATERAL (
+            SELECT m.chat_id, m.id, m.created_at,
+                m.raw_message ->> 'role' AS "role",
+                ((m.generation_metadata -> 'error') IS NOT NULL
+                    AND m.generation_metadata -> 'error' <> 'null'::jsonb) AS "has_generation_error",
+                EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(
+                        CASE WHEN jsonb_typeof(m.raw_message -> 'content') = 'array'
+                            THEN m.raw_message -> 'content'
+                        END
+                    ) AS part
+                    WHERE part ->> 'content_type' = 'text'
+                        AND btrim(coalesce(part ->> 'text', '')) <> ''
+                ) AS "has_text_answer"
+            FROM messages m
+            WHERE m.chat_id = chats.id
+            ORDER BY m.created_at DESC
+            LIMIT 1
+        ) latest_msg ON true"#
+}
+
+/// At most one metadata-only row per requested chat crosses the DB boundary.
+#[derive(Debug, FromQueryResult)]
+struct LatestGenerationParameters {
+    chat_id: Uuid,
+    generation_parameters: Option<serde_json::Value>,
+}
+
+async fn latest_generation_parameters(
+    conn: &DatabaseConnection,
+    chat_ids: &[Uuid],
+) -> Result<Vec<LatestGenerationParameters>, Report> {
+    if chat_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(
+        LatestGenerationParameters::find_by_statement(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            r#"SELECT requested.chat_id, latest.generation_parameters
+               FROM unnest($1::uuid[]) AS requested(chat_id)
+               CROSS JOIN LATERAL (
+                   SELECT m.generation_parameters
+                   FROM messages m
+                   WHERE m.chat_id = requested.chat_id
+                     AND m.is_message_in_active_thread = TRUE
+                     AND m.generation_parameters IS NOT NULL
+                   ORDER BY m.created_at DESC
+                   LIMIT 1
+               ) latest"#,
+            [chat_ids.to_vec().into()],
+        ))
+        .all(conn)
+        .await?,
+    )
 }
 
 /// Get the most recent chats for a user.
@@ -742,6 +1259,11 @@ pub async fn get_recent_chats(
     } else {
         ""
     };
+    let created_via_conditions = format!(
+        "{} {}",
+        created_via_condition(filter.created_via, false),
+        created_via_condition(filter.exclude_created_via, true),
+    );
     let resolved_title_search_vector = r#"to_tsvector(
                 'simple'::regconfig,
                 COALESCE(
@@ -807,6 +1329,7 @@ pub async fn get_recent_chats(
             "chats"."disabled_mcp_server_ids",
             "chats"."disabled_mcp_tools",
             "chats"."assistant_id",
+            "chats"."created_via",
             CASE
                 WHEN "chats"."archived_at" IS NULL
                     AND "chats"."generation_state" = 'running'
@@ -818,47 +1341,50 @@ pub async fn get_recent_chats(
                     AND "chats"."generation_state" = 'awaiting_approval'
                 THEN "chats"."generation_ended_at"
             END AS "pending_tool_approval_at",
+            CASE
+                WHEN "chats"."archived_at" IS NULL
+                    AND "chats"."generation_state" = 'awaiting_approval'
+                THEN (
+                    SELECT {parked_decision_parts}
+                    FROM messages m
+                    WHERE m.chat_id = "chats"."id"
+                        AND m.is_message_in_active_thread
+                        AND m.generation_parameters IS NOT NULL
+                    ORDER BY m.created_at DESC
+                    LIMIT 1
+                )
+            END AS "pending_approval_parts",
             ("chats"."assistant_configuration" #>> '{{provenance,kind}}') AS "provenance_kind",
             ("chats"."assistant_configuration" #>> '{{provenance,run_mode}}') AS "provenance_run_mode",
             "chats"."origin_chat_id",
             (("chats"."assistant_configuration" #>> '{{provenance,origin_assistant_id}}'))::uuid AS "origin_assistant_id",
-            CASE
-                WHEN ("chats"."assistant_configuration" #>> '{{provenance,kind}}') IS DISTINCT FROM 'delegation'
-                    OR ("chats"."generation_state" = 'running'
-                        AND "chats"."generation_heartbeat_at" > now() - make_interval(secs => {generation_stale_after_secs}))
-                    OR "chats"."generation_state" = 'awaiting_approval'
-                THEN NULL
-                WHEN "chats"."generation_state" IS DISTINCT FROM 'errored'
-                    AND "latest_msg"."role" = 'assistant'
-                    AND NOT "latest_msg"."has_generation_error"
-                    AND "latest_msg"."has_text_answer"
-                    AND "latest_msg"."created_at" >= "chats"."created_at"
-                THEN 'completed'
-                ELSE 'failed'
-            END AS "delegated_run_outcome",
+            (("chats"."assistant_configuration" #>> '{{provenance,retry_of}}'))::uuid AS "retry_of",
+            {outcome_expression} AS "delegated_run_outcome",
+            EXISTS (
+                SELECT 1
+                FROM "chats" AS "child"
+                WHERE "child"."origin_chat_id" = "chats"."id"
+                    AND "child"."owner_user_id" = "chats"."owner_user_id"
+                    AND ("child"."assistant_configuration" #>> '{{provenance,kind}}') = '{delegation}'
+                    AND ("child"."assistant_configuration" #>> '{{provenance,run_mode}}') = '{async_mode}'
+                    AND (
+                        COALESCE(
+                            "child"."generation_state" = 'awaiting_approval'
+                            OR (
+                                "child"."generation_state" = 'running'
+                                AND "child"."generation_heartbeat_at" > now() - make_interval(secs => {generation_stale_after_secs})
+                            ),
+                            FALSE
+                        )
+                        OR ("child"."assistant_configuration" #>> '{{provenance,result_delivery,state}}')
+                            IN ('{pending}', '{claimed}')
+                    )
+            ) AS "delegated_runs_in_flight",
             "latest_msg"."created_at" AS "latest_message_at"
         FROM "chats"
-        INNER JOIN LATERAL (
-            SELECT m.chat_id, m.id, m.created_at,
-                m.raw_message ->> 'role' AS "role",
-                ((m.generation_metadata -> 'error') IS NOT NULL
-                    AND m.generation_metadata -> 'error' <> 'null'::jsonb) AS "has_generation_error",
-                EXISTS (
-                    SELECT 1
-                    FROM jsonb_array_elements(
-                        CASE WHEN jsonb_typeof(m.raw_message -> 'content') = 'array'
-                            THEN m.raw_message -> 'content'
-                        END
-                    ) AS part
-                    WHERE part ->> 'content_type' = 'text'
-                        AND btrim(coalesce(part ->> 'text', '')) <> ''
-                ) AS "has_text_answer"
-            FROM messages m
-            WHERE m.chat_id = chats.id
-            ORDER BY m.created_at DESC
-            LIMIT 1
-        ) latest_msg ON true
+        {latest_message_lateral}
         WHERE "chats"."owner_user_id" = $1
+            {}
             {}
             {}
             {}
@@ -874,7 +1400,19 @@ pub async fn get_recent_chats(
         origin_condition(4 + search_param_count),
         pinned_condition,
         chat_type_condition,
-        delegated_condition
+        delegated_condition,
+        created_via_conditions,
+        // The typed spellings rather than bare literals, for the same reason
+        // `ResultDeliveryState::as_str` exists: this predicate and the delivery
+        // writers compare the same strings, and a literal in one of the two is
+        // how they drift.
+        delegation = ChatProvenanceKind::Delegation.as_str(),
+        async_mode = ProvenanceRunMode::Async.as_str(),
+        pending = ResultDeliveryState::Pending.as_str(),
+        claimed = ResultDeliveryState::Claimed.as_str(),
+        outcome_expression = delegated_run_outcome_expression(generation_stale_after_secs),
+        latest_message_lateral = latest_message_lateral(),
+        parked_decision_parts = PARKED_DECISION_PARTS,
     );
 
     let mut query_values = vec![
@@ -926,6 +1464,7 @@ pub async fn get_recent_chats(
                         {}
                         {}
                         {}
+                        {}
                 ) AS sub_query
                 "#,
                 archived_condition,
@@ -933,7 +1472,8 @@ pub async fn get_recent_chats(
                 origin_condition(2 + search_param_count),
                 pinned_condition,
                 chat_type_condition,
-                delegated_condition
+                delegated_condition,
+                created_via_conditions
             );
 
             #[derive(Debug, FromQueryResult)]
@@ -1052,49 +1592,31 @@ pub async fn get_recent_chats(
         selected_facets: Option<Vec<String>>,
     }
 
-    // Batch query: Get the most recent message with generation_parameters for each chat
-    // We query all messages that could be the "last" one, then pick the latest per chat in memory
-    let last_generation_info_map: HashMap<Uuid, LastGenerationInfo> = if !authorized_chat_ids
-        .is_empty()
-    {
-        let messages_with_params: Vec<messages::Model> = Messages::find()
-            .filter(messages::Column::ChatId.is_in(authorized_chat_ids.clone()))
-            .filter(messages::Column::IsMessageInActiveThread.eq(true))
-            .filter(messages::Column::GenerationParameters.is_not_null())
-            .order_by_desc(messages::Column::CreatedAt)
-            .all(conn)
-            .await?;
-
-        // Group by chat_id and take the first (most recent) for each
-        let mut map: HashMap<Uuid, LastGenerationInfo> = HashMap::new();
-        for msg in messages_with_params {
-            // Only insert if we haven't seen this chat_id yet (first = most recent due to ORDER BY)
-            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(msg.chat_id) {
-                let generation_info = msg
+    // PostgreSQL returns at most one metadata-only row per authorized chat.
+    let last_generation_info_map: HashMap<Uuid, LastGenerationInfo> =
+        latest_generation_parameters(conn, &authorized_chat_ids)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let info = row
                     .generation_parameters
                     .and_then(|params| serde_json::from_value::<GenerationParameters>(params).ok())
-                    .map(|gp| {
-                        let selected_facets: Vec<String> = gp
-                            .selected_facets
-                            .into_iter()
-                            .filter_map(|(id, enabled)| enabled.then_some(id))
-                            .collect();
-                        LastGenerationInfo {
-                            provider_id: gp.generation_chat_provider_id,
-                            selected_facets: Some(selected_facets),
-                        }
+                    .map(|gp| LastGenerationInfo {
+                        provider_id: gp.generation_chat_provider_id,
+                        selected_facets: Some(
+                            gp.selected_facets
+                                .into_iter()
+                                .filter_map(|(id, enabled)| enabled.then_some(id))
+                                .collect(),
+                        ),
                     })
                     .unwrap_or(LastGenerationInfo {
                         provider_id: None,
                         selected_facets: None,
                     });
-                e.insert(generation_info);
-            }
-        }
-        map
-    } else {
-        HashMap::new()
-    };
+                (row.chat_id, info)
+            })
+            .collect();
 
     // Assemble the final results using the pre-fetched data
     let recent_chats: Vec<RecentChat> = authorized_chats
@@ -1131,6 +1653,7 @@ pub async fn get_recent_chats(
                 assistant_name,
                 active_generation_started_at: chat_with_msg.active_generation_started_at,
                 pending_tool_approval_at: chat_with_msg.pending_tool_approval_at,
+                pending_approval_parts: chat_with_msg.pending_approval_parts.clone(),
                 provenance_kind: chat_with_msg.provenance_kind.clone(),
                 provenance_run_mode: chat_with_msg.provenance_run_mode.clone(),
                 origin_chat_id: chat_with_msg.origin_chat_id,
@@ -1139,6 +1662,9 @@ pub async fn get_recent_chats(
                     .and_then(|origin_id| origin_titles_map.get(&origin_id).cloned()),
                 origin_assistant_id: chat_with_msg.origin_assistant_id,
                 delegated_run_outcome: chat_with_msg.delegated_run_outcome.clone(),
+                delegated_runs_in_flight: chat_with_msg.delegated_runs_in_flight,
+                retry_of: chat_with_msg.retry_of,
+                created_via: chat_with_msg.created_via.clone(),
             }
         })
         .collect();
@@ -1159,6 +1685,9 @@ pub async fn get_recent_chats(
 /// hide it by default, so opening one by link has no row to read from.
 #[derive(Debug, Clone)]
 pub struct ChatDetail {
+    pub reasoning_efforts: serde_json::Value,
+    pub last_chat_provider_id: Option<String>,
+    pub last_selected_facets: Option<Vec<String>>,
     pub id: Uuid,
     pub title_by_summary: Option<String>,
     pub title_by_user_provided: Option<String>,
@@ -1184,6 +1713,27 @@ pub struct ChatDetail {
     pub expected_output: Option<String>,
     /// Delegation only: the limits the delegate must work within.
     pub constraints: Option<String>,
+    /// Surface the chat was created from.
+    pub created_via: ChatCreatedVia,
+}
+
+pub async fn get_readable_chat(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    chat_id: &Uuid,
+) -> Result<chats::Model, Report> {
+    authorize!(
+        policy,
+        subject,
+        &Resource::Chat(chat_id.as_hyphenated().to_string()),
+        Action::Read
+    )?;
+
+    policy
+        .load_chat_model(conn, *chat_id)
+        .await?
+        .ok_or_else(|| eyre!("Chat with ID {} not found", chat_id))
 }
 
 /// Load one chat, authorized the same way its message history is.
@@ -1198,17 +1748,7 @@ pub async fn get_chat_detail(
     subject: &Subject,
     chat_id: &Uuid,
 ) -> Result<ChatDetail, Report> {
-    authorize!(
-        policy,
-        subject,
-        &Resource::Chat(chat_id.as_hyphenated().to_string()),
-        Action::Read
-    )?;
-
-    let chat = policy
-        .load_chat_model(conn, *chat_id)
-        .await?
-        .ok_or_else(|| eyre!("Chat with ID {} not found", chat_id))?;
+    let chat = get_readable_chat(conn, policy, subject, chat_id).await?;
 
     let assistant_name = match chat.assistant_id {
         Some(assistant_id) => Assistants::find_by_id(assistant_id)
@@ -1240,8 +1780,28 @@ pub async fn get_chat_detail(
         None => None,
     };
 
+    let latest = latest_generation_parameters(conn, &[*chat_id])
+        .await?
+        .into_iter()
+        .next()
+        .and_then(|row| row.generation_parameters)
+        .and_then(|params| serde_json::from_value::<GenerationParameters>(params).ok());
+    let last_chat_provider_id = latest
+        .as_ref()
+        .and_then(|gp| gp.generation_chat_provider_id.clone());
+    let last_selected_facets = latest.map(|gp| {
+        gp.selected_facets
+            .into_iter()
+            .filter_map(|(id, enabled)| enabled.then_some(id))
+            .collect()
+    });
+
     Ok(ChatDetail {
+        reasoning_efforts: chat.reasoning_efforts,
+        last_chat_provider_id,
+        last_selected_facets,
         id: chat.id,
+        created_via: ChatCreatedVia::parse(&chat.created_via).unwrap_or(ChatCreatedVia::Legacy),
         title_resolved: resolve_chat_display_name(
             chat.title_by_user_provided.as_deref(),
             chat.title_by_summary.as_deref(),
@@ -1287,7 +1847,19 @@ pub struct GeneratingChatRow {
     pub generation_ended_at: Option<DateTimeWithTimeZone>,
     pub title_by_user_provided: Option<String>,
     pub title_by_summary: Option<String>,
+    /// Wire spelling of `GenerationParameters.initiator` on the chat's latest
+    /// active-thread generation. None for a generation that predates the
+    /// field, and for every ordinary user turn — which writes nothing, because
+    /// the field is `skip_serializing_if = "Option::is_none"`.
+    pub initiator: Option<String>,
+    /// [`PARKED_DECISION_PARTS`] of the row the chat is parked on.
+    pub pending_approval_parts: Option<serde_json::Value>,
 }
+
+/// SQL selecting the parts of `m`, a parked row, that say whether it still asks
+/// the user anything: its approval requests and the decisions after them, in
+/// their order. Tool output, the bulk of a row, stays in the database.
+pub(crate) const PARKED_DECISION_PARTS: &str = r#"jsonb_path_query_array(m.raw_message -> 'content', '$[*] ? (@.content_type == "tool_approval_request" || @.content_type == "tool_approval" || @.content_type == "tool_rejection")')"#;
 
 /// Get the chats of a user whose generation is currently running (with a
 /// fresh heartbeat), reached a terminal state within the retention window, or
@@ -1300,7 +1872,8 @@ pub async fn get_generating_chats(
     stale_after_secs: u64,
     terminal_retention_secs: u64,
 ) -> Result<Vec<GeneratingChatRow>, Report> {
-    let sql = r#"
+    let sql = format!(
+        r#"
         SELECT
             "chats"."id",
             "chats"."generation_state",
@@ -1308,7 +1881,21 @@ pub async fn get_generating_chats(
             "chats"."generation_ended_at",
             "chats"."title_by_user_provided",
             "chats"."title_by_summary"
+            ,"latest_gen"."initiator"
+            ,"latest_gen"."pending_approval_parts"
         FROM "chats"
+        LEFT JOIN LATERAL (
+            SELECT m.generation_parameters ->> 'initiator' AS "initiator",
+                CASE WHEN "chats"."generation_state" = 'awaiting_approval'
+                    THEN {parked_decision_parts}
+                END AS "pending_approval_parts"
+            FROM messages m
+            WHERE m.chat_id = "chats"."id"
+                AND m.is_message_in_active_thread
+                AND m.generation_parameters IS NOT NULL
+            ORDER BY m.created_at DESC
+            LIMIT 1
+        ) latest_gen ON true
         WHERE "chats"."owner_user_id" = $1
             AND "chats"."archived_at" IS NULL
             AND "chats"."generation_started_at" IS NOT NULL
@@ -1323,7 +1910,9 @@ pub async fn get_generating_chats(
                     AND "chats"."generation_ended_at" > now() - make_interval(secs => $3::double precision)
                 )
             )
-        "#;
+        "#,
+        parked_decision_parts = PARKED_DECISION_PARTS,
+    );
 
     let rows = GeneratingChatRow::find_by_statement(named_statement_from_sql_and_values(
         sea_orm::DatabaseBackend::Postgres,
@@ -1360,6 +1949,7 @@ pub async fn get_frequent_assistants(
     owner_user_id: &str,
     limit: u64,
     days: u32,
+    hub_enabled: bool,
 ) -> Result<Vec<FrequentAssistant>, Report> {
     // Use raw SQL to efficiently query and group by assistant_id
     // This query:
@@ -1381,23 +1971,27 @@ pub async fn get_frequent_assistants(
             sea_orm::DatabaseBackend::Postgres,
             POSTGRES_QUERY_FREQUENT_ASSISTANTS,
             r#"
-                SELECT 
-                    (assistant_configuration->>'assistant_id')::uuid as assistant_id,
-                    COUNT(*) as usage_count
-                FROM chats
-                WHERE owner_user_id = $1
-                    AND assistant_configuration IS NOT NULL
-                    AND assistant_configuration->>'assistant_id' IS NOT NULL
-                    AND (assistant_configuration #>> '{provenance,kind}') IS DISTINCT FROM 'delegation'
-                    AND created_at >= $2
-                GROUP BY assistant_configuration->>'assistant_id'
-                ORDER BY usage_count DESC
+                SELECT a.id AS assistant_id, COUNT(*) AS usage_count
+                FROM chats c
+                LEFT JOIN assistant_hub_assistant_versions old ON old.assistant_id = c.assistant_id
+                LEFT JOIN assistant_hub_assistant_versions live
+                  ON live.assistant_hub_assistant_id = old.assistant_hub_assistant_id
+                  AND live.is_current_published_version AND live.is_published AND live.status = $6
+                JOIN assistants a ON a.id = CASE WHEN old.id IS NULL THEN c.assistant_id ELSE live.assistant_id END
+                WHERE c.owner_user_id = $1 AND c.created_at >= $2
+                  AND (c.assistant_configuration #>> '{provenance,kind}') IS DISTINCT FROM 'delegation'
+                  AND (old.id IS NULL OR $4) AND a.archived_at IS NULL
+                  AND (a.owner_user_id::text = $1 OR a.id = ANY($5))
+                GROUP BY a.id ORDER BY usage_count DESC, a.id
                 LIMIT $3
             "#,
             vec![
                 owner_user_id.into(),
                 cutoff_date.into(),
                 sea_orm::Value::BigInt(Some(limit as i64)),
+                hub_enabled.into(),
+                super::share_grant::shared_assistant_ids(conn, subject).await?.into(),
+                super::assistant_hub::STATUS_REVIEW_ACCEPTED.into(),
             ],
         ))
         .all(conn)
@@ -1643,6 +2237,34 @@ pub async fn update_chat_disabled_mcp_tools(
     Ok(chat_active.update(conn).await?)
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[serde(transparent)]
+pub struct EffortChoice(pub Option<crate::config::ModelReasoningEffort>);
+
+/// Merge the named model keys atomically so concurrent model changes compose.
+pub async fn update_reasoning_efforts(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    chat_id: Uuid,
+    changes: &std::collections::HashMap<String, EffortChoice>,
+) -> Result<chats::Model, Report> {
+    authorize!(
+        policy,
+        subject,
+        &Resource::Chat(chat_id.to_string()),
+        Action::Update
+    )?;
+    chats::Model::find_by_statement(sea_orm::Statement::from_sql_and_values(
+        sea_orm::DatabaseBackend::Postgres,
+        "UPDATE chats SET reasoning_efforts = jsonb_strip_nulls(reasoning_efforts || $2::jsonb) WHERE id = $1 RETURNING *",
+        [chat_id.into(), serde_json::to_value(changes)?.into()],
+    ))
+    .one(conn)
+    .await?
+    .ok_or_else(|| eyre!("Chat not found"))
+}
+
 /// A stored list keeps the caller's order but no repeats, so a client
 /// toggling the same row twice cannot grow it.
 fn dedup_keep_order(values: Vec<String>) -> Vec<String> {
@@ -1651,6 +2273,46 @@ fn dedup_keep_order(values: Vec<String>) -> Vec<String> {
         .into_iter()
         .filter(|value| seen.insert(value.clone()))
         .collect()
+}
+
+/// Terminal outcome of ONE delegated run, using the listing's own expression.
+///
+/// `None` means the question has no answer yet: the run is live (running with
+/// a fresh heartbeat, or parked on an approval), or the chat has no messages
+/// at all and so never started. The listing hides that second case too - the
+/// join is `INNER` in both - which is deliberate: a badge and a retry gate
+/// that read the same run must never disagree about it.
+pub async fn delegated_run_outcome_for_chat(
+    conn: &DatabaseConnection,
+    chat_id: &Uuid,
+    generation_stale_after_secs: u64,
+) -> Result<Option<String>, Report> {
+    #[derive(Debug, FromQueryResult)]
+    struct OutcomeRow {
+        delegated_run_outcome: Option<String>,
+    }
+
+    let sql = format!(
+        r#"
+        SELECT {outcome_expression} AS "delegated_run_outcome"
+        FROM "chats"
+        {latest_message_lateral}
+        WHERE "chats"."id" = $1
+        "#,
+        outcome_expression = delegated_run_outcome_expression(generation_stale_after_secs),
+        latest_message_lateral = latest_message_lateral(),
+    );
+
+    let row = OutcomeRow::find_by_statement(named_statement_from_sql_and_values(
+        sea_orm::DatabaseBackend::Postgres,
+        POSTGRES_QUERY_DELEGATED_RUN_OUTCOME,
+        sql,
+        [(*chat_id).into()],
+    ))
+    .one(conn)
+    .await?;
+
+    Ok(row.and_then(|row| row.delegated_run_outcome))
 }
 
 /// True while a generation is actively writing to the chat: state `running`
@@ -1690,10 +2352,16 @@ pub async fn chat_generation_is_running(
     Ok(row.is_some_and(|row| row.running))
 }
 
-/// Number of the owner's delegated background runs whose generation is live:
-/// running with a fresh heartbeat. Read without locking, so two dispatches
-/// racing the count can both pass a cap built on it — accepted, because such
-/// a cap exists to stop runaway fan-out, not to be exact.
+/// Number of the owner's detached delegated runs whose generation is live:
+/// running with a fresh heartbeat. Both detached modes count — `background`,
+/// whose result never comes back, and `async`, whose result is delivered
+/// later — because the cap is about concurrent load, not about how the answer
+/// travels. Read without locking, so two dispatches racing the count can both
+/// pass a cap built on it — accepted, because such a cap exists to stop
+/// runaway fan-out, not to be exact.
+///
+/// Deliberately not renamed: the name matches the config key
+/// `max_concurrent_background_runs`, which is not renamed either.
 pub async fn count_running_background_delegated_runs(
     conn: &DatabaseConnection,
     owner_user_id: &str,
@@ -1712,7 +2380,7 @@ pub async fn count_running_background_delegated_runs(
         FROM "chats"
         WHERE "chats"."owner_user_id" = $1
             AND ("chats"."assistant_configuration" #>> '{provenance,kind}') = 'delegation'
-            AND ("chats"."assistant_configuration" #>> '{provenance,run_mode}') = 'background'
+            AND ("chats"."assistant_configuration" #>> '{provenance,run_mode}') IN ('background', 'async')
             AND "chats"."generation_state" = 'running'
             AND "chats"."generation_heartbeat_at" > now() - make_interval(secs => $2::double precision)
         "#,
@@ -1730,7 +2398,14 @@ pub async fn count_running_background_delegated_runs(
 /// SQL predicate for a chat whose generation has not finished: running with a
 /// fresh heartbeat, or stopped on a tool approval the user can still answer.
 /// `param_index` binds the staleness window in seconds.
-fn generation_unfinished_condition(alias: &str, param_index: u8) -> String {
+///
+/// `pub(crate)` for the delivery backstop sweep, which evaluates exactly this
+/// test on the *origin* chat inside its claim compare-and-set: a sweep takes no
+/// generation lease of its own, so this predicate is how it asks whether the
+/// origin is free. It already treats `awaiting_approval` as busy and already
+/// `COALESCE`s the nullable heartbeat, so a second spelling would only be a
+/// second thing to keep in step.
+pub(crate) fn generation_unfinished_condition(alias: &str, param_index: u8) -> String {
     format!(
         r#"COALESCE(
             {alias}."generation_state" = 'awaiting_approval'
@@ -1741,6 +2416,79 @@ fn generation_unfinished_condition(alias: &str, param_index: u8) -> String {
             FALSE
         )"#
     )
+}
+
+/// The newest retry child of `retried_chat_id` that has not finished, if one
+/// exists.
+///
+/// One live retry per failed run is the whole bound on a retry storm: a
+/// client that offers the button again while the replacement is still running
+/// would otherwise let a user fan out arbitrarily many children off one
+/// failure.
+///
+/// The predicate comes from [`generation_unfinished_condition`] rather than
+/// being spelled again here, for the reason that function's own doc gives: a
+/// second spelling is only a second thing to keep in step. It is widened by
+/// the same arm [`archive_delegated_descendants`] uses, and for the same
+/// reason: a run's chat row is created a moment BEFORE its generation takes a
+/// lease, and that lease write is best-effort - it is deliberately allowed to
+/// fail without failing the run. A child matched only by the lease would
+/// therefore be invisible here for the whole of `prepare_delegated_chat`'s
+/// lineage seeding, and invisible forever if the lease write lost its race
+/// with a restart, which would let a second retry through on a run that
+/// already has a live replacement. Bounding the extra arm by the staleness
+/// window keeps a child stranded by a crashed dispatch from blocking its run's
+/// retry for good.
+///
+/// The check remains ADVISORY, not atomic: nothing serializes this read
+/// against the replacement's own INSERT, so two genuinely simultaneous
+/// requests can both pass it. That is the same class - and the same accepted
+/// trade - as the concurrency-cap pre-check on the retry route, and it is why
+/// this is a bound on retry storms rather than a lock.
+pub async fn find_working_retry_child(
+    conn: &DatabaseConnection,
+    retried_chat_id: &Uuid,
+    generation_stale_after_secs: u64,
+) -> Result<Option<Uuid>, Report> {
+    #[derive(Debug, FromQueryResult)]
+    struct RetryChildRow {
+        id: Uuid,
+    }
+
+    let unfinished = generation_unfinished_condition("\"chats\"", 2);
+    let sql = format!(
+        r#"
+        SELECT "chats"."id"
+        FROM "chats"
+        WHERE ("chats"."assistant_configuration" #>> '{{provenance,retry_of}}') = $1
+            AND (
+                {unfinished}
+                OR (
+                    "chats"."generation_state" IS NULL
+                    AND "chats"."created_at" > now() - make_interval(secs => $2::double precision)
+                )
+            )
+        ORDER BY "chats"."created_at" DESC
+        LIMIT 1
+        "#
+    );
+
+    let row = RetryChildRow::find_by_statement(named_statement_from_sql_and_values(
+        sea_orm::DatabaseBackend::Postgres,
+        POSTGRES_QUERY_DELEGATION_RETRY_IN_FLIGHT,
+        sql,
+        // Bound as TEXT, not as a uuid: `#>>` yields text and the stored value
+        // is a JSON string, so a `::uuid` cast on either side would only add a
+        // way for the comparison to fail on a malformed envelope.
+        [
+            retried_chat_id.to_string().into(),
+            (generation_stale_after_secs as f64).into(),
+        ],
+    ))
+    .one(conn)
+    .await?;
+
+    Ok(row.map(|row| row.id))
 }
 
 /// Archive the delegated runs spawned from `chat_id`, and their delegated
@@ -1852,6 +2600,15 @@ pub async fn auto_archive_stale_delegated_runs(
             AND NOT "chats"."is_pinned"
             AND ("chats"."assistant_configuration" #>> '{{provenance,kind}}') = 'delegation'
             AND ("chats"."assistant_configuration" #>> '{{provenance,adopted_at}}') IS NULL
+            -- A result still owed to its origin must outlive the retention
+            -- pass: archiving the child here would supersede a delivery the
+            -- origin chat is still going to receive. COALESCE because `#>>`
+            -- on a missing path is NULL and `NULL NOT IN (…)` is NULL, not
+            -- true, which would make every run without a delivery unarchivable.
+            AND COALESCE(
+                "chats"."assistant_configuration" #>> '{{provenance,result_delivery,state}}',
+                ''
+            ) NOT IN ('pending', 'claimed')
             AND NOT {unfinished}
             AND NOT EXISTS (
                 SELECT 1
@@ -1892,26 +2649,168 @@ pub async fn auto_archive_stale_delegated_runs(
 ///
 /// The run's own turns never come through here: they are driven by the
 /// dispatcher rather than by a request from the user.
+///
+/// The `chat` argument is only the caller's reason to write, never the payload:
+/// it was read before the request did its own work, and the child's tail can
+/// record a delivery in between. A whole-column rewrite from that snapshot
+/// would put the row back the way it looked before the delivery existed, and
+/// nothing would ever notice — the recorder has already returned and the run
+/// reads as owing nothing. Scoped to `{provenance,adopted_at}` so the write
+/// carries the one fact it means, and conditional on the key being absent so a
+/// second adoption cannot move the timestamp.
 pub async fn mark_delegated_run_adopted(
     conn: &DatabaseConnection,
     chat: &chats::Model,
 ) -> Result<(), Report> {
-    let Some(mut configuration) = parse_chat_configuration(chat)? else {
+    let Some(configuration) = parse_chat_configuration(chat)? else {
         return Ok(());
     };
-    let Some(provenance) = configuration.provenance.as_mut() else {
+    let Some(provenance) = configuration.provenance.as_ref() else {
         return Ok(());
     };
     if provenance.kind != ChatProvenanceKind::Delegation || provenance.adopted_at.is_some() {
         return Ok(());
     }
-    provenance.adopted_at = Some(Utc::now().into());
+    let adopted_at: DateTimeWithTimeZone = Utc::now().into();
 
-    let mut chat_active: chats::ActiveModel = chat.clone().into();
-    chat_active.assistant_configuration = ActiveValue::Set(Some(configuration.to_json()?));
-    chat_active.update(conn).await?;
+    conn.execute_raw(named_statement_from_sql_and_values(
+        sea_orm::DatabaseBackend::Postgres,
+        POSTGRES_QUERY_MARK_RUN_ADOPTED,
+        format!(
+            r#"
+            UPDATE "chats"
+            SET "assistant_configuration" = jsonb_set(
+                "assistant_configuration", '{{provenance,adopted_at}}', $2::jsonb, true)
+            WHERE "id" = $1
+              AND ("assistant_configuration" #>> '{{provenance,kind}}') = '{delegation}'
+              AND ("assistant_configuration" #> '{{provenance,adopted_at}}') IS NULL
+            "#,
+            delegation = ChatProvenanceKind::Delegation.as_str(),
+        ),
+        [chat.id.into(), serde_json::to_value(adopted_at)?.into()],
+    ))
+    .await?;
 
     Ok(())
+}
+
+/// What one branch write did to the origin's outstanding deliveries.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BranchedDeliveryOutcome {
+    /// Children whose delivery went back to `pending` for a second delivery.
+    pub requeued: Vec<Uuid>,
+    /// Children whose delivery was abandoned: the turn it belonged to is no
+    /// longer on the active thread, or it had already been redelivered once.
+    pub superseded: Vec<Uuid>,
+}
+
+/// Re-queue or abandon the deliveries a branch write knocked off the active
+/// thread.
+///
+/// Edit and regenerate are branch operations: they anchor above the message
+/// being replaced, so everything below — including a `task_result` row a
+/// finished `async` task was delivered into — falls off the active thread. The
+/// task belongs to its origin turn. If that turn is still what the
+/// conversation is built on, the result has to reach the new branch, so the
+/// delivery goes back to `pending`. If the user rewrote the very turn that
+/// spawned it, the result is stale by definition and the record is closed as
+/// `superseded(origin_branched)`.
+///
+/// Re-queued at most once, so a user who keeps branching does not accumulate
+/// re-appended results.
+///
+/// One path-scoped `jsonb_set`, never a read-modify-write of the whole
+/// envelope. Every writer of this column works the same way — adoption touches
+/// only `{provenance,adopted_at}` and this touches only
+/// `{provenance,result_delivery}` — so two of them landing in either order each
+/// keep what the other wrote, whatever either had read beforehand. Merging into
+/// the stored row rather than replacing it is what makes that true; a whole-
+/// envelope write here would reintroduce the race from the other side.
+pub async fn requeue_or_supersede_branched_deliveries(
+    conn: &DatabaseConnection,
+    origin_chat_id: &Uuid,
+) -> Result<BranchedDeliveryOutcome, Report> {
+    // `origin_chat_id` is a stored generated column with a partial index, so
+    // the children lookup is an index scan and everything after it is a
+    // recheck over one user's children.
+    //
+    // `||` merges into the CURRENT stored subobject rather than a copy this
+    // process read earlier — that is what makes the write atomic. The
+    // `state IN (...)` predicate is the compare-and-set: a row another path
+    // moved on between our read and this write is simply skipped.
+    let sql = format!(
+        r#"
+        UPDATE "chats" AS "c"
+        SET "assistant_configuration" = jsonb_set(
+            "c"."assistant_configuration",
+            '{{provenance,result_delivery}}',
+            CASE WHEN {requeue_cond} THEN
+                (
+                    ("c"."assistant_configuration" #> '{{provenance,result_delivery}}')
+                        - 'message_id' - 'reaction_message_id' - 'claimed_by' - 'claimed_at'
+                )
+                || jsonb_build_object(
+                    'state', '{pending}',
+                    'delivery_id', gen_random_uuid(),
+                    'redelivery_of', "c"."assistant_configuration" #> '{{provenance,result_delivery,delivery_id}}',
+                    'redeliveries', COALESCE(("c"."assistant_configuration" #>> '{{provenance,result_delivery,redeliveries}}')::int, 0) + 1,
+                    'sequence',     COALESCE(("c"."assistant_configuration" #>> '{{provenance,result_delivery,sequence}}')::int, 0) + 1,
+                    'attempts', 0,
+                    'at', now()
+                )
+            ELSE
+                ("c"."assistant_configuration" #> '{{provenance,result_delivery}}')
+                || jsonb_build_object('state', '{superseded}', 'reason', 'origin_branched', 'at', now())
+            END)
+        WHERE "c"."origin_chat_id" = $1::uuid
+          AND ("c"."assistant_configuration" #>> '{{provenance,kind}}') = 'delegation'
+          AND ("c"."assistant_configuration" #>> '{{provenance,result_delivery,state}}') IN ('{delivered}', '{reacted}')
+          AND ("c"."assistant_configuration" #>> '{{provenance,result_delivery,message_id}}') IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM "messages" AS "tr"
+              WHERE "tr"."id" = ("c"."assistant_configuration" #>> '{{provenance,result_delivery,message_id}}')::uuid
+                AND "tr"."is_message_in_active_thread"
+          )
+        RETURNING "c"."id",
+                  ("c"."assistant_configuration" #>> '{{provenance,result_delivery,state}}') AS "state"
+        "#,
+        requeue_cond = r#"
+            COALESCE(("c"."assistant_configuration" #>> '{provenance,result_delivery,redeliveries}')::int, 0) = 0
+            AND EXISTS (
+                SELECT 1 FROM "messages" AS "om"
+                WHERE "om"."id" = ("c"."assistant_configuration" #>> '{provenance,origin_message_id}')::uuid
+                  AND "om"."is_message_in_active_thread"
+            )"#,
+        pending = ResultDeliveryState::Pending.as_str(),
+        superseded = ResultDeliveryState::Superseded.as_str(),
+        delivered = ResultDeliveryState::Delivered.as_str(),
+        reacted = ResultDeliveryState::Reacted.as_str(),
+    );
+
+    let rows = conn
+        .query_all_raw(named_statement_from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            POSTGRES_QUERY_REDELIVER_BRANCHED_RESULTS,
+            sql,
+            [(*origin_chat_id).into()],
+        ))
+        .await?;
+
+    let mut outcome = BranchedDeliveryOutcome::default();
+    for row in rows {
+        let (Ok(id), Ok(state)) = (
+            row.try_get::<Uuid>("", "id"),
+            row.try_get::<String>("", "state"),
+        ) else {
+            continue;
+        };
+        if state == ResultDeliveryState::Pending.as_str() {
+            outcome.requeued.push(id);
+        } else {
+            outcome.superseded.push(id);
+        }
+    }
+    Ok(outcome)
 }
 
 /// Delete a delegated chat that was created but never got a run, along with
@@ -2019,10 +2918,32 @@ pub async fn unarchive_chat(
         return Ok(chat);
     }
 
+    // Archiving ended the chat's context approvals; an unarchived chat asks again.
+    crate::services::approval_scope::end_for_chat(
+        conn,
+        chat.id,
+        crate::services::approval_scope::END_CHAT_ARCHIVED,
+    )
+    .await?;
     let mut chat_active: chats::ActiveModel = chat.into();
     chat_active.archived_at = ActiveValue::Set(None);
 
     Ok(chat_active.update(conn).await?)
+}
+
+/// The owner's task chats that are parked and not archived, the ones an
+/// archive of everything leaves unable to answer the turn that started them.
+pub async fn parked_delegated_chats_for_owner(
+    conn: &DatabaseConnection,
+    owner_user_id: &str,
+) -> Result<Vec<chats::Model>, Report> {
+    Ok(Chats::find()
+        .filter(chats::Column::OwnerUserId.eq(owner_user_id))
+        .filter(chats::Column::ArchivedAt.is_null())
+        .filter(chats::Column::GenerationState.eq("awaiting_approval"))
+        .filter(chats::Column::OriginChatId.is_not_null())
+        .all(conn)
+        .await?)
 }
 
 /// Archive all non-archived chats for a specific owner user.
@@ -2132,6 +3053,27 @@ pub async fn get_chat_assistant_configuration(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_office_pane_records_its_own_surface() {
+        for (platform, expected) in [
+            ("outlook", ChatCreatedVia::Outlook),
+            ("word", ChatCreatedVia::Word),
+            ("excel", ChatCreatedVia::Excel),
+            ("powerpoint", ChatCreatedVia::PowerPoint),
+            ("addin-neutral", ChatCreatedVia::OfficeAddin),
+            ("onenote", ChatCreatedVia::Web),
+        ] {
+            assert_eq!(ChatCreatedVia::from_platform(platform), expected);
+        }
+    }
+
+    #[test]
+    fn the_api_value_of_every_surface_is_its_column_value() {
+        for via in ChatCreatedVia::ALL {
+            assert_eq!(serde_json::json!(via), serde_json::json!(via.as_str()));
+        }
+    }
 
     #[test]
     fn new_id_to_json_is_byte_identical() {
@@ -2250,5 +3192,42 @@ mod tests {
                 Some(kind.as_str()),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod result_delivery_serde_tests {
+    use super::{ChatProvenance, ChatProvenanceKind};
+
+    /// An absent delivery must serialize as an ABSENT key, not as JSON `null`.
+    ///
+    /// The record compare-and-set is `(… #> '{provenance,result_delivery}') IS
+    /// NULL`. `#>` on a missing path returns SQL NULL and the predicate holds;
+    /// on a stored JSON `null` it returns jsonb `'null'`, which is not SQL
+    /// NULL, so the predicate fails and every delivery silently stops being
+    /// recorded behind a `debug!` line. Dropping `skip_serializing_if` from
+    /// the field is all it would take.
+    #[test]
+    fn an_absent_result_delivery_serializes_as_an_absent_key() {
+        let provenance = ChatProvenance {
+            kind: ChatProvenanceKind::Delegation,
+            origin_chat_id: None,
+            origin_message_id: None,
+            parent_message_id: None,
+            origin_assistant_id: None,
+            rebase_cutoff: None,
+            depth: 1,
+            adopted_at: None,
+            legacy_expected_output: None,
+            legacy_constraints: None,
+            run_mode: None,
+            result_delivery: None,
+            retry_of: None,
+        };
+        let value = serde_json::to_value(&provenance).expect("serializes");
+        assert!(
+            value.get("result_delivery").is_none(),
+            "the key must be absent, not null: {value}"
+        );
     }
 }

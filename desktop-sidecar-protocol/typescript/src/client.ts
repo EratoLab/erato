@@ -1,16 +1,42 @@
 import { SidecarClientError, SidecarRpcError } from "./errors.js";
 import {
+  validateSidecarStatusV1Params,
+  validateSidecarStatusV1Result,
+  validateSidecarInstallUiPackageV1Params,
+  validateSidecarInstallUiPackageV1Result,
+  validateSidecarRequestPermissionV1Params,
+  validateSidecarRequestPermissionV1Result,
   validateCancelResult,
+  validateIndexingBenchmarkListV1Params,
+  validateIndexingBenchmarkListV1Result,
+  validateIndexingBenchmarkStartV1Params,
+  validateIndexingBenchmarkStartV1Result,
+  validateIndexingBenchmarkStatusV1Params,
+  validateIndexingBenchmarkStatusV1Result,
   validateIndexingStartV1Params,
   validateIndexingStartV1Result,
   validateIndexingStopV1Params,
   validateIndexingStopV1Result,
   validateSearchQueryV1Params,
   validateSearchQueryV1Result,
+  validateSearchMetadataFieldsV1Params,
+  validateSearchMetadataFieldsV1Result,
   validateIndexingResetV1Result,
   validateIndexingResetV1Params,
   validateIndexingStatusV1Result,
   validateIndexingStatusV1Params,
+  validateJobsAckV1Params,
+  validateJobsAckV1Result,
+  validateJobsCancelV1Params,
+  validateJobsCancelV1Result,
+  validateJobsReadV1Params,
+  validateJobsReadV1Result,
+  validateJobsReviewV1Params,
+  validateJobsReviewV1Result,
+  validateJobsStartV1Params,
+  validateJobsStartV1Result,
+  validateJobsStatusV1Params,
+  validateJobsStatusV1Result,
   validateDiagnosticsEchoV1Params,
   validateDiagnosticsEchoV1Result,
   validateDiscoverResult,
@@ -25,25 +51,61 @@ import {
   validateOutlookSearchEmailsV1Result,
   validateSidecarProgressV1Params,
   validateSidecarProgressV1Result,
+  validateSidecarOpenDataDirectoryV1Params,
+  validateSidecarOpenDataDirectoryV1Result,
   validateSidecarRestartV1Params,
   validateSidecarRestartV1Result,
   validateSidecarConfigureV1Params,
   validateSidecarConfigureV1Result,
+  validateSourcesGetDocumentV1Params,
+  validateSourcesGetDocumentV1Result,
+  validateSourcesListV1Params,
+  validateSourcesListV1Result,
+  validateSourcesGetFolderHierarchyV1Params,
+  validateSourcesGetFolderHierarchyV1Result,
   type Validator,
 } from "./generated/validators.mjs";
 
 import type {
+  SidecarStatusV1Params,
+  SidecarStatusV1Result,
+  SidecarInstallUiPackageV1Params,
+  SidecarInstallUiPackageV1Result,
+  SidecarRequestPermissionV1Params,
+  SidecarRequestPermissionV1Result,
   CapabilityDescriptor,
+  IndexingBenchmarkListV1Params,
+  IndexingBenchmarkListV1Result,
+  IndexingBenchmarkStartV1Params,
+  IndexingBenchmarkStartV1Result,
+  IndexingBenchmarkStatusV1Params,
+  IndexingBenchmarkStatusV1Result,
   IndexingStartV1Params,
   IndexingStartV1Result,
   IndexingStopV1Params,
   IndexingStopV1Result,
   SearchQueryV1Params,
   SearchQueryV1Result,
+  SearchMetadataFieldsV1Params,
+  SearchMetadataFieldsV1Result,
   IndexingResetV1Result,
   IndexingResetV1Params,
   IndexingStatusV1Result,
   IndexingStatusV1Params,
+  JobsAckV1Params,
+  JobsAckV1Result,
+  JobsCancelV1Params,
+  JobsCancelV1Result,
+  JobsCapability,
+  JobsReadV1Params,
+  JobsReadV1Result,
+  JobsReviewV1Params,
+  JobsReviewV1Result,
+  JobsStartV1Params,
+  JobsStartV1Result,
+  JobsStatusV1Params,
+  JobsStatusV1Result,
+  ToolProvider,
   DiagnosticsEchoV1Params,
   DiagnosticsEchoV1Result,
   DiscoverParams,
@@ -59,10 +121,18 @@ import type {
   OutlookSearchEmailsV1Result,
   SidecarProgressV1Params,
   SidecarProgressV1Result,
+  SidecarOpenDataDirectoryV1Params,
+  SidecarOpenDataDirectoryV1Result,
   SidecarRestartV1Params,
   SidecarRestartV1Result,
   SidecarConfigureV1Params,
   SidecarConfigureV1Result,
+  SourcesGetDocumentV1Params,
+  SourcesGetDocumentV1Result,
+  SourcesListV1Params,
+  SourcesListV1Result,
+  SourcesGetFolderHierarchyV1Params,
+  SourcesGetFolderHierarchyV1Result,
 } from "./generated/index.js";
 import type { SidecarTransport } from "./transport.js";
 
@@ -76,6 +146,12 @@ export const MAX_BODY_BYTES = 262_144;
  * `maxResponseBytes` when a deployment needs larger threads.
  */
 export const MAX_RESPONSE_BYTES = 67_108_864;
+
+/** Raw bytes per `sidecar.install_ui_package.v1` chunk; every chunk but the last carries exactly this many. */
+export const UI_PACKAGE_CHUNK_BYTES = 131_072;
+/** The largest desktop UI package archive a sidecar accepts, relayed or downloaded. */
+export const UI_PACKAGE_MAX_ARCHIVE_BYTES = 9_437_184;
+export const UI_PACKAGE_MAX_CHUNKS = 72;
 
 export interface SidecarClientInfo {
   name: string;
@@ -99,6 +175,13 @@ export type SidecarReadinessState =
   | "ready"
   | "error";
 
+export type SidecarDesktopUi = NonNullable<DiscoverResult["ui"]>;
+
+/** The desktop UI package state `sidecar.status.v1` reports (package 0.1.47). */
+export type SidecarUiPackageStatus = NonNullable<
+  SidecarStatusV1Result["ui_package"]
+>;
+
 export interface SidecarCapability {
   id: string;
   major: number;
@@ -112,7 +195,19 @@ export interface SidecarSnapshot {
   protocolVersion: string | null;
   serverInfo: { name: string; version: string } | null;
   instanceId: string | null;
+  /** The installation's stable id; `null` while unknown or for a sidecar that reports none. */
+  installationId: string | null;
+  /** Whether the sidecar runs in strict mode; absent while unknown or for a sidecar from before package 0.1.44. */
+  strict?: boolean;
+  /** The job envelope's limits; absent when the sidecar runs no jobs, so clients use the direct RPCs. */
+  jobs?: JobsCapability;
+  /** The providers whose tools `jobs.start.v1` accepts. */
+  providers?: readonly ToolProvider[];
+  /** The desktop UI the sidecar hosts; absent for a sidecar from before package 0.1.46 or one hosting none. Present, clients send `ui_package` on configure. */
+  ui?: SidecarDesktopUi;
   catalogue: { revision: string; digest: string } | null;
+  /** Discovery extensions, exposed only after schema and digest validation. */
+  discoveryExtensions?: Readonly<Record<string, unknown>>;
   capabilities: ReadonlyMap<string, SidecarCapability>;
   error: SidecarClientError | null;
 }
@@ -164,7 +259,35 @@ interface JsonRpcResponse {
   error?: { code: number; message: string; data?: unknown };
 }
 
+/** Methods that hold their response for up to `wait_ms` while a job is pending. */
+const LONG_POLL_METHODS = new Set(["jobs.start.v1", "jobs.status.v1"]);
+
 const builtInContracts: Readonly<Record<string, SidecarMethodContract>> = {
+  "jobs.start.v1": {
+    validateParams: validateJobsStartV1Params,
+    validateResult: validateJobsStartV1Result,
+  },
+  "jobs.status.v1": {
+    validateParams: validateJobsStatusV1Params,
+    validateResult: validateJobsStatusV1Result,
+  },
+  "jobs.read.v1": {
+    validateParams: validateJobsReadV1Params,
+    validateResult: validateJobsReadV1Result,
+  },
+  "jobs.ack.v1": {
+    validateParams: validateJobsAckV1Params,
+    validateResult: validateJobsAckV1Result,
+  },
+  "jobs.cancel.v1": {
+    validateParams: validateJobsCancelV1Params,
+    validateResult: validateJobsCancelV1Result,
+  },
+  "jobs.review.v1": {
+    validateParams: validateJobsReviewV1Params,
+    validateResult: validateJobsReviewV1Result,
+  },
+
   "diagnostics.echo.v1": {
     validateParams: validateDiagnosticsEchoV1Params,
     validateResult: validateDiagnosticsEchoV1Result,
@@ -172,6 +295,18 @@ const builtInContracts: Readonly<Record<string, SidecarMethodContract>> = {
   "outlook.list_mailboxes.v1": {
     validateParams: validateOutlookListMailboxesV1Params,
     validateResult: validateOutlookListMailboxesV1Result,
+  },
+  "sources.get_document.v1": {
+    validateParams: validateSourcesGetDocumentV1Params,
+    validateResult: validateSourcesGetDocumentV1Result,
+  },
+  "sources.list.v1": {
+    validateParams: validateSourcesListV1Params,
+    validateResult: validateSourcesListV1Result,
+  },
+  "sources.get_folder_hierarchy.v1": {
+    validateParams: validateSourcesGetFolderHierarchyV1Params,
+    validateResult: validateSourcesGetFolderHierarchyV1Result,
   },
   "outlook.list_emails.v1": {
     validateParams: validateOutlookListEmailsV1Params,
@@ -189,9 +324,37 @@ const builtInContracts: Readonly<Record<string, SidecarMethodContract>> = {
     validateParams: validateSidecarProgressV1Params,
     validateResult: validateSidecarProgressV1Result,
   },
+  "sidecar.status.v1": {
+    validateParams: validateSidecarStatusV1Params,
+    validateResult: validateSidecarStatusV1Result,
+  },
+  "sidecar.install_ui_package.v1": {
+    validateParams: validateSidecarInstallUiPackageV1Params,
+    validateResult: validateSidecarInstallUiPackageV1Result,
+  },
+  "sidecar.request_permission.v1": {
+    validateParams: validateSidecarRequestPermissionV1Params,
+    validateResult: validateSidecarRequestPermissionV1Result,
+  },
+  "sidecar.open_data_directory.v1": {
+    validateParams: validateSidecarOpenDataDirectoryV1Params,
+    validateResult: validateSidecarOpenDataDirectoryV1Result,
+  },
   "sidecar.restart.v1": {
     validateParams: validateSidecarRestartV1Params,
     validateResult: validateSidecarRestartV1Result,
+  },
+  "indexing.benchmark.list.v1": {
+    validateParams: validateIndexingBenchmarkListV1Params,
+    validateResult: validateIndexingBenchmarkListV1Result,
+  },
+  "indexing.benchmark.start.v1": {
+    validateParams: validateIndexingBenchmarkStartV1Params,
+    validateResult: validateIndexingBenchmarkStartV1Result,
+  },
+  "indexing.benchmark.status.v1": {
+    validateParams: validateIndexingBenchmarkStatusV1Params,
+    validateResult: validateIndexingBenchmarkStatusV1Result,
   },
   "indexing.start.v1": {
     validateParams: validateIndexingStartV1Params,
@@ -204,6 +367,10 @@ const builtInContracts: Readonly<Record<string, SidecarMethodContract>> = {
   "search.query.v1": {
     validateParams: validateSearchQueryV1Params,
     validateResult: validateSearchQueryV1Result,
+  },
+  "search.metadata_fields.v1": {
+    validateParams: validateSearchMetadataFieldsV1Params,
+    validateResult: validateSearchMetadataFieldsV1Result,
   },
   "indexing.reset.v1": {
     validateParams: validateIndexingResetV1Params,
@@ -218,6 +385,47 @@ const builtInContracts: Readonly<Record<string, SidecarMethodContract>> = {
     validateResult: validateSidecarConfigureV1Result,
   },
 };
+
+function pinnedContract(method: string): SidecarMethodContract {
+  const contract = builtInContracts[method];
+  if (!contract) throw new Error(`No pinned contract for ${method}.`);
+  return contract;
+}
+
+/**
+ * Checks `params` against `method`'s pinned contract and throws the
+ * `invalid_params` error `invoke` throws for them. For parameters a client
+ * composes but does not send itself, such as those of the RPCs a job's tool
+ * call composes on the sidecar.
+ */
+export function checkMethodParams(method: string, params: unknown): void {
+  const { validateParams } = pinnedContract(method);
+  if (!validateParams(params)) {
+    throw validationError(
+      "invalid_params",
+      `Parameters for ${method} do not match the pinned contract.`,
+      validateParams,
+    );
+  }
+}
+
+/**
+ * Checks `result` against `method`'s pinned contract and throws the
+ * `invalid_result` error `invoke` throws for a direct response. For results
+ * a client receives without sending the request itself, such as the composed
+ * outcomes in a job result's `structuredContent`. Unlike `invoke`, it leaves
+ * the client's readiness as it is.
+ */
+export function checkMethodResult(method: string, result: unknown): void {
+  const { validateResult } = pinnedContract(method);
+  if (!validateResult(result)) {
+    throw validationError(
+      "invalid_result",
+      `Result for ${method} does not match the pinned contract.`,
+      validateResult,
+    );
+  }
+}
 
 const EMPTY_CAPABILITIES = new Map<string, SidecarCapability>();
 
@@ -287,6 +495,36 @@ export class DesktopSidecarClient {
   }
 
   async invoke(
+    method: "jobs.start.v1",
+    params: JobsStartV1Params,
+    options?: InvokeOptions,
+  ): Promise<JobsStartV1Result>;
+  async invoke(
+    method: "jobs.status.v1",
+    params: JobsStatusV1Params,
+    options?: InvokeOptions,
+  ): Promise<JobsStatusV1Result>;
+  async invoke(
+    method: "jobs.read.v1",
+    params: JobsReadV1Params,
+    options?: InvokeOptions,
+  ): Promise<JobsReadV1Result>;
+  async invoke(
+    method: "jobs.ack.v1",
+    params: JobsAckV1Params,
+    options?: InvokeOptions,
+  ): Promise<JobsAckV1Result>;
+  async invoke(
+    method: "jobs.cancel.v1",
+    params: JobsCancelV1Params,
+    options?: InvokeOptions,
+  ): Promise<JobsCancelV1Result>;
+  async invoke(
+    method: "jobs.review.v1",
+    params: JobsReviewV1Params,
+    options?: InvokeOptions,
+  ): Promise<JobsReviewV1Result>;
+  async invoke(
     method: "diagnostics.echo.v1",
     params: DiagnosticsEchoV1Params,
     options?: InvokeOptions,
@@ -296,6 +534,21 @@ export class DesktopSidecarClient {
     params: OutlookListMailboxesV1Params,
     options?: InvokeOptions,
   ): Promise<OutlookListMailboxesV1Result>;
+  async invoke(
+    method: "sources.get_document.v1",
+    params: SourcesGetDocumentV1Params,
+    options?: InvokeOptions,
+  ): Promise<SourcesGetDocumentV1Result>;
+  async invoke(
+    method: "sources.list.v1",
+    params: SourcesListV1Params,
+    options?: InvokeOptions,
+  ): Promise<SourcesListV1Result>;
+  async invoke(
+    method: "sources.get_folder_hierarchy.v1",
+    params: SourcesGetFolderHierarchyV1Params,
+    options?: InvokeOptions,
+  ): Promise<SourcesGetFolderHierarchyV1Result>;
   async invoke(
     method: "outlook.list_emails.v1",
     params: OutlookListEmailsV1Params,
@@ -317,6 +570,21 @@ export class DesktopSidecarClient {
     options?: InvokeOptions,
   ): Promise<SidecarProgressV1Result>;
   async invoke(
+    method: "indexing.benchmark.list.v1",
+    params: IndexingBenchmarkListV1Params,
+    options?: InvokeOptions,
+  ): Promise<IndexingBenchmarkListV1Result>;
+  async invoke(
+    method: "indexing.benchmark.start.v1",
+    params: IndexingBenchmarkStartV1Params,
+    options?: InvokeOptions,
+  ): Promise<IndexingBenchmarkStartV1Result>;
+  async invoke(
+    method: "indexing.benchmark.status.v1",
+    params: IndexingBenchmarkStatusV1Params,
+    options?: InvokeOptions,
+  ): Promise<IndexingBenchmarkStatusV1Result>;
+  async invoke(
     method: "indexing.start.v1",
     params: IndexingStartV1Params,
     options?: InvokeOptions,
@@ -331,6 +599,11 @@ export class DesktopSidecarClient {
     params: SearchQueryV1Params,
     options?: InvokeOptions,
   ): Promise<SearchQueryV1Result>;
+  async invoke(
+    method: "search.metadata_fields.v1",
+    params: SearchMetadataFieldsV1Params,
+    options?: InvokeOptions,
+  ): Promise<SearchMetadataFieldsV1Result>;
   async invoke(
     method: "indexing.reset.v1",
     params: IndexingResetV1Params,
@@ -347,10 +620,30 @@ export class DesktopSidecarClient {
     options?: InvokeOptions,
   ): Promise<SidecarConfigureV1Result>;
   async invoke(
+    method: "sidecar.open_data_directory.v1",
+    params: SidecarOpenDataDirectoryV1Params,
+    options?: InvokeOptions,
+  ): Promise<SidecarOpenDataDirectoryV1Result>;
+  async invoke(
     method: "sidecar.restart.v1",
     params: SidecarRestartV1Params,
     options?: InvokeOptions,
   ): Promise<SidecarRestartV1Result>;
+  async invoke(
+    method: "sidecar.status.v1",
+    params: SidecarStatusV1Params,
+    options?: InvokeOptions,
+  ): Promise<SidecarStatusV1Result>;
+  async invoke(
+    method: "sidecar.install_ui_package.v1",
+    params: SidecarInstallUiPackageV1Params,
+    options?: InvokeOptions,
+  ): Promise<SidecarInstallUiPackageV1Result>;
+  async invoke(
+    method: "sidecar.request_permission.v1",
+    params: SidecarRequestPermissionV1Params,
+    options?: InvokeOptions,
+  ): Promise<SidecarRequestPermissionV1Result>;
   async invoke(
     method: string,
     params: unknown,
@@ -364,7 +657,7 @@ export class DesktopSidecarClient {
       );
     }
     if (!contract.validateParams(params)) {
-      throw this.#validationError(
+      throw validationError(
         "invalid_params",
         `Parameters for ${method} do not match the pinned contract.`,
         contract.validateParams,
@@ -377,9 +670,21 @@ export class DesktopSidecarClient {
         ? this.#startProgressPolling(id, options.progress)
         : undefined;
 
+    // A long-poll's default deadline covers its wait on top of the ordinary budget.
+    const waitMs = LONG_POLL_METHODS.has(method)
+      ? (params as { wait_ms?: number }).wait_ms
+      : undefined;
+    const timeoutMs =
+      options.timeoutMs ??
+      (waitMs === undefined ? undefined : this.#requestTimeoutMs + waitMs);
+
     let result: unknown;
     try {
-      result = await this.#request(method, params, { ...options, id });
+      result = await this.#request(method, params, {
+        ...options,
+        id,
+        timeoutMs,
+      });
     } catch (error) {
       const clientError = this.#asClientError(error);
       if (clientError.kind === "capability_unavailable") {
@@ -396,7 +701,7 @@ export class DesktopSidecarClient {
     }
 
     if (!contract.validateResult(result)) {
-      const error = this.#validationError(
+      const error = validationError(
         "invalid_result",
         `Result for ${method} does not match the pinned contract.`,
         contract.validateResult,
@@ -409,10 +714,16 @@ export class DesktopSidecarClient {
 
   async #runDiscovery(signal?: AbortSignal): Promise<void> {
     this.#setSnapshot({
+      // Keep a known strict mode until discovery replaces it, so nothing
+      // treats the sidecar as standard in between.
+      ...(this.#snapshot.strict === undefined
+        ? {}
+        : { strict: this.#snapshot.strict }),
       state: "discovering",
       protocolVersion: null,
       serverInfo: null,
       instanceId: null,
+      installationId: null,
       catalogue: null,
       capabilities: EMPTY_CAPABILITIES,
       error: null,
@@ -438,7 +749,7 @@ export class DesktopSidecarClient {
         cancelOnAbort: false,
       });
       if (!validateDiscoverResult(rawResult)) {
-        throw this.#validationError(
+        throw validationError(
           "invalid_result",
           "The sidecar returned an invalid discovery result.",
           validateDiscoverResult,
@@ -467,7 +778,19 @@ export class DesktopSidecarClient {
         protocolVersion: result.protocolVersion,
         serverInfo: result.serverInfo,
         instanceId: result.instanceId,
+        installationId: result.installationId ?? null,
+        ...(result.strict === undefined ? {} : { strict: result.strict }),
+        ...(result.jobs === undefined ? {} : { jobs: result.jobs }),
+        ...(result.providers === undefined
+          ? {}
+          : { providers: result.providers }),
+        ...(result.ui === undefined ? {} : { ui: result.ui }),
         catalogue,
+        discoveryExtensions: Object.fromEntries(
+          Object.entries(result.document).filter(([key]) =>
+            key.startsWith("x-"),
+          ),
+        ),
         capabilities,
         error: null,
       });
@@ -653,7 +976,7 @@ export class DesktopSidecarClient {
       },
     );
     if (!validateCancelResult(rawResult)) {
-      throw this.#validationError(
+      throw validationError(
         "invalid_result",
         "The sidecar returned an invalid cancellation result.",
         validateCancelResult,
@@ -673,7 +996,7 @@ export class DesktopSidecarClient {
       );
     }
     if (!validateJsonRpcEnvelope(message)) {
-      throw this.#validationError(
+      throw validationError(
         "malformed_message",
         "The sidecar returned an invalid JSON-RPC response.",
         validateJsonRpcEnvelope,
@@ -716,26 +1039,10 @@ export class DesktopSidecarClient {
     this.#setSnapshot({
       ...this.#snapshot,
       state: "error",
+      discoveryExtensions: undefined,
       capabilities: EMPTY_CAPABILITIES,
       error,
     });
-  }
-
-  #validationError(
-    kind: "invalid_params" | "invalid_result" | "malformed_message",
-    message: string,
-    validator: Validator,
-  ): SidecarClientError {
-    const details = (validator.errors ?? [])
-      .map(
-        (error) =>
-          `${error.instancePath || "/"} ${error.message ?? "is invalid"}`,
-      )
-      .join("; ");
-    return new SidecarClientError(
-      kind,
-      details ? `${message} ${details}` : message,
-    );
   }
 
   #asClientError(error: unknown): SidecarClientError {
@@ -754,12 +1061,30 @@ export class DesktopSidecarClient {
   }
 }
 
+function validationError(
+  kind: "invalid_params" | "invalid_result" | "malformed_message",
+  message: string,
+  validator: Validator,
+): SidecarClientError {
+  const details = (validator.errors ?? [])
+    .map(
+      (error) =>
+        `${error.instancePath || "/"} ${error.message ?? "is invalid"}`,
+    )
+    .join("; ");
+  return new SidecarClientError(
+    kind,
+    details ? `${message} ${details}` : message,
+  );
+}
+
 function emptySnapshot(): SidecarSnapshot {
   return {
     state: "unavailable",
     protocolVersion: null,
     serverInfo: null,
     instanceId: null,
+    installationId: null,
     catalogue: null,
     capabilities: EMPTY_CAPABILITIES,
     error: null,

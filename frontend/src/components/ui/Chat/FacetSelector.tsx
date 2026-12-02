@@ -3,11 +3,11 @@ import clsx from "clsx";
 import { useCallback, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/Controls/Button";
-import { getOptionalTranslation } from "@/hooks/i18n";
 
 import { DropdownMenu } from "../Controls/DropdownMenu";
 import { AtSignIcon, ChevronDownIcon, ResolvedIcon, ToolsIcon } from "../icons";
 import { isAddMenuToolItem } from "./ChatInputAddMenu";
+import { getFacetDisplayName } from "./facetDisplayName";
 
 import type { AddMenuSection } from "./ChatInputAddMenu";
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
@@ -18,15 +18,19 @@ interface FacetSelectorProps {
   selectedFacetIds: string[];
   onSelectionChange: (selectedFacetIds: string[]) => void;
   onlySingleFacet: boolean;
+  /** Default for facets that do not set `show_indicator_with_display_name`. */
   showFacetIndicatorWithDisplayName: boolean;
+  /** Keep the dropdown open after toggling facets or connectors. */
+  keepOpenOnSelect?: boolean;
   /**
    * Extra group appended below the tools — the same section the mobile "+"
-   * menu renders, so both hosts offer identical assistant rows.
+   * menu renders, so both hosts offer the same row into the assistant dialog.
    */
   assistantSection?: AddMenuSection;
   /**
-   * The connectors group (write toggle, tool browser) rendered between the
-   * facets and the assistants — again the same section the "+" menu shows.
+   * The connectors row (its summary, opening the connectors dialog) rendered
+   * between the facets and the assistants — again the same section the "+"
+   * menu shows.
    */
   mcpToolsSection?: AddMenuSection;
   /** Disable the whole control (composer lock). */
@@ -40,11 +44,7 @@ interface FacetSelectorProps {
   className?: string;
 }
 
-export function getFacetDisplayName(facet: FacetInfo): string {
-  // eslint-disable-next-line lingui/no-unlocalized-strings -- Translation key is dynamic by facet ID
-  const translationId = `facets.${facet.id}.display_name`;
-  return getOptionalTranslation(translationId) ?? facet.display_name;
-}
+export { getFacetDisplayName };
 
 export const FacetSelector = ({
   facets,
@@ -52,6 +52,7 @@ export const FacetSelector = ({
   onSelectionChange,
   onlySingleFacet,
   showFacetIndicatorWithDisplayName,
+  keepOpenOnSelect = false,
   assistantSection,
   mcpToolsSection,
   disabled = false,
@@ -115,6 +116,7 @@ export const FacetSelector = ({
         label: getFacetDisplayName(facet),
         icon: <ResolvedIcon iconId={facet.icon} className="size-4" />,
         onClick: () => toggleFacetSelection(facet.id),
+        keepOpenOnSelect,
         checked: selectedFacetIdsSet.has(facet.id),
         disabled: toolsDisabled,
       };
@@ -126,10 +128,11 @@ export const FacetSelector = ({
         continue;
       }
       // The group label is only worth a row when there is something above it
-      // to separate the group from.
+      // to separate the group from; a group without one gets a divider.
       section.items.forEach((item, index) => {
-        const sectionHeader =
-          index === 0 && items.length > 0 ? section.header : undefined;
+        const opensGroup = index === 0 && items.length > 0;
+        const sectionHeader = opensGroup ? section.header : undefined;
+        const separatorBefore = opensGroup && section.header == null;
         items.push(
           isAddMenuToolItem(item)
             ? {
@@ -138,19 +141,23 @@ export const FacetSelector = ({
                 description: item.description,
                 icon: item.icon,
                 onClick: item.onToggle,
+                keepOpenOnSelect,
                 checked: item.checked,
                 disabled: item.disabled,
                 sectionHeader,
+                separatorBefore,
               }
             : {
                 id: item.id,
                 label: item.label,
                 description: item.description,
                 icon: item.icon,
+                truncateDescription: item.truncateDescription,
                 onClick: item.onSelect,
                 disabled: item.disabled,
                 closesImmediately: item.closesImmediately,
                 sectionHeader,
+                separatorBefore,
               },
         );
       });
@@ -160,6 +167,7 @@ export const FacetSelector = ({
     assistantSection,
     facets,
     mcpToolsSection,
+    keepOpenOnSelect,
     selectedFacetIdsSet,
     toggleFacetSelection,
     toolsDisabled,
@@ -223,6 +231,9 @@ export const FacetSelector = ({
       <div className="flex items-center gap-1">
         {selectedFacets.map((facet) => {
           const facetDisplayName = getFacetDisplayName(facet);
+          const showDisplayName =
+            facet.show_indicator_with_display_name ??
+            showFacetIndicatorWithDisplayName;
 
           return (
             <Button
@@ -244,10 +255,10 @@ export const FacetSelector = ({
               })}
               className={clsx(
                 "max-w-[180px] border border-transparent bg-theme-bg-secondary px-2 hover:bg-theme-bg-hover",
-                showFacetIndicatorWithDisplayName && "gap-1",
+                showDisplayName && "gap-1",
               )}
             >
-              {showFacetIndicatorWithDisplayName && (
+              {showDisplayName && (
                 <span className="truncate text-xs font-medium">
                   {facetDisplayName}
                 </span>

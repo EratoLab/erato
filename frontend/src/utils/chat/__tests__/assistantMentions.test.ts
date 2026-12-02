@@ -3,6 +3,9 @@ import { describe, it, expect } from "vitest";
 import {
   applyMentionSelection,
   detectMentionTrigger,
+  discoveryMention,
+  selectedMention,
+  moveSelectedMentions,
   findMentionRanges,
   mentionToken,
   pruneTrackedMentions,
@@ -312,4 +315,25 @@ describe("mentionToken", () => {
     expect(text.startsWith(mentionToken(dataAnalyst.name))).toBe(true);
     expect(resolveMentionedAssistantIds(text, [dataAnalyst])).toEqual(["a3"]);
   });
+});
+
+it("removing the selected @Any does not transfer discovery to a pasted copy", () => {
+  const original = "quoted @Any and @Any";
+  const tracked = [
+    selectedMention(discoveryMention, original, original.lastIndexOf("@Any")),
+  ];
+  const next = "quoted @Any and ";
+  expect(moveSelectedMentions(original, next, next.length, tracked)).toEqual(
+    [],
+  );
+  const prefix = "@Any ";
+  const shifted = moveSelectedMentions(
+    original,
+    prefix + original,
+    prefix.length,
+    tracked,
+  );
+  expect(
+    findMentionRanges(prefix + original, shifted).map((range) => range.start),
+  ).toEqual([prefix.length + original.lastIndexOf("@Any")]);
 });

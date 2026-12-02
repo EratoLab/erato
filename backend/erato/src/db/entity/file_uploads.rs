@@ -19,6 +19,12 @@ pub struct Model {
     pub owner_user_id: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub audio_transcription: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub external_id_ews_id: Option<String>,
+    #[sea_orm(column_type = "JsonBinary", nullable)]
+    pub outlook_provenance: Option<Json>,
+    #[sea_orm(column_type = "JsonBinary", nullable)]
+    pub audio_synthesis: Option<Json>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

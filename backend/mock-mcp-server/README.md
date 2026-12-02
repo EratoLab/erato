@@ -13,6 +13,33 @@ The server exposes several MCP servers on different streamable HTTP endpoints:
 - `streamable HTTP /mcp/content-filter` - content-filter simulation server (`trigger_content_filter`, returns `is_error: true`)
 - `streamable HTTP /mcp/image-generation` - image generation server (`generate_image`, returns the shared cat image fixture)
 - `streamable HTTP /mcp/deep-research` - deep-research simulation (`deep_research_dispatch`, `deep_research_poll`); the first poll is pending and the next poll completes
+- `streamable HTTP /mcp/apps` - MCP Apps views: `show_counter` declares `ui://mock/counter` in `_meta.ui.resourceUri`, a few lines of HTML served as `text/html;profile=mcp-app` that shows the call's `start` and counts up, in the color scheme of the host context's theme, and its result carries `structuredContent` (`{"start": …}`) beside its text and a `_meta` for the view (`{"mock/counter": …}`); `show_counter_with_image` shows the same view and returns a PNG file in its structured content, declared like `generate_image`'s; `show_wrong_type_view` and `show_oversized_view` declare a view served as plain `text/html` and one of 9 MiB, `show_slow_view` declares `ui://mock/slow`, whose `resources/read` never answers, and `show_public_view` and `show_uncached_view` declare the counter view read with the cache hints `cacheScope: "public"` and `ttlMs` of an hour (`ui://mock/public`) and with `ttlMs: 0` (`ui://mock/uncached`); the tool list carries a `ttlMs` of ten minutes
+- `streamable HTTP /mcp/builtin-names` - a tool named like Erato's own `wait` (`wait`, answers `MCP_WAIT_ANSWER`)
+
+All tool/auth fixtures are also exposed under `/mcp/legacy/`, `/mcp/stateless/`,
+and `/mcp/dual/` (for example `/mcp/stateless/progress`). Legacy fixtures require
+initialization with the existing `2025-11-25` protocol; stateless fixtures require
+`2026-07-28` request metadata. Dual fixtures accept both. The existing paths default
+to legacy, preserving old-version regression coverage.
+
+ERMAIN-801 compatibility fixtures expose file tools at
+`/mcp/compat/{rejection}/file`, where `rejection` is `415`, `422`, `version`, or
+`uncorrelated`. They reject modern discovery with the production error patterns
+(the last simulates a legacy validator returning a placeholder response ID),
+then require initialization and negotiate `2024-11-05`. Use Erato's default
+`protocol_mode = "auto"` to exercise discovery, fallback, tool listing, and calls.
+Run the regression with:
+
+```sh
+cd backend
+cargo test -p erato --lib production_legacy_discovery_rejections
+```
+
+Set `MCP_PROTOCOL_MODE=stateless` (or `dual`) to change the default paths, including
+`/mcp/oauth`, when exercising the whole integration/E2E suite against the modern
+protocol. Explicit variant paths retain their selected protocol. Library tests
+can use `app_with_default_protocol` and `oauth::router_with_protocol` on ephemeral
+listeners.
 
 Default bind: `127.0.0.1:44321`
 

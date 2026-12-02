@@ -1,10 +1,15 @@
 import {
   UploadUnknownError,
+  addUnsetClientToolDecisions,
+  holdComposeReload,
   useConversationDropzone,
   useFileUploadStore,
   usePersistedState,
+  useApprovalTools,
   useUploadFeature,
   type FileUploadItem,
+  type HostArtifact,
+  type Message,
   type PersistedStateOptions,
 } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
@@ -21,24 +26,23 @@ import { AddinChatInput } from "./components/AddinChatInput";
 import { AddinPinHintBanner } from "./components/AddinPinHintBanner";
 import { AddinSettingsDialog } from "./components/AddinSettingsDialog";
 import { dismissSessionToasts } from "./components/sessionAskToast";
+import { useDropPipeline } from "./hooks/useDropPipeline";
+import { useEmailDedupSet } from "./hooks/useEmailDedupSet";
+import { useOutlookMailListDrag } from "./hooks/useOutlookMailListDrag";
+import { useOutlookMessageFetcher } from "./hooks/useOutlookMessageFetcher";
+import { holdSessionPolicy, releaseSessionPolicy } from "./sessionPolicy";
 import {
   AddinChatCore,
   AddinChatCoreView,
+  type AddinChatController,
   type AddinChatHostProps,
 } from "../core/AddinChatCore";
-import { useActionFacetClientActions } from "./hooks/useAvailableActionFacets";
-import { useDropPipeline } from "./hooks/useDropPipeline";
-import { useEmailDedupSet } from "./hooks/useEmailDedupSet";
-import { holdSessionPolicy, releaseSessionPolicy } from "./sessionPolicy";
 import { useOfficeDragAndDrop } from "../hooks/useOfficeDragAndDrop";
 import { useOutlookClientTools } from "./hooks/useOutlookClientTools";
-import { useOutlookMailListDrag } from "./hooks/useOutlookMailListDrag";
-import { useOutlookMessageFetcher } from "./hooks/useOutlookMessageFetcher";
-import { useOffice } from "../providers/OfficeProvider";
+import { useOutlookProposalTools } from "./hooks/useOutlookProposalTools";
 import { useOutlookEmailSource } from "./providers/OutlookEmailSourceProvider";
 import { useOutlookMailItem } from "./providers/OutlookMailItemProvider";
 import { resolveEditExchangeItemIdentity } from "./utils/exchangeItemIdentity";
-import { FreshCompletionTracker } from "./utils/freshCompletionTracker";
 import {
   OUTLOOK_GRAPH_MESSAGE_TIMEOUT_MS,
   runWithGraphTimeout,
@@ -50,10 +54,20 @@ import {
   parseDroppedFiles,
 } from "./utils/parseDroppedFiles";
 import { parseEmlBytes } from "./utils/parsedEmail";
+import { carryOverClientDecisions } from "../core/clientActions/carryOverDecisions";
+import {
+  carryOverMappingsFor,
+  isLatestAssistantMessage,
+} from "../core/clientActions/proposalApply";
+import { useOffice } from "../providers/OfficeProvider";
 import { resolveMailListRowFetcher } from "./utils/resolveMailListRowFetcher";
+import { FreshCompletionTracker } from "../core/clientActions/freshCompletionTracker";
+import { useActionFacetClientActions } from "../core/clientActions/useAvailableActionFacets";
+import { stampHostArtifact } from "../core/hostArtifactStamp";
 import { yieldToRenderer } from "../utils/yieldToRenderer";
 
 import type { DropPipelineState } from "./hooks/useDropPipeline";
+import type { HostArtifactStamp } from "../core/hostArtifactStamp";
 import type {
   FetchOutlookMessageBytesResult,
   OutlookMessageFetcher,
@@ -73,10 +87,26 @@ const EMAIL_MIME_TYPES: Record<string, string[]> = {
   "application/vnd.ms-outlook": [".msg"],
 };
 const SKIP_REASONS: DroppedFileSkipReason[] = ["no-fetcher", "unparseable"];
+type PaneMessage = AddinChatController["messages"][string];
+
+// `outlookArtifact` is the deprecated alias of `hostArtifact` — stamped with
+// the same object for one release so kits reading the old field keep working;
+// drop it together with the alias.
+const withHostArtifact = <M extends Message>(
+  message: M,
+  hostArtifact: HostArtifact,
+): M => ({
+  ...message,
+  hostArtifact,
+  outlookArtifact: hostArtifact,
+});
 const PIN_HINT_DISMISSED_KEY = "erato.outlookAddin.pinHintDismissed";
 const pinHintDismissedPersistedOptions: PersistedStateOptions<boolean> = {
   parse: (value) => (typeof value === "boolean" ? value : null),
 };
+
+/** Where the pane kept its own Ask, Always and Never; read once to carry them over to the server. */
+const OUTLOOK_PANE_DECISIONS_KEY = "erato.outlookAddin.clientActionDecisions";
 
 export function OutlookAddinChat({
   assistantId,
@@ -120,7 +150,8 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
 
   const { fetcher: messageFetcher, ownMailboxFetcher } =
     useOutlookMessageFetcher();
-  const { mailItem, hasItemChangedFired, sharedContext } = useOutlookMailItem();
+  const { mailItem, hasItemChangedFired, sharedContext, itemIdentity } =
+    useOutlookMailItem();
   // Addresses the selected item's store is known under; empty for the user's
   // own mailbox. Dragged rows are matched against these, never the profile
   // address, which flips to the shared mailbox in some OWA modes.
@@ -145,14 +176,10 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
     !hasItemChangedFired &&
     !pinHintDismissed;
 
-  const {
-    hasSelectedEmailSource,
-    isEmailBodyIncluded,
-    resolvedFiles,
-    stagedEmails,
-    addDroppedEmail,
-    removeDroppedEmail,
-  } = useOutlookEmailSource();
+  const { stagedEmails, addDroppedEmail, removeDroppedEmail } =
+    useOutlookEmailSource();
+  // The open email while its thread goes with the next send; the composer
+  // sets it from the same plan its chips come from.
   const previewEmailMessageIdRef = useRef<string | null>(null);
   const dedup = useEmailDedupSet();
   const tryClaimEmailAttachment = useCallback(
@@ -460,32 +487,22 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
     isOfficeDragActive;
 
   const currentEmailMessageId = mailItem?.internetMessageId ?? null;
+  // The open email staged as a drop, or being read as one: its drop chip
+  // stands for it, and its thread stays out of the send.
   const currentEmailAlreadyAttached =
     currentEmailMessageId !== null && dedup.ids.has(currentEmailMessageId);
-  const shouldSuggestCurrentEmail =
+  const freshChat =
     controller.currentChatId === null &&
     controller.messageOrder.length === 0 &&
     !controller.isPendingResponse &&
-    controller.editingMessageId === null &&
-    !currentEmailAlreadyAttached;
-  previewEmailMessageIdRef.current =
-    shouldSuggestCurrentEmail && hasSelectedEmailSource && isEmailBodyIncluded
-      ? currentEmailMessageId
-      : null;
-  // Mirrors the send gate in `AddinChatInput`: the suggested email rides on a
-  // fresh chat, drops ride whenever they are staged, and both upload every
-  // resolved `.eml`, so the estimate measures the same Files.
+    controller.editingMessageId === null;
   const hasDroppedStagedEmails = stagedEmails.some(
     (staged) => staged.source === "drop",
   );
-  const isPreviewIncluded =
-    (shouldSuggestCurrentEmail && hasSelectedEmailSource) ||
-    hasDroppedStagedEmails;
-  const previewVirtualFiles = useMemo(
-    () =>
-      isPreviewIncluded && resolvedFiles.length > 0 ? resolvedFiles : undefined,
-    [isPreviewIncluded, resolvedFiles],
-  );
+  useEffect(() => {
+    if (hasDroppedStagedEmails || isExpandingDroppedEmails)
+      return holdComposeReload();
+  }, [hasDroppedStagedEmails, isExpandingDroppedEmails]);
 
   const pendingSendItemIdentityRef = useRef<string | null>(null);
   const freshTrackerRef = useRef(new FreshCompletionTracker());
@@ -539,7 +556,28 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
   };
 
   const clientActionsByFacetId = useActionFacetClientActions();
+  const approvalTools = useApprovalTools();
+  const outlookMappings = useMemo(
+    () => carryOverMappingsFor(approvalTools, "outlook"),
+    [approvalTools],
+  );
+  // Once the server decides an action, the pane's own Ask, Always and Never for it move there once.
+  useEffect(() => {
+    if (outlookMappings.length === 0) return;
+    void carryOverClientDecisions({
+      host: "outlook",
+      storageKey: OUTLOOK_PANE_DECISIONS_KEY,
+      mappings: outlookMappings,
+      offered: new Set(outlookMappings.map((mapping) => mapping.serverKey)),
+      sessionOnly: (facetId, action) =>
+        clientActionsByFacetId.get(facetId)?.grantScope[action] ===
+        "session_document",
+      save: addUnsetClientToolDecisions,
+    });
+  }, [outlookMappings, clientActionsByFacetId]);
+  const stampsRef = useRef(new Map<string, HostArtifactStamp<PaneMessage>>());
   const messagesWithArtifact = useMemo(() => {
+    const stamps = new Map<string, HostArtifactStamp<PaneMessage>>();
     let next = controller.messages;
     for (const id of controller.messageOrder) {
       const message = controller.messages[id];
@@ -552,22 +590,34 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
       }
       const previous = controller.messages[message.previous_message_id];
       const facetId = previous?.action_facet_id;
-      const outlookArtifact = buildOutlookArtifact({
-        facetId,
-        facetArgs: previous?.action_facet_args,
-        clientActionInfo: facetId
-          ? clientActionsByFacetId.get(facetId)
-          : undefined,
-        content: message.content,
-        messageId: id,
-        freshItemIdentity: freshMessageIds.has(id)
-          ? freshItemIdentityRef.current.get(id)!
-          : undefined,
-      });
-      if (!outlookArtifact) continue;
+      const facetArgs = previous?.action_facet_args;
+      const clientActionInfo = facetId
+        ? clientActionsByFacetId.get(facetId)
+        : undefined;
+      const freshItemIdentity = freshMessageIds.has(id)
+        ? freshItemIdentityRef.current.get(id)!
+        : undefined;
+      const stamp = stampHostArtifact(
+        stampsRef.current.get(id),
+        message,
+        [facetId, facetArgs, clientActionInfo, freshItemIdentity],
+        () =>
+          buildOutlookArtifact({
+            facetId,
+            facetArgs,
+            clientActionInfo,
+            content: message.content,
+            messageId: id,
+            freshItemIdentity,
+          }),
+        withHostArtifact,
+      );
+      stamps.set(id, stamp);
+      if (stamp.message === message) continue;
       if (next === controller.messages) next = { ...controller.messages };
-      next[id] = { ...message, outlookArtifact };
+      next[id] = stamp.message;
     }
+    stampsRef.current = stamps;
     return next;
   }, [
     clientActionsByFacetId,
@@ -575,6 +625,44 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
     controller.messages,
     freshMessageIds,
   ]);
+
+  // The server's calls for proposed actions read the answer and the open item from here.
+  const proposalStateRef = useRef({
+    messages: messagesWithArtifact,
+    messageOrder: controller.messageOrder,
+    itemIdentity,
+  });
+  proposalStateRef.current = {
+    messages: messagesWithArtifact,
+    messageOrder: controller.messageOrder,
+    itemIdentity,
+  };
+  useOutlookProposalTools(() => {
+    const state = proposalStateRef.current;
+    return {
+      itemIdentity: () => proposalStateRef.current.itemIdentity,
+      message: (messageId) => {
+        const message = state.messages[messageId];
+        if (!message || message.role !== "assistant") return undefined;
+        const latest = isLatestAssistantMessage(
+          state.messages,
+          state.messageOrder,
+          messageId,
+        );
+        return {
+          content: message.content,
+          artifact: message.hostArtifact,
+          // The answer is still running: the request's send-time item is the one still pending.
+          sendItemIdentity:
+            freshItemIdentityRef.current.get(messageId) ??
+            (latest
+              ? (pendingSendItemIdentityRef.current ?? undefined)
+              : undefined),
+          latest,
+        };
+      },
+    };
+  });
 
   return (
     <AddinChatCoreView
@@ -590,11 +678,12 @@ function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
       renderInput={(props) => (
         <AddinChatInput
           {...props}
-          showSuggestedEmailSource={shouldSuggestCurrentEmail}
+          freshChat={freshChat}
+          openEmailStagedAsDrop={currentEmailAlreadyAttached}
+          includedEmailMessageIdRef={previewEmailMessageIdRef}
           onEmailSourceDropsSent={handleEmailSourceDropsSent}
           isExpandingDroppedEmails={isExpandingDroppedEmails}
           dropPipeline={dropPipeline}
-          virtualFiles={previewVirtualFiles}
           lastSchedulingSignalAt={lastSchedulingSignalAt}
         />
       )}

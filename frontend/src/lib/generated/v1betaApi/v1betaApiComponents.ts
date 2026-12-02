@@ -329,6 +329,139 @@ export const useGetAssistantHubAssistant = <
   });
 };
 
+export type ListAssistantHubHistoryPathParams = {
+  /**
+   * @format uuid
+   */
+  hubAssistantId: string;
+};
+
+export type ListAssistantHubHistoryQueryParams = {
+  /**
+   * @format uuid
+   */
+  before?: string;
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  limit?: number;
+};
+
+export type ListAssistantHubHistoryError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListAssistantHubHistoryVariables = {
+  pathParams: ListAssistantHubHistoryPathParams;
+  queryParams?: ListAssistantHubHistoryQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchListAssistantHubHistory = (
+  variables: ListAssistantHubHistoryVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantHubHistoryPage,
+    ListAssistantHubHistoryError,
+    undefined,
+    {},
+    ListAssistantHubHistoryQueryParams,
+    ListAssistantHubHistoryPathParams
+  >({
+    url: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/history",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listAssistantHubHistoryQuery(
+  variables: ListAssistantHubHistoryVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.AssistantHubHistoryPage>;
+};
+
+export function listAssistantHubHistoryQuery(
+  variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantHubHistoryPage>)
+    | reactQuery.SkipToken;
+};
+
+export function listAssistantHubHistoryQuery(
+  variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/history",
+      operationId: "listAssistantHubHistory",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListAssistantHubHistory(variables, signal),
+  };
+}
+
+export const useSuspenseListAssistantHubHistory = <
+  TData = Schemas.AssistantHubHistoryPage,
+>(
+  variables: ListAssistantHubHistoryVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantHubHistoryPage,
+      ListAssistantHubHistoryError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantHubHistoryPage,
+    ListAssistantHubHistoryError,
+    TData
+  >({
+    ...listAssistantHubHistoryQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListAssistantHubHistory = <
+  TData = Schemas.AssistantHubHistoryPage,
+>(
+  variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantHubHistoryPage,
+      ListAssistantHubHistoryError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantHubHistoryPage,
+    ListAssistantHubHistoryError,
+    TData
+  >({
+    ...listAssistantHubHistoryQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type SubmitAssistantHubReviewPathParams = {
   hubAssistantId: string;
 };
@@ -503,8 +636,10 @@ export type PreviewAssistantHubSubmissionDiffPathParams = {
   sourceAssistantId: string;
 };
 
-export type PreviewAssistantHubSubmissionDiffError =
-  Fetcher.ErrorWrapper<undefined>;
+export type PreviewAssistantHubSubmissionDiffError = Fetcher.ErrorWrapper<{
+  status: 400;
+  payload: Schemas.AssistantHubVersionErrorResponse;
+}>;
 
 export type PreviewAssistantHubSubmissionDiffVariables = {
   body: Schemas.AssistantHubSubmissionRequest;
@@ -557,7 +692,10 @@ export type SubmitAssistantHubVersionPathParams = {
   sourceAssistantId: string;
 };
 
-export type SubmitAssistantHubVersionError = Fetcher.ErrorWrapper<undefined>;
+export type SubmitAssistantHubVersionError = Fetcher.ErrorWrapper<{
+  status: 400;
+  payload: Schemas.AssistantHubVersionErrorResponse;
+}>;
 
 export type SubmitAssistantHubVersionVariables = {
   body: Schemas.AssistantHubSubmissionRequest;
@@ -725,7 +863,7 @@ export const fetchListMyAssistantHubVersions = (
   signal?: AbortSignal,
 ) =>
   v1betaApiFetch<
-    Schemas.AssistantHubVersionsResponse,
+    Schemas.MyAssistantHubVersionsResponse,
     ListMyAssistantHubVersionsError,
     undefined,
     {},
@@ -744,7 +882,7 @@ export function listMyAssistantHubVersionsQuery(
   queryKey: reactQuery.QueryKey;
   queryFn: (
     options: QueryFnOptions,
-  ) => Promise<Schemas.AssistantHubVersionsResponse>;
+  ) => Promise<Schemas.MyAssistantHubVersionsResponse>;
 };
 
 export function listMyAssistantHubVersionsQuery(
@@ -754,7 +892,7 @@ export function listMyAssistantHubVersionsQuery(
   queryFn:
     | ((
         options: QueryFnOptions,
-      ) => Promise<Schemas.AssistantHubVersionsResponse>)
+      ) => Promise<Schemas.MyAssistantHubVersionsResponse>)
     | reactQuery.SkipToken;
 };
 
@@ -776,12 +914,12 @@ export function listMyAssistantHubVersionsQuery(
 }
 
 export const useSuspenseListMyAssistantHubVersions = <
-  TData = Schemas.AssistantHubVersionsResponse,
+  TData = Schemas.MyAssistantHubVersionsResponse,
 >(
   variables: ListMyAssistantHubVersionsVariables,
   options?: Omit<
     reactQuery.UseQueryOptions<
-      Schemas.AssistantHubVersionsResponse,
+      Schemas.MyAssistantHubVersionsResponse,
       ListMyAssistantHubVersionsError,
       TData
     >,
@@ -790,7 +928,7 @@ export const useSuspenseListMyAssistantHubVersions = <
 ) => {
   const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
   return reactQuery.useSuspenseQuery<
-    Schemas.AssistantHubVersionsResponse,
+    Schemas.MyAssistantHubVersionsResponse,
     ListMyAssistantHubVersionsError,
     TData
   >({
@@ -801,12 +939,12 @@ export const useSuspenseListMyAssistantHubVersions = <
 };
 
 export const useListMyAssistantHubVersions = <
-  TData = Schemas.AssistantHubVersionsResponse,
+  TData = Schemas.MyAssistantHubVersionsResponse,
 >(
   variables: ListMyAssistantHubVersionsVariables | reactQuery.SkipToken,
   options?: Omit<
     reactQuery.UseQueryOptions<
-      Schemas.AssistantHubVersionsResponse,
+      Schemas.MyAssistantHubVersionsResponse,
       ListMyAssistantHubVersionsError,
       TData
     >,
@@ -815,7 +953,7 @@ export const useListMyAssistantHubVersions = <
 ) => {
   const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
   return reactQuery.useQuery<
-    Schemas.AssistantHubVersionsResponse,
+    Schemas.MyAssistantHubVersionsResponse,
     ListMyAssistantHubVersionsError,
     TData
   >({
@@ -1216,6 +1354,10 @@ export type ListAssistantsQueryParams = {
    * Whether to include archived assistants. Defaults to false.
    */
   include_archived?: boolean;
+  /**
+   * Include current Hub publications in the shared assistant listing.
+   */
+  include_published?: boolean;
 };
 
 export type ListAssistantsError = Fetcher.ErrorWrapper<undefined>;
@@ -1580,6 +1722,185 @@ export const useArchiveAssistant = (
   });
 };
 
+export type TransferAssistantOwnershipPathParams = {
+  /**
+   * @format uuid
+   */
+  assistantId: string;
+};
+
+export type TransferAssistantOwnershipError = Fetcher.ErrorWrapper<undefined>;
+
+export type TransferAssistantOwnershipVariables = {
+  body: Schemas.TransferOwnershipRequest;
+  pathParams: TransferAssistantOwnershipPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchTransferAssistantOwnership = (
+  variables: TransferAssistantOwnershipVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    TransferAssistantOwnershipError,
+    Schemas.TransferOwnershipRequest,
+    {},
+    {},
+    TransferAssistantOwnershipPathParams
+  >({
+    url: "/api/v1beta/assistants/{assistantId}/transfer-ownership",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useTransferAssistantOwnership = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      TransferAssistantOwnershipError,
+      TransferAssistantOwnershipVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    TransferAssistantOwnershipError,
+    TransferAssistantOwnershipVariables
+  >({
+    mutationFn: (variables: TransferAssistantOwnershipVariables) =>
+      fetchTransferAssistantOwnership(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ListTransferRecipientsPathParams = {
+  /**
+   * @format uuid
+   */
+  assistantId: string;
+};
+
+export type ListTransferRecipientsQueryParams = {
+  query?: string;
+};
+
+export type ListTransferRecipientsError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListTransferRecipientsResponse = Schemas.TransferRecipient[];
+
+export type ListTransferRecipientsVariables = {
+  pathParams: ListTransferRecipientsPathParams;
+  queryParams?: ListTransferRecipientsQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchListTransferRecipients = (
+  variables: ListTransferRecipientsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    ListTransferRecipientsResponse,
+    ListTransferRecipientsError,
+    undefined,
+    {},
+    ListTransferRecipientsQueryParams,
+    ListTransferRecipientsPathParams
+  >({
+    url: "/api/v1beta/assistants/{assistantId}/transfer-recipients",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listTransferRecipientsQuery(
+  variables: ListTransferRecipientsVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<ListTransferRecipientsResponse>;
+};
+
+export function listTransferRecipientsQuery(
+  variables: ListTransferRecipientsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<ListTransferRecipientsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function listTransferRecipientsQuery(
+  variables: ListTransferRecipientsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/assistants/{assistantId}/transfer-recipients",
+      operationId: "listTransferRecipients",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListTransferRecipients(variables, signal),
+  };
+}
+
+export const useSuspenseListTransferRecipients = <
+  TData = ListTransferRecipientsResponse,
+>(
+  variables: ListTransferRecipientsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      ListTransferRecipientsResponse,
+      ListTransferRecipientsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    ListTransferRecipientsResponse,
+    ListTransferRecipientsError,
+    TData
+  >({
+    ...listTransferRecipientsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListTransferRecipients = <
+  TData = ListTransferRecipientsResponse,
+>(
+  variables: ListTransferRecipientsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      ListTransferRecipientsResponse,
+      ListTransferRecipientsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    ListTransferRecipientsResponse,
+    ListTransferRecipientsError,
+    TData
+  >({
+    ...listTransferRecipientsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type GetAssistantUsagePathParams = {
   /**
    * @format uuid
@@ -1700,6 +2021,159 @@ export const useGetAssistantUsage = <TData = Schemas.AssistantUsage,>(
     ),
     ...options,
     ...queryOptions,
+  });
+};
+
+export type GetBrowserInboxError = Fetcher.ErrorWrapper<undefined>;
+
+export type GetBrowserInboxResponse = Schemas.InboxItem[];
+
+export type GetBrowserInboxVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchGetBrowserInbox = (
+  variables: GetBrowserInboxVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    GetBrowserInboxResponse,
+    GetBrowserInboxError,
+    undefined,
+    {},
+    {},
+    {}
+  >({ url: "/api/v1beta/browser-inbox", method: "get", ...variables, signal });
+
+export function getBrowserInboxQuery(variables: GetBrowserInboxVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<GetBrowserInboxResponse>;
+};
+
+export function getBrowserInboxQuery(
+  variables: GetBrowserInboxVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<GetBrowserInboxResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function getBrowserInboxQuery(
+  variables: GetBrowserInboxVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/browser-inbox",
+      operationId: "getBrowserInbox",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetBrowserInbox(variables, signal),
+  };
+}
+
+export const useSuspenseGetBrowserInbox = <TData = GetBrowserInboxResponse,>(
+  variables: GetBrowserInboxVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      GetBrowserInboxResponse,
+      GetBrowserInboxError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    GetBrowserInboxResponse,
+    GetBrowserInboxError,
+    TData
+  >({
+    ...getBrowserInboxQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetBrowserInbox = <TData = GetBrowserInboxResponse,>(
+  variables: GetBrowserInboxVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      GetBrowserInboxResponse,
+      GetBrowserInboxError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    GetBrowserInboxResponse,
+    GetBrowserInboxError,
+    TData
+  >({
+    ...getBrowserInboxQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type DismissBrowserItemPathParams = {
+  /**
+   * @format uuid
+   */
+  id: string;
+};
+
+export type DismissBrowserItemError = Fetcher.ErrorWrapper<undefined>;
+
+export type DismissBrowserItemVariables = {
+  pathParams: DismissBrowserItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchDismissBrowserItem = (
+  variables: DismissBrowserItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    DismissBrowserItemError,
+    undefined,
+    {},
+    {},
+    DismissBrowserItemPathParams
+  >({
+    url: "/api/v1beta/browser-inbox/{id}/dismiss",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useDismissBrowserItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      DismissBrowserItemError,
+      DismissBrowserItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    DismissBrowserItemError,
+    DismissBrowserItemVariables
+  >({
+    mutationFn: (variables: DismissBrowserItemVariables) =>
+      fetchDismissBrowserItem(deepMerge(fetcherOptions, variables)),
+    ...options,
   });
 };
 
@@ -2154,6 +2628,10 @@ export type DownloadDistributionArtifactQueryParams = {
    * Manifest file identifier. The target's default is used when omitted.
    */
   file?: string;
+  /**
+   * Wrap the personalized artifact in a ZIP archive.
+   */
+  zip?: boolean;
 };
 
 export type DownloadDistributionArtifactError = Fetcher.ErrorWrapper<undefined>;
@@ -2264,6 +2742,193 @@ export const useDownloadDistributionArtifact = <
     TData
   >({
     ...downloadDistributionArtifactQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type UiPackageArchiveError = Fetcher.ErrorWrapper<undefined>;
+
+export type UiPackageArchiveVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchUiPackageArchive = (
+  variables: UiPackageArchiveVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<undefined, UiPackageArchiveError, undefined, {}, {}, {}>({
+    url: "/api/v1beta/desktop-sidecar/ui-package",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function uiPackageArchiveQuery(variables: UiPackageArchiveVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<undefined>;
+};
+
+export function uiPackageArchiveQuery(
+  variables: UiPackageArchiveVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<undefined>)
+    | reactQuery.SkipToken;
+};
+
+export function uiPackageArchiveQuery(
+  variables: UiPackageArchiveVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/desktop-sidecar/ui-package",
+      operationId: "uiPackageArchive",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchUiPackageArchive(variables, signal),
+  };
+}
+
+export const useSuspenseUiPackageArchive = <TData = undefined,>(
+  variables: UiPackageArchiveVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<undefined, UiPackageArchiveError, TData>,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<undefined, UiPackageArchiveError, TData>({
+    ...uiPackageArchiveQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useUiPackageArchive = <TData = undefined,>(
+  variables: UiPackageArchiveVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<undefined, UiPackageArchiveError, TData>,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<undefined, UiPackageArchiveError, TData>({
+    ...uiPackageArchiveQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type UiPackageManifestError = Fetcher.ErrorWrapper<undefined>;
+
+export type UiPackageManifestResponse = number[];
+
+export type UiPackageManifestVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchUiPackageManifest = (
+  variables: UiPackageManifestVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    UiPackageManifestResponse,
+    UiPackageManifestError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/desktop-sidecar/ui-package/manifest.json",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function uiPackageManifestQuery(variables: UiPackageManifestVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<UiPackageManifestResponse>;
+};
+
+export function uiPackageManifestQuery(
+  variables: UiPackageManifestVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<UiPackageManifestResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function uiPackageManifestQuery(
+  variables: UiPackageManifestVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/desktop-sidecar/ui-package/manifest.json",
+      operationId: "uiPackageManifest",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchUiPackageManifest(variables, signal),
+  };
+}
+
+export const useSuspenseUiPackageManifest = <
+  TData = UiPackageManifestResponse,
+>(
+  variables: UiPackageManifestVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      UiPackageManifestResponse,
+      UiPackageManifestError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    UiPackageManifestResponse,
+    UiPackageManifestError,
+    TData
+  >({
+    ...uiPackageManifestQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useUiPackageManifest = <TData = UiPackageManifestResponse,>(
+  variables: UiPackageManifestVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      UiPackageManifestResponse,
+      UiPackageManifestError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    UiPackageManifestResponse,
+    UiPackageManifestError,
+    TData
+  >({
+    ...uiPackageManifestQuery(
       variables === reactQuery.skipToken
         ? variables
         : deepMerge(fetcherOptions, variables),
@@ -3029,6 +3694,385 @@ export const useGetDriveItemChildren = <TData = Schemas.DriveItemsResponse,>(
   });
 };
 
+export type SearchSharepointQueryParams = {
+  /**
+   * Filename or drive/site name (1–200 characters)
+   */
+  query: string;
+};
+
+export type SearchSharepointError = Fetcher.ErrorWrapper<undefined>;
+
+export type SearchSharepointVariables = {
+  queryParams: SearchSharepointQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchSearchSharepoint = (
+  variables: SearchSharepointVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.SharepointSearchResponse,
+    SearchSharepointError,
+    undefined,
+    {},
+    SearchSharepointQueryParams,
+    {}
+  >({
+    url: "/api/v1beta/integrations/sharepoint/search",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function searchSharepointQuery(variables: SearchSharepointVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.SharepointSearchResponse>;
+};
+
+export function searchSharepointQuery(
+  variables: SearchSharepointVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.SharepointSearchResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function searchSharepointQuery(
+  variables: SearchSharepointVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/integrations/sharepoint/search",
+      operationId: "searchSharepoint",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchSearchSharepoint(variables, signal),
+  };
+}
+
+export const useSuspenseSearchSharepoint = <
+  TData = Schemas.SharepointSearchResponse,
+>(
+  variables: SearchSharepointVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.SharepointSearchResponse,
+      SearchSharepointError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.SharepointSearchResponse,
+    SearchSharepointError,
+    TData
+  >({
+    ...searchSharepointQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useSearchSharepoint = <TData = Schemas.SharepointSearchResponse,>(
+  variables: SearchSharepointVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.SharepointSearchResponse,
+      SearchSharepointError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.SharepointSearchResponse,
+    SearchSharepointError,
+    TData
+  >({
+    ...searchSharepointQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type ApprovalSpeechStyleError = Fetcher.ErrorWrapper<undefined>;
+
+export type ApprovalSpeechStyleVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchApprovalSpeechStyle = (
+  variables: ApprovalSpeechStyleVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ApprovalSpeechStyleResponse,
+    ApprovalSpeechStyleError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/approval-speech-style",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function approvalSpeechStyleQuery(
+  variables: ApprovalSpeechStyleVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.ApprovalSpeechStyleResponse>;
+};
+
+export function approvalSpeechStyleQuery(
+  variables: ApprovalSpeechStyleVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((
+        options: QueryFnOptions,
+      ) => Promise<Schemas.ApprovalSpeechStyleResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function approvalSpeechStyleQuery(
+  variables: ApprovalSpeechStyleVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/approval-speech-style",
+      operationId: "approvalSpeechStyle",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchApprovalSpeechStyle(variables, signal),
+  };
+}
+
+export const useSuspenseApprovalSpeechStyle = <
+  TData = Schemas.ApprovalSpeechStyleResponse,
+>(
+  variables: ApprovalSpeechStyleVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ApprovalSpeechStyleResponse,
+      ApprovalSpeechStyleError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.ApprovalSpeechStyleResponse,
+    ApprovalSpeechStyleError,
+    TData
+  >({
+    ...approvalSpeechStyleQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useApprovalSpeechStyle = <
+  TData = Schemas.ApprovalSpeechStyleResponse,
+>(
+  variables: ApprovalSpeechStyleVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ApprovalSpeechStyleResponse,
+      ApprovalSpeechStyleError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.ApprovalSpeechStyleResponse,
+    ApprovalSpeechStyleError,
+    TData
+  >({
+    ...approvalSpeechStyleQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type AssistantPinsError = Fetcher.ErrorWrapper<undefined>;
+
+export type AssistantPinsVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchAssistantPins = (
+  variables: AssistantPinsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/assistant-pins",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function assistantPinsQuery(variables: AssistantPinsVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.AssistantPinsResponse>;
+};
+
+export function assistantPinsQuery(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantPinsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function assistantPinsQuery(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/assistant-pins",
+      operationId: "assistantPins",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) => fetchAssistantPins(variables, signal),
+  };
+}
+
+export const useSuspenseAssistantPins = <
+  TData = Schemas.AssistantPinsResponse,
+>(
+  variables: AssistantPinsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantPinsResponse,
+      AssistantPinsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    TData
+  >({
+    ...assistantPinsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useAssistantPins = <TData = Schemas.AssistantPinsResponse,>(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantPinsResponse,
+      AssistantPinsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    TData
+  >({
+    ...assistantPinsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type SetAssistantPinError = Fetcher.ErrorWrapper<undefined>;
+
+export type SetAssistantPinVariables = {
+  body: Schemas.SetAssistantPinRequest;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchSetAssistantPin = (
+  variables: SetAssistantPinVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    SetAssistantPinError,
+    Schemas.SetAssistantPinRequest,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/assistant-pins",
+    method: "put",
+    ...variables,
+    signal,
+  });
+
+export const useSetAssistantPin = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      SetAssistantPinError,
+      SetAssistantPinVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    SetAssistantPinError,
+    SetAssistantPinVariables
+  >({
+    mutationFn: (variables: SetAssistantPinVariables) =>
+      fetchSetAssistantPin(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
 export type BudgetStatusError = Fetcher.ErrorWrapper<undefined>;
 
 export type BudgetStatusVariables = V1betaApiContext["fetcherOptions"];
@@ -3126,10 +4170,18 @@ export const useBudgetStatus = <TData = Schemas.BudgetStatusResponse,>(
   });
 };
 
+export type CreateChatHeaders = {
+  /**
+   * Client surface creating the chat (`web`, `outlook`, `word`, `addin-neutral`, `teams`). Recorded as the chat's `created_via`; defaults to `web`.
+   */
+  ["X-Erato-Platform"]?: string;
+};
+
 export type CreateChatError = Fetcher.ErrorWrapper<undefined>;
 
 export type CreateChatVariables = {
   body?: Schemas.CreateChatRequest;
+  headers?: CreateChatHeaders;
 } & V1betaApiContext["fetcherOptions"];
 
 /**
@@ -3144,7 +4196,7 @@ export const fetchCreateChat = (
     Schemas.CreateChatResponse,
     CreateChatError,
     Schemas.CreateChatRequest,
-    {},
+    CreateChatHeaders,
     {},
     {}
   >({ url: "/api/v1beta/me/chats", method: "post", ...variables, signal });
@@ -3413,6 +4465,742 @@ export const useUpdateChat = (
   });
 };
 
+export type GetChatAssistantPathParams = {
+  /**
+   * The existing chat ID
+   *
+   * @format uuid
+   */
+  chatId: string;
+};
+
+export type GetChatAssistantError = Fetcher.ErrorWrapper<undefined>;
+
+export type GetChatAssistantVariables = {
+  pathParams: GetChatAssistantPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchGetChatAssistant = (
+  variables: GetChatAssistantVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantWithFiles,
+    GetChatAssistantError,
+    undefined,
+    {},
+    {},
+    GetChatAssistantPathParams
+  >({
+    url: "/api/v1beta/me/chats/{chatId}/assistant",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function getChatAssistantQuery(variables: GetChatAssistantVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.AssistantWithFiles>;
+};
+
+export function getChatAssistantQuery(
+  variables: GetChatAssistantVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantWithFiles>)
+    | reactQuery.SkipToken;
+};
+
+export function getChatAssistantQuery(
+  variables: GetChatAssistantVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/chats/{chatId}/assistant",
+      operationId: "getChatAssistant",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetChatAssistant(variables, signal),
+  };
+}
+
+export const useSuspenseGetChatAssistant = <
+  TData = Schemas.AssistantWithFiles,
+>(
+  variables: GetChatAssistantVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantWithFiles,
+      GetChatAssistantError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantWithFiles,
+    GetChatAssistantError,
+    TData
+  >({
+    ...getChatAssistantQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetChatAssistant = <TData = Schemas.AssistantWithFiles,>(
+  variables: GetChatAssistantVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantWithFiles,
+      GetChatAssistantError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantWithFiles,
+    GetChatAssistantError,
+    TData
+  >({
+    ...getChatAssistantQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type CompactChatPathParams = {
+  /**
+   * Chat ID
+   *
+   * @format uuid
+   */
+  chatId: string;
+};
+
+export type CompactChatError = Fetcher.ErrorWrapper<undefined>;
+
+export type CompactChatVariables = {
+  body: Schemas.CompactChatRequest;
+  pathParams: CompactChatPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchCompactChat = (
+  variables: CompactChatVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.CompactChatResponse,
+    CompactChatError,
+    Schemas.CompactChatRequest,
+    {},
+    {},
+    CompactChatPathParams
+  >({
+    url: "/api/v1beta/me/chats/{chatId}/compact",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useCompactChat = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.CompactChatResponse,
+      CompactChatError,
+      CompactChatVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.CompactChatResponse,
+    CompactChatError,
+    CompactChatVariables
+  >({
+    mutationFn: (variables: CompactChatVariables) =>
+      fetchCompactChat(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type RetryDelegatedRunPathParams = {
+  /**
+   * The origin chat the run was dispatched from
+   */
+  chatId: string;
+  /**
+   * The failed delegated run to retry
+   */
+  childChatId: string;
+};
+
+export type RetryDelegatedRunError = Fetcher.ErrorWrapper<
+  | {
+      status: 403;
+      payload: Schemas.BudgetLimitError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.NotRetryableError;
+    }
+>;
+
+export type RetryDelegatedRunVariables = {
+  body: Schemas.RetryDelegatedRunRequest;
+  pathParams: RetryDelegatedRunPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchRetryDelegatedRun = (
+  variables: RetryDelegatedRunVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.RetryDelegatedRunResponse,
+    RetryDelegatedRunError,
+    Schemas.RetryDelegatedRunRequest,
+    {},
+    {},
+    RetryDelegatedRunPathParams
+  >({
+    url: "/api/v1beta/me/chats/{chatId}/delegated_runs/{childChatId}/retry",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useRetryDelegatedRun = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.RetryDelegatedRunResponse,
+      RetryDelegatedRunError,
+      RetryDelegatedRunVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.RetryDelegatedRunResponse,
+    RetryDelegatedRunError,
+    RetryDelegatedRunVariables
+  >({
+    mutationFn: (variables: RetryDelegatedRunVariables) =>
+      fetchRetryDelegatedRun(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ReactToTaskResultSsePathParams = {
+  /**
+   * The chat holding the delivered task result
+   */
+  chatId: string;
+};
+
+export type ReactToTaskResultSseError = Fetcher.ErrorWrapper<
+  | {
+      status: 403;
+      payload: Schemas.BudgetLimitError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.GenerationRunningError;
+    }
+>;
+
+export type ReactToTaskResultSseVariables = {
+  body: Schemas.ReactToTaskResultRequest;
+  pathParams: ReactToTaskResultSsePathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+/**
+ * The explicit, client-driven equivalent of the second half of
+ * `deliver_task_result`: the `task_result` row is already in the conversation,
+ * nothing has answered it, and the caller wants that answer run now and
+ * streamed back on the same socket.
+ */
+export const fetchReactToTaskResultSse = (
+  variables: ReactToTaskResultSseVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    ReactToTaskResultSseError,
+    Schemas.ReactToTaskResultRequest,
+    {},
+    {},
+    ReactToTaskResultSsePathParams
+  >({
+    url: "/api/v1beta/me/chats/{chatId}/react",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+/**
+ * The explicit, client-driven equivalent of the second half of
+ * `deliver_task_result`: the `task_result` row is already in the conversation,
+ * nothing has answered it, and the caller wants that answer run now and
+ * streamed back on the same socket.
+ */
+export const useReactToTaskResultSse = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      ReactToTaskResultSseError,
+      ReactToTaskResultSseVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    ReactToTaskResultSseError,
+    ReactToTaskResultSseVariables
+  >({
+    mutationFn: (variables: ReactToTaskResultSseVariables) =>
+      fetchReactToTaskResultSse(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ListClientOperationsQueryParams = {
+  /**
+   * @format uuid
+   */
+  after?: string;
+};
+
+export type ListClientOperationsError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListClientOperationsVariables = {
+  queryParams?: ListClientOperationsQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchListClientOperations = (
+  variables: ListClientOperationsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ListClientOperationsResponse,
+    ListClientOperationsError,
+    undefined,
+    {},
+    ListClientOperationsQueryParams,
+    {}
+  >({
+    url: "/api/v1beta/me/client-operations",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listClientOperationsQuery(
+  variables: ListClientOperationsVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.ListClientOperationsResponse>;
+};
+
+export function listClientOperationsQuery(
+  variables: ListClientOperationsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((
+        options: QueryFnOptions,
+      ) => Promise<Schemas.ListClientOperationsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function listClientOperationsQuery(
+  variables: ListClientOperationsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/client-operations",
+      operationId: "listClientOperations",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListClientOperations(variables, signal),
+  };
+}
+
+export const useSuspenseListClientOperations = <
+  TData = Schemas.ListClientOperationsResponse,
+>(
+  variables: ListClientOperationsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ListClientOperationsResponse,
+      ListClientOperationsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.ListClientOperationsResponse,
+    ListClientOperationsError,
+    TData
+  >({
+    ...listClientOperationsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListClientOperations = <
+  TData = Schemas.ListClientOperationsResponse,
+>(
+  variables: ListClientOperationsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ListClientOperationsResponse,
+      ListClientOperationsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.ListClientOperationsResponse,
+    ListClientOperationsError,
+    TData
+  >({
+    ...listClientOperationsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type ClientOperationStreamError = Fetcher.ErrorWrapper<undefined>;
+
+export type ClientOperationStreamVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchClientOperationStream = (
+  variables: ClientOperationStreamVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<undefined, ClientOperationStreamError, undefined, {}, {}, {}>({
+    url: "/api/v1beta/me/client-operations/stream",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function clientOperationStreamQuery(
+  variables: ClientOperationStreamVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<undefined>;
+};
+
+export function clientOperationStreamQuery(
+  variables: ClientOperationStreamVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<undefined>)
+    | reactQuery.SkipToken;
+};
+
+export function clientOperationStreamQuery(
+  variables: ClientOperationStreamVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/client-operations/stream",
+      operationId: "clientOperationStream",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchClientOperationStream(variables, signal),
+  };
+}
+
+export const useSuspenseClientOperationStream = <TData = undefined,>(
+  variables: ClientOperationStreamVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<undefined, ClientOperationStreamError, TData>,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    undefined,
+    ClientOperationStreamError,
+    TData
+  >({
+    ...clientOperationStreamQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useClientOperationStream = <TData = undefined,>(
+  variables: ClientOperationStreamVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<undefined, ClientOperationStreamError, TData>,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<undefined, ClientOperationStreamError, TData>({
+    ...clientOperationStreamQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type CancelClientOperationPathParams = {
+  /**
+   * @format uuid
+   */
+  attemptId: string;
+};
+
+export type CancelClientOperationError = Fetcher.ErrorWrapper<undefined>;
+
+export type CancelClientOperationVariables = {
+  pathParams: CancelClientOperationPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchCancelClientOperation = (
+  variables: CancelClientOperationVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ClientOperationResponse,
+    CancelClientOperationError,
+    undefined,
+    {},
+    {},
+    CancelClientOperationPathParams
+  >({
+    url: "/api/v1beta/me/client-operations/{attemptId}/cancel",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useCancelClientOperation = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ClientOperationResponse,
+      CancelClientOperationError,
+      CancelClientOperationVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ClientOperationResponse,
+    CancelClientOperationError,
+    CancelClientOperationVariables
+  >({
+    mutationFn: (variables: CancelClientOperationVariables) =>
+      fetchCancelClientOperation(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ClaimClientOperationPathParams = {
+  /**
+   * @format uuid
+   */
+  attemptId: string;
+};
+
+export type ClaimClientOperationError = Fetcher.ErrorWrapper<undefined>;
+
+export type ClaimClientOperationVariables = {
+  body: Schemas.ClaimClientOperationRequest;
+  pathParams: ClaimClientOperationPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchClaimClientOperation = (
+  variables: ClaimClientOperationVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ClaimClientOperationResponse,
+    ClaimClientOperationError,
+    Schemas.ClaimClientOperationRequest,
+    {},
+    {},
+    ClaimClientOperationPathParams
+  >({
+    url: "/api/v1beta/me/client-operations/{attemptId}/claim",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useClaimClientOperation = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ClaimClientOperationResponse,
+      ClaimClientOperationError,
+      ClaimClientOperationVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ClaimClientOperationResponse,
+    ClaimClientOperationError,
+    ClaimClientOperationVariables
+  >({
+    mutationFn: (variables: ClaimClientOperationVariables) =>
+      fetchClaimClientOperation(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ContinueClientOperationPathParams = {
+  /**
+   * @format uuid
+   */
+  attemptId: string;
+};
+
+export type ContinueClientOperationError = Fetcher.ErrorWrapper<undefined>;
+
+export type ContinueClientOperationVariables = {
+  pathParams: ContinueClientOperationPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchContinueClientOperation = (
+  variables: ContinueClientOperationVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ClientOperationResponse,
+    ContinueClientOperationError,
+    undefined,
+    {},
+    {},
+    ContinueClientOperationPathParams
+  >({
+    url: "/api/v1beta/me/client-operations/{attemptId}/continue",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useContinueClientOperation = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ClientOperationResponse,
+      ContinueClientOperationError,
+      ContinueClientOperationVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ClientOperationResponse,
+    ContinueClientOperationError,
+    ContinueClientOperationVariables
+  >({
+    mutationFn: (variables: ContinueClientOperationVariables) =>
+      fetchContinueClientOperation(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type CompleteClientOperationPathParams = {
+  /**
+   * @format uuid
+   */
+  attemptId: string;
+};
+
+export type CompleteClientOperationError = Fetcher.ErrorWrapper<undefined>;
+
+export type CompleteClientOperationVariables = {
+  body: Schemas.CompleteClientOperationRequest;
+  pathParams: CompleteClientOperationPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchCompleteClientOperation = (
+  variables: CompleteClientOperationVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ClientOperationResponse,
+    CompleteClientOperationError,
+    Schemas.CompleteClientOperationRequest,
+    {},
+    {},
+    CompleteClientOperationPathParams
+  >({
+    url: "/api/v1beta/me/client-operations/{attemptId}/result",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useCompleteClientOperation = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ClientOperationResponse,
+      CompleteClientOperationError,
+      CompleteClientOperationVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ClientOperationResponse,
+    CompleteClientOperationError,
+    CompleteClientOperationVariables
+  >({
+    mutationFn: (variables: CompleteClientOperationVariables) =>
+      fetchCompleteClientOperation(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
 export type OrganizationConfigurationError = Fetcher.ErrorWrapper<undefined>;
 
 export type OrganizationConfigurationVariables =
@@ -3423,7 +5211,7 @@ export const fetchOrganizationConfiguration = (
   signal?: AbortSignal,
 ) =>
   v1betaApiFetch<
-    Schemas.DesktopSidecarOrganizationConfiguration,
+    Schemas.DesktopSidecarOrganizationConfigurationResponse,
     OrganizationConfigurationError,
     undefined,
     {},
@@ -3442,7 +5230,7 @@ export function organizationConfigurationQuery(
   queryKey: reactQuery.QueryKey;
   queryFn: (
     options: QueryFnOptions,
-  ) => Promise<Schemas.DesktopSidecarOrganizationConfiguration>;
+  ) => Promise<Schemas.DesktopSidecarOrganizationConfigurationResponse>;
 };
 
 export function organizationConfigurationQuery(
@@ -3452,7 +5240,7 @@ export function organizationConfigurationQuery(
   queryFn:
     | ((
         options: QueryFnOptions,
-      ) => Promise<Schemas.DesktopSidecarOrganizationConfiguration>)
+      ) => Promise<Schemas.DesktopSidecarOrganizationConfigurationResponse>)
     | reactQuery.SkipToken;
 };
 
@@ -3474,12 +5262,12 @@ export function organizationConfigurationQuery(
 }
 
 export const useSuspenseOrganizationConfiguration = <
-  TData = Schemas.DesktopSidecarOrganizationConfiguration,
+  TData = Schemas.DesktopSidecarOrganizationConfigurationResponse,
 >(
   variables: OrganizationConfigurationVariables,
   options?: Omit<
     reactQuery.UseQueryOptions<
-      Schemas.DesktopSidecarOrganizationConfiguration,
+      Schemas.DesktopSidecarOrganizationConfigurationResponse,
       OrganizationConfigurationError,
       TData
     >,
@@ -3488,7 +5276,7 @@ export const useSuspenseOrganizationConfiguration = <
 ) => {
   const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
   return reactQuery.useSuspenseQuery<
-    Schemas.DesktopSidecarOrganizationConfiguration,
+    Schemas.DesktopSidecarOrganizationConfigurationResponse,
     OrganizationConfigurationError,
     TData
   >({
@@ -3499,12 +5287,12 @@ export const useSuspenseOrganizationConfiguration = <
 };
 
 export const useOrganizationConfiguration = <
-  TData = Schemas.DesktopSidecarOrganizationConfiguration,
+  TData = Schemas.DesktopSidecarOrganizationConfigurationResponse,
 >(
   variables: OrganizationConfigurationVariables | reactQuery.SkipToken,
   options?: Omit<
     reactQuery.UseQueryOptions<
-      Schemas.DesktopSidecarOrganizationConfiguration,
+      Schemas.DesktopSidecarOrganizationConfigurationResponse,
       OrganizationConfigurationError,
       TData
     >,
@@ -3513,11 +5301,222 @@ export const useOrganizationConfiguration = <
 ) => {
   const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
   return reactQuery.useQuery<
-    Schemas.DesktopSidecarOrganizationConfiguration,
+    Schemas.DesktopSidecarOrganizationConfigurationResponse,
     OrganizationConfigurationError,
     TData
   >({
     ...organizationConfigurationQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type UiPackageTokenError = Fetcher.ErrorWrapper<undefined>;
+
+export type UiPackageTokenVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchUiPackageToken = (
+  variables: UiPackageTokenVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.DesktopSidecarUiPackageTokenResponse,
+    UiPackageTokenError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/desktop-sidecar/ui-package-token",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function uiPackageTokenQuery(variables: UiPackageTokenVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.DesktopSidecarUiPackageTokenResponse>;
+};
+
+export function uiPackageTokenQuery(
+  variables: UiPackageTokenVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((
+        options: QueryFnOptions,
+      ) => Promise<Schemas.DesktopSidecarUiPackageTokenResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function uiPackageTokenQuery(
+  variables: UiPackageTokenVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/desktop-sidecar/ui-package-token",
+      operationId: "uiPackageToken",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchUiPackageToken(variables, signal),
+  };
+}
+
+export const useSuspenseUiPackageToken = <
+  TData = Schemas.DesktopSidecarUiPackageTokenResponse,
+>(
+  variables: UiPackageTokenVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.DesktopSidecarUiPackageTokenResponse,
+      UiPackageTokenError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.DesktopSidecarUiPackageTokenResponse,
+    UiPackageTokenError,
+    TData
+  >({
+    ...uiPackageTokenQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useUiPackageToken = <
+  TData = Schemas.DesktopSidecarUiPackageTokenResponse,
+>(
+  variables: UiPackageTokenVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.DesktopSidecarUiPackageTokenResponse,
+      UiPackageTokenError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.DesktopSidecarUiPackageTokenResponse,
+    UiPackageTokenError,
+    TData
+  >({
+    ...uiPackageTokenQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type ListDisclaimersError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListDisclaimersVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchListDisclaimers = (
+  variables: ListDisclaimersVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.DisclaimersResponse,
+    ListDisclaimersError,
+    undefined,
+    {},
+    {},
+    {}
+  >({ url: "/api/v1beta/me/disclaimers", method: "get", ...variables, signal });
+
+export function listDisclaimersQuery(variables: ListDisclaimersVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.DisclaimersResponse>;
+};
+
+export function listDisclaimersQuery(
+  variables: ListDisclaimersVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.DisclaimersResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function listDisclaimersQuery(
+  variables: ListDisclaimersVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/disclaimers",
+      operationId: "listDisclaimers",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListDisclaimers(variables, signal),
+  };
+}
+
+export const useSuspenseListDisclaimers = <
+  TData = Schemas.DisclaimersResponse,
+>(
+  variables: ListDisclaimersVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.DisclaimersResponse,
+      ListDisclaimersError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.DisclaimersResponse,
+    ListDisclaimersError,
+    TData
+  >({
+    ...listDisclaimersQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListDisclaimers = <TData = Schemas.DisclaimersResponse,>(
+  variables: ListDisclaimersVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.DisclaimersResponse,
+      ListDisclaimersError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.DisclaimersResponse,
+    ListDisclaimersError,
+    TData
+  >({
+    ...listDisclaimersQuery(
       variables === reactQuery.skipToken
         ? variables
         : deepMerge(fetcherOptions, variables),
@@ -3744,6 +5743,10 @@ export type UploadFileQueryParams = {
    * Optional chat ID to associate the file with. If not provided, creates standalone files.
    */
   chat_id?: string;
+  /**
+   * Optional external EWS ID to persist on each file in this request. Upload files with different IDs in separate requests.
+   */
+  external_id_ews_id?: string;
 };
 
 export type UploadFileError = Fetcher.ErrorWrapper<undefined>;
@@ -3759,6 +5762,10 @@ export type UploadFileVariables = {
  * This endpoint accepts a multipart form with one or more files and returns UUIDs for each.
  * If chat_id is provided, files are associated with that chat. If not provided, files are created
  * as standalone uploads that can be linked to assistants later.
+ * An optional `outlook_provenance` text part carries version 1 OutlookFileProvenance JSON
+ * (maximum 64 KiB). It must occur exactly once before any files and applies to every file
+ * in the request. Upload files with different origins in separate requests. The original
+ * EWS ID query parameter remains independent; a containing email's ID never replaces it.
  */
 /**
  * WORKAROUND: This endpoint requires a multipart/form-data request.
@@ -3797,6 +5804,10 @@ export const fetchUploadFile = (
  * This endpoint accepts a multipart form with one or more files and returns UUIDs for each.
  * If chat_id is provided, files are associated with that chat. If not provided, files are created
  * as standalone uploads that can be linked to assistants later.
+ * An optional `outlook_provenance` text part carries version 1 OutlookFileProvenance JSON
+ * (maximum 64 KiB). It must occur exactly once before any files and applies to every file
+ * in the request. Upload files with different origins in separate requests. The original
+ * EWS ID query parameter remains independent; a containing email's ID never replaces it.
  */
 export const useUploadFile = (
   options?: Omit<
@@ -4473,6 +6484,130 @@ export const useListMcpServers = <TData = Schemas.ListMcpServersResponse,>(
   });
 };
 
+export type GetMcpServerAppViewPathParams = {
+  /**
+   * Configured MCP server ID
+   */
+  serverId: string;
+};
+
+export type GetMcpServerAppViewQueryParams = {
+  /**
+   * The view's ui:// URI, as a tool call's result_details.view names it
+   */
+  uri: string;
+};
+
+export type GetMcpServerAppViewError = Fetcher.ErrorWrapper<undefined>;
+
+export type GetMcpServerAppViewVariables = {
+  pathParams: GetMcpServerAppViewPathParams;
+  queryParams: GetMcpServerAppViewQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchGetMcpServerAppView = (
+  variables: GetMcpServerAppViewVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.McpAppViewResponse,
+    GetMcpServerAppViewError,
+    undefined,
+    {},
+    GetMcpServerAppViewQueryParams,
+    GetMcpServerAppViewPathParams
+  >({
+    url: "/api/v1beta/me/mcp_servers/{serverId}/app_view",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function getMcpServerAppViewQuery(
+  variables: GetMcpServerAppViewVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.McpAppViewResponse>;
+};
+
+export function getMcpServerAppViewQuery(
+  variables: GetMcpServerAppViewVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.McpAppViewResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function getMcpServerAppViewQuery(
+  variables: GetMcpServerAppViewVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/mcp_servers/{serverId}/app_view",
+      operationId: "getMcpServerAppView",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetMcpServerAppView(variables, signal),
+  };
+}
+
+export const useSuspenseGetMcpServerAppView = <
+  TData = Schemas.McpAppViewResponse,
+>(
+  variables: GetMcpServerAppViewVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.McpAppViewResponse,
+      GetMcpServerAppViewError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.McpAppViewResponse,
+    GetMcpServerAppViewError,
+    TData
+  >({
+    ...getMcpServerAppViewQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetMcpServerAppView = <TData = Schemas.McpAppViewResponse,>(
+  variables: GetMcpServerAppViewVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.McpAppViewResponse,
+      GetMcpServerAppViewError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.McpAppViewResponse,
+    GetMcpServerAppViewError,
+    TData
+  >({
+    ...getMcpServerAppViewQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type DisconnectMcpServerOauthPathParams = {
   /**
    * Configured MCP server ID
@@ -4883,6 +7018,52 @@ export const useAbortMessageStream = (
   });
 };
 
+export type ClientToolParkError = Fetcher.ErrorWrapper<undefined>;
+
+export type ClientToolParkVariables = {
+  body: Schemas.ClientToolParkRequest;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchClientToolPark = (
+  variables: ClientToolParkVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ClientToolParkResponse,
+    ClientToolParkError,
+    Schemas.ClientToolParkRequest,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/messages/clienttoolpark",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useClientToolPark = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ClientToolParkResponse,
+      ClientToolParkError,
+      ClientToolParkVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ClientToolParkResponse,
+    ClientToolParkError,
+    ClientToolParkVariables
+  >({
+    mutationFn: (variables: ClientToolParkVariables) =>
+      fetchClientToolPark(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
 export type ClientToolResultError = Fetcher.ErrorWrapper<undefined>;
 
 export type ClientToolResultVariables = {
@@ -4929,7 +7110,16 @@ export const useClientToolResult = (
   });
 };
 
-export type ContinueMessageSseError = Fetcher.ErrorWrapper<undefined>;
+export type ContinueMessageSseError = Fetcher.ErrorWrapper<
+  | {
+      status: 400;
+      payload: Schemas.ApprovalDecisionsError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.GenerationRunningError;
+    }
+>;
 
 export type ContinueMessageSseVariables = {
   body: Schemas.ContinueStreamRequest;
@@ -4975,7 +7165,16 @@ export const useContinueMessageSse = (
   });
 };
 
-export type EditMessageSseError = Fetcher.ErrorWrapper<undefined>;
+export type EditMessageSseError = Fetcher.ErrorWrapper<
+  | {
+      status: 403;
+      payload: Schemas.BudgetLimitError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.GenerationRunningError;
+    }
+>;
 
 export type EditMessageSseVariables = {
   body: Schemas.EditMessageRequest;
@@ -5021,7 +7220,16 @@ export const useEditMessageSse = (
   });
 };
 
-export type RegenerateMessageSseError = Fetcher.ErrorWrapper<undefined>;
+export type RegenerateMessageSseError = Fetcher.ErrorWrapper<
+  | {
+      status: 403;
+      payload: Schemas.BudgetLimitError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.GenerationRunningError;
+    }
+>;
 
 export type RegenerateMessageSseVariables = {
   body: Schemas.RegenerateMessageRequest;
@@ -5113,7 +7321,16 @@ export const useResumeMessageSse = (
   });
 };
 
-export type MessageSubmitSseError = Fetcher.ErrorWrapper<undefined>;
+export type MessageSubmitSseError = Fetcher.ErrorWrapper<
+  | {
+      status: 403;
+      payload: Schemas.BudgetLimitError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.GenerationRunningError;
+    }
+>;
 
 export type MessageSubmitSseVariables = {
   body: Schemas.MessageSubmitRequest;
@@ -5155,6 +7372,354 @@ export const useMessageSubmitSse = (
   >({
     mutationFn: (variables: MessageSubmitSseVariables) =>
       fetchMessageSubmitSse(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type SpeakApprovalPathParams = {
+  /**
+   * The assistant message whose approval is spoken
+   *
+   * @format uuid
+   */
+  messageId: string;
+};
+
+export type SpeakApprovalError = Fetcher.ErrorWrapper<undefined>;
+
+export type SpeakApprovalVariables = {
+  body: Schemas.ApprovalSpeechRequest;
+  pathParams: SpeakApprovalPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+/**
+ * The client composes the sentences from the card it shows; this only speaks
+ * them, with the voice and cleaning of conversational mode's replies, piece
+ * by piece. It answers only for a message of the user's own chat whose stop
+ * still has a decision open, and stores nothing.
+ */
+export const fetchSpeakApproval = (
+  variables: SpeakApprovalVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    SpeakApprovalError,
+    Schemas.ApprovalSpeechRequest,
+    {},
+    {},
+    SpeakApprovalPathParams
+  >({
+    url: "/api/v1beta/me/messages/{messageId}/approval-speech",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+/**
+ * The client composes the sentences from the card it shows; this only speaks
+ * them, with the voice and cleaning of conversational mode's replies, piece
+ * by piece. It answers only for a message of the user's own chat whose stop
+ * still has a decision open, and stores nothing.
+ */
+export const useSpeakApproval = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      SpeakApprovalError,
+      SpeakApprovalVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    SpeakApprovalError,
+    SpeakApprovalVariables
+  >({
+    mutationFn: (variables: SpeakApprovalVariables) =>
+      fetchSpeakApproval(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type InterpretApprovalVoiceCommandPathParams = {
+  /**
+   * The assistant message whose approval waits
+   *
+   * @format uuid
+   */
+  messageId: string;
+};
+
+export type InterpretApprovalVoiceCommandError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type InterpretApprovalVoiceCommandVariables = {
+  body: Schemas.ApprovalVoiceCommandRequest;
+  pathParams: InterpretApprovalVoiceCommandPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+/**
+ * Built-in rules answer the plain words; a configured model may answer the
+ * rest, seeing the words and the pieces' roles and field names. The answer
+ * carries no text and is not stored. `approve` and `reject` count only once
+ * the card's request piece was heard (or the card has none): a yes or no
+ * before that, or beside a backchannel ("mhm, ja"), is `noise`.
+ *
+ * With `[approval_voice_decisions]` on, `decision` says whether the words decide the
+ * card. Only the whole confirmation phrase approves ("Ich bestätige", "I
+ * confirm"), checked before any rule or model and never by a model; a
+ * refusal by the rules or the model refuses. Either needs the turn's own
+ * single call as `approval_id`, a card whose request was heard with nothing
+ * owed, and a recording that started after the voice and heard enough
+ * speech; one that did not gets `say_again`. An accepted decision gets a
+ * receipt, kept in the database for `receipt_ttl_seconds`, with a record of
+ * how it was given.
+ */
+export const fetchInterpretApprovalVoiceCommand = (
+  variables: InterpretApprovalVoiceCommandVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ApprovalVoiceCommand,
+    InterpretApprovalVoiceCommandError,
+    Schemas.ApprovalVoiceCommandRequest,
+    {},
+    {},
+    InterpretApprovalVoiceCommandPathParams
+  >({
+    url: "/api/v1beta/me/messages/{messageId}/approval-voice-command",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+/**
+ * Built-in rules answer the plain words; a configured model may answer the
+ * rest, seeing the words and the pieces' roles and field names. The answer
+ * carries no text and is not stored. `approve` and `reject` count only once
+ * the card's request piece was heard (or the card has none): a yes or no
+ * before that, or beside a backchannel ("mhm, ja"), is `noise`.
+ *
+ * With `[approval_voice_decisions]` on, `decision` says whether the words decide the
+ * card. Only the whole confirmation phrase approves ("Ich bestätige", "I
+ * confirm"), checked before any rule or model and never by a model; a
+ * refusal by the rules or the model refuses. Either needs the turn's own
+ * single call as `approval_id`, a card whose request was heard with nothing
+ * owed, and a recording that started after the voice and heard enough
+ * speech; one that did not gets `say_again`. An accepted decision gets a
+ * receipt, kept in the database for `receipt_ttl_seconds`, with a record of
+ * how it was given.
+ */
+export const useInterpretApprovalVoiceCommand = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ApprovalVoiceCommand,
+      InterpretApprovalVoiceCommandError,
+      InterpretApprovalVoiceCommandVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ApprovalVoiceCommand,
+    InterpretApprovalVoiceCommandError,
+    InterpretApprovalVoiceCommandVariables
+  >({
+    mutationFn: (variables: InterpretApprovalVoiceCommandVariables) =>
+      fetchInterpretApprovalVoiceCommand(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ExplainMessageTextPathParams = {
+  /**
+   * The message the marked text belongs to
+   */
+  messageId: string;
+};
+
+export type ExplainMessageTextError = Fetcher.ErrorWrapper<undefined>;
+
+export type ExplainMessageTextVariables = {
+  body: Schemas.MessageExplainRequest;
+  pathParams: ExplainMessageTextPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+/**
+ * Streams the explanation, or the answer to the last follow-up question in
+ * `turns`. Nothing is stored: no chat, message or title is written.
+ */
+export const fetchExplainMessageText = (
+  variables: ExplainMessageTextVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    ExplainMessageTextError,
+    Schemas.MessageExplainRequest,
+    {},
+    {},
+    ExplainMessageTextPathParams
+  >({
+    url: "/api/v1beta/me/messages/{messageId}/explain",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+/**
+ * Streams the explanation, or the answer to the last follow-up question in
+ * `turns`. Nothing is stored: no chat, message or title is written.
+ */
+export const useExplainMessageText = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      ExplainMessageTextError,
+      ExplainMessageTextVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    ExplainMessageTextError,
+    ExplainMessageTextVariables
+  >({
+    mutationFn: (variables: ExplainMessageTextVariables) =>
+      fetchExplainMessageText(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ProgressSpeechPathParams = {
+  /**
+   * The assistant message being generated
+   *
+   * @format uuid
+   */
+  messageId: string;
+};
+
+export type ProgressSpeechError = Fetcher.ErrorWrapper<undefined>;
+
+export type ProgressSpeechVariables = {
+  body: Schemas.ProgressSpeechRequest;
+  pathParams: ProgressSpeechPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+/**
+ * Answers only while that answer is still being generated, and only for a
+ * short sentence: the voice never says free text at any other time.
+ */
+export const fetchProgressSpeech = (
+  variables: ProgressSpeechVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    ProgressSpeechError,
+    Schemas.ProgressSpeechRequest,
+    {},
+    {},
+    ProgressSpeechPathParams
+  >({
+    url: "/api/v1beta/me/messages/{messageId}/progress-speech",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+/**
+ * Answers only while that answer is still being generated, and only for a
+ * short sentence: the voice never says free text at any other time.
+ */
+export const useProgressSpeech = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      ProgressSpeechError,
+      ProgressSpeechVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    ProgressSpeechError,
+    ProgressSpeechVariables
+  >({
+    mutationFn: (variables: ProgressSpeechVariables) =>
+      fetchProgressSpeech(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ReadMessageAloudPathParams = {
+  /**
+   * The assistant message to read aloud
+   *
+   * @format uuid
+   */
+  messageId: string;
+};
+
+export type ReadMessageAloudError = Fetcher.ErrorWrapper<undefined>;
+
+export type ReadMessageAloudVariables = {
+  pathParams: ReadMessageAloudPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+/**
+ * Streams the audio while it is synthesised. Nothing is stored and the message is not changed;
+ * closing the stream stops the speech provider request.
+ */
+export const fetchReadMessageAloud = (
+  variables: ReadMessageAloudVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    ReadMessageAloudError,
+    undefined,
+    {},
+    {},
+    ReadMessageAloudPathParams
+  >({
+    url: "/api/v1beta/me/messages/{messageId}/speech",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+/**
+ * Streams the audio while it is synthesised. Nothing is stored and the message is not changed;
+ * closing the stream stops the speech provider request.
+ */
+export const useReadMessageAloud = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      ReadMessageAloudError,
+      ReadMessageAloudVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    ReadMessageAloudError,
+    ReadMessageAloudVariables
+  >({
+    mutationFn: (variables: ReadMessageAloudVariables) =>
+      fetchReadMessageAloud(deepMerge(fetcherOptions, variables)),
     ...options,
   });
 };
@@ -5272,6 +7837,52 @@ export const useAvailableModels = <TData = AvailableModelsResponse,>(
     ),
     ...options,
     ...queryOptions,
+  });
+};
+
+export type OfficeHostReportError = Fetcher.ErrorWrapper<undefined>;
+
+export type OfficeHostReportVariables = {
+  body: Schemas.OfficeHostReportRequest;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchOfficeHostReport = (
+  variables: OfficeHostReportVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    OfficeHostReportError,
+    Schemas.OfficeHostReportRequest,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/office-host-report",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useOfficeHostReport = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      OfficeHostReportError,
+      OfficeHostReportVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    OfficeHostReportError,
+    OfficeHostReportVariables
+  >({
+    mutationFn: (variables: OfficeHostReportVariables) =>
+      fetchOfficeHostReport(deepMerge(fetcherOptions, variables)),
+    ...options,
   });
 };
 
@@ -5438,7 +8049,7 @@ export type ListOrganizationUsersQueryParams = {
    */
   is_involved?: boolean;
   /**
-   * Optional search query to filter users by displayName.
+   * Search users by display name and, in name_and_email sharing mode, by email prefix.
    * Uses Microsoft Graph $search parameter with fuzzy, tokenized matching.
    * When provided (even if empty), only the first page of results is returned for performance.
    * This optimizes search field implementations where typing starts with an empty query.
@@ -5750,6 +8361,14 @@ export type RecentChatsQueryParams = {
    * @format uuid
    */
   origin_chat_id?: string;
+  /**
+   * Comma-separated `ChatCreatedVia` values. If provided, only return chats created via one of these surfaces.
+   */
+  created_via?: string;
+  /**
+   * Comma-separated `ChatCreatedVia` values. Chats created via one of these surfaces are left out. Composes with `created_via`.
+   */
+  exclude_created_via?: string;
 };
 
 export type RecentChatsError = Fetcher.ErrorWrapper<undefined>;
@@ -5847,6 +8466,881 @@ export const useRecentChats = <TData = Schemas.RecentChatsResponse,>(
     TData
   >({
     ...recentChatsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type ReplySpeechStyleError = Fetcher.ErrorWrapper<undefined>;
+
+export type ReplySpeechStyleVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchReplySpeechStyle = (
+  variables: ReplySpeechStyleVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ReplySpeechStyleResponse,
+    ReplySpeechStyleError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/reply-speech-style",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function replySpeechStyleQuery(variables: ReplySpeechStyleVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.ReplySpeechStyleResponse>;
+};
+
+export function replySpeechStyleQuery(
+  variables: ReplySpeechStyleVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.ReplySpeechStyleResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function replySpeechStyleQuery(
+  variables: ReplySpeechStyleVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/reply-speech-style",
+      operationId: "replySpeechStyle",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchReplySpeechStyle(variables, signal),
+  };
+}
+
+export const useSuspenseReplySpeechStyle = <
+  TData = Schemas.ReplySpeechStyleResponse,
+>(
+  variables: ReplySpeechStyleVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ReplySpeechStyleResponse,
+      ReplySpeechStyleError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.ReplySpeechStyleResponse,
+    ReplySpeechStyleError,
+    TData
+  >({
+    ...replySpeechStyleQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useReplySpeechStyle = <TData = Schemas.ReplySpeechStyleResponse,>(
+  variables: ReplySpeechStyleVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ReplySpeechStyleResponse,
+      ReplySpeechStyleError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.ReplySpeechStyleResponse,
+    ReplySpeechStyleError,
+    TData
+  >({
+    ...replySpeechStyleQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type ListScheduledItemsQueryParams = {
+  tab?: Schemas.ScheduledItemsTab;
+};
+
+export type ListScheduledItemsError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListScheduledItemsVariables = {
+  queryParams?: ListScheduledItemsQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchListScheduledItems = (
+  variables: ListScheduledItemsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledItemsResponse,
+    ListScheduledItemsError,
+    undefined,
+    {},
+    ListScheduledItemsQueryParams,
+    {}
+  >({
+    url: "/api/v1beta/me/scheduled-items",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listScheduledItemsQuery(
+  variables: ListScheduledItemsVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.ScheduledItemsResponse>;
+};
+
+export function listScheduledItemsQuery(
+  variables: ListScheduledItemsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.ScheduledItemsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function listScheduledItemsQuery(
+  variables: ListScheduledItemsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/scheduled-items",
+      operationId: "listScheduledItems",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListScheduledItems(variables, signal),
+  };
+}
+
+export const useSuspenseListScheduledItems = <
+  TData = Schemas.ScheduledItemsResponse,
+>(
+  variables: ListScheduledItemsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ScheduledItemsResponse,
+      ListScheduledItemsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.ScheduledItemsResponse,
+    ListScheduledItemsError,
+    TData
+  >({
+    ...listScheduledItemsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListScheduledItems = <TData = Schemas.ScheduledItemsResponse,>(
+  variables: ListScheduledItemsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ScheduledItemsResponse,
+      ListScheduledItemsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.ScheduledItemsResponse,
+    ListScheduledItemsError,
+    TData
+  >({
+    ...listScheduledItemsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type CreateScheduledItemError = Fetcher.ErrorWrapper<
+  | {
+      status: 409;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 422;
+      payload: Schemas.ScheduledItemError;
+    }
+>;
+
+export type CreateScheduledItemVariables = {
+  body: Schemas.ScheduledItemRequest;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchCreateScheduledItem = (
+  variables: CreateScheduledItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledItem,
+    CreateScheduledItemError,
+    Schemas.ScheduledItemRequest,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/scheduled-items",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useCreateScheduledItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ScheduledItem,
+      CreateScheduledItemError,
+      CreateScheduledItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ScheduledItem,
+    CreateScheduledItemError,
+    CreateScheduledItemVariables
+  >({
+    mutationFn: (variables: CreateScheduledItemVariables) =>
+      fetchCreateScheduledItem(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type GetScheduledItemPathParams = {
+  /**
+   * The item
+   *
+   * @format uuid
+   */
+  itemId: string;
+};
+
+export type GetScheduledItemError = Fetcher.ErrorWrapper<{
+  status: 404;
+  payload: Schemas.ScheduledItemError;
+}>;
+
+export type GetScheduledItemVariables = {
+  pathParams: GetScheduledItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchGetScheduledItem = (
+  variables: GetScheduledItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledItem,
+    GetScheduledItemError,
+    undefined,
+    {},
+    {},
+    GetScheduledItemPathParams
+  >({
+    url: "/api/v1beta/me/scheduled-items/{itemId}",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function getScheduledItemQuery(variables: GetScheduledItemVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.ScheduledItem>;
+};
+
+export function getScheduledItemQuery(
+  variables: GetScheduledItemVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.ScheduledItem>)
+    | reactQuery.SkipToken;
+};
+
+export function getScheduledItemQuery(
+  variables: GetScheduledItemVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/scheduled-items/{itemId}",
+      operationId: "getScheduledItem",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetScheduledItem(variables, signal),
+  };
+}
+
+export const useSuspenseGetScheduledItem = <TData = Schemas.ScheduledItem,>(
+  variables: GetScheduledItemVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ScheduledItem,
+      GetScheduledItemError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.ScheduledItem,
+    GetScheduledItemError,
+    TData
+  >({
+    ...getScheduledItemQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetScheduledItem = <TData = Schemas.ScheduledItem,>(
+  variables: GetScheduledItemVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ScheduledItem,
+      GetScheduledItemError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.ScheduledItem,
+    GetScheduledItemError,
+    TData
+  >({
+    ...getScheduledItemQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type UpdateScheduledItemPathParams = {
+  /**
+   * The item
+   *
+   * @format uuid
+   */
+  itemId: string;
+};
+
+export type UpdateScheduledItemError = Fetcher.ErrorWrapper<
+  | {
+      status: 404;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 422;
+      payload: Schemas.ScheduledItemError;
+    }
+>;
+
+export type UpdateScheduledItemVariables = {
+  body: Schemas.ScheduledItemRequest;
+  pathParams: UpdateScheduledItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchUpdateScheduledItem = (
+  variables: UpdateScheduledItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledItem,
+    UpdateScheduledItemError,
+    Schemas.ScheduledItemRequest,
+    {},
+    {},
+    UpdateScheduledItemPathParams
+  >({
+    url: "/api/v1beta/me/scheduled-items/{itemId}",
+    method: "put",
+    ...variables,
+    signal,
+  });
+
+export const useUpdateScheduledItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ScheduledItem,
+      UpdateScheduledItemError,
+      UpdateScheduledItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ScheduledItem,
+    UpdateScheduledItemError,
+    UpdateScheduledItemVariables
+  >({
+    mutationFn: (variables: UpdateScheduledItemVariables) =>
+      fetchUpdateScheduledItem(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type DeleteScheduledItemPathParams = {
+  /**
+   * The item
+   *
+   * @format uuid
+   */
+  itemId: string;
+};
+
+export type DeleteScheduledItemError = Fetcher.ErrorWrapper<
+  | {
+      status: 404;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.ScheduledItemError;
+    }
+>;
+
+export type DeleteScheduledItemVariables = {
+  pathParams: DeleteScheduledItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchDeleteScheduledItem = (
+  variables: DeleteScheduledItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    DeleteScheduledItemError,
+    undefined,
+    {},
+    {},
+    DeleteScheduledItemPathParams
+  >({
+    url: "/api/v1beta/me/scheduled-items/{itemId}",
+    method: "delete",
+    ...variables,
+    signal,
+  });
+
+export const useDeleteScheduledItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      DeleteScheduledItemError,
+      DeleteScheduledItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    DeleteScheduledItemError,
+    DeleteScheduledItemVariables
+  >({
+    mutationFn: (variables: DeleteScheduledItemVariables) =>
+      fetchDeleteScheduledItem(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type CancelScheduledItemPathParams = {
+  /**
+   * The item
+   *
+   * @format uuid
+   */
+  itemId: string;
+};
+
+export type CancelScheduledItemError = Fetcher.ErrorWrapper<
+  | {
+      status: 404;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.ScheduledItemError;
+    }
+>;
+
+export type CancelScheduledItemVariables = {
+  pathParams: CancelScheduledItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchCancelScheduledItem = (
+  variables: CancelScheduledItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledItem,
+    CancelScheduledItemError,
+    undefined,
+    {},
+    {},
+    CancelScheduledItemPathParams
+  >({
+    url: "/api/v1beta/me/scheduled-items/{itemId}/cancel",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useCancelScheduledItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ScheduledItem,
+      CancelScheduledItemError,
+      CancelScheduledItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ScheduledItem,
+    CancelScheduledItemError,
+    CancelScheduledItemVariables
+  >({
+    mutationFn: (variables: CancelScheduledItemVariables) =>
+      fetchCancelScheduledItem(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type SnoozeScheduledItemPathParams = {
+  /**
+   * The item
+   *
+   * @format uuid
+   */
+  itemId: string;
+};
+
+export type SnoozeScheduledItemError = Fetcher.ErrorWrapper<
+  | {
+      status: 404;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 409;
+      payload: Schemas.ScheduledItemError;
+    }
+  | {
+      status: 422;
+      payload: Schemas.ScheduledItemError;
+    }
+>;
+
+export type SnoozeScheduledItemVariables = {
+  body: Schemas.SnoozeScheduledItemRequest;
+  pathParams: SnoozeScheduledItemPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchSnoozeScheduledItem = (
+  variables: SnoozeScheduledItemVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledItem,
+    SnoozeScheduledItemError,
+    Schemas.SnoozeScheduledItemRequest,
+    {},
+    {},
+    SnoozeScheduledItemPathParams
+  >({
+    url: "/api/v1beta/me/scheduled-items/{itemId}/snooze",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useSnoozeScheduledItem = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.ScheduledItem,
+      SnoozeScheduledItemError,
+      SnoozeScheduledItemVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.ScheduledItem,
+    SnoozeScheduledItemError,
+    SnoozeScheduledItemVariables
+  >({
+    mutationFn: (variables: SnoozeScheduledItemVariables) =>
+      fetchSnoozeScheduledItem(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ListScheduledTemplatesError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListScheduledTemplatesVariables =
+  V1betaApiContext["fetcherOptions"];
+
+export const fetchListScheduledTemplates = (
+  variables: ListScheduledTemplatesVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.ScheduledTemplatesResponse,
+    ListScheduledTemplatesError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/scheduled-templates",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listScheduledTemplatesQuery(
+  variables: ListScheduledTemplatesVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.ScheduledTemplatesResponse>;
+};
+
+export function listScheduledTemplatesQuery(
+  variables: ListScheduledTemplatesVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.ScheduledTemplatesResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function listScheduledTemplatesQuery(
+  variables: ListScheduledTemplatesVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/scheduled-templates",
+      operationId: "listScheduledTemplates",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListScheduledTemplates(variables, signal),
+  };
+}
+
+export const useSuspenseListScheduledTemplates = <
+  TData = Schemas.ScheduledTemplatesResponse,
+>(
+  variables: ListScheduledTemplatesVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ScheduledTemplatesResponse,
+      ListScheduledTemplatesError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.ScheduledTemplatesResponse,
+    ListScheduledTemplatesError,
+    TData
+  >({
+    ...listScheduledTemplatesQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListScheduledTemplates = <
+  TData = Schemas.ScheduledTemplatesResponse,
+>(
+  variables: ListScheduledTemplatesVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.ScheduledTemplatesResponse,
+      ListScheduledTemplatesError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.ScheduledTemplatesResponse,
+    ListScheduledTemplatesError,
+    TData
+  >({
+    ...listScheduledTemplatesQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type SpokenLanguageError = Fetcher.ErrorWrapper<undefined>;
+
+export type SpokenLanguageVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchSpokenLanguage = (
+  variables: SpokenLanguageVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.SpokenLanguageResponse,
+    SpokenLanguageError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/spoken-language",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function spokenLanguageQuery(variables: SpokenLanguageVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.SpokenLanguageResponse>;
+};
+
+export function spokenLanguageQuery(
+  variables: SpokenLanguageVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.SpokenLanguageResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function spokenLanguageQuery(
+  variables: SpokenLanguageVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/spoken-language",
+      operationId: "spokenLanguage",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchSpokenLanguage(variables, signal),
+  };
+}
+
+export const useSuspenseSpokenLanguage = <
+  TData = Schemas.SpokenLanguageResponse,
+>(
+  variables: SpokenLanguageVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.SpokenLanguageResponse,
+      SpokenLanguageError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.SpokenLanguageResponse,
+    SpokenLanguageError,
+    TData
+  >({
+    ...spokenLanguageQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useSpokenLanguage = <TData = Schemas.SpokenLanguageResponse,>(
+  variables: SpokenLanguageVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.SpokenLanguageResponse,
+      SpokenLanguageError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.SpokenLanguageResponse,
+    SpokenLanguageError,
+    TData
+  >({
+    ...spokenLanguageQuery(
       variables === reactQuery.skipToken
         ? variables
         : deepMerge(fetcherOptions, variables),
@@ -6061,6 +9555,114 @@ export const useStartingAssistant = <
     TData
   >({
     ...startingAssistantQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type WaitLinesQueryParams = {
+  /**
+   * The `version` the caller already has.
+   */
+  known?: string;
+  /**
+   * The language to say the lines in, any language code such as `de`:
+   * the one the user spoke. The user's language when omitted. A language
+   * without lines gets none.
+   */
+  language?: string;
+};
+
+export type WaitLinesError = Fetcher.ErrorWrapper<undefined>;
+
+export type WaitLinesVariables = {
+  queryParams?: WaitLinesQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchWaitLines = (
+  variables: WaitLinesVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.WaitLinesResponse,
+    WaitLinesError,
+    undefined,
+    {},
+    WaitLinesQueryParams,
+    {}
+  >({ url: "/api/v1beta/me/wait-lines", method: "get", ...variables, signal });
+
+export function waitLinesQuery(variables: WaitLinesVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.WaitLinesResponse>;
+};
+
+export function waitLinesQuery(
+  variables: WaitLinesVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.WaitLinesResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function waitLinesQuery(
+  variables: WaitLinesVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/wait-lines",
+      operationId: "waitLines",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) => fetchWaitLines(variables, signal),
+  };
+}
+
+export const useSuspenseWaitLines = <TData = Schemas.WaitLinesResponse,>(
+  variables: WaitLinesVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.WaitLinesResponse,
+      WaitLinesError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.WaitLinesResponse,
+    WaitLinesError,
+    TData
+  >({
+    ...waitLinesQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useWaitLines = <TData = Schemas.WaitLinesResponse,>(
+  variables: WaitLinesVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.WaitLinesResponse,
+      WaitLinesError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<Schemas.WaitLinesResponse, WaitLinesError, TData>({
+    ...waitLinesQuery(
       variables === reactQuery.skipToken
         ? variables
         : deepMerge(fetcherOptions, variables),
@@ -6456,6 +10058,60 @@ export const useCreateShareGrant = (
   >({
     mutationFn: (variables: CreateShareGrantVariables) =>
       fetchCreateShareGrant(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ChangeShareGrantRolePathParams = {
+  /**
+   * @format uuid
+   */
+  grantId: string;
+};
+
+export type ChangeShareGrantRoleError = Fetcher.ErrorWrapper<undefined>;
+
+export type ChangeShareGrantRoleVariables = {
+  body: Schemas.ChangeShareGrantRoleRequest;
+  pathParams: ChangeShareGrantRolePathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchChangeShareGrantRole = (
+  variables: ChangeShareGrantRoleVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    ChangeShareGrantRoleError,
+    Schemas.ChangeShareGrantRoleRequest,
+    {},
+    {},
+    ChangeShareGrantRolePathParams
+  >({
+    url: "/api/v1beta/share-grants/{grantId}",
+    method: "put",
+    ...variables,
+    signal,
+  });
+
+export const useChangeShareGrantRole = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      ChangeShareGrantRoleError,
+      ChangeShareGrantRoleVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    ChangeShareGrantRoleError,
+    ChangeShareGrantRoleVariables
+  >({
+    mutationFn: (variables: ChangeShareGrantRoleVariables) =>
+      fetchChangeShareGrantRole(deepMerge(fetcherOptions, variables)),
     ...options,
   });
 };
@@ -7043,6 +10699,125 @@ export const useHealth = <TData = undefined,>(
   });
 };
 
+export type OfficeAddinDocumentManifestQueryParams = {
+  /**
+   * Optional externally reachable deployment base URL used to rewrite the manifest.
+   * Example: https://app.example.com
+   */
+  base_url?: null | undefined;
+  /**
+   * integrated-apps (default) or sharepoint, which omits ribbon commands.
+   */
+  distribution?: null | ("integrated-apps" | "sharepoint");
+};
+
+export type OfficeAddinDocumentManifestError = Fetcher.ErrorWrapper<undefined>;
+
+export type OfficeAddinDocumentManifestVariables = {
+  queryParams?: OfficeAddinDocumentManifestQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchOfficeAddinDocumentManifest = (
+  variables: OfficeAddinDocumentManifestVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    OfficeAddinDocumentManifestError,
+    undefined,
+    {},
+    OfficeAddinDocumentManifestQueryParams,
+    {}
+  >({
+    url: "/office-addin/manifest-document.xml",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function officeAddinDocumentManifestQuery(
+  variables: OfficeAddinDocumentManifestVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<undefined>;
+};
+
+export function officeAddinDocumentManifestQuery(
+  variables: OfficeAddinDocumentManifestVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<undefined>)
+    | reactQuery.SkipToken;
+};
+
+export function officeAddinDocumentManifestQuery(
+  variables: OfficeAddinDocumentManifestVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/office-addin/manifest-document.xml",
+      operationId: "officeAddinDocumentManifest",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchOfficeAddinDocumentManifest(variables, signal),
+  };
+}
+
+export const useSuspenseOfficeAddinDocumentManifest = <TData = undefined,>(
+  variables: OfficeAddinDocumentManifestVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      undefined,
+      OfficeAddinDocumentManifestError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    undefined,
+    OfficeAddinDocumentManifestError,
+    TData
+  >({
+    ...officeAddinDocumentManifestQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useOfficeAddinDocumentManifest = <TData = undefined,>(
+  variables: OfficeAddinDocumentManifestVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      undefined,
+      OfficeAddinDocumentManifestError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    undefined,
+    OfficeAddinDocumentManifestError,
+    TData
+  >({
+    ...officeAddinDocumentManifestQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type OfficeAddinExchangeServerManifestQueryParams = {
   /**
    * Optional externally reachable deployment base URL used to rewrite the manifest.
@@ -7154,6 +10929,128 @@ export const useOfficeAddinExchangeServerManifest = <TData = undefined,>(
     TData
   >({
     ...officeAddinExchangeServerManifestQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type OfficeAddinPresentationManifestQueryParams = {
+  /**
+   * Optional externally reachable deployment base URL used to rewrite the manifest.
+   * Example: https://app.example.com
+   */
+  base_url?: null | undefined;
+  /**
+   * integrated-apps (default) or sharepoint, which omits ribbon commands.
+   */
+  distribution?: null | ("integrated-apps" | "sharepoint");
+};
+
+export type OfficeAddinPresentationManifestError =
+  Fetcher.ErrorWrapper<undefined>;
+
+export type OfficeAddinPresentationManifestVariables = {
+  queryParams?: OfficeAddinPresentationManifestQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchOfficeAddinPresentationManifest = (
+  variables: OfficeAddinPresentationManifestVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    OfficeAddinPresentationManifestError,
+    undefined,
+    {},
+    OfficeAddinPresentationManifestQueryParams,
+    {}
+  >({
+    url: "/office-addin/manifest-presentation.xml",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function officeAddinPresentationManifestQuery(
+  variables: OfficeAddinPresentationManifestVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<undefined>;
+};
+
+export function officeAddinPresentationManifestQuery(
+  variables: OfficeAddinPresentationManifestVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<undefined>)
+    | reactQuery.SkipToken;
+};
+
+export function officeAddinPresentationManifestQuery(
+  variables: OfficeAddinPresentationManifestVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/office-addin/manifest-presentation.xml",
+      operationId: "officeAddinPresentationManifest",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchOfficeAddinPresentationManifest(variables, signal),
+  };
+}
+
+export const useSuspenseOfficeAddinPresentationManifest = <TData = undefined,>(
+  variables: OfficeAddinPresentationManifestVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      undefined,
+      OfficeAddinPresentationManifestError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    undefined,
+    OfficeAddinPresentationManifestError,
+    TData
+  >({
+    ...officeAddinPresentationManifestQuery(
+      deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useOfficeAddinPresentationManifest = <TData = undefined,>(
+  variables: OfficeAddinPresentationManifestVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      undefined,
+      OfficeAddinPresentationManifestError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    undefined,
+    OfficeAddinPresentationManifestError,
+    TData
+  >({
+    ...officeAddinPresentationManifestQuery(
       variables === reactQuery.skipToken
         ? variables
         : deepMerge(fetcherOptions, variables),
@@ -7278,6 +11175,11 @@ export type QueryOperation =
       variables: GetAssistantHubAssistantVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/history";
+      operationId: "listAssistantHubHistory";
+      variables: ListAssistantHubHistoryVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/assistant-hub/assistants/{hubAssistantId}/reviews";
       operationId: "listAssistantHubReviews";
       variables: ListAssistantHubReviewsVariables | reactQuery.SkipToken;
@@ -7308,9 +11210,19 @@ export type QueryOperation =
       variables: GetAssistantVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/assistants/{assistantId}/transfer-recipients";
+      operationId: "listTransferRecipients";
+      variables: ListTransferRecipientsVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/assistants/{assistantId}/usage";
       operationId: "getAssistantUsage";
       variables: GetAssistantUsageVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/browser-inbox";
+      operationId: "getBrowserInbox";
+      variables: GetBrowserInboxVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/chats";
@@ -7331,6 +11243,16 @@ export type QueryOperation =
       path: "/api/v1beta/desktop-sidecar/distribution/download";
       operationId: "downloadDistributionArtifact";
       variables: DownloadDistributionArtifactVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/desktop-sidecar/ui-package";
+      operationId: "uiPackageArchive";
+      variables: UiPackageArchiveVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/desktop-sidecar/ui-package/manifest.json";
+      operationId: "uiPackageManifest";
+      variables: UiPackageManifestVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/files/{fileId}";
@@ -7363,6 +11285,21 @@ export type QueryOperation =
       variables: GetDriveItemChildrenVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/integrations/sharepoint/search";
+      operationId: "searchSharepoint";
+      variables: SearchSharepointVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/approval-speech-style";
+      operationId: "approvalSpeechStyle";
+      variables: ApprovalSpeechStyleVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/assistant-pins";
+      operationId: "assistantPins";
+      variables: AssistantPinsVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/me/budget";
       operationId: "budgetStatus";
       variables: BudgetStatusVariables | reactQuery.SkipToken;
@@ -7373,9 +11310,34 @@ export type QueryOperation =
       variables: ChatDetailVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/me/chats/{chatId}/assistant";
+      operationId: "getChatAssistant";
+      variables: GetChatAssistantVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/client-operations";
+      operationId: "listClientOperations";
+      variables: ListClientOperationsVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/client-operations/stream";
+      operationId: "clientOperationStream";
+      variables: ClientOperationStreamVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/me/desktop-sidecar/organization-configuration";
       operationId: "organizationConfiguration";
       variables: OrganizationConfigurationVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/desktop-sidecar/ui-package-token";
+      operationId: "uiPackageToken";
+      variables: UiPackageTokenVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/disclaimers";
+      operationId: "listDisclaimers";
+      variables: ListDisclaimersVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/me/facets";
@@ -7406,6 +11368,11 @@ export type QueryOperation =
       path: "/api/v1beta/me/mcp_servers";
       operationId: "listMcpServers";
       variables: ListMcpServersVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/mcp_servers/{serverId}/app_view";
+      operationId: "getMcpServerAppView";
+      variables: GetMcpServerAppViewVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/me/mcp_servers/{serverId}/oauth/callback";
@@ -7443,6 +11410,31 @@ export type QueryOperation =
       variables: RecentChatsVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/me/reply-speech-style";
+      operationId: "replySpeechStyle";
+      variables: ReplySpeechStyleVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/scheduled-items";
+      operationId: "listScheduledItems";
+      variables: ListScheduledItemsVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/scheduled-items/{itemId}";
+      operationId: "getScheduledItem";
+      variables: GetScheduledItemVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/scheduled-templates";
+      operationId: "listScheduledTemplates";
+      variables: ListScheduledTemplatesVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/spoken-language";
+      operationId: "spokenLanguage";
+      variables: SpokenLanguageVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/me/starter-prompts";
       operationId: "starterPrompts";
       variables: StarterPromptsVariables | reactQuery.SkipToken;
@@ -7451,6 +11443,11 @@ export type QueryOperation =
       path: "/api/v1beta/me/starting-assistant";
       operationId: "startingAssistant";
       variables: StartingAssistantVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/wait-lines";
+      operationId: "waitLines";
+      variables: WaitLinesVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/messages";
@@ -7483,10 +11480,22 @@ export type QueryOperation =
       variables: HealthVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/office-addin/manifest-document.xml";
+      operationId: "officeAddinDocumentManifest";
+      variables: OfficeAddinDocumentManifestVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/office-addin/manifest-exchange-server.xml";
       operationId: "officeAddinExchangeServerManifest";
       variables:
         | OfficeAddinExchangeServerManifestVariables
+        | reactQuery.SkipToken;
+    }
+  | {
+      path: "/office-addin/manifest-presentation.xml";
+      operationId: "officeAddinPresentationManifest";
+      variables:
+        | OfficeAddinPresentationManifestVariables
         | reactQuery.SkipToken;
     }
   | {

@@ -95,22 +95,89 @@ chat_provider_ids = ["test-token-limit"]
 # # prompt = { source = "langfuse", prompt_name = "prompt-optimizer", label = "production", fallback = "Optional fallback" }
 # # prompt = { source = "static", prompt = "Explicit static prompt content" }
 
+# Actions on text the user marks in a chat message (both off by default).
+# "Quote" puts the marked text into the composer as a quote. "Explain" opens a
+# small chat at the passage; it sends the marked text and the message it comes
+# from to the chosen provider and is never saved.
+# [message_text_actions]
+# quote_enabled = false
+#
+# [message_text_actions.explain]
+# enabled = false
+# chat_provider_id = "test-token-limit"
+# # prompt can be a string or an object, as for the prompt optimizer:
+# # prompt = "Optional override. If omitted, a built-in instruction is used."
+# # prompt = { source = "langfuse", prompt_name = "message-explain", label = "production", fallback = "Optional fallback" }
+
+# Tool-call labels. Generic rules label every MCP call; a configured model can name the
+# verb and kind for calls the rules have none for (off by default). A skeleton of the
+# call (member names, text lengths, verb fields and values the tool's schema lists) goes
+# to this provider, only on turns that run on it unless allow_other_provider is set, and
+# only for users whose model permissions allow it.
+# [tool_labels]
+# enabled = false
+# chat_provider_id = "test-token-limit"
+# allow_other_provider = false
+
+# Voice commands on a waiting approval card (conversational audio mode).
+# Without chat_provider_id only the built-in rules answer.
+# [approval_voice_commands]
+# enabled = false
+# chat_provider_id = "test-token-limit"
+# model_timeout_ms = 2500
+# prompt = "..."
+
 # From ./run_mcp_server.sh
 # Global default idle timeout for MCP sessions in seconds (default: 3600)
 # [mcp_servers_global]
+# # Show the Servers & Tools preferences tab (default: false).
+# show_frontend_tab = false
+# # Optional: each inherits show_frontend_tab when omitted.
+# show_in_chat_input = false
+# show_in_assistant_editor = false
 # max_session_idle_seconds = 3600
 # # Offer the synthetic `wait` tool for all discovered MCP tools (default: false)
 # enable_wait = false
 # # Maximum wait duration in seconds (default: 60)
 # max_wait_seconds = 60
+# # Domains counted as inside the organisation when approval cards name recipients
+# # outside it, next to the signed-in user's own domain.
+# organization_email_domains = ["example.com"]
 #
 # [mcp_servers.file_provider]
+# # Optional: the name users see (default: the id tidied up, "File provider")
+# display_name = "File Provider"
 # transport_type = "sse"
 # url = "http://127.0.0.1:63490/sse"
 # allow_tools = ["get_*", "list_pages"]
 # exclude_tools = ["get_secret_*"]
 # # Or opt in only selected tools on this server:
 # wait_tools = ["dispatch_*", "poll_*"]
+# # Name of the argument through which this server asks for the user's consent to
+# # a call (for example Dataverse's `hasUserApproved`). Erato hides it from the
+# # model, asks before each call of a tool that declares it, and fills it from the
+# # user's decision.
+# approval_argument = "hasUserApproved"
+# # Tell this server which surface a tool call comes from and which MIME types
+# # it accepts, in the call's MCP metadata (default: false). Only calls from a
+# # surface with an accept list carry it; no X-Erato-Platform header means web.
+# # Lists per surface: [mcp_servers_global.surfaces.<surface>] accept = [...]
+# surface_hints = true
+# # Optional: how this server's machine names read on approval cards. A glossary
+# # name is shown with the raw name beside it; it never changes what a call does.
+# [mcp_servers.file_provider.glossary.field_names]
+# # The field's exact name = what people call it.
+# duedate = "Due"
+# [mcp_servers.file_provider.glossary.choice_labels.priority]
+# # Value as the tool writes it = what it means. An entry holds for every tool
+# # and table of the server.
+# 1 = "Low"
+# 2 = "High"
+# # Optional: read the interactive view (MCP Apps) a tool declares when it is
+# # called, for the web app to show from the sandbox origin (default: off).
+# [mcp_servers.file_provider.mcp_apps]
+# enabled = true
+# sandbox_origin = "https://mcp-apps.example.net"
 # [mcp_servers.file_provider.authentication]
 # mode = "none"
 # # Optional per-server override (seconds)
@@ -144,6 +211,7 @@ chat_provider_ids = ["test-token-limit"]
 # [integrations.sharepoint]
 # enabled = true
 # file_upload_enabled = true  # Whether file upload from Sharepoint is enabled (default: true)
+# file_search_enabled = true  # Cross-drive filename search; false restores drive/site-only search. Requires Files.Read.All or Sites.Read.All.
 # auth_via_access_token = true  # Use the user's access token for MS Graph API (currently required)
 # show_disclaimer = false  # Show a disclaimer about unexpectedly visible directories (default: false)
 # all_drives_sources = ["me_drive", "me_drives", "shared_with_me", "shared_drive_details"]  # Optional; omit to query all sources
@@ -184,6 +252,20 @@ chat_provider_ids = ["test-token-limit"]
 # icon_32_path = "assets/ribbon-icon-32.png"
 # icon_80_path = "assets/ribbon-icon-80.png"
 #
+# # Document add-ins need a distinct catalog ID; other branding inherits the block above.
+# [integrations.ms_office.addin.document]
+# addin_id = "15a5d0e8-e96a-4e26-b6a1-bd8f429468c2"
+# [integrations.ms_office.addin.document.manifest]
+# display_name = "Erato for Documents"
+# description = "Erato AI assistant for Word documents"
+#
+# # The PowerPoint add-in has its own catalog ID, distinct from the two above.
+# [integrations.ms_office.addin.presentation]
+# addin_id = "f13aa6d0-f017-46e3-8b17-a72159d689ea"
+# [integrations.ms_office.addin.presentation.manifest]
+# display_name = "Erato for PowerPoint"
+# description = "Erato AI assistant for PowerPoint presentations"
+#
 # # Runtime hosting the Outlook launch event handlers. Required as soon as at
 # # least one launch event is configured, rejected when none are. Both paths are
 # # resolved against the deployment base URL, so they must start with "/" and
@@ -197,12 +279,71 @@ chat_provider_ids = ["test-token-limit"]
 # [[integrations.ms_office.addin.launch_events]]
 # event = "OnNewMessageCompose"
 # function_name = "onNewMessageComposeHandler"
+#
+# # Standalone Teams personal app distribution; uses the Office add-in bundle
+# # and Entra client ID, but has its own stable app ID and branding.
+# [integrations.ms_office.teams]
+# enabled = true
+# app_id = "c88180bf-f50d-42dc-8b5e-c27280b6035e"
+# [integrations.ms_office.teams.manifest]
+# version = "1.0.1"  # Increase for app-package updates; defaults to the Erato release version.
+# developer_name = "Erato"
+# website_url = "https://erato.app"
+# privacy_url = "https://erato.app/privacy"
+# terms_url = "https://erato.app/terms"
+# short_name = "Erato"
+# full_name = "Erato AI Assistant"
+# short_description = "Erato AI assistant for Microsoft Teams"
+# full_description = "Access the Erato AI assistant in Microsoft Teams."
+# tab_name = "Erato"
+# color_icon = "assets/color-icon-192x192.png"
+# outline_icon = "assets/outline-icon-32x32.png"
+# small_color_icon = "assets/color-icon-32x32.png"
+#
+# # Conversational Teams bot (personal chats, group chats, channels). Point the
+# # Azure Bot messaging endpoint at <origin>/api/integrations/ms_teams/messages and
+# # route that exact path to the backend around oauth2-proxy (Helm:
+# # `msTeamsBot.directRoute`); oauth2-proxy would strip the Authorization header,
+# # and the backend checks the Bot Connector's signed token itself.
+# [integrations.ms_office.teams.bot]
+# enabled = true
+# app_password = "<client secret of the add-in's app registration, e.g. oauth2-proxy's>"
+# # Defaults: app_id and sso_app_id = add-in msal_client_id, tenant_id from a
+# # tenant-specific msal_authority, oauth_connection_name = "graph-sso",
+# # sso_resource = api://<host>/botid-<app_id>. Set them only to differ.
+# # tenant_id = "<tenant ID>"
+# # messaging_endpoint = "https://teams-bot.example.com"   # public host in front of an internal-only deployment
+# # sso_enabled = false   # only to keep an existing bot without single sign-on unchanged
+# # public_base_url = "https://erato.example.com"          # address users open Erato at, for links
+# # token_service_url = "https://europe.token.botframework.com"
+# # assistant_id = "<assistant UUID new Teams chats are bound to>"
+# # context_message_count = 20
+#
+# # A "Did you know…?" tip for users who have not used Erato for a while, sent
+# # to their personal chat with the bot. Requires [scheduled_deliveries] enabled.
+# [integrations.ms_office.teams.bot.inactivity_nudge]
+# enabled = true
+# # Inactivity (no chat activity on any surface) before a tip (default: "7d")
+# inactive_after = "7d"
+# # Another tip after each further inactive_after of silence (default: false)
+# repeat = false
+# # Tip texts in the order a user first sees them; one language per deployment
+# tips = ["Did you know? You can attach files to your question and I will read them."]
+# # Email addresses that get tips; empty means everyone (default: [])
+# pilot_users = []
+# # Tips scheduled per hourly run (default: 200)
+# max_per_run = 200
+# [integrations.ms_office.teams.bot.inactivity_nudge.send_window]
+# weekdays = ["mon", "tue", "wed", "thu", "fri"]   # (default)
+# start_hour = 8                                   # 0–23 (default: 8)
+# end_hour = 18                                    # 1–24 (default: 18)
+# time_zone = "Europe/Berlin"                      # IANA zone (default)
 
 # Frontend configuration options for embedded scenarios
 # [frontend]
 # # Translation catalog compilation mode: "precompiled" (default) serves existing
 # # messages.json files, "just_in_time" compiles sibling messages.po files on
-# # demand and caches the result for the server lifetime.
+# # demand and caches the result until a messages.po it was built from changes.
 # translation_po_compilation_mode = "precompiled"
 # # Whether to disable file upload functionality in the UI (default: false)
 # disable_upload = true
@@ -211,6 +352,11 @@ chat_provider_ids = ["test-token-limit"]
 # # Whether to disable automatic focusing of the chat input field (default: false)
 # # This prevents unwanted scrolling behavior when navigating to pages with embedded chat
 # disable_chat_input_autofocus = true
+# # Keep the Tools dropdown open after toggling tools/facets (default: false)
+# keep_tools_dropdown_open = true
+# # Show the "you are interacting with an AI" notice beneath the chat input (default: false).
+# # It never shows on phone-sized screens.
+# show_usage_advisory = true
 # # Layout of the chat input before a conversation starts: "centered" (default) or "bottom"
 # chat_input_empty_state_layout = "bottom"
 # # Whether to hide logout functionality from the UI (default: false)
@@ -230,6 +376,12 @@ chat_provider_ids = ["test-token-limit"]
 # extra_frame_ancestors = ["https://example.com"]
 # # Whether to omit the frame-ancestors directive entirely (default: false)
 # allow_any_frame_ancestor = false
+#
+# [frontend.sharing]
+# # Show directory email addresses and allow email prefix searches (default: "name").
+# user_display_mode = "name_and_email"
+# # Optional guidance on which groups people can share assistants with.
+# assistant_group_sharing_notice = "You can only share assistants with Teams groups that you’re a member of."
 #
 # # Error report display options.
 # [frontend.error_report]
@@ -321,6 +473,20 @@ chat_provider_ids = ["test-token-limit"]
 # sections when you want classic dictation and conversational audio mode.
 # [audio_conversational]
 # enabled = false
+# speech_provider = "assistant_voice" # Optional ID from speech_providers.provider; replies are then spoken in conversation mode
+# end_of_turn_silence_ms = 1800 # Silence that ends a spoken turn (500 to 5000; other values fall back with a warning); shorter replies sooner but cuts off more pauses
+# card_end_of_turn_silence_ms = 1000 # The same while a spoken approval card listens for a short command (500 to 5000)
+# min_speech_ms = 250 # Speech the voice detector must count before a turn can end (32 to 2000); it counts mostly vowels
+# card_min_speech_ms = 64 # The same while an approval card listens; its commands are single short words (32 to 2000)
+# voice_start_buffer_ms = 400 # Audio a voice starting from silence waits for, so its first syllable is not alone (0 to 2000)
+# voice_start_max_wait_ms = 350 # The longest it waits; what has come by then plays (0 to 2000)
+# hesitation_words = [] # Hesitation sounds added to the German and English base (one word of letters each); a turn of only these does not end
+# hesitation_words_replace_base = false # true: hesitation_words replaces the base; an empty list then holds nothing back
+# talk_over_voice = false # Let the user start speaking while the voice reads a reply: what they say stops the reply and is sent as their next message; the voice's own echo and wordless sounds are ignored; approval cards are not talked over
+# talk_over_voice_min_speech_ms = 300 # Speech over the voice that stops it (200 to 2000); shorter reacts sooner, but also catches coughs (the voice goes on) and a listener's "mhm" (sent as a message)
+# reply_speech = { spoken = true, wording = "natural", user_choice = true, show_in_chat = false } # spoken: replies are spoken (users may turn it off where user_choice allows); natural: a short spoken answer, the full written answer in the chat; precise: the written answer read as it is; show_in_chat: show what the voice said in the chat
+# spoken_language = { follow_speaker = true, languages = [], user_choice = true } # The voice speaks the language the user speaks; languages: the allowed ones (empty: any), also sent to the recognizer
+# keep_reply_audio = false # Store each reply's voice so it can be played again; off streams it only
 # chat_provider_id = "mock-llm-openai" # Optional: defaults to first audio-capable provider by priority
 # max_recording_duration_seconds = 1200
 # chunk_duration_seconds = 30
@@ -335,12 +501,29 @@ chat_provider_ids = ["test-token-limit"]
 # min_output_tokens = 32
 # max_output_tokens = 2048
 
+# Read aloud button on finished assistant messages
+# One click speaks the answer with the configured voice; nothing is stored.
+# Independent of the audio modes above: works with audio_conversational disabled.
+# [audio_read_aloud]
+# enabled = false
+# speech_provider = "assistant_voice" # ID from speech_providers.provider; required when enabled
+
+# Turn instructions: one table per type, added right before the user's message
+# on a turn the type applies to, for that turn only. Unset or blank adds nothing.
+# spoken_reply applies when the reply is read back (conversational mode, replies spoken).
+# [turn_instructions.spoken_reply]
+# prompt = "Your reply is read aloud. Answer in a few short sentences, without lists or headings."
+
 # Assistants feature configuration
 # [assistants]
 # # Whether to enable the assistants feature in the frontend (default: false)
 # enabled = false
 # # Whether assistants can be shared with edit access (default: true)
 # enable_edit_sharing = true
+# # Allow editors to manage direct viewer and editor grants (default: false)
+# allow_editors_to_manage_sharing = false
+# # Set to false to hide the organization target in the direct Share dialog (default: true)
+# enable_direct_organization_sharing = false
 # # Whether to show recent assistant items in the chat sidebar (default: false)
 # show_recent_items = false
 # # Whether the recent assistants sidebar section is rendered as a collapsible
@@ -360,6 +543,87 @@ chat_provider_ids = ["test-token-limit"]
 # # Maximum number of characters allowed in an assistant's system prompt.
 # # When not set, no server-side limit is enforced and the frontend defaults to 5000 for UI validation.
 # max_system_prompt_length = 5000
+
+# Assistant Hub configuration (also requires assistants.enabled = true)
+# [assistant_hub]
+# enabled = false
+# Use the whole organization as the fixed audience for new submissions and hide the audience field (default: false)
+# force_whole_organization_audience = false
+
+# Assistant Hub publication permissions
+# [assistant_hub.action_permissions]
+# Each action defaults to both roles. A caller needs any listed role.
+# editors have edit access to the source assistant, including through sharing.
+# reviewers match assistant_hub.reviewers.rules. Use [] to disable an action.
+# publish = ["editors", "reviewers"]
+# unpublish = ["editors", "reviewers"]
+# make_current = ["editors", "reviewers"]
+
+# Executor for scheduled deliveries: messages Erato owes a user at a due time
+# (reminders, the Teams inactivity nudge, notifications). Every replica runs
+# its own tick; a row is delivered at most once per claim, and a claim left
+# behind by a dead or hanging replica is retried after the claim timeout.
+# Features that create rows require this to be enabled.
+# [scheduled_deliveries]
+# # Whether the executor runs (default: false)
+# enabled = true
+# # Six-field cron expression (with seconds) for the tick (default: every minute)
+# tick_schedule = "0 * * * * *"
+# # Due rows one tick on one replica claims and delivers (default: 50)
+# batch_size = 50
+# # Seconds after which a claim is treated as abandoned by a dead or hanging
+# # replica and the row goes back to pending; that claim counts as an attempt
+# # (default: 300)
+# claim_timeout_seconds = 300
+# # Claims a row gets before it is marked failed. Every claim counts: retryable
+# # channel errors (throttling, transport), producer or lookup errors, and
+# # claims that went stale (default: 5)
+# max_attempts = 5
+# # Seconds until a retryable delivery is tried again, unless the channel asked
+# # for a specific wait such as a Retry-After header (default: 300)
+# retry_delay_seconds = 300
+
+# Templates on the web app's Scheduled page (shown while the user has no
+# items; the page itself follows [scheduled_deliveries] enabled). A template
+# opens the form filled with its name and message; the user still chooses
+# when. Erato ships no templates.
+# [scheduled.templates]
+# # Whether templates are offered (default: false)
+# enabled = true
+# # Template ids in display order; unlisted templates follow, sorted by id
+# priority_order = ["follow_up_offer", "prepare_meeting", "before_deadline", "continue_chat"]
+#
+# [scheduled.templates.templates.follow_up_offer]
+# # What the template creates; only "reminder" for now (default: "reminder")
+# type = "reminder"
+# # Label of the template's button
+# title = "Follow up on an offer"
+# # Short line shown with the button (optional)
+# description = "Check whether the customer has answered"
+# # Reminder name and message the form is filled with (message optional)
+# name = "Follow up on the offer"
+# message = "Has the customer answered? If not, send a short follow-up."
+#
+# [scheduled.templates.templates.prepare_meeting]
+# type = "reminder"
+# title = "Prepare for a meeting"
+# description = "Time to read up before it starts"
+# name = "Prepare for the meeting"
+# message = "Go through the agenda and the open points."
+#
+# [scheduled.templates.templates.before_deadline]
+# type = "reminder"
+# title = "Before a deadline"
+# description = "A heads-up while there is still time"
+# name = "Deadline coming up"
+# message = "Check what is still missing and who needs to sign off."
+#
+# [scheduled.templates.templates.continue_chat]
+# type = "reminder"
+# title = "Continue a chat later"
+# description = "Pick up where you left off"
+# name = "Continue the chat"
+# message = "Link the chat and pick up where you left off."
 
 # Delegated runs: shared runtime keys plus the two offer routes.
 # Replaces the deprecated [assistants.delegation] table, which is still read
@@ -404,19 +668,28 @@ chat_provider_ids = ["test-token-limit"]
 # [delegation.assistants]
 # # Whether in-chat delegation is enabled. Requires assistants.enabled (default: false)
 # enabled = false
+# # Show assistant search beside the composer tools when mentions are available (default: false)
+# dedicated_picker = false
+# # Allow users to select @Any to find assistants for a message (default: false)
+# discovery_enabled = false
 # # Maximum number of assistants that can be mentioned in a single message (default: 3)
 # max_mentions_per_message = 3
 #
 # # Model-planned delegated tasks, offered to the model as the reserved
 # # erato/delegate_task tool. Enabling this is not enough on its own: a selected
-# # facet's tool_call_allowlist must also select the tool. See the planning
-# # facet example in the facets section below.
+# # facet's (or the request's action facet's) tool_call_allowlist must also
+# # select the tool. See the planning facet example in the facets section below.
 # [delegation.tasks]
 # # Whether the model may plan and dispatch its own delegated tasks (default: false)
 # enabled = false
 # # Maximum number of tasks one origin turn may dispatch in total. A call beyond
 # # the budget is refused with a tool result; it does not end the turn (default: 5)
 # max_tasks_per_turn = 5
+# # How many of those runs may be in flight at once. The rest of the batch waits
+# # and starts as slots free, so this bounds concurrent load while
+# # max_tasks_per_turn bounds the total. Must be between 1 and max_tasks_per_turn
+# # (default: 3)
+# max_parallel = 3
 # # Two INDEPENDENT tool budgets per task run; neither constrains the other and
 # # they are never summed into a shared total. Server-executed calls are MCP
 # # calls, where the backend holds the session and a slot in the tool loop, so
@@ -429,9 +702,67 @@ chat_provider_ids = ["test-token-limit"]
 # # Whether a task child runs with the origin chat's assistant persona
 # # ("inherit") or on the bare model ("bare") (default: "inherit")
 # persona = "inherit"
-# # Facets composed into every task child. Each id must name a facet configured
-# # under facets.facets (default: [])
+# # Facets a task may name in facet_ids beyond the planning turn's selected
+# # ones. They widen the list the model picks from: a child gets one only when
+# # its task names it, and it never gets an MCP tool outside the planning
+# # turn's own allowlist. Each id must name a facet configured under
+# # facets.facets (default: [])
 # child_facet_ids = []
+# # How a delivered task result is presented to the model that has to react to
+# # it. Presentation only: {{result}} is REQUIRED and is replaced with the
+# # child's answer inside an untrusted-data frame, and the run's status, reason
+# # and ids are stated ahead of this text where an edit here cannot reach them.
+# # {{truncated_note}} expands to a note when the answer was shortened, and to
+# # nothing otherwise.
+# result_template = """
+# A task you delegated earlier has finished and its result is below.{{truncated_note}}
+#
+# {{result}}"""
+# # What a user write does while the chat's generation is still running.
+# # "reject" answers 409 generation_running and leaves the running turn alone;
+# # the client holds the draft and sends it when the turn ends. "enqueue" and
+# # "interrupt" are reserved spellings with no implementation and are rejected
+# # at load (default: "reject")
+# multitask_strategy = "reject"
+# # Run modes the erato/delegate_task tool offers. "wait" returns the sub-task's
+# # answer as the call's result; "async" settles the call at launch and the
+# # answer is delivered into the conversation later. Non-empty, duplicate-free
+# # (default: ["wait"])
+# run_modes = ["wait"]
+# # How a delivered async result re-enters the origin chat. "when_idle" runs a
+# # reaction turn as soon as the chat is free; "silent" stores the result and
+# # lets the user's next message compose it. "interrupt" is a reserved spelling
+# # with no implementation and is rejected at load (default: "when_idle")
+# scheduling = "when_idle"
+# # Whether a task child that hits an approval-gated MCP call parks and asks, so
+# # the user can decide and the child carries on. An awaited child's request is
+# # surfaced on the turn that delegated it; a detached "async" child stops on its
+# # own card and the origin conversation is told by an "input_required" result.
+# # Turning this off refuses the child's gated call instead, which means the
+# # child finishes without it (default: true)
+# propagate_child_mcp_approvals = true
+# # How a client task's calls reach the device, for client tools that set no
+# # child_dispatch of their own. "durable" lets a call wait for the device, and
+# # applies only to tools that can: child_access = "read", a host context that
+# # outlives the pane (outlook_mailbox or desktop_sidecar, not word_document), a
+# # durable table and client_tools.durable_operations_enabled. Others stay live
+# # (default: "live")
+# child_dispatch = "live"
+#
+# # When the user is asked before the model's planned tasks are dispatched. The
+# # whole batch is shown as one card with one item per task, so a plan can be
+# # approved in part; nothing is created before the decision.
+# [delegation.tasks.approval]
+# # "never" dispatches without asking. "always" asks about every batch that
+# # contains a task. "plan" asks only once a batch reaches plan_min_tasks tasks.
+# # "async_only" asks about the tasks that detach and leaves awaited ones alone,
+# # which makes it equivalent to "never" until "async" is in run_modes above
+# # (default: "async_only")
+# mode = "async_only"
+# # From how many tasks in one batch mode = "plan" asks. Below two there is no
+# # plan to review, only a single call - which is what "always" is for. At least
+# # 2 (default: 2)
+# plan_min_tasks = 2
 
 # Starter prompts feature configuration
 # [starter_prompts]
@@ -470,56 +801,68 @@ chat_provider_ids = ["test-token-limit"]
 # platform = "slack"
 # template = "Summarize the following content for posting to {{channel}}: {{content}}"
 # allowed_args = ["channel", "content"]
+# # Offer delegated tasks on this facet's turns, with optional overrides of the
+# # [delegation.tasks] keys merged like a selected planning facet's.
+# tool_call_allowlist = ["erato/delegate_task"]
+# delegation = { max_tasks_per_turn = 3 }
 #
 # Outlook override example: redefine the builtin Outlook facets only if you
-# need to customize them. If you do, keep the text-vs-HTML contract aligned
-# with the frontend renderer and Outlook insertion behavior.
+# need to customize them. If you do, keep asking for an erato-email-html
+# block: the add-in converts the draft to text when the message is plain
+# text. body_format still arrives as an argument: keep it in allowed_args,
+# it needs no placeholder.
 #
 # [action_facets.facets.outlook_rewrite_selection]
 # display_name = "Outlook Rewrite Selection"
 # platform = "outlook"
 # template = """
-# FOR THIS MESSAGE ONLY: The user is composing an email in {{body_format}} format and has selected the following text from the email {{source_property}}:
+# FOR THIS MESSAGE ONLY: The user is composing an email and has selected the following text from the email {{source_property}}:
 #
 # {{selected_text}}
 #
-# Rewrite ONLY the selected text above - do not include surrounding email content such as greetings, sign-offs, or other paragraphs.
+# Rewrite ONLY the selected text above - do not include surrounding email content such as greetings, sign-offs, or other paragraphs. When the selection is part of a paragraph, write the rewrite without <p>. For a subject, write the words only, without tags.
 #
-# If {{body_format}} is "text", output the rewrite inside exactly one fenced code block with language tag erato-email. The block must contain only plain text replacement content - no HTML tags, no explanations, no labels, and no markdown inside the block.
-#
-# If {{body_format}} is "html", output the rewrite inside exactly one fenced code block with language tag erato-email-html. The block must contain only a simple HTML fragment suitable for inserting into an existing Outlook email body - no markdown, no explanations, no labels, and no full document wrappers such as <html> or <body>.
+# Output the rewrite inside exactly one fenced code block with language tag erato-email-html. Write a simple HTML fragment: <p>, <br>, <ul>/<ol>, <strong>/<em>, <a href> with a full https:// or mailto: address - no markdown, no styles, no images, no explanations, no labels, and no full document wrappers such as <html> or <body>. Always write HTML; Outlook converts it when the message is plain text. Ignore any output formats used in previous turns of this conversation.
 #
 # Output exactly one suggestion unless the user explicitly asks for alternatives. On follow-up messages without a new selection, respond normally in plain text.
 # """
-# allowed_args = ["selected_text", "source_property", "body_format"]
+# allowed_args = ["selected_text", "source_property", "body_format", "recipients"]
 #
 # [action_facets.facets.outlook_review_draft]
 # display_name = "Outlook Review Draft"
 # platform = "outlook"
 # template = """
-# FOR THIS MESSAGE ONLY: The user is composing an email (format: {{body_format}}). The full draft body is:
+# FOR THIS MESSAGE ONLY: The user is composing an email. The full draft body is:
 #
 # {{full_body}}
 #
 # For this reply only:
 #
-# - If {{body_format}} is "text", output specific rewrite suggestions inside fenced code blocks with language tag erato-email. Each such block must contain only plain text suggestion content - no HTML tags, no labels, and no markdown inside the block.
-# - If {{body_format}} is "html", output specific rewrite suggestions inside fenced code blocks with language tag erato-email-html. Each such block must contain only a simple HTML fragment suitable for inserting into an existing Outlook email body - no labels, no markdown inside the block, and no full document wrappers such as <html> or <body>.
+# Output specific rewrite suggestions inside fenced code blocks with language tag erato-email-html. Each such block must contain only a simple HTML fragment: <p>, <br>, <ul>/<ol>, <strong>/<em>, <a href> with a full https:// or mailto: address - no markdown, no styles, no images, no labels, and no full document wrappers such as <html> or <body>. Always write HTML; Outlook converts it when the message is plain text. Ignore any output formats used in previous turns of this conversation.
 #
 # For general feedback (tone, completeness, structure), use plain text. Output exactly one suggestion unless the user explicitly asks for alternatives. On follow-up messages without a new draft, respond normally in plain text.
 # """
-# allowed_args = ["full_body", "body_format"]
+# allowed_args = ["full_body", "body_format", "recipients"]
+#
+# Optional Outlook compose recipient context: add "recipients" to allowed_args
+# for compose_email or custom overrides of the two builtins. The add-in sends
+# JSON with To/CC/BCC names and email addresses only when /me/facets advertises
+# this argument. The server appends it as contextual data for these three facets;
+# templates and older clients do not need to supply a recipients placeholder.
 #
 # Client-action proposals: an action facet may additionally declare a fixed
 # set of client-side action identifiers via `client_actions`. While such a
 # facet is active, the model is offered a `propose_client_action` tool whose
 # input is restricted to exactly these values. The tool is never executed
-# server-side: the resulting tool_use content part is consumed by the client
-# application, which validates the proposal against this list and performs
-# the action only after user confirmation. The identifiers must match actions
-# implemented by the client - the Outlook add-in currently implements
-# "outlook.reply" and "outlook.reply_all" (read mode, opens a pre-filled
-# reply form; sending always remains a manual user step in Outlook).
+# server-side: the client application validates the proposal against this
+# list. A proposed action that a server-called client tool lists in its
+# `client_actions` is carried out through that tool after the user's decision
+# (Ask, Always or Never), which is stored with the account. Where the client
+# shows an action's button, a click on it runs the action directly. The
+# identifiers must match actions implemented by the client - the Outlook
+# add-in currently implements "outlook.reply" and "outlook.reply_all" (read
+# mode, opens a pre-filled reply form; sending always remains a manual user
+# step in Outlook).
 #
 # Per-turn directives are persisted as metadata markers and dropped from
 # prior-turn history when it is replayed on later turns, so stripping does
@@ -532,23 +875,22 @@ chat_provider_ids = ["test-token-limit"]
 # display_name = "Outlook Reply from Read Mode"
 # platform = "outlook"
 # client_actions = ["outlook.reply", "outlook.reply_all"]
-# # How the client surfaces a proposal: "render_buttons" (default - show
-# # buttons, the user clicks) or "auto_prompt" (the client may surface the
-# # proposed action immediately after a fresh assistant completion, subject
-# # to the user's local approval preferences in the add-in settings).
+# # No longer read: a proposed action follows the user's decision for its
+# # tool whatever this says. Still accepted ("render_buttons", "auto_prompt")
+# # so existing configurations load.
 # presentation = "render_buttons"
-# # Subset of client_actions the deployment ENFORCES confirmation for on
-# # ASSISTANT-INITIATED execution: an LLM proposal always shows the card and
-# # a persistent "always allow" is never offered (greyed out with a reason in
-# # the client settings). Users can still deny. Does not gate manual clicks
-# # on fully-described buttons — those consent by clicking. (The three keys
-# # are startup-validated together: presentation requires non-empty
-# # client_actions; always_ask must be a subset of client_actions.)
+# # Subset of client_actions the deployment ENFORCES confirmation for: in
+# # this facet the server asks every time for a call that carries out one of
+# # these actions and offers no "always allow" for it. A user's Never still
+# # refuses them. Does not gate manual clicks on fully-described buttons —
+# # those consent by clicking. (The three keys are startup-validated
+# # together: presentation requires non-empty client_actions; always_ask must
+# # be a subset of client_actions.)
 # client_actions_always_ask = ["outlook.reply_all"]
 # allowed_args = ["body_format"]
 # template = """
 # FOR THIS MESSAGE ONLY: <your reply-drafting instructions; have the model emit
-# the reply body in an erato-email / erato-email-html fenced block and call the
+# the reply body in an erato-email-html fenced block and call the
 # propose_client_action tool exactly once with the recommended action>
 # """
 #
@@ -563,6 +905,21 @@ chat_provider_ids = ["test-token-limit"]
 # user-confirmed), a client tool's result is fed back inline and the SAME turn
 # continues, so executors must be read-only/idempotent. Example: the Outlook
 # add-in's calendar read for appointment scheduling.
+#
+# Optional device tools should set requires_client_registration = true so they
+# are offered only when the current web/add-in client has a ready executor.
+# Existing tools default to false for backward compatibility. Sidecar tool
+# definitions and facet prompts are supplied by deployment configuration packages.
+#
+# [client_tools]
+# # Dark by default. Only compiled operation kinds may park durably: configured
+# # tools that opt in with a `durable` table below. Enabling this alone does not
+# # make any other tool durable.
+# durable_operations_enabled = false
+# # Dark by default. Lets a client pane open one executor stream for its
+# # binding. Live calls from chats without a connected stream of their own are
+# # pushed to it, and new durable operations for the binding are announced on it.
+# executor_stream_enabled = false
 #
 # [client_tools.tools.outlook_fetch_availability]
 # # Model-facing name; keep it dot-free (OpenAI/Anthropic reject "." in tool
@@ -583,6 +940,93 @@ chat_provider_ids = ["test-token-limit"]
 # """
 # # Optional per-tool park timeout (default 60000 ms).
 # # timeout_ms = 30000
+#
+# # Optional: lets a delegated task that names a child facet of the same host
+# # (see `child_host_context` under [facets] below) read through this tool on the
+# # device of the turn that planned it. Needs executor_stream_enabled; not
+# # allowed with `submission`. Must equal the durable table's host_context.
+# # Host contexts: outlook_mailbox, word_document, desktop_sidecar.
+# # child_access = "read"
+# # host_context = "outlook_mailbox"
+# # For a tool that reads a captured context version, name the planning turn's
+# # action-facet argument that holds it and the input field the server fills
+# # with it on every call a task makes (Word: "document_snapshot", "snapshot").
+# # child_context_arg = "document_snapshot"
+# # child_context_input = "snapshot"
+# # Input fields the host fills on a task's call from the context it holds; the
+# # task's model is not asked for them (Word: "documentIdentity").
+# # child_host_inputs = ["documentIdentity"]
+# # How a task's calls reach the device (default: [delegation.tasks]
+# # child_dispatch). "durable" parks the task until a client of the user runs
+# # the call, so it waits for a pane that is not open yet and for an approval on
+# # the device until the durable table's attempt_expiry_secs. Needs child_access,
+# # a durable table and a host context that outlives the pane: outlook_mailbox
+# # or desktop_sidecar, never word_document. Enable it only once every replica
+# # runs a release that supports it; do not roll back below it while calls may
+# # be parked.
+# # child_dispatch = "durable"
+# # "context" lets one approval on the parent's card cover every task call of
+# # this tool in the same response (Outlook), or on the same document until it
+# # changes outside the chat (Word). Needs child_access = "read". Default "call".
+# # approval_scope = "context"
+#
+# # Optional: replay this tool's calls from EARLIER user turns as bounded
+# # receipts instead of full arguments/results (default mode = "full"). The
+# # current turn always sees its own calls in full; stored messages are
+# # unchanged. Paths are `$.key.key` into the arguments / stored output.
+# # [client_tools.tools.outlook_fetch_availability.replay]
+# # mode = "receipt"
+# # keep_input_fields = ["$.lookahead_days"]
+# # keep_output_fields = ["$.status", "$.error"]
+#
+# # Optional, for a tool that stages a proposal: one line in the trace saying
+# # what the call proposes, instead of the tool's name. action is create,
+# # update, delete, move, send or comment; object_kind is page, row, database,
+# # folder, note, comment, paragraph, document, email, message, event, file,
+# # task or other. The chat has words for update/document, send/email,
+# # create/event and comment, update or delete with comment; any other pair
+# # reads "Proposed an action". Up to 4 fields are `$.key.key` paths into the
+# # arguments, where `key[*]` is every element of an array; a comment
+# # proposal's `op` field gives each change's operation.
+# # [client_tools.tools.word_submit_comment_changes.label]
+# # action = "comment"
+# # object_kind = "comment"
+# # fields = ["$.changes[*].op"]
+#
+# # Optional, for a submission the client checks before it is applied (the
+# # proposal): once the client accepts it, the server calls the tool whose
+# # `follows_tool` names the submission (the operation) itself, through that
+# # tool's approval (Ask by default, or the user's Always / Never). The
+# # operation is never offered to the model. The submission's `more_steps_key`
+# # names a top-level boolean argument the server removes before the client
+# # sees the call; when true the answer goes on after the operation. At most
+# # `max_calls_per_message` operations per answer (1-20, default 5).
+# # [client_tools.tools.editor_apply_draft]
+# # name = "apply_draft"
+# # namespace = "editor"
+# # description = "Apply the checked draft"
+# # parameters = '{"type":"object"}'
+# # called_by = "server"              # "model" (default) | "server"
+# # approval = "user_decision"        # "user_decision" (default) | "every_call" | "none"
+# # requires_client_registration = true
+# # timeout_ms = 120000
+# # follows_tool = "editor/submit_draft"
+# # max_calls_per_message = 5
+# # invalidated_read_tools = ["editor/read_context"]   # default: the submission's recovery_read_tools
+# # client_actions = ["editor.apply_draft"]
+# # [client_tools.tools.editor_submit_draft.submission]
+# # more_steps_key = "/more_changes"
+#
+# # Optional: with durable_operations_enabled, a call whose stream drops or
+# # times out parks durably for the same device and Outlook mailbox instead of
+# # ending as a timeout; the turn resumes when that add-in answers. Not allowed
+# # with `submission`. Lease 60-900 s, at most the expiry (60-86400 s). The
+# # expiry counts from dispatch and must cover timeout_ms plus the lease.
+# # [client_tools.tools.outlook_fetch_availability.durable]
+# # host_context = "outlook_mailbox"
+# # attempt_expiry_secs = 3600
+# # claim_lease_secs = 120
+# # result_schema = """{"type":"object","required":["legend","timezone","now","busy","recentMeetings","degraded"],"properties":{"legend":{"type":"string"},"timezone":{"type":"string"},"now":{"type":"object"},"busy":{"type":"array"},"recentMeetings":{"type":"array"},"degraded":{"type":"array"}}}"""
 #
 # OPTIONAL Entra permissions (EXO attendee name search): grant the add-in app
 # registration People.Read and/or User.ReadBasic.All (delegated) to resolve
@@ -613,7 +1057,7 @@ chat_provider_ids = ["test-token-limit"]
 # # (never rebuild times from day/start/utcOffset), and for attendees use each
 # # availability entry's "email" when present (the resolved address), never a
 # # bare display name — this keeps the slot→appointment loop copy-exact.
-# # Enforcement gates assistant-initiated runs only — see the
+# # Enforcement gates the server's calls only — see the
 # # client_actions_always_ask note above.
 # client_actions = ["outlook.create_appointment"]
 # client_actions_always_ask = ["outlook.create_appointment"]
@@ -667,7 +1111,9 @@ chat_provider_ids = ["test-token-limit"]
 # [facets.facets.plan]
 # display_name = "Plan & delegate"
 # icon = "iconoir-task-list"
-# tool_call_allowlist = ["erato/delegate_task", "web-search-mcp/*"]
+# # A task never gets an MCP tool outside this list, so it names every server
+# # the child facets below need.
+# tool_call_allowlist = ["erato/delegate_task", "web-search-mcp/*", "web-access-mcp/*"]
 #
 # # Per-facet overrides of the [delegation.tasks] runtime keys. Every key is
 # # optional and falls back to the global value.
@@ -677,3 +1123,106 @@ chat_provider_ids = ["test-token-limit"]
 # max_client_tool_calls_per_task = 40
 # max_server_tool_calls_per_task = 4
 # child_facet_ids = ["web_search"]
+#
+# # The approval policy this facet runs under. Merged with the global one by
+# # taking the stricter mode and the lower threshold, so selecting a second
+# # planning facet can only ever make a turn ask more.
+# [facets.facets.plan.delegation.approval]
+# mode = "plan"
+# plan_min_tasks = 3
+#
+# # A child facet for client tasks: a task that names it runs in wait mode and
+# # may read through the planning turn's client tools of this host that set
+# # child_access = "read". Prompt only: never hidden, no tool_call_allowlist.
+# # List it in the planning facet's child_facet_ids.
+# [facets.facets.mailbox_reader]
+# display_name = "Read the open mailbox"
+# child_host_context = "outlook_mailbox"
+# additional_system_prompt = "Read only what your task names."
+
+# Adaptive attachment budgets (zero independently disables each numeric limit).
+[file_context]
+# Native LLM attachments (currently images) bypass per-file and aggregate budgets.
+native_file_formats_bypass_limit = true
+max_inline_tokens_per_file = 16000
+max_total_attachment_tokens = 0
+max_context_fraction = 0.25
+max_preview_tokens_per_file = 1000
+
+[file_context.preview]
+csv_max_sample_rows = 5
+csv_max_columns = 50
+csv_max_field_chars = 256
+text_max_chars = 0
+
+[file_processor.limits]
+max_input_bytes = 0
+max_extracted_chars = 0
+timeout_ms = 0
+bounded_text_preview = true
+
+# Decision providers are independent of chat and speech providers. A future
+# consumer must explicitly select an ID; defining one does not activate it.
+# [decision_providers]
+# replacement_providers = [{ old = "old_decisions", new = "decisions" }]
+# [decision_providers.provider.old_decisions]
+# archived = true
+# [decision_providers.provider.decisions]
+# provider_kind = "openai"
+# model_name = "gpt-6-luna"
+# api_key = "your-api-key"
+# base_url = "https://api.openai.com/v1"
+#
+# [decision_providers.provider.local_decisions]
+# provider_kind = "llama_cpp"
+# base_url = "http://localhost:8080/v1"
+# api_key = "optional-server-key"
+
+# Policy guides are evaluated explicitly; enabling one does not attach it to
+# uploads or tool calls. True probability means refusal, with no built-in threshold.
+# The first provider wins after replacement resolution; there is no fallback.
+# [policy_guides.policies.confidential]
+# enabled = true # defaults to false
+# question = "Does the supplied content contain confidential information?"
+# choice_refuse = "The content contains confidential business information."
+# choice_allow = "The content contains only public information."
+# decision_providers = ["decisions", "local_decisions"]
+# [policy_guides.policies.confidential.metadata]
+# label = "Confidential information"
+# tags = ["upload", "review"]
+# display = { severity = "warning", visible = true }
+# All definitions, including disabled ones and metadata, are sent to the sidecar.
+# Provider credentials remain on the backend. The sidecar decides what it trusts.
+
+# Speech output is independent of the chat/transcription provider.
+# Select this ID with audio_conversational.speech_provider for spoken replies in conversation mode,
+# and/or with audio_read_aloud.speech_provider for the read aloud button.
+# [speech_providers.provider.assistant_voice]
+# provider_kind = "openai" # openai, openai_realtime, audio_cpp, gemini, gemini_live
+# model_name = "gpt-4o-mini-tts"
+# voice = "alloy"
+# api_key = "your-api-key"
+# base_url = "https://api.openai.com/v1" # audio_cpp requires its server's /v1 base URL
+# sample_rate = 24000 # audio_cpp native PCM rate; configure the model in streaming mode
+# instructions = "Speak clearly."
+#
+# For Realtime models, use provider_kind = "openai_realtime" and
+# model_name = "gpt-realtime-2" with a supported Realtime voice.
+#
+# Gemini requires an explicit api_key or access_token.
+# [speech_providers.provider.google_voice]
+# provider_kind = "gemini"
+# model_name = "<gemini-tts-model>"
+# api_key = "your-api-key" # Alternatively set access_token for OAuth
+# voice = "Kore"
+# project_id = "your-project" # Omit when using an Express-mode api_key
+# location = "global"
+#
+# Gemini Live uses the regional WebSocket API with an API key or OAuth token.
+# [speech_providers.provider.google_live]
+# provider_kind = "gemini_live"
+# model_name = "gemini-3.8-live"
+# voice = "Kore"
+# api_key = "your-api-key" # Alternatively set access_token for OAuth
+# project_id = "your-project"
+# location = "eu"

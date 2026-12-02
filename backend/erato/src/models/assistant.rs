@@ -14,14 +14,22 @@ use sea_orm::{
     ColumnTrait, Condition, DatabaseConnection, EntityTrait, IntoActiveModel, JoinType,
     QueryFilter, QuerySelect, Set,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct AssistantStarterPrompt {
+    pub name: String,
+    pub prompt: String,
+}
 
 /// Serializable file information for API responses
 #[derive(Debug, Clone, Serialize)]
 pub struct FileInfo {
     pub id: Uuid,
     pub filename: String,
+    pub external_id_ews_id: Option<String>,
+    pub outlook_provenance: Option<serde_json::Value>,
     pub file_storage_provider_id: String,
     pub file_storage_path: String,
     pub file_contents_unavailable_missing_permissions: bool,
@@ -34,6 +42,8 @@ impl From<file_uploads::Model> for FileInfo {
         Self {
             id: file.id,
             filename: file.filename,
+            external_id_ews_id: file.external_id_ews_id,
+            outlook_provenance: file.outlook_provenance,
             file_storage_provider_id: file.file_storage_provider_id,
             file_storage_path: file.file_storage_path,
             file_contents_unavailable_missing_permissions: false,
@@ -50,6 +60,8 @@ pub struct AssistantWithFiles {
     pub owner_user_id: Uuid,
     pub name: String,
     pub description: Option<String>,
+    pub welcome_message: Option<String>,
+    pub starter_prompts: serde_json::Value,
     pub prompt: String,
     pub mcp_server_ids: Option<Vec<String>>,
     pub facet_ids: Option<Vec<String>>,
@@ -114,6 +126,8 @@ pub async fn create_assistant(
     facet_ids: Option<Vec<String>>,
     default_chat_provider: Option<String>,
     enforce_facet_settings: bool,
+    welcome_message: Option<String>,
+    starter_prompts: Option<Vec<AssistantStarterPrompt>>,
 ) -> Result<assistants::Model, Report> {
     // Get the user ID from subject (subject contains the user UUID)
     let user_id_str = subject.user_id();
@@ -129,6 +143,8 @@ pub async fn create_assistant(
         owner_user_id: Set(user.id),
         name: Set(name),
         description: Set(description),
+        welcome_message: Set(welcome_message.filter(|s| !s.trim().is_empty())),
+        starter_prompts: Set(serde_json::to_value(starter_prompts.unwrap_or_default())?),
         prompt: Set(prompt),
         mcp_server_ids: Set(normalize_assistant_id_list(mcp_server_ids)),
         facet_ids: Set(normalize_assistant_id_list(facet_ids)),
@@ -159,6 +175,21 @@ pub async fn get_user_assistants(
     sharing_relation: &str,
     include_archived: bool,
 ) -> Result<Vec<assistants::Model>, Report> {
+    Ok(
+        list_user_assistants(conn, subject, sharing_relation, include_archived, false)
+            .await?
+            .0,
+    )
+}
+
+/// Return the visible rows and the IDs of immutable published versions among them.
+pub async fn list_user_assistants(
+    conn: &DatabaseConnection,
+    subject: &Subject,
+    sharing_relation: &str,
+    include_archived: bool,
+    include_shared_publications: bool,
+) -> Result<(Vec<assistants::Model>, std::collections::HashSet<Uuid>), Report> {
     // Get the user ID from subject (subject contains the user UUID)
     let user_id_str = subject.user_id();
     let user_uuid = Uuid::parse_str(user_id_str).wrap_err("Invalid user ID format")?;
@@ -181,20 +212,7 @@ pub async fn get_user_assistants(
 
     // Get assistants shared with the user via share_grants (if needed by filter)
     let shared_assistants = if sharing_relation == "shared_with_user" || sharing_relation == "all" {
-        let share_grants = share_grant::get_resources_shared_with_subject_and_groups(
-            conn,
-            user_id_str,
-            subject.organization_user_id(),
-            "assistant",
-            subject.organization_group_ids(),
-        )
-        .await?;
-
-        // Collect the assistant IDs from share grants
-        let shared_assistant_ids: Vec<Uuid> = share_grants
-            .iter()
-            .filter_map(|grant| Uuid::parse_str(&grant.resource_id).ok())
-            .collect();
+        let shared_assistant_ids = share_grant::shared_assistant_ids(conn, subject).await?;
 
         // Query shared assistants, including archived ones only when explicitly requested.
         if !shared_assistant_ids.is_empty() {
@@ -245,18 +263,42 @@ pub async fn get_user_assistants(
         }
     };
 
-    let hub_version_assistant_ids: Vec<Uuid> = AssistantHubAssistantVersions::find()
+    use assistant_hub_assistant_versions::Column as Version;
+    let versions: Vec<(Uuid, bool, bool, String)> = AssistantHubAssistantVersions::find()
         .select_only()
-        .column(assistant_hub_assistant_versions::Column::AssistantId)
-        .into_tuple::<Uuid>()
+        .columns([
+            Version::AssistantId,
+            Version::IsPublished,
+            Version::IsCurrentPublishedVersion,
+            Version::Status,
+        ])
+        .filter(Version::AssistantId.is_in(all_assistants.iter().map(|assistant| assistant.id)))
+        .into_tuple()
         .all(conn)
         .await?;
-    all_assistants.retain(|assistant| !hub_version_assistant_ids.contains(&assistant.id));
+    let mut hidden_versions = std::collections::HashSet::new();
+    let mut publications = std::collections::HashSet::new();
+    for (id, published, current, status) in versions {
+        if include_shared_publications
+            && sharing_relation == "shared_with_user"
+            && published
+            && current
+            && status == assistant_hub::STATUS_REVIEW_ACCEPTED
+        {
+            publications.insert(id);
+        } else {
+            hidden_versions.insert(id);
+        }
+    }
+    all_assistants.retain(|assistant| {
+        !hidden_versions.contains(&assistant.id)
+            && (!publications.contains(&assistant.id) || assistant.archived_at.is_none())
+    });
 
     // Sort by updated_at desc
     all_assistants.sort_by_key(|assistant| std::cmp::Reverse(assistant.updated_at));
 
-    Ok(all_assistants)
+    Ok((all_assistants, publications))
 }
 
 /// Internal function to get an assistant by ID with optional archived filter
@@ -305,19 +347,9 @@ async fn get_assistant_by_id_internal(
     }
 
     // If not the owner, check if the assistant is shared with the user (including organization group grants)
-    let share_grants = share_grant::get_resources_shared_with_subject_and_groups(
-        conn,
-        user_id_str,
-        subject.organization_user_id(),
-        "assistant",
-        subject.organization_group_ids(),
-    )
-    .await?;
-
-    let has_viewer_access = share_grants.iter().any(|grant| {
-        grant.resource_id == assistant_id.to_string()
-            && matches!(grant.role.as_str(), "viewer" | "editor")
-    });
+    let has_viewer_access = share_grant::shared_assistant_ids(conn, subject)
+        .await?
+        .contains(&assistant_id);
 
     if has_viewer_access
         && assistant_hub::hub_version_allows_generic_assistant_read(conn, subject, assistant_id)
@@ -329,6 +361,55 @@ async fn get_assistant_by_id_internal(
     Err(eyre::eyre!(
         "Access denied: User is not the owner of this assistant and it has not been shared with them"
     ))
+}
+
+/// Read just the identity and public catalog text needed for discovery. Passing a
+/// target id applies exactly the same visibility predicate to a dispatch.
+pub(crate) async fn delegable_catalog(
+    db: &DatabaseConnection,
+    subject: &Subject,
+    hub_enabled: bool,
+    bound: Option<Uuid>,
+    target: Option<Uuid>,
+) -> Result<Vec<crate::services::delegation::DelegationTarget>, Report> {
+    use assistant_hub_assistant_versions::Column as Version;
+    use assistants::Column as Assistant;
+    use sea_orm::QueryTrait;
+
+    let shared = share_grant::shared_assistant_ids(db, subject).await?;
+    let versions = AssistantHubAssistantVersions::find()
+        .select_only()
+        .column(Version::AssistantId);
+    let mut eligible =
+        Condition::any().add(Assistant::Id.not_in_subquery(versions.clone().into_query()));
+    if hub_enabled {
+        eligible = eligible.add(
+            Assistant::Id.in_subquery(
+                versions
+                    .filter(Version::Status.eq(assistant_hub::STATUS_REVIEW_ACCEPTED))
+                    .filter(Version::IsPublished.eq(true))
+                    .filter(Version::IsCurrentPublishedVersion.eq(true))
+                    .into_query(),
+            ),
+        );
+    }
+    let mut query = Assistants::find()
+        .select_only()
+        .columns([Assistant::Id, Assistant::Name, Assistant::Description])
+        .filter(Assistant::ArchivedAt.is_null())
+        .filter(
+            Condition::any()
+                .add(Assistant::OwnerUserId.eq(Uuid::parse_str(subject.user_id())?))
+                .add(Assistant::Id.is_in(shared)),
+        )
+        .filter(eligible);
+    if let Some(bound) = bound {
+        query = query.filter(Assistant::Id.ne(bound));
+    }
+    if let Some(target) = target {
+        query = query.filter(Assistant::Id.eq(target));
+    }
+    Ok(query.into_model().all(db).await?)
 }
 
 /// Get an assistant by ID (user must be the owner or have viewer/editor access)
@@ -393,6 +474,7 @@ async fn get_assistant_by_id_for_modification(
                 ResourceKind::Assistant,
                 &ResourceId(assistant_id.to_string()),
                 Action::Update,
+                subject.organization_user_id(),
                 subject.organization_group_ids(),
                 &[],
             )
@@ -420,6 +502,7 @@ pub async fn can_subject_edit_assistant(
             ResourceKind::Assistant,
             &ResourceId(assistant_id.to_string()),
             Action::Update,
+            subject.organization_user_id(),
             subject.organization_group_ids(),
             &[],
         )
@@ -458,6 +541,8 @@ pub async fn get_assistant_with_files(
         owner_user_id: assistant.owner_user_id,
         name: assistant.name,
         description: assistant.description,
+        welcome_message: assistant.welcome_message,
+        starter_prompts: assistant.starter_prompts,
         prompt: assistant.prompt,
         mcp_server_ids: assistant.mcp_server_ids,
         facet_ids: assistant.facet_ids,
@@ -484,6 +569,8 @@ pub async fn update_assistant(
     facet_ids: Option<Option<Vec<String>>>,
     default_chat_provider: Option<Option<String>>,
     enforce_facet_settings: Option<bool>,
+    welcome_message: Option<String>,
+    starter_prompts: Option<Vec<AssistantStarterPrompt>>,
 ) -> Result<assistants::Model, Report> {
     // Get the assistant (owners and editor grants can update)
     let assistant =
@@ -493,6 +580,12 @@ pub async fn update_assistant(
     // Update the assistant record
     let mut active_assistant = assistant.into_active_model();
 
+    if let Some(message) = welcome_message {
+        active_assistant.welcome_message = Set((!message.trim().is_empty()).then_some(message));
+    }
+    if let Some(prompts) = starter_prompts {
+        active_assistant.starter_prompts = Set(serde_json::to_value(prompts)?);
+    }
     if let Some(new_name) = name {
         active_assistant.name = Set(new_name);
     }
@@ -612,6 +705,7 @@ pub async fn remove_file_from_assistant(
 }
 
 /// Create a file upload record directly (not associated with chat)
+#[allow(clippy::too_many_arguments)]
 pub async fn create_standalone_file_upload(
     conn: &DatabaseConnection,
     _policy: &PolicyEngine,
@@ -619,6 +713,8 @@ pub async fn create_standalone_file_upload(
     filename: String,
     file_storage_provider_id: String,
     file_storage_path: String,
+    external_id_ews_id: Option<String>,
+    outlook_provenance: Option<serde_json::Value>,
 ) -> Result<file_uploads::Model, Report> {
     let owner_user_id = subject.user_id().to_string();
 
@@ -630,6 +726,9 @@ pub async fn create_standalone_file_upload(
         file_storage_provider_id: Set(file_storage_provider_id),
         file_storage_path: Set(file_storage_path),
         audio_transcription: Set(None),
+        audio_synthesis: Set(None),
+        external_id_ews_id: Set(external_id_ews_id),
+        outlook_provenance: Set(outlook_provenance),
         created_at: Set(Utc::now().into()),
         updated_at: Set(Utc::now().into()),
     };
@@ -666,6 +765,8 @@ pub async fn upload_file_to_assistant(
         filename,
         file_storage_provider_id,
         file_storage_path,
+        None,
+        None,
     )
     .await;
 

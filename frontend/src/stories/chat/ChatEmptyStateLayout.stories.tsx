@@ -29,6 +29,7 @@ const stubControls: ChatInputControls = {
   setSelectedChatProviderId: action("setSelectedChatProviderId"),
   toggleFacetId: action("toggleFacetId"),
   addUploadedFiles: action("addUploadedFiles"),
+  removeUploadedFiles: action("removeUploadedFiles"),
   clearQueuedMessage: action("clearQueuedMessage"),
 };
 
@@ -79,6 +80,10 @@ const makeQueryClient = () => {
 };
 
 const assistant: AssistantWithFiles = {
+  welcome_message: "## Ready to research?\nChoose a starting point below.",
+  starter_prompts: [
+    { name: "Research a topic", prompt: "Help me research a topic." },
+  ],
   id: "assistant-research",
   name: "Research Assistant",
   description: "Finds and summarizes sources for product and market questions.",
@@ -90,6 +95,8 @@ const assistant: AssistantWithFiles = {
   mcp_server_ids: [],
   files: [],
   can_edit: true,
+  can_share: true,
+  can_transfer_ownership: true,
 };
 
 const session = (
@@ -194,7 +201,7 @@ const meta: Meta<typeof ChatEmptyStateLayout> = {
       <QueryClientProvider client={makeQueryClient()}>
         <StaticFeatureConfigProvider
           config={{
-            chatInput: { autofocus: false },
+            chatInput: { autofocus: false, showUsageAdvisory: true },
             starterPrompts: { enabled: true },
           }}
         >

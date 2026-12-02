@@ -1,30 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
+import {
+  hasDecisionIn,
+  useConfirmationRegistryStore,
+} from "@/hooks/chat/store/confirmationRegistryStore";
+import {
+  useGenerationStatusStore,
+  waitsOnly,
+} from "@/hooks/chat/store/generationStatusStore";
 import { useMessagingStore } from "@/hooks/chat/store/messagingStore";
+import { useDocumentHidden } from "@/hooks/useDocumentHidden";
+import { useChatsInReview } from "@/lib/desktopSidecar/sidecarReviewLinks";
 
 export type TabChatActivity = "idle" | "working" | "ready" | "attention";
 
 // Framed (the Teams tab), the favicon belongs to the host page and nothing this
 // hook drives is ever visible.
 const isFramed = (): boolean => window.self !== window.top;
-
-const useDocumentHidden = (): boolean => {
-  const [hidden, setHidden] = useState(() => document.hidden);
-
-  useEffect(() => {
-    const sync = () => {
-      setHidden(document.hidden);
-    };
-    document.addEventListener("visibilitychange", sync);
-    sync();
-    return () => {
-      document.removeEventListener("visibilitychange", sync);
-    };
-  }, []);
-
-  return hidden;
-};
 
 /**
  * Tab-strip state for the chat this tab has open, and nothing else — a
@@ -36,11 +28,20 @@ export const useTabChatActivity = (): TabChatActivity => {
   const working = useMessagingStore(
     (state) => state.streaming.isStreaming || state.streaming.isFinalizing,
   );
+  const chatId = useGenerationStatusStore((state) => state.currentChatId);
+  const hasDecision = useConfirmationRegistryStore((state) =>
+    hasDecisionIn(state, chatId),
+  );
+  const inReview = useChatsInReview();
+  // A chat that only waits for an app or for its tasks asks for nothing, unless
+  // this browser holds an open prompt for it or a review, open or ended. The
+  // server sees neither, so the status it reports cannot rule them out.
   const awaitingApproval = useGenerationStatusStore((state) => {
-    const chatId = state.currentChatId;
+    if (chatId === null) return false;
+    const status = state.statusByChatId[chatId];
     return (
-      chatId !== null &&
-      state.statusByChatId[chatId]?.kind === "action_required"
+      status?.kind === "action_required" &&
+      (!waitsOnly(status) || hasDecision || inReview.has(chatId))
     );
   });
 

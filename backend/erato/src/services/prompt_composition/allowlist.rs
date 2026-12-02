@@ -10,7 +10,7 @@ pub fn build_mcp_tool_allowlist(
     facets: &FacetsConfig,
     selected_facet_ids: &[String],
 ) -> Option<Vec<String>> {
-    if facets.facets.is_empty() {
+    if !facets.restrict_tools() {
         return None;
     }
 
@@ -62,6 +62,9 @@ mod tests {
             hidden: false,
             hidden_always_active_for_platform: None,
             delegation: None,
+            child_chat_provider: None,
+            child_host_context: None,
+            show_indicator_with_display_name: None,
         }
     }
 

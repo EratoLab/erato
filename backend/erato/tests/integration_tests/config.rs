@@ -4,8 +4,10 @@ use crate::test_utils::hermetic_app_config;
 use crate::{MIGRATOR, test_app_state};
 use erato_config::config::{
     AppConfig, ConfigSourceFile, FileTypeDetectionMode, GenerationConfig, McpRuntimeConfig,
-    ModelReasoningEffort, ModelVerbosity, MsOfficeAddinLaunchEventType, PromptSourceSpecification,
-    RuntimeConfigurationConfig, ServerConfig, SharepointAllDrivesSource,
+    ModelReasoningEffort, ModelVerbosity, MsOfficeAddinCommentAuthor,
+    MsOfficeAddinCommentWriteMode, MsOfficeAddinLaunchEventType, MsOfficeAddinWordApplyPolicy,
+    MsOfficeAddinWordWholeDocumentImport, PromptSourceSpecification, RuntimeConfigurationConfig,
+    ServerConfig, SharepointAllDrivesSource, TeamsInactivityNudgeConfig,
 };
 use sqlx::Pool;
 use sqlx::postgres::Postgres;
@@ -30,6 +32,8 @@ allowed_origins = ["https://app.example.test"]
 
 [desktop_sidecar.organization_configuration]
 show_tray_icon = false
+outlook_addin_autopin = true
+outlook_addin_autopin_panes = false
 
 [desktop_sidecar.distribution]
 enabled = true
@@ -50,7 +54,7 @@ directory = "/tmp/desktop-sidecar-artifacts"
         .set_override("database_url", "postgres://user:pass@localhost:5432/test")
         .unwrap();
 
-    let config: AppConfig = builder
+    let mut config: AppConfig = builder
         .build()
         .expect("Failed to build config schema")
         .try_deserialize()
@@ -62,6 +66,43 @@ directory = "/tmp/desktop-sidecar-artifacts"
             .organization_configuration
             .show_tray_icon,
         Some(false)
+    );
+    let organization_configuration = config.desktop_sidecar_organization_configuration();
+    assert_eq!(
+        organization_configuration.settings.outlook_addin_autopin,
+        Some(true)
+    );
+    assert_eq!(
+        organization_configuration
+            .settings
+            .outlook_addin_autopin_panes,
+        Some(false)
+    );
+    // Without the Office add-in, the sidecar has no add-in id to pin.
+    assert_eq!(organization_configuration.settings.outlook_addin_id, None);
+    config.integrations.ms_office.addin.enabled = true;
+    config.integrations.ms_office.addin.addin_id =
+        " 00000000-0000-4000-8000-000000000001 ".to_owned();
+    assert_eq!(
+        config
+            .desktop_sidecar_organization_configuration()
+            .settings
+            .outlook_addin_id
+            .as_deref(),
+        Some("00000000-0000-4000-8000-000000000001")
+    );
+    // An explicit id wins over the Office add-in's.
+    config
+        .desktop_sidecar
+        .organization_configuration
+        .outlook_addin_id = Some("00000000-0000-4000-8000-000000000002".to_owned());
+    assert_eq!(
+        config
+            .desktop_sidecar_organization_configuration()
+            .settings
+            .outlook_addin_id
+            .as_deref(),
+        Some("00000000-0000-4000-8000-000000000002")
     );
     assert!(config.desktop_sidecar.show_settings_tab);
     assert_eq!(
@@ -77,6 +118,32 @@ directory = "/tmp/desktop-sidecar-artifacts"
         config.desktop_sidecar.distribution.directory,
         "/tmp/desktop-sidecar-artifacts"
     );
+}
+
+const STRICT_SIDECAR_BASE: &str = r#"
+[desktop_sidecar]
+strict_mode = true
+"#;
+
+#[test]
+fn test_strict_mode_with_durable_operations_installs_strict_downloads() {
+    let config = migrate_config_with_action_facets(&format!(
+        "{STRICT_SIDECAR_BASE}\n[client_tools]\ndurable_operations_enabled = true\n"
+    ));
+    assert!(config.strict_mode());
+    assert!(!config.delegation.tasks.enabled);
+    assert_eq!(
+        serde_json::Value::Object(config.desktop_sidecar.bootstrap_fields().unwrap()),
+        serde_json::json!({"mode": "strict"})
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "`desktop_sidecar.strict_mode` requires `client_tools.durable_operations_enabled = true`"
+)]
+fn test_strict_mode_requires_durable_operations() {
+    migrate_config_with_action_facets(STRICT_SIDECAR_BASE);
 }
 
 /// Tests OpenAI provider configuration parsing.
@@ -173,6 +240,48 @@ config = { endpoint = "https://xxx.blob.core.windows.net", container = "xxx", ac
         config.integrations.ms_office.addin.manifest.icon_path,
         "assets/color-icon-192x192.png"
     );
+    assert_eq!(
+        config.integrations.ms_office.addin.document.addin_id,
+        "15a5d0e8-e96a-4e26-b6a1-bd8f429468c2"
+    );
+    assert_eq!(
+        config
+            .integrations
+            .ms_office
+            .addin
+            .document
+            .manifest
+            .display_name,
+        "Erato for Documents"
+    );
+    assert_eq!(
+        config.integrations.ms_office.addin.presentation.addin_id,
+        "f13aa6d0-f017-46e3-8b17-a72159d689ea"
+    );
+    assert_eq!(
+        config
+            .integrations
+            .ms_office
+            .addin
+            .presentation
+            .manifest
+            .display_name,
+        "Erato for PowerPoint"
+    );
+    assert!(
+        config
+            .integrations
+            .ms_office
+            .addin
+            .default_settings
+            .word_include_document
+    );
+    let defaults = &config.integrations.ms_office.addin.default_settings;
+    assert_eq!(defaults.comment_label, "Erato AI:");
+    assert_eq!(defaults.comment_author, MsOfficeAddinCommentAuthor::User);
+    assert!(!defaults.comment_author_enforced);
+    assert_eq!(defaults.comment_assistant_author, "Erato (AI) for {user}");
+    assert_eq!(defaults.comment_writes.add, None);
     assert_eq!(config.integrations.ms_office.ews_api_endpoint, None);
     assert!(!config.integrations.ms_office.ews_skip_tls_validation);
     assert!(!config.cleanup_enabled);
@@ -219,6 +328,26 @@ high_resolution_icon_path = "/public/common/custom-theme/contoso/color-icon-hire
 icon_16_path = "assets/contoso-outline-16.png"
 icon_32_path = "assets/contoso-outline-32.png"
 icon_80_path = "https://cdn.example.com/contoso/icon-80.png"
+
+[integrations.ms_office.addin.default_settings]
+word_include_document = false
+comment_label = "KI:"
+comment_author = "assistant"
+comment_author_enforced = true
+comment_assistant_author = "Erato (KI) für {user}"
+
+[integrations.ms_office.addin.default_settings.comment_writes]
+modify = "copy"
+assistant_author = false
+
+[integrations.ms_office.addin.default_settings.comment_writes.max_rows]
+add = 10
+
+[integrations.ms_office.addin.default_settings.word_apply.web]
+package_read = false
+
+[integrations.ms_office.addin.default_settings.word_apply.pc]
+in_place = false
 "#;
 
     temp_file
@@ -265,6 +394,56 @@ icon_80_path = "https://cdn.example.com/contoso/icon-80.png"
         config.integrations.ms_office.addin.manifest.icon_80_path,
         "https://cdn.example.com/contoso/icon-80.png"
     );
+    assert!(
+        !config
+            .integrations
+            .ms_office
+            .addin
+            .default_settings
+            .word_include_document
+    );
+    let word_apply = &config
+        .integrations
+        .ms_office
+        .addin
+        .default_settings
+        .word_apply;
+    assert_eq!(
+        word_apply.web_policy(),
+        MsOfficeAddinWordApplyPolicy {
+            in_place: true,
+            whole_document_import: MsOfficeAddinWordWholeDocumentImport::Off,
+            package_read: false,
+        }
+    );
+    let desktop = MsOfficeAddinWordApplyPolicy {
+        in_place: true,
+        whole_document_import: MsOfficeAddinWordWholeDocumentImport::Allowed,
+        package_read: true,
+    };
+    assert_eq!(
+        word_apply.pc_policy(),
+        MsOfficeAddinWordApplyPolicy {
+            in_place: false,
+            ..desktop
+        }
+    );
+    assert_eq!(word_apply.mac_policy(), desktop);
+    let defaults = &config.integrations.ms_office.addin.default_settings;
+    assert_eq!(defaults.comment_label, "KI:");
+    assert_eq!(
+        defaults.comment_author,
+        MsOfficeAddinCommentAuthor::Assistant
+    );
+    assert!(defaults.comment_author_enforced);
+    assert_eq!(defaults.comment_assistant_author, "Erato (KI) für {user}");
+    assert_eq!(
+        defaults.comment_writes.modify,
+        Some(MsOfficeAddinCommentWriteMode::Copy)
+    );
+    assert_eq!(defaults.comment_writes.add, None);
+    assert_eq!(defaults.comment_writes.assistant_author, Some(false));
+    assert_eq!(defaults.comment_writes.max_rows.add, Some(10));
 }
 
 #[test]
@@ -428,6 +607,140 @@ fn ms_office_addin_config_from_toml(config_content: &str) -> AppConfig {
         .try_deserialize::<AppConfig>()
         .expect("Failed to deserialize config")
         .migrate()
+}
+
+const MS_OFFICE_ADDIN_BASE: &str = r#"
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers.azblob_demo]
+provider_kind = "azblob"
+config = { endpoint = "https://xxx.blob.core.windows.net", container = "xxx", account_name = "xxx", account_key = "xxx" }
+
+[integrations.ms_office.addin]
+enabled = true
+msal_client_id = "00000000-0000-0000-0000-000000000000"
+"#;
+
+const GRANT_SCOPE_FACET: &str = r#"
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers.azblob_demo]
+provider_kind = "azblob"
+config = { endpoint = "https://xxx.blob.core.windows.net", container = "xxx", account_name = "xxx", account_key = "xxx" }
+
+[action_facets.facets.word_selection]
+display_name = "Selection"
+template = "Work on {{selected_text}}"
+allowed_args = ["selected_text"]
+client_actions = ["word.add_comments"]
+"#;
+
+#[test]
+fn test_action_facet_grant_scope_is_parsed() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}grant_scope = {{ \"word.add_comments\" = \"session_document\" }}\n"
+    ));
+    assert_eq!(
+        config.action_facets.facets["word_selection"].grant_scope["word.add_comments"],
+        "session_document"
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid grant_scope 'forever' for 'word.add_comments'")]
+fn test_action_facet_grant_scope_value_is_validated() {
+    ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}grant_scope = {{ \"word.add_comments\" = \"forever\" }}\n"
+    ));
+}
+
+#[test]
+#[should_panic(expected = "grant_scope applies to Word add-in actions (word.*) only")]
+fn test_action_facet_grant_scope_is_word_only() {
+    ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}grant_scope = {{ \"outlook.reply\" = \"device\" }}\n"
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "sets grant_scope for 'word.modify_comments', which is not in client_actions"
+)]
+fn test_action_facet_grant_scope_needs_a_client_action() {
+    ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}grant_scope = {{ \"word.modify_comments\" = \"device\" }}\n"
+    ));
+}
+
+const DRAFT_BLOCK_TOOL: &str = r#"
+[client_tools.tools.open_form]
+name = "open_form"
+namespace = "editor"
+description = "Open a form"
+parameters = '{"type":"object"}'
+called_by = "server"
+requires_client_registration = true
+client_actions = ["word.add_comments"]
+"#;
+
+#[test]
+fn test_action_facet_draft_block_actions_are_parsed() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}draft_block_actions = {{ \"editor-draft\" = \"word.add_comments\" }}\n{DRAFT_BLOCK_TOOL}"
+    ));
+    assert_eq!(
+        config.action_facets.facets["word_selection"].draft_block_actions["editor-draft"],
+        "word.add_comments"
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "maps block 'editor-draft' to 'word.other', which is not in client_actions"
+)]
+fn test_action_facet_draft_block_action_needs_a_client_action() {
+    ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}draft_block_actions = {{ \"editor-draft\" = \"word.other\" }}\n{DRAFT_BLOCK_TOOL}"
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "maps block 'editor-draft' to 'word.add_comments', which no server-called client tool without follows_tool carries out"
+)]
+fn test_action_facet_draft_block_action_needs_a_server_called_tool() {
+    ms_office_addin_config_from_toml(&format!(
+        "{GRANT_SCOPE_FACET}draft_block_actions = {{ \"editor-draft\" = \"word.add_comments\" }}\n"
+    ));
+}
+
+#[test]
+#[should_panic(expected = "`comment_assistant_author` must contain `{user}` exactly once")]
+fn test_config_with_comment_author_template_without_user_is_invalid() {
+    ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n[integrations.ms_office.addin.default_settings]\ncomment_assistant_author = \"Erato (AI)\"\n"
+    ));
+}
+
+#[test]
+#[should_panic(expected = "plain text of at most 60 characters")]
+fn test_config_with_comment_author_template_over_60_characters_is_invalid() {
+    ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n[integrations.ms_office.addin.default_settings]\ncomment_assistant_author = \"{}{{user}}\"\n",
+        "x".repeat(55)
+    ));
+}
+
+#[test]
+#[should_panic(expected = "`comment_writes.max_rows.respond` must be between 1 and 50")]
+fn test_config_with_comment_row_cap_out_of_range_is_invalid() {
+    ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n[integrations.ms_office.addin.default_settings.comment_writes.max_rows]\nrespond = 51\n"
+    ));
 }
 
 #[test]
@@ -2522,11 +2835,11 @@ config = { bucket = "test-bucket", endpoint = "http://localhost:8333", region = 
     assert!(!gpt4_provider.model_capabilities.supports_verbosity);
     assert_eq!(
         gpt4_provider.model_capabilities.cost_input_tokens_per_1m,
-        30.0
+        Some(30.0)
     );
     assert_eq!(
         gpt4_provider.model_capabilities.cost_output_tokens_per_1m,
-        60.0
+        Some(60.0)
     );
 
     // Test GPT-4o Mini model capabilities
@@ -2556,13 +2869,13 @@ config = { bucket = "test-bucket", endpoint = "http://localhost:8333", region = 
         gpt4o_mini_provider
             .model_capabilities
             .cost_input_tokens_per_1m,
-        0.15
+        Some(0.15)
     );
     assert_eq!(
         gpt4o_mini_provider
             .model_capabilities
             .cost_output_tokens_per_1m,
-        0.6
+        Some(0.6)
     );
 
     // Test accessing a provider through the config API
@@ -2648,11 +2961,11 @@ config = { bucket = "test-bucket", endpoint = "http://localhost:8333", region = 
     assert!(!basic_provider.model_capabilities.supports_verbosity);
     assert_eq!(
         basic_provider.model_capabilities.cost_input_tokens_per_1m,
-        0.0
+        None
     );
     assert_eq!(
         basic_provider.model_capabilities.cost_output_tokens_per_1m,
-        0.0
+        None
     );
 }
 
@@ -3386,6 +3699,1046 @@ config = {{ endpoint = "https://xxx.blob.core.windows.net", container = "xxx", a
 }
 
 #[test]
+fn submission_config_is_opt_in_and_defaults_to_three_attempts() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.read]
+name = "read_context"
+description = "Read context"
+parameters = '{"type":"object"}'
+
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object","properties":{"title":{"type":"string"}}}'
+[client_tools.tools.submit.submission]
+"#,
+    );
+    assert!(config.client_tools.tools["read"].submission.is_none());
+    let submission = config.client_tools.tools["submit"]
+        .submission
+        .as_ref()
+        .unwrap();
+    assert_eq!(submission.max_attempts, 3);
+    assert_eq!(
+        submission.native_schema,
+        erato::config::ClientToolNativeSchema::Auto
+    );
+}
+
+#[test]
+#[should_panic(expected = "submission.max_attempts must be 1–10")]
+fn submission_config_rejects_unbounded_attempts() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object"}'
+[client_tools.tools.submit.submission]
+max_attempts = 100
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid submission schema")]
+fn submission_config_validates_schema_keywords() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object","properties":{"title":{"type":"typo"}}}'
+[client_tools.tools.submit.submission]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "submission schema: two parts of the schema lead back to #/$defs/block through the same property"
+)]
+fn submission_config_rejects_alternatives_that_recurse_through_the_same_property() {
+    migrate_config_with_action_facets(
+        r##"
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object","properties":{"blocks":{"type":"array","items":{"$ref":"#/$defs/block"}}},"$defs":{"block":{"anyOf":[{"type":"object","properties":{"type":{"const":"list"},"children":{"type":"array","items":{"$ref":"#/$defs/block"}}}},{"type":"object","properties":{"type":{"const":"table"},"children":{"type":"array","items":{"$ref":"#/$defs/block"}}}}]}}}'
+[client_tools.tools.submit.submission]
+"##,
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "submission schema: two parts of the schema lead back to #/$defs/node through the same property"
+)]
+fn submission_config_rejects_an_alternative_that_recurses_like_the_keywords_beside_it() {
+    migrate_config_with_action_facets(
+        r##"
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object","properties":{"root":{"$ref":"#/$defs/node"}},"$defs":{"node":{"type":"object","properties":{"type":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/$defs/node"}}},"anyOf":[{"properties":{"type":{"const":"list"},"children":{"type":"array","items":{"$ref":"#/$defs/node"}}}},{"properties":{"type":{"const":"para"}}}]}}}'
+[client_tools.tools.submit.submission]
+"##,
+    );
+}
+
+const PART_TOOLS: &str = r#"
+[client_tools.tools.write]
+name = "write_part"
+description = "Stage a part"
+parameters = '{"type":"object","properties":{"row":{"type":"integer"}}}'
+
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object"}'
+[client_tools.tools.submit.submission]
+part_tools = ["client/write_part"]
+"#;
+
+#[test]
+fn part_tools_are_opt_in_with_their_own_budgets() {
+    let config = migrate_config_with_action_facets(PART_TOOLS);
+    let submission = config.client_tools.tools["submit"]
+        .submission
+        .as_ref()
+        .unwrap();
+    assert_eq!(submission.part_tools, ["client/write_part"]);
+    assert_eq!(submission.max_part_calls, 40);
+    assert_eq!(submission.max_row_tries, 3);
+    assert_eq!(submission.part_key, "/row");
+}
+
+#[test]
+#[should_panic(
+    expected = "part tool 'client/missing' must name a configured non-submission client tool"
+)]
+fn part_tools_must_be_configured() {
+    migrate_config_with_action_facets(&PART_TOOLS.replace("client/write_part", "client/missing"));
+}
+
+#[test]
+#[should_panic(
+    expected = "part tool 'client/write_part' schema: two parts of the schema lead back to #/$defs/block through the same property"
+)]
+fn part_tool_schemas_reject_alternatives_that_recurse_through_the_same_property() {
+    migrate_config_with_action_facets(&PART_TOOLS.replace(
+        r#"parameters = '{"type":"object","properties":{"row":{"type":"integer"}}}'"#,
+        r##"parameters = '{"type":"object","properties":{"blocks":{"type":"array","items":{"$ref":"#/$defs/block"}}},"$defs":{"block":{"anyOf":[{"type":"object","properties":{"type":{"const":"list"},"children":{"type":"array","items":{"$ref":"#/$defs/block"}}}},{"type":"object","properties":{"type":{"const":"table"},"children":{"type":"array","items":{"$ref":"#/$defs/block"}}}}]}}}'"##,
+    ));
+}
+
+#[test]
+#[should_panic(expected = "submission.max_row_tries must be 1–10")]
+fn part_tries_are_bounded() {
+    migrate_config_with_action_facets(&format!("{PART_TOOLS}max_row_tries = 0\n"));
+}
+
+#[test]
+#[should_panic(expected = "is a part tool of both")]
+fn a_part_tool_belongs_to_one_submission() {
+    migrate_config_with_action_facets(&format!(
+        r#"{PART_TOOLS}
+[client_tools.tools.other]
+name = "submit_other"
+description = "Stage another draft"
+parameters = '{{"type":"object"}}'
+[client_tools.tools.other.submission]
+part_tools = ["client/write_part"]
+"#
+    ));
+}
+
+#[test]
+#[should_panic(expected = "part tool 'client/write_part' cannot set child_access = \"read\"")]
+fn a_part_tool_is_never_offered_to_a_task() {
+    migrate_config_with_action_facets(&PART_TOOLS.replace(
+        "description = \"Stage a part\"",
+        "description = \"Stage a part\"\nchild_access = \"read\"\nhost_context = \"word_document\"",
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "is a part tool of 'client/submit_draft' and a recovery read of 'client/submit_other'"
+)]
+fn a_part_tool_is_no_recovery_read_of_another_submission() {
+    migrate_config_with_action_facets(&format!(
+        r#"{PART_TOOLS}
+[client_tools.tools.other]
+name = "submit_other"
+description = "Stage another draft"
+parameters = '{{"type":"object"}}'
+[client_tools.tools.other.submission]
+recovery_read_tools = ["client/write_part"]
+"#
+    ));
+}
+
+const CHAINED_APPLY: &str = r#"
+[client_tools.tools.read]
+name = "read_context"
+namespace = "editor"
+description = "Read"
+parameters = '{"type":"object"}'
+
+[client_tools.tools.apply]
+name = "apply_draft"
+namespace = "editor"
+description = "Apply the draft"
+parameters = '{"type":"object"}'
+called_by = "server"
+requires_client_registration = true
+follows_tool = "editor/submit_draft"
+client_actions = ["editor.apply_draft"]
+
+[client_tools.tools.submit]
+name = "submit_draft"
+namespace = "editor"
+description = "Check a draft"
+parameters = '{"type":"object"}'
+[client_tools.tools.submit.submission]
+recovery_read_tools = ["editor/read_context"]
+more_steps_key = "/more_changes"
+"#;
+
+#[test]
+fn a_server_called_tool_follows_the_submission_it_applies() {
+    let config = migrate_config_with_action_facets(CHAINED_APPLY);
+    let submission = config.client_tools.tools["submit"]
+        .submission
+        .as_ref()
+        .unwrap();
+    assert_eq!(submission.more_steps_key.as_deref(), Some("/more_changes"));
+    let tool = &config.client_tools.tools["apply"];
+    assert_eq!(tool.follows_tool.as_deref(), Some("editor/submit_draft"));
+    assert_eq!(tool.max_calls_per_message(), 5);
+    assert_eq!(
+        tool.invalidated_read_tools(submission),
+        ["editor/read_context"]
+    );
+    assert_eq!(tool.called_by, erato::config::ClientToolCalledBy::Server);
+    assert_eq!(
+        tool.approval,
+        erato::config::ClientToolApproval::UserDecision
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "sets called_by = \"server\" and requires requires_client_registration = true"
+)]
+fn a_server_called_tool_needs_a_registered_executor() {
+    migrate_config_with_action_facets(
+        &CHAINED_APPLY.replace("requires_client_registration = true\n", ""),
+    );
+}
+
+#[test]
+#[should_panic(expected = "sets called_by = \"server\" and cannot set approval = \"none\"")]
+fn a_server_called_tool_always_has_a_decision() {
+    migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "called_by = \"server\"",
+        "called_by = \"server\"\napproval = \"none\"",
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "sets called_by = \"server\" and needs follows_tool or the client_actions it carries out"
+)]
+fn a_server_called_tool_needs_follows_tool_or_client_actions() {
+    migrate_config_with_action_facets(
+        &CHAINED_APPLY
+            .replace("follows_tool = \"editor/submit_draft\"\n", "")
+            .replace("client_actions = [\"editor.apply_draft\"]\n", ""),
+    );
+}
+
+const PROPOSAL_TOOL: &str = r#"
+[client_tools.tools.outlook_open_reply]
+name = "open_reply"
+namespace = "outlook"
+description = "Open a reply to the email"
+parameters = '{"type":"object"}'
+called_by = "server"
+requires_client_registration = true
+client_actions = ["outlook.reply"]
+
+[action_facets.facets.outlook_reply_from_read]
+display_name = "Reply"
+template = "Reply."
+allowed_args = ["body_format"]
+client_actions = ["outlook.reply"]
+"#;
+
+#[test]
+fn a_server_called_tool_may_carry_out_proposed_actions() {
+    let config = migrate_config_with_action_facets(PROPOSAL_TOOL);
+    let tool = &config.client_tools.tools["outlook_open_reply"];
+    assert_eq!(tool.called_by, erato::config::ClientToolCalledBy::Server);
+    assert!(erato::services::chained_apply::is_proposal_tool(tool));
+    assert_eq!(
+        erato::services::chained_apply::proposal_tool(&config.client_tools.tools, "outlook.reply")
+            .map(|tool| tool.qualified_name()),
+        Some("outlook/open_reply".to_string())
+    );
+}
+
+#[test]
+fn a_follower_never_carries_out_a_proposal() {
+    let config = migrate_config_with_action_facets(CHAINED_APPLY);
+    assert!(!erato::services::chained_apply::is_proposal_tool(
+        &config.client_tools.tools["apply"]
+    ));
+    assert!(
+        erato::services::chained_apply::proposal_tool(
+            &config.client_tools.tools,
+            "editor.apply_draft"
+        )
+        .is_none()
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "follows_tool 'editor/read_context' must name a configured submission tool"
+)]
+fn follows_tool_must_name_a_submission() {
+    migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "follows_tool = \"editor/submit_draft\"",
+        "follows_tool = \"editor/read_context\"",
+    ));
+}
+
+#[test]
+#[should_panic(expected = "sets follows_tool, which is only for called_by = \"server\"")]
+fn follows_tool_is_only_for_server_called_tools() {
+    migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "description = \"Read\"",
+        "description = \"Read\"\nfollows_tool = \"editor/submit_draft\"",
+    ));
+}
+
+#[test]
+fn follower_keys_need_follows_tool() {
+    for key in [
+        "max_calls_per_message = 3",
+        "invalidated_read_tools = [\"editor/read_context\"]",
+    ] {
+        let config = CHAINED_APPLY.replace(
+            "description = \"Read\"",
+            &format!("description = \"Read\"\n{key}"),
+        );
+        let panic =
+            std::panic::catch_unwind(|| migrate_config_with_action_facets(&config)).expect_err(key);
+        let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(
+            message.contains("which apply only together with follows_tool"),
+            "{key}: {message}"
+        );
+    }
+}
+
+#[test]
+#[should_panic(
+    expected = "Submission 'editor/submit_draft' is followed by more than one server-called tool: 'editor/apply_again' and 'editor/apply_draft'"
+)]
+fn a_submission_has_at_most_one_follower() {
+    migrate_config_with_action_facets(&format!(
+        r#"{CHAINED_APPLY}
+[client_tools.tools.apply_again]
+name = "apply_again"
+namespace = "editor"
+description = "Apply the draft again"
+parameters = '{{"type":"object"}}'
+called_by = "server"
+requires_client_registration = true
+follows_tool = "editor/submit_draft"
+"#
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "Client tool 'editor/submit_draft' has a [submission.apply] table, which this version does not read: set follows_tool = \"editor/submit_draft\""
+)]
+fn a_leftover_submission_apply_table_is_refused() {
+    migrate_config_with_action_facets(&format!(
+        "{CHAINED_APPLY}[client_tools.tools.submit.submission.apply]\ntool = \"editor/apply_draft\"\nmax_changes = 5\nconsumed_reads = [\"editor/read_context\"]\n"
+    ));
+}
+
+#[test]
+fn more_steps_key_without_a_follower_loads() {
+    let config = migrate_config_with_action_facets(
+        &CHAINED_APPLY.replace("[client_tools.tools.apply]", "[client_tools.tools.unused]")
+            .replace("called_by = \"server\"\nrequires_client_registration = true\nfollows_tool = \"editor/submit_draft\"\nclient_actions = [\"editor.apply_draft\"]\n", ""),
+    );
+    assert_eq!(
+        config.client_tools.tools["submit"]
+            .submission
+            .as_ref()
+            .unwrap()
+            .more_steps_key
+            .as_deref(),
+        Some("/more_changes")
+    );
+}
+
+#[test]
+#[should_panic(expected = "submission.more_steps_key must point to a top-level argument")]
+fn more_steps_key_points_to_a_top_level_argument() {
+    migrate_config_with_action_facets(
+        &CHAINED_APPLY.replace("\"/more_changes\"", "\"/plan/more_changes\""),
+    );
+}
+
+#[test]
+#[should_panic(expected = "max_calls_per_message must be 1–20")]
+fn max_calls_per_message_is_bounded() {
+    migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "follows_tool = \"editor/submit_draft\"",
+        "follows_tool = \"editor/submit_draft\"\nmax_calls_per_message = 21",
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "invalidated_read_tools entry 'outlook/read' must name a configured model-called client tool of the namespace 'editor'"
+)]
+fn invalidated_read_tools_are_reads_of_the_followed_namespace() {
+    migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "follows_tool = \"editor/submit_draft\"",
+        "follows_tool = \"editor/submit_draft\"\ninvalidated_read_tools = [\"outlook/read\"]",
+    ));
+}
+
+const OTHER_NAMESPACE_FOLLOWER: (&str, &str) = (
+    "name = \"apply_draft\"\nnamespace = \"editor\"",
+    "name = \"apply_draft\"\nnamespace = \"ops\"",
+);
+
+#[test]
+fn invalidated_read_tools_follow_the_submission_namespace_not_the_followers() {
+    let (from, to) = OTHER_NAMESPACE_FOLLOWER;
+    let config = migrate_config_with_action_facets(&CHAINED_APPLY.replace(from, to).replace(
+        "follows_tool = \"editor/submit_draft\"",
+        "follows_tool = \"editor/submit_draft\"\ninvalidated_read_tools = [\"editor/read_context\"]",
+    ));
+    assert_eq!(
+        config.client_tools.tools["apply"].qualified_name(),
+        "ops/apply_draft"
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "invalidated_read_tools entry 'ops/read_ops' must name a configured model-called client tool of the namespace 'editor'"
+)]
+fn invalidated_read_tools_refuse_a_read_of_the_followers_namespace() {
+    let (from, to) = OTHER_NAMESPACE_FOLLOWER;
+    migrate_config_with_action_facets(&format!(
+        r#"{}
+[client_tools.tools.read_ops]
+name = "read_ops"
+namespace = "ops"
+description = "Read ops"
+parameters = '{{"type":"object"}}'
+"#,
+        CHAINED_APPLY.replace(from, to).replace(
+            "follows_tool = \"editor/submit_draft\"",
+            "follows_tool = \"editor/submit_draft\"\ninvalidated_read_tools = [\"ops/read_ops\"]",
+        )
+    ));
+}
+
+#[test]
+#[should_panic(expected = "is listed by the server-called tools")]
+fn a_client_action_belongs_to_one_server_called_tool() {
+    migrate_config_with_action_facets(&format!(
+        r#"{CHAINED_APPLY}
+[client_tools.tools.apply_comments]
+name = "apply_comments"
+namespace = "editor"
+description = "Change comments"
+parameters = '{{"type":"object"}}'
+called_by = "server"
+requires_client_registration = true
+follows_tool = "editor/submit_comments"
+client_actions = ["editor.apply_draft"]
+
+[client_tools.tools.submit_comments]
+name = "submit_comments"
+namespace = "editor"
+description = "Check comment changes"
+parameters = '{{"type":"object"}}'
+[client_tools.tools.submit_comments.submission]
+"#
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "cannot combine approval = \"every_call\" or \"none\" with child_access = \"read\""
+)]
+fn a_task_read_never_asks_every_time() {
+    migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "description = \"Read\"",
+        "description = \"Read\"\napproval = \"every_call\"\nchild_access = \"read\"\nhost_context = \"word_document\"",
+    ));
+}
+
+fn migrate_durable_tool(durable_toml: &str) -> AppConfig {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[client_tools.tools.availability]
+name = "fetch_availability"
+namespace = "outlook"
+description = "Free/busy"
+parameters = '{{"type":"object"}}'
+[client_tools.tools.availability.durable]
+{durable_toml}
+"#
+    ))
+}
+
+#[test]
+fn durable_opt_in_loads_with_defaults() {
+    let config = migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+result_schema = '{"type":"object","required":["busy"]}'"#,
+    );
+    let durable = config.client_tools.tools["availability"]
+        .durable
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        durable.host_context,
+        erato::config::ClientToolHostContext::OutlookMailbox
+    );
+    assert_eq!(durable.attempt_expiry_secs, 3600);
+    assert_eq!(durable.claim_lease_secs, 120);
+    assert!(durable.result_schema.is_some());
+}
+
+#[test]
+#[should_panic(expected = "cannot combine durable with submission")]
+fn durable_opt_in_rejects_submission_tools() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.submit]
+name = "submit_draft"
+description = "Stage draft"
+parameters = '{"type":"object"}'
+[client_tools.tools.submit.submission]
+[client_tools.tools.submit.durable]
+host_context = "outlook_mailbox"
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid durable.result_schema")]
+fn durable_opt_in_rejects_an_invalid_result_schema() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+result_schema = '{"type":"object","properties":{"busy":{"type":"typo"}}}'"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid durable.result_schema")]
+fn durable_opt_in_rejects_a_non_object_result_schema() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+result_schema = '{"type":"array"}'"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid durable.result_schema")]
+fn durable_opt_in_rejects_an_unparseable_result_schema() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+result_schema = 'not json'"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "durable.attempt_expiry_secs must be 60–86400")]
+fn durable_opt_in_rejects_a_short_expiry() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+attempt_expiry_secs = 59
+claim_lease_secs = 60"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "durable.attempt_expiry_secs must be 60–86400")]
+fn durable_opt_in_rejects_a_long_expiry() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+attempt_expiry_secs = 86401"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "durable.claim_lease_secs must be 60–900")]
+fn durable_opt_in_rejects_a_short_lease() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+claim_lease_secs = 59"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "durable.claim_lease_secs must be 60–900")]
+fn durable_opt_in_rejects_a_long_lease() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+claim_lease_secs = 901"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "durable.claim_lease_secs must be 60–900")]
+fn durable_opt_in_rejects_a_lease_longer_than_the_expiry() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+attempt_expiry_secs = 300
+claim_lease_secs = 301"#,
+    );
+}
+
+fn migrate_timed_durable_tool(timeout_ms: u64, durable_toml: &str) -> AppConfig {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[client_tools.tools.availability]
+name = "fetch_availability"
+namespace = "outlook"
+description = "Free/busy"
+parameters = '{{"type":"object"}}'
+timeout_ms = {timeout_ms}
+[client_tools.tools.availability.durable]
+host_context = "outlook_mailbox"
+{durable_toml}
+"#
+    ))
+}
+
+#[test]
+fn durable_opt_in_reads_explicit_durations() {
+    let config =
+        migrate_timed_durable_tool(810_000, "attempt_expiry_secs = 900\nclaim_lease_secs = 90");
+    let durable = config.client_tools.tools["availability"]
+        .durable
+        .as_ref()
+        .unwrap();
+    assert_eq!(durable.attempt_expiry_secs, 900);
+    assert_eq!(durable.claim_lease_secs, 90);
+}
+
+#[test]
+#[should_panic(
+    expected = "durable.attempt_expiry_secs must cover timeout_ms plus claim_lease_secs"
+)]
+fn durable_opt_in_rejects_an_expiry_that_the_default_timeout_uses_up() {
+    migrate_durable_tool(
+        r#"host_context = "outlook_mailbox"
+attempt_expiry_secs = 60
+claim_lease_secs = 60"#,
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "durable.attempt_expiry_secs must cover timeout_ms plus claim_lease_secs"
+)]
+fn durable_opt_in_rejects_a_timeout_longer_than_the_expiry_allows() {
+    migrate_timed_durable_tool(810_001, "attempt_expiry_secs = 900\nclaim_lease_secs = 90");
+}
+
+#[test]
+#[should_panic(expected = "host_context")]
+fn durable_opt_in_requires_a_host_context() {
+    migrate_durable_tool("attempt_expiry_secs = 3600");
+}
+
+fn migrate_child_read_tool(tool_toml: &str) -> AppConfig {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[client_tools.tools.read_blocks]
+name = "read_document_blocks"
+namespace = "word"
+description = "Read document blocks"
+parameters = '{{"type":"object"}}'
+{tool_toml}
+"#
+    ))
+}
+
+#[test]
+fn child_access_read_loads_with_a_host_context() {
+    let config = migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+child_context_arg = "document_snapshot"
+child_context_input = "snapshot""#,
+    );
+    let tool = &config.client_tools.tools["read_blocks"];
+    assert_eq!(
+        tool.child_access,
+        erato::config::ClientToolChildAccess::Read
+    );
+    assert_eq!(
+        tool.host_context,
+        Some(erato::config::ClientToolHostContext::WordDocument)
+    );
+    assert_eq!(tool.child_context_arg.as_deref(), Some("document_snapshot"));
+    assert_eq!(tool.child_context_input.as_deref(), Some("snapshot"));
+    let plain = migrate_child_read_tool("");
+    assert!(
+        plain.client_tools.tools["read_blocks"]
+            .child_access
+            .is_none()
+    );
+}
+
+#[test]
+#[should_panic(expected = "cannot combine child_access = \"read\" with submission")]
+fn child_access_read_rejects_submission_tools() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+[client_tools.tools.read_blocks.submission]"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "sets child_access = \"read\" and requires host_context")]
+fn child_access_read_requires_a_host_context() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+[client_tools.tools.read_blocks.durable]
+host_context = "word_document""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "host_context must match durable.host_context")]
+fn host_context_must_match_the_durable_host_context() {
+    migrate_child_read_tool(
+        r#"host_context = "word_document"
+[client_tools.tools.read_blocks.durable]
+host_context = "outlook_mailbox""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "must set child_context_arg and child_context_input together")]
+fn child_context_arg_requires_child_context_input() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+child_context_arg = "document_snapshot""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "must set child_context_arg and child_context_input together")]
+fn child_context_input_requires_child_context_arg() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+child_context_input = "snapshot""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "which require child_access = \"read\"")]
+fn child_context_fields_require_child_access_read() {
+    migrate_child_read_tool(
+        r#"host_context = "word_document"
+child_context_arg = "document_snapshot"
+child_context_input = "snapshot""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "empty or untrimmed child_context_arg or child_context_input")]
+fn child_context_fields_must_be_trimmed() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+child_context_arg = "document_snapshot"
+child_context_input = " snapshot""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "but name different child_context_arg values")]
+fn read_tools_of_one_host_share_their_child_context_arg() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+child_context_arg = "document_snapshot"
+child_context_input = "snapshot"
+
+[client_tools.tools.read_outline]
+name = "read_document_outline"
+namespace = "word"
+description = "Read the outline"
+parameters = '{"type":"object"}'
+child_access = "read"
+host_context = "word_document"
+child_context_arg = "outline_snapshot"
+child_context_input = "snapshot""#,
+    );
+}
+
+fn migrate_mail_read_tool(tool_toml: &str) -> AppConfig {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[client_tools.tools.read_mail]
+name = "read_message"
+namespace = "outlook"
+description = "Read a message"
+parameters = '{{"type":"object"}}'
+{tool_toml}
+"#
+    ))
+}
+
+#[test]
+#[should_panic(expected = "word_document does not")]
+fn child_dispatch_durable_is_refused_for_word_document() {
+    migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+child_dispatch = "durable"
+[client_tools.tools.read_blocks.durable]
+host_context = "word_document""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "sets child_dispatch, which requires child_access = \"read\"")]
+fn child_dispatch_requires_child_access_read() {
+    migrate_mail_read_tool(
+        r#"host_context = "outlook_mailbox"
+child_dispatch = "live""#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "child_dispatch = \"durable\", which requires a [durable] table")]
+fn child_dispatch_durable_requires_a_durable_table() {
+    migrate_mail_read_tool(
+        r#"child_access = "read"
+host_context = "outlook_mailbox"
+child_dispatch = "durable""#,
+    );
+}
+
+#[test]
+fn child_dispatch_durable_loads_for_outlook_mailbox_with_a_durable_table() {
+    let config = migrate_mail_read_tool(
+        r#"child_access = "read"
+host_context = "outlook_mailbox"
+child_dispatch = "durable"
+[client_tools.tools.read_mail.durable]
+host_context = "outlook_mailbox"
+attempt_expiry_secs = 86400"#,
+    );
+    let tool = &config.client_tools.tools["read_mail"];
+    assert_eq!(
+        tool.child_dispatch,
+        Some(erato::config::ChildDispatch::Durable)
+    );
+    assert_eq!(
+        config.delegation.tasks.child_dispatch,
+        erato::config::ChildDispatch::Live
+    );
+    assert_eq!(
+        migrate_mail_read_tool("").client_tools.tools["read_mail"].child_dispatch,
+        None
+    );
+}
+
+#[test]
+fn child_dispatch_durable_loads_for_the_desktop_sidecar() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.desktop_search_index]
+name = "search_sidecar_index"
+namespace = "desktop"
+description = "Search the local index"
+parameters = '{"type":"object"}'
+child_access = "read"
+host_context = "desktop_sidecar"
+child_dispatch = "durable"
+[client_tools.tools.desktop_search_index.durable]
+host_context = "desktop_sidecar"
+attempt_expiry_secs = 86400
+"#,
+    );
+    let tool = &config.client_tools.tools["desktop_search_index"];
+    assert_eq!(
+        tool.host_context,
+        Some(erato::config::ClientToolHostContext::DesktopSidecar)
+    );
+    assert_eq!(
+        tool.child_dispatch,
+        Some(erato::config::ChildDispatch::Durable)
+    );
+    let durable = tool.durable.as_ref().unwrap();
+    assert_eq!(
+        durable.host_context,
+        erato::config::ClientToolHostContext::DesktopSidecar
+    );
+    assert_eq!(durable.attempt_expiry_secs, 86400);
+}
+
+#[test]
+fn a_child_facet_may_name_the_desktop_sidecar() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[facets.facets.desktop_delegated_search]
+display_name = "Local search task"
+child_host_context = "desktop_sidecar"
+"#,
+    );
+    assert_eq!(
+        config.facets.facets["desktop_delegated_search"].child_host_context,
+        Some(erato::config::ClientToolHostContext::DesktopSidecar)
+    );
+}
+
+#[test]
+fn a_durable_deployment_default_loads_beside_word_read_tools() {
+    let config = migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+[client_tools.tools.read_blocks.durable]
+host_context = "word_document"
+
+[delegation.tasks]
+child_dispatch = "durable""#,
+    );
+    assert_eq!(
+        config.delegation.tasks.child_dispatch,
+        erato::config::ChildDispatch::Durable
+    );
+    assert_eq!(
+        config.client_tools.tools["read_blocks"].child_dispatch,
+        None
+    );
+}
+
+#[test]
+fn approval_scope_defaults_to_call() {
+    let config = migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document""#,
+    );
+    assert_eq!(
+        config.client_tools.tools["read_blocks"].approval_scope,
+        erato::config::ClientToolApprovalScope::Call
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "sets approval_scope = \"context\", which requires child_access = \"read\""
+)]
+fn approval_scope_context_requires_child_access_read() {
+    migrate_child_read_tool(
+        r#"host_context = "word_document"
+approval_scope = "context""#,
+    );
+}
+
+#[test]
+fn approval_scope_context_loads_on_word_and_outlook_read_tools() {
+    let word = migrate_child_read_tool(
+        r#"child_access = "read"
+host_context = "word_document"
+approval_scope = "context""#,
+    );
+    assert_eq!(
+        word.client_tools.tools["read_blocks"].approval_scope,
+        erato::config::ClientToolApprovalScope::Context
+    );
+    let outlook = migrate_mail_read_tool(
+        r#"child_access = "read"
+host_context = "outlook_mailbox"
+approval_scope = "context""#,
+    );
+    assert_eq!(
+        outlook.client_tools.tools["read_mail"].approval_scope,
+        erato::config::ClientToolApprovalScope::Context
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "Client tool 'desktop/search_sidecar_index' sets approval_scope = \"context\", which desktop_sidecar does not support: one approval there could cover only the server's tool approval, never the Erato desktop app's own consent on the device"
+)]
+fn approval_scope_context_is_refused_on_the_desktop_sidecar() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.desktop_search_index]
+name = "search_sidecar_index"
+namespace = "desktop"
+description = "Search the local index"
+parameters = '{"type":"object"}'
+child_access = "read"
+host_context = "desktop_sidecar"
+approval_scope = "context"
+"#,
+    );
+}
+
+fn migrate_child_facet(facet_toml: &str) -> AppConfig {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[facets.facets.word_reader]
+display_name = "Read the open document"
+child_host_context = "word_document"
+{facet_toml}
+"#
+    ))
+}
+
+#[test]
+fn child_host_context_loads_on_a_regular_facet() {
+    let config = migrate_child_facet("");
+    assert_eq!(
+        config.facets.facets["word_reader"].child_host_context,
+        Some(erato::config::ClientToolHostContext::WordDocument)
+    );
+}
+
+#[test]
+#[should_panic(expected = "sets child_host_context, so it must be a regular facet")]
+fn child_host_context_rejects_hidden_facets() {
+    migrate_child_facet("hidden = true");
+}
+
+#[test]
+#[should_panic(expected = "sets child_host_context, so it must be a regular facet")]
+fn child_host_context_rejects_an_allowlist() {
+    migrate_child_facet(r#"tool_call_allowlist = ["word/*"]"#);
+}
+
+#[test]
 fn test_top_level_client_tools_load_with_namespace() {
     let config = migrate_config_with_action_facets(
         r#"
@@ -3643,16 +4996,28 @@ enable_builtin_ms_office_addin = true
     assert_eq!(rewrite.platform.as_deref(), Some("outlook"));
     assert_eq!(
         rewrite.allowed_args,
-        vec!["selected_text", "source_property", "body_format"]
+        vec![
+            "selected_text",
+            "source_property",
+            "body_format",
+            "recipients"
+        ]
     );
     assert!(rewrite.template.contains("{{selected_text}}"));
     assert!(rewrite.template.contains("erato-email-html"));
+    assert!(!rewrite.template.contains("{{body_format}}"));
 
     let review = &config.action_facets.facets["outlook_review_draft"];
     assert_eq!(review.platform.as_deref(), Some("outlook"));
-    assert_eq!(review.allowed_args, vec!["full_body", "body_format"]);
+    assert_eq!(
+        review.allowed_args,
+        vec!["full_body", "kept_tail", "body_format", "recipients"]
+    );
     assert!(review.template.contains("{{full_body}}"));
+    assert!(review.template.contains("{{kept_tail}}"));
+    assert!(review.template.contains("<!-- erato:replace-draft -->"));
     assert!(review.template.contains("erato-email-html"));
+    assert!(!review.template.contains("{{body_format}}"));
 }
 
 #[test]
@@ -3703,6 +5068,85 @@ allowed_args = ["selected_text"]
     assert_eq!(rewrite.display_name, "Custom Rewrite");
     assert_eq!(rewrite.template, "Custom rewrite: {{selected_text}}");
     assert_eq!(rewrite.allowed_args, vec!["selected_text"]);
+}
+
+fn migrated_config(config_content: &str) -> AppConfig {
+    let mut temp_file = Builder::new()
+        .suffix(".toml")
+        .tempfile()
+        .expect("Failed to create temporary file");
+    temp_file
+        .write_all(config_content.as_bytes())
+        .expect("Failed to write to temporary file");
+    temp_file.flush().expect("Failed to flush temporary file");
+
+    let temp_path = temp_file.path().to_str().unwrap();
+    let builder = AppConfig::config_schema_builder(Some(vec![temp_path.to_string()]), false)
+        .expect("Failed to create config builder")
+        .set_override("database_url", "postgres://user:pass@localhost:5432/test")
+        .unwrap();
+    let config: AppConfig = builder
+        .build()
+        .expect("Failed to build config schema")
+        .try_deserialize()
+        .expect("Failed to deserialize config");
+    config.migrate()
+}
+
+const SCHEDULE_FACET_BASE_CONFIG: &str = r#"
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-3.5-turbo"
+
+[file_storage_providers.azblob_demo]
+provider_kind = "azblob"
+config = { endpoint = "https://xxx.blob.core.windows.net", container = "xxx", account_name = "xxx", account_key = "xxx" }
+"#;
+
+#[test]
+fn test_deliverable_reminders_inject_the_builtin_schedule_facet() {
+    let without = migrated_config(SCHEDULE_FACET_BASE_CONFIG);
+    assert!(!without.facets.facets.contains_key("schedule"));
+    let without_bot = migrated_config(&format!(
+        "{SCHEDULE_FACET_BASE_CONFIG}\n[scheduled_deliveries]\nenabled = true\n"
+    ));
+    assert!(!without_bot.facets.facets.contains_key("schedule"));
+
+    let with = migrated_config(&format!(
+        "{SCHEDULE_FACET_BASE_CONFIG}{SCHEDULE_FACET_DELIVERABLE}"
+    ));
+    let schedule = &with.facets.facets["schedule"];
+    assert_eq!(schedule.display_name, "Schedule");
+    assert_eq!(schedule.show_indicator_with_display_name, Some(true));
+    assert!(schedule.tool_call_allowlist.is_empty());
+}
+
+const SCHEDULE_FACET_DELIVERABLE: &str = r#"
+[scheduled_deliveries]
+enabled = true
+
+[integrations.ms_office.teams.bot]
+enabled = true
+app_id = "11111111-1111-1111-1111-111111111111"
+tenant_id = "22222222-2222-2222-2222-222222222222"
+app_password = "secret"
+oauth_connection_name = "graph-sso"
+"#;
+
+#[test]
+fn test_configured_schedule_facet_overrides_the_builtin() {
+    let config = migrated_config(&format!(
+        "{SCHEDULE_FACET_BASE_CONFIG}{SCHEDULE_FACET_DELIVERABLE}
+[facets.facets.schedule]
+display_name = \"Planen\"
+icon = \"iconoir-clock\"
+tool_call_allowlist = [\"erato/create_reminder\"]
+"
+    ));
+    let schedule = &config.facets.facets["schedule"];
+    assert_eq!(schedule.display_name, "Planen");
+    assert_eq!(schedule.icon.as_deref(), Some("iconoir-clock"));
+    assert_eq!(schedule.show_indicator_with_display_name, None);
 }
 
 #[test]
@@ -4532,6 +5976,192 @@ model_name = "gpt-4o"
 }
 
 #[test]
+fn test_ms_office_addin_document_template_block_matches_rust_defaults() {
+    // The surrounding mail example intentionally differs from Default; compare only the document block.
+    let template = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../erato.template.toml"
+    ))
+    .expect("read erato.template.toml");
+    let start = template
+        .find("# [integrations.ms_office.addin.document]")
+        .expect("template contains the document add-in block");
+    let end = template[start..]
+        .find("\n#\n")
+        .map(|offset| start + offset)
+        .expect("document add-in block is terminated by a bare comment line");
+    let uncommented: String = template[start..end]
+        .lines()
+        .map(|line| {
+            line.strip_prefix("# ")
+                .or_else(|| line.strip_prefix("#"))
+                .unwrap_or(line)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut temp_file = Builder::new()
+        .suffix(".toml")
+        .tempfile()
+        .expect("Failed to create temporary file");
+    temp_file
+        .write_all(
+            format!(
+                r#"
+{uncommented}
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#
+            )
+            .as_bytes(),
+        )
+        .expect("Failed to write configuration");
+    temp_file.flush().expect("Failed to flush temporary file");
+
+    let mut builder = AppConfig::config_schema_builder(
+        Some(vec![temp_file.path().to_string_lossy().into_owned()]),
+        false,
+    )
+    .expect("Failed to create config builder");
+    builder = builder
+        .set_override("database_url", "postgres://user:pass@localhost:5432/test")
+        .unwrap();
+    let config: AppConfig = builder
+        .build()
+        .expect("Failed to build config schema")
+        .try_deserialize()
+        .expect("Failed to deserialize config");
+
+    assert_eq!(
+        config.integrations.ms_office.addin.document,
+        erato_config::config::MsOfficeAddinDocumentConfig::default(),
+        "erato.template.toml's document add-in block drifted from the Rust defaults"
+    );
+}
+
+#[test]
+fn test_ms_office_addin_presentation_template_block_matches_rust_defaults() {
+    // The surrounding mail example intentionally differs from Default; compare only the presentation block.
+    let template = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../erato.template.toml"
+    ))
+    .expect("read erato.template.toml");
+    let start = template
+        .find("# [integrations.ms_office.addin.presentation]")
+        .expect("template contains the presentation add-in block");
+    let end = template[start..]
+        .find("\n#\n")
+        .map(|offset| start + offset)
+        .expect("presentation add-in block is terminated by a bare comment line");
+    let uncommented: String = template[start..end]
+        .lines()
+        .map(|line| {
+            line.strip_prefix("# ")
+                .or_else(|| line.strip_prefix("#"))
+                .unwrap_or(line)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut temp_file = Builder::new()
+        .suffix(".toml")
+        .tempfile()
+        .expect("Failed to create temporary file");
+    temp_file
+        .write_all(
+            format!(
+                r#"
+{uncommented}
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#
+            )
+            .as_bytes(),
+        )
+        .expect("Failed to write configuration");
+    temp_file.flush().expect("Failed to flush temporary file");
+
+    let mut builder = AppConfig::config_schema_builder(
+        Some(vec![temp_file.path().to_string_lossy().into_owned()]),
+        false,
+    )
+    .expect("Failed to create config builder");
+    builder = builder
+        .set_override("database_url", "postgres://user:pass@localhost:5432/test")
+        .unwrap();
+    let config: AppConfig = builder
+        .build()
+        .expect("Failed to build config schema")
+        .try_deserialize()
+        .expect("Failed to deserialize config");
+
+    assert_eq!(
+        config.integrations.ms_office.addin.presentation,
+        erato_config::config::MsOfficeAddinPresentationConfig::default(),
+        "erato.template.toml's presentation add-in block drifted from the Rust defaults"
+    );
+}
+
+#[test]
+fn test_ms_office_addin_document_id_must_be_present_and_distinct() {
+    use erato_config::config::{
+        MsOfficeAddinConfig, MsOfficeAddinDocumentConfig, MsOfficeAddinDocumentManifestConfig,
+    };
+
+    let defaults = MsOfficeAddinConfig::default();
+    defaults
+        .validate()
+        .expect("stock defaults declare two distinct add-in ids");
+
+    let mut empty = MsOfficeAddinConfig::default();
+    empty.document.addin_id = "   ".to_string();
+    let error = empty
+        .validate()
+        .expect_err("an empty document add-in id is rejected");
+    assert!(
+        error.to_string().contains("cannot be empty"),
+        "unexpected error: {error}"
+    );
+
+    let mut duplicate = MsOfficeAddinConfig::default();
+    duplicate.document.addin_id = duplicate.addin_id.clone();
+    let error = duplicate
+        .validate()
+        .expect_err("a document add-in id equal to the mail id is rejected");
+    assert!(
+        error.to_string().contains("must differ"),
+        "unexpected error: {error}"
+    );
+
+    let blank_name = MsOfficeAddinConfig {
+        document: MsOfficeAddinDocumentConfig {
+            addin_id: "11111111-1111-1111-1111-111111111111".to_string(),
+            manifest: MsOfficeAddinDocumentManifestConfig {
+                display_name: " ".to_string(),
+                description: "Erato".to_string(),
+            },
+        },
+        ..Default::default()
+    };
+    let error = blank_name
+        .validate()
+        .expect_err("an empty document display name is rejected");
+    assert!(
+        error.to_string().contains("display_name"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
 #[should_panic(expected = "is reserved")]
 fn test_client_tool_named_delegate_to_assistant_is_rejected() {
     build_and_migrate_delegation_config(
@@ -4699,6 +6329,166 @@ model_name = "gpt-4o"
 
 [file_storage_providers]
 "#,
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "action_facets.facets.word.delegation.child_facet_ids references unknown facet 'nope'"
+)]
+fn test_action_facet_child_facet_ids_unknown_facet_panics() {
+    build_and_migrate_delegation_config(
+        r#"
+[action_facets.facets.word]
+display_name = "Word"
+template = "Work on {{document_name}}."
+allowed_args = ["document_name"]
+tool_call_allowlist = ["erato/delegate_task"]
+
+[action_facets.facets.word.delegation]
+child_facet_ids = ["nope"]
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+fn test_task_model_keys_accept_configured_chat_providers() {
+    let config = build_and_migrate_delegation_config(
+        r#"
+[facets.facets.mail]
+display_name = "Mail"
+child_chat_provider = "default"
+
+[facets.facets.plan]
+display_name = "Plan"
+
+[facets.facets.plan.delegation]
+child_chat_providers = ["default"]
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+
+    assert_eq!(
+        config.facets.facets["mail"].child_chat_provider.as_deref(),
+        Some("default")
+    );
+    assert_eq!(
+        config.facets.facets["plan"]
+            .delegation
+            .as_ref()
+            .and_then(|delegation| delegation.child_chat_providers.clone()),
+        Some(vec!["default".to_string()])
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "facets.facets.mail.child_chat_provider references unknown or non-chat provider 'nope'"
+)]
+fn test_child_chat_provider_unknown_provider_panics() {
+    build_and_migrate_delegation_config(
+        r#"
+[facets.facets.mail]
+display_name = "Mail"
+child_chat_provider = "nope"
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "facets.facets.plan.delegation.child_chat_providers references unknown or non-chat provider 'nope'"
+)]
+fn test_per_facet_child_chat_providers_unknown_provider_panics() {
+    build_and_migrate_delegation_config(
+        r#"
+[facets.facets.plan]
+display_name = "Plan"
+
+[facets.facets.plan.delegation]
+child_chat_providers = ["default", "nope"]
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "action_facets.facets.word.delegation.child_chat_providers references unknown or non-chat provider 'nope'"
+)]
+fn test_action_facet_child_chat_providers_unknown_provider_panics() {
+    build_and_migrate_delegation_config(
+        r#"
+[action_facets.facets.word]
+display_name = "Word"
+template = "Work on {{document_name}}."
+allowed_args = ["document_name"]
+tool_call_allowlist = ["erato/delegate_task"]
+
+[action_facets.facets.word.delegation]
+child_chat_providers = ["nope"]
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+fn test_action_facet_delegation_override_parses() {
+    let config = build_and_migrate_delegation_config(
+        r#"
+[facets.facets.web_search]
+display_name = "Web search"
+
+[action_facets.facets.word]
+display_name = "Word"
+template = "Work on {{document_name}}."
+allowed_args = ["document_name"]
+tool_call_allowlist = ["erato/delegate_task"]
+delegation = { max_tasks_per_turn = 4, child_facet_ids = ["web_search"] }
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+
+    let word = config.action_facets.facets["word"]
+        .delegation
+        .as_ref()
+        .expect("the action facet carries a delegation override");
+    assert_eq!(word.max_tasks_per_turn, Some(4));
+    assert_eq!(
+        word.child_facet_ids.as_deref(),
+        Some(["web_search".to_string()].as_slice())
     );
 }
 
@@ -4896,6 +6686,95 @@ model_name = "gpt-4o"
     );
 }
 
+fn mcp_runtime_config_from(toml: &str) -> Result<McpRuntimeConfig, eyre::Report> {
+    McpRuntimeConfig::from_toml_sources(&[ConfigSourceFile {
+        source_filename: "erato.toml".to_string(),
+        contents: toml.to_string(),
+    }])
+}
+
+const GLOSSARY_SERVER: &str = r#"
+[mcp_servers.records]
+transport_type = "streamable_http"
+url = "https://example.test/mcp"
+"#;
+
+#[test]
+fn test_mcp_glossary_is_read_with_exact_names() {
+    let config = mcp_runtime_config_from(&format!(
+        r#"{GLOSSARY_SERVER}
+[mcp_servers.records.glossary.field_names]
+dueDate = "Due"
+[mcp_servers.records.glossary.choice_labels.priority]
+1 = "Open"
+"#
+    ))
+    .unwrap();
+    let glossary = &config.mcp_servers["records"].glossary;
+    assert_eq!(
+        glossary.field_names.get("dueDate").map(String::as_str),
+        Some("Due")
+    );
+    assert_eq!(
+        glossary.choice_labels["priority"]
+            .get("1")
+            .map(String::as_str),
+        Some("Open")
+    );
+    // A server without one has an empty glossary, and an unknown key is refused.
+    let config = mcp_runtime_config_from(GLOSSARY_SERVER).unwrap();
+    assert!(
+        config.mcp_servers["records"]
+            .glossary
+            .field_names
+            .is_empty()
+    );
+    assert!(
+        mcp_runtime_config_from(&format!(
+            "{GLOSSARY_SERVER}\n[mcp_servers.records.glossary]\nfields = {{}}\n"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn test_mcp_glossary_with_a_bad_entry_is_refused_at_startup() {
+    let bad = [
+        // Blank name for a field.
+        "[mcp_servers.records.glossary.field_names]\nowner = \"  \"\n",
+        // Hidden characters in a field name or a label.
+        "[mcp_servers.records.glossary.field_names]\nowner = \"Own\\u202Eer\"\n",
+        "[mcp_servers.records.glossary.choice_labels.status]\n1 = \"Open\\u200B\"\n",
+        // A label longer than any card shows.
+        &format!(
+            "[mcp_servers.records.glossary.choice_labels.status]\n1 = \"{}\"\n",
+            "x".repeat(129)
+        ),
+        // A choice label a card would cut.
+        &format!(
+            "[mcp_servers.records.glossary.choice_labels.status]\n1 = \"{}\"\n",
+            "x".repeat(65)
+        ),
+    ];
+    for entry in bad {
+        let error =
+            mcp_runtime_config_from(&format!("{GLOSSARY_SERVER}\n{entry}")).expect_err(entry);
+        assert!(error.to_string().contains("records"), "{error:?}");
+    }
+    assert!(
+        mcp_runtime_config_from(&format!(
+            "{GLOSSARY_SERVER}\n[mcp_servers.records.glossary.choice_labels.status]\n1 = \"{}\"\n",
+            "\u{e9}".repeat(64)
+        ))
+        .is_ok()
+    );
+    let mut huge = String::from("[mcp_servers.records.glossary.field_names]\n");
+    for index in 0..5_001 {
+        huge.push_str(&format!("field{index} = \"x\"\n"));
+    }
+    assert!(mcp_runtime_config_from(&format!("{GLOSSARY_SERVER}\n{huge}")).is_err());
+}
+
 #[test]
 fn test_mcp_server_id_erato_is_rejected_in_from_toml_sources() {
     // The admin-panel reload path returns the error instead of panicking, so a
@@ -4916,6 +6795,54 @@ url = "https://example.test/mcp"
         err.to_string()
             .contains("MCP server id `erato` is reserved"),
         "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn runtime_nudge_configuration_merges_admin_overrides_after_file_sources() {
+    let sources = vec![
+        ConfigSourceFile {
+            source_filename: "erato.toml".to_string(),
+            contents: r#"
+[integrations.ms_office.teams.bot.inactivity_nudge]
+enabled = true
+inactive_after = "7d"
+tips = ["Tip one", "Tip two"]
+
+[integrations.ms_office.teams.bot.inactivity_nudge.send_window]
+time_zone = "Europe/Berlin"
+"#
+            .to_string(),
+        },
+        ConfigSourceFile {
+            source_filename: "admin-panel.toml".to_string(),
+            contents: r#"
+[integrations.ms_office.teams.bot.inactivity_nudge]
+inactive_after = "1h"
+pilot_users = ["pilot@example.com"]
+
+[integrations.ms_office.teams.bot.inactivity_nudge.send_window]
+start_hour = 9
+"#
+            .to_string(),
+        },
+    ];
+
+    let nudge = TeamsInactivityNudgeConfig::from_toml_sources(&sources, true).unwrap();
+    assert!(nudge.enabled);
+    assert_eq!(nudge.inactive_after, "1h");
+    assert_eq!(nudge.tips, ["Tip one", "Tip two"]);
+    assert_eq!(nudge.pilot_users, ["pilot@example.com"]);
+    assert_eq!(nudge.send_window.start_hour, 9);
+    assert_eq!(nudge.send_window.end_hour, 18);
+    assert_eq!(nudge.send_window.time_zone, "Europe/Berlin");
+
+    // Validated as at startup: an enabled nudge needs the bot.
+    assert!(TeamsInactivityNudgeConfig::from_toml_sources(&sources, false).is_err());
+    // No section at all is the default, switched off.
+    assert_eq!(
+        TeamsInactivityNudgeConfig::from_toml_sources(&[], false).unwrap(),
+        TeamsInactivityNudgeConfig::default()
     );
 }
 
@@ -4965,4 +6892,538 @@ show_frontend_tab = true
     assert!(config.mcp_servers.contains_key("search"));
     assert!(config.mcp_servers_global.show_frontend_tab);
     assert!(config.mcp_server_permissions.rules.contains_key("docs"));
+}
+
+#[test]
+#[should_panic(expected = "delegation.tasks.max_parallel must be at least 1")]
+fn test_delegation_tasks_zero_max_parallel_is_invalid() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+max_parallel = 0
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "delegation.tasks.max_parallel (4) cannot exceed")]
+fn test_delegation_tasks_max_parallel_above_the_total_is_invalid() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+max_tasks_per_turn = 2
+max_parallel = 4
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+/// Lowering the total alone must not stop a deployment booting: the new key's
+/// default is capped to the total at use rather than rejected at load.
+#[test]
+fn test_delegation_tasks_default_max_parallel_yields_to_a_lower_total() {
+    let config = build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+max_tasks_per_turn = 2
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+    assert_eq!(config.delegation.tasks.max_tasks_per_turn, 2);
+    assert_eq!(config.delegation.tasks.max_parallel, 3);
+}
+
+/// A template that lost its `{{result}}` placeholder is rejected.
+///
+/// Non-empty is not a sufficient check: such a template renders perfectly well
+/// and what it renders is a task result with the child's answer silently
+/// missing. There is no error to notice and no empty string to spot — just a
+/// model told a task finished and never shown what it said.
+#[test]
+#[should_panic(
+    expected = "delegation.tasks.result_template must contain the {{result}} placeholder"
+)]
+fn test_delegation_tasks_result_template_without_the_result_placeholder_is_invalid() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+result_template = "A task finished, but this template forgot to include it."
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "delegation.tasks.result_template cannot be empty")]
+fn test_delegation_tasks_empty_result_template_is_invalid() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+result_template = "   "
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+/// An empty offer would leave the tool schema with an empty `enum`, which no
+/// model can satisfy, and the refusal message naming what is "available"
+/// would list nothing.
+#[test]
+#[should_panic(expected = "delegation.tasks.run_modes must list at least one mode")]
+fn test_delegation_tasks_empty_run_modes_is_rejected() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+run_modes = []
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+/// A duplicate is never harmless: the list becomes a JSON-schema `enum` the
+/// model reads, and a repeated member reads as emphasis for that mode.
+#[test]
+#[should_panic(expected = "delegation.tasks.run_modes contains \"wait\" more than once")]
+fn test_delegation_tasks_duplicate_run_modes_is_rejected() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+run_modes = ["wait", "async", "wait"]
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+/// The reserved spelling must fail with its own message, not with serde's
+/// unknown-variant text: the variant exists precisely so the deployment is
+/// told the name is recognised and unimplemented, rather than misspelled.
+#[test]
+#[should_panic(expected = "delegation.tasks.scheduling = \"interrupt\" is not supported yet")]
+fn test_delegation_tasks_reserved_scheduling_is_rejected() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+scheduling = "interrupt"
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+/// The shipped policy is the unconditional literal `async_only`, not a value
+/// derived from `run_modes`: a deployment that later offers `async` gets the
+/// prompt that implies without having to remember to ask for it, and one that
+/// never offers it is never asked at all.
+#[test]
+fn approval_defaults_to_async_only_and_plan_min_tasks_two() {
+    let config = build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+    assert_eq!(
+        config.delegation.tasks.approval.mode,
+        erato_config::config::TaskApprovalMode::AsyncOnly
+    );
+    assert_eq!(config.delegation.tasks.approval.plan_min_tasks, 2);
+}
+
+/// A threshold below two is not a stricter `plan`; it is `always` under a name
+/// that promises a review of something with nothing to choose between.
+#[test]
+#[should_panic(expected = "delegation.tasks.approval.plan_min_tasks must be at least 2")]
+fn plan_min_tasks_below_two_panics() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+
+[delegation.tasks.approval]
+mode = "plan"
+plan_min_tasks = 1
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+/// The sub-table is reachable both as its own section and as dotted keys on the
+/// parent, because a deployment writing either spelling means the same thing and
+/// a facet override is usually written inline beside the budgets.
+#[test]
+fn approval_override_parses_dotted_and_inline_forms() {
+    let config = build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+approval = { mode = "always", plan_min_tasks = 4 }
+
+[facets.facets.plan]
+display_name = "Plan"
+tool_call_allowlist = ["erato/delegate_task", "web-search-mcp/*"]
+
+[facets.facets.plan.delegation.approval]
+mode = "plan"
+plan_min_tasks = 3
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+    assert_eq!(
+        config.delegation.tasks.approval.mode,
+        erato_config::config::TaskApprovalMode::Always
+    );
+    assert_eq!(config.delegation.tasks.approval.plan_min_tasks, 4);
+
+    let overrides = config
+        .facets
+        .facets
+        .get("plan")
+        .expect("the planning facet")
+        .delegation
+        .as_ref()
+        .expect("its delegation overrides")
+        .approval
+        .as_ref()
+        .expect("its approval overrides");
+    assert_eq!(
+        overrides.mode,
+        Some(erato_config::config::TaskApprovalMode::Plan)
+    );
+    assert_eq!(overrides.plan_min_tasks, Some(3));
+}
+
+#[test]
+#[should_panic(expected = "delegation.tasks.multitask_strategy = \"enqueue\" is not supported yet")]
+fn test_delegation_tasks_reserved_multitask_strategy_is_rejected() {
+    build_and_migrate_delegation_config(
+        r#"
+[delegation.tasks]
+enabled = true
+multitask_strategy = "enqueue"
+
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[file_storage_providers]
+"#,
+    );
+}
+
+#[test]
+fn test_client_tool_replay_defaults_to_full_and_loads_receipt_fields() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.plain]
+name = "plain"
+description = "full replay by default"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.read]
+name = "read_pages"
+description = "replays prior turns as receipts"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.read.replay]
+mode = "receipt"
+keep_input_fields = ["$.snapshot"]
+keep_output_fields = ["$.status", "$.result.complete"]
+"#,
+    );
+    let plain = &config.client_tools.tools["plain"].replay;
+    assert_eq!(plain.mode, erato::config::ClientToolReplayMode::Full);
+    assert!(plain.keep_input_fields.is_empty() && plain.keep_output_fields.is_empty());
+    let read = &config.client_tools.tools["read"].replay;
+    assert_eq!(read.mode, erato::config::ClientToolReplayMode::Receipt);
+    assert_eq!(read.keep_input_fields, vec!["$.snapshot"]);
+    assert_eq!(
+        read.keep_output_fields,
+        vec!["$.status", "$.result.complete"]
+    );
+}
+
+#[test]
+#[should_panic(expected = "replay.mode is not \"receipt\"")]
+fn test_client_tool_receipt_fields_require_receipt_mode() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.read]
+name = "read_pages"
+description = "fields without the mode"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.read.replay]
+keep_output_fields = ["$.status"]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid replay receipt field")]
+fn test_client_tool_receipt_field_paths_are_validated() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.read]
+name = "read_pages"
+description = "array indices are not supported"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.read.replay]
+mode = "receipt"
+keep_output_fields = ["$.result.blocks[0]"]
+"#,
+    );
+}
+
+#[test]
+fn test_client_tool_label_loads_with_array_pointers() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.plain]
+name = "plain"
+description = "no label"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.comments]
+name = "submit_comments"
+description = "stages comment changes"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.comments.label]
+action = "comment"
+object_kind = "comment"
+fields = ["$.changes[*].op"]
+"#,
+    );
+    assert_eq!(config.client_tools.tools["plain"].label, None);
+    let label = config.client_tools.tools["comments"]
+        .label
+        .as_ref()
+        .unwrap();
+    assert_eq!(label.action, erato::config::ClientToolLabelAction::Comment);
+    assert_eq!(
+        label.object_kind,
+        erato::config::ClientToolLabelObjectKind::Comment
+    );
+    assert_eq!(
+        erato::config::parse_label_pointer(&label.fields[0]).unwrap(),
+        "/changes/*/op"
+    );
+}
+
+#[test]
+fn test_client_tool_labels_the_chat_cannot_use_are_left_out_and_the_tools_load() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.indexed]
+name = "indexed"
+description = "array indices are not supported"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.indexed.label]
+action = "comment"
+object_kind = "comment"
+fields = ["$.changes[0].op"]
+
+[client_tools.tools.five]
+name = "five"
+description = "five fields"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.five.label]
+action = "comment"
+object_kind = "comment"
+fields = ["$.a", "$.b", "$.c", "$.d", "$.e"]
+
+[client_tools.tools.titled]
+name = "titled"
+description = "the chat shows no title for a proposal"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.titled.label]
+action = "create"
+object_kind = "row"
+title = "$.name"
+
+[client_tools.tools.newer]
+name = "newer"
+description = "a verb from a later release"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.newer.label]
+action = "share"
+object_kind = "spreadsheet"
+fields = ["$.x"]
+
+[client_tools.tools.shapeless]
+name = "shapeless"
+description = "a label that is not a table"
+parameters = '{ "type": "object" }'
+label = "update the document"
+
+[client_tools.tools.odd]
+name = "odd"
+description = "odd paths"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.odd.label]
+action = "update"
+object_kind = "document"
+fields = ["$.a/b", "$.\u202Eevil", "$.~0"]
+
+[client_tools.tools.kept]
+name = "kept"
+description = "a usable label"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.kept.label]
+action = "update"
+object_kind = "document"
+"#,
+    );
+    for id in ["indexed", "five", "titled", "newer", "shapeless", "odd"] {
+        let tool = &config.client_tools.tools[id];
+        assert_eq!(tool.label, None, "{id}");
+        assert!(!tool.description.is_empty(), "{id}");
+    }
+    assert_eq!(
+        config.client_tools.tools["kept"]
+            .label
+            .as_ref()
+            .map(|label| label.action),
+        Some(erato::config::ClientToolLabelAction::Update)
+    );
+}
+
+#[test]
+fn test_same_named_client_tools_that_disagree_on_label_load_without_one() {
+    let config = migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.a]
+name = "submit_comments"
+namespace = "word"
+description = "labelled"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.a.label]
+action = "comment"
+object_kind = "comment"
+
+[client_tools.tools.b]
+name = "submit_comments"
+namespace = "other"
+description = "not labelled"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.c]
+name = "submit_plan"
+namespace = "word"
+description = "labelled alike"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.c.label]
+action = "update"
+object_kind = "document"
+
+[client_tools.tools.d]
+name = "submit_plan"
+namespace = "other"
+description = "labelled alike"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.d.label]
+action = "update"
+object_kind = "document"
+"#,
+    );
+    let tools = &config.client_tools.tools;
+    assert_eq!((&tools["a"].label, &tools["b"].label), (&None, &None));
+    assert!(tools["c"].label.is_some() && tools["c"].label == tools["d"].label);
+}
+
+#[test]
+#[should_panic(expected = "must use the same replay settings")]
+fn test_same_named_client_tools_must_agree_on_replay() {
+    migrate_config_with_action_facets(
+        r#"
+[client_tools.tools.a]
+name = "read_pages"
+namespace = "word"
+description = "receipt"
+parameters = '{ "type": "object" }'
+
+[client_tools.tools.a.replay]
+mode = "receipt"
+
+[client_tools.tools.b]
+name = "read_pages"
+namespace = "other"
+description = "full"
+parameters = '{ "type": "object" }'
+"#,
+    );
 }

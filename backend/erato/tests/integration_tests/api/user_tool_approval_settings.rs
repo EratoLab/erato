@@ -21,6 +21,12 @@ use crate::test_utils::{
 
 fn files_server_config() -> McpServerConfig {
     McpServerConfig {
+        glossary: Default::default(),
+        surface_hints: false,
+        mcp_apps: Default::default(),
+        display_name: None,
+        approval_argument: None,
+        protocol_mode: Default::default(),
         transport_type: "streamable_http".to_string(),
         url: "http://127.0.0.1:44321/mcp/file".to_string(),
         http_headers: None,
@@ -29,6 +35,9 @@ fn files_server_config() -> McpServerConfig {
         wait_tools: vec![],
         authentication: McpServerAuthenticationConfig::None,
         max_session_idle_seconds: None,
+        default_tool_annotations: Default::default(),
+        override_tool_annotations: Default::default(),
+        tools: Default::default(),
     }
 }
 

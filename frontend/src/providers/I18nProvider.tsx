@@ -7,10 +7,24 @@ import type React from "react";
 
 interface I18nProviderProps {
   children: React.ReactNode;
+  /** Shown until the catalog has loaded; it cannot use translated text. */
+  fallback?: React.ReactNode;
 }
 
-export function I18nProvider({ children }: I18nProviderProps) {
+// Screen readers pick their voice from <html lang>, not from the catalog.
+function syncDocumentLanguage() {
+  if (typeof document !== "undefined" && i18n.locale) {
+    document.documentElement.lang = i18n.locale;
+  }
+}
+
+export function I18nProvider({ children, fallback }: I18nProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    syncDocumentLanguage();
+    return i18n.on("change", syncDocumentLanguage);
+  }, []);
 
   useEffect(() => {
     void initializeI18n().finally(() => setIsLoading(false));
@@ -18,9 +32,11 @@ export function I18nProvider({ children }: I18nProviderProps) {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-lg text-gray-600">Loading translations...</div>
-      </div>
+      fallback ?? (
+        <div className="flex min-h-screen items-center justify-center">
+          <div className="text-lg text-gray-600">Loading translations...</div>
+        </div>
+      )
     );
   }
 

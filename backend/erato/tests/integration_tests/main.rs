@@ -26,11 +26,18 @@ mod api;
 mod config;
 mod db;
 mod llm;
+mod ms_teams_bot;
+mod scheduled_deliveries;
+mod scheduled_items;
 mod test_utils;
 
 // Using a (possibly brittle?) life-before-main method to set the DATABASE_URL before any tests run.
 #[ctor]
 fn set_test_db_url() {
+    // Allow an isolated caller-owned PostgreSQL instance for local qualification.
+    if std::env::var_os("DATABASE_URL").is_some() {
+        return;
+    }
     unsafe {
         std::env::set_var(
             "DATABASE_URL",
@@ -101,9 +108,16 @@ async fn test_app_state_internal(
         );
     }
 
-    let actor_manager =
-        erato::actors::manager::ActorManager::new_with_name(db.clone(), app_config.clone(), None)
-            .await;
+    let scheduled_deliveries =
+        Arc::new(erato::services::scheduled_deliveries::DeliveryRegistry::new());
+    let actor_manager = erato::actors::manager::ActorManager::new_with_name(
+        db.clone(),
+        app_config.clone(),
+        scheduled_deliveries.clone(),
+        Arc::new(file_storage_providers.clone()),
+        None,
+    )
+    .await;
 
     // Create a disabled Langfuse client for testing
     let langfuse_config = LangfuseConfig {
@@ -117,28 +131,34 @@ async fn test_app_state_internal(
 
     // Initialize file contents cache with MB-based weigher
     let file_contents_cache = moka::future::Cache::builder()
-        .weigher(|_key: &FileCacheKey, value: &String| -> u32 {
-            // Weight by string byte length
-            value.len().try_into().unwrap_or(u32::MAX)
-        })
+        .weigher(
+            |_key: &FileCacheKey, value: &erato::metrics::owned::Cached<String>| -> u32 {
+                // Weight by string byte length
+                value.len().try_into().unwrap_or(u32::MAX)
+            },
+        )
         .max_capacity(app_config.caches.file_contents_cache_mb * 1024 * 1024)
         .build();
 
     // Initialize file bytes cache with MB-based weigher
     let file_bytes_cache = moka::future::Cache::builder()
-        .weigher(|_key: &FileCacheKey, value: &Vec<u8>| -> u32 {
-            // Weight by byte vector length
-            value.len().try_into().unwrap_or(u32::MAX)
-        })
+        .weigher(
+            |_key: &FileCacheKey, value: &erato::metrics::owned::Cached<Vec<u8>>| -> u32 {
+                // Weight by byte vector length
+                value.len().try_into().unwrap_or(u32::MAX)
+            },
+        )
         .max_capacity(app_config.caches.file_bytes_cache_mb * 1024 * 1024)
         .build();
 
     // Initialize token count cache with MB-based weigher
     let token_count_cache = moka::future::Cache::builder()
-        .weigher(|key: &String, _value: &usize| -> u32 {
-            // Weight by key (content) size since that's the bulk of the data
-            key.len().try_into().unwrap_or(u32::MAX)
-        })
+        .weigher(
+            |key: &String, _value: &erato::metrics::owned::Cached<usize>| -> u32 {
+                // Weight by key (content) size since that's the bulk of the data
+                key.len().try_into().unwrap_or(u32::MAX)
+            },
+        )
         .max_capacity(app_config.caches.token_count_cache_mb * 1024 * 1024)
         .build();
 
@@ -168,15 +188,49 @@ async fn test_app_state_internal(
             .enabled
             .then_some(app_config.delegation.run_timeout_seconds),
     );
+    let background_tasks = background_tasks
+        .with_lease_identity_guard(
+            app_config.delegation.tasks.enabled
+                || app_config.client_tools.durable_operations_enabled
+                || app_config.chat_history_compaction.enabled,
+        )
+        .with_executor_stream_cleanup(app_config.client_tools.executor_stream_enabled);
     let distribution = Arc::new(erato::distribution::Distribution::load(&app_config));
     let mcp_servers = McpServers::new(&app_config);
-    let reloadable = ReloadableAppState::new(&app_config, mcp_servers);
+    let reloadable = ReloadableAppState::new(&app_config, &distribution, mcp_servers);
 
+    let voice_command_words = std::sync::Arc::new(
+        erato::services::approval_voice_commands::CommandWordsByLanguage::from_config(
+            &app_config.approval_voice_commands.words,
+            &app_config.approval_voice_decisions.phrases,
+        ),
+    );
+    let speech_readings = std::sync::Arc::new(
+        erato::services::speech::readings::ReadingsByLanguage::from_config(
+            &app_config.spoken_readings,
+        ),
+    );
     let app_state = AppState {
+        memory_reservation: None,
+        client_operations: erato::services::client_operations::registry(&app_config).unwrap(),
+        executor_streams: Default::default(),
+        ms_teams_bot: None,
+        entra_group_overage:
+            erato::services::entra_group_overage::EntraGroupOverageResolver::from_config(
+                &app_config.integrations.entra_id.group_overage,
+            )
+            .unwrap(),
         db: db.clone(),
         default_file_storage_provider: None,
         file_storage_providers,
+        prompt_guardrails: Arc::new(
+            erato::services::prompt_guardrails::CompiledPromptGuardrails::new(
+                &app_config.guardrails,
+            )
+            .unwrap(),
+        ),
         config: app_config,
+        scheduled_deliveries,
         actor_manager,
         langfuse_client,
         global_policy_engine,
@@ -190,6 +244,13 @@ async fn test_app_state_internal(
         file_bytes_cache,
         file_contents_cache,
         token_count_cache,
+        voice_command_words,
+        speech_readings,
+        tool_label_cache: Default::default(),
+        tool_label_timeout: erato::services::tool_labeller::LABEL_TIMEOUT,
+        tool_label_permits: std::sync::Arc::new(tokio::sync::Semaphore::new(
+            erato::services::tool_labeller::MAX_CONCURRENT_LABELS,
+        )),
         file_processing_semaphore,
         file_processing_pipeline_semaphore,
         file_processor,

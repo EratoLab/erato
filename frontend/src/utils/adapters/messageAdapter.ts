@@ -5,7 +5,7 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message, MessageError } from "@/types/chat";
 
-export type { OutlookArtifact } from "@/types/chat";
+export type { HostArtifact, OutlookArtifact } from "@/types/chat";
 
 /**
  * Interface for UI-specific message properties
@@ -57,6 +57,7 @@ export function mapApiMessageToUiMessage(
     content: apiMessage.content ?? [],
     role: apiMessage.role as "user" | "assistant" | "system",
     chatProviderId: apiMessage.chat_provider_id,
+    chatProviderDisplayName: apiMessage.chat_provider_display_name,
     sender: apiMessage.role,
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     createdAt: apiMessage.created_at ?? new Date().toISOString(),
@@ -76,6 +77,7 @@ export function mapApiMessageToUiMessage(
     feedback: apiMessage.feedback ?? undefined,
     error: isMessageError(error) ? error : undefined,
     error_report: apiMessage.error_report ?? undefined,
+    submission_outcome: apiMessage.submission_outcome,
     mcp_servers_unavailable: apiMessage.mcp_servers_unavailable ?? undefined,
     mcp_servers_needing_auth: apiMessage.mcp_servers_needing_auth ?? undefined,
     mcp_servers_disabled_by_user:
@@ -84,7 +86,12 @@ export function mapApiMessageToUiMessage(
       apiMessage.mcp_tools_disabled_by_user ?? undefined,
     action_facet_id: apiMessage.action_facet_id ?? undefined,
     action_facet_args: apiMessage.action_facet_args ?? undefined,
+    allow_assistant_discovery: apiMessage.allow_assistant_discovery,
     mentioned_assistants: apiMessage.mentioned_assistants ?? undefined,
+    // The adapter is an explicit whitelist: a field the server derives is
+    // dropped unless it is named here. The `/react` trigger reads both.
+    initiator: apiMessage.initiator ?? undefined,
+    task_result: apiMessage.task_result ?? undefined,
   };
 }
 

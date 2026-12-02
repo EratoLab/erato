@@ -6,7 +6,15 @@
 // cannot leave a copied string behind with nothing emitting its classes.
 import "@erato/frontend/library.css";
 import "./styles.css";
-import { applyComponentKitRegistrations } from "@erato/frontend/library";
+import {
+  AppErrorBoundary,
+  BrandingOverviewPage,
+  I18nProvider,
+  applyComponentKitRegistrations,
+  installChunkLoadRecovery,
+  installComposeDraftReloadKeeper,
+  showUpdateAvailableNotice,
+} from "@erato/frontend/library";
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -14,10 +22,16 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { injectFrontendEnv } from "./app/env";
 import { AddinSetupRoute } from "./pages/AddinSetupPage";
 
+const ExcelApp = lazy(() => import("./excel/ExcelApp"));
 const OutlookApp = lazy(() => import("./outlook/OutlookApp"));
+const PowerPointApp = lazy(() => import("./powerpoint/PowerPointApp"));
 const TeamsApp = lazy(() => import("./teams/TeamsApp"));
+const WordApp = lazy(() => import("./word/WordApp"));
 
 injectFrontendEnv();
+installChunkLoadRecovery({ updateWaiting: showUpdateAvailableNotice });
+// Before the first render, so the composer mounts with the kept draft.
+installComposeDraftReloadKeeper();
 
 // Kit scripts have executed by now (document order). Host routes add their
 // own contributions synchronously when their lazy module is selected.
@@ -32,26 +46,60 @@ if (!rootElement) {
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     <BrowserRouter basename="/office-addin">
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <Suspense fallback={null}>
-              <OutlookApp />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/teams"
-          element={
-            <Suspense fallback={null}>
-              <TeamsApp />
-            </Suspense>
-          }
-        />
-        <Route path="/setup" element={<AddinSetupRoute />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AppErrorBoundary>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <Suspense fallback={null}>
+                <OutlookApp />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/teams"
+            element={
+              <Suspense fallback={null}>
+                <TeamsApp />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/word"
+            element={
+              <Suspense fallback={null}>
+                <WordApp />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/excel"
+            element={
+              <Suspense fallback={null}>
+                <ExcelApp />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/powerpoint"
+            element={
+              <Suspense fallback={null}>
+                <PowerPointApp />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/branding-overview"
+            element={
+              <I18nProvider>
+                <BrandingOverviewPage />
+              </I18nProvider>
+            }
+          />
+          <Route path="/setup" element={<AddinSetupRoute />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AppErrorBoundary>
     </BrowserRouter>
   </React.StrictMode>,
 );
