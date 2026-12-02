@@ -1,6 +1,7 @@
 import { buildPptx, group, line, ph, pic, sp } from "./pptxFixture";
 
 import type { FakeDeck, FakeLayout, FakeShape } from "./fakePowerPoint";
+import type { FixtureLayout } from "./pptxFixture";
 
 /**
  * A fictive corporate master, "Aurelis": a logo and a short rule at the bottom, a bleed frame
@@ -18,6 +19,7 @@ interface ShapeSpec {
   /** The file gives no position: the master placeholder's applies. */
   inherits?: boolean;
   hidden?: boolean;
+  text?: string;
 }
 
 const OOXML: Record<string, string | null> = {
@@ -125,6 +127,7 @@ const LAYOUTS: {
         idx: 15,
         box: [130, 506, 300, 18],
         inherits: true,
+        text: "Aurelis · fictive figures",
       },
     ],
   },
@@ -204,6 +207,7 @@ function fileShape(spec: ShapeSpec): string {
       spec.idx,
       spec.inherits ? undefined : box,
       spec.hidden,
+      spec.text,
     );
   switch (spec.type) {
     case "Image":
@@ -225,22 +229,37 @@ function fileShape(spec: ShapeSpec): string {
   }
 }
 
-export function aurelisFile(): Uint8Array {
+/** `hf`: <p:hf> attributes of the master and of layouts by id. */
+export function aurelisFile(
+  hf: { master?: string; layouts?: Record<string, string> } = {},
+): Uint8Array {
   return buildPptx([], {
     slideSize: { width: 960, height: 540 },
     masters: [
       {
         sldMasterId: Number(MASTER_ID.split("#")[0]),
         shapes: MASTER.map(fileShape),
+        hf: hf.master,
         layouts: LAYOUTS.map((layout) => ({
           sldLayoutId: Number(layout.id.split("#")[0]),
           name: layout.name,
           shapes: layout.shapes.map(fileShape),
           showMasterShapes: layout.showMasterShapes,
+          hf: hf.layouts?.[layout.id],
         })),
       },
     ],
   });
+}
+
+/** An Aurelis layout as a generated file's own layout copies it: same name and placeholders. */
+export function aurelisLayoutTwin(layoutId: string): FixtureLayout {
+  const layout = LAYOUTS.find(({ id }) => id === layoutId)!;
+  return {
+    sldLayoutId: 2147483649,
+    name: layout.name,
+    shapes: layout.shapes.filter(({ role }) => role).map(fileShape),
+  };
 }
 
 /** With the file unless `file` is false; Office.js lists hidden shapes like the others. */

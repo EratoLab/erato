@@ -5,6 +5,7 @@ import {
 } from "./powerpointFile";
 import { layoutFrame } from "./powerpointLayoutFrame";
 import {
+  layoutTwin,
   readPptxLayouts,
   readPptxMasterThemes,
   TITLE_PLACEHOLDER_TYPES,
@@ -28,6 +29,7 @@ import type {
   PptxLayout,
   PptxLayouts,
   PptxLayoutShape,
+  PptxLayoutTwin,
   PptxMasterTheme,
   PptxTheme,
 } from "./powerpointPackage";
@@ -355,6 +357,8 @@ export interface LayoutPlaceholder {
   box: Box;
   /** <p:ph idx>, known only from the file. */
   idx?: number;
+  /** A footer's or date's own text, known only from the file. */
+  text?: string;
 }
 
 export interface LayoutAnalysis {
@@ -365,6 +369,8 @@ export interface LayoutAnalysis {
   placeholders: LayoutPlaceholder[] | null;
   slideSize: Size | null;
   frame: LayoutFrame | null;
+  /** The layout in OOXML values; null where the file was not read. */
+  twin: PptxLayoutTwin | null;
   /** The keep-out zones behind the frame, in points. */
   zones: Zone[];
   notes: string[];
@@ -529,6 +535,9 @@ function placeholdersWithKeys(
                   type: shape.placeholder.type,
                   box: shape.box,
                   idx: shape.placeholder.idx,
+                  ...(shape.placeholder.text
+                    ? { text: shape.placeholder.text }
+                    : {}),
                 },
               ]
             : [],
@@ -554,9 +563,16 @@ function placeholdersWithKeys(
       type,
       box,
       ...(file ? { idx: file.idx } : {}),
+      ...(file?.text ? { text: file.text } : {}),
     };
   });
 }
+
+/** The design tools refuse a frame whose layout breaks these. */
+const fitsDesignTools = (twin: PptxLayoutTwin) =>
+  twin.name.trim() !== "" &&
+  twin.name.length <= 255 &&
+  twin.placeholders.length <= 64;
 
 /**
  * Live boxes where the host reads them; the file says which placeholder is which (idx), which
@@ -586,12 +602,14 @@ function analyse(
       ? []
       : graphics(live.masterShapes, saved?.masterShapes ?? [])),
   ];
+  const twin = saved ? layoutTwin(saved) : null;
   const base = {
     id: live.id,
     name: live.name,
     master: live.master,
     placeholders,
     slideSize,
+    twin,
   };
   if (!slideSize || !placeholders) {
     notes.push(
@@ -601,7 +619,12 @@ function analyse(
     );
     return { ...base, frame: null, zones: [], notes };
   }
-  const computed = layoutFrame(slideSize, placeholders, zones);
+  const computed = layoutFrame(
+    slideSize,
+    placeholders,
+    zones,
+    new Set(saved?.shownFooters),
+  );
   if (!computed.frame)
     notes.push(
       "No frame: PowerPoint gave a title or text placeholder no position, and the presentation file did not supply it.",
@@ -612,7 +635,10 @@ function analyse(
     );
   return {
     ...base,
-    frame: computed.frame,
+    frame:
+      computed.frame && twin && fitsDesignTools(twin)
+        ? { ...computed.frame, layout: twin }
+        : computed.frame,
     zones: computed.zones,
     notes,
   };

@@ -10,6 +10,7 @@ import {
 } from "vitest";
 
 import {
+  aurelisLayoutTwin,
   CONTENT_LAYOUT_ID,
   MASTER_ID,
   WIDE_LAYOUT_ID,
@@ -18,6 +19,8 @@ import {
   BOARD,
   boardDeck,
   chatFiles,
+  generatedFile,
+  LAYOUT_NAMES,
 } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   installFakePowerPoint,
@@ -317,6 +320,67 @@ describe("powerpoint_apply_changes", () => {
       undo_steps: receipt.undo_steps,
       changed: ["slide 3: replaced, layout Title, subline and content"],
     });
+  });
+
+  const twinFiles = (titles: string[]) =>
+    chatFiles({
+      f: {
+        titles,
+        bytes: generatedFile(
+          titles,
+          undefined,
+          aurelisLayoutTwin(CONTENT_LAYOUT_ID),
+        ),
+      },
+    });
+  const onContent = <T extends object>(slide: T) => ({
+    ...slide,
+    layout: LAYOUT_NAMES[CONTENT_LAYOUT_ID],
+    layoutId: CONTENT_LAYOUT_ID,
+  });
+  const insertF = {
+    op: "insert_slides",
+    fileId: "f",
+    afterSlideId: S1,
+    applyLayoutId: CONTENT_LAYOUT_ID,
+  };
+
+  it("applies no layout to slides a file with the layout's twin put on it: one undo step, as the card says", async () => {
+    const files = twinFiles(["Order intake by region"]);
+    const deck = boardDeck({
+      insertedSlides: (base64) => files.insertedSlides(base64).map(onContent),
+    });
+    const { host, apply } = setup(deck);
+    const receipt = await stage(deck, [insertF], { download: files.download });
+    expect(receipt.undo_steps).toBe(1);
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(host.writeSyncs).toEqual([["insert"]]);
+    expect(host.layoutApplies).toEqual([]);
+    expect(done).toMatchObject({
+      status: "applied",
+      verified: true,
+      undo_steps: 1,
+      changed: ["slide 2 (new): inserted, layout Title, subline and content"],
+    });
+  });
+
+  it("applies the layout to the slides PowerPoint put elsewhere, and counts that step", async () => {
+    const files = twinFiles(["Intake A", "Intake B"]);
+    const deck = boardDeck({
+      insertedSlides: (base64) =>
+        files
+          .insertedSlides(base64)
+          .map((slide, i) => (i === 0 ? onContent(slide) : slide)),
+    });
+    const { host, apply } = setup(deck);
+    const receipt = await stage(deck, [insertF], { download: files.download });
+    expect(receipt.undo_steps).toBe(1);
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(host.layoutApplies).toEqual([
+      { slideId: deck.slides[2].id, layoutId: CONTENT_LAYOUT_ID },
+    ]);
+    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
+    expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
   });
 
   it("changes a layout and moves a slide in one final batch", async () => {

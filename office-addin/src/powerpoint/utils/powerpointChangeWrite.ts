@@ -106,16 +106,21 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
 /**
  * Committed write syncs, one undo step each as measured on Windows (and on Mac for insert and
  * layout): one per insert, one per layout applied to inserted slides, one for all adds, and one for
- * the final batch when it writes anything. The receipt predicts with the same rule.
+ * the final batch when it writes anything. The receipt predicts with the same rule, taking a file
+ * that brings the layout's twin as landing on the layout; the write checks after the insert.
  */
 export function predictedUndoSteps(
   ops: readonly DraftOp[],
   before: readonly string[],
 ): number {
   const placements = placementsOf(ops);
-  const inserts = ops.filter(
-    (op) => op.op === "insert_slides" || op.op === "replace_slide",
-  ).length;
+  const inserts = ops.reduce(
+    (steps, op) =>
+      op.op === "insert_slides" || op.op === "replace_slide"
+        ? steps + (op.twinned ? 1 : 2)
+        : steps,
+    0,
+  );
   const adds = ops.some((op) => op.op === "add_slide") ? 1 : 0;
   const moves = slideMoves(
     placedOrder(before, placements),
@@ -133,7 +138,7 @@ export function predictedUndoSteps(
         op.op === "change_layout" ||
         (op.op === "add_slide" && op.fill.some((fill) => fill.text !== "")),
     );
-  return inserts * 2 + adds + (finalBatch ? 1 : 0);
+  return inserts + adds + (finalBatch ? 1 : 0);
 }
 
 const sameBox = (a: Box, b: Box) =>
@@ -399,17 +404,24 @@ export async function writePowerPointChange(
             });
             await writeSync("insert");
             const known = new Set(current);
-            current = await loadIds();
-            const added = current.filter((slideId) => !known.has(slideId));
+            const placed = presentation.slides.load("items/id,items/layout/id");
+            await context.sync();
+            current = placed.items.map((slide) => slide.id);
+            const fresh = placed.items.filter((slide) => !known.has(slide.id));
+            const added = fresh.map((slide) => slide.id);
             added.forEach((slideId, k) =>
               ids.set(newSlideKey(op.index, k), slideId),
             );
             if (added.length > 0) chainEnd.set(anchor, added.at(-1)!);
+            // Applying a slide's own layout again would only add its empty placeholders and an undo step.
+            const elsewhere = fresh
+              .filter((slide) => slide.layout.id !== op.layout.id)
+              .map((slide) => slide.id);
             const layout = layoutProxy(op);
-            for (const slideId of added)
+            for (const slideId of elsewhere)
               presentation.slides.getItem(slideId).applyLayout(layout);
-            layoutInFlight = { slideIds: added, layoutId: op.layout.id };
-            if (added.length > 0) await writeSync("layout");
+            layoutInFlight = { slideIds: elsewhere, layoutId: op.layout.id };
+            if (elsewhere.length > 0) await writeSync("layout");
             layoutInFlight = null;
             // A replacement whose insert added no slide keeps its old slide.
             if (added.length === op.file.slideCount) ran.add(op.index);

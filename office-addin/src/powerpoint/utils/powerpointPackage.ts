@@ -887,8 +887,17 @@ export interface PptxLayoutShape {
   name: string;
   /** Office.js shape type wording: Placeholder, Image, Line, Group, GeometricShape… */
   type: string;
-  /** `idx` is <p:ph idx>, 0 where absent as OOXML defaults it. */
-  placeholder?: { type: string; key: string; idx: number };
+  /**
+   * `idx` is <p:ph idx>, 0 where absent as OOXML defaults it; `xmlType` is <p:ph type>, "obj" where
+   * absent. `text`: a footer's or date's own text, where it holds no field.
+   */
+  placeholder?: {
+    type: string;
+    key: string;
+    idx: number;
+    xmlType: string;
+    text?: string;
+  };
   /** Points; a placeholder without its own position has its master placeholder's. */
   box?: { left: number; top: number; width: number; height: number };
   hidden: boolean;
@@ -898,10 +907,21 @@ export interface PptxLayoutShape {
 
 export interface PptxLayout {
   name: string;
+  /** <p:sldLayout type>, "cust" where absent. */
+  type: string;
   /** False where the layout hides the master's graphics (showMasterSp="0"). */
   showMasterShapes: boolean;
+  /** The footer, date and slide-number types (Office.js wording) a slide added from it shows. */
+  shownFooters: string[];
   shapes: PptxLayoutShape[];
   masterShapes: PptxLayoutShape[];
+}
+
+/** A layout as PowerPoint compares an inserted slide's layout with the deck's: OOXML values. */
+export interface PptxLayoutTwin {
+  name: string;
+  type: string;
+  placeholders: { type: string; idx: number }[];
 }
 
 export interface PptxLayouts {
@@ -943,7 +963,12 @@ function layoutTreeShapes(
             : path(el, [P, "spPr"], [A, "xfrm"]);
       const ph = path(nv, [P, "nvPr"], [P, "ph"]);
       const idx = numberAttribute(ph, "idx") ?? 0;
-      const base = PLACEHOLDER_TYPES[ph?.getAttribute("type") ?? "obj"];
+      const xmlType = ph?.getAttribute("type") ?? "obj";
+      const base = PLACEHOLDER_TYPES[xmlType];
+      const own =
+        xmlType === "ftr" || xmlType === "dt"
+          ? textBody(child(el, P, "txBody"))
+          : null;
       const type = ph
         ? ph.getAttribute("orient") === "vert"
           ? (VERTICAL_TYPES[base] ?? base ?? "Unsupported")
@@ -967,7 +992,13 @@ function layoutTreeShapes(
             "GeometricShape"),
         ...(type
           ? {
-              placeholder: { type, key: placeholderKey(type, idx), idx },
+              placeholder: {
+                type,
+                key: placeholderKey(type, idx),
+                idx,
+                xmlType,
+                ...(own?.text && !own.hasField ? { text: own.text } : {}),
+              },
             }
           : {}),
         ...(box ? { box } : {}),
@@ -1017,9 +1048,14 @@ export async function readPptxLayouts(
       if (!layoutRel || layoutRel.external || !zip.has(layoutRel.target))
         continue;
       const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
+      const hf = child(layoutRoot, P, "hf") ?? child(masterRoot, P, "hf");
       layouts.set(layoutEntry.getAttribute("id")!, {
         name: child(layoutRoot, P, "cSld")?.getAttribute("name") ?? "",
+        type: layoutRoot.getAttribute("type") ?? "cust",
         showMasterShapes: !isFalse(layoutRoot.getAttribute("showMasterSp")),
+        shownFooters: Object.entries(FOOTER_FLAGS).flatMap(([flag, type]) =>
+          isFalse(hf?.getAttribute(flag) ?? null) ? [] : [type],
+        ),
         shapes: layoutTreeShapes(layoutRoot, masterShapes),
         masterShapes,
       });
@@ -1029,6 +1065,74 @@ export async function readPptxLayouts(
     slideSize: cx && cy ? { width: points(cx), height: points(cy) } : null,
     layouts,
   };
+}
+
+/** <p:hf> flags; a flag left out is on. */
+const FOOTER_FLAGS: Record<string, string> = {
+  ftr: "Footer",
+  dt: "Date",
+  sldNum: "SlideNumber",
+};
+
+export const layoutTwin = (
+  layout: Pick<PptxLayout, "name" | "type" | "shapes">,
+): PptxLayoutTwin => ({
+  name: layout.name,
+  type: layout.type,
+  placeholders: layout.shapes.flatMap(({ placeholder }) =>
+    placeholder ? [{ type: placeholder.xmlType, idx: placeholder.idx }] : [],
+  ),
+});
+
+/**
+ * PowerPoint's rule (measured on Windows) for putting an inserted slide on a deck's layout instead
+ * of adding its own: same type and placeholders by type and idx, footers aside; for a custom layout
+ * also the same name. This asks the same name of every layout, as a twin written from the frame has.
+ */
+export function sameLayoutTwin(a: PptxLayoutTwin, b: PptxLayoutTwin): boolean {
+  const set = (twin: PptxLayoutTwin) =>
+    [
+      ...new Set(
+        twin.placeholders
+          .filter(({ type }) => !Object.hasOwn(FOOTER_FLAGS, type))
+          .map(({ type, idx }) => `${type}:${idx}`),
+      ),
+    ]
+      .sort()
+      .join(",");
+  return a.name === b.name && a.type === b.type && set(a) === set(b);
+}
+
+/** The layout each slide part names; null where the file gives it none. */
+export async function readPptxSlideLayouts(
+  zip: OfficeZip,
+  parts: readonly string[],
+): Promise<(PptxLayoutTwin | null)[]> {
+  const read = new Map<string, PptxLayoutTwin | null>();
+  const twins: (PptxLayoutTwin | null)[] = [];
+  for (const part of parts) {
+    const target = relOfType(
+      await readRelationships(zip, part),
+      "slideLayout",
+    )?.target;
+    if (target && !read.has(target)) {
+      const root = zip.has(target)
+        ? (await readXml(zip, target)).documentElement
+        : null;
+      read.set(
+        target,
+        root
+          ? layoutTwin({
+              name: child(root, P, "cSld")?.getAttribute("name") ?? "",
+              type: root.getAttribute("type") ?? "cust",
+              shapes: layoutTreeShapes(root, []),
+            })
+          : null,
+      );
+    }
+    twins.push(target ? (read.get(target) ?? null) : null);
+  }
+  return twins;
 }
 
 export async function readPptxSlide(

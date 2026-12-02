@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { buildPptx, ph } from "../../../test/mocks/powerpoint/pptxFixture";
 import { parseOfficeXml } from "../../../utils/officeXml";
-import { readChart } from "../powerpointPackage";
+import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
+import {
+  readChart,
+  readPptxLayouts,
+  readPptxSlideLayouts,
+  sameLayoutTwin,
+} from "../powerpointPackage";
 
 const C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -90,5 +97,131 @@ describe("chart limits", () => {
       "series 1 values: not saved with the chart",
       "series 2 values: not saved with the chart",
     ]);
+  });
+});
+
+describe("layouts as a slide added from them shows them", () => {
+  const TITLE_ONLY = 2147483650;
+  const SECTION = 2147483651;
+  const file = buildPptx([{ sldId: 256, layout: SECTION, shapes: [] }], {
+    masters: [
+      {
+        sldMasterId: 2147483648,
+        hf: 'hdr="0" dt="0"',
+        layouts: [
+          {
+            sldLayoutId: TITLE_ONLY,
+            name: "Title only",
+            type: "titleOnly",
+            shapes: [
+              ph("2", "Title 1", "title"),
+              ph("3", "Date 2", "dt", 10, undefined, false, "{date}"),
+              ph("4", "Footer 3", "ftr", 11, undefined, false, "Fictive Ltd"),
+              ph("5", "Number 4", "sldNum", 12, undefined, false, "{slide}"),
+            ],
+          },
+          {
+            sldLayoutId: SECTION,
+            name: "Section",
+            hf: 'sldNum="false" ftr="1"',
+            shapes: [
+              ph("2", "Title 1", "title"),
+              ph("3", "Text 2", null, 1),
+              ph("4", "Date 3", "dt", 10, undefined, false, "Q4 2026"),
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const zip = () => openOfficeZip(bytesSource(file));
+
+  it("reads the type, each placeholder's OOXML type and idx, and footer and date text without fields", async () => {
+    const { layouts } = await readPptxLayouts(await zip(), [
+      String(TITLE_ONLY),
+      String(SECTION),
+    ]);
+    const titleOnly = layouts.get(String(TITLE_ONLY))!;
+    const section = layouts.get(String(SECTION))!;
+    expect([titleOnly.type, section.type]).toEqual(["titleOnly", "cust"]);
+    expect(
+      titleOnly.shapes.map(({ placeholder }) => ({
+        xmlType: placeholder?.xmlType,
+        idx: placeholder?.idx,
+        text: placeholder?.text,
+      })),
+    ).toEqual([
+      { xmlType: "title", idx: 0, text: undefined },
+      { xmlType: "dt", idx: 10, text: undefined },
+      { xmlType: "ftr", idx: 11, text: "Fictive Ltd" },
+      { xmlType: "sldNum", idx: 12, text: undefined },
+    ]);
+    expect(section.shapes[1].placeholder).toMatchObject({
+      xmlType: "obj",
+      idx: 1,
+    });
+    expect(section.shapes[2].placeholder?.text).toBe("Q4 2026");
+  });
+
+  it("shows the footers the layout's <p:hf> leaves on, else the master's", async () => {
+    const { layouts } = await readPptxLayouts(await zip(), [
+      String(TITLE_ONLY),
+      String(SECTION),
+    ]);
+    expect(layouts.get(String(TITLE_ONLY))!.shownFooters).toEqual([
+      "Footer",
+      "SlideNumber",
+    ]);
+    expect(layouts.get(String(SECTION))!.shownFooters).toEqual([
+      "Footer",
+      "Date",
+    ]);
+  });
+
+  it("reads the layout a slide names as its twin", async () => {
+    const z = await zip();
+    expect(
+      await readPptxSlideLayouts(z, ["ppt/slides/slide1.xml", "nope.xml"]),
+    ).toEqual([
+      {
+        name: "Section",
+        type: "cust",
+        placeholders: [
+          { type: "title", idx: 0 },
+          { type: "obj", idx: 1 },
+          { type: "dt", idx: 10 },
+        ],
+      },
+      null,
+    ]);
+  });
+
+  it("takes twins as PowerPoint maps them: footers aside, order aside, the name exact", () => {
+    const target = {
+      name: "Section",
+      type: "cust",
+      placeholders: [
+        { type: "title", idx: 0 },
+        { type: "obj", idx: 1 },
+        { type: "ftr", idx: 11 },
+      ],
+    };
+    const twin = {
+      ...target,
+      placeholders: [
+        { type: "dt", idx: 10 },
+        { type: "obj", idx: 1 },
+        { type: "title", idx: 0 },
+      ],
+    };
+    expect(sameLayoutTwin(twin, target)).toBe(true);
+    expect(sameLayoutTwin({ ...twin, name: "section" }, target)).toBe(false);
+    expect(sameLayoutTwin({ ...twin, type: "secHead" }, target)).toBe(false);
+    expect(
+      sameLayoutTwin(
+        { ...twin, placeholders: [{ type: "title", idx: 0 }] },
+        target,
+      ),
+    ).toBe(false);
   });
 });

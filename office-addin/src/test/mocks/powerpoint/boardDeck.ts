@@ -9,6 +9,7 @@ import { buildPptx, sp } from "./pptxFixture";
 import { bytesToBase64 } from "../../../powerpoint/utils/powerpointGeneratedFile";
 
 import type { FakeDeck, FakeShape, FakeSlide } from "./fakePowerPoint";
+import type { FixtureLayout } from "./pptxFixture";
 import type { FileDownloader } from "../../../powerpoint/utils/powerpointGeneratedFile";
 
 /** A fictive board deck on the Aurelis master, and generated slide files to put into it. */
@@ -217,14 +218,19 @@ export function editDeck(overrides: Partial<FakeDeck> = {}): FakeDeck {
   return deck;
 }
 
-/** A generated file: one slide per title, each with a title placeholder and a chart-sized box. */
+/**
+ * A generated file: one slide per title, each with a title placeholder and a chart-sized box, on
+ * `layout` where given.
+ */
 export function generatedFile(
   titles: string[],
   slideSize = { width: 960, height: 540 },
+  layout?: FixtureLayout,
 ): Uint8Array {
   return buildPptx(
     titles.map((title, i) => ({
       sldId: 256 + i,
+      layout: layout?.sldLayoutId,
       shapes: [
         sp(
           "2",
@@ -240,7 +246,12 @@ export function generatedFile(
         ),
       ],
     })),
-    { slideSize },
+    {
+      slideSize,
+      ...(layout
+        ? { masters: [{ sldMasterId: 2147483648, layouts: [layout] }] }
+        : {}),
+    },
   );
 }
 

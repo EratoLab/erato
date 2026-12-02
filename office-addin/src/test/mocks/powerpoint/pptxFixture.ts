@@ -30,19 +30,23 @@ export interface Box {
 const xfrm = (box: Box, tag = "a:xfrm") =>
   `<${tag}><a:off x="${box.left * EMU}" y="${box.top * EMU}"/><a:ext cx="${(box.width ?? 100) * EMU}" cy="${(box.height ?? 50) * EMU}"/></${tag}>`;
 
-/** Paragraphs split on "\n"; "\v" inside a paragraph is a line break; "{slide}" is a field. */
+const FIELDS: Record<string, string> = {
+  "{slide}": `<a:fld id="{1}" type="slidenum"><a:t>1</a:t></a:fld>`,
+  "{date}": `<a:fld id="{2}" type="datetimeFigureOut"><a:t>12/2/2026</a:t></a:fld>`,
+};
+
+/** Paragraphs split on "\n"; "\v" inside a paragraph is a line break; "{slide}" and "{date}" are fields. */
 export function txBody(text: string, tag = "p:txBody") {
   const paragraphs = text.split("\n").map((paragraph) => {
     const runs = paragraph
       .split("\v")
       .map((part) =>
         part
-          .split(/(\{slide\})/)
+          .split(/(\{slide\}|\{date\})/)
           .filter(Boolean)
-          .map((piece) =>
-            piece === "{slide}"
-              ? `<a:fld id="{1}" type="slidenum"><a:t>1</a:t></a:fld>`
-              : `<a:r><a:t>${escape(piece)}</a:t></a:r>`,
+          .map(
+            (piece) =>
+              FIELDS[piece] ?? `<a:r><a:t>${escape(piece)}</a:t></a:r>`,
           )
           .join(""),
       )
@@ -81,9 +85,10 @@ export function ph(
   idx?: number,
   box?: Box,
   hidden = false,
+  text?: string,
 ) {
   const attributes = `${type ? ` type="${type}"` : ""}${idx === undefined ? "" : ` idx="${idx}"`}`;
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"${hidden ? ' hidden="1"' : ""}/><p:cNvSpPr/><p:nvPr><p:ph${attributes}/></p:nvPr></p:nvSpPr><p:spPr>${box ? xfrm(box) : ""}</p:spPr></p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"${hidden ? ' hidden="1"' : ""}/><p:cNvSpPr/><p:nvPr><p:ph${attributes}/></p:nvPr></p:nvSpPr><p:spPr>${box ? xfrm(box) : ""}</p:spPr>${text ? txBody(text) : ""}</p:sp>`;
 }
 
 export function line(id: string, box: Box, name = `Connector ${id}`) {
@@ -257,6 +262,8 @@ export interface FixtureSlide {
   smartArt?: Record<string, string>;
   /** Relationship ids whose part is left out, as an export that drops it would. */
   dropParts?: string[];
+  /** The sldLayoutId of the layout the slide names. */
+  layout?: number;
 }
 
 export interface ThemeSpec {
@@ -300,6 +307,10 @@ export interface FixtureLayout {
   shapes: string[];
   /** False writes showMasterSp="0": the master's graphics do not show. */
   showMasterShapes?: boolean;
+  /** <p:sldLayout type>. */
+  type?: string;
+  /** <p:hf> attributes, e.g. 'sldNum="0"'. */
+  hf?: string;
 }
 
 export interface FixtureMaster {
@@ -307,6 +318,8 @@ export interface FixtureMaster {
   sldMasterId: number;
   /** Theme XML; absent: the master names no theme. */
   theme?: string;
+  /** <p:hf> attributes. */
+  hf?: string;
   /** p:spTree members. */
   shapes?: string[];
   layouts?: FixtureLayout[];
@@ -395,6 +408,9 @@ export function buildPptx(
   );
   const spTree = (shapes: string[] = []) =>
     `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes.join("")}</p:spTree>`;
+  const hf = (attributes?: string) =>
+    attributes === undefined ? "" : `<p:hf ${attributes}/>`;
+  const layoutParts = new Map<number, string>();
   let layoutCount = 0;
   masters.forEach((master, i) => {
     const n = i + 1;
@@ -402,6 +418,9 @@ export function buildPptx(
       ...layout,
       part: `slideLayout${++layoutCount}.xml`,
     }));
+    layouts.forEach(({ sldLayoutId, part }) =>
+      layoutParts.set(sldLayoutId, part),
+    );
     add(
       `ppt/slideMasters/slideMaster${n}.xml`,
       `<p:sldMaster ${ROOT_NS}><p:cSld>${spTree(master.shapes)}</p:cSld><p:sldLayoutIdLst>${layouts
@@ -409,7 +428,7 @@ export function buildPptx(
           (layout, k) =>
             `<p:sldLayoutId id="${layout.sldLayoutId}" r:id="rIdL${k + 1}"/>`,
         )
-        .join("")}</p:sldLayoutIdLst></p:sldMaster>`,
+        .join("")}</p:sldLayoutIdLst>${hf(master.hf)}</p:sldMaster>`,
     );
     add(
       `ppt/slideMasters/_rels/slideMaster${n}.xml.rels`,
@@ -428,7 +447,7 @@ export function buildPptx(
     for (const layout of layouts)
       add(
         `ppt/slideLayouts/${layout.part}`,
-        `<p:sldLayout ${ROOT_NS}${layout.showMasterShapes === false ? ' showMasterSp="0"' : ""}><p:cSld name="${escape(layout.name)}">${spTree(layout.shapes)}</p:cSld></p:sldLayout>`,
+        `<p:sldLayout ${ROOT_NS}${layout.type ? ` type="${layout.type}"` : ""}${layout.showMasterShapes === false ? ' showMasterSp="0"' : ""}><p:cSld name="${escape(layout.name)}">${spTree(layout.shapes)}</p:cSld>${hf(layout.hf)}</p:sldLayout>`,
       );
   });
   let chartCount = 0;
@@ -436,6 +455,14 @@ export function buildPptx(
   slides.forEach((slide, i) => {
     const n = i + 1;
     const slideRels: { id: string; type: string; target: string }[] = [];
+    const layoutPart =
+      slide.layout === undefined ? undefined : layoutParts.get(slide.layout);
+    if (layoutPart)
+      slideRels.push({
+        id: "rIdLayout",
+        type: "slideLayout",
+        target: `../slideLayouts/${layoutPart}`,
+      });
     if (slide.notes !== undefined) {
       slideRels.push({
         id: "rIdNotes",

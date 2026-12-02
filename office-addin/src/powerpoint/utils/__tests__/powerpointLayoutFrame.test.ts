@@ -264,6 +264,44 @@ describe("layoutFrame", () => {
     ]);
   });
 
+  it("gives idx and text only to the footer zones a new slide shows, and no text over 200 characters", () => {
+    const frame = frameOf(
+      SLIDE,
+      [
+        TITLE,
+        { ...FOOTER, idx: 11, text: "Fictive Ltd" },
+        {
+          name: "Date",
+          type: "Date",
+          box: box(700, 506, 160, 18),
+          idx: 10,
+          text: "x".repeat(201),
+        },
+        {
+          name: "Number",
+          type: "SlideNumber",
+          box: box(60, 506, 40, 18),
+          idx: 12,
+        },
+      ],
+      [],
+      new Set(["Footer", "Date"]),
+    );
+    expect(frame.keepOut).toEqual([
+      {
+        x: 1.806,
+        y: 7.028,
+        w: 4.167,
+        h: 0.25,
+        kind: "footer",
+        idx: 11,
+        text: "Fictive Ltd",
+      },
+      { x: 9.722, y: 7.028, w: 2.222, h: 0.25, kind: "date", idx: 10 },
+      { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
+    ]);
+  });
+
   it("keeps the 16 largest zones", () => {
     const zones = Array.from({ length: 18 }, (_, i) =>
       zone(box(10 + i * 50, 500, 10 + i, 10), `zone ${i}`),

@@ -1,5 +1,7 @@
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 
+import type { PptxLayoutTwin } from "./powerpointPackage";
+
 /** Points, as Office.js and the file reader give boxes. */
 export interface Box {
   left: number;
@@ -13,11 +15,16 @@ export interface Size {
   height: number;
 }
 
-/** An area generated content keeps clear of: footer, date, slide number, a logo, a rule. */
+/**
+ * An area generated content keeps clear of: footer, date, slide number, a logo, a rule. A footer,
+ * date or slide number a new slide shows carries its placeholder's idx, and its text where given.
+ */
 export interface Zone {
   box: Box;
   kind: string;
   name: string;
+  idx?: number;
+  text?: string;
 }
 
 interface InchBox {
@@ -34,7 +41,9 @@ export interface LayoutFrame {
   /** The small text placeholder right under the title; `idx` is its <p:ph idx>. */
   subtitle: (InchBox & { idx: number }) | null;
   content: InchBox;
-  keepOut: (InchBox & { kind: string })[];
+  keepOut: (InchBox & { kind: string; idx?: number; text?: string })[];
+  /** The target layout in OOXML values, so the design tools write its twin. */
+  layout?: PptxLayoutTwin;
 }
 
 export interface FramePlaceholder {
@@ -44,6 +53,8 @@ export interface FramePlaceholder {
   box: Box;
   /** <p:ph idx> from the presentation file; absent where the file was not read. */
   idx?: number;
+  /** A footer's or date's own text in the file. */
+  text?: string;
 }
 
 const CONTENT_TYPES = new Set([
@@ -69,8 +80,9 @@ const BACKDROP_SHARE = 0.5;
 /** A field starting this close below the title belongs to the title band. */
 const TITLE_BAND_GAP_PT = 36;
 const MARGIN_SHARE = 0.05;
-/** The design tools take at most 16 keep-out boxes. */
+/** The design tools take at most 16 keep-out boxes, and a zone's text up to 200 characters. */
 const MAX_ZONES = 16;
+const MAX_ZONE_TEXT = 200;
 const SAME_BOX_PT = 1;
 const MIN_FREE_PT = 72;
 const MIN_COLLISION_PT2 = 1;
@@ -230,12 +242,14 @@ function isSubtitle(field: Placed, title: Box, fields: Placed[]): boolean {
  * The title placeholder; the field directly under it as the subtitle; the union of the content
  * placeholders that are not small fields, else the free area under the title band; and the zones:
  * footer, date and slide-number placeholders plus the graphics slides of this layout show, clipped
- * to the slide. No frame where the title or a text placeholder has no box.
+ * to the slide. No frame where the title or a text placeholder has no box. `shownFooters`: the
+ * footer types a new slide shows, whose zones carry idx and text.
  */
 export function layoutFrame(
   slide: Size,
   allPlaceholders: readonly FramePlaceholder[],
   graphics: readonly Zone[],
+  shownFooters: ReadonlySet<string> = new Set(),
 ): { frame: LayoutFrame | null; zones: Zone[]; zonesLeftOut: number } {
   if (
     allPlaceholders.some(
@@ -274,10 +288,24 @@ export function layoutFrame(
     title && underTitle && isSubtitle(underTitle, title, fields)
       ? { box: underTitle.box, idx: underTitle.placeholder.idx! }
       : null;
-  let zones = [
+  let zones: Zone[] = [
     ...placeholders.flatMap((p) =>
       p.type && FOOTER_KINDS[p.type]
-        ? [{ box: p.box, kind: FOOTER_KINDS[p.type], name: p.name }]
+        ? [
+            {
+              box: p.box,
+              kind: FOOTER_KINDS[p.type],
+              name: p.name,
+              ...(p.idx !== undefined && shownFooters.has(p.type)
+                ? {
+                    idx: p.idx,
+                    ...(p.text && p.text.length <= MAX_ZONE_TEXT
+                      ? { text: p.text }
+                      : {}),
+                  }
+                : {}),
+            },
+          ]
         : [],
     ),
     ...graphics,
@@ -315,9 +343,11 @@ export function layoutFrame(
         ? { ...inchBox(subtitle.box, slideIn), idx: subtitle.idx }
         : null,
       content: inchBox(content, slideIn),
-      keepOut: zones.map(({ box, kind }) => ({
+      keepOut: zones.map(({ box, kind, idx, text }) => ({
         ...inchBox(box, slideIn),
         kind,
+        ...(idx !== undefined ? { idx } : {}),
+        ...(text ? { text } : {}),
       })),
     },
     zones,
