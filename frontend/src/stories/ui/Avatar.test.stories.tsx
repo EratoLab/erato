@@ -23,12 +23,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Helper function to create test profiles that bypass type restrictions
-const createTestProfile = (
-  props: Record<string, string | boolean | number>,
-): UserProfile => {
-  return props as unknown as UserProfile;
-};
+const createTestProfile = (props: Partial<UserProfile>): UserProfile => ({
+  id: "1",
+  groups: [],
+  organization_group_ids: [],
+  preferred_language: "en",
+  ...props,
+});
 
 export const TestFallbackMechanics: Story = {
   args: {},
@@ -45,7 +46,7 @@ export const TestUsernameInitial: Story = {
   args: {
     userProfile: createTestProfile({
       id: "1",
-      username: "johndoe",
+      name: "johndoe",
       preferred_language: "en",
     }),
   },
@@ -60,9 +61,7 @@ export const TestNameInitials: Story = {
   args: {
     userProfile: createTestProfile({
       id: "2",
-      username: "johndoe",
-      firstName: "John",
-      lastName: "Doe",
+      name: "John Doe",
       preferred_language: "en",
     }),
   },
@@ -75,12 +74,11 @@ export const TestNameInitials: Story = {
 
 export const TestImageAvatar: Story = {
   args: {
+    userOrAssistant: true,
     userProfile: createTestProfile({
       id: "3",
-      username: "johndoe",
-      firstName: "John",
-      lastName: "Doe",
-      avatarUrl: "https://i.pravatar.cc/300",
+      name: "John Doe",
+      picture: "/erato-e.svg",
       preferred_language: "en",
     }),
   },
@@ -97,8 +95,7 @@ export const TestSizeVariants: Story = {
   args: {
     userProfile: createTestProfile({
       id: "4",
-      firstName: "John",
-      lastName: "Doe",
+      name: "John Doe",
       preferred_language: "en",
     }),
   },

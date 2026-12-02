@@ -1,0 +1,18 @@
+[data-ui="tab-rail"] {
+  --theme-radius-control: var(--theme-radius-pill);
+}
+[data-ui="modal-shell"] [role="tablist"][aria-orientation] {
+  --theme-radius-control: var(--theme-radius-pill);
+}
+[data-ui="page-shell"] [role="tablist"] {
+  --theme-radius-control: var(--theme-radius-pill);
+}
+[data-ui="page-shell"] [role="tablist"] [role="tab"] {
+  border-radius: var(--theme-radius-control);
+}
+[data-ui="thread-message-card"] {
+  --attachment-tile-radius: var(--theme-radius-pill);
+}
+[data-ui="thread-message-card"] [data-ui="attachment-tile"] {
+  padding-inline-start: 1rem;
+}

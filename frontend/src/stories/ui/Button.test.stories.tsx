@@ -144,7 +144,8 @@ export const FocusVisibleStyles: Story = {
 
     // Tab to focus
     await userEvent.tab();
-    await expect(button).toHaveClass("focus-visible:ring-2");
+    await expect(button).toHaveFocus();
+    await expect(window.getComputedStyle(button).boxShadow).not.toBe("none");
   },
   render: () => <Button>Focus Visible Test</Button>,
 };

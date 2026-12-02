@@ -208,8 +208,6 @@ const withSlimLogoConfig: Decorator = (Story) => (
     config={{
       sidebar: {
         collapsedMode: "slim",
-        logoPath: "/erato-e.svg",
-        logoDarkPath: "/erato-e-dark.svg",
       },
     }}
   >
@@ -221,6 +219,13 @@ export const SlimLogoFaceTest: Story = {
   args: {
     ...AccessibilityTest.args,
     collapsed: true,
+  },
+  beforeEach: () => {
+    const previous = window.SIDEBAR_LOGO_PATH;
+    window.SIDEBAR_LOGO_PATH = "/erato-e.svg";
+    return () => {
+      window.SIDEBAR_LOGO_PATH = previous;
+    };
   },
   decorators: [withSlimLogoConfig],
   play: async ({ canvasElement }) => {
@@ -234,7 +239,7 @@ export const SlimLogoFaceTest: Story = {
 
     // The face replaces the glyph rather than joining it: the geometry probe
     // would otherwise measure a second icon span.
-    await expect(toggle.querySelector('[aria-hidden="true"]')).toBeNull();
+    await expect(toggle.querySelector('span[aria-hidden="true"]')).toBeNull();
 
     const glyph = toggle.querySelector("svg");
 

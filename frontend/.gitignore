@@ -69,3 +69,5 @@ public/custom-theme/**/locales/**/*.ts
 public/custom-theme/**/locales/**/*.json
 
 .pnpm-store
+
+/storybook-report/

@@ -1,4 +1,4 @@
-import { expect, within, userEvent } from "@storybook/test";
+import { expect, within, userEvent, waitFor } from "@storybook/test";
 
 import { Default, WithDisabledItem } from "./DropdownMenu.stories";
 import { DropdownMenu } from "../../components/ui/Controls/DropdownMenu";
@@ -39,11 +39,11 @@ export const AccessibilityTest: Story = {
     items: Default.args.items,
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = within(canvasElement.ownerDocument.body);
 
     // Check ARIA attributes
     const menuButton = canvas.getByRole("button", { name: /open menu/i });
-    await expect(menuButton).toHaveAttribute("aria-haspopup", "true");
+    await expect(menuButton).toHaveAttribute("aria-haspopup", "menu");
     await expect(menuButton).toHaveAttribute("aria-expanded", "false");
 
     // Open menu
@@ -64,7 +64,7 @@ export const InteractionTest: Story = {
     items: Default.args.items,
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup();
 
     // Test opening menu
@@ -75,12 +75,16 @@ export const InteractionTest: Story = {
     // Test clicking menu item
     const editButton = canvas.getByRole("menuitem", { name: /edit/i });
     await user.click(editButton);
-    await expect(canvas.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(canvas.queryByRole("menu")).not.toBeInTheDocument(),
+    );
 
     // Test clicking outside
     await user.click(menuButton);
     await user.click(document.body);
-    await expect(canvas.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(canvas.queryByRole("menu")).not.toBeInTheDocument(),
+    );
   },
 };
 
@@ -90,7 +94,7 @@ export const DisabledItemTest: Story = {
     items: WithDisabledItem.args.items,
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup();
 
     // Open menu
@@ -113,7 +117,7 @@ export const KeyboardNavigationTest: Story = {
     items: Default.args.items,
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup();
 
     // Focus the menu button
@@ -127,24 +131,26 @@ export const KeyboardNavigationTest: Story = {
 
     // First item should be automatically focused
     const firstItem = canvas.getByRole("menuitem", { name: /edit/i });
-    await expect(firstItem).toHaveFocus();
+    await waitFor(() => expect(firstItem).toHaveFocus());
 
-    // Tab to second item
-    await user.keyboard("{Tab}");
+    // Arrow down to second item
+    await user.keyboard("{ArrowDown}");
     const secondItem = canvas.getByRole("menuitem", { name: /delete/i });
     await expect(secondItem).toHaveFocus();
 
-    // Tab again should cycle back to first item
-    await user.keyboard("{Tab}");
-    await expect(firstItem).toHaveFocus();
+    // Arrow down again should cycle back to first item
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(firstItem).toHaveFocus());
 
-    // Shift+Tab should go to last item
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    // Arrow up should go to last item
+    await user.keyboard("{ArrowUp}");
     await expect(secondItem).toHaveFocus();
 
     // Close with Escape
     await user.keyboard("{Escape}");
-    await expect(canvas.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(canvas.queryByRole("menu")).not.toBeInTheDocument(),
+    );
     await expect(menuButton).toHaveFocus(); // Focus should return to trigger button
   },
 };

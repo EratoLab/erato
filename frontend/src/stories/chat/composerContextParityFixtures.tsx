@@ -453,7 +453,7 @@ export const ToolComposer = ({
       facets: tools,
       global_facet_settings: {
         only_single_facet: false,
-        show_facet_indicator_with_display_name: false,
+        show_facet_indicator_with_display_name: true,
       },
     });
     return client;
