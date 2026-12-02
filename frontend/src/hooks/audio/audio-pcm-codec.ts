@@ -98,6 +98,11 @@ export function decodePcm16(audio: string): Float32Array {
   return samples;
 }
 
+/** `audio` from sample `from` on. */
+export function slicePcm16(audio: string, from: number): string {
+  return globalThis.btoa(globalThis.atob(audio).slice(from * 2));
+}
+
 /** `audio` with silence after it, up to `samples` samples in all. */
 export function padPcm16(audio: string, samples: number): string {
   const raw = globalThis.atob(audio);

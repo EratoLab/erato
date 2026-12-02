@@ -1354,6 +1354,10 @@ export type ListAssistantsQueryParams = {
    * Whether to include archived assistants. Defaults to false.
    */
   include_archived?: boolean;
+  /**
+   * Include current Hub publications in the shared assistant listing.
+   */
+  include_published?: boolean;
 };
 
 export type ListAssistantsError = Fetcher.ErrorWrapper<undefined>;
@@ -1715,6 +1719,185 @@ export const useArchiveAssistant = (
     mutationFn: (variables: ArchiveAssistantVariables) =>
       fetchArchiveAssistant(deepMerge(fetcherOptions, variables)),
     ...options,
+  });
+};
+
+export type TransferAssistantOwnershipPathParams = {
+  /**
+   * @format uuid
+   */
+  assistantId: string;
+};
+
+export type TransferAssistantOwnershipError = Fetcher.ErrorWrapper<undefined>;
+
+export type TransferAssistantOwnershipVariables = {
+  body: Schemas.TransferOwnershipRequest;
+  pathParams: TransferAssistantOwnershipPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchTransferAssistantOwnership = (
+  variables: TransferAssistantOwnershipVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    TransferAssistantOwnershipError,
+    Schemas.TransferOwnershipRequest,
+    {},
+    {},
+    TransferAssistantOwnershipPathParams
+  >({
+    url: "/api/v1beta/assistants/{assistantId}/transfer-ownership",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useTransferAssistantOwnership = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      TransferAssistantOwnershipError,
+      TransferAssistantOwnershipVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    TransferAssistantOwnershipError,
+    TransferAssistantOwnershipVariables
+  >({
+    mutationFn: (variables: TransferAssistantOwnershipVariables) =>
+      fetchTransferAssistantOwnership(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
+export type ListTransferRecipientsPathParams = {
+  /**
+   * @format uuid
+   */
+  assistantId: string;
+};
+
+export type ListTransferRecipientsQueryParams = {
+  query?: string;
+};
+
+export type ListTransferRecipientsError = Fetcher.ErrorWrapper<undefined>;
+
+export type ListTransferRecipientsResponse = Schemas.TransferRecipient[];
+
+export type ListTransferRecipientsVariables = {
+  pathParams: ListTransferRecipientsPathParams;
+  queryParams?: ListTransferRecipientsQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchListTransferRecipients = (
+  variables: ListTransferRecipientsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    ListTransferRecipientsResponse,
+    ListTransferRecipientsError,
+    undefined,
+    {},
+    ListTransferRecipientsQueryParams,
+    ListTransferRecipientsPathParams
+  >({
+    url: "/api/v1beta/assistants/{assistantId}/transfer-recipients",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function listTransferRecipientsQuery(
+  variables: ListTransferRecipientsVariables,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<ListTransferRecipientsResponse>;
+};
+
+export function listTransferRecipientsQuery(
+  variables: ListTransferRecipientsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<ListTransferRecipientsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function listTransferRecipientsQuery(
+  variables: ListTransferRecipientsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/assistants/{assistantId}/transfer-recipients",
+      operationId: "listTransferRecipients",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchListTransferRecipients(variables, signal),
+  };
+}
+
+export const useSuspenseListTransferRecipients = <
+  TData = ListTransferRecipientsResponse,
+>(
+  variables: ListTransferRecipientsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      ListTransferRecipientsResponse,
+      ListTransferRecipientsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    ListTransferRecipientsResponse,
+    ListTransferRecipientsError,
+    TData
+  >({
+    ...listTransferRecipientsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useListTransferRecipients = <
+  TData = ListTransferRecipientsResponse,
+>(
+  variables: ListTransferRecipientsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      ListTransferRecipientsResponse,
+      ListTransferRecipientsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    ListTransferRecipientsResponse,
+    ListTransferRecipientsError,
+    TData
+  >({
+    ...listTransferRecipientsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
   });
 };
 
@@ -3737,6 +3920,156 @@ export const useApprovalSpeechStyle = <
     ),
     ...options,
     ...queryOptions,
+  });
+};
+
+export type AssistantPinsError = Fetcher.ErrorWrapper<undefined>;
+
+export type AssistantPinsVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchAssistantPins = (
+  variables: AssistantPinsVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/assistant-pins",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function assistantPinsQuery(variables: AssistantPinsVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.AssistantPinsResponse>;
+};
+
+export function assistantPinsQuery(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.AssistantPinsResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function assistantPinsQuery(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/assistant-pins",
+      operationId: "assistantPins",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) => fetchAssistantPins(variables, signal),
+  };
+}
+
+export const useSuspenseAssistantPins = <
+  TData = Schemas.AssistantPinsResponse,
+>(
+  variables: AssistantPinsVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantPinsResponse,
+      AssistantPinsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    TData
+  >({
+    ...assistantPinsQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useAssistantPins = <TData = Schemas.AssistantPinsResponse,>(
+  variables: AssistantPinsVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.AssistantPinsResponse,
+      AssistantPinsError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.AssistantPinsResponse,
+    AssistantPinsError,
+    TData
+  >({
+    ...assistantPinsQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type SetAssistantPinError = Fetcher.ErrorWrapper<undefined>;
+
+export type SetAssistantPinVariables = {
+  body: Schemas.SetAssistantPinRequest;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchSetAssistantPin = (
+  variables: SetAssistantPinVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    SetAssistantPinError,
+    Schemas.SetAssistantPinRequest,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/me/assistant-pins",
+    method: "put",
+    ...variables,
+    signal,
+  });
+
+export const useSetAssistantPin = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      SetAssistantPinError,
+      SetAssistantPinVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    SetAssistantPinError,
+    SetAssistantPinVariables
+  >({
+    mutationFn: (variables: SetAssistantPinVariables) =>
+      fetchSetAssistantPin(deepMerge(fetcherOptions, variables)),
+    ...options,
   });
 };
 
@@ -9729,6 +10062,60 @@ export const useCreateShareGrant = (
   });
 };
 
+export type ChangeShareGrantRolePathParams = {
+  /**
+   * @format uuid
+   */
+  grantId: string;
+};
+
+export type ChangeShareGrantRoleError = Fetcher.ErrorWrapper<undefined>;
+
+export type ChangeShareGrantRoleVariables = {
+  body: Schemas.ChangeShareGrantRoleRequest;
+  pathParams: ChangeShareGrantRolePathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchChangeShareGrantRole = (
+  variables: ChangeShareGrantRoleVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    undefined,
+    ChangeShareGrantRoleError,
+    Schemas.ChangeShareGrantRoleRequest,
+    {},
+    {},
+    ChangeShareGrantRolePathParams
+  >({
+    url: "/api/v1beta/share-grants/{grantId}",
+    method: "put",
+    ...variables,
+    signal,
+  });
+
+export const useChangeShareGrantRole = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      undefined,
+      ChangeShareGrantRoleError,
+      ChangeShareGrantRoleVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    undefined,
+    ChangeShareGrantRoleError,
+    ChangeShareGrantRoleVariables
+  >({
+    mutationFn: (variables: ChangeShareGrantRoleVariables) =>
+      fetchChangeShareGrantRole(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
 export type DeleteShareGrantPathParams = {
   /**
    * The ID of the share grant to delete
@@ -10823,6 +11210,11 @@ export type QueryOperation =
       variables: GetAssistantVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/assistants/{assistantId}/transfer-recipients";
+      operationId: "listTransferRecipients";
+      variables: ListTransferRecipientsVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/assistants/{assistantId}/usage";
       operationId: "getAssistantUsage";
       variables: GetAssistantUsageVariables | reactQuery.SkipToken;
@@ -10901,6 +11293,11 @@ export type QueryOperation =
       path: "/api/v1beta/me/approval-speech-style";
       operationId: "approvalSpeechStyle";
       variables: ApprovalSpeechStyleVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/me/assistant-pins";
+      operationId: "assistantPins";
+      variables: AssistantPinsVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/me/budget";

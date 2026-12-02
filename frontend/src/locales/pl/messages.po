@@ -395,6 +395,53 @@ msgid "assistant.loading"
 msgstr "Ładowanie asystenta..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+#: src/pages/AssistantEditPage.tsx
+#: src/pages/AssistantsPage.tsx
+msgid "assistant.transfer.action"
+msgstr "Przenieś własność"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.confirmMessage"
+msgstr "Jeśli będziesz kontynuować, {recipientName} przejmie asystenta {assistantName}. Utracisz własność tego asystenta. Twoja nowa rola to {role}."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.confirmTitle"
+msgstr "Zrzec się własności tego asystenta?"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.editor"
+msgstr "edytor"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.empty"
+msgstr "Nie znaleziono pasujących użytkowników."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.error"
+msgstr "Nie udało się przenieść własności."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.lookupError"
+msgstr "Nie udało się wczytać użytkowników."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.search"
+msgstr "Wyszukaj nowego właściciela"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.viewer"
+msgstr "obserwator"
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantChatSpacePage.tsx
 msgid "assistant.unavailable"
 msgstr "Asystent niedostępny"
@@ -1618,6 +1665,36 @@ msgid "assistants.loading"
 msgstr "Ładowanie asystentów..."
 
 #. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.actions"
+msgstr "Działania dla {name}"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.pin"
+msgstr "Przypnij asystenta"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.unpin"
+msgstr "Odepnij asystenta"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.failed"
+msgstr "Nie udało się zmienić przypięcia asystenta. Spróbuj ponownie."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.limit"
+msgstr "Możesz przypiąć maksymalnie {limit} asystentów. Odepnij jednego, aby przypiąć kolejnego."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.openFailed"
+msgstr "Nie udało się otworzyć asystenta. Sprawdź jego dostępność w centrum asystentów i spróbuj ponownie."
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
 msgid "assistants.search.aria"
 msgstr "Szukaj asystentów"
@@ -2778,6 +2855,11 @@ msgstr "Nie wysłano: czeka potwierdzenie"
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "chat.input.audioTranscription.statusWithFile"
 #~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.input.pasteAttachmentFailed"
+msgstr "Nie udało się dodać niektórych wklejonych załączników."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
@@ -4070,6 +4152,7 @@ msgid "cloudNavigationBreadcrumb.selectDrive"
 msgstr "Wybierz dysk, aby przeglądać pliki"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.cancel"
 msgstr ""
@@ -8711,6 +8794,7 @@ msgid "sharing.filter.ariaLabel"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
 #: src/components/ui/Sharing/ShareGrantsList.tsx
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.loading"
@@ -8753,9 +8837,19 @@ msgstr "Wybierz poziom dostępu"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/ShareGrantsList.tsx
+msgid "sharing.role.change"
+msgstr "Rola dostępu dla {displayName}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/ShareGrantsList.tsx
 #: src/components/ui/Sharing/SharingDialog.tsx
 msgid "sharing.role.editor"
 msgstr "Edytor"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SharingDialog.tsx
+msgid "sharing.role.error"
+msgstr "Nie udało się zmienić roli dostępu."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingDialog.tsx

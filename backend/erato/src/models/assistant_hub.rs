@@ -247,7 +247,7 @@ fn ensure_reviewer(config: &AssistantHubConfig, groups: &[String]) -> Result<(),
     Ok(())
 }
 
-async fn validate_source_assistant(
+pub(crate) async fn validate_source_assistant(
     conn: &impl ConnectionTrait,
     subject: &Subject,
     source_assistant_id: Uuid,
@@ -294,6 +294,111 @@ async fn record_event(
     })
     .exec(txn)
     .await?;
+    Ok(())
+}
+
+pub async fn transfer_ownership(
+    conn: &DatabaseConnection,
+    subject: &Subject,
+    source_id: Uuid,
+    recipient_id: Uuid,
+    enable_edit_sharing: bool,
+) -> Result<(), Report> {
+    use crate::db::entity::share_grants;
+    use sea_orm::sea_query::Expr;
+
+    let tx = conn
+        .begin_with_config(Some(IsolationLevel::ReadCommitted), None)
+        .await?;
+    let source = validate_source_assistant(&tx, subject, source_id, true).await?;
+    if source.owner_user_id == recipient_id {
+        return Err(eyre!("Invalid recipient: already the owner"));
+    }
+    Users::find_by_id(recipient_id)
+        .one(&tx)
+        .await?
+        .wrap_err("Recipient not found")?;
+
+    if let Some(hub) = AssistantHubAssistants::find()
+        .filter(assistant_hub_assistants::Column::SourceAssistantId.eq(source_id))
+        .lock_exclusive()
+        .one(&tx)
+        .await?
+    {
+        let snapshots = AssistantHubAssistantVersions::find()
+            .select_only()
+            .column(assistant_hub_assistant_versions::Column::AssistantId)
+            .filter(assistant_hub_assistant_versions::Column::AssistantHubAssistantId.eq(hub.id));
+        Assistants::update_many()
+            .col_expr(assistants::Column::OwnerUserId, Expr::value(recipient_id))
+            .filter(assistants::Column::Id.in_subquery(snapshots.into_query()))
+            .exec(&tx)
+            .await?;
+        // Older versions have no recorded submitter. Capture it before changing owners.
+        AssistantHubAssistantVersions::update_many()
+            .col_expr(
+                assistant_hub_assistant_versions::Column::SubmittedByUserId,
+                Expr::value(source.owner_user_id),
+            )
+            .filter(assistant_hub_assistant_versions::Column::AssistantHubAssistantId.eq(hub.id))
+            .filter(assistant_hub_assistant_versions::Column::SubmittedByUserId.is_null())
+            .exec(&tx)
+            .await?;
+        let mut hub = hub.into_active_model();
+        hub.owner_user_id = Set(recipient_id);
+        hub.update(&tx).await?;
+    }
+
+    let outgoing_id = source.owner_user_id;
+    let mut source = source.into_active_model();
+    source.owner_user_id = Set(recipient_id);
+    source.update(&tx).await?;
+
+    let mut outgoing = Condition::any().add(
+        Condition::all()
+            .add(share_grants::Column::SubjectIdType.eq("id"))
+            .add(share_grants::Column::SubjectId.eq(outgoing_id.to_string())),
+    );
+    let account = Users::find_by_id(outgoing_id)
+        .one(&tx)
+        .await?
+        .wrap_err("Owner not found")?;
+    for directory_id in account
+        .entra_object_id
+        .as_deref()
+        .into_iter()
+        .chain(subject.organization_user_id())
+    {
+        outgoing = outgoing.add(
+            Condition::all()
+                .add(share_grants::Column::SubjectIdType.eq("organization_user_id"))
+                .add(share_grants::Column::SubjectId.eq(directory_id)),
+        );
+    }
+    ShareGrants::delete_many()
+        .filter(share_grants::Column::ResourceType.eq("assistant"))
+        .filter(share_grants::Column::ResourceId.eq(source_id.to_string()))
+        .filter(share_grants::Column::SubjectType.eq("user"))
+        .filter(outgoing)
+        .exec(&tx)
+        .await?;
+    share_grant::insert_share_grant(
+        &tx,
+        enable_edit_sharing,
+        "assistant".into(),
+        source_id.to_string(),
+        "user".into(),
+        "id".into(),
+        outgoing_id.to_string(),
+        if enable_edit_sharing {
+            "editor"
+        } else {
+            "viewer"
+        }
+        .into(),
+    )
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -502,10 +607,14 @@ async fn previous_accepted_version(
         .one(conn)
         .await?
         .wrap_err("Version assistant not found")?;
-    let creator = Users::find_by_id(hub_assistant.owner_user_id)
-        .one(conn)
-        .await?
-        .wrap_err("Assistant hub creator not found")?;
+    let creator = Users::find_by_id(
+        version
+            .submitted_by_user_id
+            .unwrap_or(hub_assistant.owner_user_id),
+    )
+    .one(conn)
+    .await?
+    .wrap_err("Assistant hub creator not found")?;
 
     Ok(Some(HubVersionRecord {
         hub_assistant,
@@ -657,6 +766,7 @@ pub async fn submit_version(
         category_ids: Set(normalize_text_vec(profile.category_ids)),
         keywords: Set(normalize_text_vec(profile.keywords)),
         diff_summary: Set(diff_summary),
+        submitted_by_user_id: Set(Some(hub_assistant.owner_user_id)),
         submitted_at: Set(now),
         reviewed_at: Set(None),
         withdrawn_at: Set(None),
@@ -668,10 +778,14 @@ pub async fn submit_version(
     let version = AssistantHubAssistantVersions::insert(version)
         .exec_with_returning(&transaction)
         .await?;
-    let creator = Users::find_by_id(hub_assistant.owner_user_id)
-        .one(&transaction)
-        .await?
-        .wrap_err("Assistant hub creator not found")?;
+    let creator = Users::find_by_id(
+        version
+            .submitted_by_user_id
+            .unwrap_or(hub_assistant.owner_user_id),
+    )
+    .one(&transaction)
+    .await?
+    .wrap_err("Assistant hub creator not found")?;
 
     for grant in audience_grants {
         share_grant::insert_share_grant(
@@ -851,10 +965,14 @@ async fn records_for_versions(
             .one(conn)
             .await?
             .wrap_err("Version assistant not found")?;
-        let creator = Users::find_by_id(hub_assistant.owner_user_id)
-            .one(conn)
-            .await?
-            .wrap_err("Assistant hub creator not found")?;
+        let creator = Users::find_by_id(
+            version
+                .submitted_by_user_id
+                .unwrap_or(hub_assistant.owner_user_id),
+        )
+        .one(conn)
+        .await?
+        .wrap_err("Assistant hub creator not found")?;
         records.push(HubVersionRecord {
             hub_assistant,
             version,

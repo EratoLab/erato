@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { AssistantForm } from "@/components/ui/Assistant/AssistantForm";
+import { TransferOwnershipDialog } from "@/components/ui/Assistant/TransferOwnershipDialog";
 import { ASSISTANT_SAVE_TOAST_KEY } from "@/components/ui/Assistant/assistantSaveToast";
 import { Card } from "@/components/ui/Container/Card";
 import { PageHeader } from "@/components/ui/Container/PageHeader";
@@ -68,6 +69,7 @@ export default function AssistantEditPage() {
   const { id } = useParams<{ id: string }>();
   const { containerClasses, horizontalPadding } =
     usePageAlignment("assistants");
+  const [transferOpen, setTransferOpen] = useState(false);
   const [isSharingDialogOpen, setIsSharingDialogOpen] = useState(false);
 
   // Fetch assistant data
@@ -276,7 +278,6 @@ export default function AssistantEditPage() {
       {/* Content */}
       <div className={clsx("flex-1 overflow-auto", horizontalPadding)}>
         <div className={clsx("py-6", containerClasses)}>
-          {/* Share button - always shown since we only reach this code if can_edit is true */}
           <div className="mb-4 flex justify-end gap-2">
             {enabled && usageViewEnabled && (
               <Button
@@ -290,7 +291,7 @@ export default function AssistantEditPage() {
                 })}
               </Button>
             )}
-            {hubConfig?.enabled && (
+            {assistant.can_transfer_ownership && hubConfig?.enabled && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -303,14 +304,28 @@ export default function AssistantEditPage() {
                 })}
               </Button>
             )}
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ShareIcon className="size-4" />}
-              onClick={() => setIsSharingDialogOpen(true)}
-            >
-              {t({ id: "sharing.button.share", message: "Share" })}
-            </Button>
+            {assistant.can_transfer_ownership && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setTransferOpen(true)}
+              >
+                {t({
+                  id: "assistant.transfer.action",
+                  message: "Transfer ownership",
+                })}
+              </Button>
+            )}
+            {assistant.can_share && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ShareIcon className="size-4" />}
+                onClick={() => setIsSharingDialogOpen(true)}
+              >
+                {t({ id: "sharing.button.share", message: "Share" })}
+              </Button>
+            )}
           </div>
 
           <Card variant="surface" size="xl">
@@ -331,7 +346,14 @@ export default function AssistantEditPage() {
       </div>
 
       {/* Sharing dialog */}
-      {id && (
+      {transferOpen && (
+        <TransferOwnershipDialog
+          assistant={assistant}
+          onClose={() => setTransferOpen(false)}
+          onTransferred={() => navigate("/assistants")}
+        />
+      )}
+      {id && assistant.can_share && (
         <SharingErrorBoundary onReset={() => setIsSharingDialogOpen(false)}>
           <SharingDialog
             isOpen={isSharingDialogOpen}

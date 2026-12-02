@@ -1949,6 +1949,7 @@ pub async fn get_frequent_assistants(
     owner_user_id: &str,
     limit: u64,
     days: u32,
+    hub_enabled: bool,
 ) -> Result<Vec<FrequentAssistant>, Report> {
     // Use raw SQL to efficiently query and group by assistant_id
     // This query:
@@ -1970,23 +1971,27 @@ pub async fn get_frequent_assistants(
             sea_orm::DatabaseBackend::Postgres,
             POSTGRES_QUERY_FREQUENT_ASSISTANTS,
             r#"
-                SELECT 
-                    (assistant_configuration->>'assistant_id')::uuid as assistant_id,
-                    COUNT(*) as usage_count
-                FROM chats
-                WHERE owner_user_id = $1
-                    AND assistant_configuration IS NOT NULL
-                    AND assistant_configuration->>'assistant_id' IS NOT NULL
-                    AND (assistant_configuration #>> '{provenance,kind}') IS DISTINCT FROM 'delegation'
-                    AND created_at >= $2
-                GROUP BY assistant_configuration->>'assistant_id'
-                ORDER BY usage_count DESC
+                SELECT a.id AS assistant_id, COUNT(*) AS usage_count
+                FROM chats c
+                LEFT JOIN assistant_hub_assistant_versions old ON old.assistant_id = c.assistant_id
+                LEFT JOIN assistant_hub_assistant_versions live
+                  ON live.assistant_hub_assistant_id = old.assistant_hub_assistant_id
+                  AND live.is_current_published_version AND live.is_published AND live.status = $6
+                JOIN assistants a ON a.id = CASE WHEN old.id IS NULL THEN c.assistant_id ELSE live.assistant_id END
+                WHERE c.owner_user_id = $1 AND c.created_at >= $2
+                  AND (c.assistant_configuration #>> '{provenance,kind}') IS DISTINCT FROM 'delegation'
+                  AND (old.id IS NULL OR $4) AND a.archived_at IS NULL
+                  AND (a.owner_user_id::text = $1 OR a.id = ANY($5))
+                GROUP BY a.id ORDER BY usage_count DESC, a.id
                 LIMIT $3
             "#,
             vec![
                 owner_user_id.into(),
                 cutoff_date.into(),
                 sea_orm::Value::BigInt(Some(limit as i64)),
+                hub_enabled.into(),
+                super::share_grant::shared_assistant_ids(conn, subject).await?.into(),
+                super::assistant_hub::STATUS_REVIEW_ACCEPTED.into(),
             ],
         ))
         .all(conn)

@@ -3,8 +3,9 @@ use crate::models::file_capability::{
     FileCapability, find_file_capability_by_filename, get_file_capabilities,
 };
 use crate::models::file_upload::proxied_preview_url_for_file;
-use crate::models::{assistant, share_grant};
+use crate::models::{assistant, assistant_hub, share_grant};
 use crate::policy::engine::PolicyEngine;
+use crate::policy::prelude::{Action, Resource, authorize};
 use crate::server::api::v1beta::me_profile_middleware::MeProfile;
 use crate::services::file_storage::is_missing_permissions_error;
 use crate::services::sentry::log_internal_server_error;
@@ -20,6 +21,29 @@ use std::collections::HashSet;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::models::assistant::FileInfo;
+
+async fn can_transfer_ownership(
+    state: &AppState,
+    me: &MeProfile,
+    id: Uuid,
+    owner: Uuid,
+) -> Result<bool, StatusCode> {
+    Ok(state.config.assistants.enabled
+        && owner.to_string() == me.id
+        && !assistant_hub::is_hub_version_assistant(&state.db, id)
+            .await
+            .map_err(log_internal_server_error)?)
+}
+
+async fn can_share(policy: &PolicyEngine, me: &MeProfile, id: Uuid) -> bool {
+    authorize!(
+        policy,
+        &me.to_subject(),
+        &Resource::Assistant(id.to_string()),
+        Action::Share
+    )
+    .is_ok()
+}
 
 /// An assistant model
 #[derive(Debug, Serialize, ToSchema)]
@@ -66,6 +90,8 @@ pub struct Assistant {
     ///
     /// This is true for the owner and users with an editor share grant.
     pub can_edit: bool,
+    pub can_share: bool,
+    pub can_transfer_ownership: bool,
 }
 
 /// An assistant with its associated files
@@ -205,6 +231,9 @@ pub struct ListAssistantsQuery {
     /// Whether to include archived assistants. Defaults to false.
     #[serde(default)]
     pub include_archived: bool,
+    /// Include current Hub publications in the shared assistant listing.
+    #[serde(default)]
+    pub include_published: bool,
 }
 
 fn default_sharing_relation() -> String {
@@ -619,6 +648,14 @@ pub async fn create_assistant(
                     created_at: assistant_with_files.created_at,
                     updated_at: assistant_with_files.updated_at,
                     archived_at: assistant_with_files.archived_at,
+                    can_share: can_share(&policy, &me_user, assistant_with_files.id).await,
+                    can_transfer_ownership: can_transfer_ownership(
+                        &app_state,
+                        &me_user,
+                        assistant_with_files.id,
+                        assistant_with_files.owner_user_id,
+                    )
+                    .await?,
                     can_edit: assistant::can_subject_edit_assistant(
                         &policy,
                         &me_user.to_subject(),
@@ -666,17 +703,28 @@ pub async fn list_assistants(
     }
 
     // Get all assistants for the user with the specified filter
-    let assistants = assistant::get_user_assistants(
+    let (assistants, publications) = assistant::list_user_assistants(
         &app_state.db,
-        &policy,
         &me_user.to_subject(),
         &query.sharing_relation,
         query.include_archived,
+        query.include_published && app_state.config.assistant_hub.enabled,
     )
     .await
     .map_err(log_internal_server_error)?;
 
     let assistant_ids: Vec<_> = assistants.iter().map(|assistant| assistant.id).collect();
+    let shareable_ids: HashSet<_> = policy
+        .filter_authorized_ids(
+            &me_user.to_subject(),
+            crate::policy::types::ResourceKind::Assistant,
+            &assistant_ids,
+            Action::Share,
+        )
+        .await
+        .map_err(log_internal_server_error)?
+        .into_iter()
+        .collect();
     let editable_ids: HashSet<_> = policy
         .filter_authorized_ids(
             &me_user.to_subject(),
@@ -715,7 +763,11 @@ pub async fn list_assistants(
             created_at: assistant.created_at,
             updated_at: assistant.updated_at,
             archived_at: assistant.archived_at,
-            can_edit: editable_ids.contains(&assistant.id),
+            can_transfer_ownership: app_state.config.assistants.enabled
+                && assistant.owner_user_id.to_string() == me_user.id,
+            can_share: !publications.contains(&assistant.id)
+                && shareable_ids.contains(&assistant.id),
+            can_edit: !publications.contains(&assistant.id) && editable_ids.contains(&assistant.id),
         });
     }
 
@@ -862,6 +914,14 @@ async fn assistant_detail_response(
             created_at: assistant_with_files.created_at,
             updated_at: assistant_with_files.updated_at,
             archived_at: assistant_with_files.archived_at,
+            can_share: can_share(&policy, &me_user, assistant_with_files.id).await,
+            can_transfer_ownership: can_transfer_ownership(
+                &app_state,
+                &me_user,
+                assistant_with_files.id,
+                assistant_with_files.owner_user_id,
+            )
+            .await?,
             can_edit: assistant::can_subject_edit_assistant(
                 &policy,
                 &me_user.to_subject(),
@@ -1114,6 +1174,14 @@ pub async fn update_assistant(
                 created_at: assistant_with_files.created_at,
                 updated_at: assistant_with_files.updated_at,
                 archived_at: assistant_with_files.archived_at,
+                can_share: can_share(&policy, &me_user, assistant_with_files.id).await,
+                can_transfer_ownership: can_transfer_ownership(
+                    &app_state,
+                    &me_user,
+                    assistant_with_files.id,
+                    assistant_with_files.owner_user_id,
+                )
+                .await?,
                 can_edit: assistant::can_subject_edit_assistant(
                     &policy,
                     &me_user.to_subject(),

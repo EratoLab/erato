@@ -114,6 +114,27 @@ fn create_graph_client(access_token: &str) -> GraphClient {
     )
 }
 
+pub(super) async fn ensure_selectable_user(me: &MeProfile, id: &str) -> Result<(), StatusCode> {
+    let response = create_graph_client(get_access_token(me)?)
+        .user(id)
+        .get_user()
+        .select(&["id"])
+        .send()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if !response.status().is_success() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let user = response
+        .json::<GroupMemberItem>()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if user.id != id {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(())
+}
+
 /// Fetch all groups the current user belongs to using transitive_member_of.
 /// Returns a Vec of group IDs.
 async fn fetch_user_groups(client: &GraphClient) -> Result<Vec<String>, StatusCode> {

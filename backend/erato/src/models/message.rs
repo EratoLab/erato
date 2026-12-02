@@ -179,6 +179,31 @@ pub struct InputParameters {
     /// the chat keeps to it when a turn is unclear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken_language: Option<String>,
+    /// The spoken reply this message answers, when the user stopped or
+    /// talked over its voice before the end. Never shown; one stored in
+    /// another shape reads as none rather than hiding the rest.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable_or_none"
+    )]
+    pub interrupted_reply: Option<InterruptedReply>,
+}
+
+/// What the user heard of a spoken reply whose voice they cut off.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InterruptedReply {
+    /// The reply, as the server checked it.
+    pub reply_id: Uuid,
+    /// What the voice had said, in its words, as the model is told.
+    pub heard: String,
+    /// The reply's spoken parts as heard: those the voice reached, the last
+    /// up to where it was. The model sees only these of them.
+    #[serde(default)]
+    pub spoken: Vec<String>,
+    /// The reply wrote no written part, so its text parts are what it said.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_spoken: bool,
 }
 
 /// The marker on a delivered task result's user row.
@@ -481,6 +506,10 @@ pub struct GenerationMetadata {
     /// Whether this generation was stopped before natural completion
     #[serde(skip_serializing_if = "Option::is_none")]
     pub was_aborted: Option<bool>,
+    /// The reply wrote no written part: its text is what its voice said,
+    /// kept as text so the message is never empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_spoken: Option<bool>,
     /// Error information if generation failed
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<GenerationErrorType>,
@@ -2245,6 +2274,10 @@ pub struct ContentPartTurnInstructionMarker {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub language: Option<String>,
+    /// For `interrupted_reply`: what the user heard of the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub heard: Option<String>,
 }
 
 /// A type name stored in a snapshot. One the backend no longer knows still
@@ -3130,18 +3163,30 @@ pub fn get_input_mentioned_assistant_ids_from_message(
 pub fn get_input_delegation_run_mode_from_message(
     message: &messages::Model,
 ) -> Result<Option<DelegationRunMode>, Report> {
+    Ok(input_parameters_of(message)?.and_then(|parameters| parameters.delegation_run_mode))
+}
+
+/// What the user heard of the spoken reply a user message answers, when they
+/// cut its voice off.
+pub fn get_input_interrupted_reply_from_message(
+    message: &messages::Model,
+) -> Result<Option<InterruptedReply>, Report> {
+    Ok(input_parameters_of(message)?.and_then(|parameters| parameters.interrupted_reply))
+}
+
+fn input_parameters_of(message: &messages::Model) -> Result<Option<InputParameters>, Report> {
     let Some(input_params_json) = &message.input_parameters else {
         return Ok(None);
     };
-    let input_params: InputParameters =
-        serde_json::from_value(input_params_json.clone()).map_err(|e| {
+    serde_json::from_value(input_params_json.clone())
+        .map(Some)
+        .map_err(|e| {
             eyre!(
                 "Failed to parse input parameters for message {}: {}",
                 message.id,
                 e
             )
-        })?;
-    Ok(input_params.delegation_run_mode)
+        })
 }
 
 /// Resolve a provider for a user message branch by checking the assistant response that follows

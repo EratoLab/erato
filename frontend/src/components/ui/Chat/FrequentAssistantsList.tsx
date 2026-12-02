@@ -1,11 +1,17 @@
+import { skipToken } from "@tanstack/react-query";
 import { memo } from "react";
 import { useNavigate } from "react-router-dom";
 
+import {
+  assistantMenuLabel,
+  sidebarAssistants,
+  useAssistantPins,
+} from "@/hooks/useAssistantPins";
 import { useFrequentAssistants } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { getAssistantUrl } from "@/utils/chat/urlUtils";
 import { createLogger } from "@/utils/debugLogger";
 
-import { InteractiveContainer } from "../Container/InteractiveContainer";
+import { DropdownMenu } from "../Controls/DropdownMenu";
 import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 
 const logger = createLogger("UI", "FrequentAssistantsList");
@@ -18,33 +24,10 @@ export interface FrequentAssistantsListProps {
   onAssistantSelect?: (assistantId: string) => void;
   /** Maximum number of assistants to display */
   limit?: number;
+  showRecent?: boolean;
   /** Whether to render a divider after the list content */
   showBottomDivider?: boolean;
 }
-
-const AssistantItem = memo<{
-  name: string;
-  onSelect: () => void;
-}>(({ name, onSelect }) => (
-  // Horizontal inset comes from the sidebar's shared wrapper, not from here.
-  <div className="py-1">
-    <InteractiveContainer
-      useDiv={true}
-      onClick={onSelect}
-      className="sidebar-label-col-geometry flex items-center gap-3 rounded-[var(--theme-radius-control)] py-2 pr-3 text-left hover:bg-theme-bg-hover"
-    >
-      <span
-        className="flex-1 truncate font-medium text-theme-fg-primary"
-        title={name}
-      >
-        {name}
-      </span>
-    </InteractiveContainer>
-  </div>
-));
-
-// eslint-disable-next-line lingui/no-unlocalized-strings
-AssistantItem.displayName = "AssistantItem";
 
 /**
  * FrequentAssistantsList component
@@ -57,15 +40,23 @@ export const FrequentAssistantsList = memo<FrequentAssistantsListProps>(
     onAssistantSelect,
     limit = FREQUENT_ASSISTANTS_LIMIT,
     showBottomDivider = false,
+    showRecent = true,
   }) => {
     const navigate = useNavigate();
 
-    // Fetch frequent assistants
-    const { data, isLoading, error } = useFrequentAssistants({
-      queryParams: { limit },
-    });
-
-    const assistants = data?.assistants ?? [];
+    const { pins, menu, open } = useAssistantPins();
+    const { data, isLoading } = useFrequentAssistants(
+      showRecent
+        ? {
+            queryParams: { limit: limit + pins.length },
+          }
+        : skipToken,
+    );
+    const assistants = sidebarAssistants(
+      pins,
+      showRecent ? (data?.assistants ?? []) : [],
+      limit,
+    );
 
     // Handle assistant click - navigate to assistant's chat space
     const handleAssistantClick = (assistantId: string) => {
@@ -79,11 +70,6 @@ export const FrequentAssistantsList = memo<FrequentAssistantsListProps>(
       }
       navigate(getAssistantUrl(assistantId));
     };
-
-    // Don't render section if loading failed
-    if (error) {
-      return null;
-    }
 
     // If there is no content, render nothing (prevents extra separators)
     const hasVisibleContent = isLoading || assistants.length > 0;
@@ -100,18 +86,22 @@ export const FrequentAssistantsList = memo<FrequentAssistantsListProps>(
           </div>
         )}
 
-        {/* Assistants list - only show if we have assistants */}
-        {!isLoading && assistants.length > 0 && (
-          <>
-            {assistants.map((assistant) => (
-              <AssistantItem
-                key={assistant.id}
-                name={assistant.name}
-                onSelect={() => handleAssistantClick(assistant.id)}
-              />
-            ))}
-          </>
-        )}
+        {assistants.map((assistant) => (
+          <div key={assistant.id} className="flex items-center py-1">
+            <button
+              type="button"
+              className="sidebar-label-col-geometry min-w-0 flex-1 truncate rounded-[var(--theme-radius-control)] py-2 pr-3 text-left font-medium text-theme-fg-primary hover:bg-theme-bg-hover"
+              title={assistant.name}
+              onClick={() => void open(assistant.id, handleAssistantClick)}
+            >
+              {assistant.name}
+            </button>
+            <DropdownMenu
+              triggerAriaLabel={assistantMenuLabel(assistant.name)}
+              items={menu(assistant.id).items}
+            />
+          </div>
+        ))}
 
         {showBottomDivider && (
           <div className="my-1 border-t border-theme-border transition-opacity duration-200" />

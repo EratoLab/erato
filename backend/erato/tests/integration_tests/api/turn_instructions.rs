@@ -212,6 +212,99 @@ async fn a_natural_reply_is_spoken_short_and_kept_complete_in_the_chat(pool: Poo
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_reply_cut_off_is_seen_up_to_what_was_heard_and_the_next_turn_says_so(
+    pool: Pool<Postgres>,
+) {
+    let recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    for (asked, later, reply) in [
+        ("Wann ist der Termin?", "Und danach?", SPLIT_REPLY),
+        ("Und danach?", "Und dann?", &["Nichts mehr."][..]),
+        ("Und dann?", "", &["Gut."][..]),
+    ] {
+        let recorded = recorder.clone();
+        let later: Vec<&str> = [later].into_iter().filter(|l| !l.is_empty()).collect();
+        mocks.mock(move |when, then| {
+            when.post()
+                .path("/v1/chat/completions")
+                .matcher(BodyContainsMatcher::new(&[asked], &later))
+                .matcher(recorded);
+            then.status(StatusCode::OK)
+                .headers([("Content-Type", "text/event-stream")])
+                .bytes_stream_with_delays(build_openai_text_streaming_response(reply));
+        });
+    }
+    let (mut config, _llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    let (speech_url, speech) = mock_speech().await;
+    speaking_config(&mut config, speech_url);
+    config.audio_conversational.reply_speech.wording = ReplySpeechWording::Natural;
+    let state = test_app_state(config, pool).await;
+    let server = create_test_server(state.clone());
+
+    let spoken_id = submit(
+        &server,
+        json!({ "user_message": "Wann ist der Termin?", "conversational_audio_back": true }),
+    )
+    .await;
+    let typed_id = submit(
+        &server,
+        json!({
+            "user_message": "Und danach?",
+            "previous_message_id": spoken_id,
+            "interrupted_reply_heard": "Morgen um",
+        }),
+    )
+    .await;
+    // Words the reply's voice never read are ignored.
+    submit(
+        &server,
+        json!({
+            "user_message": "Und dann?",
+            "previous_message_id": typed_id,
+            "conversational_audio_back": true,
+            "interrupted_reply_heard": "Übermorgen",
+        }),
+    )
+    .await;
+
+    let note = "Your previous spoken reply was cut off by the user after: “Morgen um…” They heard";
+    let table = r"| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |";
+    let bodies = recorder.bodies();
+    let of_turn = |asked: &str| {
+        bodies
+            .iter()
+            .find(|body| body.contains(asked))
+            .cloned()
+            .unwrap()
+    };
+    // The typed turn after the cut: the note and the written answer whole;
+    // a typed turn sees no spoken parts.
+    let next = of_turn("Und danach?");
+    assert!(next.contains(note), "{next}");
+    assert!(next.contains(&format!(r#""{table}""#)), "{next}");
+    assert!(!next.contains("zwei"), "{next}");
+    // A spoken turn later reads the reply from the typed turn's saved prompt.
+    let later = of_turn("Und dann?");
+    assert!(later.contains(&format!(r#""{table}""#)), "{later}");
+    assert!(
+        !later.contains("cut off by the user") && !later.contains("zwei"),
+        "{later}"
+    );
+    // The chat keeps the whole reply.
+    assert_eq!(
+        stored_parts(&state, &spoken_id).await,
+        [
+            ("spoken".to_string(), "Morgen um zwei.".to_string()),
+            (
+                "text".to_string(),
+                "| Tag | Zeit |\n|---|---|\n| Mo | 14:00 |".to_string()
+            ),
+        ]
+    );
+    speech.abort();
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn a_precise_reply_keeps_the_spoken_reply_style_and_is_read_as_written(pool: Pool<Postgres>) {
     let recorder = RequestBodyRecorder::new();
     let mut mocks = MockSet::new();
@@ -320,7 +413,7 @@ async fn the_users_choice_and_an_audience_lock_apply_at_turn_time(pool: Pool<Pos
             ExperienceAudience {
                 id: Some("aud-sales".into()),
                 subjects: vec![AudienceSubject::Organization],
-                pinned_assistant_hub_assistant_id: Uuid::new_v4(),
+                pinned_assistant_hub_assistant_id: None,
                 expires_at: None,
                 provenance: None,
                 approval_speech: None,

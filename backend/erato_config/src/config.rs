@@ -1104,7 +1104,8 @@ pub struct AppConfig {
 
     /// Deployment-configured notices for the Settings dialog.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub disclaimers: DisclaimersConfig,
 
     // Starter prompts configuration.
@@ -1281,7 +1282,8 @@ pub struct AppConfig {
 
     // Audience-targeted news in the authenticated browser inbox.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub release_notes: ReleaseNotesConfig,
 
     // The web app's Scheduled page. The page itself is shown when
@@ -5812,11 +5814,11 @@ pub enum McpToolApprovalPreset {
 pub struct FrontendSharingConfig {
     /// Display name, optionally followed by the user's directory email address.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub user_display_mode: SharingUserDisplayMode,
 
     /// Optional guidance on which groups can receive access to an assistant.
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub assistant_group_sharing_notice: Option<String>,
 }
 
@@ -5832,11 +5834,13 @@ pub enum SharingUserDisplayMode {
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct FrontendConfig {
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub sharing: FrontendSharingConfig,
     /// Offer per-chat reasoning effort choices for reasoning-capable models.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub enable_reasoning_effort_picker: bool,
     // Where to find the static web frontend files to serve.
     // Defaults to `./public`
@@ -5927,7 +5931,7 @@ pub struct FrontendConfig {
     // Whether to show the "you are interacting with an AI" notice beneath the chat input.
     // It never shows on phone-sized screens. Defaults to `false`.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     #[facet(erato_config::stability(level = "beta"))]
     #[facet(erato_config::security_relevance(level = "none"))]
     pub show_usage_advisory: bool,
@@ -6015,6 +6019,11 @@ pub struct FrontendConfig {
     #[serde(default = "default_pinned_chats_limit")]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub pinned_chats_limit: u64,
+    /// Maximum number of accessible assistants each user can pin.
+    #[serde(default = "default_pinned_chats_limit")]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
+    pub pinned_assistants_limit: u64,
 
     // Whether to mask model-generated reasoning trace text in the chat UI.
     // When enabled, the visible reasoning title and body are replaced with a
@@ -6072,6 +6081,7 @@ impl Default for FrontendConfig {
             sidebar_chat_history_show_metadata: default_sidebar_chat_history_show_metadata(),
             enable_pinned_chats: false,
             pinned_chats_limit: default_pinned_chats_limit(),
+            pinned_assistants_limit: default_pinned_chats_limit(),
             mask_reasoning_trace_text: false,
             extra_frame_ancestors: Vec::new(),
             allow_any_frame_ancestor: false,
@@ -6349,6 +6359,12 @@ pub struct AssistantsConfig {
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub enable_edit_sharing: bool,
 
+    /// Allow effective editors to manage direct assistant sharing.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
+    pub allow_editors_to_manage_sharing: bool,
+
     /// Whether the direct assistant Share dialog offers the organization target.
     /// Defaults to `true`.
     #[serde(default = "default_assistants_enable_direct_organization_sharing")]
@@ -6409,6 +6425,7 @@ impl Default for AssistantsConfig {
         Self {
             enabled: false,
             tools_menu_description_display: AssistantToolsMenuDescriptionDisplay::default(),
+            allow_editors_to_manage_sharing: false,
             enable_edit_sharing: default_assistants_enable_edit_sharing(),
             enable_direct_organization_sharing:
                 default_assistants_enable_direct_organization_sharing(),
@@ -6769,7 +6786,8 @@ impl DelegationConfig {
 pub struct DelegationAssistantsConfig {
     // Show assistant search beside the composer tools when mentions are available.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub dedicated_picker: bool,
 
     // Whether in-chat delegation to @-mentioned assistants is enabled.
@@ -6781,7 +6799,8 @@ pub struct DelegationAssistantsConfig {
     // Allow a user to select @Any to find relevant assistants for a message.
     // Requires assistant delegation. Defaults to `false`.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub discovery_enabled: bool,
 
     // Maximum number of assistants that can be mentioned in a single message.
@@ -7358,7 +7377,7 @@ pub struct AssistantHubConfig {
     // Defaults to `false`.
     #[serde(default)]
     #[facet(erato_config::stability(level = "stable"))]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub validate_version_semver_format: bool,
 
     // Configured reviewer rules.
@@ -8275,7 +8294,7 @@ pub struct ActionFacetConfig {
     // answer holds exactly one such block and the model proposed nothing, the
     // server proposes the mapped action.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub draft_block_actions: HashMap<String, String>,
 
     // Allowlist of tools the model may call when this action facet is active,
@@ -8488,7 +8507,7 @@ pub struct ClientToolConfig {
     /// through `propose_client_action`. Requires
     /// `requires_client_registration`. Default: `model`.
     #[serde(default, skip_serializing_if = "ClientToolCalledBy::is_model")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub called_by: ClientToolCalledBy,
 
     /// Qualified name of a configured submission tool this server-called tool
@@ -8496,13 +8515,13 @@ pub struct ClientToolConfig {
     /// submission, through this tool's approval. At most one tool follows a
     /// submission. Only for `called_by = "server"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub follows_tool: Option<String>,
 
     /// Calls the server makes of this tool in one answer, whatever their
     /// outcome. Must be 1–20. Default: 5. Only with `follows_tool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub max_calls_per_message: Option<u32>,
 
     /// Qualified names of read tools whose results describe the state a call
@@ -8511,7 +8530,7 @@ pub struct ClientToolConfig {
     /// receipt. Default: the followed submission's `recovery_read_tools`.
     /// Only with `follows_tool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub invalidated_read_tools: Option<Vec<String>>,
 
     /// When the user is asked before a call runs. `user_decision` follows the
@@ -8520,7 +8539,7 @@ pub struct ClientToolConfig {
     /// Always; `none` runs without asking and is left out of the user's
     /// settings. Default: `user_decision`.
     #[serde(default, skip_serializing_if = "ClientToolApproval::is_user_decision")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub approval: ClientToolApproval,
 
     /// Action facet action ids this tool carries out, such as
@@ -8529,7 +8548,7 @@ pub struct ClientToolConfig {
     /// uses it ask every time in that facet. An id belongs to at most one
     /// server-called tool.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub client_actions: Vec<String>,
 }
 
@@ -9016,13 +9035,13 @@ pub struct ClientToolSubmissionConfig {
     /// removes it before the client sees the call. Without it, the answer
     /// ends after a followed change that applied cleanly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub more_steps_key: Option<String>,
     // Replaced by `follows_tool` on the server-called tool. Read only so that
     // load refuses a config that still has the table: serde would drop it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[facet(erato_config::hide_in_docs(hidden = true))]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub apply: Option<UnreadTable>,
 }
 
@@ -10044,14 +10063,31 @@ pub struct AudioConversationalConfig {
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
     pub hesitations: HashMap<String, Vec<String>>,
+    /// Listening words per language tag, usually from a content package: a
+    /// word or two said briefly over the voice ("genau", "mhm, okay") lets it
+    /// go on only when every word is one of these, so a short command such
+    /// as "Stopp" still stops it. A language's list replaces its built-in
+    /// one; German and English have one built in, and in any other language
+    /// without a list every turn over the voice stops it. An entry may be a
+    /// short phrase ("got it"); one holding a stop, refusal, negation,
+    /// condition or question word of the voice commands is dropped with a
+    /// warning. Defaults to the built-in German and English lists.
+    #[serde(
+        default,
+        deserialize_with = "crate::language_words::deserialize_listening_words"
+    )]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "alpha"))]
+    pub listening_words: HashMap<String, Vec<String>>,
     /// Whether the user can start speaking while the voice still reads a
     /// reply, a wait line or an acknowledgement, and the voice yields. An
     /// approval card is not talked over. Defaults to `false`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub talk_over_voice: bool,
-    /// How long, in milliseconds, speech over the voice must last before the
-    /// voice stops. Defaults to `300`; allowed from `200` to `2000`.
+    /// How long, in milliseconds, speech over the voice must last to count as
+    /// a turn. The voice pauses sooner, and goes on if the sound ends before
+    /// this. Defaults to `300`; allowed from `200` to `2000`.
     #[serde(default = "default_talk_over_voice_min_speech_ms")]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub talk_over_voice_min_speech_ms: u32,
@@ -10082,7 +10118,7 @@ pub struct AudioConversationalConfig {
         default,
         deserialize_with = "crate::spoken_language::deserialize_spoken_language"
     )]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
     pub spoken_language: crate::spoken_language::SpokenLanguageConfig,
     /// Whether the reply voice is stored with the message, so it can be
@@ -10129,6 +10165,70 @@ pub const HESITATION_BASE: &[&str] = &[
     "äh", "ähm", "aeh", "aehm", "öh", "öhm", "eh", "ehm", "hm", "mh", "uh", "uhm", "um", "erm",
 ];
 
+/// The listening words of German and English without any setting. "ja" and
+/// "yes" alone over the voice are listening, never an answer: an approval
+/// card is not talked over.
+pub const LISTENING_WORDS_BASE: &[(&str, &[&str])] = &[
+    (
+        "de",
+        &[
+            "ja",
+            "jaja",
+            "jo",
+            "jep",
+            "mhm",
+            "aha",
+            "ah",
+            "ach",
+            "achso",
+            "ach so",
+            "oh",
+            "okay",
+            "ok",
+            "okey",
+            "gut",
+            "genau",
+            "klar",
+            "alles klar",
+            "richtig",
+            "stimmt",
+            "verstehe",
+            "verstanden",
+            "super",
+            "prima",
+            "interessant",
+        ],
+    ),
+    (
+        "en",
+        &[
+            "yes",
+            "yeah",
+            "yep",
+            "yup",
+            "mhm",
+            "uh huh",
+            "mm hmm",
+            "aha",
+            "ah",
+            "oh",
+            "okay",
+            "ok",
+            "right",
+            "alright",
+            "all right",
+            "sure",
+            "got it",
+            "i see",
+            "exactly",
+            "cool",
+            "great",
+            "nice",
+            "interesting",
+        ],
+    ),
+];
+
 pub const TALK_OVER_VOICE_MIN_SPEECH_MS_RANGE: std::ops::RangeInclusive<u32> = 200..=2000;
 
 fn default_talk_over_voice_min_speech_ms() -> u32 {
@@ -10149,6 +10249,7 @@ impl Default for AudioConversationalConfig {
             hesitation_words: Vec::new(),
             hesitation_words_replace_base: false,
             hesitations: HashMap::new(),
+            listening_words: HashMap::new(),
             talk_over_voice: false,
             talk_over_voice_min_speech_ms: default_talk_over_voice_min_speech_ms(),
             wait_lines: Box::default(),
@@ -10190,6 +10291,23 @@ impl AudioConversationalConfig {
             }
         }
         words
+    }
+
+    /// The listening words in use by language: the built-in lists, each
+    /// replaced by the deployment's list of that language, and the
+    /// deployment's other languages.
+    pub fn effective_listening_words(&self) -> HashMap<String, Vec<String>> {
+        let mut by_language: HashMap<String, Vec<String>> = LISTENING_WORDS_BASE
+            .iter()
+            .map(|(language, words)| {
+                let words = words.iter().map(|word| word.to_string()).collect();
+                (language.to_string(), words)
+            })
+            .collect();
+        for (language, words) in &self.listening_words {
+            by_language.insert(language.clone(), words.clone());
+        }
+        by_language
     }
 
     /// Drops hesitation entries that are not one word of letters, saying so:
@@ -10294,17 +10412,29 @@ pub struct TurnInstructionsConfig {
     /// language they spoke. `{language}` is its English name. Unset, a
     /// built-in sentence is used.
     #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub spoken_language: TurnInstructionConfig,
+    /// On the turn after the user stopped or talked over a spoken reply
+    /// before its voice reached the end: says what they heard of it.
+    /// `{heard}` is that part, in the voice's words. Unset, a built-in
+    /// sentence is used.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub interrupted_reply: TurnInstructionConfig,
 }
 
 /// What `turn_instructions.spoken_language` says when it is not set.
 pub const BUILT_IN_SPOKEN_LANGUAGE_INSTRUCTION: &str = "The user spoke {language} in this turn.";
+
+/// What `turn_instructions.interrupted_reply` says when it is not set.
+pub const BUILT_IN_INTERRUPTED_REPLY_INSTRUCTION: &str = "Your previous spoken reply was cut off by the user after: “{heard}” They heard only that part. Respond to what they just said. Don't repeat what they heard; offer the rest only if it still matters.";
 
 impl TurnInstructionsConfig {
     pub fn get(&self, kind: TurnInstructionKind) -> &TurnInstructionConfig {
         match kind {
             TurnInstructionKind::SpokenReply => &self.spoken_reply,
             TurnInstructionKind::SpokenLanguage => &self.spoken_language,
+            TurnInstructionKind::InterruptedReply => &self.interrupted_reply,
         }
     }
 
@@ -10314,6 +10444,14 @@ impl TurnInstructionsConfig {
         self.prompt(TurnInstructionKind::SpokenLanguage)
             .unwrap_or(BUILT_IN_SPOKEN_LANGUAGE_INSTRUCTION)
             .replace("{language}", language)
+    }
+
+    /// The sentence telling the model what the user heard of the reply they
+    /// cut off.
+    pub fn interrupted_reply_text(&self, heard: &str) -> String {
+        self.prompt(TurnInstructionKind::InterruptedReply)
+            .unwrap_or(BUILT_IN_INTERRUPTED_REPLY_INSTRUCTION)
+            .replace("{heard}", heard)
     }
 
     /// The instruction text of `kind`, when it is set and not blank.
@@ -10343,6 +10481,7 @@ pub struct TurnInstructionConfig {
 pub enum TurnInstructionKind {
     SpokenReply,
     SpokenLanguage,
+    InterruptedReply,
 }
 
 const TURN_INSTRUCTION_SETTINGS: &[&str] = &["prompt"];
@@ -10406,7 +10545,7 @@ fn warn_misshaped_approval_speech(schema: &Config) {
 /// Warns for each part of the per-language data a content package brings
 /// that the lenient loaders leave out.
 fn warn_misshaped_language_data(schema: &Config) {
-    let parts: [(&str, Vec<String>); 5] = [
+    let parts: [(&str, Vec<String>); 6] = [
         (
             "Spoken number word",
             crate::spoken::misshaped_number_words(schema),
@@ -10426,6 +10565,10 @@ fn warn_misshaped_language_data(schema: &Config) {
         (
             "Hesitation words",
             crate::language_words::misshaped_hesitations(schema),
+        ),
+        (
+            "Listening words",
+            crate::language_words::misshaped_listening_words(schema),
         ),
     ];
     for (what, dropped) in parts {
@@ -10475,6 +10618,17 @@ mod turn_instructions_tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn the_interrupted_reply_note_quotes_what_was_heard_and_can_be_reworded() {
+        let built_in = load("").unwrap().interrupted_reply_text("Morgen um…");
+        assert!(built_in.contains("after: “Morgen um…” They"), "{built_in}");
+        let reworded = load("[interrupted_reply]\nprompt = \"Heard: {heard}\"").unwrap();
+        assert_eq!(
+            reworded.interrupted_reply_text("Morgen um"),
+            "Heard: Morgen um"
+        );
     }
 
     #[test]
@@ -13353,7 +13507,8 @@ pub struct ModelCapabilities {
     pub cost_input_tokens_per_1m: Option<f64>,
     /// Optional price per 1 million cache-read input tokens in the budget currency.
     #[serde(default, deserialize_with = "deserialize_cached_input_rate")]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub cost_cached_input_tokens_per_1m: Option<f64>,
     // Price per 1 million output tokens (unit-less)
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
@@ -13443,8 +13598,9 @@ pub struct ModelSettings {
     pub reasoning_effort: Option<ModelReasoningEffort>,
     /// Ordered provider-compatible choices. An empty list disables the picker.
     #[serde(default, deserialize_with = "deserialize_effort_options")]
-    #[facet(erato_config::introduced_in(version = "0.9.0", under = "chat_provider"))]
-    #[facet(erato_config::introduced_in(version = "0.9.0", under = "chat_providers"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0", under = "chat_provider"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0", under = "chat_providers"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub reasoning_effort_options: Option<Vec<ModelReasoningEffort>>,
     // Optional verbosity setting for supported models.
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "chat_provider"))]
@@ -13497,12 +13653,14 @@ pub struct BudgetConfig {
     /// Reject new generations at the personal budget limit when budget tracking is enabled.
     /// Defaults to `false` in this release. The default will change to `true` in a future release.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub enforce_limit: bool,
 
     /// Let an admitted request finish even if it reaches the budget limit. Defaults to `true`.
     #[serde(default = "default_allow_request_to_finish")]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub allow_request_to_finish: bool,
 
     // The maximum budget amount per budget period (unit-less).
@@ -13529,12 +13687,14 @@ pub struct BudgetConfig {
 
     /// Settings for the read-only Budget tab in web Settings.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub frontend_tab: BudgetFrontendTabConfig,
 
     /// Prices keyed by the exact model or deployment identifier used for budget accounting.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub model_rates: HashMap<String, BudgetModelRate>,
 }
 
@@ -13542,20 +13702,20 @@ pub struct BudgetConfig {
 pub struct BudgetFrontendTabConfig {
     /// Show the Budget tab when budget tracking is enabled. Defaults to `false`.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub enabled: bool,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Clone, Facet, HeapSize)]
 pub struct BudgetModelRate {
     /// Price per 1 million prompt tokens in the budget currency.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub cost_input_tokens_per_1m: f64,
     /// Optional price per 1 million cache-read input tokens in the budget currency.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub cost_cached_input_tokens_per_1m: Option<f64>,
     /// Price per 1 million completion tokens in the budget currency.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub cost_output_tokens_per_1m: f64,
 }
 

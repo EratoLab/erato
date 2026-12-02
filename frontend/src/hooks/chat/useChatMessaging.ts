@@ -49,7 +49,11 @@ import {
   speechFailed,
   spokenPartBegins,
   spokenPartEnds,
+  forgetInterruptedReply,
+  putBackInterruptedReply,
   stopSpeechPlayback,
+  stopSpeechPlaybackByUser,
+  takeInterruptedReply,
   useSpeechPlayback,
   writtenPartArrives,
 } from "@/hooks/audio/speechPlayback";
@@ -1017,7 +1021,7 @@ export function useChatMessaging(
 
   // For backward compatibility with tests
   const cancelMessage = useCallback(() => {
-    stopSpeechPlayback();
+    stopSpeechPlaybackByUser();
     const preparation = preparationAbortByKeyRef.current[streamKey];
     if (preparation) {
       // Nothing has reached the server yet; sendMessage rolls the send back.
@@ -1307,6 +1311,7 @@ export function useChatMessaging(
     // The null -> saved-chat transition belongs to the same conversational turn.
     if (speechChatIdRef.current && speechChatIdRef.current !== chatId) {
       stopSpeechPlayback();
+      forgetInterruptedReply();
       stopReadAloud();
     }
     speechChatIdRef.current = chatId;
@@ -2561,6 +2566,9 @@ export function useChatMessaging(
           ? takeSpokenTurnLanguage()
           : undefined;
         if (spokenLanguage) requestBody.spoken_language = spokenLanguage;
+        const interruptedReplyHeard = takeInterruptedReply(previousMessageId);
+        if (interruptedReplyHeard)
+          requestBody.interrupted_reply_heard = interruptedReplyHeard;
         beginSpeechResponse(streamKey);
         if (useSpeechPlayback.getState().spokenTurn === streamKey)
           beginWaitTurn(streamKey, { language: voiceTurnLanguage() });
@@ -2641,6 +2649,10 @@ export function useChatMessaging(
                 );
                 return;
               }
+            } else if (interruptedReplyHeard && previousMessageId) {
+              // Refused or lost before the server kept the message: a draft
+              // sent again still answers that reply.
+              putBackInterruptedReply(previousMessageId, interruptedReplyHeard);
             }
 
             // A 409 `generation_running` arrives BEFORE any streaming starts,

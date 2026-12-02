@@ -17,6 +17,9 @@ pub enum TurnInstruction {
     Builtin(BuiltinTurnInstruction),
     /// The language the user spoke this turn in, as a code such as `de`.
     SpokenLanguage(String),
+    /// What the user heard of the reply this turn answers, whose voice they
+    /// stopped before its end.
+    InterruptedReply(String),
 }
 
 impl TurnInstruction {
@@ -27,6 +30,9 @@ impl TurnInstruction {
             Self::SpokenLanguage(_) => {
                 StoredTurnInstructionKind::Known(TurnInstructionKind::SpokenLanguage)
             }
+            Self::InterruptedReply(_) => {
+                StoredTurnInstructionKind::Known(TurnInstructionKind::InterruptedReply)
+            }
         }
     }
 
@@ -34,6 +40,14 @@ impl TurnInstruction {
     pub fn language(&self) -> Option<&str> {
         match self {
             Self::SpokenLanguage(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// What a [`TurnInstruction::InterruptedReply`] says was heard.
+    pub fn heard(&self) -> Option<&str> {
+        match self {
+            Self::InterruptedReply(heard) => Some(heard),
             _ => None,
         }
     }
@@ -181,7 +195,13 @@ pub enum AbstractChatSequencePart {
     CurrentUserContent { content: String },
 
     /// Reference to a previous assistant message in the chat history
-    PreviousAssistantMessage { message_id: Uuid },
+    PreviousAssistantMessage {
+        message_id: Uuid,
+        /// What the user heard of it, when they cut its voice off: it is
+        /// replayed with its spoken parts only as heard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        heard: Option<crate::models::message::InterruptedReply>,
+    },
 
     /// Reference point for reconstructing history from generation_input_messages
     HistoricMessagesFromGenerationInputMessages { message_id: Uuid },

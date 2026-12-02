@@ -36,6 +36,7 @@ import {
   hesitationMatcher,
   hesitationWordsFor,
 } from "@/hooks/audio/hesitations";
+import { listeningMatcher } from "@/hooks/audio/listeningWords";
 import {
   classifyOverVoiceTurn,
   repeatsWaitLine,
@@ -44,17 +45,18 @@ import {
   configureVoiceOutput,
   configureVoiceStart,
   holdConversationAudio,
-  lowerVoice,
   openConversationAudio,
 } from "@/hooks/audio/pcmPlayback";
 import { setReadAloudAudioModeActive } from "@/hooks/audio/readAloud";
 import { takeSpeechEnd } from "@/hooks/audio/speechEnd";
 import {
   unlockSpeechPlayback,
+  hushVoice,
   pauseSpeechPlayback,
   replySoundedAtPause,
   resumeSpeechPlayback,
   stopSpeechPlayback,
+  stopSpeechPlaybackByUser,
   useSpeechPlayback,
   voiceTextAtPause,
 } from "@/hooks/audio/speechPlayback";
@@ -168,7 +170,10 @@ import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { useAccentColors } from "@/lib/shell/useThemeColors";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
-import { primaryLanguage } from "@/lib/toolCallGist/spokenLanguageData";
+import {
+  byLanguageTag,
+  primaryLanguage,
+} from "@/lib/toolCallGist/spokenLanguageData";
 import { useChatSession } from "@/providers/ChatProvider";
 import {
   useUploadFeature,
@@ -189,6 +194,7 @@ import {
 } from "@/utils/chat/assistantMentions";
 import { appendBlockToDraft } from "@/utils/chat/markdownQuote";
 import { resolveChatSendErrorMessage } from "@/utils/chatSendErrorMessage";
+import { readClipboardSelection } from "@/utils/clipboardSelection";
 import { createLogger } from "@/utils/debugLogger";
 import { disambiguatePastedImageFileNames } from "@/utils/file/disambiguatePastedImageFileNames";
 import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
@@ -649,6 +655,7 @@ export const ChatInput = ({
   const dictationTargetRef = useRef<DictationTarget | null>(null);
   const scrollTextareaToEndRef = useRef(false);
   // Add state for file button processing
+  const [isPastingFiles, setIsPastingFiles] = useState(false);
   const [isFileButtonProcessing, setIsFileButtonProcessing] = useState(false);
   const pendingSelectedFacetIdsRef = useRef<string[] | null>(null);
   // Compose session for which the user interactively chose facets. Once set,
@@ -761,6 +768,7 @@ export const ChatInput = ({
     voiceStartMaxWaitMs,
     hesitationWords,
     hesitationsByLanguage,
+    listeningWordsByLanguage,
     talkOverVoice,
     talkOverVoiceMinSpeechMs,
     voiceMediaStreamOutput,
@@ -780,6 +788,14 @@ export const ChatInput = ({
         ),
       ),
     [hesitationLanguage, hesitationWords, hesitationsByLanguage],
+  );
+  const isListeningOnly = useMemo(
+    () =>
+      listeningMatcher(
+        byLanguageTag(listeningWordsByLanguage, hesitationLanguage),
+        isHesitationOnly,
+      ),
+    [hesitationLanguage, isHesitationOnly, listeningWordsByLanguage],
   );
   useEffect(() => {
     configureVoiceStart({
@@ -908,7 +924,10 @@ export const ChatInput = ({
   );
   const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
   const isComposerBlocked =
-    efforts.saving || isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
+    isPastingFiles ||
+    efforts.saving ||
+    isAnyTokenLimitExceeded ||
+    effectiveSizeLimit !== null;
   const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
     ? "tokens"
     : effectiveSizeLimit?.kind;
@@ -1112,6 +1131,7 @@ export const ChatInput = ({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    speechOverVoiceMs,
   } = useAudioDictationRecorder({
     enabled: audioDictationEnabled || audioConversationalEnabled,
     mode: isAudioMode ? "conversational" : "dictation",
@@ -1127,7 +1147,7 @@ export const ChatInput = ({
     voiceSpeaking: overVoiceSpeaking,
     overVoiceMinSpeechMs: talkOverVoiceMinSpeechMs,
     onSpeechOverVoice: handleSpeechOverVoice,
-    onVoiceLowered: lowerVoice,
+    onVoicePaused: hushVoice,
     chatId,
     onTurnLanguage: handleTurnLanguage,
     onStoppedByHiddenPage: handleStoppedByHiddenPage,
@@ -2454,6 +2474,7 @@ export const ChatInput = ({
     disabled ||
     isUploading ||
     isFileButtonProcessing ||
+    isPastingFiles ||
     isRecording ||
     isRecordingUpload;
   const isDisabled = composeLocked || sendLocked;
@@ -2482,41 +2503,87 @@ export const ChatInput = ({
     attachedFiles.some(isAudioTranscriptionAttachment);
 
   const handleTextareaPaste = useCallback(
-    (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
-      if (composeLocked || !externalUploadFiles) {
-        return;
-      }
-
-      const imageFiles = Array.from(event.clipboardData.items)
-        .filter(
-          (item) =>
-            item.kind === "file" &&
-            // eslint-disable-next-line lingui/no-unlocalized-strings
-            item.type.startsWith("image/"),
-        )
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-
-      if (imageFiles.length === 0) {
-        return;
-      }
-
-      // Image paste should attach files, not insert text/HTML into the input.
+    async (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+      if (composeLocked) return;
+      const selection = readClipboardSelection(event.clipboardData);
+      if (!selection) return;
       event.preventDefault();
-      const existingFileNames = [
-        ...uploadedFiles.map((file) => file.filename),
-        ...attachedFiles.map((file) => file.filename),
-      ];
-      void uploadFiles(
-        disambiguatePastedImageFileNames(imageFiles, existingFileNames),
+
+      const field = event.currentTarget;
+      const { selectionStart, selectionEnd, value } = field;
+      const resources = selection.resources.flatMap(({ file }) =>
+        file ? [file] : [],
       );
+      const availableSlots = Math.max(0, maxFiles - attachedFiles.length);
+      const files = disambiguatePastedImageFileNames(
+        resources.slice(0, availableSlots),
+        [
+          ...uploadedFiles.map((file) => file.filename),
+          ...attachedFiles.map((file) => file.filename),
+        ],
+      );
+      const references = new Map<File, FileUploadItem>();
+      let uploaded: FileUploadItem[] | undefined;
+      if (externalUploadFiles && files.length) {
+        setIsPastingFiles(true);
+        try {
+          uploaded = await externalUploadFiles(files);
+        } catch (error) {
+          logger.error("Clipboard upload failed", error);
+        } finally {
+          setIsPastingFiles(false);
+        }
+      }
+      if (
+        field !== textareaRef.current ||
+        activeComposeSessionIdRef.current !== composeSessionId
+      )
+        return;
+      if (uploaded?.length) {
+        handleFilesUploaded(uploaded);
+        const remaining = [...uploaded];
+        files.forEach((file, index) => {
+          const match = remaining.findIndex(
+            (item) => item.filename === file.name,
+          );
+          if (match >= 0)
+            references.set(resources[index], remaining.splice(match, 1)[0]);
+        });
+      }
+      if (
+        selection.resources.some(({ file }) => !file || !references.has(file))
+      ) {
+        setFileError(
+          t({
+            id: "chat.input.pasteAttachmentFailed",
+            message: "Some pasted attachments could not be added.",
+          }),
+        );
+      }
+      const text = selection.markdown(references);
+      if (!text) return;
+      const start =
+        field.value === value ? selectionStart : field.selectionStart;
+      const end = field.value === value ? selectionEnd : field.selectionEnd;
+      const next = field.value.slice(0, start) + text + field.value.slice(end);
+      const caret = start + text.length;
+      const previous = field.value;
+      setMentionedAssistants((tracked) =>
+        moveSelectedMentions(previous, next, caret, tracked),
+      );
+      setMessage(next);
+      placeCaret(next, caret);
     },
     [
       attachedFiles,
       composeLocked,
+      composeSessionId,
       externalUploadFiles,
+      handleFilesUploaded,
+      maxFiles,
+      placeCaret,
+      setFileError,
       uploadedFiles,
-      uploadFiles,
     ],
   );
 
@@ -3346,7 +3413,7 @@ export const ChatInput = ({
     if (isRecording) {
       toggleAudioRecording();
     }
-    stopSpeechPlayback();
+    stopSpeechPlaybackByUser();
     stopApprovalSpeech();
     setIsAudioMode(false);
   }, [
@@ -3431,7 +3498,9 @@ export const ChatInput = ({
   // The recording over a reply has ended. Before the auto-send looks at it:
   // - words are the user's next message, sent at once, whatever they are;
   // - words that only repeat the voice are its echo: dropped, and the voice
-  //   goes on where it was cut;
+  //   goes on from the start of the phrase it was cut in;
+  // - a word or two said briefly, all listening words ("ja", "genau"):
+  //   dropped, the voice goes on; "Stopp" or "Nein" is a message;
   // - no words (a cough, a noise): the voice goes on.
   // A hesitation alone ("äh") ends no turn: the voice waits for what follows.
   // Words over a reply that has since stopped on a card are left to the
@@ -3454,20 +3523,24 @@ export const ChatInput = ({
     const turn = classifyOverVoiceTurn(message, {
       voiceText: voiceTextAtPause(),
       spokeOn: spokeOnAfterVoice(),
+      speechMs: speechOverVoiceMs(),
+      minSpeechMs: talkOverVoiceMinSpeechMs,
+      language: hesitationLanguage,
       numberWords: deploymentNumberWords(hesitationLanguage),
+      isListening: isListeningOnly,
       waitLines: turnWaitLinesRef.current,
       overWaitLine: overWaitLineRef.current,
     });
     overWaitLineRef.current = false;
     if (turn === "message") {
-      stopSpeechPlayback();
+      stopSpeechPlaybackByUser();
       // Only words said over the reply's own voice stop the reply, and only
       // a turn the auto-send will send: words over a wait line wait for the
       // answer, and one cut off by the time limit stays in the composer.
       sendsNowRef.current = pendingAutoSendRef.current && replySoundedAtPause();
       return;
     }
-    if (turn === "echo") dropTurnAndListenAgain();
+    if (turn !== "empty") dropTurnAndListenAgain();
     resumeSpeechPlayback();
   }, [
     cardSpeaking,
@@ -3478,8 +3551,11 @@ export const ChatInput = ({
     isDictating,
     isDictationCompleting,
     isDictationStarting,
+    isListeningOnly,
     message,
+    speechOverVoiceMs,
     spokeOnAfterVoice,
+    talkOverVoiceMinSpeechMs,
   ]);
 
   // Auto-send latch: VAD marks the spoken turn complete, then dictation
@@ -3897,6 +3973,7 @@ export const ChatInput = ({
     <div
       className={clsx(
         "relative isolate flex",
+        /^\|(?: *:?-{3,}:? *\|)+$/m.test(message) && "font-mono",
         oneLineComposer ? "min-w-[50%] flex-1" : "w-full",
       )}
     >
@@ -3925,7 +4002,7 @@ export const ChatInput = ({
         onSelect={(e) => syncMentionTrigger(e.currentTarget)}
         onClick={(e) => syncMentionTrigger(e.currentTarget)}
         onKeyUp={(e) => syncMentionTrigger(e.currentTarget)}
-        onPaste={handleTextareaPaste}
+        onPaste={(event) => void handleTextareaPaste(event)}
         onKeyDown={(e) => {
           if (isImeComposing(e)) {
             return;

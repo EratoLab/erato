@@ -59,6 +59,11 @@ import {
   removeHostShell,
   shellAnswers,
 } from "@/test/hostShellStub";
+import {
+  clipboardCases,
+  describeClipboardUpload,
+  readClipboardEvent,
+} from "@/test/officeClipboard";
 import { setPageVisibility } from "@/test/pageVisibility";
 import {
   teamsIndex,
@@ -690,6 +695,45 @@ describe("ChatInput", () => {
     expect(useFileUploadStore.getState().error).toBeNull();
   });
 
+  it.each(clipboardCases)(
+    "pastes the recorded Office selection %s",
+    async (caseId) => {
+      const uploadFiles = vi.fn(
+        async (files: File[]): Promise<FileUploadItem[]> =>
+          files.map((file, index) => ({
+            id: `fixture-${index + 1}`,
+            filename: file.name,
+            download_url: "",
+            file_capability: {
+              id: "image",
+              extensions: [],
+              mime_types: [file.type],
+              operations: [],
+            },
+            is_sharepoint_file: false,
+            file_contents_unavailable_missing_permissions: false,
+          })),
+      );
+      const { i18n } = await import("@lingui/core");
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} uploadFiles={uploadFiles} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+      await act(async () => {
+        fireEvent.paste(field, { clipboardData: readClipboardEvent(caseId) });
+      });
+      const files = uploadFiles.mock.calls.flatMap(([batch]) => batch);
+      expect({
+        markdown: field.value,
+        uploads: await Promise.all(files.map(describeClipboardUpload)),
+      }).toMatchSnapshot();
+    },
+  );
+
   it("routes pasted images through the preflighted uploadFiles", async () => {
     const queryClient = new QueryClient({
       defaultOptions: {
@@ -726,7 +770,10 @@ describe("ChatInput", () => {
 
     fireEvent.paste(screen.getByRole("textbox"), {
       clipboardData: {
+        types: ["Files"],
+        files: [],
         items: [{ kind: "file", type: "image/png", getAsFile: () => pasted }],
+        getData: () => "",
       },
     });
 
@@ -734,6 +781,59 @@ describe("ChatInput", () => {
     // that paste goes through it rather than reaching the API another way.
     expect(uploadFiles).toHaveBeenCalledTimes(1);
     expect(uploadFiles.mock.calls[0][0]).toHaveLength(1);
+  });
+
+  it("replaces the selected text and references only successful pasted uploads", async () => {
+    const setFileError = vi.fn();
+    const handleFilesUploaded = vi.fn();
+    mockUseChatInputHandlers.mockReturnValue({
+      attachedFiles: [],
+      fileError: null,
+      setFileError,
+      handleFilesUploaded,
+      handleRemoveFile: vi.fn(),
+      handleRemoveAllFiles: vi.fn(),
+      setAttachedFiles: vi.fn(),
+      createSubmitHandler: () => (event: FormEvent) => event.preventDefault(),
+    });
+    const uploaded = {
+      id: "pasted-1",
+      filename: "image2.png",
+    } as FileUploadItem;
+    const uploadFiles = vi.fn().mockResolvedValue([uploaded]);
+    const { i18n } = await import("@lingui/core");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider i18n={i18n}>
+          <ChatInput onSendMessage={vi.fn()} uploadFiles={uploadFiles} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(field, { target: { value: "A selected Z" } });
+    field.setSelectionRange(2, 10);
+    fireEvent.paste(field, {
+      clipboardData: {
+        types: ["text/html"],
+        files: [],
+        items: [],
+        getData: (type: string) =>
+          type === "text/html"
+            ? '<p class=MsoNormal>First <img alt="one" src="data:image/png;base64,AQ=="> then <img alt="two" src="data:image/png;base64,Ag=="></p>'
+            : "",
+      },
+    });
+    await waitFor(() =>
+      expect(field.value).toBe(
+        "A First one then ![two](erato-file://pasted-1) Z",
+      ),
+    );
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+    expect(handleFilesUploaded).toHaveBeenCalledWith([uploaded]);
+    expect(setFileError).toHaveBeenCalledWith(
+      "Some pasted attachments could not be added.",
+    );
+    expect(field.selectionStart).toBe(field.value.length - 2);
   });
 
   it("re-focuses the chat textarea when a response finishes streaming", async () => {
@@ -11057,6 +11157,7 @@ describe("ChatInput", () => {
           waiting?: boolean;
           error?: string | null;
           spokeOn?: boolean;
+          speechMs?: number;
         } = {},
         talkOverVoice = true,
       ) => {
@@ -11067,6 +11168,8 @@ describe("ChatInput", () => {
           voiceCommandsEnabled: true,
           talkOverVoice,
           talkOverVoiceMinSpeechMs: 500,
+          // The interface language of these tests.
+          listeningWordsByLanguage: { en: ["ja", "genau", "mhm", "好的"] },
           maxRecordingDurationSeconds: 1200,
         });
         mockUseAudioDictationRecorder.mockReturnValue({
@@ -11080,12 +11183,14 @@ describe("ChatInput", () => {
           dictationBars: [2, 2, 2, 2, 2],
           toggleDictation,
           spokeOnAfterVoice: () => recorder.spokeOn ?? true,
+          speechOverVoiceMs: () => recorder.speechMs ?? 2000,
         });
       };
       const recorderOptions = () =>
         mockUseAudioDictationRecorder.mock.calls.at(-1)?.[0] as {
           voiceSpeaking: boolean;
           onSpeechOverVoice: () => void;
+          onVoicePaused: (paused: boolean) => void;
           onTranscriptChunk: (chunk: {
             chunkIndex: number;
             transcript: string;
@@ -11238,7 +11343,12 @@ describe("ChatInput", () => {
         createGain() {
           return {
             context: this,
-            gain: { value: 1, setTargetAtTime: vi.fn() },
+            gain: {
+              value: 1,
+              setValueAtTime: vi.fn(),
+              linearRampToValueAtTime: vi.fn(),
+              cancelScheduledValues: vi.fn(),
+            },
             connect: vi.fn(),
           };
         }
@@ -11261,6 +11371,7 @@ describe("ChatInput", () => {
       const talkedOverReply = async (
         toggleDictation: () => void,
         onSendMessage = vi.fn(),
+        { confirmed = true } = {},
       ) => {
         vi.stubGlobal("AudioContext", PlayingAudioContext);
         const ui = await composer(onSendMessage);
@@ -11303,6 +11414,8 @@ describe("ChatInput", () => {
         withTalkOver(toggleDictation, { waiting: true });
         view.rerender(ui(true));
         expect(recorderOptions().voiceSpeaking).toBe(true);
+        act(() => recorderOptions().onVoicePaused(true));
+        if (!confirmed) return { ui, ...view };
         act(() => recorderOptions().onSpeechOverVoice());
         expect(useSpeechPlayback.getState()).toMatchObject({
           playing: false,
@@ -11430,7 +11543,7 @@ describe("ChatInput", () => {
         toggleDictation: () => void,
         rerender: (ui: ReactElement) => void,
         ui: (isAudioMode: boolean) => ReactElement,
-        recorder: { spokeOn?: boolean } = {},
+        recorder: { spokeOn?: boolean; speechMs?: number } = {},
       ) => {
         await act(async () => {
           recorderOptions().onTranscriptChunk({ chunkIndex: 0, transcript });
@@ -11582,6 +11695,101 @@ describe("ChatInput", () => {
           vi.unstubAllGlobals();
         }
       });
+
+      it("the voice falls silent at once for speech not confirmed yet, still speaking, and goes on when it was only a sound", async () => {
+        const toggleDictation = vi.fn();
+        const { ui, rerender } = await talkedOverReply(
+          toggleDictation,
+          vi.fn(),
+          { confirmed: false },
+        );
+        try {
+          expect(useSpeechPlayback.getState()).toMatchObject({
+            playing: true,
+            paused: false,
+          });
+          rerender(ui(true));
+          expect(recorderOptions().voiceSpeaking).toBe(true);
+
+          act(() => recorderOptions().onVoicePaused(false));
+          expect(useSpeechPlayback.getState()).toMatchObject({
+            playing: true,
+            paused: false,
+          });
+          expect(toggleDictation).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it.each([
+        ["Ja, genau.", 600],
+        ["Mhm.", 300],
+        ["好的", 500],
+      ])(
+        "a word or two said briefly over the voice (%j in %i ms) is no message: the voice goes on",
+        async (transcript, speechMs) => {
+          sendingHandlers();
+          const onSendMessage = vi.fn();
+          const toggleDictation = vi.fn();
+          const cancel = vi.fn();
+          const { ui, rerender } = await talkedOverReply(
+            toggleDictation,
+            onSendMessage,
+          );
+          try {
+            pendingWithStop(true, cancel);
+            await endTurn(transcript, toggleDictation, rerender, ui, {
+              speechMs,
+            });
+            expect(useSpeechPlayback.getState()).toMatchObject({
+              playing: true,
+              paused: false,
+            });
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            });
+            expect(cancel).not.toHaveBeenCalled();
+            expect(onSendMessage).not.toHaveBeenCalled();
+            rerender(ui(false));
+            expect(
+              screen.getByPlaceholderText("Type a message..."),
+            ).toHaveValue("");
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
+      );
+
+      it.each([
+        ["Ja, mach das.", 600],
+        // The deployment's 500 ms for a turn, and 700 ms more.
+        ["Nein.", 1232],
+        ["Warum?", 400],
+        ["Stopp.", 400],
+        ["Nein.", 400],
+      ])(
+        "words over the voice that are three or more, said at length, a question, or not only listening words (%j in %i ms), are the next message",
+        async (transcript, speechMs) => {
+          sendingHandlers();
+          const toggleDictation = vi.fn();
+          const cancel = vi.fn();
+          const { ui, rerender } = await talkedOverReply(toggleDictation);
+          try {
+            pendingWithStop(true, cancel);
+            await endTurn(transcript, toggleDictation, rerender, ui, {
+              speechMs,
+            });
+            expect(useSpeechPlayback.getState()).toMatchObject({
+              playing: false,
+              paused: false,
+            });
+            await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
+      );
 
       it("shows the open microphone while it waits over the voice, not a spinner", async () => {
         const ui = await composer();

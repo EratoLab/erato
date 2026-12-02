@@ -37,6 +37,7 @@ import type { ShellMenuItem } from "@/lib/shell/contract/systemMenus";
 import type { ChatListIconName } from "@/lib/shell/icons/chatListIcons";
 import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { RowMenuGates } from "@/lib/shell/menus/describeRowMenu";
+import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
 import type { ChatSession } from "@/types/chat";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 import type { Locale } from "date-fns";
@@ -118,7 +119,7 @@ export interface ChatListPanelState {
     collapsible: boolean;
     folded: boolean;
     loading: boolean;
-    assistants: { id: string; name: string }[];
+    assistants: { id: string; name: string; pinAction?: MenuEntry }[];
   };
   chats: { loading: true } | { error: string } | ListedChats;
   currentChatId: string | null;
@@ -200,7 +201,7 @@ export function describeChatListPanel(
   };
   const chatItem = state.themeIcons.chatItem;
   if (chatItem) panel.rowIcon = { iconId: chatItem };
-  const assistants = recentAssistantsOf(state);
+  const assistants = recentAssistantsOf(state, menus);
   if (assistants) panel.recentAssistants = assistants;
   if (state.account) {
     const { name, picture, showLogout, asButton } = state.account;
@@ -226,9 +227,10 @@ export function describeChatListPanel(
   return panel;
 }
 
-function recentAssistantsOf({
-  recentAssistants,
-}: ChatListPanelState): Named<PanelSection> | undefined {
+function recentAssistantsOf(
+  { recentAssistants }: ChatListPanelState,
+  menus: RowMenus,
+): Named<PanelSection> | undefined {
   if (
     !recentAssistants ||
     (!recentAssistants.loading && recentAssistants.assistants.length === 0)
@@ -244,7 +246,8 @@ function recentAssistantsOf({
           folded: recentAssistants.folded,
         }
       : {}),
-    rows: recentAssistants.assistants.map(({ id, name }) => ({
+    rows: recentAssistants.assistants.map(({ id, name, pinAction }) => ({
+      ...(pinAction ? { menuKey: menus.key(menuItems([pinAction])) } : {}),
       id,
       title: shellText(name),
     })),

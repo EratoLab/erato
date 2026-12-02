@@ -584,6 +584,8 @@ export type Assistant = {
    * This is true for the owner and users with an editor share grant.
    */
   can_edit: boolean;
+  can_share: boolean;
+  can_transfer_ownership: boolean;
   /**
    * When this assistant was created
    *
@@ -918,6 +920,15 @@ export type AssistantHubVersionResponse = {
 
 export type AssistantHubVersionsResponse = {
   versions: AssistantHubVersion[];
+};
+
+export type AssistantPinsResponse = {
+  assistants: PinnedAssistant[];
+  /**
+   * @format int64
+   * @minimum 0
+   */
+  limit: number;
 };
 
 export type AssistantStarterPrompt = {
@@ -1262,6 +1273,10 @@ export type ChainedApprovalRef = {
    * `whole_document`.
    */
   reason?: string;
+};
+
+export type ChangeShareGrantRoleRequest = {
+  role: string;
 };
 
 /**
@@ -2149,6 +2164,10 @@ export type ContentPartToolRejection = {
 };
 
 export type ContentPartTurnInstructionMarker = {
+  /**
+   * For `interrupted_reply`: what the user heard of the reply.
+   */
+  heard?: string;
   /**
    * The instruction type, e.g. `spoken_reply`.
    */
@@ -3436,6 +3455,17 @@ export type MessageSubmitRequest = {
    */
   input_files_ids?: string[];
   /**
+   * When the user stopped or talked over the voice of the reply named by
+   * `previous_message_id` before its end: what the voice had said of it,
+   * in the voice's words, from the start of what it read for the reply's
+   * last response, or the end of that starting with "…". The model is told
+   * on this turn, and sees that reply's spoken part only up to there from
+   * now on. Ignored unless it is what that reply's voice read.
+   *
+   * @example Morgen um zwei.
+   */
+  interrupted_reply_heard?: string;
+  /**
    * Whether a newly created chat offers the model MCP write tools and
    * client actions. Defaults to enabled. Ignored when existing_chat_id is
    * provided; `PUT /me/chats/{chat_id}` changes it on an existing chat.
@@ -4042,6 +4072,18 @@ export type PendingToolCall = {
 };
 
 export type PhraseMatchKind = "exact" | "variant";
+
+export type PinnedAssistant = {
+  /**
+   * @format uuid
+   */
+  hub_assistant_id?: string;
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
+};
 
 export type PolicyGuideConfig = {
   /**
@@ -4711,6 +4753,14 @@ export type SearchFileHit = DriveItem & {
    */
   parent_path?: string;
   site_name?: string;
+};
+
+export type SetAssistantPinRequest = {
+  /**
+   * @format uuid
+   */
+  assistant_id: string;
+  pinned: boolean;
 };
 
 export type SetShareLinkRequest = {
@@ -6360,6 +6410,21 @@ export type ToolUse = {
    * @default null
    */
   total?: number;
+};
+
+export type TransferOwnershipRequest = {
+  /**
+   * @format uuid
+   */
+  recipient_user_id: string;
+};
+
+export type TransferRecipient = {
+  /**
+   * @format uuid
+   */
+  id: string;
+  name: string;
 };
 
 /**

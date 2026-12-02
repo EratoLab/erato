@@ -1,7 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  emitHostShellEvent,
+  installHostShell,
+  removeHostShell,
+  shellAnswers,
+} from "@/test/hostShellStub";
+import { pcm16 } from "@/test/pcm16";
+
 const starts: number[] = [];
 const stops = vi.fn();
 const ended: (() => void)[] = [];
+/** The sample count of each buffer made: what each chunk played holds. */
+const buffers: number[] = [];
 class MockAudioContext {
   state = "running";
   currentTime = 1;
@@ -10,15 +21,22 @@ class MockAudioContext {
   // Each test chunk stands for half a second of speech: enough to start a
   // voice from silence at once (the start buffer is 400 ms).
   createBuffer(_channels: number, length: number, rate: number) {
+    buffers.push(length);
+    const samples = new Float32Array(length);
     return {
       duration: Math.max(length / rate, 0.5),
-      getChannelData: () => new Float32Array(length),
+      getChannelData: () => samples,
     };
   }
   createGain() {
     return {
       context: this,
-      gain: { value: 1, setTargetAtTime: vi.fn() },
+      gain: {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn(),
+      },
       connect: vi.fn(),
     };
   }
@@ -39,6 +57,7 @@ beforeEach(() => {
   vi.resetModules();
   starts.length = 0;
   ended.length = 0;
+  buffers.length = 0;
   stops.mockClear();
   vi.stubGlobal("AudioContext", MockAudioContext);
   const storage = new Map<string, string>();
@@ -201,7 +220,7 @@ it("1.10: reads the answer after a decision back when the stopped turn was spoke
   expect(p.readsBackContinuation("chat-1")).toBe(true);
 });
 
-it("lowers every voice while the user may be talking over it, and restores it", async () => {
+it("fades every voice out when the user talks over it, and is up again for what plays next", async () => {
   const p = await import("./speechPlayback");
   const playback = await import("./pcmPlayback");
   p.useSpeechPlayback.setState({ conversational: true });
@@ -211,15 +230,21 @@ it("lowers every voice while the user may be talking over it, and restores it", 
   p.beginSpeechResponse("chat-1");
   p.playSpeechChunk("m1", 0, "AQIDBA==", 24000, "chat-1");
   p.playSpeechChunk("m1", 1, "AQIDBA==", 24000, "chat-1");
-  // One output for every chunk, so lowering it lowers the whole voice.
+  // One output for every chunk, so fading it fades the whole voice.
   expect(createGain).toHaveBeenCalledTimes(1);
   const output = createGain.mock.results[0].value as ReturnType<
     MockAudioContext["createGain"]
   >;
-  playback.lowerVoice(true);
-  expect(output.gain.setTargetAtTime).toHaveBeenLastCalledWith(0.3, 1, 0.03);
-  playback.lowerVoice(false);
-  expect(output.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 1, 0.03);
+  p.hushVoice(true);
+  expect(output.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+    0,
+    expect.closeTo(1.025, 9),
+  );
+  expect(stops).toHaveBeenCalledWith(expect.closeTo(1.025, 9));
+  expect(output.gain.setValueAtTime).toHaveBeenLastCalledWith(
+    1,
+    expect.closeTo(1.03, 9),
+  );
 });
 
 describe("talking over a reply", () => {
@@ -278,6 +303,86 @@ describe("talking over a reply", () => {
     expect(p.useSpeechPlayback.getState().paused).toBe(false);
     p.resumeSpeechPlayback();
     expect(starts).toHaveLength(2);
+  });
+
+  it("falls silent for speech not confirmed yet but still counts as speaking, and goes on when it was only a sound", async () => {
+    const p = await speaking();
+    const interrupted = vi.fn();
+    const hushed = vi.fn();
+    p.onSpeechInterrupted(interrupted);
+    p.onSpeechHushed(hushed);
+    p.hushVoice(true);
+    expect(stops).toHaveBeenCalledTimes(2);
+    // What else speaks for the turn falls silent but is not ended.
+    expect(interrupted).not.toHaveBeenCalled();
+    expect(hushed.mock.calls).toEqual([[true]]);
+    expect(p.speechHushed()).toBe(true);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: true,
+      paused: false,
+    });
+    p.playSpeechChunk("m1", 2, "AQIDBA==", 24000, "chat-1");
+    expect(starts).toHaveLength(2);
+
+    p.hushVoice(false);
+    expect(hushed.mock.calls).toEqual([[true], [false]]);
+    expect(starts).toHaveLength(5);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: true,
+      paused: false,
+    });
+  });
+
+  it("confirmed speech keeps the moment the voice fell silent, and whether the reply was sounding then", async () => {
+    const p = await speaking();
+    const { playbackContext } = await import("./pcmPlayback");
+    const interrupted = vi.fn();
+    p.onSpeechInterrupted(interrupted);
+    p.hushVoice(true);
+    Object.assign(playbackContext() as object, { currentTime: 1.4 });
+    p.pauseSpeechPlayback();
+    expect(stops).toHaveBeenCalledTimes(2);
+    // A turn, but maybe an echo or a backchannel: nothing else ends yet.
+    expect(interrupted).not.toHaveBeenCalled();
+    expect(p.replySoundedAtPause()).toBe(true);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: false,
+      paused: true,
+    });
+    p.resumeSpeechPlayback();
+    expect(starts).toHaveLength(4);
+  });
+
+  it("counts audio that arrives while it is silent for speech as still to be said", async () => {
+    const p = await import("./speechPlayback");
+    p.useSpeechPlayback.setState({ conversational: true });
+    await p.unlockSpeechPlayback();
+    p.beginSpeechResponse("chat-1");
+    // Talked over before the reply's first audio.
+    p.hushVoice(true);
+    expect(p.useSpeechPlayback.getState().playing).toBe(false);
+    p.playSpeechChunk("m1", 0, "AQIDBA==", 24000, "chat-1");
+    expect(starts).toHaveLength(0);
+    expect(p.useSpeechPlayback.getState().playing).toBe(true);
+    p.hushVoice(false);
+    expect(starts).toHaveLength(1);
+  });
+
+  it("goes quiet when it goes on with nothing left to say", async () => {
+    const p = await speaking();
+    // Talked over while it ran dry, before the stream's end came.
+    Object.assign((await import("./pcmPlayback")).playbackContext() as object, {
+      currentTime: 2.5,
+    });
+    for (const end of ended.splice(0)) end();
+    expect(p.useSpeechPlayback.getState().playing).toBe(true);
+    p.hushVoice(true);
+    p.endSpeechResponse("chat-1");
+    expect(p.useSpeechPlayback.getState().playing).toBe(true);
+
+    p.resumeSpeechPlayback();
+    expect(starts).toHaveLength(2);
+    expect(p.useSpeechPlayback.getState().playing).toBe(false);
   });
 });
 
@@ -530,6 +635,37 @@ describe("what the voice was saying when it was talked over", () => {
     expect(p.voiceTextAtPause()).toBe("");
   });
 
+  it("goes on from the start of the phrase it was cut in, and still knows the passage", async () => {
+    const p = await import("./speechPlayback");
+    const { playbackContext } = await import("./pcmPlayback");
+    const { pcm16 } = await import("@/test/pcm16");
+    const rate = 24000;
+    const loud = (ms: number) =>
+      Array.from({ length: (rate * ms) / 1000 }, (_, at) =>
+        at % 2 === 0 ? 8000 : -8000,
+      );
+    const quiet = (ms: number) => new Array<number>((rate * ms) / 1000).fill(0);
+    p.useSpeechPlayback.setState({ conversational: true, enabled: true });
+    await p.unlockSpeechPlayback();
+    const clock = playbackContext() as unknown as { currentTime: number };
+    p.beginSpeechResponse("s");
+    const passage = "Ein Satz. Noch ein Satz. ".repeat(4);
+    p.playSpeechChunk("m", 0, pcm16(loud(500)), rate, "s", passage);
+    p.playSpeechChunk("m", 1, pcm16([...loud(300), ...quiet(200)]), rate, "s");
+    p.playSpeechChunk("m", 2, pcm16(loud(500)), rate, "s");
+    // 270 ms into the third chunk, which follows a 200 ms gap.
+    clock.currentTime = 2.3;
+    p.pauseSpeechPlayback();
+    buffers.length = 0;
+    clock.currentTime = 9;
+    p.resumeSpeechPlayback();
+    // The gap's last 40 ms, then the third chunk whole.
+    expect(buffers).toEqual([(rate * 40) / 1000, (rate * 500) / 1000]);
+    clock.currentTime = 9.2;
+    p.pauseSpeechPlayback();
+    expect(p.voiceTextAtPause()).toContain("Ein Satz.");
+  });
+
   it("still knows the passage after the voice went on from a pause", async () => {
     const p = await import("./speechPlayback");
     const { playbackContext } = await import("./pcmPlayback");
@@ -538,8 +674,11 @@ describe("what the voice was saying when it was talked over", () => {
     const clock = playbackContext() as unknown as { currentTime: number };
     p.beginSpeechResponse("s");
     const passage = "Ein Satz. ".repeat(10);
-    p.playSpeechChunk("m", 0, "AQIDBA==", 24000, "s", passage);
-    p.playSpeechChunk("m", 1, "AQIDBA==", 24000, "s");
+    // As long as the half second each chunk stands for here.
+    const { pcm16 } = await import("@/test/pcm16");
+    const chunk = pcm16(new Array<number>(12000).fill(0));
+    p.playSpeechChunk("m", 0, chunk, 24000, "s", passage);
+    p.playSpeechChunk("m", 1, chunk, 24000, "s");
     clock.currentTime = 1.6;
     // Talked over in the passage's second chunk: it goes on from there.
     p.pauseSpeechPlayback();
@@ -549,5 +688,230 @@ describe("what the voice was saying when it was talked over", () => {
     clock.currentTime = 9.4;
     p.pauseSpeechPlayback();
     expect(p.voiceTextAtPause()).toContain("Ein Satz.");
+  });
+});
+
+describe("what the next message says was heard of a reply cut off", () => {
+  const PASSAGE = "Morgen um zwei. Soll ich ihn eintragen?";
+  const speaking = async () => {
+    const p = await import("./speechPlayback");
+    const { playbackContext } = await import("./pcmPlayback");
+    p.useSpeechPlayback.setState({ conversational: true, enabled: true });
+    await p.unlockSpeechPlayback();
+    const clock = playbackContext() as unknown as { currentTime: number };
+    p.beginSpeechResponse("s");
+    // Starts at 1.03 s; its second chunk is still to come, so it is read at
+    // the default pace of 15 characters a second.
+    p.playSpeechChunk("m", 0, "AQIDBA==", 24000, "s", PASSAGE);
+    p.playSpeechChunk("m", 1, "AQIDBA==", 24000, "s");
+    return { p, clock };
+  };
+
+  it("is the reply's words up to where the user stopped its voice", async () => {
+    const { p, clock } = await speaking();
+    clock.currentTime = 2;
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
+    expect(p.takeInterruptedReply("m")).toBeUndefined();
+  });
+
+  it("is where the user talked over it, not where the turn then stopped it", async () => {
+    const { p, clock } = await speaking();
+    clock.currentTime = 2;
+    p.pauseSpeechPlayback();
+    clock.currentTime = 6;
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
+  });
+
+  it("counts a message sent while the voice still reads", async () => {
+    const { p, clock } = await speaking();
+    clock.currentTime = 2;
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
+  });
+
+  it("is nothing for a reply read to its end", async () => {
+    const { p, clock } = await speaking();
+    p.endSpeechResponse("s", "m");
+    for (const end of ended.splice(0)) end();
+    clock.currentTime = 9;
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBeUndefined();
+  });
+
+  it("is nothing for a voice stopped by anything but the user", async () => {
+    for (const stop of [
+      (p: typeof import("./speechPlayback")) => p.stopSpeechPlayback("s"),
+      (p: typeof import("./speechPlayback")) => p.speechFailed("s"),
+      (p: typeof import("./speechPlayback")) =>
+        p.applySpokenSettings({ replies: false }),
+    ]) {
+      vi.resetModules();
+      const { p, clock } = await speaking();
+      clock.currentTime = 2;
+      stop(p);
+      expect(p.takeInterruptedReply("m")).toBeUndefined();
+    }
+  });
+
+  it("is only for a message that answers that reply, and gone with the next response or another chat", async () => {
+    const { p, clock } = await speaking();
+    clock.currentTime = 2;
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("other")).toBeUndefined();
+    expect(p.takeInterruptedReply("m")).toBeUndefined();
+
+    p.putBackInterruptedReply("m", "Morgen um zwei.");
+    p.forgetInterruptedReply();
+    expect(p.takeInterruptedReply("m")).toBeUndefined();
+
+    const again = await speaking();
+    again.clock.currentTime = 2;
+    again.p.stopSpeechPlaybackByUser();
+    again.p.beginSpeechResponse("t");
+    expect(again.p.takeInterruptedReply("m")).toBeUndefined();
+  });
+
+  it("is kept for the next message when this one never reached the server", async () => {
+    const { p } = await speaking();
+    p.putBackInterruptedReply("m", "Morgen um zwei.");
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
+  });
+
+  it("leaves out wait lines, and a passage logged again counts once", async () => {
+    const { replyHeardUntil } = await import("./speechPlayback");
+    const log = [
+      { text: "Einen Moment.", startsAt: 0, endsAt: 1, complete: true },
+      {
+        text: "Morgen um zwei.",
+        startsAt: 1,
+        endsAt: 2,
+        complete: true,
+        reply: true,
+      },
+      {
+        text: PASSAGE.slice(16),
+        startsAt: 2,
+        endsAt: 3,
+        complete: true,
+        reply: true,
+      },
+      // Said on after a pause, as begun that long before.
+      {
+        text: PASSAGE.slice(16),
+        startsAt: 5,
+        endsAt: 6,
+        complete: false,
+        reply: true,
+        again: true,
+      },
+    ];
+    expect(replyHeardUntil(log, 5.6)).toBe("Morgen um zwei. Soll ich");
+    expect(replyHeardUntil(log, 0.5)).toBe("");
+    // The same words said twice, before two tool calls, are both heard.
+    const twice = [
+      { text: "Ich schaue nach.", startsAt: 0, endsAt: 1, complete: true },
+      { text: "Ich schaue nach.", startsAt: 1, endsAt: 2, complete: true },
+    ].map((entry) => ({ ...entry, reply: true }));
+    expect(replyHeardUntil(twice, 3)).toBe("Ich schaue nach. Ich schaue nach.");
+  });
+
+  it("leaves out a word the voice was in, and goes no further than its audio", async () => {
+    const { replyHeardUntil } = await import("./speechPlayback");
+    const passage = { startsAt: 0, complete: false, reply: true };
+    expect(
+      replyHeardUntil(
+        [{ ...passage, text: "Erledigt. Der Termin steht.", endsAt: 2 }],
+        0.27,
+      ),
+    ).toBe("");
+    // Its audio so far ran out after half a second: the voice waits there.
+    expect(
+      replyHeardUntil([{ ...passage, text: PASSAGE, endsAt: 0.5 }], 3),
+    ).toBe("Morgen");
+  });
+
+  it("reads the last passage at its own pace once all its audio has come", async () => {
+    const p = await import("./speechPlayback");
+    const { playbackContext } = await import("./pcmPlayback");
+    p.useSpeechPlayback.setState({ conversational: true, enabled: true });
+    await p.unlockSpeechPlayback();
+    const clock = playbackContext() as unknown as { currentTime: number };
+    p.beginSpeechResponse("s");
+    // 60 characters over two chunks of half a second from 1.03 s.
+    p.playSpeechChunk("m", 0, "AQIDBA==", 24000, "s", "Wort ".repeat(12));
+    p.playSpeechChunk("m", 1, "AQIDBA==", 24000, "s");
+    p.spokenPartBegins("s");
+    p.spokenPartEnds("s", "m");
+    clock.currentTime = 1.53;
+    expect(p.takeInterruptedReply("m")).toBe("Wort ".repeat(6).trim());
+  });
+
+  it("keeps text without spaces to the character, and sends at most the server's limit, as its end", async () => {
+    const { replyHeardUntil } = await import("./speechPlayback");
+    const passage = (text: string, complete = false) => ({
+      text,
+      startsAt: 0,
+      endsAt: 2,
+      complete,
+      reply: true,
+    });
+    expect(
+      replyHeardUntil([passage("明日の午後二時です。予定を入れますか？")], 0.4),
+    ).toBe("明日の午後二");
+    const long = replyHeardUntil([passage("Wort ".repeat(600), true)], 2);
+    expect(long.startsWith("…Wort")).toBe(true);
+    expect(long.length).toBeLessThanOrEqual(2000);
+    expect(replyHeardUntil([passage("Ja.", true)], 2, true)).toBe("…Ja.");
+  });
+});
+
+describe("what was heard of a reply the app shell's voice played", () => {
+  const RATE = 24000;
+  const pcm = (ms: number) => pcm16(new Array((RATE * ms) / 1000).fill(0));
+  afterEach(async () => {
+    const shell = await import("./shellVoiceAudio");
+    shell.closeShellVoiceAudio();
+    removeHostShell();
+  });
+
+  it("is the reply's words up to where its voice was stopped, by the shell's clock", async () => {
+    const request = installHostShell(
+      { voiceAudio: 1 },
+      shellAnswers({
+        "voiceAudio.open": { sampleRate: 16000, frameSamples: 512 },
+        "voiceAudio.play": null,
+        "voiceAudio.stop": { unplayed: [] },
+        "voiceAudio.flush": null,
+        "voiceAudio.close": null,
+      }),
+    );
+    const shell = await import("./shellVoiceAudio");
+    expect(
+      await shell.openShellVoiceAudio({ bufferMs: 400, maxWaitMs: 350 }),
+    ).not.toBeNull();
+    const p = await import("./speechPlayback");
+    p.useSpeechPlayback.setState({ conversational: true, enabled: true });
+    await p.unlockSpeechPlayback();
+    p.beginSpeechResponse("s");
+    p.playSpeechChunk(
+      "m",
+      0,
+      pcm(3000),
+      RATE,
+      "s",
+      "Morgen um zwei. Soll ich ihn eintragen?",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [[, piece]] = request.mock.calls.filter(
+      ([method]) => method === "voiceAudio.play",
+    ) as [string, { id: string }][];
+    emitHostShellEvent("voiceAudio.started", {
+      id: piece.id,
+      at: Date.now() - 1000,
+    });
+
+    p.stopSpeechPlaybackByUser();
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
   });
 });

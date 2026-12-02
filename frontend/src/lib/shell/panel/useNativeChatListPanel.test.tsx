@@ -15,6 +15,23 @@ import { useNativeChatListPanel } from "./useNativeChatListPanel";
 import type { NativeChatListPanelInput } from "./useNativeChatListPanel";
 import type { ChatSession } from "@/types/chat";
 
+const chooseAssistantPin = vi.fn();
+vi.mock("@/hooks/useAssistantPins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAssistantPins")>()),
+  useAssistantPins: () => ({
+    pins: [{ id: "pinned-assistant", name: "Never opened" }],
+    open: (id: string, select: (id: string) => void) => select(id),
+    menu: (id: string) => ({
+      items: [],
+      entry: {
+        id: id === "pinned-assistant" ? "unpin" : "pin",
+        label: "Assistant action",
+      },
+      choose: () => chooseAssistantPin(id),
+    }),
+  }),
+}));
+
 vi.mock("@/components/providers/ThemeProvider", () => ({
   useTheme: () => ({ iconMappings: {}, effectiveTheme: "light" }),
   useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
@@ -236,6 +253,28 @@ describe("useNativeChatListPanel", () => {
     );
     rowPick("recent", "gone", "archive");
     expect(options.rows.onSessionArchive).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps assistant pins actionable when recent suggestions are hidden", async () => {
+    const request = offered();
+    const options = input();
+    options.navigation.recentAssistants.shown = false;
+    await drawn(options);
+    const [, panel] = request.mock.calls.find(
+      ([method]) => method === "chatListPanel.set",
+    ) as [
+      string,
+      { recentAssistants: { rows: { id: string; menuKey: string }[] } },
+    ];
+    expect(panel.recentAssistants.rows).toEqual([
+      expect.objectContaining({
+        id: "pinned-assistant",
+        menuKey: expect.any(String),
+      }),
+    ]);
+    rowPick("recentAssistants", "pinned-assistant", "unpin");
+    expect(chooseAssistantPin).toHaveBeenCalledWith("pinned-assistant");
+    expect(options.on.assistant).not.toHaveBeenCalled();
   });
 
   it("reads a pinned row from the pinned section", async () => {

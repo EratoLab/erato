@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { chatIsReadyToChat, getScenarioData, loginWithEntraId } from "./shared";
+import {
+  assistantCardButton,
+  chatIsReadyToChat,
+  getScenarioData,
+  loginWithEntraId,
+} from "./shared";
 import { TAG_CI } from "./tags";
 
 test(
@@ -149,14 +154,13 @@ test(
 
         await page1.goto("/assistants/created");
 
-        const assistantButton = page1.getByRole("button", {
-          name: new RegExp(assistantName),
-        });
+        const assistantButton = assistantCardButton(page1, assistantName);
         await expect(assistantButton).toBeVisible();
 
         const assistantCard = assistantButton.locator("..");
         const menuButton = assistantCard.getByRole("button", {
-          name: /menu|more|options/i,
+          name: `Actions for ${assistantName}`,
+          exact: true,
         });
         await expect(menuButton).toBeVisible();
         await menuButton.click();
@@ -267,9 +271,7 @@ test(
         });
         await expect(assistantHeading).toBeVisible({ timeout: 10000 });
 
-        const assistantButton = page2.getByRole("button", {
-          name: new RegExp(assistantName),
-        });
+        const assistantButton = assistantCardButton(page2, assistantName);
         await expect(assistantButton).toBeVisible();
         await assistantButton.click();
 
@@ -312,14 +314,13 @@ test(
 
         await page1.goto("/assistants/created");
 
-        const assistantButton = page1.getByRole("button", {
-          name: new RegExp(assistantName),
-        });
+        const assistantButton = assistantCardButton(page1, assistantName);
         await expect(assistantButton).toBeVisible();
 
         const assistantCard = assistantButton.locator("..");
         const menuButton = assistantCard.getByRole("button", {
-          name: /menu|more|options/i,
+          name: `Actions for ${assistantName}`,
+          exact: true,
         });
         await expect(menuButton).toBeVisible();
         await menuButton.click();
