@@ -472,6 +472,90 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn vertex_stream_reasoning_effort() {
+        use crate::config::ChatProviderConfig;
+        use crate::state::AppState;
+        use axum::{Json, Router, extract::Path, routing::post};
+
+        let (sender, mut requests) = tokio::sync::mpsc::channel(1);
+        let app = Router::new()
+            .route(
+                "/publishers/google/models/{action}",
+                post(async move |Path(action): Path<String>, Json(body): Json<JsonValue>| {
+                    sender.send((action, body)).await.unwrap();
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+                    )
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!(
+            "http://{}/publishers/google/",
+            listener.local_addr().unwrap()
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        for model in ["gemini-4-argon", "gemini-4-neon", "gemini-2.5-flash"] {
+            let client = AppState::build_genai_client(ChatProviderConfig {
+                provider_kind: "vertex_ai".into(),
+                model_name: model.into(),
+                base_url: Some(base_url.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+            for (effort, level, budget) in [
+                (None, None, None),
+                (Some(ModelReasoningEffort::Low), Some("LOW"), Some(1000)),
+                (
+                    Some(ModelReasoningEffort::Medium),
+                    Some("MEDIUM"),
+                    Some(8000),
+                ),
+                (Some(ModelReasoningEffort::High), Some("HIGH"), Some(24000)),
+            ] {
+                let settings = ModelSettings {
+                    reasoning_effort: effort,
+                    ..Default::default()
+                };
+                let options =
+                    build_chat_options_for_completion(&settings, &ModelCapabilities::default());
+                let mut stream = client
+                    .exec_chat_stream(model, ChatRequest::from_user("Hi"), Some(&options))
+                    .await
+                    .unwrap()
+                    .stream;
+                let mut answer = String::new();
+                while let Some(event) = stream.next().await {
+                    if let ChatStreamEvent::Chunk(chunk) = event.unwrap() {
+                        answer.push_str(&chunk.content);
+                    }
+                }
+                assert_eq!(answer, "Hello", "{model} {effort:?}");
+                let (action, body) = requests.try_recv().unwrap();
+                assert_eq!(action, format!("{model}:streamGenerateContent"));
+                let thinking = &body["generationConfig"]["thinkingConfig"];
+                let (expected_level, expected_budget) = if model == "gemini-2.5-flash" {
+                    (None, budget)
+                } else {
+                    (level, None)
+                };
+                assert_eq!(
+                    thinking.get("thinkingLevel"),
+                    expected_level.map(|v| json!(v)).as_ref(),
+                    "{model} {effort:?}"
+                );
+                assert_eq!(
+                    thinking.get("thinkingBudget"),
+                    expected_budget.map(|v| json!(v)).as_ref(),
+                    "{model} {effort:?}"
+                );
+            }
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn alternative_client_can_inject_errors_during_streaming() {
         let client: Arc<dyn GenAIClient> = Arc::new(ErroringGenAIClient);
         let mut response = client
