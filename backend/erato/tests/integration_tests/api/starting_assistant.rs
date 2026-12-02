@@ -110,7 +110,7 @@ async fn install_policy_with_ids(
             ExperienceAudience {
                 id: id.map(String::from),
                 subjects,
-                pinned_assistant_hub_assistant_id,
+                pinned_assistant_hub_assistant_id: Some(pinned_assistant_hub_assistant_id),
                 expires_at: None,
                 provenance: None,
                 approval_speech: None,
