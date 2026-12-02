@@ -60,6 +60,7 @@ The server now serves frontend files compressed and cacheable itself: fingerprin
 
 #### Bug fixes
 
+- Files shared into the phone app or added with "+" arrive again after an upload that overlapped the page start; before, every later upload in that page silently did nothing. [#1721](https://github.com/EratoLab/erato/pull/1721)
 - A late or duplicate tap on an approval card can no longer decide a different card or run an action twice (a double tap, voice plus tap, two tabs; a late tap on a task's first question no longer approves its second): decisions name their card, and a decision for an earlier card is answered `409 already_continued`. [#1672](https://github.com/EratoLab/erato/pull/1672), [#1679](https://github.com/EratoLab/erato/pull/1679), [#1683](https://github.com/EratoLab/erato/pull/1683)
 - The chat follows the answer with one scroll mechanism instead of five, and scrolling near the bottom no longer moves hover above the pointer in Word for Mac. [#1657](https://github.com/EratoLab/erato/pull/1657), [#1667](https://github.com/EratoLab/erato/pull/1667), [#1674](https://github.com/EratoLab/erato/pull/1674)
 - Archived assistants can no longer start or continue chats, even through a direct link. [#1762](https://github.com/EratoLab/erato/pull/1762)
