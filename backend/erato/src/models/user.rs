@@ -26,6 +26,15 @@ pub async fn get_or_create_user(
             ..Default::default()
         };
         let created_user = users::Entity::insert(new_user)
+            // A second first-login request may have created this identity since the read.
+            .on_conflict(
+                sea_orm::sea_query::OnConflict::columns([
+                    users::Column::Issuer,
+                    users::Column::Subject,
+                ])
+                .update_column(users::Column::Subject)
+                .to_owned(),
+            )
             .exec_with_returning(conn)
             .await?;
         // let created_user = unimplemented!();

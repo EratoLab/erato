@@ -395,6 +395,58 @@ msgid "assistant.loading"
 msgstr "Cargando asistente..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+#: src/pages/AssistantEditPage.tsx
+#: src/pages/AssistantsPage.tsx
+msgid "assistant.transfer.action"
+msgstr "Transferir la propiedad"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.confirmMessage"
+msgstr "Si continúas, {recipientName} pasará a ser titular de {assistantName}. Dejarás de ser titular de este asistente. Tu rol será {role}."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.confirmTitle"
+msgstr "¿Renunciar a la propiedad de este asistente?"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.editor"
+msgstr "editor"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.empty"
+msgstr "No se encontraron usuarios."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.error"
+msgstr "No se pudo transferir la propiedad."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.lookupError"
+msgstr "No se pudieron cargar los usuarios."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.search"
+msgstr "Buscar al nuevo titular"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
+msgid "assistant.transfer.viewer"
+msgstr "lector"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantChatSpacePage.tsx
+msgid "assistant.unavailable"
+msgstr "Asistente no disponible"
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantUsagePage.tsx
 msgid "assistant.usage.back"
 msgstr "Volver a los asistentes"
@@ -797,6 +849,81 @@ msgstr "Asistentes seleccionados que han demostrado ser útiles para tus compañ
 #: src/pages/AssistantsPage.tsx
 msgid "assistantHub.featured.title"
 msgstr "Asistentes destacados"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.accepted"
+msgstr "Aceptada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.current"
+msgstr "Marcada como actual"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.empty"
+msgstr "Aún no se ha registrado ninguna actividad."
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.error"
+msgstr "No se pudo cargar el historial de este asistente."
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.featured"
+msgstr "Asistente destacado"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.loading"
+msgstr "Cargando historial…"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.more"
+msgstr "Cargar más entradas"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.published"
+msgstr "Publicada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.rejected"
+msgstr "Rechazada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.submitted"
+msgstr "Enviado al Hub"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.title"
+msgstr "Historial"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.unfeatured"
+msgstr "Asistente retirado de los destacados"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.unpublished"
+msgstr "Publicación retirada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.versionSubmitted"
+msgstr "Nueva versión enviada"
+
+#. js-lingui-explicit-id
+#: src/pages/AssistantHubHistory.tsx
+msgid "assistantHub.history.withdrawn"
+msgstr "Envío retirado"
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
@@ -1415,6 +1542,7 @@ msgstr "Tienda de asistentes"
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubDetailPage.tsx
+#: src/pages/AssistantHubHistory.tsx
 #: src/pages/AssistantHubMyPage.tsx
 #: src/pages/AssistantHubReviewPage.tsx
 #: src/pages/assistantHubUtils.tsx
@@ -1537,6 +1665,36 @@ msgid "assistants.loading"
 msgstr "Cargando asistentes..."
 
 #. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.actions"
+msgstr "Acciones para {name}"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.pin"
+msgstr "Fijar asistente"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.menu.unpin"
+msgstr "Desfijar asistente"
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.failed"
+msgstr "No se pudo actualizar el asistente fijado. Inténtalo de nuevo."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.limit"
+msgstr "Puedes fijar hasta {limit} asistentes. Desfija uno para fijar otro."
+
+#. js-lingui-explicit-id
+#: src/hooks/useAssistantPins.ts
+msgid "assistants.pin.openFailed"
+msgstr "No se pudo abrir este asistente. Comprueba su disponibilidad en el centro de asistentes e inténtalo de nuevo."
+
+#. js-lingui-explicit-id
 #: src/pages/AssistantsPage.tsx
 msgid "assistants.search.aria"
 msgstr "Buscar asistentes"
@@ -1602,6 +1760,7 @@ msgid "assistants.workspace.subtitle"
 msgstr "Descubre, crea y usa asistentes personalizados."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/Chat/ChatMessage.tsx
 #: src/pages/AssistantChatSpacePage.tsx
 msgid "branding.assistant_name"
@@ -1957,8 +2116,38 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.conversation"
+msgstr "Envío automático tras una pausa"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.choice.transcript"
+msgstr "Adjunto de audio manual"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.end"
+msgstr "Terminar la conversación"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.mute"
+msgstr "Silenciar"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.muted"
+msgstr "Silenciado"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
 msgid "chat.audio.mode.speaking"
 msgstr "Hablando"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/composer/composerTexts.ts
+msgid "chat.audio.mode.unmute"
+msgstr "Activar el micrófono"
 
 #. js-lingui-explicit-id
 #: src/components/ui/FileUpload/audioTranscriptionStatus.ts
@@ -2049,6 +2238,11 @@ msgstr "Subiendo · {duration}"
 #: src/components/ui/FileUpload/audioTranscriptionStatus.ts
 msgid "chat.audio.transcriptPlaceholder"
 msgstr "La transcripción aparecerá aquí…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/VoiceActivityHint.tsx
+msgid "chat.audio.voiceActivity.hint"
+msgstr "Puede controlar la conversación desde la pantalla de bloqueo."
 
 #. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
@@ -2661,6 +2855,11 @@ msgstr "No enviado: hay una confirmación pendiente"
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "chat.input.audioTranscription.statusWithFile"
 #~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.input.pasteAttachmentFailed"
+msgstr "No se pudieron añadir algunos archivos adjuntos al pegar."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
@@ -3594,6 +3793,11 @@ msgid "chatInput.mentions.dialogTitle"
 msgstr "Preguntar a un asistente"
 
 #. js-lingui-explicit-id
+#: src/hooks/chat/useMentionableAssistants.ts
+msgid "chatInput.mentions.discovery"
+msgstr "Deja que el chat encuentre asistentes."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantBrowserModal.tsx
 msgid "chatInput.mentions.noResults"
 msgstr "No se encontraron asistentes coincidentes"
@@ -3629,6 +3833,7 @@ msgid "chatInput.mentions.searchPlaceholder"
 msgstr "Buscar asistentes..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chatInput.mentions.sectionHeader"
 msgstr "Asistentes"
@@ -3947,6 +4152,7 @@ msgid "cloudNavigationBreadcrumb.selectDrive"
 msgstr "Seleccione una unidad para explorar archivos"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.cancel"
 msgstr ""
@@ -4776,6 +4982,26 @@ msgstr "Subir archivos"
 #~ msgstr "Redirigiendo al chat..."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.available"
+msgstr "Recordatorios sin leer: {count}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.dismiss"
+msgstr "Descartar"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.label"
+msgstr "Recordatorios"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Reminders/BrowserInbox.tsx
+msgid "inbox.retry"
+msgstr "No se pudo descartar el recordatorio. Inténtalo de nuevo."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Controls/InfoTooltip.tsx
 msgid "infotooltip.aria.label"
 msgstr ""
@@ -5077,17 +5303,17 @@ msgstr "Enviar"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MessageExplainCard.tsx
-#: src/components/ui/MessageList/MessageTextActionsToolbar.tsx
+#: src/lib/shell/selection/selectionTexts.ts
 msgid "messageTextActions.explain.title"
 msgstr "Explicar"
 
 #. js-lingui-explicit-id
-#: src/components/ui/MessageList/MessageTextActionsToolbar.tsx
+#: src/lib/shell/selection/selectionTexts.ts
 msgid "messageTextActions.explain.tooLong"
 msgstr "Marca un pasaje más corto para que se explique"
 
 #. js-lingui-explicit-id
-#: src/components/ui/MessageList/MessageTextActionsToolbar.tsx
+#: src/lib/shell/selection/selectionTexts.ts
 msgid "messageTextActions.quote"
 msgstr "Citar"
 
@@ -6158,6 +6384,21 @@ msgstr "Guardar"
 #: src/components/ui/Settings/UserPreferencesDialog.tsx
 msgid "preferences.dialog.actions.saving"
 msgstr "Guardando..."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.compact"
+msgstr "Compacto"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.detailed"
+msgstr "Detallado"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ActivityDisplaySetting.tsx
+msgid "preferences.dialog.appearance.activity.heading"
+msgstr "Actividad durante la respuesta"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/TextSizeSetting.tsx
@@ -7536,6 +7777,11 @@ msgid "profile.menu.preferences"
 msgstr "Configuración"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/menus/describeAccountMenu.ts
+msgid "profile.signOut.confirmMessage"
+msgstr "¿Seguro que quieres cerrar sesión?"
+
+#. js-lingui-explicit-id
 #: src/hooks/scheduled/useScheduledItems.ts
 msgid "scheduled.cancel.failed"
 msgstr ""
@@ -8548,10 +8794,16 @@ msgid "sharing.filter.ariaLabel"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/components/ui/Assistant/TransferOwnershipDialog.tsx
 #: src/components/ui/Sharing/ShareGrantsList.tsx
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.loading"
 msgstr "Cargando..."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/ShareGrantsList.tsx
+msgid "sharing.remove.ariaLabel"
+msgstr "Quitar el acceso a {displayName}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/ShareGrantsList.tsx
@@ -8585,9 +8837,19 @@ msgstr "Elegir nivel de acceso"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/ShareGrantsList.tsx
+msgid "sharing.role.change"
+msgstr "Rol de acceso de {displayName}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/ShareGrantsList.tsx
 #: src/components/ui/Sharing/SharingDialog.tsx
 msgid "sharing.role.editor"
 msgstr "Editor"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SharingDialog.tsx
+msgid "sharing.role.error"
+msgstr "No se pudo cambiar el rol de acceso."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingDialog.tsx
@@ -8606,6 +8868,11 @@ msgstr "Buscar usuarios y grupos..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
+msgid "sharing.searchPlaceholder.allByEmail"
+msgstr "Buscar por nombre de usuario, correo electrónico o nombre de grupo..."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.searchPlaceholder.groups"
 msgstr ""
 
@@ -8613,6 +8880,11 @@ msgstr ""
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.searchPlaceholder.users"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SubjectSelector.tsx
+msgid "sharing.searchPlaceholder.usersByEmail"
+msgstr "Buscar usuarios por nombre o correo electrónico..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingDialog.tsx
@@ -8630,6 +8902,11 @@ msgstr "Usuarios"
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.select.ariaLabel"
 msgstr "Seleccionar {name}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Sharing/SubjectSelector.tsx
+msgid "sharing.selectedRecipients"
+msgstr "Destinatarios seleccionados"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/ShareGrantsList.tsx
@@ -11677,6 +11954,16 @@ msgid "trace.header.thought_for"
 msgstr "Pensado durante {formatted}"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.using_tool"
+msgstr "Usando {tool}…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.using_unnamed_tool"
+msgstr "Usando una herramienta…"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ReasoningStep.tsx
 msgid "trace.reasoning.masked"
 msgstr "Pensando…"
@@ -11732,6 +12019,7 @@ msgid "trace.taskResult.title"
 msgstr "La tarea ha respondido"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
 #: src/components/ui/Trace/TraceThinkingPlaceholder.tsx
 msgid "trace.thinking.placeholder"
 msgstr "Pensando…"
@@ -12637,13 +12925,17 @@ msgstr "Historial de chat"
 msgid "Chat messages"
 msgstr "Mensajes de chat"
 
+#: src/components/ui/Chat/ReasoningModelPicker.tsx
+msgid "Chat model"
+msgstr "Modelo de chat"
+
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
 msgstr ""
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Choose audio mode"
-msgstr ""
+msgstr "Elige el modo de audio"
 
 #: src/components/ui/FileUpload/FileUpload.tsx
 #~ msgid "Clear All"
@@ -12723,9 +13015,9 @@ msgstr "El uso de contexto supera la capacidad del modelo. El asistente no se pu
 #~ msgid "Continuing the original task"
 #~ msgstr "Continuando la tarea original"
 
-#: src/components/ui/Chat/ChatInput.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Conversational"
-msgstr ""
+msgstr "Conversación"
 
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copied"
@@ -12779,6 +13071,10 @@ msgstr "No se pudo leer la respuesta de transcripción de audio."
 #: src/hooks/audio/transcribeClipOnce.ts
 msgid "Could not read the transcription response."
 msgstr ""
+
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "Could not save reasoning effort."
+msgstr "No se pudo guardar el esfuerzo de razonamiento."
 
 #: src/hooks/audio/useAudioDictationRecorder.ts
 msgid "Could not start audio dictation."
@@ -13078,6 +13374,10 @@ msgstr "Ocultar"
 msgid "Hide details"
 msgstr "Ocultar detalles"
 
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "High"
+msgstr "Alto"
+
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr "Cómo probar:"
@@ -13198,9 +13498,17 @@ msgstr "Prueba de detección de idioma"
 msgid "Logo"
 msgstr "Logo"
 
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Low"
+msgstr "Bajo"
+
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "Match messages and attachments"
 msgstr "Cotejar mensajes y archivos adjuntos"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Medium"
+msgstr "Medio"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Message exceeds token limit. Please reduce length or remove files."
@@ -13237,6 +13545,18 @@ msgstr ""
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Microphone settings:"
 #~ msgstr ""
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Minimal"
+msgstr "Mínimo"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Model default"
+msgstr "Predeterminado del modelo"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Model default ({baseline})"
+msgstr "Predeterminado del modelo ({baseline})"
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "more conversations..."
@@ -13303,9 +13623,9 @@ msgstr ""
 msgid "noise suppression: {noiseSuppression}"
 msgstr "supresión de ruido: {noiseSuppression}"
 
-#: src/pages/assistantHubUtils.tsx
-#~ msgid "None"
-#~ msgstr ""
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "None"
+msgstr "Ninguno"
 
 #: src/pages/assistantHubUtils.tsx
 #~ msgid "Not set"
@@ -13443,6 +13763,14 @@ msgstr ""
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Reasoning"
 #~ msgstr "Razonamiento"
+
+#: src/components/ui/Chat/ReasoningModelPicker.tsx
+msgid "Reasoning effort"
+msgstr "Esfuerzo de razonamiento"
+
+#: src/lib/shell/menus/reasoningEffortChoices.ts
+msgid "Reasoning effort for {modelName}"
+msgstr "Esfuerzo de razonamiento de {modelName}"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 #~ msgid "Recent"
@@ -13954,8 +14282,8 @@ msgstr ""
 #~ msgid "Transcribing"
 #~ msgstr "Transcribiendo"
 
-#: src/components/ui/Chat/ChatInput.tsx
 #: src/components/ui/FileUpload/AudioTranscriptExcerpt.tsx
+#: src/lib/shell/composer/composerTexts.ts
 msgid "Transcript"
 msgstr "Transcripción"
 
@@ -14013,7 +14341,7 @@ msgstr "Subiendo archivo"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Use conversational mode for auto-send after a pause, or transcript mode for a manual audio attachment."
-msgstr ""
+msgstr "Usa el modo conversación para enviar automáticamente tras una pausa, o el modo transcripción para un adjunto de audio manual."
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "Used context: {usedContextPercentage}%"

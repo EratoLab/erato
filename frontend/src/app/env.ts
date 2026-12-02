@@ -23,7 +23,16 @@ export type FrontendPlatform =
   | "platform-office-addin"
   | "platform-desktop-ui";
 
+export type SharingUserDisplayMode = "name" | "name_and_email";
+
+export const sharingUserDisplayMode = (): SharingUserDisplayMode =>
+  window.SHARING_USER_DISPLAY_MODE ?? "name";
+
+export const assistantGroupSharingNotice = () =>
+  window.ASSISTANT_GROUP_SHARING_NOTICE?.trim();
+
 export type Env = {
+  sharingUserDisplayMode?: SharingUserDisplayMode;
   apiRootUrl: string;
   frontendPlatform: FrontendPlatform;
   frontendPublicBasePath: string;
@@ -47,8 +56,10 @@ export type Env = {
   chatInputEmptyStateLayout: "bottom" | "centered";
   disableLogout: boolean;
   assistantsEnabled: boolean;
+  assistantsDiscoveryEnabled?: boolean;
   assistantsDelegationEnabled: boolean;
   assistantsDelegationAllowBackground: boolean;
+  assistantsDelegationDedicatedPicker: boolean;
   delegationTasksEnabled: boolean;
   delegationTasksAllowAsync: boolean;
   assistantsEnableEditSharing?: boolean;
@@ -160,6 +171,7 @@ export type Env = {
   msalAuthority: string | null;
   maskReasoningTraceText: boolean;
   desktopSidecarSettingsTabEnabled: boolean;
+  browserInboxEnabled?: boolean;
   scheduledEnabled: boolean;
   /** The deployment's Teams app name, set only when its Teams bot runs. */
   teamsAppName: string | null;
@@ -192,12 +204,16 @@ declare global {
     MAX_FILES_PER_MESSAGE?: number;
     DISABLE_CHAT_INPUT_AUTOFOCUS?: boolean;
     KEEP_TOOLS_DROPDOWN_OPEN?: boolean;
+    SHARING_USER_DISPLAY_MODE?: SharingUserDisplayMode;
+    ASSISTANT_GROUP_SHARING_NOTICE?: string;
     SHOW_USAGE_ADVISORY?: boolean;
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;
     ASSISTANTS_ENABLED?: boolean;
+    ASSISTANTS_DISCOVERY_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ENABLED?: boolean;
     ASSISTANTS_DELEGATION_ALLOW_BACKGROUND?: boolean;
+    ASSISTANTS_DELEGATION_DEDICATED_PICKER?: boolean;
     DELEGATION_TASKS_ENABLED?: boolean;
     DELEGATION_TASKS_ALLOW_ASYNC?: boolean;
     ASSISTANTS_ENABLE_EDIT_SHARING?: boolean;
@@ -280,6 +296,7 @@ declare global {
     MSAL_AUTHORITY?: string;
     MASK_REASONING_TRACE_TEXT?: boolean;
     DESKTOP_SIDECAR_SHOW_SETTINGS_TAB?: boolean;
+    BROWSER_INBOX_ENABLED?: boolean;
     SCHEDULED_ENABLED?: boolean;
     TEAMS_APP_NAME?: string;
     __E2E_COMPONENT_VARIANT__?: string;
@@ -417,6 +434,9 @@ export const env = (): Env => {
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ENABLED === "true"
       ? true
       : (window.ASSISTANTS_DELEGATION_ENABLED ?? false);
+  const assistantsDelegationDedicatedPicker =
+    window.ASSISTANTS_DELEGATION_DEDICATED_PICKER ??
+    import.meta.env.VITE_ASSISTANTS_DELEGATION_DEDICATED_PICKER === "true";
   const assistantsDelegationAllowBackground =
     import.meta.env.VITE_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND === "true"
       ? true
@@ -719,12 +739,15 @@ export const env = (): Env => {
     maxFilesPerMessage,
     disableChatInputAutofocus,
     keepToolsDropdownOpen,
+    sharingUserDisplayMode: sharingUserDisplayMode(),
     showUsageAdvisory,
     chatInputEmptyStateLayout,
     disableLogout,
     assistantsEnabled,
+    assistantsDiscoveryEnabled: window.ASSISTANTS_DISCOVERY_ENABLED ?? false,
     assistantsDelegationEnabled,
     assistantsDelegationAllowBackground,
+    assistantsDelegationDedicatedPicker,
     delegationTasksEnabled,
     delegationTasksAllowAsync,
     assistantsEnableEditSharing,
@@ -828,6 +851,7 @@ export const env = (): Env => {
     msalAuthority,
     maskReasoningTraceText,
     desktopSidecarSettingsTabEnabled,
+    browserInboxEnabled: window.BROWSER_INBOX_ENABLED ?? false,
     scheduledEnabled,
     teamsAppName,
   };

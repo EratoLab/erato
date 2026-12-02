@@ -2566,6 +2566,7 @@ fn cleanup_args(
 ) -> erato::actors::cleanup_worker::CleanupWorkerArgs {
     erato::actors::cleanup_worker::CleanupWorkerArgs {
         db: state.db.clone(),
+        file_storage_providers: Default::default(),
         cleanup_enabled: false,
         cleanup_archived_max_age_days: 30,
         delegated_run_auto_archive_after_days: 0,

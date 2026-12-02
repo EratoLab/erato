@@ -9,6 +9,7 @@ import {
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import {
+  POWERPOINT_READ_LAYOUTS_TOOL,
   POWERPOINT_READ_PRESENTATION_TOOL,
   POWERPOINT_READ_SELECTION_TOOL,
   POWERPOINT_READ_SLIDE_TOOL,
@@ -76,6 +77,7 @@ describe("PowerPoint client tool registration", () => {
     expect(mocks.registered.map((entry) => entry.name)).toEqual([
       POWERPOINT_READ_PRESENTATION_TOOL,
       POWERPOINT_READ_SLIDE_TOOL,
+      POWERPOINT_READ_LAYOUTS_TOOL,
     ]);
   });
 
@@ -99,6 +101,7 @@ describe("PowerPoint client tool registration", () => {
       false,
       false,
       false,
+      false,
     ]);
     listed = true;
     expect(mocks.registered.every((entry) => entry.isAvailable())).toBe(true);
@@ -115,6 +118,7 @@ describe("PowerPoint client tool registration", () => {
       POWERPOINT_READ_PRESENTATION_TOOL,
       POWERPOINT_READ_SLIDE_TOOL,
       POWERPOINT_READ_SELECTION_TOOL,
+      POWERPOINT_READ_LAYOUTS_TOOL,
     ]) {
       await expect(tool(name).executor({ slideId: "256#" })).resolves.toEqual({
         ok: false,

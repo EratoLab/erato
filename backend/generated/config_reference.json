@@ -97,7 +97,7 @@
   },
   "action_facets.facets.<facet-id>.draft_block_actions.<key>": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -187,7 +187,7 @@
   },
   "approval_speech.spoken": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
@@ -505,9 +505,15 @@
   },
   "assistant_hub.validate_version_semver_format": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "stable"
+  },
+  "assistants.allow_editors_to_manage_sharing": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
   },
   "assistants.context_file_contributor_threshold": {
     "default_value_security": "unreviewed",
@@ -745,7 +751,7 @@
   },
   "audio_conversational.listening_words.<language>.[]": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
@@ -817,7 +823,7 @@
   },
   "audio_conversational.reply_speech.spoken": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
@@ -841,19 +847,19 @@
   },
   "audio_conversational.spoken_language.follow_speaker": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
   "audio_conversational.spoken_language.languages.[]": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
   "audio_conversational.spoken_language.user_choice": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
@@ -1201,9 +1207,9 @@
   },
   "budget.allow_request_to_finish": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "budget.budget_currency": {
     "default_value_security": "unreviewed",
@@ -1225,15 +1231,15 @@
   },
   "budget.enforce_limit": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "budget.frontend_tab.enabled": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "budget.max_budget": {
     "default_value_security": "unreviewed",
@@ -1243,21 +1249,21 @@
   },
   "budget.model_rates.<model-identifier>.cost_cached_input_tokens_per_1m": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "budget.model_rates.<model-identifier>.cost_input_tokens_per_1m": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "budget.model_rates.<model-identifier>.cost_output_tokens_per_1m": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "budget.warn_threshold": {
     "default_value_security": "unreviewed",
@@ -1426,9 +1432,9 @@
   "chat_provider.model_capabilities.cost_cached_input_tokens_per_1m": {
     "default_value_security": "unreviewed",
     "hide_in_docs": true,
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "chat_provider.model_capabilities.cost_input_tokens_per_1m": {
     "default_value_security": "unreviewed",
@@ -1548,6 +1554,13 @@
     "introduced_in": "0.6.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
+  },
+  "chat_provider.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "hide_in_docs": true,
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
   },
   "chat_provider.model_settings.temperature": {
     "default_value_security": "unreviewed",
@@ -1762,9 +1775,9 @@
   },
   "chat_providers.providers.<provider-id>.model_capabilities.cost_cached_input_tokens_per_1m": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "chat_providers.providers.<provider-id>.model_capabilities.cost_input_tokens_per_1m": {
     "default_value_security": "unreviewed",
@@ -1867,6 +1880,12 @@
     "introduced_in": "0.6.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
+  },
+  "chat_providers.providers.<provider-id>.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
   },
   "chat_providers.providers.<provider-id>.model_settings.temperature": {
     "default_value_security": "unreviewed",
@@ -2040,7 +2059,7 @@
   },
   "client_tools.tools.<key>.approval": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2052,7 +2071,7 @@
   },
   "client_tools.tools.<key>.called_by": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2088,7 +2107,7 @@
   },
   "client_tools.tools.<key>.client_actions.[]": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2124,7 +2143,7 @@
   },
   "client_tools.tools.<key>.follows_tool": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2136,7 +2155,7 @@
   },
   "client_tools.tools.<key>.invalidated_read_tools.[]": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2160,7 +2179,7 @@
   },
   "client_tools.tools.<key>.max_calls_per_message": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2215,7 +2234,7 @@
   "client_tools.tools.<key>.submission.apply": {
     "default_value_security": "unreviewed",
     "hide_in_docs": true,
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2245,7 +2264,7 @@
   },
   "client_tools.tools.<key>.submission.more_steps_key": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2338,6 +2357,18 @@
     "introduced_in": "0.7.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
+  },
+  "delegation.assistants.dedicated_picker": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "delegation.assistants.discovery_enabled": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
   },
   "delegation.assistants.enabled": {
     "default_value_security": "unreviewed",
@@ -2611,21 +2642,21 @@
   },
   "disclaimers.disclaimers.<key>.content": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "disclaimers.disclaimers.<key>.title": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "disclaimers.enable_settings_tab": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "environment": {
     "default_value_security": "unreviewed",
@@ -3008,6 +3039,17 @@
     "security_relevance": "unreviewed",
     "stability": "deprecated"
   },
+  "experimental_facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "deprecated": {
+      "note": "Please use `facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]` instead.",
+      "replacement_key": "facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]"
+    },
+    "hide_in_docs": true,
+    "introduced_in": "0.6.0",
+    "security_relevance": "unreviewed",
+    "stability": "deprecated"
+  },
   "experimental_facets.facets.<facet-id>.model_settings.temperature": {
     "default_value_security": "unreviewed",
     "deprecated": {
@@ -3329,6 +3371,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "facets.facets.<facet-id>.model_settings.reasoning_effort_options.[]": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
   "facets.facets.<facet-id>.model_settings.temperature": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
@@ -3641,6 +3689,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.enable_reasoning_effort_picker": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
   "frontend.error_report.error_report_template": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.2",
@@ -3707,15 +3761,33 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.pinned_assistants_limit": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
   "frontend.pinned_chats_limit": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.sharing.assistant_group_sharing_notice": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "frontend.sharing.user_display_mode": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
   "frontend.show_usage_advisory": {
     "default_value_security": "unknown_none",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "none",
     "stability": "beta"
   },
@@ -5339,6 +5411,42 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "release_notes.enabled": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "release_notes.entries.[].audience_ids.[]": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "release_notes.entries.[].body": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "release_notes.entries.[].enabled": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "release_notes.entries.[].id": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
+  "release_notes.entries.[].title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
   "runtime_configuration.enabled": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
@@ -5737,7 +5845,7 @@
   },
   "turn_instructions.spoken_language.prompt": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.9.0",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },

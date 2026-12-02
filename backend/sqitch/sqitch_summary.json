@@ -76,7 +76,14 @@
     "deploy/0074_add_reply_speech_preference.sql",
     "deploy/0075_add_reply_speech_show_in_chat_preference.sql",
     "deploy/0076_add_spoken_preferences.sql",
-    "deploy/0077_add_spoken_languages_preference.sql"
+    "deploy/0077_add_spoken_languages_preference.sql",
+    "deploy/0078_release_note_receipts.sql",
+    "deploy/0079_add_chat_reasoning_efforts.sql",
+    "deploy/0080_worker_instances.sql",
+    "deploy/0081_chat_file_cleanup.sql",
+    "deploy/0082_assistant_hub_events.sql",
+    "deploy/0083_assistant_hub_version_submitter.sql",
+    "deploy/0084_assistant_pins.sql"
   ],
-  "latest_change": "dee7164711243156ad63ca19f80a81263552ea67"
+  "latest_change": "c0f9b046f31f26e2a9b54963b23ccf1a86a9fda4"
 }

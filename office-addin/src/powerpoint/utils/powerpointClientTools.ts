@@ -1,5 +1,6 @@
 import { registerClientToolExecutor } from "@erato/frontend/library";
 
+import { readPowerPointLayouts } from "./powerpointLayouts";
 import {
   readPowerPointPresentation,
   readPowerPointSelection,
@@ -19,6 +20,7 @@ export const POWERPOINT_READ_PRESENTATION_TOOL = "powerpoint_read_presentation";
 export const POWERPOINT_READ_SLIDE_TOOL = "powerpoint_read_slide";
 export const POWERPOINT_READ_SELECTION_TOOL = "powerpoint_read_selection";
 export const POWERPOINT_VIEW_SLIDE_TOOL = "powerpoint_view_slide";
+export const POWERPOINT_READ_LAYOUTS_TOOL = "powerpoint_read_layouts";
 
 const inclusionOff = (): Promise<ClientToolExecutionResult> =>
   Promise.resolve({ ok: false, error: "Presentation inclusion is off." });
@@ -27,7 +29,7 @@ const inclusionOff = (): Promise<ClientToolExecutionResult> =>
 const viewSlide = slidePictureTool();
 
 /**
- * The PowerPoint pane's tools: three reads and, given `view`, the slide picture. A tool is
+ * The PowerPoint pane's tools: four reads and, given `view`, the slide picture. A tool is
  * registered only where the host can do it, and listed to the server only for a send that included
  * the presentation. It stays listed for the rest of that turn, so a call made after the user turned
  * inclusion off is answered that inclusion is off instead of failing as unknown.
@@ -64,6 +66,11 @@ export function registerPowerPointClientTools({
       POWERPOINT_READ_SELECTION_TOOL,
       support.selection,
       () => readPowerPointSelection(support),
+    ],
+    [
+      POWERPOINT_READ_LAYOUTS_TOOL,
+      support.slides,
+      (input) => readPowerPointLayouts(support, input),
     ],
   ];
   const unregister = tools

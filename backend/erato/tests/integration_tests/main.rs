@@ -114,6 +114,7 @@ async fn test_app_state_internal(
         db.clone(),
         app_config.clone(),
         scheduled_deliveries.clone(),
+        Arc::new(file_storage_providers.clone()),
         None,
     )
     .await;

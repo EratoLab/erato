@@ -3,8 +3,10 @@ import {
   ArrowUpIcon,
   AttachmentIcon,
   CalendarIcon,
+  MicrophoneMuteIcon,
   ChatBubbleIcon,
   ChatLinesIcon,
+  CloseIcon,
   EditIcon,
   LockIcon,
   MailIcon,
@@ -54,6 +56,9 @@ export const COMPOSER_ICONS = {
   add: PlusIcon,
   send: ArrowUpIcon,
   stop: StopIcon,
+  /** Ends a spoken conversation, as the Lock Screen banner's ×. */
+  end: CloseIcon,
   audioMode: AudioModeGlyph,
   dictation: VoiceIcon,
+  mute: MicrophoneMuteIcon,
 } satisfies Record<string, IconDrawing>;

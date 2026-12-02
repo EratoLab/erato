@@ -17,11 +17,13 @@ import { useChatsAskingForDecision } from "@/hooks/chat/useChatAsksForDecision";
 import { useChatHistoryStore } from "@/hooks/chat/useChatHistory";
 import { useScheduledFailureAlertShown } from "@/hooks/scheduled/useScheduledItems";
 import { themedIconId } from "@/hooks/ui/useThemedIcon";
+import { sidebarAssistants, useAssistantPins } from "@/hooks/useAssistantPins";
 import { useDateFnsLocale } from "@/hooks/useDateFnsLocale";
 import { useFrequentAssistants } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { hostShellWithCapability } from "@/lib/hostShell";
 import { themeColor } from "@/lib/shell/colors";
 import {
+  CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
   CHAT_LIST_PANEL_CAPABILITY,
   CHAT_LIST_PANEL_EVENT,
   CHAT_LIST_PANEL_MENU,
@@ -41,6 +43,7 @@ import {
 import { describeFilterMenu } from "@/lib/shell/menus/describeFilterMenu";
 import { rowMenu } from "@/lib/shell/menus/web/rowMenuDropdownItems";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
+import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
 import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
@@ -185,6 +188,14 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         CHAT_LIST_PANEL_VERSION,
       ) !== null,
   );
+  // An app that draws the account as a button opens Settings with it.
+  const [accountAsButton] = useState(
+    () =>
+      hostShellWithCapability(
+        CHAT_LIST_PANEL_CAPABILITY,
+        CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
+      ) !== null,
+  );
   const enabled = wanted && offered;
   const { showLogout } = useAuthFeature();
   const filterValues = filter?.values;
@@ -200,14 +211,22 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     enabled && navigation.scheduled,
   );
   const recentShown = enabled && navigation.recentAssistants.shown;
+  const assistantPins = useAssistantPins(enabled && navigation.assistants);
   const frequent = useFrequentAssistants(
     recentShown
-      ? { queryParams: { limit: FREQUENT_ASSISTANTS_LIMIT } }
+      ? {
+          queryParams: {
+            limit: FREQUENT_ASSISTANTS_LIMIT + assistantPins.pins.length,
+          },
+        }
       : skipToken,
   );
   const dateLocale = useDateFnsLocale() ?? enUS;
   const now = useNow(enabled && showTimestamps);
   const themeColors = useThemeColors(enabled, panelColors);
+  // A dialog of the page's over it: the app closes the panel and keeps its
+  // edge until it goes.
+  const covered = usePageCovered(enabled);
 
   const listed = useCallback(
     (session: ChatSession): ListedChat => {
@@ -293,18 +312,21 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       ...(navigation.scheduled
         ? { scheduled: { failed: scheduledFailed } }
         : {}),
-      ...(navigation.recentAssistants.shown
+      ...(navigation.assistants
         ? {
             recentAssistants: {
               collapsible: navigation.recentAssistants.collapsible,
               folded: folds.assistants,
               loading: frequent.isLoading,
-              assistants: frequent.error
-                ? []
-                : (frequent.data?.assistants ?? []).map(({ id, name }) => ({
-                    id,
-                    name,
-                  })),
+              assistants: sidebarAssistants(
+                assistantPins.pins,
+                recentShown ? (frequent.data?.assistants ?? []) : [],
+                FREQUENT_ASSISTANTS_LIMIT,
+              ).map(({ id, name }) => ({
+                id,
+                name,
+                pinAction: assistantPins.menu(id).entry,
+              })),
             },
           }
         : {}),
@@ -321,8 +343,10 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       account: {
         ...(accountName ? { name: accountName } : {}),
         showLogout,
+        asButton: accountAsButton,
       },
       generation,
+      covered,
     });
   }, [
     enabled,
@@ -347,17 +371,19 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     navigation.activePage,
     navigation.assistants,
     navigation.scheduled,
-    navigation.recentAssistants.shown,
     navigation.recentAssistants.collapsible,
     scheduledFailed,
     frequent.isLoading,
-    frequent.error,
+    assistantPins,
+    recentShown,
     frequent.data,
     now,
     dateLocale,
     accountName,
     showLogout,
+    accountAsButton,
     generation,
+    covered,
   ]);
 
   /** The chat a row of `section` shows, as that section holds it. */
@@ -371,14 +397,6 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           : recent.chats;
     return chats.find((session) => session.id === id);
   };
-  const closePanel = () => {
-    if (shell) {
-      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
-        () => {},
-      );
-    }
-  };
-
   const { drawn, shell } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
     version: CHAT_LIST_PANEL_VERSION,
@@ -394,12 +412,13 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           ).find((key) => PANEL_ROW_ID[key] === id);
           if (header) input.on.header[header]();
         } else if (section === PANEL_SECTION_ID.recentAssistants) {
-          input.on.assistant(id);
+          void assistantPins.open(id, input.on.assistant);
         } else {
           input.on.selectSession(id);
         }
       },
       [CHAT_LIST_PANEL_EVENT.newChat]: () => input.on.newChat(),
+      [CHAT_LIST_PANEL_EVENT.account]: () => input.on.settings(),
       [CHAT_LIST_PANEL_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
         if (!pick || !shell) return;
@@ -426,6 +445,15 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           });
         } else if (pick.menu === CHAT_LIST_PANEL_MENU.row) {
           const rowId = payloadText(payload, "row");
+          if (
+            rowId &&
+            payloadText(payload, "section") ===
+              PANEL_SECTION_ID.recentAssistants
+          ) {
+            const action = assistantPins.menu(rowId);
+            if (pick.itemId === action.entry.id) action.choose();
+            return;
+          }
           const session = rowId
             ? sessionIn(payloadText(payload, "section"), rowId)
             : undefined;
@@ -476,6 +504,14 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       },
     },
   });
+
+  const closePanel = useCallback(() => {
+    if (shell) {
+      void requestChatListPanel(shell, CHAT_LIST_PANEL_METHOD.close).catch(
+        () => {},
+      );
+    }
+  }, [shell]);
 
   const open = useCallback(() => {
     if (shell) {

@@ -1,6 +1,8 @@
 //! API endpoint integration tests.
 
 pub mod assistant_hub;
+pub mod assistant_ownership;
+pub mod assistant_pins;
 pub mod assistants;
 pub mod auth;
 pub mod chat_created_via;

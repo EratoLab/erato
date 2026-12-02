@@ -123,6 +123,8 @@ pub struct ReloadableAppState {
     /// artifact or when assembly failed. Rebuilt with the bundle, whose
     /// translation overrides it carries.
     pub desktop_ui_package: Option<Arc<DesktopUiPackage>>,
+    /// The ordered release catalogue, visible only after audience resolution.
+    pub release_notes: crate::config::ReleaseNotesConfig,
     /// The Teams inactivity nudge's settings, layered from the same sources
     /// as `mcp` so an admin-panel override applies without a restart. The
     /// nudge producer reads them on every use (`ms_teams_bot::nudge`). A
@@ -157,6 +159,7 @@ impl ReloadableAppState {
                 config: McpRuntimeConfig::from_app_config(config),
                 servers: mcp_servers,
             },
+            release_notes: config.release_notes.clone(),
             teams_nudge: config
                 .integrations
                 .ms_office
@@ -285,6 +288,15 @@ impl ReloadableAppState {
             );
         }
 
+        let release_notes =
+            match crate::config::ReleaseNotesConfig::from_toml_sources(&config_sources) {
+                Ok(notes) => notes,
+                Err(error) => {
+                    // Fail closed for news without blocking policy or translation reloads.
+                    tracing::error!(%error, "Invalid release notes catalogue");
+                    Default::default()
+                }
+            };
         let teams_nudge = load_teams_nudge(app_state, &config_sources, previous_nudge);
         let voice_switches = load_voice_switches(app_state, &config_sources, previous_voice);
 
@@ -298,6 +310,7 @@ impl ReloadableAppState {
                 servers: previous_mcp.servers,
             },
             desktop_ui_package,
+            release_notes,
             teams_nudge,
             voice_switches,
         })

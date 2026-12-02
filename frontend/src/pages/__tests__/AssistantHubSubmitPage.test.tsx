@@ -92,8 +92,19 @@ vi.mock("@/hooks/ui", () => ({
 }));
 
 vi.mock("@/hooks/sharing", () => ({
-  useOrganizationMembersSearch: () => ({
-    members: [],
+  useOrganizationMembersSearch: ({ query }: { query: string }) => ({
+    members:
+      query.toLowerCase() === "john.two@example.com"
+        ? [
+            {
+              id: "john-two",
+              subject_type_id: "organization_user_id",
+              type: "user",
+              display_name: "John Doe",
+              mail: "john.two@example.com",
+            },
+          ]
+        : [],
     isLoading: false,
     error: null,
     isSearching: false,
@@ -186,6 +197,7 @@ describe("AssistantHubSubmitPage", () => {
   });
 
   afterEach(() => {
+    delete window.SHARING_USER_DISPLAY_MODE;
     vi.restoreAllMocks();
   });
 
@@ -243,6 +255,33 @@ describe("AssistantHubSubmitPage", () => {
     ]);
   });
 
+  it("submits the directory ID of an audience member found by email", async () => {
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    renderPage();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "John.Two@example.com" },
+    });
+    fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: "Select John Doe <john.two@example.com>",
+      }),
+    );
+    expect(
+      screen.getByRole("list", { name: "Selected recipients" }),
+    ).toHaveTextContent("John Doe <john.two@example.com>");
+    fireEvent.click(screen.getByRole("button", { name: "Research" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit version" }));
+    await waitFor(() => expect(submitVersion).toHaveBeenCalledTimes(1));
+    expect(submitVersion.mock.calls[0][0].body.audience_grants).toEqual([
+      {
+        subject_type: "user",
+        subject_id_type: "organization_user_id",
+        subject_id: "john-two",
+        role: "viewer",
+      },
+    ]);
+  });
+
   it("preselects the whole organization for a first submission when configured", async () => {
     hubConfig.default_share_with_whole_organization = true;
     renderPage();
@@ -259,6 +298,7 @@ describe("AssistantHubSubmitPage", () => {
   });
 
   it("prefills the latest submission's audience over the first-submission default", async () => {
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
     hubConfig.default_share_with_whole_organization = true;
     isLoadingMyVersions = true;
     const queryClient = new QueryClient();
@@ -271,9 +311,16 @@ describe("AssistantHubSubmitPage", () => {
       role: "viewer",
     };
     myVersions = [submittedVersion("first", "2026-01-01T00:00:00Z")];
-    loadedShareGrants.set("first-clone", [previousGrant]);
+    const storedGrant = {
+      ...previousGrant,
+      user_profile: { display_name: "John Doe", mail: "previous@example.com" },
+    };
+    loadedShareGrants.set("first-clone", [storedGrant]);
     isLoadingMyVersions = false;
     rerender(page(queryClient));
+    expect(
+      await screen.findByText("John Doe <previous@example.com>"),
+    ).toBeVisible();
 
     expect(screen.getByRole("heading", { name: "Hub audience" })).toBeVisible();
     expect(screen.getByRole("checkbox")).not.toBeChecked();

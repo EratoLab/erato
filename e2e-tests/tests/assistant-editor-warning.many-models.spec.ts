@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { assistantCardButton } from "./shared";
 import path from "path";
 import { fileURLToPath } from "url";
 import { TAG_CI } from "./tags";
@@ -161,14 +162,13 @@ test(
     );
     await page.waitForURL("/assistants/created", { timeout: 5000 });
 
-    const assistantButton = page.getByRole("button", {
-      name: new RegExp(assistantName),
-    });
+    const assistantButton = assistantCardButton(page, assistantName);
     await expect(assistantButton).toBeVisible();
 
     const assistantCard = assistantButton.locator("..");
     const menuButton = assistantCard.getByRole("button", {
-      name: /menu|more|options/i,
+      name: `Actions for ${assistantName}`,
+      exact: true,
     });
     await expect(menuButton).toBeVisible();
     await menuButton.click();

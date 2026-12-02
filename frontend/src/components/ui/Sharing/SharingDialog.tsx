@@ -1,7 +1,8 @@
 import { t, msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 
+import { assistantGroupSharingNotice } from "@/app/env";
 import { Button } from "@/components/ui/Controls/Button";
 import { SegmentedControl } from "@/components/ui/Controls/SegmentedControl";
 import { Alert } from "@/components/ui/Feedback/Alert";
@@ -44,6 +45,7 @@ export function SharingDialog({
   hasSharepointFiles = false,
 }: SharingDialogProps) {
   const { _ } = useLingui();
+  const groupSharingNotice = assistantGroupSharingNotice();
   const { enableEditSharing, enableDirectOrganizationSharing } =
     useAssistantsFeature();
 
@@ -69,16 +71,11 @@ export function SharingDialog({
     error: grantsError,
     createGrant,
     deleteGrant,
+    changeRole,
   } = useShareGrants({
     resourceType,
     resourceId,
   });
-
-  // Selected IDs for checkbox state
-  const selectedIds = useMemo(
-    () => selectedSubjects.map((s) => s.id),
-    [selectedSubjects],
-  );
 
   // Clear selections when filter changes to avoid confusion
   // (user wouldn't see what's selected if it's from the other type)
@@ -224,6 +221,11 @@ export function SharingDialog({
       )}
     >
       <div className="space-y-5">
+        {groupSharingNotice ? (
+          <p role="note" className="break-words text-sm text-theme-fg-muted">
+            {groupSharingNotice}
+          </p>
+        ) : null}
         {hasSharepointFiles ? (
           <Alert type="warning">
             {t({
@@ -302,7 +304,7 @@ export function SharingDialog({
           ) : null}
 
           <SubjectSelector
-            selectedIds={selectedIds}
+            selectedSubjects={selectedSubjects}
             onToggleSubject={handleToggleSubject}
             existingGrants={grants ?? []}
             subjectTypeFilter={subjectTypeFilter}
@@ -333,6 +335,20 @@ export function SharingDialog({
             </h3>
             <ShareGrantsList
               grants={grants ?? []}
+              onChangeRole={
+                enableEditSharing
+                  ? (id, role) => {
+                      void changeRole(id, role).catch(() =>
+                        toast.error({
+                          title: t({
+                            id: "sharing.role.error",
+                            message: "Could not change the access role.",
+                          }),
+                        }),
+                      );
+                    }
+                  : undefined
+              }
               onRemove={(grantId: string) => {
                 void handleRemove(grantId);
               }}

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { hostShellWithCapability } from "@/lib/hostShell";
-import { themeColor } from "@/lib/shell/colors";
 import {
+  COMPOSER_BAR_AUDIO_MENU_VERSION,
   COMPOSER_BAR_CAPABILITY,
   COMPOSER_BAR_EVENT,
   COMPOSER_BAR_MENU,
   COMPOSER_BAR_METHOD,
+  COMPOSER_BAR_MUTE_VERSION,
   COMPOSER_BAR_VERSION,
   requestComposerBar,
 } from "@/lib/shell/contract/composerBar";
@@ -19,13 +20,14 @@ import {
 } from "@/lib/shell/contract/shellPayload";
 import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
-import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
 
+import { isAudioModeChoice } from "./composerTexts";
+
+import type { AudioModeChoice } from "./composerTexts";
 import type {
   ComposerSelection,
   ShellComposerBar,
-  ShellComposerColors,
 } from "@/lib/shell/contract/composerBar";
 import type { Named } from "@/lib/shell/icons/namedIcons";
 import type { MenuEntry } from "@/lib/shell/menus/menuEntry";
@@ -39,8 +41,12 @@ export interface ComposerBarHandlers {
   stop: () => void;
   audio: (on: boolean) => void;
   dictation: (on: boolean) => void;
+  /** The conversation's microphone off (`on`) or on again. */
+  mute: (on: boolean) => void;
   /** An entry of the "+" menu, after the confirmation it asks for. */
   chosen: (itemId: string) => void;
+  /** The mode picked in the audio button's menu. */
+  audioModeChosen: (mode: AudioModeChoice) => void;
   toggled: (itemId: string, on: boolean) => void;
   chipRemoved: (chipId: string) => void;
   chipAction: (chipId: string) => void;
@@ -77,6 +83,20 @@ export const offersComposerBar = (): boolean =>
   hostShellWithCapability(COMPOSER_BAR_CAPABILITY, COMPOSER_BAR_VERSION) !==
   null;
 
+/** The app's bar draws the conversation's mute button. */
+export const drawsComposerBarMute = (): boolean =>
+  hostShellWithCapability(
+    COMPOSER_BAR_CAPABILITY,
+    COMPOSER_BAR_MUTE_VERSION,
+  ) !== null;
+
+/** The app's bar opens a menu from its audio button. */
+export const drawsComposerBarAudioMenu = (): boolean =>
+  hostShellWithCapability(
+    COMPOSER_BAR_CAPABILITY,
+    COMPOSER_BAR_AUDIO_MENU_VERSION,
+  ) !== null;
+
 /**
  * The host app's own bar for the composer, where it offers `composerBar`;
  * inactive otherwise, while `bar` is `null`, or once the app could not draw
@@ -111,10 +131,11 @@ export function useComposerBar({
     const id = payloadText(payload, "draftId");
     return id === undefined || id === latestDraft.current;
   };
-  const toggle = (event: "audio" | "dictation") => (payload: unknown) => {
-    const on = payloadFlag(payload, "on");
-    if (on !== undefined) handlers[event](on);
-  };
+  const toggle =
+    (event: "audio" | "dictation" | "mute") => (payload: unknown) => {
+      const on = payloadFlag(payload, "on");
+      if (on !== undefined) handlers[event](on);
+    };
   const idOf =
     (key: string, handle: (id: string) => void) => (payload: unknown) => {
       const id = payloadText(payload, key);
@@ -142,8 +163,15 @@ export function useComposerBar({
       [COMPOSER_BAR_EVENT.stop]: () => handlers.stop(),
       [COMPOSER_BAR_EVENT.audio]: toggle("audio"),
       [COMPOSER_BAR_EVENT.dictation]: toggle("dictation"),
+      [COMPOSER_BAR_EVENT.mute]: toggle("mute"),
       [COMPOSER_BAR_EVENT.chosen]: (payload) => {
         const pick = menuPickOf(payload);
+        if (pick?.menu === COMPOSER_BAR_MENU.audio) {
+          if (isAudioModeChoice(pick.itemId)) {
+            handlers.audioModeChosen(pick.itemId);
+          }
+          return;
+        }
         if (pick?.menu !== COMPOSER_BAR_MENU.add || !shell) return;
         void chooseMenuEntry(shell, addEntries, pick.itemId).then((entry) => {
           if (entry) handlers.chosen(entry.id);
@@ -204,21 +232,4 @@ export function useComposerBar({
   };
 
   return { active: drawn, height: drawn ? height : 0, focus };
-}
-
-/**
- * The theme's accent and the colour on it, for the appearance the page shows
- * now, as the bar's round button draws them; null until read, or where the
- * theme gives none, and the web composer then shows.
- */
-export function useComposerBarColors(
-  wanted: boolean,
-): ShellComposerColors | null {
-  return useThemeColors(wanted, readComposerColors);
-}
-
-function readComposerColors(): ShellComposerColors | null {
-  const accent = themeColor("--theme-action-primary-bg");
-  const onAccent = themeColor("--theme-action-primary-fg");
-  return accent && onAccent ? { accent, onAccent } : null;
 }

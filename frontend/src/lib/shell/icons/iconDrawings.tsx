@@ -14,6 +14,8 @@ import { ResolvedIcon } from "@/components/ui/icons/ResolvedIcon";
 
 import { CHAT_LIST_ICONS } from "./chatListIcons";
 import { COMPOSER_ICONS } from "./composerIcons";
+import { SELECTION_ICONS } from "./selectionIcons";
+import { TOP_BAR_ICONS } from "./topBarIcons";
 
 import type React from "react";
 
@@ -44,4 +46,6 @@ export const SHELL_ICONS = {
   ...MENU_ICONS,
   ...CHAT_LIST_ICONS,
   ...COMPOSER_ICONS,
+  ...TOP_BAR_ICONS,
+  ...SELECTION_ICONS,
 } satisfies Record<string, IconDrawing>;

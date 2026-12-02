@@ -989,7 +989,7 @@ pub struct ApprovalSpeechConfig {
     /// Whether waiting cards are read aloud when a user is in conversational
     /// audio mode with spoken replies. Covered by `user_choice` like the
     /// amount and wording. Defaults to `true`.
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub spoken: bool,
     /// The deployment's amount: `full` or `short`.
     #[facet(erato_config::introduced_in(version = "0.9.0"))]

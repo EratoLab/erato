@@ -104,9 +104,48 @@ let aside: SaidLine | null = null;
 let busy = false;
 let idleWaiters: (() => void)[] = [];
 
-const queue = createPcmQueue(() => lineEnded(), noteVoiceChunk);
-
 const now = () => Date.now();
+
+/**
+ * The lines the voice said lately, with when they sounded on the device's
+ * clock (ms): the microphone may hear one back, and a turn that began while
+ * it sounded, made only of its words, is the voice's, not the person's.
+ */
+let linesSaid: { text: string; startsAt: number; endsAt: number }[] = [];
+const MAX_LINES_SAID = 8;
+/** A line may still be heard this long after its end: the output's delay and the room. */
+export const WAIT_LINE_HEARD_AFTER_MS = 2000;
+
+/** The lines sounding at `at` (device clock, ms), or ended just before it. */
+export const waitLinesSounding = (at: number): string[] =>
+  linesSaid
+    .filter(
+      (line) =>
+        line.startsAt <= at && at <= line.endsAt + WAIT_LINE_HEARD_AFTER_MS,
+    )
+    .map((line) => line.text);
+
+/** A piece's times on the playback clock, as the device's clock has them. */
+const onDeviceClock = (startsAt: number, endsAt: number) => {
+  const context = playbackContext();
+  const start = now() + (context ? startsAt - context.currentTime : 0) * 1000;
+  return { start, end: start + (endsAt - startsAt) * 1000 };
+};
+
+const queue = createPcmQueue(
+  () => lineEnded(),
+  (text, startsAt, endsAt) => {
+    const { start, end } = onDeviceClock(startsAt, endsAt);
+    const last = linesSaid.at(-1);
+    if (text)
+      linesSaid = [
+        ...linesSaid.slice(-(MAX_LINES_SAID - 1)),
+        { text, startsAt: start, endsAt: end },
+      ];
+    else if (last) last.endsAt = Math.max(last.endsAt, end);
+    noteVoiceChunk(text, startsAt, endsAt);
+  },
+);
 
 const fromResponse = (response: WaitLinesResponse): Loaded => {
   const clips: Loaded["clips"] = {
@@ -222,6 +261,7 @@ export function resetWaitLines() {
   takeSpeechEnd();
   openersSaid = 0;
   lastSaid.clear();
+  linesSaid = [];
 }
 
 /**

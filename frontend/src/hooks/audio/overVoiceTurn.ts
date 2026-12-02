@@ -59,6 +59,12 @@ export function wordCount(text: string, language?: string): number | undefined {
  */
 export const ECHO_COVERAGE = 0.6;
 export const ECHO_RUN = 3;
+/**
+ * A wait line is a few fixed words ("Alles klar, einen Moment."), so two of
+ * them in a row are enough: the recognizer hears the line's start and
+ * mishears its end ("Alles klar. Nett").
+ */
+export const WAIT_LINE_ECHO_RUN = 2;
 
 /**
  * The words compared for echo. Numbers are left out on both sides: the
@@ -104,13 +110,16 @@ const sameWord = (a: string, b: string): boolean => {
 };
 
 /**
- * How much of `said` is made of stretches of `ECHO_RUN` words or more that
+ * How much of `said` is made of stretches of `minRun` words or more that
  * also stand in `voice` word for word, a slightly misheard word still
  * counting.
  */
-export function echoCoverage(said: string[], voice: string[]): number {
-  if (said.length < ECHO_RUN || voice.length === 0) return 0;
-  const minRun = ECHO_RUN;
+export function echoCoverage(
+  said: string[],
+  voice: string[],
+  minRun: number = ECHO_RUN,
+): number {
+  if (said.length < minRun || voice.length === 0) return 0;
   const covered = new Array<boolean>(said.length).fill(false);
   for (let from = 0; from < said.length; from += 1) {
     let longest = 0;
@@ -132,13 +141,43 @@ export function echoCoverage(said: string[], voice: string[]): number {
 }
 
 /**
+ * Whether a turn only repeats one of the wait lines the voice said for it
+ * ("Einen Moment", "Alles klar. Nett" for "Alles klar, einen Moment."): the
+ * microphone heard the voice, not the person. A single word counts where a
+ * short line (an opener, two words at most) holds it ("Moment"); a longer
+ * line, such as one naming what is searched for, is no reason to doubt a
+ * one-word answer.
+ */
+export function repeatsWaitLine(
+  text: string,
+  lines: readonly string[],
+  numberWords?: NumberWords,
+): boolean {
+  const said = comparedWords(text, numberWords);
+  if (said.length === 0) return false;
+  return lines.some((line) => {
+    const voice = comparedWords(line, numberWords);
+    if (voice.length === 0) return false;
+    if (said.length === 1)
+      return voice.length <= 2 && voice.some((word) => sameWord(said[0], word));
+    return echoCoverage(said, voice, WAIT_LINE_ECHO_RUN) >= ECHO_COVERAGE;
+  });
+}
+
+/**
  * `voiceText`: what the voice was saying when the user talked over it, empty
  * when nothing was sounding. `spokeOn`: the user's speech went on once the
  * voice had paused; an echo ends with the voice, so such a turn is the
- * user's even where it quotes the reply. `speechMs`: all the user said from
- * the speech that paused the voice on; `minSpeechMs`: the deployment's
- * `talk_over_voice_min_speech_ms`; `language`: the turn's; `isListening`:
- * whether words are only listening words in that language, none without it.
+ * user's even where it quotes the reply. `waitLines`: the lines sounding
+ * when the turn's speech began, or just before; words that only repeat one
+ * are its echo either way. `overWaitLine`: the voice was talked over while a
+ * wait line played. The line falls silent then, so only speech that went on
+ * afterwards is the person's: an echo, however the recognizer garbled it
+ * ("Es hat. Lieb dich." for "Alles klar, einen Moment."), ends with the line.
+ * `speechMs`: all the user said from the speech that paused the voice on;
+ * `minSpeechMs`: the deployment's `talk_over_voice_min_speech_ms`;
+ * `language`: the turn's; `isListening`: whether words are only listening
+ * words in that language, none without it.
  */
 export function classifyOverVoiceTurn(
   text: string,
@@ -149,6 +188,8 @@ export function classifyOverVoiceTurn(
     minSpeechMs,
     language,
     numberWords,
+    waitLines = [],
+    overWaitLine = false,
     isListening,
   }: {
     voiceText: string;
@@ -157,10 +198,14 @@ export function classifyOverVoiceTurn(
     minSpeechMs?: number;
     language?: string;
     numberWords?: NumberWords;
+    waitLines?: readonly string[];
+    overWaitLine?: boolean;
     isListening?: (text: string) => boolean;
   },
 ): OverVoiceTurn {
   if (foldSpokenWords(text).length === 0) return "empty";
+  if (overWaitLine && !spokeOn) return "echo";
+  if (repeatsWaitLine(text, waitLines, numberWords)) return "echo";
   if (
     !spokeOn &&
     echoCoverage(

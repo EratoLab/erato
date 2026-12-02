@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -6,10 +7,12 @@ use ractor::{Actor, ActorProcessingErr, ActorRef, SupervisionEvent};
 use ractor_actors::time::cron::{CronManager, CronManagerMessage, CronSettings};
 use sea_orm::DatabaseConnection;
 
+use super::coordination::{Coordinator, Registration};
 use crate::actors::cleanup_worker::{CleanupWorker, CleanupWorkerArgs};
 use crate::actors::cron_jobs::{CleanupTickJob, DeliveryTickJob};
 use crate::actors::delivery_worker::{DeliveryWorker, DeliveryWorkerArgs};
 use crate::config::AppConfig;
+use crate::services::file_storage::FileStorage;
 use crate::services::scheduled_deliveries::{DeliveryRegistry, ExecutorSettings};
 
 /// The registry names this supervisor's timed children run under. Derived from
@@ -62,11 +65,13 @@ pub struct WorkerSupervisorArgs {
     pub db: DatabaseConnection,
     pub config: AppConfig,
     pub deliveries: Arc<DeliveryRegistry>,
+    pub file_storage_providers: Arc<HashMap<String, FileStorage>>,
     /// `None` for an unnamed supervisor, which then starts NO timed children.
     pub workers: Option<WorkerNames>,
 }
 
 pub struct WorkerSupervisorState {
+    coordination: Option<Registration>,
     pub cleanup: Option<(WorkerNames, CleanupWorkerArgs)>,
     pub deliveries: Option<(WorkerNames, DeliveryWorkerArgs)>,
 }
@@ -74,6 +79,7 @@ pub struct WorkerSupervisorState {
 impl WorkerSupervisorState {
     fn idle() -> Self {
         Self {
+            coordination: None,
             cleanup: None,
             deliveries: None,
         }
@@ -96,6 +102,7 @@ impl Actor for WorkerSupervisor {
             db,
             config,
             deliveries,
+            file_storage_providers,
             workers,
         } = args;
 
@@ -117,13 +124,18 @@ impl Actor for WorkerSupervisor {
         // read here is not the last word on whether a run is async. The sweep
         // self-gates cheaply instead — its scan matches nothing when nothing
         // async was ever dispatched.
+        let coordination =
+            Coordinator::start(db.clone(), config.integrations.prometheus.enabled).await;
         let cleanup_needed = config.cleanup_enabled || config.delegation.any_route_enabled();
         let deliveries_needed = config.scheduled_deliveries.enabled;
         if !cleanup_needed && !deliveries_needed {
             tracing::info!(
                 "Neither cleanup, delegation nor scheduled deliveries are enabled. Supervisor will be idle."
             );
-            return Ok(WorkerSupervisorState::idle());
+            return Ok(WorkerSupervisorState {
+                coordination: Some(coordination),
+                ..WorkerSupervisorState::idle()
+            });
         }
 
         // Start the cron manager
@@ -142,6 +154,7 @@ impl Actor for WorkerSupervisor {
         let cleanup = if cleanup_needed {
             let args = CleanupWorkerArgs {
                 db: db.clone(),
+                file_storage_providers,
                 cleanup_enabled: config.cleanup_enabled,
                 cleanup_archived_max_age_days: config.cleanup_archived_max_age_days,
                 delegated_run_auto_archive_after_days: config.delegation.auto_archive_after_days,
@@ -174,7 +187,7 @@ impl Actor for WorkerSupervisor {
             // Start and supervise the cleanup worker
             let (_cleanup_actor, _cleanup_handle) = Actor::spawn_linked(
                 Some(names.cleanup_worker.clone()),
-                CleanupWorker,
+                CleanupWorker(coordination.instance.clone()),
                 args.clone(),
                 myself.get_cell(),
             )
@@ -207,7 +220,7 @@ impl Actor for WorkerSupervisor {
 
             let (_delivery_actor, _delivery_handle) = Actor::spawn_linked(
                 Some(names.delivery_worker.clone()),
-                DeliveryWorker,
+                DeliveryWorker(coordination.instance.clone()),
                 args.clone(),
                 myself.get_cell(),
             )
@@ -219,9 +232,21 @@ impl Actor for WorkerSupervisor {
         };
 
         Ok(WorkerSupervisorState {
+            coordination: Some(coordination),
             cleanup,
             deliveries,
         })
+    }
+
+    async fn post_stop(
+        &self,
+        _: ActorRef<Self::Msg>,
+        state: &mut Self::State,
+    ) -> Result<(), ActorProcessingErr> {
+        if let Some(registration) = state.coordination.take() {
+            registration.shutdown().await;
+        }
+        Ok(())
     }
 
     async fn handle_supervisor_evt(
@@ -249,7 +274,7 @@ impl Actor for WorkerSupervisor {
                     // Restart the panicked actor
                     let (_restarted_actor, _handle) = Actor::spawn_linked(
                         who.get_name(),
-                        CleanupWorker,
+                        CleanupWorker(state.coordination.as_ref().unwrap().instance.clone()),
                         worker_args.clone(),
                         myself.get_cell(),
                     )
@@ -262,7 +287,7 @@ impl Actor for WorkerSupervisor {
                 {
                     let (_restarted_actor, _handle) = Actor::spawn_linked(
                         who.get_name(),
-                        DeliveryWorker,
+                        DeliveryWorker(state.coordination.as_ref().unwrap().instance.clone()),
                         worker_args.clone(),
                         myself.get_cell(),
                     )

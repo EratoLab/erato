@@ -10,6 +10,7 @@ use crate::services::audio_transcription::{
     AudioTranscriber, AudioTranscriptionClient, AudioTranscriptionErrorCode,
     AudioTranscriptionProviderError, AudioTranscriptionRequest, Transcription,
 };
+use crate::services::file_storage::FileStorage;
 use crate::services::spoken_language::{self, Candidates, SpokenLanguageInput};
 use crate::services::template_rendering::contexts::chat_provider_headers::ChatProviderHeadersContext;
 use crate::state::{AppState, ChatProviderConfigWithId};
@@ -21,6 +22,8 @@ use eyre::{OptionExt, Report, WrapErr};
 use futures::{SinkExt, StreamExt};
 use opendal::Writer;
 use sea_orm::prelude::Uuid;
+use sea_orm::sea_query::LockType;
+use sea_orm::{DatabaseTransaction, EntityTrait, QuerySelect, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
@@ -201,12 +204,13 @@ enum DictationServerControlFrame {
 #[derive(Default)]
 struct ConversationalTurn {
     conversational: bool,
-    chat_id: Option<Uuid>,
     /// Each piece's words and the language the recognizer heard in it.
     pieces: BTreeMap<usize, (String, Option<String>)>,
     /// The languages the voice may speak to the user, resolved when the turn
     /// starts, so a changed setting applies from the next turn.
     languages: Option<SpokenLanguageResponse>,
+    /// The chat's spoken language when the turn starts, where still allowed.
+    chat_language: Option<String>,
 }
 
 impl ConversationalTurn {
@@ -219,14 +223,23 @@ impl ConversationalTurn {
             .join(" ")
     }
 
-    /// The languages to tell the recognizer to expect; none outside
-    /// conversation mode or where any language may come.
+    /// The languages to tell the recognizer to expect, the chat's first: a
+    /// short answer ("ja, bitte") carries too little sound for the recognizer
+    /// to tell the language on its own. None outside conversation mode, or
+    /// where any language may come and the chat has none yet.
     fn expected_languages(&self) -> Vec<String> {
-        self.languages
+        let mut expected: Vec<String> = self.chat_language.iter().cloned().collect();
+        let allowed = self
+            .languages
             .as_ref()
             .and_then(SpokenLanguageResponse::recognizer_hint)
-            .map(<[String]>::to_vec)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for language in allowed {
+            if !expected.contains(language) {
+                expected.push(language.clone());
+            }
+        }
+        expected
     }
 
     /// The language the recognizer heard in most of the turn's words; none
@@ -259,15 +272,6 @@ async fn decide_spoken_language(
     if text.is_empty() {
         return None;
     }
-    let chat_language = match turn.chat_id {
-        Some(chat_id) => spoken_language::of_chat(&app_state.db, chat_id, &me_user.id)
-            .await
-            .unwrap_or_else(|error| {
-                warn!(%error, "Cannot read the chat's spoken language");
-                None
-            }),
-        None => None,
-    };
     let languages = match &turn.languages {
         Some(languages) => languages.clone(),
         None => spoken_language_settings::resolve_for(app_state, me_user).await,
@@ -276,20 +280,34 @@ async fn decide_spoken_language(
         [] => Candidates::Any,
         list => Candidates::Only(list),
     };
-    // A chat begun in a language that is no longer allowed does not keep it.
-    let chat_language = chat_language
-        .filter(|code| languages.candidates.is_empty() || languages.candidates.contains(code));
     let recognizer_language = turn.recognizer_language();
     let decision = spoken_language::decide(SpokenLanguageInput {
         text: &text,
         recognizer_language: recognizer_language.as_deref(),
         candidates,
-        chat_language: chat_language.as_deref(),
+        chat_language: turn.chat_language.as_deref(),
         main_language: &languages.main,
         follow_speaker: languages.follow_speaker,
     });
     decision.log();
     Some(decision.language)
+}
+
+/// The chat's spoken language, unless the chat began in one that is no
+/// longer allowed.
+async fn allowed_chat_language(
+    app_state: &AppState,
+    me_user: &MeProfile,
+    chat_id: Uuid,
+    languages: &SpokenLanguageResponse,
+) -> Option<String> {
+    spoken_language::of_chat(&app_state.db, chat_id, &me_user.id)
+        .await
+        .unwrap_or_else(|error| {
+            warn!(%error, "Cannot read the chat's spoken language");
+            None
+        })
+        .filter(|code| languages.candidates.is_empty() || languages.candidates.contains(code))
 }
 
 /// Maps any transcription failure to a protocol code and a short message.
@@ -540,16 +558,23 @@ async fn handle_dictation_control_frame(
             });
             *audio_feature = Some(selected_audio_feature);
             let conversational = matches!(mode, DictationMode::Conversational);
+            let chat_id = chat_id.as_deref().and_then(|id| Uuid::parse_str(id).ok());
             let languages = if conversational {
                 Some(spoken_language_settings::resolve_for_turn(app_state, me_user).await)
             } else {
                 None
             };
+            let chat_language = match (chat_id, &languages) {
+                (Some(chat_id), Some(languages)) => {
+                    allowed_chat_language(app_state, me_user, chat_id, languages).await
+                }
+                _ => None,
+            };
             *turn = ConversationalTurn {
                 conversational,
-                chat_id: chat_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
                 pieces: BTreeMap::new(),
                 languages,
+                chat_language,
             };
             *chunk_duration_ms = Some(resolved_chunk_duration_ms);
             *next_chunk_index = 0;
@@ -774,7 +799,7 @@ async fn handle_control_frame(
             .await?;
             let metadata = models::file_upload::get_audio_transcription_metadata(&file_upload)
                 .ok_or_eyre("File upload is not an audio transcription upload")?;
-            let provider = app_state.default_file_storage_provider();
+            let provider = audio_storage(app_state, &file_upload)?;
             let stored_offset = provider
                 .stat_object(&file_upload.file_storage_path)
                 .await
@@ -805,8 +830,7 @@ async fn handle_control_frame(
                 .await?;
                 let metadata = models::file_upload::get_audio_transcription_metadata(&file_upload)
                     .ok_or_eyre("File upload is not an audio transcription upload")?;
-                let stored_offset = app_state
-                    .default_file_storage_provider()
+                let stored_offset = audio_storage(app_state, &file_upload)?
                     .stat_object(&file_upload.file_storage_path)
                     .await
                     .map(|metadata| metadata.size_bytes)
@@ -899,13 +923,14 @@ async fn handle_control_frame(
             let session = session
                 .as_mut()
                 .ok_or_eyre("Start or resume audio transcription before finishing")?;
+            let upload_lock = lock_audio_upload(app_state, &session.file_upload).await?;
             close_audio_storage_writer(session)
                 .await
                 .wrap_err("Failed to close audio transcription upload writer")?;
-            app_state
-                .default_file_storage_provider()
+            audio_storage(app_state, &session.file_upload)?
                 .finalize_resumable_upload(&session.file_upload.file_storage_path)
                 .await?;
+            upload_lock.commit().await?;
             session.metadata.status = if session
                 .metadata
                 .chunks
@@ -1195,6 +1220,35 @@ async fn persist_session_metadata(
     .await
 }
 
+fn audio_storage<'a>(
+    app_state: &'a AppState,
+    file: &file_uploads::Model,
+) -> Result<&'a FileStorage, Report> {
+    app_state
+        .file_storage_providers
+        .get(&file.file_storage_provider_id)
+        .ok_or_eyre("Audio transcription storage provider is unavailable")
+}
+
+// An open websocket can cache a file across a purge. Recheck and hold the
+// upload row for every operation that can publish bytes, including close.
+async fn lock_audio_upload(
+    app_state: &AppState,
+    file: &file_uploads::Model,
+) -> Result<DatabaseTransaction, Report> {
+    let txn = app_state.db.begin().await?;
+    file_uploads::Entity::find_by_id(file.id)
+        .lock(LockType::KeyShare)
+        .one(&txn)
+        .await?
+        .filter(|current| {
+            current.file_storage_provider_id == file.file_storage_provider_id
+                && current.file_storage_path == file.file_storage_path
+        })
+        .ok_or_eyre("Audio transcription upload is no longer available")?;
+    Ok(txn)
+}
+
 async fn write_audio_storage_bytes(
     app_state: &AppState,
     session: &mut AudioSession,
@@ -1210,10 +1264,11 @@ async fn write_audio_storage_bytes(
         ));
     }
 
+    let upload_lock = lock_audio_upload(app_state, &session.file_upload).await?;
+    let storage = audio_storage(app_state, &session.file_upload)?;
     if session.storage_writer.is_none() {
         let existing_bytes = if expected_offset > 0 {
-            app_state
-                .default_file_storage_provider()
+            storage
                 .read_file_to_bytes(&session.file_upload.file_storage_path)
                 .await
                 .wrap_err("Failed to read committed audio bytes for resumed upload")?
@@ -1229,8 +1284,7 @@ async fn write_audio_storage_bytes(
             ));
         }
 
-        let mut writer = app_state
-            .default_file_storage_provider()
+        let mut writer = storage
             .upload_file_writer(
                 &session.file_upload.file_storage_path,
                 Some(CANONICAL_AUDIO_CONTENT_TYPE),
@@ -1255,6 +1309,7 @@ async fn write_audio_storage_bytes(
         .await
         .wrap_err("Failed to write audio transcription bytes")?;
 
+    upload_lock.commit().await?;
     Ok(())
 }
 
@@ -1819,8 +1874,7 @@ async fn retry_failed_chunks(
         let byte_end = chunk
             .byte_end
             .ok_or_eyre("Cannot retry failed audio chunk without byte_end")?;
-        let bytes = app_state
-            .default_file_storage_provider()
+        let bytes = audio_storage(app_state, &session.file_upload)?
             .read_range(&session.file_upload.file_storage_path, byte_start, byte_end)
             .await?;
         let provider_audio_bytes = if byte_start == 0 {
@@ -2098,8 +2152,8 @@ mod tests {
     fn a_turn_takes_the_recognizer_language_of_most_of_its_words() {
         let turn = |pieces: &[(&str, Option<&str>)]| ConversationalTurn {
             conversational: true,
-            chat_id: None,
             languages: None,
+            chat_language: None,
             pieces: pieces
                 .iter()
                 .enumerate()
@@ -2119,6 +2173,39 @@ mod tests {
         assert_eq!(
             turn(&[("abc", Some("de")), ("xyz", Some("en"))]).recognizer_language(),
             None
+        );
+    }
+
+    #[test]
+    fn the_recognizer_expects_the_chats_language_first() {
+        let languages = |candidates: &[&str]| SpokenLanguageResponse {
+            follow_speaker: true,
+            candidates: candidates.iter().map(|code| code.to_string()).collect(),
+            main: candidates.first().unwrap_or(&"en").to_string(),
+            allowed: Vec::new(),
+            own: Vec::new(),
+            app_language: "en".into(),
+            source: spoken_language_settings::SpokenLanguageSource::Deployment,
+            audience: None,
+            user_choice: true,
+        };
+        let turn = |candidates: &[&str], chat: Option<&str>| ConversationalTurn {
+            conversational: true,
+            languages: Some(languages(candidates)),
+            chat_language: chat.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(turn(&[], Some("de")).expected_languages(), ["de"]);
+        assert_eq!(
+            turn(&["en", "de", "fr"], Some("de")).expected_languages(),
+            ["de", "en", "fr"]
+        );
+        assert_eq!(turn(&["en", "de"], None).expected_languages(), ["en", "de"]);
+        assert!(turn(&[], None).expected_languages().is_empty());
+        assert!(
+            ConversationalTurn::default()
+                .expected_languages()
+                .is_empty()
         );
     }
 

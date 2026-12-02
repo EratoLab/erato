@@ -85,7 +85,7 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
     const REVIEW_VERSIONS: &str = "/api/v1beta/assistant-hub/review/versions";
     const EDITORS_GROUP: &str = "source-assistant-editors";
 
-    let mut state = test_app_state(assistant_hub_app_config(), pool).await;
+    let mut state = test_app_state(assistant_hub_app_config(), pool.clone()).await;
     let default_server = create_test_server(state.clone());
     let owner = JwtTokenBuilder::new().subject("publication-owner").build();
     let editor = JwtTokenBuilder::new()
@@ -147,6 +147,23 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
     let [first, second, pending] = version_ids.as_slice() else {
         unreachable!()
     };
+    let shared: Value = default_server
+        .get(MY_VERSIONS)
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    assert_eq!(version_count(&shared), 0);
+    let links = shared["shared_history"].as_array().unwrap();
+    assert_eq!(links.len(), 1);
+    let shared_hub = links[0]["id"].as_str().unwrap();
+    let pending_history: Value = default_server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{shared_hub}/history"
+        ))
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    assert_eq!(pending_history["events"][0]["version_id"], *pending);
     let pending_review = format!("/api/v1beta/assistant-hub/versions/{pending}/review");
     for version_id in [first, second] {
         default_server
@@ -224,6 +241,13 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
         make_current: vec![Reviewers],
     };
     let reviewer_only = create_test_server(state.clone());
+    let shared: Value = reviewer_only
+        .get(MY_VERSIONS)
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    assert_eq!(version_count(&shared), 0);
+    assert_eq!(shared["shared_history"][0]["id"], shared_hub);
     for token in [&owner, &editor] {
         set_published(&reviewer_only, token, first, false)
             .await
@@ -294,6 +318,109 @@ async fn test_assistant_hub_publication_permissions(pool: Pool<Postgres>) {
     set_published(&mixed, &reviewer, first, false)
         .await
         .assert_status_ok();
+    let hub_id = publication["version"]["hub_assistant_id"].as_str().unwrap();
+    let history = format!("/api/v1beta/assistant-hub/assistants/{hub_id}/history");
+    let page: Value = mixed
+        .get(&format!("{history}?limit=2"))
+        .with_bearer_token(&editor)
+        .await
+        .json();
+    let events = page["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["action"], "unpublished");
+    assert_eq!(events[1]["action"], "published");
+    assert_eq!(events[0]["version_id"], *first);
+    assert_ne!(events[0]["actor_user_id"], events[1]["actor_user_id"]);
+    let cursor = page["next_cursor"].as_str().unwrap();
+    let next = format!("{history}?before={cursor}");
+    let rest: Value = mixed.get(&next).with_bearer_token(&owner).await.json();
+    let actions: Vec<_> = rest["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "accepted",
+            "unpublished",
+            "published",
+            "unpublished",
+            "made_current",
+            "made_current",
+            "made_current",
+            "published",
+            "published",
+            "accepted",
+            "accepted",
+            "version_submitted",
+            "version_submitted",
+            "submitted"
+        ]
+    );
+    assert!(rest["next_cursor"].is_null());
+    let former_reviewer = JwtTokenBuilder::new()
+        .subject("publication-reviewer")
+        .build();
+    for path in [&history, &next] {
+        mixed
+            .get(path)
+            .with_bearer_token(&reviewer)
+            .await
+            .assert_status_ok();
+        for token in [&former_reviewer, &other] {
+            mixed
+                .get(path)
+                .with_bearer_token(token)
+                .await
+                .assert_status(StatusCode::FORBIDDEN);
+        }
+    }
+    // Editing one source grants no access to the owner's other assistants.
+    let private_source: Value = mixed
+        .post("/api/v1beta/assistants")
+        .json(&json!({"name":"Private assistant", "prompt":"Help out."}))
+        .with_bearer_token(&owner)
+        .await
+        .json();
+    let private_id = private_source["id"].as_str().unwrap();
+    let private_version: Value = mixed.post(&format!("/api/v1beta/assistant-hub/assistants/{private_id}/versions"))
+        .json(&json!({"long_description":"Private submission", "category_ids":[], "keywords":[], "version_number":"1.0.0"}))
+        .with_bearer_token(&owner).await.json();
+    let private_hub = private_version["version"]["hub_assistant_id"]
+        .as_str()
+        .unwrap();
+    let private_history = format!("/api/v1beta/assistant-hub/assistants/{private_hub}/history");
+    mixed
+        .get(&private_history)
+        .with_bearer_token(&editor)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    mixed
+        .get(&format!("{private_history}?before={cursor}"))
+        .with_bearer_token(&owner)
+        .await
+        .assert_status_bad_request();
+
+    let grant_id: sqlx::types::Uuid = sqlx::query_scalar(
+        "SELECT id FROM share_grants WHERE resource_id = $1 AND subject_id = $2",
+    )
+    .bind(source_id)
+    .bind(EDITORS_GROUP)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    mixed
+        .delete(&format!("/api/v1beta/share-grants/{grant_id}"))
+        .with_bearer_token(&owner)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    mixed
+        .get(&next)
+        .with_bearer_token(&editor)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
 }
 
 fn assert_average_score(value: &Value, expected: f64) {
@@ -637,6 +764,34 @@ async fn test_assistant_hub_strict_version_validation(pool: Pool<Postgres>) {
         .json();
     assert_eq!(version_count(&versions), 5);
     assert_eq!(versions["versions"][4]["version_number"], "v99.0.0");
+    let hub = versions["versions"][0]["hub_assistant_id"]
+        .as_str()
+        .unwrap();
+    let history: Value = server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{hub}/history"
+        ))
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    let actions: Vec<_> = history["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "version_submitted",
+            "withdrawn",
+            "version_submitted",
+            "rejected",
+            "version_submitted",
+            "version_submitted",
+            "submitted"
+        ]
+    );
 }
 
 /// Verifies that featuring is held on the hub assistant, not on an
@@ -648,7 +803,7 @@ async fn test_assistant_hub_strict_version_validation(pool: Pool<Postgres>) {
 /// - `auth-required`
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn test_assistant_hub_featured_status_carries_across_versions(pool: Pool<Postgres>) {
-    let app_state = test_app_state(assistant_hub_app_config(), pool).await;
+    let app_state = test_app_state(assistant_hub_app_config(), pool.clone()).await;
     let server = create_test_server(app_state.clone());
 
     let owner_subject = "assistant-hub-featured-owner";
@@ -819,6 +974,66 @@ async fn test_assistant_hub_featured_status_carries_across_versions(pool: Pool<P
     assert_eq!(versions[0]["version_id"], second_version_id);
     assert_eq!(versions[0]["version_number"], "1.1.0");
     assert_eq!(versions[0]["featured"], true);
+    let feature_path = format!("/api/v1beta/assistant-hub/versions/{first_version_id}/featured");
+    let unfeature = || {
+        server
+            .put(&feature_path)
+            .json(&json!({"featured": false}))
+            .with_bearer_token(&reviewer_token)
+    };
+    let (a, b) = tokio::join!(unfeature(), unfeature());
+    a.assert_status_ok();
+    b.assert_status_ok();
+    let hub = versions[0]["hub_assistant_id"].as_str().unwrap();
+    let history: Value = server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{hub}/history"
+        ))
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    let features: Vec<_> = history["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["version_id"].is_null())
+        .collect();
+    assert_eq!(features.len(), 2);
+    assert_eq!(features[0]["action"], "unfeatured");
+    assert_eq!(features[1]["action"], "featured");
+    // Simulate rollout with a previously published assistant and no event rows.
+    sqlx::query("DELETE FROM assistant_hub_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let history_path = format!("/api/v1beta/assistant-hub/assistants/{hub}/history");
+    let empty: Value = server
+        .get(&history_path)
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    assert_eq!(empty["events"], json!([]));
+    sqlx::query("ALTER TABLE assistant_hub_events ADD CONSTRAINT fail_event CHECK (action <> 'unpublished')")
+        .execute(&pool).await.unwrap();
+    set_published(&server, &owner_token, &first_version_id, false)
+        .await
+        .assert_status(http::StatusCode::INTERNAL_SERVER_ERROR);
+    sqlx::query("ALTER TABLE assistant_hub_events DROP CONSTRAINT fail_event")
+        .execute(&pool)
+        .await
+        .unwrap();
+    set_published(&server, &owner_token, &first_version_id, false)
+        .await
+        .assert_status_ok();
+    let after: Value = server
+        .get(&history_path)
+        .with_bearer_token(&owner_token)
+        .await
+        .json();
+    let events = after["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["action"], "unpublished");
+    assert_eq!(events[0]["version_id"], first_version_id);
 }
 
 /// Verifies assistant hub user reviews:
@@ -1637,4 +1852,173 @@ async fn test_published_current_assistant_hub_version_is_listed_for_group_audien
     assert_eq!(versions[0]["status"], "review_accepted");
     assert_eq!(versions[0]["is_published"], true);
     assert_eq!(versions[0]["is_current_published_version"], true);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn ownership_handoff_preserves_hub_history_and_files(pool: Pool<Postgres>) {
+    use http::StatusCode;
+    use sqlx::types::Uuid;
+
+    let mut config = assistant_hub_app_config();
+    config.assistants.enabled = true;
+    let state = test_app_state(config, pool.clone()).await;
+    let owner =
+        erato::models::user::get_or_create_user(&state.db, TEST_USER_ISSUER, "original", None)
+            .await
+            .unwrap();
+    let next =
+        erato::models::user::get_or_create_user(&state.db, TEST_USER_ISSUER, "successor", None)
+            .await
+            .unwrap();
+    let server = create_test_server(state);
+    let original = JwtTokenBuilder::new().subject("original").build();
+    let successor = JwtTokenBuilder::new().subject("successor").build();
+    let reviewer = JwtTokenBuilder::new()
+        .subject("reviewer")
+        .groups(vec![REVIEWER_GROUP_ID.into()])
+        .build();
+    let source: Value = server
+        .post("/api/v1beta/assistants")
+        .json(&json!({"name":"Research","prompt":"Read the notes"}))
+        .with_bearer_token(&original)
+        .await
+        .json();
+    let id = Uuid::parse_str(source["id"].as_str().unwrap()).unwrap();
+    let file: Uuid = sqlx::query_scalar("INSERT INTO file_uploads (owner_user_id,filename,file_storage_provider_id,file_storage_path) VALUES ($1,'notes.txt','seaweedfs','notes.txt') RETURNING id")
+        .bind(owner.id.to_string()).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO assistant_file_uploads (assistant_id,file_upload_id) VALUES ($1,$2)")
+        .bind(id)
+        .bind(file)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let submit = async |actor: &str, version: &str| {
+        let response = server.post(&format!("/api/v1beta/assistant-hub/assistants/{id}/versions"))
+            .json(&json!({"long_description":"Shared research","category_ids":[],"keywords":[],
+                "version_number":version, "audience_grants":[{"subject_type":"organization",
+                "subject_id_type":"organization_id","subject_id":"__organization__","role":"viewer"}]}))
+            .with_bearer_token(actor).await;
+        response.assert_status(StatusCode::CREATED);
+        response.json::<Value>()["version"].clone()
+    };
+    let first = submit(&original, "1.0.0").await;
+    let pending = submit(&original, "2.0.0").await;
+    let first_id = first["version_id"].as_str().unwrap();
+    server
+        .post(&format!(
+            "/api/v1beta/assistant-hub/versions/{first_id}/review"
+        ))
+        .json(&json!({"accepted":true}))
+        .with_bearer_token(&reviewer)
+        .await
+        .assert_status_ok();
+    set_published(&server, &reviewer, first_id, true)
+        .await
+        .assert_status_ok();
+
+    let transfer = |assistant: &str| {
+        server
+            .post(&format!(
+                "/api/v1beta/assistants/{assistant}/transfer-ownership"
+            ))
+            .json(&json!({"recipient_user_id":next.id}))
+            .with_bearer_token(&original)
+    };
+    transfer(first["assistant_id"].as_str().unwrap())
+        .await
+        .assert_status_bad_request();
+
+    // Simulate a pre-migration version and a grant write failure after owner updates.
+    sqlx::query("UPDATE assistant_hub_assistant_versions SET submitted_by_user_id=NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "ALTER TABLE share_grants ADD CONSTRAINT fail_retained_grant CHECK (role <> 'editor')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    transfer(&id.to_string())
+        .await
+        .assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    let owners: Vec<Uuid> = sqlx::query_scalar("SELECT owner_user_id FROM assistants UNION SELECT owner_user_id FROM assistant_hub_assistants")
+        .fetch_all(&pool).await.unwrap();
+    assert_eq!(owners, [owner.id]);
+    sqlx::query("ALTER TABLE share_grants DROP CONSTRAINT fail_retained_grant")
+        .execute(&pool)
+        .await
+        .unwrap();
+    transfer(&id.to_string())
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let versions: Value = server
+        .get("/api/v1beta/assistant-hub/my/versions")
+        .with_bearer_token(&successor)
+        .await
+        .json();
+    assert_eq!(version_count(&versions), 2);
+    for v in versions["versions"].as_array().unwrap() {
+        assert_eq!(v["hub_assistant_id"], first["hub_assistant_id"]);
+        assert_eq!(v["is_submission_owner"], true);
+        assert_eq!(v["creator"]["id"], owner.id.to_string());
+        assert_eq!(
+            v["is_current_published_version"],
+            v["version_id"] == first_id
+        );
+        let snapshot = v["assistant_id"].as_str().unwrap();
+        let response = server
+            .get(&format!(
+                "/api/v1beta/share-grants?resource_type=assistant&resource_id={snapshot}"
+            ))
+            .with_bearer_token(&successor)
+            .await;
+        response.assert_status_ok();
+        assert_eq!(
+            response.json::<Value>()["grants"][0]["subject_id"],
+            "__organization__"
+        );
+    }
+    let pending_id = pending["version_id"].as_str().unwrap();
+    let withdraw = format!("/api/v1beta/assistant-hub/versions/{pending_id}/withdraw");
+    server
+        .post(&withdraw)
+        .with_bearer_token(&original)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    server
+        .post(&withdraw)
+        .with_bearer_token(&successor)
+        .await
+        .assert_status_ok();
+    let third = submit(&successor, "3.0.0").await;
+    assert_eq!(third["creator"]["id"], next.id.to_string());
+    assert_eq!(third["hub_assistant_id"], first["hub_assistant_id"]);
+    assert_eq!(third["assistant"]["prompt"], "Read the notes");
+    let hub_id = first["hub_assistant_id"].as_str().unwrap();
+    let history = server
+        .get(&format!(
+            "/api/v1beta/assistant-hub/assistants/{hub_id}/history"
+        ))
+        .with_bearer_token(&successor)
+        .await;
+    history.assert_status_ok();
+    let history: Value = history.json();
+    let events = history["events"].as_array().unwrap();
+    for (version, actor) in [(&first, owner.id), (&pending, owner.id), (&third, next.id)] {
+        let submission = events
+            .iter()
+            .find(|event| {
+                event["version_id"] == version["version_id"]
+                    && matches!(
+                        event["action"].as_str(),
+                        Some("submitted" | "version_submitted")
+                    )
+            })
+            .expect("each submitted version has a history event");
+        assert_eq!(submission["actor_user_id"], actor.to_string());
+    }
+    let references: i64 = sqlx::query_scalar("SELECT count(*) FROM assistant_file_uploads af JOIN assistants a ON a.id=af.assistant_id JOIN file_uploads f ON f.id=af.file_upload_id WHERE f.id=$1 AND f.owner_user_id=$2 AND a.owner_user_id=$3").bind(file).bind(owner.id.to_string()).bind(next.id).fetch_one(&pool).await.unwrap();
+    assert_eq!(references, 4);
 }

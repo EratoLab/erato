@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/chatListPanel.v1.schema.json",
   "title": "chatListPanel 1",
-  "description": "What the page sends to a host app that offers `chatListPanel: 1`, and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.",
+  "description": "What the page sends to a host app that offers `chatListPanel` from version 1 (what needs a later version says so), and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.",
   "oneOf": [
     {
       "$ref": "#/$defs/Request"
@@ -40,6 +40,9 @@
         },
         {
           "$ref": "#/$defs/NewChatEventMessage"
+        },
+        {
+          "$ref": "#/$defs/AccountEventMessage"
         },
         {
           "$ref": "#/$defs/ChosenEventMessage"
@@ -147,6 +150,20 @@
         }
       },
       "description": "The person tapped New Chat; the app closes the panel."
+    },
+    "AccountEventMessage": {
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "chatListPanel.account"
+        },
+        "payload": {
+          "$ref": "shapes.v1.schema.json#/$defs/Empty"
+        }
+      },
+      "description": "The person tapped the account, which has no menu (from version 2); the app closes the panel."
     },
     "ChosenEventMessage": {
       "type": "object",
@@ -279,6 +296,10 @@
         "rowIcon": {
           "description": "The theme's icon before each chat's title.",
           "$ref": "systemMenus.v1.schema.json#/$defs/Icon"
+        },
+        "covered": {
+          "description": "The page shows something over itself (a dialog, a sheet, a settings page): the panel closes, and a swipe from the edge opens nothing until a `set` without it.",
+          "const": true
         }
       }
     },
@@ -551,13 +572,13 @@
       }
     },
     "Account": {
-      "description": "The person, at the panel's foot, with the account menu.",
+      "description": "The person, at the panel's foot: with `items`, a tap opens the account menu; without, a tap sends `chatListPanel.account`. Only an app offering `chatListPanel: 2` draws an account without items.",
       "type": "object",
-      "required": ["label", "items"],
+      "required": ["label"],
       "additionalProperties": false,
       "properties": {
         "label": {
-          "description": "What a screen reader says for the account button: the person's name, or a word for the account where the page knows none.",
+          "description": "What a screen reader says for the account: with its menu the person's name, or a word for the account where the page knows none; without (from version 2), what a tap opens.",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
         "initials": {

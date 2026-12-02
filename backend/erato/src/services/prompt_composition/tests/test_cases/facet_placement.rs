@@ -756,6 +756,150 @@ async fn turn_instruction_is_last_before_the_user_message_and_never_replays() {
     );
 }
 
+#[tokio::test]
+async fn only_a_turn_that_asks_for_a_spoken_part_sees_what_was_said_before() {
+    let mut repo = MockMessageRepository::new();
+    let u1 = Uuid::new_v4();
+    repo.add_message(u1, None, MessageRole::User, "U1");
+    let r1 = Uuid::new_v4();
+    repo.add_message_with_content(
+        r1,
+        Some(u1),
+        MessageRole::Assistant,
+        vec![
+            ContentPart::Spoken(crate::models::message::ContentPartSpoken {
+                text: "Kurz gesagt.".into(),
+            }),
+            ContentPart::Text(ContentPartText {
+                text: "Die lange Fassung.".into(),
+            }),
+        ],
+    );
+    let u2 = Uuid::new_v4();
+    repo.add_message(u2, Some(r1), MessageRole::User, "U2");
+
+    let natural = [
+        TurnInstruction::Builtin(BuiltinTurnInstruction::SpokenAndWritten),
+        TurnInstruction::Configured(TurnInstructionKind::SpokenReply),
+    ];
+    let (_, spoken) = compose_turn(&repo, u2, &[], None, &[], &natural).await;
+    assert!(
+        labels(&spoken).contains(&"<spoken>Kurz gesagt.</spoken>\n\nDie lange Fassung.".into())
+    );
+
+    let precise = [TurnInstruction::Configured(
+        TurnInstructionKind::SpokenReply,
+    )];
+    for instructions in [&precise[..], &[]] {
+        let (_, other) = compose_turn(&repo, u2, &[], None, &[], instructions).await;
+        let labels = labels(&other);
+        assert!(labels.contains(&"Die lange Fassung.".into()));
+        assert!(!labels.iter().any(|label| label.contains("Kurz gesagt")));
+    }
+
+    // A later turn reads the older reply from the spoken turn's saved prompt.
+    let r2 = Uuid::new_v4();
+    repo.add_message(r2, Some(u2), MessageRole::Assistant, "R2");
+    repo.update_generation_input_messages(r2, &spoken);
+    let u3 = Uuid::new_v4();
+    repo.add_message(u3, Some(r2), MessageRole::User, "U3");
+    let (_, spoken_later) = compose_turn(&repo, u3, &[], None, &[], &natural).await;
+    assert!(
+        labels(&spoken_later)
+            .contains(&"<spoken>Kurz gesagt.</spoken>\n\nDie lange Fassung.".into())
+    );
+    for instructions in [&precise[..], &[]] {
+        let (_, other) = compose_turn(&repo, u3, &[], None, &[], instructions).await;
+        let labels = labels(&other);
+        assert!(labels.contains(&"Die lange Fassung.".into()), "{labels:?}");
+        assert!(labels.contains(&"R2".into()));
+        assert!(!labels.iter().any(|label| label.contains("<spoken>")));
+    }
+}
+
+#[test]
+fn spoken_markup_is_taken_off_the_start_only() {
+    use crate::services::speech::reply_split::without_spoken_markup;
+    assert_eq!(
+        without_spoken_markup("<spoken>Ja.</spoken>\n\nDer Termin ist am 3. März.").as_deref(),
+        Some("Der Termin ist am 3. März.")
+    );
+    assert_eq!(
+        without_spoken_markup("<spoken>Ich schaue nach.</spoken>"),
+        None
+    );
+    assert_eq!(
+        without_spoken_markup("Zitat: <spoken>bleibt</spoken>").as_deref(),
+        Some("Zitat: <spoken>bleibt</spoken>")
+    );
+    assert_eq!(
+        without_spoken_markup("<spoken>offen").as_deref(),
+        Some("<spoken>offen")
+    );
+}
+
+#[test]
+fn outlook_draft_scheduling_guidance_reaches_custom_review_templates_only_when_supported() {
+    let mut config = config();
+    let review = "Current draft: {{full_body}}";
+    let draft = "Hallo Anna, lass uns die Budgetplanung besprechen.";
+    config.action_facets.facets.insert(
+        "outlook_review_draft".into(),
+        ActionFacetConfig {
+            template: review.into(),
+            ..Default::default()
+        },
+    );
+    config.action_facets.facets.insert(
+        "outlook_schedule".into(),
+        ActionFacetConfig {
+            template: "Handle the slot selection.".into(),
+            ..Default::default()
+        },
+    );
+
+    let render = |config: &AppConfig, facet_id: &str| {
+        let marker = crate::models::message::ContentPartActionFacetMarker {
+            facet_id: facet_id.into(),
+            args: HashMap::from([("full_body".into(), draft.into())]),
+        };
+        let messages = GenerationInputMessages {
+            messages: vec![InputMessage {
+                role: MessageRole::User,
+                content: ContentPart::ActionFacetMarker(marker),
+            }],
+        };
+        resolve_directive_markers_with_config(config, messages).messages[0].full_text()
+    };
+
+    let draft_only = format!("Current draft: {draft}");
+    assert_eq!(
+        render(&config, "outlook_review_draft"),
+        reminder(&draft_only)
+    );
+    config
+        .action_facets
+        .facets
+        .get_mut("outlook_schedule")
+        .unwrap()
+        .client_actions
+        .push("outlook.create_appointment".into());
+    let first = render(&config, "outlook_review_draft");
+    for expected in [
+        draft_only.as_str(),
+        "fetch_availability",
+        "numbered options",
+        "prefilled appointment",
+        "only if a tool reports a permission error",
+    ] {
+        assert!(first.contains(expected), "missing {expected} in {first}");
+    }
+    assert_eq!(
+        render(&config, "outlook_schedule"),
+        reminder("Handle the slot selection.")
+    );
+}
+
 #[test]
 fn turn_instruction_renders_its_configured_prompt_or_nothing() {
     let turn = |kind: serde_json::Value| GenerationInputMessages {

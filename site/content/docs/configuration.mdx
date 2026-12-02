@@ -312,6 +312,34 @@ The menu can still be dismissed with Escape, a click outside, or the trigger but
 keep_tools_dropdown_open = true
 ```
 
+#### `frontend.sharing.user_display_mode`
+
+{/* erato_toml_config_key: frontend.sharing.user_display_mode */}
+
+Assistant sharing and Assistant Hub show recipients by display name by default (`name`).
+Set `name_and_email` to show directory users as `John Doe <john.doe@example.com>`
+and enable case-insensitive search by email address or prefix. Users without
+a directory email appear by name.
+
+```toml
+[frontend.sharing]
+user_display_mode = "name_and_email"
+```
+
+#### `frontend.sharing.assistant_group_sharing_notice`
+
+{/* erato_toml_config_key: frontend.sharing.assistant_group_sharing_notice */}
+
+Use this optional text to tell people which groups they can share an assistant
+with under your deployment’s policy. It appears below the sharing dialog title
+before recipient selection. An omitted, empty, or whitespace-only value hides
+the notice.
+
+```toml
+[frontend.sharing]
+assistant_group_sharing_notice = "You can only share assistants with Teams groups that you’re a member of."
+```
+
 #### `frontend.show_usage_advisory`
 
 {/* erato_toml_config_key: frontend.show_usage_advisory */}
@@ -462,6 +490,16 @@ Maximum number of pinned chats displayed in the sidebar when pinned chats are en
 enable_pinned_chats = true
 pinned_chats_limit = 10
 ```
+
+#### `frontend.pinned_assistants_limit`
+
+{/* erato_toml_config_key: frontend.pinned_assistants_limit */}
+
+Maximum number of accessible assistants each user can pin across the sidebar, Assistant Hub, and assistant listings. Chat pins have a separate limit.
+
+**Default value:** `5`
+
+**Type:** `integer`
 
 #### `frontend.message_feedback_edit_time_limit_seconds`
 
@@ -1794,6 +1832,32 @@ compat_no_replay_summary = false
 - **`reasoning_effort`** _(default: None)_ - Optional reasoning effort for supported models. Values: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`.
 - **`verbosity`** _(default: None)_ - Optional verbosity for supported models. Values: `"low"`, `"medium"`, `"high"`.
 
+#### Chat reasoning effort picker
+
+{/* erato_toml_config_key: frontend.enable_reasoning_effort_picker */}
+{/* erato_toml_config_key: chat_providers.providers.<provider-id>.model_settings.reasoning_effort_options.[] */}
+{/* erato_toml_config_key: facets.facets.<facet-id>.model_settings.reasoning_effort_options.[] */}
+
+Set `frontend.enable_reasoning_effort_picker = true` to offer reasoning effort in the chat model picker. It defaults to false. Models with `supports_reasoning = true` offer `none`, `low`, and `high` by default. Set `reasoning_effort_options` to an ordered list of provider-compatible values, or to `[]` to hide the control. Remove `none` for providers that reject it.
+
+The picker reads this list from the chat provider's `model_settings`. Erato accepts `reasoning_effort_options` in facet `model_settings` and ignores it there.
+
+For example, when migrating Extended Thinking to the picker on a LUXI deployment whose provider accepts these levels, use:
+
+```toml
+[frontend]
+enable_reasoning_effort_picker = true
+
+[chat_providers.providers.luxi.model_capabilities]
+supports_reasoning = true
+
+[chat_providers.providers.luxi.model_settings]
+reasoning_effort = "medium"
+reasoning_effort_options = ["low", "medium", "high"]
+```
+
+Remove the Extended Thinking facet from the facet definitions and default selections if the picker replaces it. If both are offered, an explicit picker choice overrides the facet's reasoning effort for future turns with that model in that chat. **Model default** clears the choice and restores normal facet and model settings, including a configured default outside the offered list. Without a configured effort, the provider supplies the default. **None** explicitly requests the provider's `none` setting.
+
 #### `chat_providers.summary`
 
 {/* erato_toml_config_key: chat_providers.summary */}
@@ -2331,13 +2395,18 @@ not original binary bytes or preservation of every visual element. Use an approp
 MCP tool when original-byte analysis is needed.
 
 Attachment inclusion is independent of tool availability. By default, files passed
-in their native format to the LLM (currently images) are included in full and bypass
+in their native format to the LLM (currently PNG, JPEG, GIF and WebP images, recognized
+by their leading bytes) are included in full and bypass
 all attachment inclusion budgets, including their metadata. They do not consume
 the aggregate budget for other files and remain included when other files fall
 back to previews or references. Their token estimates still count toward overall
 request usage; model context limits still apply. Set
 `native_file_formats_bypass_limit = false` to apply attachment budgets to these
 files as well. Files without available native content do not receive this exemption.
+An image in another format (for example SVG, BMP, TIFF or ICO), or a file that is an
+image only by its name or declared type, is not passed natively and is budgeted like any
+other file: the model gets the text Erato reads from it (an SVG's source), or a reference
+when it has no readable text.
 
 For files subject to budgets, files above the
 per-file full-inclusion limit become previews (or references when no preview is
@@ -3433,7 +3502,7 @@ server = "Ich sehe in {server} nach."
 
 Whether and how a reply is spoken in conversation mode. Approval cards have their own setting, `approval_speech`.
 
-With `natural`, one model call writes two parts: first a short spoken part for the ear, then the complete written answer, the same a typed question would get, with lists, tables and code. The voice says only the spoken part and starts as soon as it is written; the chat keeps the written answer, and shows what the voice said, folded, above it where `show_in_chat` is on. After a tool call the next model call starts again with a spoken part. The spoken part's style comes from `turn_instructions.spoken_reply`; without it, the built-in instruction asks for one to three short sentences. The instruction that asks for the two parts is built into Erato, in English, and the model answers in the user's language. A reply that does not keep the format is stored as written and read as written, and counted in `erato_reply_split_fallback_total`. For pure conversation ("Danke", "Hallo") the model may write no written part; the spoken text is then the message. Later turns see only the written answers of earlier replies.
+With `natural`, one model call writes two parts: first a short spoken part for the ear, then the complete written answer, the same a typed question would get, with lists, tables and code. The voice says only the spoken part and starts as soon as it is written; the chat keeps the written answer, and shows what the voice said, folded, above it where `show_in_chat` is on. After a tool call the next model call starts again with a spoken part. The spoken part's style comes from `turn_instructions.spoken_reply`; without it, the built-in instruction asks for one to three short sentences, unless the user asks to hear more. The built-in instruction also says that the listener may only hear the spoken part, so what they ask to hear goes into it. A spoken part that runs past about six minutes of speech before it closes stops being one. The instruction that asks for the two parts is built into Erato, in English, and the model answers in the user's language. A reply that does not keep the format is stored as written and read as written, and counted in `erato_reply_split_fallback_total`. For pure conversation ("Danke", "Hallo") the model may write no written part; the spoken text is then the message. A later spoken turn in this style also sees what the voice said in earlier replies, so the model knows what the user heard; any other turn sees only the written answers.
 
 With `precise`, the reply is read as written, as before this setting existed: `turn_instructions.spoken_reply`, when set, shapes the whole reply, and the voice reads that text with the same clean-up as the read-aloud button (tables and code are not read out). Without `spoken_reply`, the model writes as for a typed message.
 
@@ -6541,6 +6610,16 @@ Enable the assistants usage view for assistant owners and editors. Requires `ass
 
 **Type:** `boolean`
 
+#### `assistants.allow_editors_to_manage_sharing`
+
+{/* erato_toml_config_key: assistants.allow_editors_to_manage_sharing */}
+
+Allow users with effective editor access to manage direct sharing for the assistant.
+
+**Default value:** `false`
+
+**Type:** `boolean`
+
 #### `assistants.enable_edit_sharing`
 
 {/* erato_toml_config_key: assistants.enable_edit_sharing */}
@@ -6847,6 +6926,26 @@ Whether in-chat delegation to @-mentioned assistants is enabled. When enabled, u
 [delegation.assistants]
 enabled = true
 ```
+
+#### `delegation.assistants.dedicated_picker`
+
+{/* erato_toml_config_key: delegation.assistants.dedicated_picker */}
+
+When assistant mentions are available, show **Assistants** beside the composer tools in web chat and the Office add-in. With the default setting, users open the picker from Tools or the compact **+** menu.
+
+**Default value:** `false`
+
+**Type:** `boolean`
+
+#### `delegation.assistants.discovery_enabled`
+
+{/* erato_toml_config_key: delegation.assistants.discovery_enabled */}
+
+Lets users select `@Any` in the composer to search accessible assistants and delegate to one or more matches for that message. Requires `delegation.assistants.enabled`. Users can also mention individual assistants in the same message.
+
+**Default value:** `false`
+
+**Type:** `boolean`
 
 #### `delegation.assistants.max_mentions_per_message`
 
@@ -7859,7 +7958,7 @@ separate sharing-consent workflow.
 | Index search | Emails, attachment files, and Teams messages; optional kind, source, sender, mailbox, date, and file-type filters, plus `metadata_filters` predicates. Returns metadata and source references, not excerpts or bodies. Only indexed local data is covered. |
 | Outlook conversation read | A search email's `readConversation` reference supplies the mailbox and Message-ID. Bodies are converted to readable text. Attachment metadata is always returned. |
 | Attachment contents | `includeAttachments=true` uploads selected available bytes using the normal authenticated file API. Server authorization and the existing file processor apply before attachment text enters the tool result. `attachmentNames` selects exact names; otherwise inline files are skipped. |
-| Missing or partial content | Explicit statuses for unavailable bytes, disabled uploads, limits, upload failures, unparseable files, and truncated bodies/text. An image attachment has no text in the tool result. When the turn goes straight on to its next request, the image follows the result there as image input. After a pause (an approval or the tool-call limit) and in later turns it replays inside the assistant message, which only Ollama models receive; other providers keep only its file entry. |
+| Missing or partial content | Explicit statuses for unavailable bytes, disabled uploads, limits, upload failures, unparseable files, and truncated bodies/text. An image attachment (PNG, JPEG, GIF or WebP) has no text in the tool result. When the turn goes straight on to its next request, the image follows the result there as image input. After a pause (an approval or the tool-call limit) and in later turns it replays inside the assistant message, which only Ollama models receive; other providers keep only its file entry. |
 
 Each `metadata_filters` entry has `field`, `operator`, and `value`, as defined by
 the pinned `SearchQueryV1Params` contract. Metadata predicates and the existing
@@ -8984,6 +9083,25 @@ The executor that delivers scheduled messages, which Erato owes a user at a due 
 [scheduled_deliveries]
 enabled = true
 ```
+
+### `release_notes`
+
+{/* erato_toml_config_key: release_notes.enabled */}
+{/* erato_toml_config_key: release_notes.entries.[].id */}
+{/* erato_toml_config_key: release_notes.entries.[].title */}
+{/* erato_toml_config_key: release_notes.entries.[].body */}
+{/* erato_toml_config_key: release_notes.entries.[].enabled */}
+{/* erato_toml_config_key: release_notes.entries.[].audience_ids.[] */}
+
+Release notes appear in the web app's inbox for users who match an audience in the experience policy. The feature is disabled by default and the list of notes starts empty.
+
+- `release_notes.enabled` enables release notes for the deployment.
+- Each entry in `release_notes.entries` requires these fields:
+  - `id` identifies the note and preserves each user's dismissal when its content changes. Use a unique, stable ID for each note.
+  - `title` is the heading shown in the inbox.
+  - `body` is the note text, which supports Markdown.
+  - `enabled` controls whether the note is visible to matching users.
+  - `audience_ids` lists IDs from the experience policy. A user must match at least one listed audience. An empty list shows the note to nobody.
 
 ### `scheduled`
 

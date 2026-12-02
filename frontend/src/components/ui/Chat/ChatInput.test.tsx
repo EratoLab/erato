@@ -1,4 +1,5 @@
 import { I18nProvider } from "@lingui/react";
+import { userEvent } from "@storybook/test";
 import {
   QueryClient,
   QueryClientProvider,
@@ -7,6 +8,7 @@ import {
 import {
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -40,12 +42,14 @@ import {
   playSpeechChunk,
   useSpeechPlayback,
 } from "@/hooks/audio/speechPlayback";
+import { waitLinesSounding } from "@/hooks/audio/waitLines";
 import { useComposeSessionStore } from "@/hooks/chat/store/composeSessionStore";
 import { useConfirmationRegistryStore } from "@/hooks/chat/store/confirmationRegistryStore";
 import { useMessageQueueStore } from "@/hooks/chat/store/messageQueueStore";
 import { UploadTooLargeError } from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex";
+import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { messages as enMessages } from "@/locales/en/messages.json";
@@ -55,6 +59,11 @@ import {
   removeHostShell,
   shellAnswers,
 } from "@/test/hostShellStub";
+import {
+  clipboardCases,
+  describeClipboardUpload,
+  readClipboardEvent,
+} from "@/test/officeClipboard";
 import { setPageVisibility } from "@/test/pageVisibility";
 import {
   teamsIndex,
@@ -126,6 +135,12 @@ const mockUseIsMobile = vi.fn();
 const mockUseIsNarrowTouchScreen = vi.fn();
 const mockUseIsTouchPointer = vi.fn();
 const mockChatInputAddControls = vi.fn();
+
+// The wait lines sounding at a moment; none unless a test says otherwise.
+vi.mock("@/hooks/audio/waitLines", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/audio/waitLines")>()),
+  waitLinesSounding: vi.fn(() => []),
+}));
 
 vi.mock("@/providers/ChatProvider", async () =>
   (await import("@/test/chatProviderMock")).createChatProviderMock(() =>
@@ -630,8 +645,9 @@ describe("ChatInput", () => {
       fireEvent.click(dismiss);
 
       expect(dismiss).not.toBeInTheDocument();
+      // In audio mode the first of its controls: the conversation's mute.
       const target = audioMode
-        ? screen.getByRole("button", { name: "Stop audio mode" })
+        ? screen.getByRole("button", { name: "Mute" })
         : screen.getByPlaceholderText("Type a message...");
       expect(target).toHaveFocus();
     },
@@ -679,6 +695,45 @@ describe("ChatInput", () => {
     expect(useFileUploadStore.getState().error).toBeNull();
   });
 
+  it.each(clipboardCases)(
+    "pastes the recorded Office selection %s",
+    async (caseId) => {
+      const uploadFiles = vi.fn(
+        async (files: File[]): Promise<FileUploadItem[]> =>
+          files.map((file, index) => ({
+            id: `fixture-${index + 1}`,
+            filename: file.name,
+            download_url: "",
+            file_capability: {
+              id: "image",
+              extensions: [],
+              mime_types: [file.type],
+              operations: [],
+            },
+            is_sharepoint_file: false,
+            file_contents_unavailable_missing_permissions: false,
+          })),
+      );
+      const { i18n } = await import("@lingui/core");
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} uploadFiles={uploadFiles} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+      await act(async () => {
+        fireEvent.paste(field, { clipboardData: readClipboardEvent(caseId) });
+      });
+      const files = uploadFiles.mock.calls.flatMap(([batch]) => batch);
+      expect({
+        markdown: field.value,
+        uploads: await Promise.all(files.map(describeClipboardUpload)),
+      }).toMatchSnapshot();
+    },
+  );
+
   it("routes pasted images through the preflighted uploadFiles", async () => {
     const queryClient = new QueryClient({
       defaultOptions: {
@@ -715,7 +770,10 @@ describe("ChatInput", () => {
 
     fireEvent.paste(screen.getByRole("textbox"), {
       clipboardData: {
+        types: ["Files"],
+        files: [],
         items: [{ kind: "file", type: "image/png", getAsFile: () => pasted }],
+        getData: () => "",
       },
     });
 
@@ -723,6 +781,59 @@ describe("ChatInput", () => {
     // that paste goes through it rather than reaching the API another way.
     expect(uploadFiles).toHaveBeenCalledTimes(1);
     expect(uploadFiles.mock.calls[0][0]).toHaveLength(1);
+  });
+
+  it("replaces the selected text and references only successful pasted uploads", async () => {
+    const setFileError = vi.fn();
+    const handleFilesUploaded = vi.fn();
+    mockUseChatInputHandlers.mockReturnValue({
+      attachedFiles: [],
+      fileError: null,
+      setFileError,
+      handleFilesUploaded,
+      handleRemoveFile: vi.fn(),
+      handleRemoveAllFiles: vi.fn(),
+      setAttachedFiles: vi.fn(),
+      createSubmitHandler: () => (event: FormEvent) => event.preventDefault(),
+    });
+    const uploaded = {
+      id: "pasted-1",
+      filename: "image2.png",
+    } as FileUploadItem;
+    const uploadFiles = vi.fn().mockResolvedValue([uploaded]);
+    const { i18n } = await import("@lingui/core");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider i18n={i18n}>
+          <ChatInput onSendMessage={vi.fn()} uploadFiles={uploadFiles} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(field, { target: { value: "A selected Z" } });
+    field.setSelectionRange(2, 10);
+    fireEvent.paste(field, {
+      clipboardData: {
+        types: ["text/html"],
+        files: [],
+        items: [],
+        getData: (type: string) =>
+          type === "text/html"
+            ? '<p class=MsoNormal>First <img alt="one" src="data:image/png;base64,AQ=="> then <img alt="two" src="data:image/png;base64,Ag=="></p>'
+            : "",
+      },
+    });
+    await waitFor(() =>
+      expect(field.value).toBe(
+        "A First one then ![two](erato-file://pasted-1) Z",
+      ),
+    );
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+    expect(handleFilesUploaded).toHaveBeenCalledWith([uploaded]);
+    expect(setFileError).toHaveBeenCalledWith(
+      "Some pasted attachments could not be added.",
+    );
+    expect(field.selectionStart).toBe(field.value.length - 2);
   });
 
   it("re-focuses the chat textarea when a response finishes streaming", async () => {
@@ -1350,11 +1461,13 @@ describe("ChatInput", () => {
       enforceTools = false,
       availableModels = models,
       audioMode,
+      centered,
     }: {
       touch: boolean;
       enforceTools?: boolean;
       availableModels?: typeof models;
       audioMode?: boolean;
+      centered?: boolean;
     }) => {
       mockUseIsMobile.mockReturnValue(true);
       mockUseIsNarrowTouchScreen.mockReturnValue(touch);
@@ -1387,6 +1500,7 @@ describe("ChatInput", () => {
               onControlledIsAudioModeChange={
                 inAudioMode === undefined ? undefined : vi.fn()
               }
+              centered={centered}
             />
           </I18nProvider>
         </QueryClientProvider>
@@ -1478,6 +1592,122 @@ describe("ChatInput", () => {
       );
     });
 
+    it.each([
+      [true, "covers"],
+      [false, "open"],
+    ])(
+      "lets the app's keyboard cover the page while its bar sits on a centered composer (%s)",
+      async (centered, marked) => {
+        installHostShell(
+          { composerBar: 1, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+        const viewport = Object.assign(new EventTarget(), {
+          height: 852,
+          offsetTop: 0,
+          pageTop: 0,
+          scale: 1,
+        });
+        vi.stubGlobal("visualViewport", viewport);
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+        vi.spyOn(
+          document.documentElement,
+          "clientHeight",
+          "get",
+        ).mockReturnValue(852);
+        const page = renderHook(() => useVirtualKeyboardViewport());
+        onTestFinished(() => page.unmount());
+        const { container } = await renderPhoneComposer({
+          touch: true,
+          centered,
+        });
+        const { composerBar } = mockChatInputAddControls.mock.calls.at(
+          -1,
+        )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+        act(() =>
+          composerBar?.onAddMenu({
+            menu: ADD_MENU_FIXTURES.tools,
+            entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+            busy: false,
+            disabled: false,
+            choose: vi.fn(),
+            toggle: vi.fn(),
+          }),
+        );
+        await waitFor(() =>
+          expect(container.querySelector("form")).toHaveAttribute(
+            "aria-hidden",
+            "true",
+          ),
+        );
+
+        viewport.height = 456;
+        act(() => viewport.dispatchEvent(new Event("resize")));
+        expect(document.documentElement.dataset.virtualKeyboard).toBe(marked);
+      },
+    );
+
+    it("steps the app's bar aside while a dialog of the page's covers the chat", async () => {
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      // jsdom lays nothing out: a dialog in the document counts as shown.
+      const rects = Element.prototype.getClientRects;
+      vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
+        function (this: Element) {
+          return this.getAttribute("role") === "dialog"
+            ? ([new DOMRect()] as unknown as DOMRectList)
+            : rects.call(this);
+        },
+      );
+      await renderPhoneComposer({ touch: true });
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "composerBar.set",
+          expect.anything(),
+        ),
+      );
+      const sets = () =>
+        request.mock.calls.filter(([method]) => method === "composerBar.set")
+          .length;
+      const shown = sets();
+
+      // The settings page, a share or rename dialog over the chat.
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.append(dialog);
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.hide"),
+      );
+
+      dialog.remove();
+      await waitFor(() => expect(sets()).toBeGreaterThan(shown));
+    });
+
     it("marks the shell one-line, drops the tool chips and model picker, and hands the model and tool count to the + menu", async () => {
       const { container, onModelChange } = await renderPhoneComposer({
         touch: true,
@@ -1553,8 +1783,204 @@ describe("ChatInput", () => {
       });
     });
 
+    // An app's bar is drawn once the "+" menu's entries are known.
+    const offerBarMenu = () => {
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+    };
+    const lastBar = (request: ReturnType<typeof shellAnswers>) =>
+      request.mock.calls
+        .filter(([method]) => method === "composerBar.set")
+        .at(-1)?.[1] as
+        | { buttons: { kind: string; on?: boolean; menu?: unknown }[] }
+        | undefined;
+    const barAnswers = () =>
+      shellAnswers({
+        "composerBar.set": { set: true },
+        "composerBar.setText": { set: true },
+        "composerBar.hide": null,
+      });
+
+    describe("choosing the audio mode in an app's bar", () => {
+      const bothModes = () => {
+        const toggleDictation = vi.fn();
+        const toggleAudioRecording = vi.fn();
+        mockUseAudioTranscriptionFeature.mockReturnValue({
+          enabled: true,
+          maxRecordingDurationSeconds: 1200,
+          showModelSelectorInAudioMode: false,
+        });
+        mockUseAudioDictationFeature.mockReturnValue({
+          enabled: true,
+          maxRecordingDurationSeconds: 1200,
+        });
+        mockUseAudioConversationalFeature.mockReturnValue({
+          enabled: true,
+          maxRecordingDurationSeconds: 1200,
+        });
+        mockUseAudioDictationRecorder.mockReturnValue({
+          isDictating: false,
+          isDictationStarting: false,
+          isDictationCompleting: false,
+          isCapturingAudio: false,
+          dictationError: null,
+          setDictationError: vi.fn(),
+          dictationBars: [2, 2, 2, 2, 2],
+          toggleDictation,
+        });
+        mockUseAudioTranscriptionRecorder.mockReturnValue({
+          isRecording: false,
+          isRecordingUpload: false,
+          recordedDurationsMs: {},
+          recordingError: null,
+          setRecordingError: vi.fn(),
+          recordingBars: [2, 2, 2, 2, 2],
+          retryingAudioFileId: null,
+          retryAudioTranscription: vi.fn(),
+          removeRecordedAudioFile: vi.fn(),
+          clearRecordedAudioFiles: vi.fn(),
+          hasRecordedAudioFile: () => false,
+          toggleAudioRecording,
+        });
+        return { toggleDictation, toggleAudioRecording };
+      };
+      const audioButton = (request: ReturnType<typeof shellAnswers>) =>
+        lastBar(request)?.buttons.find((button) => button.kind === "audio");
+      const choiceCard = () =>
+        useToastStore
+          .getState()
+          .toasts.find(
+            (toast) => toast.id === "chat-input-audio-mode-selector-toast",
+          );
+
+      it("asks in a menu from the bar's audio button of composerBar 3, keeping the bar, and starts the mode picked", async () => {
+        const { toggleAudioRecording, toggleDictation } = bothModes();
+        const request = installHostShell(
+          { composerBar: 3, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        const { container } = await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(audioButton(request)?.menu).toEqual({
+            title: "Choose audio mode",
+            items: [
+              {
+                id: "conversation",
+                label: "Conversational",
+                subtitle: "Auto-send after a pause",
+              },
+              {
+                id: "transcript",
+                label: "Transcript",
+                subtitle: "Manual audio attachment",
+              },
+            ],
+          });
+        });
+        act(() => {
+          emitHostShellEvent("composerBar.chosen", {
+            menu: "audio",
+            itemId: "transcript",
+          });
+        });
+
+        await waitFor(() => {
+          expect(toggleAudioRecording).toHaveBeenCalledTimes(1);
+        });
+        expect(toggleDictation).not.toHaveBeenCalled();
+        expect(choiceCard()).toBeUndefined();
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        );
+      });
+
+      it("starts a conversation picked in the bar's menu", async () => {
+        const { toggleAudioRecording, toggleDictation } = bothModes();
+        const request = installHostShell(
+          { composerBar: 3, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+        await waitFor(() => {
+          expect(audioButton(request)?.menu).toBeDefined();
+        });
+
+        act(() => {
+          emitHostShellEvent("composerBar.chosen", {
+            menu: "audio",
+            itemId: "conversation",
+          });
+        });
+
+        await waitFor(() => {
+          expect(toggleDictation).toHaveBeenCalledTimes(1);
+        });
+        expect(toggleAudioRecording).not.toHaveBeenCalled();
+      });
+
+      it("sends no menu where only one audio mode is on", async () => {
+        bothModes();
+        mockUseAudioTranscriptionFeature.mockReturnValue({
+          enabled: false,
+          maxRecordingDurationSeconds: 1200,
+          showModelSelectorInAudioMode: false,
+        });
+        const request = installHostShell(
+          { composerBar: 3, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(audioButton(request)).toBeDefined();
+        });
+        expect(audioButton(request)?.menu).toBeUndefined();
+      });
+
+      it("keeps the page's card for an app's bar of composerBar 2", async () => {
+        bothModes();
+        const request = installHostShell(
+          { composerBar: 2, systemMenus: 1 },
+          barAnswers(),
+        );
+        onTestFinished(removeHostShell);
+        await renderPhoneComposer({ touch: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(audioButton(request)).toBeDefined();
+        });
+        expect(audioButton(request)?.menu).toBeUndefined();
+        act(() => {
+          emitHostShellEvent("composerBar.audio", { on: true });
+        });
+        expect(choiceCard()?.title).toBe("Choose audio mode");
+      });
+    });
+
     describe("in audio mode", () => {
       const microphone = (open: boolean, completing = false) => {
+        const cancelDictation = vi.fn();
+        const toggleDictation = vi.fn();
         mockUseAudioDictationFeature.mockReturnValue({
           enabled: true,
           maxRecordingDurationSeconds: 1200,
@@ -1571,12 +1997,185 @@ describe("ChatInput", () => {
           dictationError: null,
           setDictationError: vi.fn(),
           dictationBars: [3, 6, 9, 6, 3],
-          toggleDictation: vi.fn(),
+          toggleDictation,
+          cancelDictation,
         });
+        return { cancelDictation, toggleDictation };
       };
 
       afterEach(() => {
         useSpeechPlayback.setState({ playing: false });
+      });
+
+      it("mutes the conversation's microphone with its own button, and says so where the field was", async () => {
+        microphone(false);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+
+        const mute = screen.getByTestId("chat-input-audio-mute");
+        const status = screen.getByTestId("chat-input-audio-mode-status");
+        expect(mute).toHaveAccessibleName("Mute");
+        expect(mute).toHaveAttribute("aria-pressed", "false");
+        fireEvent.click(mute);
+        expect(mute).toHaveAttribute("aria-pressed", "true");
+        expect(status).toHaveTextContent("Muted");
+        fireEvent.click(mute);
+        expect(mute).toHaveAttribute("aria-pressed", "false");
+        expect(status).toHaveTextContent("Audio mode is on");
+      });
+
+      it("puts the conversation's mute in an app's bar of composerBar 2, and takes the bar's taps", async () => {
+        microphone(false);
+        const request = installHostShell(
+          { composerBar: 2, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.setText": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        offerBarMenu();
+
+        await waitFor(() => {
+          expect(lastBar(request)?.buttons[0]).toEqual(
+            expect.objectContaining({ kind: "mute", on: false }),
+          );
+        });
+        act(() => {
+          emitHostShellEvent("composerBar.mute", { on: true });
+        });
+        await waitFor(() => {
+          expect(lastBar(request)?.buttons[0]).toEqual(
+            expect.objectContaining({ kind: "mute", on: true }),
+          );
+        });
+        act(() => {
+          emitHostShellEvent("composerBar.mute", { on: false });
+        });
+        await waitFor(() => {
+          expect(lastBar(request)?.buttons[0]).toEqual(
+            expect.objectContaining({ kind: "mute", on: false }),
+          );
+        });
+      });
+
+      it("keeps the page's composer, with its mute, for a conversation in an app's bar of composerBar 1", async () => {
+        microphone(false);
+        const request = installHostShell(
+          { composerBar: 1, systemMenus: 1 },
+          shellAnswers({
+            "composerBar.set": { set: true },
+            "composerBar.setText": { set: true },
+            "composerBar.hide": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+
+        const { container } = await renderPhoneComposer({
+          touch: true,
+          audioMode: true,
+        });
+        offerBarMenu();
+        await act(async () => {
+          await Promise.resolve();
+        });
+
+        expect(lastBar(request)).toBeUndefined();
+        expect(container.querySelector("form")).not.toHaveAttribute(
+          "aria-hidden",
+        );
+        expect(screen.getByTestId("chat-input-audio-mute")).toBeVisible();
+      });
+
+      it("drops what it heard of the turn when muted while it listens", async () => {
+        const { cancelDictation } = microphone(true);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        fireEvent.click(screen.getByTestId("chat-input-audio-mute"));
+
+        expect(cancelDictation).toHaveBeenCalledOnce();
+      });
+
+      it("listens again once unmuted", async () => {
+        const { toggleDictation } = microphone(false);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        const mute = screen.getByTestId("chat-input-audio-mute");
+        fireEvent.click(mute);
+        expect(toggleDictation).not.toHaveBeenCalled();
+        fireEvent.click(mute);
+
+        await waitFor(() => {
+          expect(toggleDictation).toHaveBeenCalledOnce();
+        });
+      });
+
+      it("does not listen after the voice while muted, and does once unmuted", async () => {
+        const { toggleDictation } = microphone(false);
+        useSpeechPlayback.setState({ playing: true });
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+        const mute = screen.getByTestId("chat-input-audio-mute");
+        // Unmuted while the voice speaks: it would listen after the voice.
+        fireEvent.click(mute);
+        fireEvent.click(mute);
+        // Muted again before the voice ends.
+        fireEvent.click(mute);
+        act(() => {
+          useSpeechPlayback.setState({ playing: false });
+        });
+        expect(toggleDictation).not.toHaveBeenCalled();
+
+        fireEvent.click(mute);
+        await waitFor(() => {
+          expect(toggleDictation).toHaveBeenCalledOnce();
+        });
+      });
+
+      it("shows the conversation in an app that offers voiceActivity, takes its mute, and says once where to find it", async () => {
+        window.localStorage.removeItem("voiceActivity.hintSeen");
+        microphone(false);
+        const request = installHostShell(
+          { voiceActivity: 1 },
+          shellAnswers({
+            "voiceActivity.start": { started: true },
+            "voiceActivity.update": null,
+            "voiceActivity.end": null,
+          }),
+        );
+        onTestFinished(removeHostShell);
+
+        await renderPhoneComposer({ touch: true, audioMode: true });
+
+        await waitFor(() => {
+          expect(request).toHaveBeenCalledWith(
+            "voiceActivity.start",
+            expect.objectContaining({
+              name: "Assistant",
+              // Nothing listens yet in this test: not "Listening".
+              status: { state: "Audio mode is on", muted: false },
+            }),
+          );
+        });
+        expect(screen.getByTestId("voice-activity-hint")).toHaveTextContent(
+          "You can control the conversation from the Lock Screen.",
+        );
+        act(() => {
+          emitHostShellEvent("voiceActivity.mute", {});
+        });
+        expect(screen.getByTestId("chat-input-audio-mute")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        await waitFor(() => {
+          expect(request).toHaveBeenLastCalledWith("voiceActivity.update", {
+            state: "Muted",
+            muted: true,
+          });
+        });
       });
 
       it.each([
@@ -3624,9 +4223,10 @@ describe("ChatInput", () => {
       expect(
         screen.getByTestId("chat-input-audio-mode-recording-waveform"),
       ).toBeInTheDocument();
+      // Ending the conversation is the ×, not the square that stops an answer.
       expect(
         screen.getByTestId("chat-input-audio-mode-stop-icon"),
-      ).toBeInTheDocument();
+      ).toHaveTextContent("close");
     });
 
     it("shows the cancel-generation button (not audio-mode) while a response is pending", async () => {
@@ -4201,6 +4801,212 @@ describe("ChatInput", () => {
       expect(shellRequest).not.toHaveBeenCalledWith(
         "haptics.play",
         expect.anything(),
+      );
+      requestSubmitSpy.mockRestore();
+    });
+
+    it("drops a turn that only repeats the voice's wait line, and listens again", async () => {
+      // The phone heard the voice's own opener, sounding as the turn began;
+      // sent, it would be answered.
+      vi.mocked(waitLinesSounding).mockReturnValue(["Einen Moment."]);
+      onTestFinished(() => {
+        vi.mocked(waitLinesSounding).mockReturnValue([]);
+      });
+      const speechAt = Date.now();
+      mockUseAudioDictationRecorder.mockReturnValue({
+        isDictating: false,
+        isDictationStarting: false,
+        isDictationCompleting: false,
+        dictationError: null,
+        setDictationError: vi.fn(),
+        dictationBars: [2, 2, 2, 2, 2],
+        toggleDictation: vi.fn(),
+        readRecordingSignals: () => ({ firstSpeechAt: speechAt }),
+      });
+      // A host shell, as in the app.
+      installHostShell({ haptics: 1 });
+      onTestFinished(removeHostShell);
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      });
+      const onSendMessage = vi.fn();
+      const requestSubmitSpy = vi.spyOn(
+        HTMLFormElement.prototype,
+        "requestSubmit",
+      );
+      const createSubmitHandler = createSubmitHandlerThatSends;
+      mockUseAudioDictationFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseAudioConversationalFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler,
+      });
+
+      const { i18n } = await import("@lingui/core");
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={onSendMessage} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "Einen Moment" } });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const dictationOptions =
+        mockUseAudioDictationRecorder.mock.calls.at(-1)?.[0];
+
+      await act(async () => {
+        dictationOptions.onVadAutoStop();
+      });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      // The turn was weighed against the lines sounding as it began.
+      await waitFor(() =>
+        expect(waitLinesSounding).toHaveBeenCalledWith(speechAt),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(requestSubmitSpy).not.toHaveBeenCalled();
+      expect(onSendMessage).not.toHaveBeenCalled();
+      requestSubmitSpy.mockRestore();
+    });
+
+    it("sends the same words when no wait line sounded as the turn began", async () => {
+      // "Einen Moment" said by the person, with no line sounding then.
+      vi.mocked(waitLinesSounding).mockReturnValue([]);
+      onTestFinished(() => {
+        vi.mocked(waitLinesSounding).mockReturnValue([]);
+      });
+      const speechAt = Date.now();
+      mockUseAudioDictationRecorder.mockReturnValue({
+        isDictating: false,
+        isDictationStarting: false,
+        isDictationCompleting: false,
+        dictationError: null,
+        setDictationError: vi.fn(),
+        dictationBars: [2, 2, 2, 2, 2],
+        toggleDictation: vi.fn(),
+        readRecordingSignals: () => ({ firstSpeechAt: speechAt }),
+      });
+      // A host shell, as in the app.
+      installHostShell({ haptics: 1 });
+      onTestFinished(removeHostShell);
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      });
+      const onSendMessage = vi.fn();
+      const requestSubmitSpy = vi.spyOn(
+        HTMLFormElement.prototype,
+        "requestSubmit",
+      );
+      const createSubmitHandler = createSubmitHandlerThatSends;
+      mockUseAudioDictationFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseAudioConversationalFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler,
+      });
+
+      const { i18n } = await import("@lingui/core");
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={onSendMessage} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "Einen Moment" } });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const dictationOptions =
+        mockUseAudioDictationRecorder.mock.calls.at(-1)?.[0];
+
+      await act(async () => {
+        dictationOptions.onVadAutoStop();
+      });
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput
+              onSendMessage={onSendMessage}
+              controlledIsAudioMode={true}
+              onControlledIsAudioModeChange={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => expect(requestSubmitSpy).toHaveBeenCalledTimes(1));
+      expect(onSendMessage).toHaveBeenCalledWith(
+        "Einen Moment",
+        undefined,
+        undefined,
+        [],
+        [],
       );
       requestSubmitSpy.mockRestore();
     });
@@ -5694,17 +6500,21 @@ describe("ChatInput", () => {
         }
       };
 
-    const enableDelegation = () => {
+    const enableDelegation = (
+      delegationDedicatedPicker?: boolean,
+      attachedFiles: FileUploadItem[] = [],
+    ) => {
       mockUseAssistantsFeature.mockReturnValue({
         enabled: true,
         delegationEnabled: true,
+        delegationDedicatedPicker,
       });
       mockUseListAssistants.mockReturnValue({ data: [RESEARCHER, EDITOR] });
       mockUseFrequentAssistants.mockReturnValue({
         data: { assistants: [RESEARCHER, EDITOR] },
       });
       mockUseChatInputHandlers.mockReturnValue({
-        attachedFiles: [],
+        attachedFiles,
         fileError: null,
         setFileError: vi.fn(),
         handleFilesUploaded: vi.fn(),
@@ -5717,7 +6527,7 @@ describe("ChatInput", () => {
 
     const renderComposer = async (
       onSendMessage: () => void,
-      props: { enforceSelectedFacetIds?: boolean } = {},
+      props: Partial<Parameters<typeof ChatInput>[0]> = {},
     ) => {
       const queryClient = new QueryClient({
         defaultOptions: {
@@ -5779,6 +6589,34 @@ describe("ChatInput", () => {
         screen.queryByTestId("chat-input-mention-backdrop"),
       ).not.toBeInTheDocument();
       expect(mockFacetSelector).not.toHaveBeenCalled();
+    });
+
+    it("sends discovery only for the selected @Any token and resets it after sending", async () => {
+      enableDelegation();
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+        discoveryEnabled: true,
+      });
+      mockUseListAssistants.mockReturnValue({
+        data: [{ id: "real-any", name: "Any" }],
+      });
+      const send = vi.fn();
+      const textarea = await renderComposer(send);
+      typeWithCaretAtEnd(textarea, "@Any");
+      fireEvent.click(screen.getByTestId("chat-input-mention-option-real-any"));
+      typeWithCaretAtEnd(textarea, '@"Any" @A');
+      fireEvent.click(
+        screen.getByTestId("chat-input-mention-option-assistant-discovery"),
+      );
+      fireEvent.keyDown(textarea, { key: "Enter" });
+      expect(send.mock.lastCall?.[4]).toEqual([
+        { id: "real-any", name: "Any", token: '@"Any"' },
+        expect.objectContaining({ kind: "discovery" }),
+      ]);
+      typeWithCaretAtEnd(textarea, "pasted @Any text");
+      fireEvent.keyDown(textarea, { key: "Enter" });
+      expect(send.mock.lastCall?.[4]).toEqual([]);
     });
 
     it("opens the picker on a typed @ and inserts the token on selection", async () => {
@@ -6028,6 +6866,11 @@ describe("ChatInput", () => {
 
     it("carries the queued message's mentions through the drain", async () => {
       enableDelegation();
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+        discoveryEnabled: true,
+      });
       const onSendMessage = vi.fn();
       const queryClient = new QueryClient({
         defaultOptions: {
@@ -6059,7 +6902,11 @@ describe("ChatInput", () => {
       fireEvent.click(
         screen.getByTestId("chat-input-mention-option-assistant-research"),
       );
-      typeWithCaretAtEnd(textarea, "@Researcher take over");
+      typeWithCaretAtEnd(textarea, "@Researcher @A");
+      fireEvent.click(
+        screen.getByTestId("chat-input-mention-option-assistant-discovery"),
+      );
+      typeWithCaretAtEnd(textarea, "@Researcher @Any take over");
       fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
       expect(textarea).toHaveValue("");
 
@@ -6069,11 +6916,14 @@ describe("ChatInput", () => {
       });
 
       expect(onSendMessage).toHaveBeenCalledWith(
-        "@Researcher take over",
+        "@Researcher @Any take over",
         undefined,
         undefined,
         [],
-        [{ id: "assistant-research", name: "Researcher" }],
+        [
+          { id: "assistant-research", name: "Researcher" },
+          expect.objectContaining({ kind: "discovery" }),
+        ],
       );
     });
 
@@ -6516,48 +7366,165 @@ describe("ChatInput", () => {
       ).toBeInTheDocument();
     });
 
-    it("feeds the same assistants section into the mobile add menu", async () => {
-      enableDelegation();
-      mockUseIsMobile.mockReturnValue(true);
-      await renderComposer(vi.fn());
+    it.each([false, true])(
+      "moves assistant search out of the menu (mobile=%s)",
+      async (mobile) => {
+        enableDelegation(true, [
+          {
+            id: "file-1",
+            filename: "report.pdf",
+            download_url: "/report.pdf",
+            file_contents_unavailable_missing_permissions: false,
+            is_sharepoint_file: false,
+            file_capability: {
+              id: "pdf",
+              mime_types: ["application/pdf"],
+              extensions: ["pdf"],
+              operations: [],
+            },
+          },
+        ]);
+        mockUseIsMobile.mockReturnValue(mobile);
+        mockUseFacets.mockReturnValue({
+          data: { facets: [{ id: "tool", name: "Tool" }] },
+          error: null,
+        });
+        const onSend = vi.fn();
+        const textarea = await renderComposer(onSend, {
+          contextItems: [
+            {
+              id: "doc",
+              kind: "word.document",
+              origin: "ambient",
+              dismissScope: "chat",
+              state: "included",
+              label: "Supply agreement",
+              icon: "document",
+            },
+          ],
+        });
+        typeWithCaretAtEnd(textarea, "Please review");
+        const trigger = screen.getByRole("button", {
+          name: "Assistants",
+        });
+        expect(trigger).toHaveTextContent(/^Assistants$/);
+        expect(trigger).toHaveAttribute("title", "Assistants");
+        expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+        expect(trigger).toHaveAttribute("aria-expanded", "false");
+        if (mobile) {
+          expect(
+            mockChatInputAddControls.mock.lastCall?.[0].menu.assistants,
+          ).toBeUndefined();
+        } else {
+          expect(
+            mockFacetSelector.mock.lastCall?.[0].assistantSection,
+          ).toBeUndefined();
+        }
 
-      // Neither uploads nor facets are available here: the assistants alone
-      // are what puts the "+" menu on screen.
-      expect(screen.getByTestId("chat-input-add-controls")).toBeInTheDocument();
-      const { menu } = mockChatInputAddControls.mock.calls.at(-1)?.[0] as {
-        menu: ChatInputAddMenuData;
-      };
-      const section = buildAssistantMentionSection({
-        ...menu.assistants!,
-        onOpen: vi.fn(),
-      });
-      expect(section.header).toBeUndefined();
-      expect(section.items.map((item) => item.label)).toEqual([
-        "Ask an assistant…",
-      ]);
-      expect(section.items[0].description).toBe(
-        "Researcher and 1 more you use often",
-      );
+        trigger.focus();
+        await userEvent.keyboard("{Enter}");
+        expect(trigger).toHaveAttribute("aria-expanded", "true");
+        const search = screen.getByRole("searchbox");
+        expect(search).toHaveFocus();
+        fireEvent.change(search, { target: { value: "zzzzzz" } });
+        expect(
+          screen.getByText("No assistants match your search"),
+        ).toBeInTheDocument();
+        expect(search).toHaveFocus();
+        await userEvent.keyboard("{Escape}");
+        expect(trigger).toHaveFocus();
+        expect(textarea).toHaveValue("Please review");
+
+        await userEvent.keyboard(" ");
+        fireEvent.change(screen.getByRole("searchbox"), {
+          target: { value: "Tightens prose" },
+        });
+        await userEvent.tab();
+        expect(
+          screen.getByRole("button", { name: /Editor.*Tightens prose/ }),
+        ).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+        expect(textarea).toHaveFocus();
+        expect(textarea).toHaveValue("Please review @Editor ");
+        expect(screen.getByText("Supply agreement")).toBeInTheDocument();
+        fireEvent.keyDown(textarea, { key: "Enter" });
+        expect(onSend).toHaveBeenCalledWith(
+          "Please review @Editor",
+          ["file-1"],
+          undefined,
+          [],
+          [{ id: EDITOR.id, name: EDITOR.name }],
+        );
+      },
+    );
+
+    it("disables the dedicated picker while the composer is locked", async () => {
+      enableDelegation(true);
+      await renderComposer(vi.fn(), { disabled: true });
+      expect(screen.getByRole("button", { name: "Assistants" })).toBeDisabled();
     });
 
-    it("gives the desktop tool surface the same assistants section", async () => {
-      enableDelegation();
-      mockUseFacets.mockReturnValue({
-        data: {
-          facets: [{ id: "facet-1", name: "Tool", default_enabled: false }],
-          global_facet_settings: undefined,
-        },
-        error: null,
+    it("keeps the dedicated picker hidden when delegation is unavailable", async () => {
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: false,
+        delegationDedicatedPicker: true,
       });
       await renderComposer(vi.fn());
-
-      const section = mockFacetSelector.mock.calls.at(-1)?.[0]
-        .assistantSection as AddMenuSection;
-      expect(section.header).toBeUndefined();
-      expect(section.items.map((item) => item.label)).toEqual([
-        "Ask an assistant…",
-      ]);
+      expect(screen.queryByRole("button", { name: "Assistants" })).toBeNull();
+      expect(mockUseListAssistants).toHaveBeenCalledWith(skipToken);
     });
+
+    it.each([false, undefined])(
+      "keeps assistants in the mobile add menu for dedicated_picker=%s",
+      async (setting) => {
+        enableDelegation(setting);
+        mockUseIsMobile.mockReturnValue(true);
+        await renderComposer(vi.fn());
+
+        // Neither uploads nor facets are available here: the assistants alone
+        // are what puts the "+" menu on screen.
+        expect(
+          screen.getByTestId("chat-input-add-controls"),
+        ).toBeInTheDocument();
+        const { menu } = mockChatInputAddControls.mock.calls.at(-1)?.[0] as {
+          menu: ChatInputAddMenuData;
+        };
+        const section = buildAssistantMentionSection({
+          ...menu.assistants!,
+          onOpen: vi.fn(),
+        });
+        expect(section.header).toBeUndefined();
+        expect(section.items.map((item) => item.label)).toEqual([
+          "Ask an assistant…",
+        ]);
+        expect(section.items[0].description).toBe(
+          "Researcher and 1 more you use often",
+        );
+      },
+    );
+
+    it.each([false, undefined])(
+      "keeps assistants in the desktop tool menu for dedicated_picker=%s",
+      async (setting) => {
+        enableDelegation(setting);
+        mockUseFacets.mockReturnValue({
+          data: {
+            facets: [{ id: "facet-1", name: "Tool", default_enabled: false }],
+            global_facet_settings: undefined,
+          },
+          error: null,
+        });
+        await renderComposer(vi.fn());
+
+        const section = mockFacetSelector.mock.calls.at(-1)?.[0]
+          .assistantSection as AddMenuSection;
+        expect(section.header).toBeUndefined();
+        expect(section.items.map((item) => item.label)).toEqual([
+          "Ask an assistant…",
+        ]);
+      },
+    );
 
     it("keeps the desktop tool surface mounted for assistants when no facet exists", async () => {
       enableDelegation();

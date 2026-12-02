@@ -142,7 +142,9 @@ function sendPreview(state: OutlookStoryState): {
   withoutScheduling: DraftDisposition | null;
 } {
   const eligible = hasDraft(state) && !state.draftOff;
-  const unchanged = eligible && state.draft === "unchanged";
+  // Message refinements carry their current body and replacement contract again.
+  const unchanged =
+    eligible && state.itemKind === "appointment" && state.draft === "unchanged";
   const passedOver = (held: DraftDisposition): DraftDisposition =>
     unchanged ? "unchanged" : eligible ? held : "none";
   const sticky = state.scheduling && state.itemKind !== "appointment";

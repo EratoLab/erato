@@ -33,7 +33,10 @@ export const SHELL_MENUS: Record<ShellMenuName, ShellMenu> = {
   // "No default model" row this description does not have; those stay web.
   modelMenu: {
     request: "attach",
-    drawnBy: ["components/ui/Chat/ModelSelector.tsx"],
+    drawnBy: [
+      "components/ui/Chat/ModelSelector.tsx",
+      "components/ui/Chat/ReasoningModelPicker.tsx",
+    ],
   },
   rowMenu: {
     request: "show",
@@ -76,6 +79,10 @@ export const WEB_MENUS: Record<string, WebMenuReason> = {
   "components/ui/Assistant/AssistantWelcomeScreen.tsx": {
     stays: "for now",
     why: "pin on a past chat's card",
+  },
+  "components/ui/Chat/FrequentAssistantsList.tsx": {
+    stays: "for now",
+    why: "the native chat list panel supplies its own menu for pinning and unpinning assistants",
   },
   "components/ui/Scheduled/ScheduledItemRow.tsx": {
     stays: "for now",

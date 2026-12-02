@@ -59,11 +59,16 @@ describe("composerControls", () => {
       ["dictation", "stop"],
     ],
     ["dictation starting", { microphone: "starting" }, ["dictation", "send"]],
-    ["audio mode on", { audioMode: { on: true } }, ["audio"]],
+    ["audio mode on", { audioMode: { on: true } }, ["mute", "audio"]],
     [
       "audio mode while a reply comes",
       { audioMode: { on: true }, replyPending: true },
-      ["audioWhileReply", "stop"],
+      ["mute", "audioWhileReply", "stop"],
+    ],
+    [
+      "audio mode while a reply comes, with a draft that could be queued",
+      { audioMode: { on: true }, replyPending: true, canQueue: true },
+      ["mute", "audioWhileReply", "stop"],
     ],
     [
       "a transcript recording",
@@ -149,12 +154,71 @@ const named = (name: string): ComposerBarState => {
 };
 
 describe("describeComposerBar", () => {
-  it("lets the person end audio mode where the field was", () => {
+  it("lets the person mute and end audio mode where the field was", () => {
     const bar = describeComposerBar(named("audio-listening"));
     expect(bar?.status).toBe("Listening");
     expect(bar?.buttons).toEqual([
+      expect.objectContaining({ kind: "mute", label: "Mute", on: false }),
       expect.objectContaining({ kind: "audio", on: true }),
     ]);
+    expect(describeComposerBar(named("audio-muted"))?.buttons[0]).toEqual(
+      expect.objectContaining({ kind: "mute", on: true }),
+    );
+  });
+
+  it("asks which audio mode in a menu from the audio button, only where the app's bar opens one", () => {
+    const audio = (name: string) =>
+      describeComposerBar(named(name))?.buttons.find(
+        (button) => button.kind === "audio",
+      );
+    expect(audio("audioChoice")).toEqual(
+      expect.objectContaining({
+        on: false,
+        menu: {
+          title: "Choose audio mode",
+          items: [
+            {
+              id: "conversation",
+              label: "Conversational",
+              subtitle: "Auto-send after a pause",
+            },
+            {
+              id: "transcript",
+              label: "Transcript",
+              subtitle: "Manual audio attachment",
+            },
+          ],
+        },
+      }),
+    );
+    expect(audio("empty")?.menu).toBeUndefined();
+  });
+
+  it("ends a conversation with the × and stops an answer with the square", () => {
+    const buttons = describeComposerBar(named("audioWithStagedFile"))?.buttons;
+    expect(buttons?.map((button) => [button.kind, button.icon])).toEqual([
+      ["mute", { name: "mute" }],
+      ["audio", { name: "end" }],
+      ["stop", { name: "stop" }],
+    ]);
+  });
+
+  it("keeps the square for what stops a recording or dictation", () => {
+    const audio = (state: ComposerBarState) =>
+      describeComposerBar(state)?.buttons.find(
+        (button) => button.kind === "audio",
+      );
+    expect(audio(named("recordingDisabled"))?.icon).toEqual({ name: "stop" });
+    expect(
+      describeComposerBar({
+        ...named("empty"),
+        microphone: "capturing",
+      })?.buttons.find((button) => button.kind === "dictation")?.icon,
+    ).toEqual({ name: "stop" });
+  });
+
+  it("keeps the page's own composer, which has the mute, for a conversation where the app's bar draws none", () => {
+    expect(describeComposerBar(named("audioWithoutMute"))).toBeNull();
   });
 
   it("keeps the queued message with its edit and its cancel", () => {

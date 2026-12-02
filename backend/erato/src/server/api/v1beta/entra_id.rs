@@ -8,8 +8,10 @@ use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::{Extension, Json};
+use erato_config::config::SharingUserDisplayMode;
 use graph_rs_sdk::{GraphClient, GraphClientConfiguration, ODataQuery};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use utoipa::{IntoParams, ToSchema};
 
 /// Query parameters for listing organization users
@@ -20,7 +22,7 @@ pub struct ListUsersQuery {
     #[serde(default)]
     pub is_involved: bool,
 
-    /// Optional search query to filter users by displayName.
+    /// Search users by display name and, in name_and_email sharing mode, by email prefix.
     /// Uses Microsoft Graph $search parameter with fuzzy, tokenized matching.
     /// When provided (even if empty), only the first page of results is returned for performance.
     /// This optimizes search field implementations where typing starts with an empty query.
@@ -110,6 +112,27 @@ fn create_graph_client(access_token: &str) -> GraphClient {
             .access_token(access_token)
             .connection_verbose(true),
     )
+}
+
+pub(super) async fn ensure_selectable_user(me: &MeProfile, id: &str) -> Result<(), StatusCode> {
+    let response = create_graph_client(get_access_token(me)?)
+        .user(id)
+        .get_user()
+        .select(&["id"])
+        .send()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if !response.status().is_success() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let user = response
+        .json::<GroupMemberItem>()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if user.id != id {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(())
 }
 
 /// Fetch all groups the current user belongs to using transitive_member_of.
@@ -215,6 +238,28 @@ struct UserItem {
     mail: Option<String>,
 }
 
+impl UsersResponse {
+    fn eligible_users(
+        self,
+        current_user_id: Option<&str>,
+        involved_ids: Option<&HashSet<String>>,
+    ) -> impl Iterator<Item = OrganizationUser> {
+        self.value
+            .into_iter()
+            .filter(move |user| {
+                Some(user.id.as_str()) != current_user_id
+                    && involved_ids.is_none_or(|ids| ids.contains(&user.id))
+            })
+            .map(|user| OrganizationUser {
+                id: user.id,
+                display_name: user.display_name.unwrap_or_default(),
+                job_title: user.job_title,
+                mail: user.mail,
+                subject_type_id: "organization_user_id".to_string(),
+            })
+    }
+}
+
 /// Helper struct for deserializing groups from MS Graph API.
 #[derive(Debug, serde::Deserialize)]
 struct GroupsResponse {
@@ -237,6 +282,30 @@ struct GroupMembersResponse {
 #[derive(Debug, serde::Deserialize)]
 struct GroupMemberItem {
     id: String,
+}
+
+// The combined picker sends the same query to both directory endpoints.
+fn validate_directory_query(query: &str, mode: SharingUserDisplayMode) -> Result<(), StatusCode> {
+    let max_bytes = if mode == SharingUserDisplayMode::NameAndEmail && query.contains('@') {
+        254 // Maximum email address length in octets.
+    } else {
+        100
+    };
+    if query.len() > max_bytes {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(())
+}
+
+// Graph tokenizes displayName and uses prefix matching for mail. A single OR
+// returns each directory object once. The SDK URL-encodes the whole expression.
+fn directory_search_expression(query: &str, mode: SharingUserDisplayMode) -> String {
+    let escaped = query.replace('\\', "\\\\").replace('"', "\\\"");
+    let name = format!(r#""displayName:{escaped}""#);
+    match mode {
+        SharingUserDisplayMode::Name => name,
+        SharingUserDisplayMode::NameAndEmail => format!(r#"{name} OR "mail:{escaped}""#),
+    }
 }
 
 /// List all users in the organization.
@@ -298,10 +367,7 @@ pub async fn list_organization_users(
     if let Some(ref search_query) = query.query {
         // Validate and sanitize query
         let trimmed = search_query.trim();
-        if trimmed.len() > 100 {
-            tracing::warn!("Query too long: {} chars (max 100)", trimmed.len());
-            return Err(StatusCode::BAD_REQUEST);
-        }
+        validate_directory_query(trimmed, app_state.config.frontend.sharing.user_display_mode)?;
 
         // When query parameter is provided (even if empty), only fetch first page for performance
         // This is useful for search field implementations where typing starts with an empty query
@@ -336,7 +402,10 @@ pub async fn list_organization_users(
                     HeaderName::from_static("consistencylevel"),
                     HeaderValue::from_static("eventual"),
                 ) // Required for $search
-                .search(format!("\"displayName:{}\"", trimmed))
+                .search(directory_search_expression(
+                    trimmed,
+                    app_state.config.frontend.sharing.user_display_mode,
+                ))
                 // See https://learn.microsoft.com/en-us/graph/api/user-list?view=graph-rest-1.0&tabs=http#optional-query-parameters
                 // > The default and maximum page sizes are 100 and 999 user objects respectively
                 .top("999")
@@ -354,37 +423,17 @@ pub async fn list_organization_users(
                 })?
         };
 
-        // Process the results
-        for user_item in &users_response.value {
-            // Filter out the current user (no need to share with ourselves)
-            if let Some(ref current_user_id) = me_user.profile.organization_user_id
-                && &user_item.id == current_user_id
-            {
-                continue;
-            }
-
-            // If is_involved filter is enabled, only include users that are in the involved_user_ids set
-            if let Some(ref involved_ids) = involved_user_ids
-                && !involved_ids.contains(&user_item.id)
-            {
-                continue;
-            }
-
-            users.push(OrganizationUser {
-                id: user_item.id.clone(),
-                display_name: user_item.display_name.clone().unwrap_or_default(),
-                job_title: user_item.job_title.clone(),
-                mail: user_item.mail.clone(),
-                subject_type_id: "organization_user_id".to_string(),
-            });
-        }
+        users.extend(users_response.eligible_users(
+            me_user.profile.organization_user_id.as_deref(),
+            involved_user_ids.as_ref(),
+        ));
 
         // Early return with results
         tracing::info!("Found {} users (first page only)", users.len());
         return Ok(Json(OrganizationUsersResponse { users }));
     }
 
-    // No search query (or empty query) - use existing pagination to fetch all pages
+    // Without a query parameter, fetch all pages.
     let response_deque = client
         .users()
         .list_user()
@@ -404,29 +453,10 @@ pub async fn list_organization_users(
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
-        for user_item in &users_response.value {
-            // Filter out the current user (no need to share with ourselves)
-            if let Some(ref current_user_id) = me_user.profile.organization_user_id
-                && &user_item.id == current_user_id
-            {
-                continue;
-            }
-
-            // If is_involved filter is enabled, only include users that are in the involved_user_ids set
-            if let Some(ref involved_ids) = involved_user_ids
-                && !involved_ids.contains(&user_item.id)
-            {
-                continue;
-            }
-
-            users.push(OrganizationUser {
-                id: user_item.id.clone(),
-                display_name: user_item.display_name.clone().unwrap_or_default(),
-                job_title: user_item.job_title.clone(),
-                mail: user_item.mail.clone(),
-                subject_type_id: "organization_user_id".to_string(),
-            });
-        }
+        users.extend(users_response.eligible_users(
+            me_user.profile.organization_user_id.as_deref(),
+            involved_user_ids.as_ref(),
+        ));
     }
 
     if query.is_involved {
@@ -486,10 +516,7 @@ pub async fn list_organization_groups(
     if let Some(ref q) = query.query {
         // Validate query length
         let trimmed = q.trim();
-        if trimmed.len() > 100 {
-            tracing::warn!("Query too long: {} chars (max 100)", trimmed.len());
-            return Err(StatusCode::BAD_REQUEST);
-        }
+        validate_directory_query(trimmed, app_state.config.frontend.sharing.user_display_mode)?;
 
         // When query parameter is provided (even if empty), only fetch first page for performance
         // This is useful for search field implementations where typing starts with an empty query
@@ -548,7 +575,10 @@ pub async fn list_organization_groups(
                         HeaderName::from_static("consistencylevel"),
                         HeaderValue::from_static("eventual"),
                     ) // Required for $search
-                    .search(format!("\"displayName:{}\"", trimmed))
+                    .search(directory_search_expression(
+                        trimmed,
+                        SharingUserDisplayMode::Name,
+                    ))
                     // See https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0&tabs=http#optional-query-parameters
                     // > The default and maximum page sizes are 100 and 999 group objects respectively
                     .top("999")
@@ -574,7 +604,10 @@ pub async fn list_organization_groups(
                         HeaderName::from_static("consistencylevel"),
                         HeaderValue::from_static("eventual"),
                     ) // Required for $search
-                    .search(format!("\"displayName:{}\"", trimmed))
+                    .search(directory_search_expression(
+                        trimmed,
+                        SharingUserDisplayMode::Name,
+                    ))
                     // See https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0&tabs=http#optional-query-parameters
                     // > The default and maximum page sizes are 100 and 999 group objects respectively
                     .top("999")
@@ -593,7 +626,6 @@ pub async fn list_organization_groups(
             }
         };
 
-        // Process the results
         for group_item in &groups_response.value {
             groups.push(OrganizationGroup {
                 id: group_item.id.clone(),
@@ -663,4 +695,56 @@ pub async fn list_organization_groups(
     }
 
     Ok(Json(OrganizationGroupsResponse { groups }))
+}
+
+#[cfg(test)]
+mod user_search_tests {
+    use super::*;
+
+    #[test]
+    fn email_search_accepts_addresses_beyond_the_name_search_limit() {
+        let address = format!("{}@{}.example.com", "x".repeat(64), "y".repeat(60));
+        assert!(validate_directory_query(&address, SharingUserDisplayMode::NameAndEmail).is_ok());
+        assert!(validate_directory_query(&address, SharingUserDisplayMode::Name).is_err());
+        assert!(
+            validate_directory_query(
+                &format!("x@{}", "y".repeat(253)),
+                SharingUserDisplayMode::NameAndEmail
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn only_eligible_directory_matches_are_returned() {
+        let response: UsersResponse = serde_json::from_value(serde_json::json!({"value": [
+            {"id":"current"}, {"id":"colleague", "mail":"john.doe@example.com"}, {"id":"outsider"}
+        ]}))
+        .unwrap();
+        let members = HashSet::from(["current".to_string(), "colleague".to_string()]);
+        let users: Vec<_> = response
+            .eligible_users(Some("current"), Some(&members))
+            .collect();
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].id, "colleague");
+        assert_eq!(users[0].mail.as_deref(), Some("john.doe@example.com"));
+    }
+
+    #[test]
+    fn searches_name_and_optionally_mail_as_quoted_literals() {
+        assert_eq!(
+            directory_search_expression("John Doe", SharingUserDisplayMode::Name),
+            r#""displayName:John Doe""#
+        );
+        for term in ["John.Doe+team@example.com", "John.Doe+", "O'Brien"] {
+            assert_eq!(
+                directory_search_expression(term, SharingUserDisplayMode::NameAndEmail),
+                format!(r#""displayName:{term}" OR "mail:{term}""#)
+            );
+        }
+        assert_eq!(
+            directory_search_expression(r#"A\"B"#, SharingUserDisplayMode::Name),
+            r#""displayName:A\\\"B""#
+        );
+    }
 }

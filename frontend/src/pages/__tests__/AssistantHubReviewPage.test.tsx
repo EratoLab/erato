@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -57,6 +59,7 @@ const makeVersion = (
 let versions: AssistantHubVersion[];
 let listError: Error | null;
 let canReview: boolean;
+const fetchHistory = vi.fn();
 const reviewVersion = vi.fn();
 const setPublished = vi.fn();
 const setCurrent = vi.fn();
@@ -73,10 +76,6 @@ vi.mock("@/components/ui/Feedback/Alert", () => ({
   Alert: ({ children }: { children: React.ReactNode }) => (
     <div role="alert">{children}</div>
   ),
-}));
-
-vi.mock("@/components/ui/Sharing/ShareGrantsList", () => ({
-  ShareGrantsList: () => null,
 }));
 
 vi.mock("../assistantHubUtils", async (importOriginal) => ({
@@ -100,6 +99,8 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     isLoading: false,
     error: listError,
   }),
+  listAssistantHubHistoryQuery: () => ({ queryKey: ["history"] }),
+  fetchListAssistantHubHistory: (...args: unknown[]) => fetchHistory(...args),
   useGetAssistant: () => ({ data: undefined }),
   useReviewAssistantHubVersion: () =>
     useMutation({ mutationFn: reviewVersion }),
@@ -112,6 +113,10 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   assistantHubConfigQuery: () => ({
     queryKey: ["api", "v1beta", "assistant-hub", "config"],
   }),
+  assistantPinsQuery: () => ({
+    queryKey: ["api", "v1beta", "me", "assistant-pins"],
+  }),
+  listAssistantsQuery: () => ({ queryKey: ["api", "v1beta", "assistants"] }),
   startingAssistantQuery: () => ({
     queryKey: ["api", "v1beta", "me", "starting-assistant"],
   }),
@@ -127,20 +132,22 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
 
 function renderPage(path: string, queryClient = new QueryClient()) {
   return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route
-            path="/assistant-hub/review"
-            element={<AssistantHubReviewPage />}
-          />
-          <Route
-            path="/assistant-hub/review/:versionId"
-            element={<AssistantHubReviewPage />}
-          />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <I18nProvider i18n={i18n}>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route
+              path="/assistant-hub/review"
+              element={<AssistantHubReviewPage />}
+            />
+            <Route
+              path="/assistant-hub/review/:versionId"
+              element={<AssistantHubReviewPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 
@@ -173,7 +180,66 @@ describe("AssistantHubReviewPage", () => {
   });
 
   afterEach(() => {
+    delete window.SHARING_USER_DISPLAY_MODE;
     vi.restoreAllMocks();
+  });
+
+  it("shows each audience member's directory label or their unresolved subject ID", () => {
+    window.SHARING_USER_DISPLAY_MODE = "name_and_email";
+    const grants = ["one@example.com", "two@example.com", "  ", null].map(
+      (mail, index) => ({
+        id: `grant-${index}`,
+        resource_type: "assistant",
+        resource_id: "first-assistant",
+        role: "viewer",
+        subject_id: `user-${index}`,
+        subject_type: "user",
+        subject_id_type: "organization_user_id",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        user_profile:
+          mail === null
+            ? null
+            : {
+                id: `user-${index}`,
+                display_name: "John Doe",
+                subject_type_id: "organization_user_id",
+                mail,
+              },
+      }),
+    );
+    versions = [makeVersion("first", { audience_grants: grants })];
+    renderPage("/assistant-hub/review/first");
+    for (const label of [
+      "John Doe <one@example.com>",
+      "John Doe <two@example.com>",
+      "John Doe",
+      "user-3",
+    ]) {
+      expect(screen.getByText(label)).toBeVisible();
+    }
+  });
+
+  it("opens assistant history from a pending submission in the review queue", async () => {
+    versions = [
+      makeVersion("pending", {
+        status: "submitted",
+        is_submission_owner: false,
+      }),
+    ];
+    fetchHistory.mockResolvedValueOnce({ events: [] });
+    renderPage("/assistant-hub/review");
+    fireEvent.click(screen.getByRole("button", { name: "View details" }));
+    fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    expect(
+      await screen.findByText("No activity recorded yet."),
+    ).toBeInTheDocument();
+    expect(fetchHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pathParams: { hubAssistantId: "pending-hub" },
+      }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("uses independent publication permissions for reviewers in the queue and on a version", () => {
@@ -259,6 +325,8 @@ describe("AssistantHubReviewPage", () => {
     expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual([
       { queryKey: ["api", "v1beta", "me", "frequent_assistants"] },
       { queryKey: ["api", "v1beta", "assistant-hub"] },
+      { queryKey: ["api", "v1beta", "me", "assistant-pins"] },
+      { queryKey: ["api", "v1beta", "assistants"] },
       { queryKey: ["api", "v1beta", "me", "starting-assistant"] },
       { queryKey: ["api", "v1beta", "assistants", "first-assistant"] },
     ]);

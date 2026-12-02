@@ -91,6 +91,47 @@ $$;
 
 
 --
+-- Name: file_storage_leaf(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.file_storage_leaf(path text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    SET search_path TO 'pg_catalog'
+    AS $$
+    SELECT regexp_replace(
+        rtrim(btrim(path, E' \t\n\r\f\013' || U&'\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'), '/'),
+        '^.*/', '')
+$$;
+
+
+--
+-- Name: guard_file_upload_registration(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_file_upload_registration() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' AND EXISTS (SELECT FROM public.retired_file_upload_ids WHERE id = NEW.id) THEN
+        RAISE foreign_key_violation USING MESSAGE = 'Upload ID has been retired';
+    END IF;
+    IF NEW.file_storage_provider_id <> 'integrations_sharepoint' THEN
+        -- Use a row write to serialize registrations with retirement even when
+        -- a registering transaction started under an older snapshot.
+        INSERT INTO public.file_storage_keys AS keys (leaf)
+        VALUES (public.file_storage_leaf(NEW.file_storage_path))
+        ON CONFLICT (leaf) DO UPDATE SET retired = false WHERE NOT keys.retired;
+        IF NOT FOUND THEN
+            RAISE foreign_key_violation USING MESSAGE = 'Upload storage key has been retired';
+        END IF;
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+
+--
 -- Name: notify_policy_facts_changed(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -138,6 +179,40 @@ $$;
 
 
 --
+-- Name: referenced_file_upload_ids(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.referenced_file_upload_ids(content jsonb) RETURNS SETOF uuid
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+    WITH uuid_pattern(value) AS (
+        VALUES ('[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+    ),
+    candidates(value) AS (
+        SELECT part #>> '{}'
+        FROM unnest(ARRAY[
+            '$.**.file_upload_id', '$.**.fileUploadId', '$.**.fileId', '$.**.file_id',
+            '$.**.input_file_uploads[*]', '$.**.file_upload_ids[*]', '$.**.fileUploadIds[*]',
+            '$.**.file_ids[*]', '$.**.fileIds[*]',
+            '$.**.retained_file_ids[*]'
+        ]::jsonpath[]) AS fields(path)
+        CROSS JOIN LATERAL jsonb_path_query(content, fields.path) AS values(part)
+        WHERE jsonb_typeof(part) = 'string'
+        UNION ALL
+        SELECT matched[1]
+        FROM uuid_pattern,
+            regexp_matches(content::text,
+                '(?:erato-file://|/api/v1beta/files/|erato_file_id:)(' || value || ')',
+                'gi') AS matches(matched)
+    )
+    SELECT DISTINCT candidates.value::uuid
+    FROM candidates, uuid_pattern
+    WHERE candidates.value ~ ('^' || uuid_pattern.value || '$')
+$_$;
+
+
+--
 -- Name: set_updated_at_column(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -148,6 +223,66 @@ BEGIN
   new.updated_at = now();
   RETURN new;
 END;
+$$;
+
+
+--
+-- Name: sync_file_upload_references(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.sync_file_upload_references() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    source uuid;
+    document jsonb;
+    old_document jsonb;
+    file_fields jsonb := '[]';
+    source_chat uuid;
+    field text;
+    i integer;
+    upload uuid;
+BEGIN
+    document := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
+    source := (document ->> TG_ARGV[0])::uuid;
+    IF TG_OP = 'UPDATE' THEN
+        old_document := to_jsonb(OLD);
+        IF NOT EXISTS (
+            SELECT FROM unnest(TG_ARGV) AS fields(key)
+            WHERE (document -> key) IS DISTINCT FROM (old_document -> key)
+        ) THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        DELETE FROM public.file_upload_references
+        WHERE source_table = TG_TABLE_NAME AND source_id = (to_jsonb(OLD) ->> TG_ARGV[0])::uuid;
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN NULL;
+    END IF;
+
+    source_chat := (document ->> TG_ARGV[1])::uuid;
+    FOR i IN 2 .. TG_NARGS - 1 LOOP
+        field := TG_ARGV[i];
+        file_fields := file_fields || jsonb_build_object(field, document -> field);
+    END LOOP;
+
+    FOR upload IN SELECT id FROM public.referenced_file_upload_ids(file_fields) AS f(id) ORDER BY id
+    LOOP
+        -- Wait for a concurrent retire operation before accepting the reference.
+        -- A never-issued ID can occur in model output or old data.
+        PERFORM 1 FROM public.file_uploads WHERE id = upload FOR KEY SHARE;
+        IF FOUND THEN
+            INSERT INTO public.file_upload_references (source_table, source_id, chat_id, file_upload_id)
+            VALUES (TG_TABLE_NAME, source, source_chat, upload);
+        ELSIF EXISTS (SELECT FROM public.retired_file_upload_ids WHERE id = upload) THEN
+            RAISE foreign_key_violation USING MESSAGE = 'Referenced upload has been retired';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END
 $$;
 
 
@@ -211,6 +346,7 @@ CREATE TABLE public.assistant_hub_assistant_versions (
     published_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    submitted_by_user_id uuid,
     CONSTRAINT assistant_hub_assistant_versions_current_published_check CHECK (((NOT is_current_published_version) OR (is_published AND (status = 'review_accepted'::text)))),
     CONSTRAINT assistant_hub_assistant_versions_published_status_check CHECK (((NOT is_published) OR (status = 'review_accepted'::text))),
     CONSTRAINT assistant_hub_assistant_versions_status_check CHECK ((status = ANY (ARRAY['submitted'::text, 'review_accepted'::text, 'review_declined'::text, 'withdrawn'::text])))
@@ -232,6 +368,22 @@ CREATE TABLE public.assistant_hub_assistants (
 
 
 --
+-- Name: assistant_hub_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assistant_hub_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    assistant_hub_assistant_id uuid NOT NULL,
+    version_id uuid,
+    action text NOT NULL,
+    actor_user_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT assistant_hub_events_action_check CHECK ((action = ANY (ARRAY['submitted'::text, 'version_submitted'::text, 'accepted'::text, 'rejected'::text, 'withdrawn'::text, 'published'::text, 'unpublished'::text, 'made_current'::text, 'featured'::text, 'unfeatured'::text]))),
+    CONSTRAINT assistant_hub_events_check CHECK (((version_id IS NULL) = (action = ANY (ARRAY['featured'::text, 'unfeatured'::text]))))
+);
+
+
+--
 -- Name: assistant_hub_reviews; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -245,6 +397,19 @@ CREATE TABLE public.assistant_hub_reviews (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT assistant_hub_reviews_score_check CHECK (((score >= 1) AND (score <= 10)))
+);
+
+
+--
+-- Name: assistant_pins; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assistant_pins (
+    user_id uuid NOT NULL,
+    assistant_id uuid,
+    hub_assistant_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT assistant_pins_check CHECK ((num_nonnulls(assistant_id, hub_assistant_id) = 1))
 );
 
 
@@ -267,6 +432,15 @@ CREATE TABLE public.assistants (
     enforce_facet_settings boolean DEFAULT false NOT NULL,
     welcome_message text,
     starter_prompts jsonb DEFAULT '[]'::jsonb NOT NULL
+);
+
+
+--
+-- Name: chat_file_cleanup_candidates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_file_cleanup_candidates (
+    file_upload_id uuid NOT NULL
 );
 
 
@@ -307,6 +481,7 @@ CREATE TABLE public.chats (
     disabled_mcp_server_ids text[] DEFAULT '{}'::text[] NOT NULL,
     disabled_mcp_tools text[] DEFAULT '{}'::text[] NOT NULL,
     created_via text DEFAULT 'legacy'::text NOT NULL,
+    reasoning_efforts jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT chats_created_via_check CHECK ((created_via = ANY (ARRAY['legacy'::text, 'web'::text, 'outlook'::text, 'word'::text, 'excel'::text, 'powerpoint'::text, 'office_addin'::text, 'ms_teams_tab'::text, 'ms_teams_bot'::text])))
 );
 
@@ -471,6 +646,42 @@ CREATE TABLE public.client_tool_approval_scopes (
 
 
 --
+-- Name: file_storage_deletions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.file_storage_deletions (
+    provider_id text NOT NULL,
+    storage_path text NOT NULL,
+    storage_namespace text,
+    due_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text
+);
+
+
+--
+-- Name: file_storage_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.file_storage_keys (
+    leaf text NOT NULL,
+    retired boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: file_upload_references; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.file_upload_references (
+    source_table name NOT NULL,
+    source_id uuid NOT NULL,
+    chat_id uuid,
+    file_upload_id uuid NOT NULL
+);
+
+
+--
 -- Name: file_uploads; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -626,6 +837,15 @@ CREATE TABLE public.ms_teams_requests (
 CREATE TABLE public.ms_teams_token_exchanges (
     exchange_id text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: retired_file_upload_ids; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.retired_file_upload_ids (
+    id uuid NOT NULL
 );
 
 
@@ -969,6 +1189,14 @@ ALTER TABLE ONLY public.assistant_hub_assistants
 
 
 --
+-- Name: assistant_hub_events assistant_hub_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_events
+    ADD CONSTRAINT assistant_hub_events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: assistant_hub_reviews assistant_hub_reviews_assistant_reviewer_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -985,11 +1213,35 @@ ALTER TABLE ONLY public.assistant_hub_reviews
 
 
 --
+-- Name: assistant_pins assistant_pins_user_id_assistant_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_user_id_assistant_id_key UNIQUE (user_id, assistant_id);
+
+
+--
+-- Name: assistant_pins assistant_pins_user_id_hub_assistant_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_user_id_hub_assistant_id_key UNIQUE (user_id, hub_assistant_id);
+
+
+--
 -- Name: assistants assistants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assistants
     ADD CONSTRAINT assistants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chat_file_cleanup_candidates chat_file_cleanup_candidates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_file_cleanup_candidates
+    ADD CONSTRAINT chat_file_cleanup_candidates_pkey PRIMARY KEY (file_upload_id);
 
 
 --
@@ -1062,6 +1314,30 @@ ALTER TABLE ONLY public.client_operation_transports
 
 ALTER TABLE ONLY public.client_tool_approval_scopes
     ADD CONSTRAINT client_tool_approval_scopes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: file_storage_deletions file_storage_deletions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.file_storage_deletions
+    ADD CONSTRAINT file_storage_deletions_pkey PRIMARY KEY (provider_id, storage_path);
+
+
+--
+-- Name: file_storage_keys file_storage_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.file_storage_keys
+    ADD CONSTRAINT file_storage_keys_pkey PRIMARY KEY (leaf);
+
+
+--
+-- Name: file_upload_references file_upload_references_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.file_upload_references
+    ADD CONSTRAINT file_upload_references_pkey PRIMARY KEY (source_table, source_id, file_upload_id);
 
 
 --
@@ -1174,6 +1450,14 @@ ALTER TABLE ONLY public.ms_teams_requests
 
 ALTER TABLE ONLY public.ms_teams_token_exchanges
     ADD CONSTRAINT ms_teams_token_exchanges_pkey PRIMARY KEY (exchange_id);
+
+
+--
+-- Name: retired_file_upload_ids retired_file_upload_ids_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.retired_file_upload_ids
+    ADD CONSTRAINT retired_file_upload_ids_pkey PRIMARY KEY (id);
 
 
 --
@@ -1305,10 +1589,24 @@ ALTER TABLE ONLY public.voice_decision_receipts
 
 
 --
+-- Name: assistant_hub_events_history_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX assistant_hub_events_history_idx ON public.assistant_hub_events USING btree (assistant_hub_assistant_id, created_at DESC, id DESC);
+
+
+--
 -- Name: chats_generation_state_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX chats_generation_state_idx ON public.chats USING btree (owner_user_id) WHERE (generation_state IS NOT NULL);
+
+
+--
+-- Name: chats_retention_cutoff; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chats_retention_cutoff ON public.chats USING btree (archived_at, id) WHERE (archived_at IS NOT NULL);
 
 
 --
@@ -1365,6 +1663,34 @@ CREATE INDEX client_tool_approval_scopes_latest ON public.client_tool_approval_s
 --
 
 CREATE UNIQUE INDEX client_tool_approval_scopes_live_key ON public.client_tool_approval_scopes USING btree (chat_id, binding_digest, host_context, scope_id, tool_name) WHERE (ended_at IS NULL);
+
+
+--
+-- Name: file_storage_deletions_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX file_storage_deletions_due ON public.file_storage_deletions USING btree (due_at);
+
+
+--
+-- Name: file_upload_references_chat; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX file_upload_references_chat ON public.file_upload_references USING btree (chat_id) WHERE (chat_id IS NOT NULL);
+
+
+--
+-- Name: file_upload_references_upload; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX file_upload_references_upload ON public.file_upload_references USING btree (file_upload_id);
+
+
+--
+-- Name: file_uploads_storage_leaf; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX file_uploads_storage_leaf ON public.file_uploads USING btree (public.file_storage_leaf(file_storage_path)) WHERE (file_storage_provider_id <> 'integrations_sharepoint'::text);
 
 
 --
@@ -1704,6 +2030,13 @@ CREATE INDEX ms_teams_requests_user_message ON public.ms_teams_requests USING bt
 
 
 --
+-- Name: release_note_receipts; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX release_note_receipts ON public.scheduled_deliveries USING btree (user_id, dedupe_key) WHERE (kind = 'release_note'::text);
+
+
+--
 -- Name: runtime_configuration_source_service_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1799,6 +2132,13 @@ CREATE INDEX voice_decision_receipts_expires ON public.voice_decision_receipts U
 --
 
 CREATE CONSTRAINT TRIGGER ensure_single_active_message_in_thread AFTER INSERT OR UPDATE ON public.messages DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_active_thread_siblings_constraint();
+
+
+--
+-- Name: file_uploads guard_file_upload_registration; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER guard_file_upload_registration BEFORE INSERT OR UPDATE OF file_storage_provider_id, file_storage_path ON public.file_uploads FOR EACH ROW EXECUTE FUNCTION public.guard_file_upload_registration();
 
 
 --
@@ -2026,6 +2366,48 @@ CREATE TRIGGER set_updated_at_column BEFORE UPDATE ON public.user_preferences FO
 
 
 --
+-- Name: assistants sync_file_upload_references; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sync_file_upload_references AFTER INSERT OR DELETE OR UPDATE OF prompt, description, welcome_message, starter_prompts ON public.assistants FOR EACH ROW EXECUTE FUNCTION public.sync_file_upload_references('id', '', 'prompt', 'description', 'welcome_message', 'starter_prompts');
+
+
+--
+-- Name: chats sync_file_upload_references; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sync_file_upload_references AFTER INSERT OR DELETE OR UPDATE OF assistant_configuration ON public.chats FOR EACH ROW EXECUTE FUNCTION public.sync_file_upload_references('id', 'id', 'assistant_configuration');
+
+
+--
+-- Name: client_operation_attempts sync_file_upload_references; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sync_file_upload_references AFTER INSERT OR DELETE OR UPDATE OF chat_id, request, result, validated_result ON public.client_operation_attempts FOR EACH ROW EXECUTE FUNCTION public.sync_file_upload_references('attempt_id', 'chat_id', 'request', 'result', 'validated_result');
+
+
+--
+-- Name: messages sync_file_upload_references; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sync_file_upload_references AFTER INSERT OR DELETE OR UPDATE OF chat_id, raw_message, generation_input_messages, input_file_uploads, generation_parameters, generation_metadata, input_parameters ON public.messages FOR EACH ROW EXECUTE FUNCTION public.sync_file_upload_references('id', 'chat_id', 'raw_message', 'generation_input_messages', 'input_file_uploads', 'generation_parameters', 'generation_metadata', 'input_parameters');
+
+
+--
+-- Name: scheduled_deliveries sync_file_upload_references; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sync_file_upload_references AFTER INSERT OR DELETE OR UPDATE OF payload, origin ON public.scheduled_deliveries FOR EACH ROW EXECUTE FUNCTION public.sync_file_upload_references('id', '', 'payload', 'origin');
+
+
+--
+-- Name: scheduled_items sync_file_upload_references; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sync_file_upload_references AFTER INSERT OR DELETE OR UPDATE OF message, origin ON public.scheduled_items FOR EACH ROW EXECUTE FUNCTION public.sync_file_upload_references('id', '', 'message', 'origin');
+
+
+--
 -- Name: assistant_file_uploads assistant_file_uploads_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2038,7 +2420,7 @@ ALTER TABLE ONLY public.assistant_file_uploads
 --
 
 ALTER TABLE ONLY public.assistant_file_uploads
-    ADD CONSTRAINT assistant_file_uploads_file_upload_id_fkey FOREIGN KEY (file_upload_id) REFERENCES public.file_uploads(id) ON DELETE CASCADE;
+    ADD CONSTRAINT assistant_file_uploads_file_upload_id_fkey FOREIGN KEY (file_upload_id) REFERENCES public.file_uploads(id) ON DELETE RESTRICT;
 
 
 --
@@ -2058,6 +2440,14 @@ ALTER TABLE ONLY public.assistant_hub_assistant_versions
 
 
 --
+-- Name: assistant_hub_assistant_versions assistant_hub_assistant_versions_submitted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_assistant_versions
+    ADD CONSTRAINT assistant_hub_assistant_versions_submitted_by_user_id_fkey FOREIGN KEY (submitted_by_user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: assistant_hub_assistants assistant_hub_assistants_owner_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2071,6 +2461,22 @@ ALTER TABLE ONLY public.assistant_hub_assistants
 
 ALTER TABLE ONLY public.assistant_hub_assistants
     ADD CONSTRAINT assistant_hub_assistants_source_assistant_id_fkey FOREIGN KEY (source_assistant_id) REFERENCES public.assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_hub_events assistant_hub_events_assistant_hub_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_events
+    ADD CONSTRAINT assistant_hub_events_assistant_hub_assistant_id_fkey FOREIGN KEY (assistant_hub_assistant_id) REFERENCES public.assistant_hub_assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_hub_events assistant_hub_events_version_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_hub_events
+    ADD CONSTRAINT assistant_hub_events_version_id_fkey FOREIGN KEY (version_id) REFERENCES public.assistant_hub_assistant_versions(id);
 
 
 --
@@ -2098,11 +2504,43 @@ ALTER TABLE ONLY public.assistant_hub_reviews
 
 
 --
+-- Name: assistant_pins assistant_pins_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_assistant_id_fkey FOREIGN KEY (assistant_id) REFERENCES public.assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_pins assistant_pins_hub_assistant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_hub_assistant_id_fkey FOREIGN KEY (hub_assistant_id) REFERENCES public.assistant_hub_assistants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assistant_pins assistant_pins_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assistant_pins
+    ADD CONSTRAINT assistant_pins_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: assistants assistants_owner_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assistants
     ADD CONSTRAINT assistants_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: chat_file_cleanup_candidates chat_file_cleanup_candidates_file_upload_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_file_cleanup_candidates
+    ADD CONSTRAINT chat_file_cleanup_candidates_file_upload_id_fkey FOREIGN KEY (file_upload_id) REFERENCES public.file_uploads(id) ON DELETE CASCADE;
 
 
 --
@@ -2118,7 +2556,7 @@ ALTER TABLE ONLY public.chat_file_uploads
 --
 
 ALTER TABLE ONLY public.chat_file_uploads
-    ADD CONSTRAINT chat_file_uploads_file_upload_id_fkey FOREIGN KEY (file_upload_id) REFERENCES public.file_uploads(id) ON DELETE CASCADE;
+    ADD CONSTRAINT chat_file_uploads_file_upload_id_fkey FOREIGN KEY (file_upload_id) REFERENCES public.file_uploads(id) ON DELETE RESTRICT;
 
 
 --
@@ -2175,6 +2613,14 @@ ALTER TABLE ONLY public.client_operation_transports
 
 ALTER TABLE ONLY public.client_tool_approval_scopes
     ADD CONSTRAINT client_tool_approval_scopes_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON DELETE CASCADE;
+
+
+--
+-- Name: file_upload_references file_upload_references_file_upload_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.file_upload_references
+    ADD CONSTRAINT file_upload_references_file_upload_id_fkey FOREIGN KEY (file_upload_id) REFERENCES public.file_uploads(id) ON DELETE RESTRICT;
 
 
 --
@@ -2369,9 +2815,14 @@ ALTER TABLE ONLY public.voice_decision_receipts
     ADD CONSTRAINT voice_decision_receipts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
+CREATE TABLE public.worker_instances (
+    incarnation uuid PRIMARY KEY,
+    name text NOT NULL,
+    heartbeat timestamptz NOT NULL
+);
+
 --
 -- PostgreSQL database dump complete
 --
 
 \unrestrict dWey6AoUV9HQHlxlcn95719tGQ1T3SCud2RCn9oyFNx8CBcLjyJgBvnZKdug9cZ
-

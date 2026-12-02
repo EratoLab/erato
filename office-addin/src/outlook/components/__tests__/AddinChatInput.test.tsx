@@ -125,7 +125,11 @@ vi.mock("@erato/frontend/library", async () => {
       super(`Upload failed: ${message}`);
     }
   }
+  const real = await vi.importActual<{
+    emailDraftHtmlToText: (html: string) => string;
+  }>("@erato/frontend/library");
   return mock.createEratoLibraryMock({
+    emailDraftHtmlToText: real.emailDraftHtmlToText,
     Alert: AlertMock,
     ChatInput: (props: Record<string, unknown>) => {
       h.chatInput.props = props;
@@ -718,6 +722,29 @@ describe("AddinChatInput", () => {
   describe("sending", () => {
     beforeEach(() => stageDrop());
 
+    it("keeps the same-item cached body when its live read fails", async () => {
+      unstageDrops();
+      composeMessage("Cached body from the same draft");
+      liveCompose({
+        body: {
+          getAsync: (_coercion: unknown, callback: (result: unknown) => void) =>
+            callback({ status: Office.AsyncResultStatus.Failed }),
+          getTypeAsync: (callback: (result: unknown) => void) =>
+            callback(succeeded(Office.CoercionType.Text)),
+        },
+      });
+      const { onSendMessage } = renderInput();
+
+      send();
+
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      expect(facetOf(onSendMessage, 0)?.args?.full_body).toBe(
+        "Cached body from the same draft",
+      );
+      expect(onSendMessage.mock.calls[0]?.[5]).toBe(h.itemIdentity);
+      expect(h.controls.setDraftMessage).not.toHaveBeenCalled();
+    });
+
     it("reads live compose recipients and sends them with the compose facet", async () => {
       unstageDrops();
       h.mailItem = {
@@ -1076,15 +1103,15 @@ describe("AddinChatInput", () => {
       );
     });
 
-    it("carries no estimate once the draft would not go again", async () => {
+    it("keeps estimating the unchanged draft carried on refinements", async () => {
       composeMessage("Dear Bob");
       const { onSendMessage } = renderInput({ chatId: "chat-1" });
       send();
       await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
-      await waitFor(() =>
-        expect(item("outlook-draft")?.state).toBe("superseded"),
+      expect(item("outlook-draft")?.state).toBe("included");
+      expect(await readText(item("outlook-draft")!.estimate!)).toContain(
+        "full_body: Dear Bob",
       );
-      expect(item("outlook-draft")?.estimate).toBeUndefined();
     });
 
     it("moves the estimate to the selection that replaces the draft", async () => {
@@ -1125,7 +1152,7 @@ describe("AddinChatInput", () => {
       expect(chip("outlook-draft")).toHaveAttribute("data-state", "included");
     });
 
-    it("reads unchanged after the send carried it, and included again once declined", async () => {
+    it("keeps the draft included on refinements and after a declined send", async () => {
       composeMessage("Dear Bob");
       const { onSendMessage, rerender, ui } = renderInput({ chatId: "chat-1" });
 
@@ -1133,16 +1160,14 @@ describe("AddinChatInput", () => {
       await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
       expect(facetOf(onSendMessage, 0)?.id).toBe("outlook_review_draft");
       await waitFor(() =>
-        expect(chip("outlook-draft")).toHaveAttribute(
-          "data-state",
-          "superseded",
-        ),
+        expect(chip("outlook-draft")).toHaveAttribute("data-state", "included"),
       );
-      expect(meta("outlook-draft")).toBe("Unchanged, not re-sent");
+      expect(chip("outlook-draft")).toHaveAttribute("data-state", "included");
 
       send();
       await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
-      expect(facetOf(onSendMessage, 1)).toBeUndefined();
+      expect(facetOf(onSendMessage, 1)).toEqual(facetOf(onSendMessage, 0));
+      expect(item("outlook-draft")?.estimate).toBeDefined();
 
       composeMessage("Dear Bob, v2");
       rerender(ui());
@@ -1194,30 +1219,69 @@ describe("AddinChatInput", () => {
           args: { full_body: "Dear Bob, see you Friday", body_format: "text" },
         });
         await waitFor(() =>
-          expect(meta("outlook-draft")).toBe("Unchanged, not re-sent"),
+          expect(chip("outlook-draft")).toHaveAttribute(
+            "data-state",
+            "included",
+          ),
         );
         expect(detailShows("Dear Bob, see you Friday")).toBeInTheDocument();
       });
 
-      it("sends an edited draft again instead of calling it unchanged", async () => {
+      it("splits an HTML reply where the server accepts kept_tail", async () => {
+        h.availableFacetArgs = new Map([
+          ["outlook_review_draft", new Set(["kept_tail"])],
+        ]);
+        typeInDraft("Dear Bob\n\nFrom: Sam\nEarlier");
+        const html =
+          '<p>Dear Bob</p><div id="divRplyFwdMsg">From: Sam</div><p>Earlier</p>';
+        liveCompose({
+          body: {
+            getTypeAsync: (callback: (result: unknown) => void) =>
+              callback(succeeded(Office.CoercionType.Html)),
+            getAsync: (
+              coercion: unknown,
+              callback: (result: unknown) => void,
+            ) =>
+              callback(
+                succeeded(
+                  coercion === Office.CoercionType.Html ? html : typed.text,
+                ),
+              ),
+          },
+        });
+        const { onSendMessage } = renderInput({ chatId: "chat-1" });
+        send();
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+        expect(facetOf(onSendMessage, 0)?.args).toEqual({
+          full_body: "Dear Bob",
+          kept_tail: "From: Sam\n\nEarlier",
+          body_format: "text",
+        });
+      });
+
+      it("sends current body on the first request, an unchanged refinement, and a later edit", async () => {
         typeInDraft("Dear Bob");
         const { onSendMessage } = renderInput({ chatId: "chat-1" });
         send();
         await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
         await waitFor(() =>
-          expect(meta("outlook-draft")).toBe("Unchanged, not re-sent"),
+          expect(chip("outlook-draft")).toHaveAttribute(
+            "data-state",
+            "included",
+          ),
         );
+
+        expect(facetOf(onSendMessage, 0)?.args?.full_body).toBe("Dear Bob");
+        send();
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+        expect(facetOf(onSendMessage, 1)).toEqual(facetOf(onSendMessage, 0));
 
         typed.text = "Dear Bob, v2";
         send();
-        await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
-        expect(facetOf(onSendMessage, 1)?.args?.full_body).toBe("Dear Bob, v2");
-        await waitFor(() => expect(detailShows("Dear Bob, v2")).toBeTruthy());
-        expect(meta("outlook-draft")).toBe("Unchanged, not re-sent");
-
-        send();
         await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(3));
-        expect(facetOf(onSendMessage, 2)).toBeUndefined();
+        expect(facetOf(onSendMessage, 2)?.args?.full_body).toBe("Dear Bob, v2");
+        await waitFor(() => expect(detailShows("Dear Bob, v2")).toBeTruthy());
+        expect(chip("outlook-draft")).toHaveAttribute("data-state", "included");
       });
 
       it("carries a draft typed into an empty compose, not a request to write one", async () => {
@@ -1237,17 +1301,23 @@ describe("AddinChatInput", () => {
           "Hi Anna, a quick question",
         );
         await waitFor(() =>
-          expect(meta("outlook-draft")).toBe("Unchanged, not re-sent"),
+          expect(chip("outlook-draft")).toHaveAttribute(
+            "data-state",
+            "included",
+          ),
         );
       });
 
-      it("re-reads when the pane gains focus, so the chip says it goes again", async () => {
+      it("re-reads when the pane gains focus so the included draft shows current text", async () => {
         typeInDraft("Dear Bob");
         const { onSendMessage } = renderInput({ chatId: "chat-1" });
         send();
         await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
         await waitFor(() =>
-          expect(meta("outlook-draft")).toBe("Unchanged, not re-sent"),
+          expect(chip("outlook-draft")).toHaveAttribute(
+            "data-state",
+            "included",
+          ),
         );
 
         typed.text = "Dear Bob, v2";
@@ -1260,7 +1330,9 @@ describe("AddinChatInput", () => {
             "included",
           ),
         );
-        expect(detailShows("Dear Bob, v2")).toBeInTheDocument();
+        await waitFor(() =>
+          expect(detailShows("Dear Bob, v2")).toBeInTheDocument(),
+        );
       });
 
       it("reads the draft when its detail opens and keeps it current while open", async () => {
@@ -1373,7 +1445,7 @@ describe("AddinChatInput", () => {
         expect(facetOf(onSendMessage, 0)?.id).toBe("outlook_review_draft");
       });
 
-      it("promises no draft for one already sent unchanged", async () => {
+      it("holds an unchanged draft back until scheduling ends", async () => {
         composeMessage("Dear Bob");
         const { onSendMessage, rerender, ui } = renderInput({
           chatId: "chat-1",
@@ -1389,14 +1461,21 @@ describe("AddinChatInput", () => {
         );
 
         await waitFor(() =>
-          expect(meta("outlook-draft")).toBe("Unchanged, not re-sent"),
+          expect(meta("outlook-draft")).toBe("Not sent while scheduling"),
         );
-        expect(item("outlook-draft")?.detail?.actions).toBeUndefined();
+        expect(
+          item("outlook-draft")?.detail?.actions?.map((action) => action.id),
+        ).toEqual(["end-scheduling"]);
         const modes = h.chatInput.props.composerModes as ComposerMode[];
-        expect(modes[0]?.endedAnnouncement).toBe("Scheduling ended.");
+        expect(modes[0]?.endedAnnouncement).toBe(
+          "Scheduling ended. Your draft is sent again.",
+        );
 
         endScheduling();
-        expect(meta("outlook-draft")).toBe("Unchanged, not re-sent");
+        expect(chip("outlook-draft")).toHaveAttribute("data-state", "included");
+        send();
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+        expect(facetOf(onSendMessage, 1)).toEqual(facetOf(onSendMessage, 0));
       });
 
       it("turns on again with a newer signal", () => {
@@ -1542,7 +1621,7 @@ describe("AddinChatInput", () => {
         delete eventTypes.AppointmentTimeChanged;
       });
 
-      it("re-includes the draft after a recipient edit and lists the recipients", async () => {
+      it("keeps the draft included and updates recipients after an edit", async () => {
         let to = [{ displayName: "Mark", emailAddress: "mark@example.com" }];
         h.mailItem = {
           itemKind: "message",
@@ -1569,7 +1648,7 @@ describe("AddinChatInput", () => {
         await waitFor(() =>
           expect(chip("outlook-draft")).toHaveAttribute(
             "data-state",
-            "superseded",
+            "included",
           ),
         );
 
@@ -1581,9 +1660,11 @@ describe("AddinChatInput", () => {
             "included",
           ),
         );
-        expect(
-          within(chip("outlook-draft")).getByText("Mark, Ana"),
-        ).toBeInTheDocument();
+        await waitFor(() =>
+          expect(
+            within(chip("outlook-draft")).getByText("Mark, Ana"),
+          ).toBeInTheDocument(),
+        );
 
         send();
         await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
@@ -1715,7 +1796,7 @@ describe("AddinChatInput", () => {
       expect(chip("outlook-draft")).toHaveAttribute("data-state", "included");
     });
 
-    it("replaces nothing when the draft went unchanged already", async () => {
+    it("takes priority over an unchanged draft and can restore it", async () => {
       h.composeSelection = { data: "", sourceProperty: "body" };
       const { onSendMessage, rerender, ui } = renderInput({ chatId: "chat-1" });
       send();
@@ -1725,10 +1806,19 @@ describe("AddinChatInput", () => {
       rerender(ui());
 
       await waitFor(() =>
-        expect(meta("outlook-draft")).toBe("Unchanged, not re-sent"),
+        expect(meta("outlook-draft")).toBe("Replaced by selection"),
       );
-      expect(meta("outlook-selection")).toBe("Selected text");
-      expect(item("outlook-draft")?.detail?.actions).toBeUndefined();
+      expect(meta("outlook-selection")).toBe("Replaces draft");
+      expect(
+        item("outlook-draft")?.detail?.actions?.map((action) => action.id),
+      ).toEqual(["send-instead"]);
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+      expect(facetOf(onSendMessage, 1)?.id).toBe("outlook_rewrite_selection");
+      detailAction("outlook-draft", "send-instead");
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(3));
+      expect(facetOf(onSendMessage, 2)).toEqual(facetOf(onSendMessage, 0));
     });
 
     it("stays off until the selection or the item changes (ERMAIN-431)", () => {

@@ -8,6 +8,7 @@ import {
   BACKCHANNEL_EXTRA_SPEECH_MS,
   classifyOverVoiceTurn,
   echoCoverage,
+  repeatsWaitLine,
   wordCount,
 } from "./overVoiceTurn";
 import { foldSpokenWords } from "./spokenWords";
@@ -239,5 +240,86 @@ describe("how much of a turn repeats the voice", () => {
 
   it("does not take short words for each other", () => {
     expect(coverage("das ist", "was ist")).toBe(0);
+  });
+});
+
+/** Production's German openers (erato-wait-lines.toml). */
+const OPENERS = [
+  "Einen Moment.",
+  "Alles klar, einen Moment.",
+  "Moment, ich kümmere mich darum.",
+];
+
+describe("a turn that only repeats a wait line", () => {
+  it("is the voice's, as the phone heard its own openers on 2026-12-01", () => {
+    // The turns sent as the person's in that conversation.
+    for (const heard of [
+      "Einen Moment",
+      "Alles klar. Nett",
+      "Ich kümmere mich darum",
+    ])
+      expect(repeatsWaitLine(heard, OPENERS), heard).toBe(true);
+    expect(repeatsWaitLine("Moment.", ["Okay, Moment."])).toBe(true);
+    expect(repeatsWaitLine("Okay", ["Okay, Moment."])).toBe(true);
+  });
+
+  it("does not take a one-word answer for a longer line that holds the word", () => {
+    expect(repeatsWaitLine("Schneider", ["Ich suche nach Schneider."])).toBe(
+      false,
+    );
+    expect(repeatsWaitLine("noch", ["Ich bin noch dran."])).toBe(false);
+  });
+
+  it("is the person's when it says more than the line", () => {
+    for (const said of [
+      "Sehr gut, dann mach ich doch mal weiter",
+      "Alles klar, dann erzähl mir mehr über den See",
+      "Nein, warte",
+      "Ja",
+    ])
+      expect(repeatsWaitLine(said, OPENERS), said).toBe(false);
+  });
+
+  it("is nobody's echo while no line was said", () => {
+    expect(repeatsWaitLine("Einen Moment", [])).toBe(false);
+    expect(repeatsWaitLine("", OPENERS)).toBe(false);
+  });
+
+  it("over a wait line, is the person's only if they went on once the line fell silent", () => {
+    // Heard on the locked phone, 2026-12-01: an opener, garbled.
+    const garbled = "Es hat. Lieb dich.";
+    expect(
+      classifyOverVoiceTurn(garbled, {
+        voiceText: "",
+        spokeOn: false,
+        overWaitLine: true,
+      }),
+    ).toBe("echo");
+    expect(
+      classifyOverVoiceTurn("Warte, ich habe noch eine Frage", {
+        voiceText: "",
+        spokeOn: true,
+        overWaitLine: true,
+      }),
+    ).toBe("message");
+    expect(
+      classifyOverVoiceTurn(garbled, { voiceText: "", spokeOn: false }),
+    ).toBe("message");
+  });
+
+  it("is echo also over a reply, whatever the reply was saying", () => {
+    expect(
+      classifyOverVoiceTurn("Alles klar. Nett", {
+        voiceText: "",
+        spokeOn: true,
+        waitLines: OPENERS,
+      }),
+    ).toBe("echo");
+    expect(
+      classifyOverVoiceTurn("Alles klar. Nett", {
+        voiceText: "",
+        spokeOn: false,
+      }),
+    ).toBe("message");
   });
 });

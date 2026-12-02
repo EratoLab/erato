@@ -1,4 +1,5 @@
 import { registerWorkInProgress } from "@/lib/chunkLoadRecovery";
+import { moveSelectedMentions } from "@/utils/chat/assistantMentions";
 
 import {
   EMPTY_COMPOSE_DRAFT,
@@ -74,8 +75,11 @@ export function buildComposeReloadSnapshot(
   )) {
     if (!queued) continue;
     const draft = drafts[sessionId] ?? EMPTY_COMPOSE_DRAFT;
+    const message = [queued.message, draft.message]
+      .filter(Boolean)
+      .join("\n\n");
     drafts[sessionId] = {
-      message: [queued.message, draft.message].filter(Boolean).join("\n\n"),
+      message,
       attachedFiles: [
         ...new Map(
           [...queued.attachedFiles, ...draft.attachedFiles].map((file) => [
@@ -86,9 +90,15 @@ export function buildComposeReloadSnapshot(
       ],
       mentionedAssistants: [
         ...new Map(
-          [...queued.mentionedAssistants, ...draft.mentionedAssistants].map(
-            (mention) => [mention.id, mention],
-          ),
+          [
+            ...queued.mentionedAssistants,
+            ...moveSelectedMentions(
+              draft.message,
+              message,
+              message.length - draft.message.length,
+              draft.mentionedAssistants,
+            ),
+          ].map((mention) => [mention.id, mention]),
         ).values(),
       ],
     };

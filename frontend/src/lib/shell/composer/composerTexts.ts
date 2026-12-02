@@ -43,8 +43,42 @@ export const recordingButtonLabel = (phase: ComposerCapturePhase): string =>
 export const audioModeButtonLabel = (on: boolean): string =>
   on ? t`Stop audio mode` : t`Start audio mode`;
 
+/** The audio modes a person chooses between where both are on. */
+export type AudioModeChoice = "conversation" | "transcript";
+
+export const AUDIO_MODE_CHOICES: readonly AudioModeChoice[] = [
+  "conversation",
+  "transcript",
+];
+
+export const isAudioModeChoice = (id: string): id is AudioModeChoice =>
+  (AUDIO_MODE_CHOICES as readonly string[]).includes(id);
+
+/** The choice's title, on the web composer's card and the app's menu. */
+export const audioModeChoiceTitle = (): string => t`Choose audio mode`;
+
+export const audioModeChoiceLabel = (mode: AudioModeChoice): string =>
+  mode === "conversation" ? t`Conversational` : t`Transcript`;
+
+/** What a mode does, under its name in the app's menu: the card's explanation, split. */
+export const audioModeChoiceSubtitle = (mode: AudioModeChoice): string =>
+  mode === "conversation"
+    ? t({
+        id: "chat.audio.mode.choice.conversation",
+        message: "Auto-send after a pause",
+      })
+    : t({
+        id: "chat.audio.mode.choice.transcript",
+        message: "Manual audio attachment",
+      });
+
 /** What audio mode is doing, where the field was. */
-export type ComposerAudioStatus = "speaking" | "listening" | "thinking" | "on";
+export type ComposerAudioStatus =
+  | "speaking"
+  | "listening"
+  | "thinking"
+  | "muted"
+  | "on";
 
 export const audioModeStatusText = (status: ComposerAudioStatus): string =>
   status === "speaking"
@@ -53,7 +87,18 @@ export const audioModeStatusText = (status: ComposerAudioStatus): string =>
       ? t`Listening`
       : status === "thinking"
         ? t`Thinking`
-        : t`Audio mode is on`;
+        : status === "muted"
+          ? t({ id: "chat.audio.mode.muted", message: "Muted" })
+          : t`Audio mode is on`;
+
+/** The conversation's mute: the microphone off while it goes on. */
+export const audioMuteButtonLabel = (muted: boolean): string =>
+  muted
+    ? t({ id: "chat.audio.mode.unmute", message: "Unmute" })
+    : t({ id: "chat.audio.mode.mute", message: "Mute" });
+
+export const endConversationLabel = (): string =>
+  t({ id: "chat.audio.mode.end", message: "End conversation" });
 
 /** A hesitation heard and held back while audio mode still listens. */
 export const heldHesitationText = (heldHesitation: string): string =>

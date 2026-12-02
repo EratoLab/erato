@@ -37,6 +37,8 @@ const FRONTEND_ENV_KEY_DISABLE_UPLOAD: &str = "DISABLE_UPLOAD";
 const FRONTEND_ENV_KEY_MAX_FILES_PER_MESSAGE: &str = "MAX_FILES_PER_MESSAGE";
 const FRONTEND_ENV_KEY_DISABLE_CHAT_INPUT_AUTOFOCUS: &str = "DISABLE_CHAT_INPUT_AUTOFOCUS";
 const FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN: &str = "KEEP_TOOLS_DROPDOWN_OPEN";
+const FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE: &str = "SHARING_USER_DISPLAY_MODE";
+const FRONTEND_ENV_KEY_ASSISTANT_GROUP_SHARING_NOTICE: &str = "ASSISTANT_GROUP_SHARING_NOTICE";
 const FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY: &str = "SHOW_USAGE_ADVISORY";
 const FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT: &str = "CHAT_INPUT_EMPTY_STATE_LAYOUT";
 const FRONTEND_ENV_KEY_DISABLE_LOGOUT: &str = "DISABLE_LOGOUT";
@@ -55,6 +57,8 @@ const FRONTEND_ENV_KEY_ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH: &str =
     "ASSISTANTS_MAX_SYSTEM_PROMPT_LENGTH";
 const FRONTEND_ENV_KEY_ASSISTANTS_MAX_FILES: &str = "ASSISTANTS_MAX_FILES";
 const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED: &str = "ASSISTANTS_DELEGATION_ENABLED";
+const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER: &str =
+    "ASSISTANTS_DELEGATION_DEDICATED_PICKER";
 const FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND: &str =
     "ASSISTANTS_DELEGATION_ALLOW_BACKGROUND";
 const FRONTEND_ENV_KEY_DELEGATION_TASKS_ENABLED: &str = "DELEGATION_TASKS_ENABLED";
@@ -543,6 +547,16 @@ fn build_frontend_environment_with(
         Value::Bool(config.frontend.keep_tools_dropdown_open),
     );
     env.additional_environment.insert(
+        FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE.to_string(),
+        serde_json::json!(config.frontend.sharing.user_display_mode),
+    );
+    if let Some(notice) = &config.frontend.sharing.assistant_group_sharing_notice {
+        env.additional_environment.insert(
+            FRONTEND_ENV_KEY_ASSISTANT_GROUP_SHARING_NOTICE.to_string(),
+            Value::String(notice.clone()),
+        );
+    }
+    env.additional_environment.insert(
         FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY.to_string(),
         Value::Bool(config.frontend.show_usage_advisory),
     );
@@ -604,6 +618,14 @@ fn build_frontend_environment_with(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED.to_string(),
         Value::Bool(config.delegation.assistants.enabled),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER.to_string(),
+        Value::Bool(config.delegation.assistants.dedicated_picker),
+    );
+    env.additional_environment.insert(
+        "ASSISTANTS_DISCOVERY_ENABLED".to_string(),
+        Value::Bool(config.delegation.assistants.discovery_available()),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ALLOW_BACKGROUND.to_string(),
@@ -1657,6 +1679,16 @@ pub mod axum {
                     .additional_environment
                     .insert(key.to_string(), value);
             }
+            frontend_environment.additional_environment.insert(
+                "BROWSER_INBOX_ENABLED".into(),
+                Value::Bool(
+                    reloadable.release_notes.enabled
+                        || frontend_environment
+                            .additional_environment
+                            .get(FRONTEND_ENV_KEY_SCHEDULED_ENABLED)
+                            == Some(&Value::Bool(true)),
+                ),
+            );
             drop(reloadable);
             // HTML files: inject environment variables and prevent caching (for auth)
             let mut res = res.map(move |body| {
@@ -2868,6 +2900,7 @@ mod tests {
         config.assistants.enabled = true;
         config.delegation.assistants.enabled = true;
         config.delegation.allow_background = true;
+        config.delegation.assistants.dedicated_picker = true;
 
         for frontend_kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
             let environment = build_frontend_environment(&config, frontend_kind);
@@ -2875,6 +2908,12 @@ mod tests {
                 environment
                     .additional_environment
                     .get(FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_ENABLED),
+                Some(&Value::Bool(true))
+            );
+            assert_eq!(
+                environment
+                    .additional_environment
+                    .get(FRONTEND_ENV_KEY_ASSISTANTS_DELEGATION_DEDICATED_PICKER),
                 Some(&Value::Bool(true))
             );
             assert_eq!(
