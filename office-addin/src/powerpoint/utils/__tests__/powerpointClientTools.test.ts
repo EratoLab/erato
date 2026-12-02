@@ -9,10 +9,12 @@ import {
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import {
+  POWERPOINT_APPLY_CHANGES_TOOL,
   POWERPOINT_READ_LAYOUTS_TOOL,
   POWERPOINT_READ_PRESENTATION_TOOL,
   POWERPOINT_READ_SELECTION_TOOL,
   POWERPOINT_READ_SLIDE_TOOL,
+  POWERPOINT_SUBMIT_CHANGES_TOOL,
   POWERPOINT_VIEW_SLIDE_TOOL,
   registerPowerPointClientTools,
 } from "../powerpointClientTools";
@@ -183,6 +185,61 @@ describe("PowerPoint client tool registration", () => {
       ),
     ).resolves.toEqual({ ok: false, error: "Presentation inclusion is off." });
     expect(host.runs).toBe(0);
+  });
+});
+
+describe("PowerPoint change tools", () => {
+  const writeNames = [
+    POWERPOINT_SUBMIT_CHANGES_TOOL,
+    POWERPOINT_APPLY_CHANGES_TOOL,
+  ];
+  const registeredWrites = () =>
+    mocks.registered.filter((entry) => writeNames.includes(entry.name));
+
+  it("pins the names the configuration package declares", () => {
+    expect(writeNames).toEqual([
+      "powerpoint_submit_changes",
+      "powerpoint_apply_changes",
+    ]);
+  });
+
+  it("registers both only at the full tier on Windows and Mac", () => {
+    for (const [set, platform, expected] of [
+      ["1.10", "Mac", true],
+      ["1.10", "PC", true],
+      ["1.10", "OfficeOnline", false],
+      ["1.5", "PC", false],
+    ] as const) {
+      mocks.registered.length = 0;
+      registerPowerPointClientTools({
+        support: powerpointReadSupport(requirementsUpTo(set), { platform }),
+        readEnabled: () => true,
+        listed: () => true,
+      });
+      expect(registeredWrites().map((entry) => entry.name)).toEqual(
+        expected ? writeNames : [],
+      );
+    }
+  });
+
+  it("lists the submission and its apply together, while the presentation goes with the turn", () => {
+    let listed = false;
+    registerPowerPointClientTools({
+      support: powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform: "Mac",
+      }),
+      readEnabled: () => listed,
+      listed: () => listed,
+    });
+    expect(registeredWrites().map((entry) => entry.isAvailable())).toEqual([
+      false,
+      false,
+    ]);
+    listed = true;
+    expect(registeredWrites().map((entry) => entry.isAvailable())).toEqual([
+      true,
+      true,
+    ]);
   });
 });
 

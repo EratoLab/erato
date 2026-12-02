@@ -66,6 +66,11 @@ export interface PowerPointReadSupport {
   slideSize: boolean;
   /** slide.getImageAsBase64, the picture a user attaches to a message (1.8). */
   slidePicture: boolean;
+  /**
+   * Changes through powerpoint_submit_changes: the full tier on Windows and Mac, where writes and
+   * their undo steps were measured. PowerPoint for the web and the basic tier get none yet.
+   */
+  writes: boolean;
 }
 
 const has = (
@@ -115,6 +120,7 @@ export function powerpointReadSupport(
     bulletLevels: full,
     slideSize: full,
     slidePicture: full,
+    writes: full && (platform === "PC" || platform === "Mac"),
   };
 }
 

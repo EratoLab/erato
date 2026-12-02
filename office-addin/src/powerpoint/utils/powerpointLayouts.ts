@@ -71,7 +71,7 @@ const TYPE_KEY =
 const FRAME_NOTE =
   "Inches. Pass a layout's frame unchanged to the design tools as frame, and its master's theme from the compact list as theme with source \"deck\". subtitle is the small text placeholder right under the title (null: the layout has none).";
 
-interface ShapeRead {
+export interface ShapeRead {
   proxy: PowerPoint.Shape;
   id: string;
   name: string;
@@ -86,11 +86,11 @@ const capName = (name: string) =>
   name.length > MAX_NAME_CHARACTERS
     ? `${name.slice(0, MAX_NAME_CHARACTERS)}…`
     : name;
-const placeholdersOf = <T extends { shapeType: string }>(shapes: T[]) =>
+export const placeholdersOf = <T extends { shapeType: string }>(shapes: T[]) =>
   shapes.filter((shape) => shape.shapeType === "Placeholder");
 
 /** Each shape collection's shapes in collection order; null where PowerPoint refused. */
-async function readShapes(
+export async function readShapes(
   context: PowerPoint.RequestContext,
   collections: readonly PowerPoint.ShapeCollection[],
   typed: boolean,
@@ -164,12 +164,12 @@ function summary(placeholders: ShapeRead[] | null, typed: boolean) {
     .join(", ");
 }
 
-interface LayoutEntry {
+export interface LayoutEntry {
   master: PowerPoint.SlideMaster;
   layout: PowerPoint.SlideLayout;
 }
 
-async function readAllLayouts(context: PowerPoint.RequestContext) {
+export async function readAllLayouts(context: PowerPoint.RequestContext) {
   const masters = context.presentation.slideMasters.load("items/id,items/name");
   await context.sync();
   const lists = masters.items.map((master) =>
@@ -347,7 +347,7 @@ interface LiveLayout {
   masterShapes: LiveShape[] | null;
 }
 
-interface LayoutPlaceholder {
+export interface LayoutPlaceholder {
   /** "title", "idx:N" from the file, or type and rank ("body:2") where the file was not read. */
   key: string;
   name: string;
@@ -357,7 +357,7 @@ interface LayoutPlaceholder {
   idx?: number;
 }
 
-interface LayoutAnalysis {
+export interface LayoutAnalysis {
   id: string;
   name: string;
   master: { id: string; name: string };
@@ -365,8 +365,13 @@ interface LayoutAnalysis {
   placeholders: LayoutPlaceholder[] | null;
   slideSize: Size | null;
   frame: LayoutFrame | null;
+  /** The keep-out zones behind the frame, in points. */
+  zones: Zone[];
   notes: string[];
 }
+
+/** Analyses by layout id. */
+export type LayoutAnalyses = Map<string, LayoutAnalysis>;
 
 const withoutProxy = (list: ShapeRead[] | null): LiveShape[] | null =>
   list && list.map(({ proxy: _proxy, ...shape }) => shape);
@@ -464,7 +469,7 @@ function savedShapes<T extends { id: string; name: string }>(
   return map;
 }
 
-function rankKey(type: string | null, rank: number) {
+export function rankKey(type: string | null, rank: number) {
   if (type && TITLE_PLACEHOLDER_TYPES.has(type)) return "title";
   return `${type ? (TYPE_ABBREVIATIONS[type] ?? type) : "placeholder"}:${rank}`;
 }
@@ -594,7 +599,7 @@ function analyse(
         ? "No frame: PowerPoint refused to read this layout's shapes."
         : "No frame: this PowerPoint does not tell the slide size.",
     );
-    return { ...base, frame: null, notes };
+    return { ...base, frame: null, zones: [], notes };
   }
   const computed = layoutFrame(slideSize, placeholders, zones);
   if (!computed.frame)
@@ -605,7 +610,12 @@ function analyse(
     notes.push(
       `${computed.zonesLeftOut} smaller keep-out areas were left out; the design tools take 16.`,
     );
-  return { ...base, frame: computed.frame, notes };
+  return {
+    ...base,
+    frame: computed.frame,
+    zones: computed.zones,
+    notes,
+  };
 }
 
 /** Lower placeholders are left out where one layout would take more than its share of the page. */
@@ -642,11 +652,13 @@ function layoutOut(analysis: LayoutAnalysis): Record<string, unknown> {
   };
 }
 
-async function layoutDetail(
+/** Each found layout's analysis, in the order asked; `cache` keeps them for later calls. */
+export async function analyseLayouts(
   support: PowerPointReadSupport,
-  layoutIds: string[],
+  layoutIds: readonly string[],
   deadline: number,
-): Promise<Record<string, unknown>> {
+  cache?: LayoutAnalyses,
+): Promise<{ analyses: LayoutAnalysis[]; notFound: string[] }> {
   const live = await runPowerPoint((context) =>
     readLiveLayouts(context, support, layoutIds),
   );
@@ -661,6 +673,60 @@ async function layoutDetail(
   const analyses = live.layouts.map((layout) =>
     analyse(layout, live.slideSize, file),
   );
+  for (const analysis of analyses) cache?.set(analysis.id, analysis);
+  return { analyses, notFound: live.notFound };
+}
+
+/** The cached analyses, and fresh ones for the rest; a layout the deck does not have is left out. */
+export async function layoutAnalyses(
+  support: PowerPointReadSupport,
+  layoutIds: readonly string[],
+  deadline: number,
+  cache: LayoutAnalyses,
+): Promise<LayoutAnalyses> {
+  const missing = [...new Set(layoutIds)].filter((id) => !cache.has(id));
+  if (missing.length > 0)
+    await analyseLayouts(support, missing, deadline, cache);
+  return new Map(
+    layoutIds.flatMap((id) => {
+      const analysis = cache.get(id);
+      return analysis ? [[id, analysis] as const] : [];
+    }),
+  );
+}
+
+const MAX_CACHED_REQUESTS = 4;
+const requestCaches = new Map<string, LayoutAnalyses>();
+
+/**
+ * The layout analyses of one request, so its corrected submissions do not read the file again.
+ * Kept for the last few requests only: a master edited between requests is read afresh.
+ */
+export function layoutAnalysesForRequest(messageId: string): LayoutAnalyses {
+  let cache = requestCaches.get(messageId);
+  if (!cache) {
+    cache = new Map();
+    requestCaches.set(messageId, cache);
+    while (requestCaches.size > MAX_CACHED_REQUESTS)
+      requestCaches.delete(requestCaches.keys().next().value!);
+  }
+  return cache;
+}
+
+export function forgetLayoutAnalysesForTests(): void {
+  requestCaches.clear();
+}
+
+async function layoutDetail(
+  support: PowerPointReadSupport,
+  layoutIds: string[],
+  deadline: number,
+): Promise<Record<string, unknown>> {
+  const { analyses, notFound } = await analyseLayouts(
+    support,
+    layoutIds,
+    deadline,
+  );
   const notes = [...new Set(analyses.flatMap((analysis) => analysis.notes))];
   const size = analyses.find((analysis) => analysis.slideSize)?.slideSize;
   const result: Record<string, unknown> = {
@@ -674,9 +740,9 @@ async function layoutDetail(
     frames: FRAME_NOTE,
     layouts: [],
     ...(notes.length > 0 ? { notes } : {}),
-    ...(live.notFound.length > 0
+    ...(notFound.length > 0
       ? {
-          notFound: live.notFound,
+          notFound,
           hint: "Call without layoutIds for the current layout ids.",
         }
       : {}),

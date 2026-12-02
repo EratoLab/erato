@@ -1,0 +1,52 @@
+import type { DraftOp } from "./powerpointChangeValidation";
+import type { LayoutAnalysis } from "./powerpointLayouts";
+
+/**
+ * A change this pane checked and staged, kept by the submission's call id so the server's apply
+ * call writes exactly what was checked. Pane memory only: after a reload the apply finds none.
+ */
+export interface PowerPointAcceptedChange {
+  callId: string;
+  chatId: string | null;
+  messageId: string;
+  /** The presentation's URL; null for a deck never saved. */
+  identity: string | null;
+  intent: string;
+  ops: DraftOp[];
+  /** The slide order the change was checked on. */
+  before: string[];
+  /** Existing slides the change names, anchors included. */
+  slideIds: string[];
+  /** Analyses of the layouts it applies or adds, for the checks after the write. */
+  analyses: Map<string, LayoutAnalysis>;
+  undoSteps: number;
+  /** Bytes of the files it inserts. */
+  fileBytes: number;
+}
+
+const MAX_ACCEPTED = 32;
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+const accepted = new Map<string, PowerPointAcceptedChange>();
+
+export function rememberPowerPointChange(change: PowerPointAcceptedChange) {
+  accepted.delete(change.callId);
+  accepted.set(change.callId, change);
+  const total = () =>
+    [...accepted.values()].reduce((sum, item) => sum + item.fileBytes, 0);
+  while (
+    accepted.size > MAX_ACCEPTED ||
+    (accepted.size > 1 && total() > MAX_FILE_BYTES)
+  )
+    accepted.delete(accepted.keys().next().value!);
+}
+
+export const powerpointAcceptedChange = (callId: string) =>
+  accepted.get(callId);
+
+export function forgetPowerPointChange(callId: string): void {
+  accepted.delete(callId);
+}
+
+export function forgetPowerPointChangesForTests(): void {
+  accepted.clear();
+}

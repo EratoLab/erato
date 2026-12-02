@@ -1,0 +1,280 @@
+import { rememberPowerPointChange } from "./powerpointAcceptedChanges";
+import {
+  powerpointApprovalPreview,
+  powerpointIsMac,
+} from "./powerpointApprovalPreview";
+import {
+  checkGeneratedFile,
+  readDeckState,
+  validatePowerPointChanges,
+} from "./powerpointChangeValidation";
+import { predictedUndoSteps } from "./powerpointChangeWrite";
+import {
+  parsePowerPointChanges,
+  powerpointChangeActions,
+  powerpointRecovery,
+} from "./powerpointChanges";
+import { currentPowerPointPresentationName } from "./powerpointFacet";
+import { POWERPOINT_FILE_LIMITS } from "./powerpointFile";
+import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
+import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
+import { jsonBytes } from "./powerpointShapeRead";
+
+import type {
+  DeckState,
+  FileCheck,
+  ValidationWarning,
+} from "./powerpointChangeValidation";
+import type {
+  PowerPointChangeCode,
+  PowerPointChangeIssue,
+} from "./powerpointChanges";
+import type { FileDownloader } from "./powerpointGeneratedFile";
+import type { LayoutAnalysis } from "./powerpointLayouts";
+import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type {
+  ClientToolCallContext,
+  ClientToolExecutionResult,
+  ClientToolExecutor,
+} from "@erato/frontend/library";
+
+export const POWERPOINT_NOTHING_CHANGED_YET =
+  "Nothing is changed until the user decides.";
+/** The receipt's warnings stay well inside the 512 bytes the replayed receipt keeps. */
+const MAX_WARNING_BYTES = 300;
+const MAX_ANSWERS = 32;
+
+/** The open presentation's URL; null for a deck never saved. */
+export function currentPowerPointIdentity(): string | null {
+  return globalThis.Office?.context?.document?.url || null;
+}
+
+export function powerpointModelWarning(
+  warning: ValidationWarning,
+  position: number,
+): string {
+  switch (warning.kind) {
+    case "replace_losses":
+      return `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`;
+    case "layout_leaves_text":
+      return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
+  }
+}
+
+const reject = (
+  issues: PowerPointChangeIssue[],
+): ClientToolExecutionResult => ({
+  ok: false,
+  error:
+    "The change was rejected and nothing was changed: fix what the errors name and send the whole call again.",
+  validationErrors: issues,
+  submissionFeedback: powerpointRecovery(issues),
+});
+
+const terminal = (code: PowerPointChangeCode, message: string) =>
+  reject([{ path: "", code, message }]);
+
+export interface PowerPointSubmissionDeps {
+  support: PowerPointReadSupport;
+  readEnabled: () => boolean;
+  download?: FileDownloader;
+  presentationName?: () => string;
+  identity?: () => string | null;
+  mac?: () => boolean;
+}
+
+/**
+ * The executor of `powerpoint_submit_changes`: checks every operation against the live deck,
+ * stages the change by call id and returns a receipt with the card's preview. It never writes.
+ */
+export function createPowerPointSubmissionExecutor({
+  support,
+  readEnabled,
+  download = downloadChatFile,
+  presentationName = currentPowerPointPresentationName,
+  identity = currentPowerPointIdentity,
+  mac = powerpointIsMac,
+}: PowerPointSubmissionDeps): ClientToolExecutor {
+  const answers = new Map<
+    string,
+    { input: string; answer: Promise<ClientToolExecutionResult> }
+  >();
+  const submit = async (
+    input: unknown,
+    context: ClientToolCallContext,
+  ): Promise<ClientToolExecutionResult> => {
+    if (!support.writes)
+      return terminal(
+        "host_cannot_write",
+        "This PowerPoint cannot be changed from the pane. Give the change to the user as text.",
+      );
+    if (!readEnabled())
+      return terminal(
+        "inclusion_off",
+        "The user turned off the presentation for this chat. Nothing was changed; say what you would change.",
+      );
+    const parsed = parsePowerPointChanges(input);
+    if (!parsed.ok) return reject(parsed.issues);
+    const { changes, intent } = parsed;
+    const titled = new Set(
+      changes.flatMap((change) =>
+        change.op === "delete_slide" || change.op === "replace_slide"
+          ? [change.slideId]
+          : [],
+      ),
+    );
+    let deck: DeckState;
+    try {
+      deck = await readDeckState(titled);
+    } catch {
+      return terminal(
+        "presentation_unreadable",
+        "PowerPoint did not hand over the presentation, so nothing could be checked. Tell the user to try again.",
+      );
+    }
+    if (context.signal?.aborted) return { ok: false, error: "Stopped." };
+
+    const deadline = Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs;
+    const layoutIds = changes.flatMap((change) => {
+      switch (change.op) {
+        case "add_slide":
+        case "change_layout":
+          return [change.layoutId];
+        case "insert_slides":
+          return [change.applyLayoutId];
+        case "replace_slide":
+          return [
+            change.applyLayoutId ??
+              deck.slides.find((slide) => slide.id === change.slideId)
+                ?.layoutId ??
+              "",
+          ];
+        default:
+          return [];
+      }
+    });
+    let analyses = new Map<string, LayoutAnalysis>();
+    try {
+      analyses = await layoutAnalyses(
+        support,
+        layoutIds.filter((id) => deck.layouts.has(id)),
+        deadline,
+        layoutAnalysesForRequest(context.messageId),
+      );
+    } catch {
+      // add_slide fills are refused without the placeholders; the checks after the write go without frames.
+    }
+
+    const files = new Map<string, FileCheck>();
+    for (const change of changes) {
+      if (change.op !== "insert_slides" && change.op !== "replace_slide")
+        continue;
+      const fileId = plainFileId(change.fileId);
+      if (!files.has(fileId))
+        files.set(
+          fileId,
+          await checkGeneratedFile(fileId, download, context.signal),
+        );
+    }
+    if (context.signal?.aborted) return { ok: false, error: "Stopped." };
+
+    const validated = validatePowerPointChanges({
+      changes,
+      deck,
+      analyses,
+      files,
+    });
+    if (!validated.ok) return reject(validated.issues);
+    const { ops, warnings } = validated;
+    const before = deck.slides.map((slide) => slide.id);
+    const undoSteps = predictedUndoSteps(ops, before);
+    const positions = new Map(before.map((id, i) => [id, i + 1]));
+    const modelWarnings: string[] = [];
+    for (const warning of warnings) {
+      const text = powerpointModelWarning(
+        warning,
+        positions.get(warning.slideId) ?? 0,
+      );
+      if (jsonBytes([...modelWarnings, text]) > MAX_WARNING_BYTES) break;
+      modelWarnings.push(text);
+    }
+    const actions = powerpointChangeActions(changes);
+    const used = new Set(
+      ops.flatMap((op) => ("layout" in op ? [op.layout.id] : [])),
+    );
+    rememberPowerPointChange({
+      callId: context.toolCallId,
+      chatId: context.chatId,
+      messageId: context.messageId,
+      identity: identity(),
+      intent,
+      ops,
+      before,
+      slideIds: [
+        ...new Set(
+          changes.flatMap((change) => [
+            ...("slideId" in change ? [change.slideId] : []),
+            ...("afterSlideId" in change &&
+            change.afterSlideId !== "start" &&
+            change.afterSlideId !== "end"
+              ? [change.afterSlideId]
+              : []),
+          ]),
+        ),
+      ],
+      analyses: new Map([...analyses].filter(([id]) => used.has(id))),
+      undoSteps,
+      fileBytes: ops.reduce(
+        (sum, op) => sum + ("file" in op ? op.file.bytes : 0),
+        0,
+      ),
+    });
+    return {
+      ok: true,
+      result: {
+        draft_id: context.toolCallId,
+        status: "awaiting_user",
+        changes: changes.length,
+        undo_steps: undoSteps,
+        warnings: modelWarnings,
+        note: POWERPOINT_NOTHING_CHANGED_YET,
+        approval_preview: powerpointApprovalPreview({
+          intent,
+          ops,
+          deck,
+          warnings,
+          undoSteps,
+          actions,
+          presentationName: presentationName(),
+          mac: mac(),
+        }),
+      },
+    };
+  };
+  return (input, context) => {
+    if (!context)
+      return Promise.resolve({
+        ok: false,
+        error: "No request to check this change for.",
+      });
+    let serialized: string;
+    try {
+      serialized = JSON.stringify(input) ?? "";
+    } catch {
+      return Promise.resolve({ ok: false, error: "Expected JSON arguments." });
+    }
+    // A redelivered call gets its first answer, so its files are downloaded once.
+    const earlier = answers.get(context.toolCallId);
+    if (earlier && earlier.input === serialized) return earlier.answer;
+    const answer = submit(input, context).catch(() =>
+      terminal(
+        "presentation_unreadable",
+        "PowerPoint failed while the change was checked. Nothing was changed; tell the user to try again.",
+      ),
+    );
+    answers.set(context.toolCallId, { input: serialized, answer });
+    while (answers.size > MAX_ANSWERS)
+      answers.delete(answers.keys().next().value!);
+    return answer;
+  };
+}

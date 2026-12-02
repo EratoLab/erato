@@ -1,5 +1,7 @@
 import { registerClientToolExecutor } from "@erato/frontend/library";
 
+import { createPowerPointApplyExecutor } from "./powerpointApplyCall";
+import { createPowerPointSubmissionExecutor } from "./powerpointChangeSubmission";
 import { readPowerPointLayouts } from "./powerpointLayouts";
 import {
   readPowerPointPresentation,
@@ -21,6 +23,8 @@ export const POWERPOINT_READ_SLIDE_TOOL = "powerpoint_read_slide";
 export const POWERPOINT_READ_SELECTION_TOOL = "powerpoint_read_selection";
 export const POWERPOINT_VIEW_SLIDE_TOOL = "powerpoint_view_slide";
 export const POWERPOINT_READ_LAYOUTS_TOOL = "powerpoint_read_layouts";
+export const POWERPOINT_SUBMIT_CHANGES_TOOL = "powerpoint_submit_changes";
+export const POWERPOINT_APPLY_CHANGES_TOOL = "powerpoint_apply_changes";
 
 const inclusionOff = (): Promise<ClientToolExecutionResult> =>
   Promise.resolve({ ok: false, error: "Presentation inclusion is off." });
@@ -29,10 +33,13 @@ const inclusionOff = (): Promise<ClientToolExecutionResult> =>
 const viewSlide = slidePictureTool();
 
 /**
- * The PowerPoint pane's tools: four reads and, given `view`, the slide picture. A tool is
- * registered only where the host can do it, and listed to the server only for a send that included
- * the presentation. It stays listed for the rest of that turn, so a call made after the user turned
- * inclusion off is answered that inclusion is off instead of failing as unknown.
+ * The PowerPoint pane's tools: four reads, given `view` the slide picture, and where the host can
+ * write the change submission with the server's apply call. A tool is registered only where the
+ * host can do it, and listed to the server only for a send that included the presentation. It
+ * stays listed for the rest of that turn, so a call made after the user turned inclusion off is
+ * answered that inclusion is off instead of failing as unknown. The submission and its apply are
+ * listed together: an accepted submission without its apply would end the answer with nothing
+ * written.
  */
 export function registerPowerPointClientTools({
   support,
@@ -82,6 +89,21 @@ export function registerPowerPointClientTools({
         listed,
       ),
     );
+  if (support.writes) {
+    const writesListed = () => support.writes && listed();
+    unregister.push(
+      registerClientToolExecutor(
+        POWERPOINT_SUBMIT_CHANGES_TOOL,
+        createPowerPointSubmissionExecutor({ support, readEnabled }),
+        writesListed,
+      ),
+      registerClientToolExecutor(
+        POWERPOINT_APPLY_CHANGES_TOOL,
+        createPowerPointApplyExecutor({ readEnabled }),
+        writesListed,
+      ),
+    );
+  }
   if (support.slidePicture && view)
     unregister.push(
       registerClientToolExecutor(

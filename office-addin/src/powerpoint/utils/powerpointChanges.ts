@@ -1,0 +1,529 @@
+/**
+ * The operations of `powerpoint_submit_changes`, frozen once released: the configuration
+ * package's schema lists the same `op` values.
+ */
+export const POWERPOINT_CHANGE_OPS = [
+  "replace_text",
+  "set_paragraph",
+  "fill_placeholder",
+  "place_shape",
+  "edit_table",
+  "add_slide",
+  "insert_slides",
+  "replace_slide",
+  "delete_slide",
+  "move_slide",
+  "change_layout",
+] as const;
+export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
+
+/** The kinds of change a receipt reports; the package's facet decides which ask every time. */
+export const POWERPOINT_CHANGE_ACTIONS = {
+  change: "powerpoint.change_slides",
+  delete: "powerpoint.delete_slides",
+  replace: "powerpoint.replace_slides",
+} as const;
+
+export const MAX_POWERPOINT_CHANGES = 30;
+export const MAX_POWERPOINT_ISSUES = 16;
+const MAX_INTENT_CHARACTERS = 300;
+
+export const START = "start";
+export const END = "end";
+
+const X_PLACES = ["left", "center", "right", "before", "after"] as const;
+const Y_PLACES = ["top", "middle", "bottom", "above", "below"] as const;
+
+export interface PowerPointCellChange {
+  row: number;
+  column: number;
+  old: string;
+  text: string;
+}
+
+export interface PowerPointFill {
+  key: string;
+  paragraphs: string[];
+}
+
+export type PowerPointChange =
+  | {
+      op: "replace_text";
+      slideId: string;
+      shapeId: string;
+      find: string;
+      replace: string;
+      occurrence: number | null;
+    }
+  | {
+      op: "set_paragraph";
+      slideId: string;
+      shapeId: string;
+      paragraph: number;
+      old: string;
+      text: string;
+    }
+  | {
+      op: "fill_placeholder";
+      slideId: string;
+      shapeId: string;
+      paragraphs: string[];
+    }
+  | {
+      op: "place_shape";
+      slideId: string;
+      shapeId: string;
+      left: number | null;
+      top: number | null;
+      width: number | null;
+      height: number | null;
+      relativeTo: string | null;
+      x: (typeof X_PLACES)[number] | null;
+      y: (typeof Y_PLACES)[number] | null;
+      gap: number | null;
+    }
+  | {
+      op: "edit_table";
+      slideId: string;
+      shapeId: string;
+      cells: PowerPointCellChange[];
+    }
+  | {
+      op: "add_slide";
+      layoutId: string;
+      afterSlideId: string;
+      fill: PowerPointFill[];
+    }
+  | {
+      op: "insert_slides";
+      fileId: string;
+      afterSlideId: string;
+      applyLayoutId: string;
+    }
+  | {
+      op: "replace_slide";
+      slideId: string;
+      fileId: string;
+      applyLayoutId: string | null;
+    }
+  | { op: "delete_slide"; slideId: string }
+  | { op: "move_slide"; slideId: string; afterSlideId: string }
+  | { op: "change_layout"; slideId: string; layoutId: string };
+
+export type PowerPointChangeCode =
+  | "unknown_field"
+  | "invalid"
+  | "too_many_changes"
+  | "line_break"
+  | "conflict"
+  | "spans_paragraphs"
+  | "box_off_slide"
+  | "in_group"
+  | "rotated"
+  | "not_resizable"
+  | "other_master"
+  | "not_text"
+  | "takes_no_text"
+  | "cell_merged"
+  | "cell_has_lines"
+  | "empty_paragraph"
+  | "past_read_cut"
+  | "last_slide"
+  | "file_not_pptx"
+  | "file_too_large"
+  | "too_many_slides"
+  | "slide_size_differs"
+  | "unsupported_text"
+  | "slide_not_found"
+  | "shape_not_found"
+  | "layout_not_found"
+  | "placeholder_not_found"
+  | "text_not_found"
+  | "text_ambiguous"
+  | "paragraph_mismatch"
+  | "paragraph_out_of_range"
+  | "cell_mismatch"
+  | "cell_out_of_range"
+  | "not_empty"
+  | "file_not_found"
+  | "inclusion_off"
+  | "host_cannot_write"
+  | "presentation_unreadable";
+
+export interface PowerPointChangeIssue {
+  path: string;
+  code: PowerPointChangeCode;
+  message: string;
+}
+
+export type PowerPointRecovery =
+  | "repair_arguments"
+  | "read_current_context"
+  | "cannot_continue";
+
+const READ_CODES: ReadonlySet<PowerPointChangeCode> = new Set([
+  "slide_not_found",
+  "shape_not_found",
+  "layout_not_found",
+  "placeholder_not_found",
+  "text_not_found",
+  "text_ambiguous",
+  "paragraph_mismatch",
+  "paragraph_out_of_range",
+  "cell_mismatch",
+  "cell_out_of_range",
+  "not_empty",
+  "file_not_found",
+]);
+
+const TERMINAL_CODES: ReadonlySet<PowerPointChangeCode> = new Set([
+  "inclusion_off",
+  "host_cannot_write",
+  "presentation_unreadable",
+]);
+
+/** One recovery per rejected call: terminal beats a read, a read beats a repair. */
+export function powerpointRecovery(issues: readonly PowerPointChangeIssue[]): {
+  terminal: boolean;
+  recovery: PowerPointRecovery;
+} {
+  if (issues.some((issue) => TERMINAL_CODES.has(issue.code)))
+    return { terminal: true, recovery: "cannot_continue" };
+  if (issues.some((issue) => READ_CODES.has(issue.code)))
+    return { terminal: false, recovery: "read_current_context" };
+  return { terminal: false, recovery: "repair_arguments" };
+}
+
+export interface ParsedPowerPointChanges {
+  intent: string;
+  changes: PowerPointChange[];
+}
+
+export type PowerPointParseResult =
+  | ({ ok: true } & ParsedPowerPointChanges)
+  | { ok: false; issues: PowerPointChangeIssue[] };
+
+type FieldKind =
+  | "id"
+  | "idOrNull"
+  | "newText"
+  | "find"
+  | "old"
+  | "index"
+  | "occurrence"
+  | "pointsOrNull"
+  | "xOrNull"
+  | "yOrNull"
+  | "paragraphs"
+  | "cells"
+  | "fill";
+
+const NULLABLE: ReadonlySet<FieldKind> = new Set([
+  "idOrNull",
+  "occurrence",
+  "pointsOrNull",
+  "xOrNull",
+  "yOrNull",
+]);
+
+const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
+  replace_text: {
+    slideId: "id",
+    shapeId: "id",
+    find: "find",
+    replace: "newText",
+    occurrence: "occurrence",
+  },
+  set_paragraph: {
+    slideId: "id",
+    shapeId: "id",
+    paragraph: "index",
+    old: "old",
+    text: "newText",
+  },
+  fill_placeholder: { slideId: "id", shapeId: "id", paragraphs: "paragraphs" },
+  place_shape: {
+    slideId: "id",
+    shapeId: "id",
+    left: "pointsOrNull",
+    top: "pointsOrNull",
+    width: "pointsOrNull",
+    height: "pointsOrNull",
+    relativeTo: "idOrNull",
+    x: "xOrNull",
+    y: "yOrNull",
+    gap: "pointsOrNull",
+  },
+  edit_table: { slideId: "id", shapeId: "id", cells: "cells" },
+  add_slide: { layoutId: "id", afterSlideId: "id", fill: "fill" },
+  insert_slides: { fileId: "id", afterSlideId: "id", applyLayoutId: "id" },
+  replace_slide: { slideId: "id", fileId: "id", applyLayoutId: "idOrNull" },
+  delete_slide: { slideId: "id" },
+  move_slide: { slideId: "id", afterSlideId: "id" },
+  change_layout: { slideId: "id", layoutId: "id" },
+};
+
+const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
+
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+class Issues {
+  readonly list: PowerPointChangeIssue[] = [];
+  add(path: string, code: PowerPointChangeCode, message: string) {
+    if (this.list.length < MAX_POWERPOINT_ISSUES)
+      this.list.push({ path, code, message });
+  }
+  unknownFields(
+    value: Record<string, unknown>,
+    allowed: readonly string[],
+    path: string,
+  ) {
+    for (const key of Object.keys(value))
+      if (!allowed.includes(key))
+        this.add(
+          `${path}/${key}`,
+          "unknown_field",
+          `${key} is not a field here; leave it out.`,
+        );
+  }
+}
+
+function newText(
+  value: unknown,
+  path: string,
+  issues: Issues,
+  what = "New text",
+): string | undefined {
+  if (typeof value !== "string") {
+    issues.add(path, "invalid", `${what} must be a string.`);
+    return undefined;
+  }
+  if (LINE_BREAK.test(value)) {
+    issues.add(
+      path,
+      "line_break",
+      `${what} must not contain line breaks. Change one paragraph at a time.`,
+    );
+    return undefined;
+  }
+  return value;
+}
+
+function paragraphs(
+  value: unknown,
+  path: string,
+  issues: Issues,
+): string[] | undefined {
+  if (!Array.isArray(value)) {
+    issues.add(path, "invalid", "paragraphs must be a list of strings.");
+    return undefined;
+  }
+  const out = value.map((item, i) =>
+    newText(item, `${path}/${i}`, issues, "Each paragraph"),
+  );
+  return out.every((item) => item !== undefined) ? out : undefined;
+}
+
+function field(
+  kind: FieldKind,
+  value: unknown,
+  path: string,
+  issues: Issues,
+): unknown {
+  if (value === null && NULLABLE.has(kind)) return null;
+  switch (kind) {
+    case "id":
+    case "idOrNull":
+      if (typeof value === "string" && value.length > 0) return value;
+      issues.add(
+        path,
+        "invalid",
+        "Give an id exactly as the PowerPoint reads returned it.",
+      );
+      return undefined;
+    case "newText":
+      return newText(value, path, issues);
+    case "find":
+      if (value === "") {
+        issues.add(path, "invalid", "find must not be empty.");
+        return undefined;
+      }
+      return newText(value, path, issues, "find");
+    case "old":
+      if (typeof value === "string") return value;
+      issues.add(path, "invalid", "old must be a string.");
+      return undefined;
+    case "index":
+    case "occurrence": {
+      const min = kind === "index" ? 0 : 1;
+      if (typeof value === "number" && Number.isInteger(value) && value >= min)
+        return value;
+      issues.add(path, "invalid", `Give an integer from ${min}.`);
+      return undefined;
+    }
+    case "pointsOrNull":
+      if (typeof value === "number" && Number.isFinite(value)) return value;
+      issues.add(path, "invalid", "Give a number of points, or null.");
+      return undefined;
+    case "xOrNull":
+    case "yOrNull": {
+      const allowed: readonly string[] =
+        kind === "xOrNull" ? X_PLACES : Y_PLACES;
+      if (typeof value === "string" && allowed.includes(value)) return value;
+      issues.add(
+        path,
+        "invalid",
+        `Give one of ${allowed.join(", ")}, or null.`,
+      );
+      return undefined;
+    }
+    case "paragraphs":
+      return paragraphs(value, path, issues);
+    case "cells":
+      return list(value, path, issues, "cells", (item, itemPath) => {
+        issues.unknownFields(item, ["row", "column", "old", "text"], itemPath);
+        const cell = {
+          row: field("index", item.row, `${itemPath}/row`, issues),
+          column: field("index", item.column, `${itemPath}/column`, issues),
+          old: field("old", item.old, `${itemPath}/old`, issues),
+          text: field("newText", item.text, `${itemPath}/text`, issues),
+        };
+        return Object.values(cell).every((v) => v !== undefined)
+          ? (cell as PowerPointCellChange)
+          : undefined;
+      });
+    case "fill":
+      return list(value, path, issues, "fill", (item, itemPath) => {
+        issues.unknownFields(item, ["key", "paragraphs"], itemPath);
+        const key = field("id", item.key, `${itemPath}/key`, issues);
+        const texts = paragraphs(
+          item.paragraphs,
+          `${itemPath}/paragraphs`,
+          issues,
+        );
+        return key !== undefined && texts !== undefined
+          ? { key: key as string, paragraphs: texts }
+          : undefined;
+      });
+  }
+}
+
+function list<T>(
+  value: unknown,
+  path: string,
+  issues: Issues,
+  name: string,
+  parse: (item: Record<string, unknown>, path: string) => T | undefined,
+): T[] | undefined {
+  if (!Array.isArray(value)) {
+    issues.add(path, "invalid", `${name} must be a list.`);
+    return undefined;
+  }
+  const out = value.map((item, i) => {
+    const itemPath = `${path}/${i}`;
+    if (!object(item)) {
+      issues.add(itemPath, "invalid", `Each entry of ${name} is an object.`);
+      return undefined;
+    }
+    return parse(item, itemPath);
+  });
+  return out.every((item) => item !== undefined) ? out : undefined;
+}
+
+function parseChange(
+  value: unknown,
+  path: string,
+  issues: Issues,
+): PowerPointChange | undefined {
+  if (!object(value)) {
+    issues.add(path, "invalid", "Each change is an object with an op.");
+    return undefined;
+  }
+  const op = value.op;
+  if (
+    typeof op !== "string" ||
+    !(POWERPOINT_CHANGE_OPS as readonly string[]).includes(op)
+  ) {
+    issues.add(
+      `${path}/op`,
+      "invalid",
+      `op must be one of ${POWERPOINT_CHANGE_OPS.join(", ")}.`,
+    );
+    return undefined;
+  }
+  const fields = FIELDS[op as PowerPointChangeOp];
+  issues.unknownFields(value, ["op", ...Object.keys(fields)], path);
+  const out: Record<string, unknown> = { op };
+  let complete = true;
+  for (const [name, kind] of Object.entries(fields)) {
+    const fieldPath = `${path}/${name}`;
+    if (!(name in value) && !NULLABLE.has(kind)) {
+      issues.add(fieldPath, "invalid", `${name} is required for ${op}.`);
+      complete = false;
+      continue;
+    }
+    const parsed = field(kind, value[name] ?? null, fieldPath, issues);
+    if (parsed === undefined) complete = false;
+    out[name] = parsed;
+  }
+  return complete ? (out as PowerPointChange) : undefined;
+}
+
+/**
+ * The arguments as the schema gives them, with what the schema cannot say: at most 30 changes,
+ * integer ranges, a non-empty `find`, no line breaks in new text, and no fields it does not know.
+ * The backend removes `more_changes`; it is accepted here as well.
+ */
+export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
+  const issues = new Issues();
+  if (!object(input)) {
+    issues.add("", "invalid", "Give the arguments as an object.");
+    return { ok: false, issues: issues.list };
+  }
+  issues.unknownFields(input, ["intent", "changes", "more_changes"], "");
+  const intent = input.intent;
+  if (
+    typeof intent !== "string" ||
+    intent.trim().length === 0 ||
+    intent.length > MAX_INTENT_CHARACTERS
+  )
+    issues.add(
+      "/intent",
+      "invalid",
+      `intent is one short sentence of 1 to ${MAX_INTENT_CHARACTERS} characters.`,
+    );
+  const raw = input.changes;
+  const changes: PowerPointChange[] = [];
+  if (!Array.isArray(raw) || raw.length === 0)
+    issues.add("/changes", "invalid", "changes lists at least one operation.");
+  else if (raw.length > MAX_POWERPOINT_CHANGES)
+    issues.add(
+      "/changes",
+      "too_many_changes",
+      `At most ${MAX_POWERPOINT_CHANGES} operations per call: send the rest in a later change with more_changes set.`,
+    );
+  else
+    raw.forEach((item, i) => {
+      const change = parseChange(item, `/changes/${i}`, issues);
+      if (change) changes.push(change);
+    });
+  if (issues.list.length > 0) return { ok: false, issues: issues.list };
+  return { ok: true, intent: (intent as string).trim(), changes };
+}
+
+/** The action ids of a change: facts about its operations, never a decision. */
+export function powerpointChangeActions(
+  changes: readonly PowerPointChange[],
+): string[] {
+  const ops = new Set(changes.map((change) => change.op));
+  return [
+    ...(changes.some(
+      (change) => change.op !== "delete_slide" && change.op !== "replace_slide",
+    )
+      ? [POWERPOINT_CHANGE_ACTIONS.change]
+      : []),
+    ...(ops.has("delete_slide") ? [POWERPOINT_CHANGE_ACTIONS.delete] : []),
+    ...(ops.has("replace_slide") ? [POWERPOINT_CHANGE_ACTIONS.replace] : []),
+  ];
+}

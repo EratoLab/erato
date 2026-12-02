@@ -1,0 +1,742 @@
+import { NO_TEXT_TYPES, placementsOf } from "./powerpointChangeValidation";
+import { END, START } from "./powerpointChanges";
+import { FOOTER_KINDS, slideChecks } from "./powerpointLayoutFrame";
+import {
+  placeholdersOf,
+  readAllLayouts,
+  readShapes,
+} from "./powerpointLayouts";
+import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
+import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
+import {
+  failed,
+  normalizePowerPointText,
+  readEach,
+} from "./powerpointShapeRead";
+import {
+  intendedOrder,
+  leavingSlides,
+  newSlideKey,
+  newSlideKeys,
+  placedOrder,
+  slideMoves,
+} from "./powerpointSlideOrder";
+
+import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
+import type { DraftOp } from "./powerpointChangeValidation";
+import type { Box, Size } from "./powerpointLayoutFrame";
+import type {
+  LayoutAnalysis,
+  LayoutPlaceholder,
+  ShapeRead,
+} from "./powerpointLayouts";
+
+export type PowerPointApplyStatus =
+  | "applied"
+  | "partial"
+  | "unconfirmed"
+  | "failed"
+  | "stale"
+  | "unavailable";
+
+export interface PowerPointSlideChecks {
+  titlePlaceholder: boolean | null;
+  collisions: { shape: string; kind: string; areaPt2: number }[];
+  offSlide: { shape: string; byPt: Record<string, number> }[];
+  emptyPlaceholders: {
+    id: string;
+    key: string | null;
+    name: string;
+    type: string;
+  }[];
+  fitUnchecked: string[];
+}
+
+export interface PowerPointSlideReport {
+  id: string;
+  position: number;
+  change: "inserted" | "added" | "replaced" | "moved" | "layout";
+  layout: string;
+  checks?: PowerPointSlideChecks;
+}
+
+/** What an apply tells the server and the model. */
+export interface PowerPointApplyResult {
+  status: PowerPointApplyStatus;
+  verified?: boolean;
+  changed?: string[];
+  left_out?: string[];
+  warnings?: string[];
+  undo_steps?: number;
+  needs_follow_up?: boolean;
+  reason?: string | null;
+  slides?: PowerPointSlideReport[];
+}
+
+const MAX_LISTED = 30;
+const MAX_CHECKS = 10;
+const SAME_BOX_PT = 1;
+
+const isNew = (op: DraftOp) =>
+  op.op === "insert_slides" ||
+  op.op === "add_slide" ||
+  op.op === "replace_slide";
+
+function movers(ops: readonly DraftOp[], id: (key: string) => string) {
+  return new Set(
+    ops.flatMap((op) => {
+      const placement = placementsOf([op])[0];
+      if (!placement) return [];
+      if (op.op === "move_slide") return [op.slideId];
+      return newSlideKeys(placement).map(id);
+    }),
+  );
+}
+
+/**
+ * Committed write syncs, one undo step each as measured on Windows (and on Mac for insert and
+ * layout): one per insert, one per layout applied to inserted slides, one for all adds, and one for
+ * the final batch when it writes anything. The receipt predicts with the same rule.
+ */
+export function predictedUndoSteps(
+  ops: readonly DraftOp[],
+  before: readonly string[],
+): number {
+  const placements = placementsOf(ops);
+  const inserts = ops.filter(
+    (op) => op.op === "insert_slides" || op.op === "replace_slide",
+  ).length;
+  const adds = ops.some((op) => op.op === "add_slide") ? 1 : 0;
+  const moves = slideMoves(
+    placedOrder(before, placements),
+    intendedOrder(before, placements),
+    movers(ops, (key) => key),
+    leavingSlides(placements),
+  );
+  const finalBatch =
+    moves.length > 0 ||
+    ops.some(
+      (op) =>
+        op.op === "delete_slide" ||
+        op.op === "replace_slide" ||
+        op.op === "change_layout" ||
+        (op.op === "add_slide" && op.fill.some((fill) => fill.text !== "")),
+    );
+  return inserts * 2 + adds + (finalBatch ? 1 : 0);
+}
+
+const sameBox = (a: Box, b: Box) =>
+  (["left", "top", "width", "height"] as const).every(
+    (side) => Math.abs(a[side] - b[side]) <= SAME_BOX_PT,
+  );
+
+/** A new slide's placeholder sits where its layout placeholder does; else the same rank among its type. */
+function onSlide(
+  layout: readonly LayoutPlaceholder[],
+  slide: readonly ShapeRead[],
+): Map<LayoutPlaceholder, ShapeRead> {
+  const map = new Map<LayoutPlaceholder, ShapeRead>();
+  const taken = new Set<ShapeRead>();
+  const take = (from: LayoutPlaceholder, to: ShapeRead | undefined) => {
+    if (!to) return;
+    map.set(from, to);
+    taken.add(to);
+  };
+  for (const placeholder of layout)
+    take(
+      placeholder,
+      slide.find(
+        (shape) =>
+          !taken.has(shape) &&
+          shape.type === placeholder.type &&
+          sameBox(shape.box, placeholder.box),
+      ),
+    );
+  for (const type of new Set(layout.map((placeholder) => placeholder.type))) {
+    const free = slide.filter(
+      (shape) => shape.type === type && !taken.has(shape),
+    );
+    layout
+      .filter(
+        (placeholder) => placeholder.type === type && !map.has(placeholder),
+      )
+      .forEach((placeholder, i) => take(placeholder, free[i]));
+  }
+  return map;
+}
+
+class WriteFailed extends Error {
+  constructor(
+    readonly phase: string,
+    readonly cause: unknown,
+  ) {
+    super(`${phase}: ${powerpointErrorText(cause)}`);
+  }
+}
+
+interface SlideRead {
+  shapes: ShapeRead[];
+  texts: Map<ShapeRead, string | null>;
+}
+
+/** Each slide's shapes with box and placeholder type, and its placeholders' text. */
+async function readSlides(
+  context: PowerPoint.RequestContext,
+  slides: readonly PowerPoint.Slide[],
+): Promise<(SlideRead | null)[]> {
+  const lists = await readShapes(
+    context,
+    slides.map((slide) => slide.shapes),
+    true,
+    true,
+  );
+  const placeholders = lists.flatMap((list) =>
+    list ? placeholdersOf(list) : [],
+  );
+  const texts = await readEach(context, placeholders, (shape) => {
+    const range = shape.proxy.getTextFrameOrNullObject().textRange.load("text");
+    return () => range.text;
+  });
+  const textOf = new Map(
+    placeholders.map((shape, i) => {
+      const text = texts[i];
+      return [
+        shape,
+        failed(text) ? null : normalizePowerPointText(text),
+      ] as const;
+    }),
+  );
+  return lists.map((list) =>
+    list
+      ? {
+          shapes: list,
+          texts: new Map(
+            placeholdersOf(list).map((shape) => [
+              shape,
+              textOf.get(shape) ?? null,
+            ]),
+          ),
+        }
+      : null,
+  );
+}
+
+function checksOf(
+  read: SlideRead,
+  analysis: LayoutAnalysis | undefined,
+  slideSize: Size | null,
+): { checks: PowerPointSlideChecks; followUp: boolean } {
+  const placeholders = placeholdersOf(read.shapes);
+  const typed = placeholders.every((shape) => shape.type !== null);
+  const title = placeholders.find(
+    (shape) => shape.type && TITLE_PLACEHOLDER_TYPES.has(shape.type),
+  );
+  const keyOf = new Map(
+    [...onSlide(analysis?.placeholders ?? [], placeholders)].map(
+      ([placeholder, shape]) => [shape, placeholder.key],
+    ),
+  );
+  const subtitleKey = analysis?.frame?.subtitle
+    ? `idx:${analysis.frame.subtitle.idx}`
+    : null;
+  const { collisions, offSlide } = slideChecks(
+    read.shapes,
+    analysis?.frame ? analysis.zones : [],
+    slideSize,
+  );
+  const empty = placeholders.filter(
+    (shape) =>
+      !(
+        shape.type &&
+        (FOOTER_KINDS[shape.type] || NO_TEXT_TYPES.has(shape.type))
+      ) && read.texts.get(shape) === "",
+  );
+  const layoutHasTitle = (analysis?.placeholders ?? []).some(
+    (placeholder) =>
+      placeholder.type && TITLE_PLACEHOLDER_TYPES.has(placeholder.type),
+  );
+  const emptyTitleOrSubtitle = empty.some(
+    (shape) =>
+      shape === title ||
+      shape.type === "Subtitle" ||
+      (subtitleKey !== null && keyOf.get(shape) === subtitleKey),
+  );
+  const checks: PowerPointSlideChecks = {
+    titlePlaceholder: typed ? !!title : null,
+    collisions: collisions.slice(0, MAX_CHECKS),
+    offSlide: offSlide.slice(0, MAX_CHECKS),
+    emptyPlaceholders: empty.slice(0, MAX_CHECKS).map((shape) => ({
+      id: shape.id,
+      key: keyOf.get(shape) ?? null,
+      name: shape.name,
+      type: shape.type ?? "unknown",
+    })),
+    fitUnchecked: [],
+  };
+  return {
+    checks,
+    followUp:
+      (typed && layoutHasTitle && !title) ||
+      collisions.length > 0 ||
+      offSlide.length > 0 ||
+      emptyTitleOrSubtitle,
+  };
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Writes an accepted change: re-checks what it names, inserts (each with its layout), adds, then
+ * one final batch, and reads everything back. A sync that fails ends the writes; what committed
+ * is reported, never retried.
+ */
+export async function writePowerPointChange(
+  draft: PowerPointAcceptedChange,
+  { signal, beforeWrite }: { signal?: AbortSignal; beforeWrite: () => void },
+): Promise<PowerPointApplyResult> {
+  const { ops } = draft;
+  const placements = placementsOf(ops);
+  let committed = 0;
+  let writeError: WriteFailed | null = null;
+  try {
+    return await runPowerPoint(
+      async (context): Promise<PowerPointApplyResult> => {
+        const { presentation } = context;
+        const loadIds = async () => {
+          const slides = presentation.slides.load("items/id");
+          await context.sync();
+          return slides.items.map((slide) => slide.id);
+        };
+        const writeSync = async (phase: string) => {
+          try {
+            await context.sync();
+          } catch (error) {
+            throw new WriteFailed(phase, error);
+          }
+          committed += 1;
+        };
+
+        // R1: nothing is written unless everything the change names is still there.
+        const live = await loadIds();
+        const { layouts: liveLayouts } = await readAllLayouts(context);
+        const layoutIds = new Set(liveLayouts.map(({ layout }) => layout.id));
+        const countsBefore = layoutCounts(liveLayouts);
+        const leftOut = [
+          ...draft.slideIds
+            .filter((id) => !live.includes(id))
+            .map(
+              (id) =>
+                `slide ${draft.before.indexOf(id) + 1}: deleted since the check`,
+            ),
+          ...[
+            ...new Set(
+              ops.flatMap((op) => ("layout" in op ? [op.layout] : [])),
+            ),
+          ]
+            .filter((layout) => !layoutIds.has(layout.id))
+            .map(
+              (layout) =>
+                `layout ${layout.name}: no longer in the presentation`,
+            ),
+        ];
+        if (leftOut.length > 0)
+          return {
+            status: "stale",
+            reason: "deck_changed",
+            left_out: leftOut.slice(0, MAX_LISTED),
+          };
+        if (signal?.aborted) return { status: "failed", reason: "stopped" };
+
+        beforeWrite();
+        const ids = new Map<string, string>();
+        const id = (key: string) => ids.get(key) ?? key;
+        const ran = new Set<number>();
+        let current = live;
+        const layoutProxy = (op: {
+          layout: { id: string; masterId: string };
+        }) =>
+          presentation.slideMasters
+            .getItem(op.layout.masterId)
+            .layouts.getItem(op.layout.id);
+        try {
+          // Inserts, each followed by its layout, in list order.
+          const chainEnd = new Map<string, string>();
+          for (const op of ops) {
+            if (op.op !== "insert_slides" && op.op !== "replace_slide")
+              continue;
+            const anchor = op.op === "insert_slides" ? op.anchor : op.slideId;
+            const target =
+              chainEnd.get(anchor) ??
+              (anchor === START
+                ? undefined
+                : anchor === END
+                  ? current.at(-1)
+                  : anchor);
+            presentation.insertSlidesFromBase64(op.file.base64, {
+              formatting: "UseDestinationTheme",
+              ...(target ? { targetSlideId: target } : {}),
+            });
+            await writeSync("insert");
+            const known = new Set(current);
+            current = await loadIds();
+            const added = current.filter((slideId) => !known.has(slideId));
+            added.forEach((slideId, k) =>
+              ids.set(newSlideKey(op.index, k), slideId),
+            );
+            if (added.length > 0) chainEnd.set(anchor, added.at(-1)!);
+            const layout = layoutProxy(op);
+            for (const slideId of added)
+              presentation.slides.getItem(slideId).applyLayout(layout);
+            if (added.length > 0) await writeSync("layout");
+            ran.add(op.index);
+          }
+
+          const adds = ops.filter((op) => op.op === "add_slide");
+          const fillTargets: {
+            op: DraftOp & { op: "add_slide" };
+            shapes: ShapeRead[];
+          }[] = [];
+          if (adds.length > 0) {
+            for (const op of adds)
+              presentation.slides.add({
+                layoutId: op.layout.id,
+                slideMasterId: op.layout.masterId,
+              });
+            await writeSync("add");
+            const known = new Set(current);
+            const slides = presentation.slides.load("items/id,items/layout/id");
+            await context.sync();
+            current = slides.items.map((slide) => slide.id);
+            const fresh = slides.items.filter((slide) => !known.has(slide.id));
+            // The order of several adds in one sync is not documented: match by layout first.
+            const matched = adds.map((op) => {
+              const slide = fresh.find(
+                (item) => item.layout.id === op.layout.id,
+              );
+              if (slide) fresh.splice(fresh.indexOf(slide), 1);
+              return slide;
+            });
+            const lists = await readShapes(
+              context,
+              matched.flatMap((slide) => (slide ? [slide.shapes] : [])),
+              true,
+              true,
+            );
+            let next = 0;
+            adds.forEach((op, i) => {
+              const slide = matched[i];
+              if (!slide) return;
+              ids.set(newSlideKey(op.index), slide.id);
+              ran.add(op.index);
+              fillTargets.push({
+                op,
+                shapes: placeholdersOf(lists[next++] ?? []),
+              });
+            });
+          }
+
+          // The final batch: fills, layouts, moves, deletes, in one sync.
+          let queued = 0;
+          for (const { op, shapes } of fillTargets) {
+            const map = onSlide(
+              draft.analyses.get(op.layout.id)?.placeholders ?? [],
+              shapes,
+            );
+            for (const fill of op.fill) {
+              const shape = map.get(fill.placeholder);
+              if (!shape || fill.text === "") continue;
+              shape.proxy.textFrame.textRange.text = fill.text;
+              queued += 1;
+            }
+          }
+          for (const op of ops)
+            if (op.op === "change_layout") {
+              presentation.slides
+                .getItem(op.slideId)
+                .applyLayout(layoutProxy(op));
+              queued += 1;
+            }
+          const target = intendedOrder(live, placements, id).filter((slideId) =>
+            current.includes(slideId),
+          );
+          const leaving = new Set(
+            ops.flatMap((op) =>
+              op.op === "delete_slide" ||
+              (op.op === "replace_slide" && ran.has(op.index))
+                ? [op.slideId]
+                : [],
+            ),
+          );
+          for (const move of slideMoves(
+            current,
+            target,
+            movers(ops, id),
+            leaving,
+          )) {
+            presentation.slides.getItem(move.slideId).moveTo(move.index);
+            queued += 1;
+          }
+          for (const slideId of leaving) {
+            presentation.slides.getItem(slideId).delete();
+            queued += 1;
+          }
+          if (queued > 0) await writeSync("final");
+          for (const op of ops) if (!isNew(op)) ran.add(op.index);
+        } catch (error) {
+          if (committed === 0) throw error;
+          writeError =
+            error instanceof WriteFailed
+              ? error
+              : new WriteFailed("read", error);
+        }
+
+        return verify(context, draft, {
+          live,
+          ids,
+          ran,
+          countsBefore,
+          committed,
+          writeError,
+        });
+      },
+    );
+  } catch (error) {
+    const phase = error instanceof WriteFailed ? error.phase : null;
+    if (committed === 0 && !phase)
+      return { status: "failed", reason: "host_error:check" };
+    return {
+      status: "unconfirmed",
+      reason: `host_error:${phase ?? "verify"}`,
+      undo_steps: committed,
+      needs_follow_up: true,
+    };
+  }
+}
+
+function layoutCounts(layouts: { master: PowerPoint.SlideMaster }[]) {
+  const counts = new Map<string, number>();
+  for (const { master } of layouts)
+    counts.set(master.id, (counts.get(master.id) ?? 0) + 1);
+  return counts;
+}
+
+/** R3: reads the deck back and compares it with what the change intended. */
+async function verify(
+  context: PowerPoint.RequestContext,
+  draft: PowerPointAcceptedChange,
+  {
+    live,
+    ids,
+    ran,
+    countsBefore,
+    committed,
+    writeError,
+  }: {
+    live: string[];
+    ids: Map<string, string>;
+    ran: Set<number>;
+    countsBefore: Map<string, number>;
+    committed: number;
+    writeError: WriteFailed | null;
+  },
+): Promise<PowerPointApplyResult> {
+  const { ops } = draft;
+  const { presentation } = context;
+  const slides = presentation.slides.load(
+    "items/id,items/layout/id,items/layout/name",
+  );
+  await context.sync();
+  const { layouts } = await readAllLayouts(context);
+  const [size] = await readEach(context, [presentation], (p) => {
+    const setup = p.pageSetup.load("slideWidth,slideHeight");
+    return () => ({ width: setup.slideWidth, height: setup.slideHeight });
+  });
+  const slideSize = size && !failed(size) ? size : null;
+  const order = slides.items.map((slide) => slide.id);
+  const byId = new Map(slides.items.map((slide) => [slide.id, slide]));
+  const position = (slideId: string) => order.indexOf(slideId) + 1;
+  const oldPosition = (slideId: string) => draft.before.indexOf(slideId) + 1;
+  const layoutName = (slideId: string) => byId.get(slideId)?.layout.name ?? "";
+
+  const changed: string[] = [];
+  const leftOut: string[] = [];
+  const warnings: string[] = [];
+  const reports: PowerPointSlideReport[] = [];
+  const checked: { slideId: string; layoutId: string }[] = [];
+  const fills: { slideId: string; fill: DraftOp & { op: "add_slide" } }[] = [];
+
+  for (const op of ops) {
+    const done = ran.has(op.index);
+    switch (op.op) {
+      case "insert_slides":
+      case "replace_slide":
+      case "add_slide": {
+        const keys = Array.from(
+          { length: op.op === "insert_slides" ? op.file.slideCount : 1 },
+          (_, k) => newSlideKey(op.index, k),
+        );
+        const made = keys.flatMap((key) => {
+          const slideId = ids.get(key);
+          return slideId && byId.has(slideId) ? [slideId] : [];
+        });
+        if (made.length < keys.length) {
+          const what =
+            op.op === "add_slide"
+              ? "the new slide was not added"
+              : "the file was not inserted";
+          leftOut.push(
+            op.op === "replace_slide"
+              ? `slide ${oldPosition(op.slideId)}: not replaced`
+              : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: ${what}`,
+          );
+        }
+        if (
+          op.op === "replace_slide" &&
+          made.length > 0 &&
+          byId.has(op.slideId)
+        )
+          leftOut.push(
+            `slide ${oldPosition(op.slideId)}: the old slide is still there`,
+          );
+        const change =
+          op.op === "insert_slides"
+            ? "inserted"
+            : op.op === "add_slide"
+              ? "added"
+              : "replaced";
+        for (const slideId of made) {
+          const layoutOk = byId.get(slideId)?.layout.id === op.layout.id;
+          if (!layoutOk)
+            leftOut.push(
+              `slide ${position(slideId)}: layout ${op.layout.name} not applied`,
+            );
+          changed.push(
+            change === "replaced"
+              ? `slide ${position(slideId)}: replaced, layout ${layoutName(slideId)}`
+              : `slide ${position(slideId)} (new): ${change}, layout ${layoutName(slideId)}`,
+          );
+          reports.push({
+            id: slideId,
+            position: position(slideId),
+            change,
+            layout: layoutName(slideId),
+          });
+          checked.push({ slideId, layoutId: op.layout.id });
+          if (op.op === "add_slide") fills.push({ slideId, fill: op });
+        }
+        break;
+      }
+      case "delete_slide":
+        if (byId.has(op.slideId))
+          leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
+        else changed.push(`slide ${oldPosition(op.slideId)}: deleted`);
+        break;
+      case "move_slide":
+        if (done && byId.has(op.slideId)) {
+          changed.push(
+            `slide ${position(op.slideId)}: moved from ${oldPosition(op.slideId)}`,
+          );
+          reports.push({
+            id: op.slideId,
+            position: position(op.slideId),
+            change: "moved",
+            layout: layoutName(op.slideId),
+          });
+        } else leftOut.push(`slide ${oldPosition(op.slideId)}: not moved`);
+        break;
+      case "change_layout":
+        if (byId.get(op.slideId)?.layout.id === op.layout.id) {
+          changed.push(
+            `slide ${position(op.slideId)}: layout ${op.layout.name}`,
+          );
+          reports.push({
+            id: op.slideId,
+            position: position(op.slideId),
+            change: "layout",
+            layout: op.layout.name,
+          });
+          checked.push({ slideId: op.slideId, layoutId: op.layout.id });
+        } else
+          leftOut.push(
+            `slide ${oldPosition(op.slideId)}: layout ${op.layout.name} not applied`,
+          );
+        break;
+    }
+  }
+
+  const placements = placementsOf(ops);
+  const intended = intendedOrder(
+    live,
+    placements,
+    (key) => ids.get(key) ?? key,
+  );
+  const orderOk =
+    intended.length === order.length &&
+    intended.every((slideId, i) => order[i] === slideId);
+  if (!orderOk && leftOut.length === 0)
+    leftOut.push("the slide order differs from the one intended");
+
+  const reads = await readSlides(
+    context,
+    checked.map(({ slideId }) => presentation.slides.getItem(slideId)),
+  );
+  let followUp = false;
+  checked.forEach(({ slideId, layoutId }, i) => {
+    const read = reads[i];
+    const report = reports.find(
+      (item) => item.id === slideId && item.change !== "moved",
+    );
+    if (!read || !report) return;
+    const { checks, followUp: flag } = checksOf(
+      read,
+      draft.analyses.get(layoutId),
+      slideSize,
+    );
+    report.checks = checks;
+    followUp ||= flag;
+    const fill = fills.find((item) => item.slideId === slideId)?.fill;
+    if (!fill) return;
+    const map = onSlide(
+      draft.analyses.get(layoutId)?.placeholders ?? [],
+      placeholdersOf(read.shapes),
+    );
+    for (const entry of fill.fill) {
+      const shape = map.get(entry.placeholder);
+      if (entry.text !== "" && (!shape || read.texts.get(shape) !== entry.text))
+        leftOut.push(
+          `slide ${position(slideId)} (new): placeholder ${entry.key} not filled`,
+        );
+    }
+  });
+
+  const countsAfter = layoutCounts(layouts);
+  for (const [masterId, after] of countsAfter) {
+    const grown = after - (countsBefore.get(masterId) ?? 0);
+    if (grown > 0) {
+      const name =
+        layouts.find(({ master }) => master.id === masterId)?.master.name ?? "";
+      warnings.push(
+        `The inserted file added ${plural(grown, "layout")} to the master ${name}; Office.js cannot remove layouts.`,
+      );
+      followUp = true;
+    }
+  }
+
+  const verified = leftOut.length === 0 && !writeError;
+  const status: PowerPointApplyStatus = verified ? "applied" : "partial";
+  return {
+    status,
+    verified,
+    changed: changed.slice(0, MAX_LISTED),
+    left_out: leftOut.slice(0, MAX_LISTED),
+    warnings,
+    undo_steps: committed,
+    needs_follow_up: !verified || followUp,
+    reason: writeError
+      ? `host_error:${writeError.phase}`
+      : verified
+        ? null
+        : "not_verified",
+    slides: reports.slice(0, MAX_LISTED),
+  };
+}

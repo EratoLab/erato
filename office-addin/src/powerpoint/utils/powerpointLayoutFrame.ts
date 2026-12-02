@@ -57,7 +57,7 @@ const CONTENT_TYPES = new Set([
 /** A small one of these under the title belongs to the title band; only content types make the content area. */
 const FIELD_TYPES = new Set([...CONTENT_TYPES, "Subtitle"]);
 const SUBTITLE_TYPES = new Set(["Body", "Content", "Subtitle"]);
-const FOOTER_KINDS: Record<string, string> = {
+export const FOOTER_KINDS: Record<string, string> = {
   Footer: "footer",
   Date: "date",
   SlideNumber: "slideNumber",
@@ -73,6 +73,9 @@ const MARGIN_SHARE = 0.05;
 const MAX_ZONES = 16;
 const SAME_BOX_PT = 1;
 const MIN_FREE_PT = 72;
+const MIN_COLLISION_PT2 = 1;
+const MIN_OFF_SLIDE_PT = 0.5;
+const MAX_REPORTED = 10;
 
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
@@ -83,7 +86,7 @@ const heightOverlap = (a: Box, b: Box) =>
   Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top);
 const taller = (a: Box, b: Box) => (b.height > a.height ? b : a);
 
-function overlapArea(a: Box, b: Box): number {
+export function overlapArea(a: Box, b: Box): number {
   const w = widthOverlap(a, b);
   const h = heightOverlap(a, b);
   return w > 0 && h > 0 ? w * h : 0;
@@ -233,7 +236,7 @@ export function layoutFrame(
   slide: Size,
   allPlaceholders: readonly FramePlaceholder[],
   graphics: readonly Zone[],
-): { frame: LayoutFrame | null; zonesLeftOut: number } {
+): { frame: LayoutFrame | null; zones: Zone[]; zonesLeftOut: number } {
   if (
     allPlaceholders.some(
       (p) =>
@@ -242,7 +245,7 @@ export function layoutFrame(
         (TITLE_PLACEHOLDER_TYPES.has(p.type) || FIELD_TYPES.has(p.type)),
     )
   )
-    return { frame: null, zonesLeftOut: 0 };
+    return { frame: null, zones: [], zonesLeftOut: 0 };
   const placeholders = allPlaceholders.filter((p) => isPlaced(p.box));
   const slideArea = area({ left: 0, top: 0, ...slide });
   const titleRead = placeholders.find(
@@ -317,6 +320,53 @@ export function layoutFrame(
         kind,
       })),
     },
+    zones,
     zonesLeftOut,
+  };
+}
+
+export interface CheckedShape {
+  name: string;
+  /** Office.js placeholder type; null for other shapes or where unknown. */
+  type: string | null;
+  box: Box;
+}
+
+/** Shapes in a keep-out zone, and shapes reaching past the slide's edges. */
+export function slideChecks(
+  shapes: readonly CheckedShape[],
+  zones: readonly Zone[],
+  slide: Size | null,
+) {
+  const collisions: { shape: string; kind: string; areaPt2: number }[] = [];
+  const offSlide: { shape: string; byPt: Record<string, number> }[] = [];
+  for (const shape of shapes) {
+    if (shape.type && FOOTER_KINDS[shape.type]) continue;
+    for (const zone of zones) {
+      const overlap = overlapArea(shape.box, zone.box);
+      if (overlap >= MIN_COLLISION_PT2)
+        collisions.push({
+          shape: shape.name,
+          kind: zone.kind,
+          areaPt2: Math.round(overlap),
+        });
+    }
+    if (!slide) continue;
+    const byPt = Object.fromEntries(
+      Object.entries({
+        left: -shape.box.left,
+        top: -shape.box.top,
+        right: right(shape.box) - slide.width,
+        bottom: bottom(shape.box) - slide.height,
+      })
+        .filter(([, by]) => by > MIN_OFF_SLIDE_PT)
+        .map(([side, by]) => [side, Math.round(by * 10) / 10]),
+    );
+    if (Object.keys(byPt).length > 0)
+      offSlide.push({ shape: shape.name, byPt });
+  }
+  return {
+    collisions: collisions.slice(0, MAX_REPORTED),
+    offSlide: offSlide.slice(0, MAX_REPORTED),
   };
 }
