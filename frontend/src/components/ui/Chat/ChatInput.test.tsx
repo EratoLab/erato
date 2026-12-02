@@ -1649,6 +1649,7 @@ describe("ChatInput", () => {
 
         viewport.height = 456;
         act(() => viewport.dispatchEvent(new Event("resize")));
+        // At once: the claim comes with the commit that hid the form.
         expect(document.documentElement.dataset.virtualKeyboard).toBe(marked);
       },
     );
