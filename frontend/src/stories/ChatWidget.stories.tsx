@@ -1,4 +1,4 @@
-import { action } from "@storybook/addon-actions";
+import { action } from "storybook/actions";
 
 import { ChatWidget } from "../components/ui/Chat/ChatWidget";
 import { DefaultMessageControls } from "../components/ui/Message/DefaultMessageControls";

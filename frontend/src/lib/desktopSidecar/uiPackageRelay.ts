@@ -141,11 +141,11 @@ async function exclusively(
         ? ((globalThis.navigator.locks as LockManager | undefined) ?? null)
         : deps.locks;
     if (!locks) return await run();
-    return (await locks.request(
+    return await locks.request(
       UI_PACKAGE_RELAY_LOCK,
       { ifAvailable: true },
       (lock) => (lock ? run() : DECLINED),
-    )) as UiPackageRelayOutcome | typeof DECLINED;
+    );
   } finally {
     if (activeRelay === entry) activeRelay = undefined;
     settle();

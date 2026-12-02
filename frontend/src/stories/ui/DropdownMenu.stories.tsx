@@ -1,4 +1,4 @@
-import { within, userEvent } from "@storybook/test";
+import { within, userEvent } from "storybook/test";
 
 import { DropdownMenu } from "../../components/ui/Controls/DropdownMenu";
 import {

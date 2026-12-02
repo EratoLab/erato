@@ -1,10 +1,10 @@
+import { useState } from "react";
 import {
   expect,
   waitForElementToBeRemoved,
   within,
   userEvent,
-} from "@storybook/test";
-import { useState } from "react";
+} from "storybook/test";
 
 import { ChatHistorySidebar } from "../../components/ui/Chat/ChatHistorySidebar";
 import { FeatureConfigProvider } from "../../providers/FeatureConfigProvider";

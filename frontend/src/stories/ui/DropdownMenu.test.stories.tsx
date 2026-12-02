@@ -1,4 +1,4 @@
-import { expect, within, userEvent, waitFor } from "@storybook/test";
+import { expect, within, userEvent, waitFor } from "storybook/test";
 
 import { Default, WithDisabledItem } from "./DropdownMenu.stories";
 import { DropdownMenu } from "../../components/ui/Controls/DropdownMenu";

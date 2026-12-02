@@ -5703,7 +5703,7 @@ describe("the decision area of an MCP approval", () => {
     expect(facts).toHaveTextContent(
       "Ihre Organisation hat dieses Tool als destruktiv gekennzeichnet und verlangt jedes Mal eine Bestätigung.",
     );
-    expect(document.body.textContent?.match(/destruktiv/g)).toHaveLength(1);
+    expect(document.body.textContent.match(/destruktiv/g)).toHaveLength(1);
     expect(
       screen.getByTestId("action-confirmation-standing"),
     ).toHaveTextContent(/^Dieses Tool:Immer erlauben·Nie erlauben$/);

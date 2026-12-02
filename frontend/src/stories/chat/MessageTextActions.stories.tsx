@@ -1,5 +1,5 @@
-import { fn } from "@storybook/test";
 import { useEffect, useRef } from "react";
+import { fn } from "storybook/test";
 
 import { resolveMessageTextSelection } from "../../components/ui/Message/messageTextBlocks";
 import { MessageList } from "../../components/ui/MessageList/MessageList";

@@ -5,7 +5,7 @@ export function fakeWebLocks(held: ReadonlySet<string>): () => void {
     request: async (
       name: string,
       _options: LockOptions,
-      callback: LockGrantedCallback,
+      callback: LockGrantedCallback<unknown>,
     ) => callback(held.has(name) ? null : { name, mode: "exclusive" }),
   };
   Object.defineProperty(globalThis.navigator, "locks", {

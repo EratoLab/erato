@@ -563,7 +563,7 @@ describe("the shared playback context after a phone lock", () => {
     await vi.advanceTimersByTimeAsync(3000);
     vi.advanceTimersByTime(2500);
 
-    playback.state = "interrupted" as AudioContextState;
+    playback.state = "interrupted";
     expect(playbackPlays(playback as unknown as AudioContext)).toBe(false);
     expect(playback.suspend).toHaveBeenCalledTimes(3);
   });

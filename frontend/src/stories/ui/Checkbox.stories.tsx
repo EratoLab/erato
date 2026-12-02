@@ -1,5 +1,5 @@
-import { userEvent } from "@storybook/test";
 import { useState } from "react";
+import { userEvent } from "storybook/test";
 
 import { Checkbox } from "../../components/ui/Controls/Checkbox";
 

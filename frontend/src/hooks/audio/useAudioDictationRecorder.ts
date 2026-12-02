@@ -452,7 +452,7 @@ export function useAudioDictationRecorder({
    */
   const captureRef = useRef<object | null>(null);
   const shellInputStopRef = useRef<(() => void) | null>(null);
-  const audioLevelDataRef = useRef<Uint8Array | null>(null);
+  const audioLevelDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const audioFrameRef = useRef<number | null>(null);
   /**
    * Per-session speech-onset controller (detector + deferred-flip timer).

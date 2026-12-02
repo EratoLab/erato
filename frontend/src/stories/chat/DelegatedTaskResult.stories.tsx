@@ -1,5 +1,5 @@
-import { fn } from "@storybook/test";
 import { useEffect } from "react";
+import { fn } from "storybook/test";
 
 import { MessageList } from "../../components/ui/MessageList/MessageList";
 import { useGenerationStatusStore } from "../../hooks/chat/store/generationStatusStore";

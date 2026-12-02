@@ -598,7 +598,7 @@ describe("ClientOperationCoordinator executor stream", () => {
     const request = (
       name: string,
       options: LockOptions,
-      callback: LockGrantedCallback,
+      callback: LockGrantedCallback<unknown>,
     ) =>
       new Promise<unknown>((resolve, reject) => {
         const mode = options.mode ?? "exclusive";

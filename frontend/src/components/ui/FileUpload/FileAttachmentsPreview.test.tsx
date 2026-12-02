@@ -338,7 +338,7 @@ describe("inside the composer's shared staged area", () => {
         ),
       ];
       const tileOf = (name: string) =>
-        tiles.find((tile) => tile.textContent?.includes(name))!;
+        tiles.find((tile) => tile.textContent.includes(name))!;
       expect(tileOf("recording-a")).toHaveAttribute("data-status", "busy");
       expect(tileOf("recording-a")).toHaveTextContent("Transcribing…");
       expect(tileOf("recording-b")).toHaveAttribute("data-status", "error");

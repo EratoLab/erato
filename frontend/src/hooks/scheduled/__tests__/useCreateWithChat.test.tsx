@@ -64,8 +64,8 @@ describe("useCreateWithChat", () => {
     act(() => screen.getByRole("button", { name: "create" }).click());
 
     expect(screen.getByTestId("path")).toHaveTextContent("/chat/new");
-    expect(
-      JSON.parse(screen.getByTestId("preset").textContent ?? "null"),
-    ).toEqual({ facetIds: ["schedule"] });
+    expect(JSON.parse(screen.getByTestId("preset").textContent)).toEqual({
+      facetIds: ["schedule"],
+    });
   });
 });

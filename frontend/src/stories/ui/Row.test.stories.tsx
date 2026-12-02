@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor, within } from "@storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { Row, ROW_ITEM_SELECTOR } from "../../components/ui/Controls/Row";
 

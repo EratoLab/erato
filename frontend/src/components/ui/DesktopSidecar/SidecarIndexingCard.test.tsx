@@ -384,7 +384,7 @@ describe("mailbox status rendering", () => {
     renderControls();
     const row = screen
       .getAllByRole("listitem")
-      .find((entry) => entry.textContent?.includes("shared@example.com"));
+      .find((entry) => entry.textContent.includes("shared@example.com"));
     if (!row) throw new Error("Shared mailbox row missing");
     expect(row).not.toHaveTextContent(counts);
     return within(row);

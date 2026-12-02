@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
-import { action } from "@storybook/addon-actions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { action } from "storybook/actions";
 
 import { ChatInput } from "@/components/ui/Chat/ChatInput";
 import { DefaultMessageControls } from "@/components/ui/Message/DefaultMessageControls";

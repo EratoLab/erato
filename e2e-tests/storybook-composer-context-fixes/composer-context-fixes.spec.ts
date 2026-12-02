@@ -198,11 +198,12 @@ test.describe("pinned group action", () => {
         HEADER_ACTIONS,
         theme,
       );
-      const ratio = await page
-        .getByRole("button", { name: removeName })
-        .evaluate(contrastOf);
-      console.log(`pinned Remove in ${theme}: ${ratio.toFixed(2)}:1`);
-      expect(ratio).toBeGreaterThanOrEqual(4.5);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      // The button transitions from the initial palette when the theme mounts.
+      const remove = page.getByRole("button", { name: removeName });
+      await expect
+        .poll(() => remove.evaluate(contrastOf))
+        .toBeGreaterThanOrEqual(4.5);
     });
   }
 });

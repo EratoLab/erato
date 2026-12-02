@@ -211,7 +211,7 @@ function linkTextNamesOtherAddress(link: Element, href: string): boolean {
       element.after(" ");
     }
   });
-  const text = (copy.textContent ?? "").replace(UNSEEN_IN_ADDRESS_RE, "");
+  const text = copy.textContent.replace(UNSEEN_IN_ADDRESS_RE, "");
   const words = text.split(/\s+/).map(trimEdgePunctuation).filter(Boolean);
   if (/^(?:\+|0|\()[\d\s()./-]{4,}$/.test(text.trim())) {
     // A phone number as text promises a call to that number.
@@ -268,7 +268,7 @@ function cleanLinks(body: HTMLElement, isGrowing: boolean): void {
   // While a draft streams, its last link can still be growing.
   const growing = isGrowing ? links.at(-1) : undefined;
   links.forEach((link) => {
-    if (!link.textContent?.trim()) {
+    if (!link.textContent.trim()) {
       link.remove();
       return;
     }

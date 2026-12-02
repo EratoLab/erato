@@ -151,7 +151,7 @@ describe("the change card", () => {
     expect(notes).not.toHaveTextContent("replaces the current list");
     expect(notes).toHaveTextContent("Old values are from earlier in this chat");
     const scroll = screen.getByTestId("tool-call-gist-scroll");
-    const text = scroll.textContent ?? "";
+    const text = scroll.textContent;
     expect(text.indexOf("Emptied")).toBeLessThan(text.indexOf("Field 1"));
   });
 

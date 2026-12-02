@@ -98,7 +98,7 @@ const chipFailures = (
   }
   const failures: string[] = [];
 
-  const text = open.textContent ?? "";
+  const text = open.textContent;
   if (!text.includes(item.label)) {
     failures.push(`${name}: the face does not show the item's label`);
   }
@@ -139,7 +139,7 @@ const chipFailures = (
 
   const stateText = open
     .querySelector('[data-ui="composer-context-chip-state"]')
-    ?.textContent?.trim();
+    ?.textContent.trim();
   if (!stateText) {
     failures.push(`${name}: the open button does not say the chip's state`);
   }

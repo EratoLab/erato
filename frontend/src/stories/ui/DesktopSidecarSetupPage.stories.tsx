@@ -1,6 +1,6 @@
-import { userEvent, within } from "@storybook/test";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { userEvent, within } from "storybook/test";
 
 import { distributionQuery } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import DesktopSidecarSetupPage from "@/pages/DesktopSidecarSetupPage";

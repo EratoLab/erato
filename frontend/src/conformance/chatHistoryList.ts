@@ -80,7 +80,7 @@ const rowLabel = (container: HTMLElement) => {
 };
 
 const text = (container: HTMLElement, testId: string) =>
-  container.querySelector(`[data-testid="${testId}"]`)?.textContent?.trim() ??
+  container.querySelector(`[data-testid="${testId}"]`)?.textContent.trim() ??
   null;
 
 /**

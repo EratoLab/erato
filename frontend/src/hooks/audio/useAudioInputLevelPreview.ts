@@ -82,7 +82,7 @@ export function useAudioInputLevelPreview({
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const levelDataRef = useRef<Uint8Array | null>(null);
+  const levelDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const rafRef = useRef<number | null>(null);
   // Running peak envelope for the adaptive auto-gain (reset on each start).
   const peakEnvelopeRef = useRef(0);

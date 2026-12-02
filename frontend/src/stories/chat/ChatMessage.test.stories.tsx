@@ -1,4 +1,4 @@
-import { expect, within, userEvent } from "@storybook/test";
+import { expect, within, userEvent } from "storybook/test";
 
 import { extractTextFromContent } from "@/utils/adapters/contentPartAdapter";
 

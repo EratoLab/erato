@@ -1,7 +1,7 @@
-import { action } from "@storybook/addon-actions";
-import { userEvent, within } from "@storybook/test";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { action } from "storybook/actions";
+import { userEvent, within } from "storybook/test";
 
 import { ChatHistorySidebar } from "@/components/ui";
 import {

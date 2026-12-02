@@ -1,6 +1,6 @@
-import { action } from "@storybook/addon-actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { action } from "storybook/actions";
 
 import { MessageContent } from "@/components/ui/Message/MessageContent";
 import { ReminderConfirmationCardView } from "@/components/ui/Scheduled/ReminderConfirmationCard";

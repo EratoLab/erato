@@ -36,7 +36,6 @@ Default implementation of message controls with permission-based visibility.
     showOnHover: {
       control: "boolean",
       description: "Whether controls should only show on hover",
-      defaultValue: false,
     },
     messageType: {
       control: "radio",

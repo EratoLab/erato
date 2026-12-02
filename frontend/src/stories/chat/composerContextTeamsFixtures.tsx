@@ -1,4 +1,3 @@
-import { action } from "@storybook/addon-actions";
 import {
   useCallback,
   useEffect,
@@ -8,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { action } from "storybook/actions";
 
 import { ChatInput } from "@/components/ui/Chat/ChatInput";
 import { Button } from "@/components/ui/Controls/Button";
@@ -260,7 +260,7 @@ function TeamsAnnouncementLog() {
         const text =
           document
             .querySelector(selector)
-            ?.textContent?.replace(/\u200b/g, "")
+            ?.textContent.replace(/\u200b/g, "")
             .trim() ?? "";
         if (text && text !== lastRef.current.get(selector)) {
           setEntries((current) => [text, ...current].slice(0, 6));

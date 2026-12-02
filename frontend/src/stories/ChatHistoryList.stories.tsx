@@ -1,5 +1,5 @@
-import { action } from "@storybook/addon-actions";
 import { useEffect } from "react";
+import { action } from "storybook/actions";
 
 import { ChatHistoryList } from "../components/ui/Chat/ChatHistoryList";
 import { useConfirmationRegistryStore } from "../hooks/chat/store/confirmationRegistryStore";

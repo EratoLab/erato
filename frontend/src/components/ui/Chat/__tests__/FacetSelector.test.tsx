@@ -171,7 +171,7 @@ describe("FacetSelector", () => {
       );
 
       const chip = screen.getByTestId(`selected-facet-${facet.id}`);
-      expect(chip.textContent?.includes("Web search")).toBe(labelled);
+      expect(chip.textContent.includes("Web search")).toBe(labelled);
     },
   );
 

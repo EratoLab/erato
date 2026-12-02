@@ -157,7 +157,7 @@ describe("ComposerNoticeView", () => {
     spoken
       .querySelectorAll('[aria-hidden="true"]')
       .forEach((node) => node.remove());
-    expect(spoken.textContent?.trim()).toBe("Reading comments…");
+    expect(spoken.textContent.trim()).toBe("Reading comments…");
     const text = screen.getByText("Reading comments…", { exact: false });
 
     rerender(

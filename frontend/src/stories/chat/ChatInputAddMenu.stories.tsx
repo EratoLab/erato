@@ -1,5 +1,5 @@
-import { action } from "@storybook/addon-actions";
 import { useState } from "react";
+import { action } from "storybook/actions";
 
 import { ChatInputAddMenu } from "../../components/ui/Chat/ChatInputAddMenu";
 import { buildAssistantMentionSection } from "../../components/ui/Chat/assistantMentionSection";
@@ -250,8 +250,8 @@ export const Disabled: Story = {
 
 export const Mobile: Story = {
   render: () => <InteractiveMenu initialChecked={["web", "research"]} />,
-  parameters: {
-    viewport: { defaultViewport: "mobile" },
+  globals: {
+    viewport: { value: "mobile", isRotated: false },
   },
 };
 
@@ -292,7 +292,7 @@ function ModelSubmenuMenu() {
 export const ModelSubmenu: Story = {
   name: "Model as a sub-menu",
   render: () => <ModelSubmenuMenu />,
-  parameters: {
-    viewport: { defaultViewport: "mobile" },
+  globals: {
+    viewport: { value: "mobile", isRotated: false },
   },
 };

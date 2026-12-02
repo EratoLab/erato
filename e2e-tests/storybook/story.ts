@@ -21,7 +21,7 @@ export const stories = (Object.values(index.entries) as Story[]).filter(
 
 export async function renderStory(page: Page, id: string) {
   await page.goto(`/iframe.html?id=${encodeURIComponent(id)}&viewMode=story`);
-  // Storybook 8 retains the last event even if play finished during navigation.
+  // Storybook retains the last event even if play finished during navigation.
   const result = await page.waitForFunction(() => {
     const channel = (
       window as typeof window & {

@@ -1,10 +1,10 @@
-import { action } from "@storybook/addon-actions";
 import {
   QueryClient,
   QueryClientProvider,
   QueryCache,
 } from "@tanstack/react-query";
 import { useState } from "react";
+import { action } from "storybook/actions";
 
 import { Chat } from "../../components/ui/Chat/Chat";
 import { MockDataGenerator } from "../../mocks/mockDataGenerator";

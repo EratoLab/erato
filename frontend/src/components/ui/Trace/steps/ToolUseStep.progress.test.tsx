@@ -105,7 +105,7 @@ describe("progress text from any writer", () => {
     renderProgress(`<img src=x onerror=alert(1)>${"😀".repeat(1_000_000)}`);
 
     const shown = screen.getByText(/^<img src=x onerror=alert\(1\)>/);
-    expect(Array.from(shown.textContent ?? "")).toHaveLength(200);
+    expect(Array.from(shown.textContent)).toHaveLength(200);
     expect(shown.getAttribute("title")).toBe(shown.textContent);
     expect(document.querySelector("img")).toBeNull();
   });

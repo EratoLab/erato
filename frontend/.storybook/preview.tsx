@@ -18,7 +18,7 @@ import type {
 import { FeatureConfigProvider } from "../src/providers/FeatureConfigProvider";
 import { RootProvider } from "../src/providers/RootProvider";
 import { defaultTheme, darkTheme } from "../src/config/theme";
-import { themes as storybookThemes } from "@storybook/theming";
+import { themes as storybookThemes } from "storybook/theming";
 import type { Decorator } from "@storybook/react";
 
 // I18n imports
@@ -277,11 +277,16 @@ const VIEWPORTS = {
 
 const preview: Preview = {
   loaders: [loadLocale],
+  initialGlobals: {
+    theme: "light",
+    textSize: "default",
+    systemGlass: "off",
+    locale: "en",
+  },
   globalTypes: {
     theme: {
       name: "Theme",
       description: "Global theme for components",
-      defaultValue: "light",
       toolbar: {
         // The icon for the toolbar item
         icon: "circlehollow",
@@ -297,7 +302,6 @@ const preview: Preview = {
     textSize: {
       name: "Text size",
       description: "User text-size preference (root font-size scale)",
-      defaultValue: "default",
       toolbar: {
         icon: "zoom",
         items: [
@@ -312,7 +316,6 @@ const preview: Preview = {
     systemGlass: {
       name: "System glass",
       description: "Inside an app with system glass (html[data-system-glass])",
-      defaultValue: "off",
       toolbar: {
         icon: "mobile",
         items: [
@@ -325,7 +328,6 @@ const preview: Preview = {
     locale: {
       name: "Locale",
       description: "Global locale for internationalization",
-      defaultValue: "en",
       toolbar: {
         icon: "globe",
         items: [
@@ -368,7 +370,7 @@ const preview: Preview = {
       theme: storybookThemes.light,
     },
     viewport: {
-      viewports: VIEWPORTS,
+      options: VIEWPORTS,
     },
     backgrounds: {
       disable: true, // Disable the backgrounds addon as we'll handle it with themes

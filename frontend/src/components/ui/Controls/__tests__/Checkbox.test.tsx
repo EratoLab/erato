@@ -1,6 +1,6 @@
-import { userEvent } from "@storybook/test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createRef, useState } from "react";
+import { userEvent } from "storybook/test";
 import { describe, expect, it, vi } from "vitest";
 
 import { Checkbox } from "../Checkbox";

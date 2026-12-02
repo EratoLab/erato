@@ -131,8 +131,8 @@ export function holdSharedStream({
     const queue = () => {
       if (ended || turn) return;
       const current = (turn = new AbortController());
-      void locks
-        .request(name, { signal: current.signal }, async () => {
+      void Promise.resolve(
+        locks.request(name, { signal: current.signal }, async () => {
           if (current.signal.aborted || (!inUse && (await isWanted())))
             return true;
           holding = true;
@@ -143,19 +143,19 @@ export function holdSharedStream({
             holding = false;
           }
           return current.signal.aborted;
-        })
-        .then(
-          (again: boolean) => {
-            turn = undefined;
-            if (!again) {
-              finish();
-              return;
-            }
-            mark();
-            queue();
-          },
-          () => finish(),
-        );
+        }),
+      ).then(
+        (again: boolean) => {
+          turn = undefined;
+          if (!again) {
+            finish();
+            return;
+          }
+          mark();
+          queue();
+        },
+        () => finish(),
+      );
     };
     const connection = signals.connect(
       () => {
