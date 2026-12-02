@@ -111,6 +111,80 @@ const HALLUCINATION_LOOP_ERROR_DESCRIPTION: &str =
 const PROMPT_INJECTION_FILTER_ERROR_DESCRIPTION: &str =
     "The request was filtered because it matched a configured prompt injection guardrail.";
 
+/// Reassemble parked parallel calls before restoring the provider's original IDs.
+fn restore_gemini_batch(
+    request: &mut ChatRequest,
+    batch: &crate::models::message::GeminiCallBatch,
+) {
+    let mut calls = HashMap::new();
+    let mut responses = HashMap::new();
+    let ids: HashSet<_> = batch
+        .calls
+        .iter()
+        .map(|saved| saved.call_id.as_str())
+        .collect();
+    let mut first_call = None;
+    let mut consumed = HashSet::new();
+    for (index, message) in request.messages.iter().enumerate() {
+        let parts = message.content.parts();
+        if parts.is_empty()
+            || !parts.iter().all(|part| match part {
+                GenAiContentPart::ToolCall(call) => ids.contains(call.call_id.as_str()),
+                GenAiContentPart::ToolResponse(response) => ids.contains(response.call_id.as_str()),
+                _ => false,
+            })
+        {
+            continue;
+        }
+        consumed.insert(index);
+        for part in parts {
+            match part {
+                GenAiContentPart::ToolCall(call) => {
+                    first_call.get_or_insert(index);
+                    calls.insert(call.call_id.as_str(), call.clone());
+                }
+                GenAiContentPart::ToolResponse(response) => {
+                    responses.insert(response.call_id.as_str(), response.clone());
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    let Some(first_call) = first_call else { return };
+    let mut ordered_calls = Vec::new();
+    let mut ordered_results = Vec::new();
+    for saved in &batch.calls {
+        let (Some(mut call), Some(response)) = (
+            calls.remove(saved.call_id.as_str()),
+            responses.remove(saved.call_id.as_str()),
+        ) else {
+            return;
+        };
+        call.thought_signatures
+            .clone_from(&saved.thought_signatures);
+        ordered_calls.push(call);
+        ordered_results.push(response);
+    }
+    let mut messages = Vec::with_capacity(request.messages.len());
+    let mut pair = vec![
+        GenAiChatMessage::from(ordered_calls),
+        GenAiChatMessage {
+            role: ChatRole::Tool,
+            content: MessageContent::from_tool_responses(ordered_results),
+            options: None,
+        },
+    ];
+    for (index, message) in request.messages.drain(..).enumerate() {
+        if index == first_call {
+            messages.append(&mut pair);
+        }
+        if !consumed.contains(&index) {
+            messages.push(message);
+        }
+    }
+    request.messages = messages;
+}
+
 fn is_openai_responses_provider_kind(provider_kind: &str) -> bool {
     matches!(provider_kind, "openai_responses" | "azure_openai_responses")
 }
@@ -8109,6 +8183,8 @@ async fn stream_generate_chat_completion<'a>(
         );
     }
     let mut submission_attempts = consumption.submission_attempts;
+    let mut gemini_call_batches = consumption.gemini_call_batches;
+    let resumed_batch_count = gemini_call_batches.len();
     let mut tool_charges = consumption.tool_charges;
     let mut chained_applies = consumption.chained_applies;
     let mut chained_applies_run = consumption.chained_applies_run;
@@ -8149,6 +8225,11 @@ async fn stream_generate_chat_completion<'a>(
     } else {
         None
     };
+    let gemini_model = chat_provider_id
+        .or(fallback_chat_provider_id)
+        .map(|id| app_state.config.get_chat_provider(id))
+        .filter(|provider| matches!(provider.provider_kind.as_str(), "gemini" | "vertex_ai"))
+        .map(|provider| provider.model_name.as_str());
     let hallucination_suppression_config = chat_provider_id
         .or(fallback_chat_provider_id)
         .map(|provider_id| {
@@ -8225,6 +8306,7 @@ async fn stream_generate_chat_completion<'a>(
     macro_rules! turn_consumption {
         () => {
             crate::services::client_operations::TurnConsumption {
+                gemini_call_batches: gemini_call_batches.clone(),
                 model_turns: current_turn,
                 tool_calls: current_tool_call_count,
                 server_tool_calls: task_server_tool_calls,
@@ -12604,6 +12686,13 @@ async fn stream_generate_chat_completion<'a>(
         };
         let connect = crate::latency::stage("provider.connect", {
             let mut provider_chat_request = current_turn_chat_request.clone();
+            if let Some(model) = gemini_model {
+                for batch in &gemini_call_batches[..resumed_batch_count] {
+                    if batch.model == model {
+                        restore_gemini_batch(&mut provider_chat_request, batch);
+                    }
+                }
+            }
             restore_provider_tool_call_ids(&mut provider_chat_request);
             genai_client.exec_chat_stream(
                 "PLACEHOLDER_MODEL",
@@ -13454,6 +13543,18 @@ async fn stream_generate_chat_completion<'a>(
 
             if let Some(captured_tool_calls) = stream_end.captured_tool_calls() {
                 if !captured_tool_calls.is_empty() {
+                    if let Some(model) = gemini_model {
+                        gemini_call_batches.push(crate::models::message::GeminiCallBatch {
+                            model: model.to_owned(),
+                            calls: captured_tool_calls
+                                .iter()
+                                .map(|call| crate::models::message::GeminiCallReplay {
+                                    call_id: call.call_id.clone(),
+                                    thought_signatures: call.thought_signatures.clone(),
+                                })
+                                .collect(),
+                        });
+                    }
                     // Track tool names for Langfuse metadata
                     for tool_call in captured_tool_calls.iter() {
                         all_tool_names.insert(tool_call.fn_name.clone());
@@ -25457,7 +25558,7 @@ fn answers_now_with_a_pending_correction(
 /// submission still waits for its correction, which the choice leaves
 /// unresolved for the reason it gives.
 #[allow(clippy::too_many_arguments)]
-async fn end_at_budget_choice(
+async fn complete_parked_turn_without_model(
     task: &Arc<StreamingTask>,
     tx: Sender<Result<Event, Report>>,
     app_state: &AppState,
@@ -25466,7 +25567,7 @@ async fn end_at_budget_choice(
     message: &messages::Model,
     generation_parameters: &GenerationParameters,
     content: Vec<ContentPart>,
-    stopped: bool,
+    reason: crate::services::submission_correction::SubmissionReason,
 ) -> Result<(), Report> {
     let mut metadata = message
         .generation_metadata
@@ -25474,7 +25575,9 @@ async fn end_at_budget_choice(
         .and_then(|value| serde_json::from_value::<GenerationMetadata>(value.clone()).ok())
         .unwrap_or_default();
     metadata.continuation_in_flight = None;
-    metadata.was_aborted = stopped.then_some(true);
+    metadata.was_aborted = (reason
+        == crate::services::submission_correction::SubmissionReason::UserStopped)
+        .then_some(true);
     if let Some(correction) = generation_parameters
         .turn_consumption
         .submission_correction
@@ -25482,11 +25585,7 @@ async fn end_at_budget_choice(
         .filter(|correction| correction.pending())
     {
         let mut correction = correction.clone();
-        correction.stop(if stopped {
-            crate::services::submission_correction::SubmissionReason::UserStopped
-        } else {
-            crate::services::submission_correction::SubmissionReason::UserRequestedAnswer
-        });
+        correction.stop(reason);
         metadata.submission_outcome = Some(correction.outcome.clone());
         let mut consumption = generation_parameters.turn_consumption.clone();
         consumption.submission_correction = Some(correction);
@@ -25724,7 +25823,7 @@ pub(crate) async fn run_continuation(
         )
         .await?;
         if stopped {
-            return end_at_budget_choice(
+            return complete_parked_turn_without_model(
                 task,
                 tx,
                 app_state,
@@ -25733,7 +25832,7 @@ pub(crate) async fn run_continuation(
                 &message,
                 &generation_parameters,
                 parsed.content,
-                true,
+                crate::services::submission_correction::SubmissionReason::UserStopped,
             )
             .await;
         }
@@ -26796,7 +26895,7 @@ pub(crate) async fn run_continuation(
     // ends here once the tasks answered on the limit's stop have settled, on
     // that stop's continuation or on the one after a task that asked again.
     if answers_now_with_a_pending_correction(&parsed.content, &generation_parameters) {
-        return end_at_budget_choice(
+        return complete_parked_turn_without_model(
             task,
             tx,
             app_state,
@@ -26805,7 +26904,7 @@ pub(crate) async fn run_continuation(
             &message,
             &generation_parameters,
             parsed.content,
-            false,
+            crate::services::submission_correction::SubmissionReason::UserRequestedAnswer,
         )
         .await;
     }
@@ -27076,6 +27175,7 @@ async fn resume_parked_generation(
     )?;
     let chat_provider_id = generation_parameters
         .generation_chat_provider_id
+        .clone()
         .ok_or_else(|| eyre!("Interrupted message has no chat provider"))?;
     let allowlist = app_state
         .determine_chat_provider_allowlist_for_user(policy, &me_user.to_subject(), &me_user.groups)
@@ -27097,6 +27197,33 @@ async fn resume_parked_generation(
             .is_some_and(|allowed| !allowed.contains(&chat_provider_id))
     {
         return Err(eyre!("The original model is no longer authorized"));
+    }
+    let provider = app_state.config.get_chat_provider(&chat_provider_id);
+    // Older approval rows have the tool outcome but no per-call replay data.
+    if matches!(provider.provider_kind.as_str(), "vertex_ai" | "gemini")
+        && (provider.model_name.contains("gemini-3") || provider.model_name.contains("gemini-4"))
+        && !generation_parameters
+            .turn_consumption
+            .gemini_call_batches
+            .iter()
+            .any(|b| b.model == provider.model_name)
+        && parsed
+            .content
+            .iter()
+            .any(|p| matches!(p, ContentPart::ToolApprovalRequest(_)))
+    {
+        return complete_parked_turn_without_model(
+            task,
+            tx,
+            app_state,
+            policy,
+            me_user,
+            &message,
+            &generation_parameters,
+            parsed.content,
+            crate::services::submission_correction::SubmissionReason::ContextUnavailable,
+        )
+        .await;
     }
     let replayed_content_len = parsed.content.len();
     let mut retrieval_source = generation_input_messages.clone();
@@ -27153,7 +27280,6 @@ async fn resume_parked_generation(
             &mut retrieval_context,
         )
         .await?;
-    let provider = app_state.config.get_chat_provider(&chat_provider_id);
     let compat_omit_strict = crate::services::prompt_composition::build_model_settings_for_facets(
         &provider.model_settings,
         &app_state.config.facets,

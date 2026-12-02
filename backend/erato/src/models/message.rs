@@ -27,6 +27,20 @@ pub struct TurnReasoningSettings {
     pub effort: Option<crate::config::ModelReasoningEffort>,
 }
 
+/// Provider-only replay data for one Gemini model response, in wire order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeminiCallBatch {
+    pub model: String,
+    pub calls: Vec<GeminiCallReplay>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeminiCallReplay {
+    pub call_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thought_signatures: Option<Vec<String>>,
+}
+
 /// Parameters used for generating a message
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerationParameters {

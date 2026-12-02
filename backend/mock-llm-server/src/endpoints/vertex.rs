@@ -11,8 +11,27 @@ use crate::{log, request_id::RequestId, responses::StreamAction};
 
 const VERTEX_CHUNK_DELAY_MS: u64 = 350;
 
+const APPROVAL_PROMPT: &str = "Run the signed approval batch";
+const APPROVAL_TOOLS: [&str; 3] = [
+    "read_approval_fixture",
+    "publish_approval_probe",
+    "read_approval_fixture",
+];
+
+fn approval_parts() -> Vec<Value> {
+    APPROVAL_TOOLS.iter().enumerate().map(|(index, name)| {
+        let mut part = json!({"functionCall": {"id": format!("approval-{index}"), "name": name, "args": {}}});
+        if index < 2 {
+            part["thoughtSignature"] = json!(format!("mock-approval-signature-{index}"));
+        }
+        part
+    }).collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VertexScenario {
+    ApprovalBatch,
+    ApprovalAnswer,
     MixedTextThenFunctionCall,
     PostToolFollowupText,
     GenericText,
@@ -40,6 +59,12 @@ pub async fn vertex_generate_content(
     })?;
 
     let scenario = detect_vertex_scenario(&request_json);
+    if scenario == VertexScenario::ApprovalAnswer && !valid_approval_replay(&request_json) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Invalid signed approval batch"})),
+        ));
+    }
     log::log_request(
         request_id.as_str(),
         "POST",
@@ -82,7 +107,48 @@ pub async fn vertex_generate_content(
     Ok(Sse::new(stream).into_response())
 }
 
+fn valid_approval_replay(request: &Value) -> bool {
+    let Some(messages) = request["contents"].as_array() else {
+        return false;
+    };
+    let Some(pair) = messages
+        .windows(2)
+        .find(|pair| pair[0]["role"] == "model" && pair[0]["parts"] == json!(approval_parts()))
+    else {
+        return false;
+    };
+    let Some(results) = pair[1]["parts"].as_array() else {
+        return false;
+    };
+    pair[1]["role"] == "user"
+        && results.len() == APPROVAL_TOOLS.len()
+        && results
+            .iter()
+            .zip(APPROVAL_TOOLS)
+            .enumerate()
+            .all(|(index, (part, name))| {
+                part["functionResponse"]["id"] == format!("approval-{index}")
+                    && part["functionResponse"]["name"] == name
+                    && part.get("thoughtSignature").is_none()
+            })
+}
+
 fn detect_vertex_scenario(request: &Value) -> VertexScenario {
+    let latest_user_text = request["contents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter(|m| m["role"] == "user")
+        .flat_map(|m| m["parts"].as_array().into_iter().flatten())
+        .find_map(|p| p["text"].as_str());
+    if latest_user_text.is_some_and(|text| text.contains(APPROVAL_PROMPT)) {
+        return if has_function_response(request, "publish_approval_probe") {
+            VertexScenario::ApprovalAnswer
+        } else {
+            VertexScenario::ApprovalBatch
+        };
+    }
     if has_function_response(request, "list_files") {
         return VertexScenario::PostToolFollowupText;
     }
@@ -100,6 +166,19 @@ fn detect_vertex_scenario(request: &Value) -> VertexScenario {
 
 fn build_vertex_chunks(request: &Value, scenario: VertexScenario) -> Vec<Value> {
     match scenario {
+        VertexScenario::ApprovalBatch | VertexScenario::ApprovalAnswer => {
+            let parts = if scenario == VertexScenario::ApprovalBatch {
+                approval_parts()
+            } else {
+                let allowed = request.to_string().contains("approval probe published");
+                vec![
+                    json!({"text": if allowed { "The approval probe was published." } else { "The approval probe was refused." }}),
+                ]
+            };
+            vec![
+                json!({"candidates":[{"content":{"role":"model","parts":parts},"finishReason":"STOP"}]}),
+            ]
+        }
         VertexScenario::MixedTextThenFunctionCall => {
             vec![
                 json!({
@@ -328,6 +407,32 @@ fn extract_first_user_text(request: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn approval_followup_requires_original_call_signatures_and_pairing() {
+        let results: Vec<_> = APPROVAL_TOOLS.iter().enumerate().map(|(index,name)|
+            json!({"functionResponse":{"name":name,"id":format!("approval-{index}")}})
+        ).collect();
+        let request = json!({"contents":[{"role":"model","parts":approval_parts()},{"role":"user","parts":results}]});
+        assert!(valid_approval_replay(&request));
+        for misplaced in [None, Some("changed"), Some("mock-approval-signature-1")] {
+            let mut invalid = request.clone();
+            invalid["contents"][0]["parts"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("thoughtSignature");
+            if let Some(signature) = misplaced {
+                invalid["contents"][0]["parts"][0]["thoughtSignature"] = json!(signature);
+            }
+            assert!(!valid_approval_replay(&invalid));
+        }
+        let mut invalid = request;
+        invalid["contents"][1]["parts"]
+            .as_array_mut()
+            .unwrap()
+            .swap(0, 2);
+        assert!(!valid_approval_replay(&invalid));
+    }
 
     #[test]
     fn detects_initial_mixed_text_and_tool_call_scenario() {

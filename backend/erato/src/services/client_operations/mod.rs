@@ -415,6 +415,8 @@ pub fn registry(config: &crate::config::AppConfig) -> Result<OperationRegistry, 
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnConsumption {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gemini_call_batches: Vec<crate::models::message::GeminiCallBatch>,
     pub model_turns: usize,
     pub tool_calls: u32,
     pub server_tool_calls: u32,
