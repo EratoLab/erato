@@ -74,6 +74,7 @@ import {
 } from "./shellVoiceAudio";
 import { markSpeechEnded, microphoneOpened } from "./speechEnd";
 import {
+  OVER_VOICE_BURST_QUIET_MS,
   overVoiceGate,
   overVoiceStep,
   resolveOverVoiceMinSpeechMs,
@@ -115,6 +116,18 @@ type OverVoiceHold = {
   gate: OverVoiceGate;
   /** The voice is silent for a stretch of speech not confirmed yet. */
   paused: boolean;
+  /** A word too short to confirm may be a turn of its own (`DictationTurn`). */
+  bursts: boolean;
+  /**
+   * Such a word was heard and the voice waits whether the person goes on:
+   * the audio since the word began, and the quiet since it ended.
+   */
+  pendingBurst?: { heardMs: number; quietMs: number };
+  /**
+   * Released for a word too short to confirm: the turn is that word, from
+   * this long ago, and ends with it.
+   */
+  burstMs?: number;
   /** Lets the voice go on should the detector's frames stop meanwhile. */
   watchdog?: ReturnType<typeof setTimeout>;
   waiter?: (reason: "speech" | "voice_ended") => void;
@@ -180,6 +193,12 @@ export type DictationTurn = {
    * own rules answer "mhm" as listening.
    */
   keepHesitations?: boolean;
+  /**
+   * Over the voice, a word too short to confirm is a turn of its own whose
+   * words decide; true unless said otherwise. Not for a card: its answer is
+   * no burst of the voice's own echo.
+   */
+  burstsOverVoice?: boolean;
 };
 
 type LiveAudioDictationSession = {
@@ -497,6 +516,8 @@ export function useAudioDictationRecorder({
   const holdRef = useRef<OverVoiceHold | null>(null);
   /** Speech after the voice paused for the current recording, once it has. */
   const spokeOnRef = useRef<SpokeOn | null>(null);
+  /** The current recording's speech over the voice was a word too short to confirm. */
+  const overVoiceBurstRef = useRef(false);
   const recordingSignalsRef = useRef<RecordingSignals | null>(null);
   /**
    * `react-use`'s `useMountedState` returns a getter that's `true` while
@@ -564,6 +585,7 @@ export function useAudioDictationRecorder({
   const letVoiceGoOn = useCallback((hold: OverVoiceHold) => {
     clearTimeout(hold.watchdog);
     hold.watchdog = undefined;
+    hold.pendingBurst = undefined;
     if (!hold.paused) return;
     hold.paused = false;
     spokeOnRef.current = null;
@@ -1295,6 +1317,16 @@ export function useAudioDictationRecorder({
     [],
   );
 
+  /**
+   * The current recording's speech over the voice paused it, then ended
+   * before it was confirmed: a word as short as "Stopp", or the voice's own
+   * echo. Its words decide whether it stops the voice.
+   */
+  const burstOverVoice = useCallback(
+    (): boolean => overVoiceBurstRef.current,
+    [],
+  );
+
   /** All the user said from the speech that paused the voice on, in ms. */
   const speechOverVoiceMs = useCallback((): number | undefined => {
     const spoke = spokeOnRef.current;
@@ -1357,10 +1389,16 @@ export function useAudioDictationRecorder({
       sessionAbortRef.current = sessionAbort;
       const hold: OverVoiceHold | null =
         vadAutoStopEnabled && voiceSpeakingRef.current
-          ? { released: null, gate: overVoiceGate(), paused: false }
+          ? {
+              released: null,
+              gate: overVoiceGate(),
+              paused: false,
+              bursts: turn?.burstsOverVoice !== false,
+            }
           : null;
       holdRef.current = hold;
       spokeOnRef.current = null;
+      overVoiceBurstRef.current = false;
       // Frames are timed from the microphone's first sample once it comes.
       recordingSignalsRef.current = recordingSignals(Date.now(), hold !== null);
       if (hold === null) microphoneOpened();
@@ -1883,6 +1921,29 @@ export function useAudioDictationRecorder({
                   releaseHold("speech");
                   return;
                 }
+                // A word too short to confirm, as "Stopp" is: the voice
+                // stays silent while the person may go on, and once they
+                // did not, the words since it began decide.
+                const pending = current.pendingBurst;
+                if (pending) {
+                  pending.heardMs += frameMs;
+                  pending.quietMs =
+                    step.gate.speechMs > 0 || step.burstMs > 0
+                      ? 0
+                      : pending.quietMs + frameMs;
+                  if (pending.quietMs >= OVER_VOICE_BURST_QUIET_MS) {
+                    current.burstMs = pending.heardMs;
+                    current.pendingBurst = undefined;
+                    overVoiceBurstRef.current = true;
+                    onSpeechOverVoiceRef.current?.();
+                    releaseHold("speech");
+                  }
+                  return;
+                }
+                if (step.burstMs > 0 && current.paused && current.bursts) {
+                  current.pendingBurst = { heardMs: step.burstMs, quietMs: 0 };
+                  return;
+                }
                 if (!step.paused) letVoiceGoOn(current);
                 return;
               }
@@ -2045,9 +2106,12 @@ export function useAudioDictationRecorder({
           if (isMounted()) setIsListeningOverVoice(false);
           // Speech already under way as the voice ends is the start of the
           // turn: kept from shortly before it began, the detector going on.
+          // A word too short to confirm: from shortly before it to its end.
           const keepMs =
             reason === "speech"
-              ? HELD_AUDIO_MS
+              ? hold.burstMs
+                ? Math.min(HELD_AUDIO_MS, hold.burstMs + SPEECH_LEAD_IN_MS)
+                : HELD_AUDIO_MS
               : hold.gate.speechMs > 0
                 ? Math.min(
                     HELD_AUDIO_MS,
@@ -2113,7 +2177,16 @@ export function useAudioDictationRecorder({
           armRecordingLimit();
           dispatchSession({ type: "session_ready" });
           setDictationError(null);
-          if (gate.endedWhileCatchingUp && !vadAutoStopTriggeredRef.current) {
+          if (hold?.burstMs && !vadAutoStopTriggeredRef.current) {
+            // The word is over: the turn ends with it, and its words, once
+            // the connection is open, are the caller's to judge.
+            vadAutoStopTriggeredRef.current = true;
+            onVadAutoStopRef.current?.();
+            stopDictation();
+          } else if (
+            gate.endedWhileCatchingUp &&
+            !vadAutoStopTriggeredRef.current
+          ) {
             // Its words are checked like any other turn's, once the
             // connection is open.
             if (checkHesitationsRef.current && checkTurnLater) {
@@ -2310,6 +2383,7 @@ export function useAudioDictationRecorder({
     readRecordingSignals,
     spokeOnAfterVoice,
     speechOverVoiceMs,
+    burstOverVoice,
   };
 }
 

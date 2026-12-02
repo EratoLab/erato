@@ -119,6 +119,7 @@ const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS: &str =
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATIONS: &str = "AUDIO_CONVERSATIONAL_HESITATIONS";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_LISTENING_WORDS: &str =
     "AUDIO_CONVERSATIONAL_LISTENING_WORDS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_STOP_WORDS: &str = "AUDIO_CONVERSATIONAL_STOP_WORDS";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE: &str =
     "AUDIO_CONVERSATIONAL_TALK_OVER_VOICE";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS: &str =
@@ -231,8 +232,9 @@ pub fn build_frontend_registry(
     voice_command_words: &crate::services::approval_voice_commands::CommandWordsByLanguage,
 ) -> FrontendRegistry {
     let phrases = approval_voice_phrases(config, voice_command_words);
+    let stop_words = stop_words(voice_command_words);
     let build_frontend_environment = |config: &AppConfig, kind: FrontendKind| {
-        build_frontend_environment_with(config, kind, phrases.as_ref())
+        build_frontend_environment_with(config, kind, phrases.as_ref(), &stop_words)
     };
     let component_kits = distribution.component_kits.kits().to_vec();
     let content_security_policy = build_content_security_policy(config);
@@ -430,6 +432,23 @@ fn approval_voice_phrases(
         .then(|| serde_json::to_value(words.shown_phrases()).unwrap_or(Value::Null))
 }
 
+/// The voice commands' words that stop the voice, by language: what said
+/// briefly over a reply stops it, however short (`{ stop, fillers }`).
+fn stop_words(words: &crate::services::approval_voice_commands::CommandWordsByLanguage) -> Value {
+    Value::Object(
+        words
+            .stop_words_by_language()
+            .into_iter()
+            .map(|(language, lists)| {
+                (
+                    language,
+                    serde_json::json!({ "stop": lists.stop, "fillers": lists.fillers }),
+                )
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 fn build_frontend_environment(
     config: &AppConfig,
@@ -443,6 +462,7 @@ fn build_frontend_environment(
         config,
         frontend_kind,
         approval_voice_phrases(config, &words).as_ref(),
+        &stop_words(&words),
     )
 }
 
@@ -450,6 +470,7 @@ fn build_frontend_environment_with(
     config: &AppConfig,
     frontend_kind: FrontendKind,
     approval_voice_phrases: Option<&Value>,
+    stop_words: &Value,
 ) -> FrontedEnvironment {
     let mut env = FrontedEnvironment::default();
 
@@ -887,6 +908,10 @@ fn build_frontend_environment_with(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_LISTENING_WORDS.to_string(),
         Value::Object(listening_words),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_STOP_WORDS.to_string(),
+        stop_words.clone(),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE.to_string(),
@@ -1886,6 +1911,34 @@ mod tests {
                     .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_HESITATION_WORDS),
                 Some(&serde_json::json!(["erm"]))
             );
+        }
+    }
+
+    #[test]
+    fn stop_words_reach_web_and_office_addin_as_the_voice_commands_have_them() {
+        for kind in [FrontendKind::Web, FrontendKind::OfficeAddin] {
+            let environment = build_frontend_environment(&AppConfig::default(), kind);
+            let stop_words = environment
+                .additional_environment
+                .get("AUDIO_CONVERSATIONAL_STOP_WORDS")
+                .expect("stop words for the web app");
+            assert_stop_words(stop_words);
+        }
+    }
+
+    fn assert_stop_words(stop_words: &Value) {
+        for language in ["de", "en"] {
+            let stop = stop_words[language]["stop"]
+                .as_array()
+                .expect("a stop list");
+            for phrase in ["stopp", "hoer auf", "wait"] {
+                assert!(
+                    stop.contains(&Value::String(phrase.to_string())),
+                    "{language} lacks {phrase:?}"
+                );
+            }
+            let fillers = stop_words[language]["fillers"].as_array().expect("fillers");
+            assert!(fillers.contains(&Value::String("bitte".to_string())));
         }
     }
 
