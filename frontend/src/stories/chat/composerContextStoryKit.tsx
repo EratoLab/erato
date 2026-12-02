@@ -178,7 +178,7 @@ export const AnnouncementLog = ({
         const text =
           document
             .querySelector(selector)
-            ?.textContent?.replace(/\u200b/g, "")
+            ?.textContent.replace(/\u200b/g, "")
             .trim() ?? "";
         if (text && text !== lastRef.current.get(selector)) {
           setEntries((current) => [text, ...current].slice(0, 5));

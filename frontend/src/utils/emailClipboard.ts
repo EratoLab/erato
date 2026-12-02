@@ -309,7 +309,7 @@ export function emailDraftHtmlToText(html: string): string {
     }
     if (tag === "A") {
       const href = element.getAttribute("href");
-      const text = element.textContent ?? "";
+      const text = element.textContent;
       const target = href ? ` (${linkTargetDisplay(href)})` : "";
       visitChildren(element);
       // The cleaner has already added the target to a misleading link text.
@@ -321,12 +321,12 @@ export function emailDraftHtmlToText(html: string): string {
     }
     if (tag === "S" || tag === "DEL") {
       // Struck-through words are deleted words; text cannot show the strike.
-      if (element.children.length > 0 || /\s/.test(element.textContent ?? "")) {
+      if (element.children.length > 0 || /\s/.test(element.textContent)) {
         appendText(" ");
       }
       return;
     }
-    if (tag === "SUP" && /^\s*\d+\s*$/.test(element.textContent ?? "")) {
+    if (tag === "SUP" && /^\s*\d+\s*$/.test(element.textContent)) {
       append("^");
     }
     if (tag === "TD" || tag === "TH") {

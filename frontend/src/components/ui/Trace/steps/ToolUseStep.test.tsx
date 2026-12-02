@@ -1153,8 +1153,8 @@ describe("ToolUseStep gist row", () => {
     );
 
     const message = screen.getByTestId("tool-failure-message");
-    expect(message.textContent!.length).toBeLessThanOrEqual(301);
-    expect(message.textContent!.endsWith("…")).toBe(true);
+    expect(message.textContent.length).toBeLessThanOrEqual(301);
+    expect(message.textContent.endsWith("…")).toBe(true);
   });
 
   it("shows a generic label's call by its tool name, as before", () => {

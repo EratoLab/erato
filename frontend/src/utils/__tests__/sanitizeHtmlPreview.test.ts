@@ -235,7 +235,7 @@ describe("sanitizeHtmlPreview", () => {
         "text/html",
       );
       const shown = href.replace(/^(?:mailto|tel):/, "");
-      expect(doc.body.textContent?.endsWith(` (${shown})`)).toBe(true);
+      expect(doc.body.textContent.endsWith(` (${shown})`)).toBe(true);
     });
 
     it("shows a look-alike target in its encoded form", () => {

@@ -312,7 +312,7 @@ describe("ActionConfirmationCard", () => {
     // Live regions announce on DOM mutation, so count mutations directly.
     const mutations: string[] = [];
     const observer = new MutationObserver((records) => {
-      mutations.push(...records.map(() => region.textContent ?? ""));
+      mutations.push(...records.map(() => region.textContent));
     });
     observer.observe(region, {
       childList: true,

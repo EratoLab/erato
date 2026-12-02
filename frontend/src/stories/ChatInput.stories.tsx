@@ -1,5 +1,5 @@
-import { action } from "@storybook/addon-actions";
 import { useState } from "react";
+import { action } from "storybook/actions";
 
 import { recordingFile } from "./helpers/audioRecordingFiles";
 import { ChatInput } from "../components/ui/Chat/ChatInput";
@@ -103,10 +103,8 @@ export const Default: Story = {
     showFileTypes: true,
     initialFiles: [] as FileUploadItem[],
   },
-  parameters: {
-    viewport: {
-      defaultViewport: "desktop",
-    },
+  globals: {
+    viewport: { value: "desktop", isRotated: false },
   },
 };
 
@@ -178,10 +176,8 @@ export const Mobile: Story = {
     showFileTypes: true,
     initialFiles: [] as FileUploadItem[],
   },
-  parameters: {
-    viewport: {
-      defaultViewport: "mobile",
-    },
+  globals: {
+    viewport: { value: "mobile", isRotated: false },
   },
 };
 
@@ -194,10 +190,8 @@ export const Tablet: Story = {
     showFileTypes: true,
     initialFiles: [] as FileUploadItem[],
   },
-  parameters: {
-    viewport: {
-      defaultViewport: "tablet",
-    },
+  globals: {
+    viewport: { value: "tablet", isRotated: false },
   },
 };
 

@@ -34,7 +34,7 @@ function LocationProbe() {
 }
 
 function readLocation() {
-  return JSON.parse(screen.getByTestId("location").textContent ?? "") as {
+  return JSON.parse(screen.getByTestId("location").textContent) as {
     path: string;
     state: unknown;
   };

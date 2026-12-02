@@ -1,5 +1,4 @@
 import { I18nProvider } from "@lingui/react";
-import { userEvent } from "@storybook/test";
 import {
   QueryClient,
   QueryClientProvider,
@@ -14,6 +13,7 @@ import {
   within,
 } from "@testing-library/react";
 import { act, createRef, useCallback, useMemo, useRef, useState } from "react";
+import { userEvent } from "storybook/test";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -8800,7 +8800,7 @@ describe("ChatInput", () => {
             const chip = screen.getByRole("button", {
               name: "Deselect Web search",
             });
-            expect(chip.textContent?.includes("Web search")).toBe(labelled);
+            expect(chip.textContent.includes("Web search")).toBe(labelled);
             expect(chip.querySelector("svg")).not.toBeNull();
             expect(chip).toHaveAttribute("title", "Deselect Web search");
             chip.focus();

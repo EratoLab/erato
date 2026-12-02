@@ -78,7 +78,7 @@ const rowTexts = () =>
 const row = (name: string) =>
   within(screen.getByRole("list", { name: "Sections" }))
     .getAllByRole("listitem")
-    .find((item) => item.textContent?.startsWith(name))!;
+    .find((item) => item.textContent.startsWith(name))!;
 
 afterEach(cleanup);
 

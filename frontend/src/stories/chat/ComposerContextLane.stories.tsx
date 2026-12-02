@@ -1,5 +1,5 @@
-import { action } from "@storybook/addon-actions";
 import { useEffect, useMemo, useState } from "react";
+import { action } from "storybook/actions";
 
 import { ChatInput } from "@/components/ui/Chat/ChatInput";
 import { ComposerContextLane } from "@/components/ui/Chat/ComposerContext/ComposerContextLane";

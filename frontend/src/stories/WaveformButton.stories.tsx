@@ -1,4 +1,4 @@
-import { action } from "@storybook/addon-actions";
+import { action } from "storybook/actions";
 
 import { useSyntheticBars } from "./helpers/useSyntheticBars";
 import { WaveformButton } from "../components/ui/Chat/WaveformButton";

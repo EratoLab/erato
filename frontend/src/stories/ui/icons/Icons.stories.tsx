@@ -31,15 +31,15 @@ import type { Meta, StoryObj } from "@storybook/react";
 
 const meta = {
   title: "UI/Icons",
+  globals: { backgrounds: { value: "light" } },
   parameters: {
     layout: "fullscreen",
     backgrounds: {
-      default: "light",
-      values: [
-        { name: "light", value: "#ffffff" },
-        { name: "dark", value: "#1a1a1a" },
-        { name: "gray", value: "#f5f5f5" },
-      ],
+      options: {
+        light: { name: "light", value: "#ffffff" },
+        dark: { name: "dark", value: "#1a1a1a" },
+        gray: { name: "gray", value: "#f5f5f5" },
+      },
     },
     docs: {
       description: {

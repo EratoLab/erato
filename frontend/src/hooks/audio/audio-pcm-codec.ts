@@ -34,7 +34,7 @@ function writeAscii(view: DataView, offset: number, value: string) {
  */
 export function createCanonicalWavBytesFromPcm(
   pcmBytes: Uint8Array,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const wavBytes = new Uint8Array(
     CANONICAL_AUDIO_WAV_HEADER_BYTES + pcmBytes.length,
   );

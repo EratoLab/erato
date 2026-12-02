@@ -1,5 +1,5 @@
-import { within, waitFor, userEvent } from "@storybook/test";
 import { useState, useEffect, useCallback } from "react";
+import { within, waitFor, userEvent } from "storybook/test";
 
 import { ChatMessage as ChatMessageComponent } from "../../components/ui/Chat/ChatMessage";
 

@@ -2,7 +2,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import type { StorybookConfig } from "@storybook/react-vite";
 
-import { iconCatalogPlugin } from "../vite.icon-catalogs";
+import { iconCatalogPlugin } from "../vite.icon-catalogs.ts";
 
 const frontendRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -10,13 +10,10 @@ const config: StorybookConfig = {
   stories: ["../src/**/*.mdx", "../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
   addons: [
     "@storybook/addon-onboarding",
-    "@storybook/addon-essentials",
+    "@storybook/addon-docs",
     "@chromatic-com/storybook",
-    "@storybook/addon-actions",
-    "@storybook/addon-interactions",
     "@storybook/addon-themes",
     "@storybook/addon-a11y",
-    "@storybook/addon-storysource",
   ],
   framework: {
     name: "@storybook/react-vite",
@@ -24,7 +21,6 @@ const config: StorybookConfig = {
   },
   staticDirs: ["../public", { from: "./fixtures", to: "/storybook-fixtures" }],
   typescript: {
-    reactDocgen: "react-docgen-typescript",
     check: false,
   },
   viteFinal: async (viteConfig) => ({

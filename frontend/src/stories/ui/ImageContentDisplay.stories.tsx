@@ -4,7 +4,7 @@ import {
   userEvent,
   waitForElementToBeRemoved,
   within,
-} from "@storybook/test";
+} from "storybook/test";
 
 import { ImageContentDisplay } from "../../components/ui/Message/ImageContentDisplay";
 

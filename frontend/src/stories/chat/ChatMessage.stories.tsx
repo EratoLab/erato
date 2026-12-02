@@ -33,17 +33,14 @@ A themeable chat message component with configurable controls.
     maxWidth: {
       control: "number",
       description: "Maximum width of the message container in pixels",
-      defaultValue: 768,
     },
     showTimestamp: {
       control: "boolean",
       description: "Whether to show the timestamp",
-      defaultValue: true,
     },
     showAvatar: {
       control: "boolean",
       description: "Whether to show the avatar",
-      defaultValue: false,
     },
     controls: {
       description: "Custom controls component (optional)",

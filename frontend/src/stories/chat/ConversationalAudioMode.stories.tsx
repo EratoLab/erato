@@ -1,6 +1,6 @@
-import { action } from "@storybook/addon-actions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { action } from "storybook/actions";
 
 import { ChatInput } from "@/components/ui/Chat/ChatInput";
 import { useApprovalSpeech } from "@/hooks/audio/approvalSpeech";

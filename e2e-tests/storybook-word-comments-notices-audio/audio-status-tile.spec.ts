@@ -314,9 +314,13 @@ test.describe("the composer's recording", () => {
       // The link Button reads in the muted token, as the meta line beside it
       // does, which is about 4.4:1 on a light tile: the token's to fix.
       if (theme === "dark") {
-        expect(await more.evaluate(contrastOf)).toBeGreaterThanOrEqual(4.5);
+        await expect
+          .poll(() => more.evaluate(contrastOf))
+          .toBeGreaterThanOrEqual(4.5);
       }
-      expect(await excerpt.evaluate(contrastOf)).toBeGreaterThanOrEqual(4.5);
+      await expect
+        .poll(() => excerpt.evaluate(contrastOf))
+        .toBeGreaterThanOrEqual(4.5);
       await expect(activation(shellOf(page))).toHaveAttribute(
         "title",
         RECORDING,

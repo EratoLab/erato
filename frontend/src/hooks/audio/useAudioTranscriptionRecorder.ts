@@ -476,7 +476,7 @@ export function useAudioTranscriptionRecorder({
   const audioAnalyserRef = useRef<AnalyserNode | null>(null);
   const audioSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const audioProcessorRef = useRef<AudioWorkletNode | null>(null);
-  const audioLevelDataRef = useRef<Uint8Array | null>(null);
+  const audioLevelDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const audioFrameRef = useRef<number | null>(null);
   /** Per-recording speech-onset controller (detector + deferred-flip
    *  timer); disposed on teardown. */

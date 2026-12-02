@@ -1,6 +1,6 @@
-import { action } from "@storybook/addon-actions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { action } from "storybook/actions";
 
 import { Checkbox } from "@/components/ui/Controls/Checkbox";
 import { ActionConfirmationCard } from "@/components/ui/Message/ActionConfirmationCard";

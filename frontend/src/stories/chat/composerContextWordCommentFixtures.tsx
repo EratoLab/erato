@@ -1,4 +1,3 @@
-import { action } from "@storybook/addon-actions";
 import {
   useCallback,
   useEffect,
@@ -7,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { action } from "storybook/actions";
 
 import { ChatInput } from "@/components/ui/Chat/ChatInput";
 import { useLiveAnnouncement } from "@/components/ui/Chat/ComposerContext/useLiveAnnouncement";

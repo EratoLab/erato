@@ -1,7 +1,7 @@
-import { action } from "@storybook/addon-actions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
+import { action } from "storybook/actions";
 
 import { ChatEmptyState } from "../../components/ui/Chat/ChatEmptyState";
 import { ChatEmptyStateLayout } from "../../components/ui/Chat/ChatEmptyStateLayout";

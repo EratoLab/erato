@@ -127,7 +127,7 @@ function renderNode(node: Node, resources: Map<Element, string>): string {
   const level = /mso-list:[^;]*?level(\d+)/i.exec(style);
   if (level && tag === "p") {
     const marker =
-      node.querySelector('[style*="Ignore" i]')?.textContent?.trim() ?? "";
+      node.querySelector('[style*="Ignore" i]')?.textContent.trim() ?? "";
     return (
       "\n" +
       "    ".repeat(Math.min(9, Math.max(0, Number(level[1]) - 1))) +
@@ -222,7 +222,7 @@ export function readClipboardSelection(data: DataTransfer) {
   if (textBox && !plain.trim()) {
     const shape = document.createElement("template");
     shape.innerHTML = textBox[1];
-    shapeText = (shape.content.textContent ?? "").replace(/\s+/g, " ").trim();
+    shapeText = shape.content.textContent.replace(/\s+/g, " ").trim();
   }
   const bare = renderNode(template.content, new Map()).trim();
   const objectsOnly = !bare && !plain.trim();
@@ -260,8 +260,7 @@ export function readClipboardSelection(data: DataTransfer) {
     const index =
       resources.push({
         file,
-        label:
-          element.getAttribute("alt") ?? (element.textContent ?? "").trim(),
+        label: element.getAttribute("alt") ?? element.textContent.trim(),
       }) - 1;
     locations.set(element, index);
     if (src) bySource.set(src, index);

@@ -1,6 +1,5 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { userEvent } from "@storybook/test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -9,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { userEvent } from "storybook/test";
 import {
   afterEach,
   beforeAll,
@@ -210,7 +210,7 @@ const toolUseContent = ({
 }: {
   startedAt?: string | null;
   endedAt?: string | null;
-}): ContentPart =>
+}) =>
   ({
     content_type: "tool_use",
     status: "success",
@@ -221,7 +221,7 @@ const toolUseContent = ({
     progress_message: null,
     started_at: startedAt,
     ended_at: endedAt,
-  }) as ContentPart;
+  }) as Extract<ContentPart, { content_type: "tool_use" }>;
 
 const makeFile = (overrides: Partial<FileUploadItem> = {}): FileUploadItem => ({
   id: "file_123",
@@ -788,12 +788,11 @@ describe("MessageContent", () => {
 
       const calls = Array.from(
         { length: 12 },
-        (_, index) =>
-          ({
-            ...toolUseContent({}),
-            tool_call_id: String(index),
-            status: index === 10 ? "in_progress" : "success",
-          }) as ContentPart,
+        (_, index): Extract<ContentPart, { content_type: "tool_use" }> => ({
+          ...toolUseContent({}),
+          tool_call_id: String(index),
+          status: index === 10 ? "in_progress" : "success",
+        }),
       );
       rerender(view([reasoning, ...calls]));
       expect(header).toHaveAccessibleName("Using search…");
