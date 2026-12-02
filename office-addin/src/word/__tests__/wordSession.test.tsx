@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -61,14 +62,29 @@ const BUDGET_URL =
 
 const keyOf = async (url: string) => (await wordDocumentChatKey(url))!;
 
-function renderPane(testId: string, queryClient = new QueryClient()) {
+// A mounted child can start listening to Office events as soon as its effects run.
+function OnPaneOpen({ run }: { run: () => void }) {
+  useEffect(run, [run]);
+  return null;
+}
+
+function renderPane(
+  testId: string,
+  queryClient = new QueryClient(),
+  onOpen?: () => void,
+) {
   const pane: { session: AddinSessionController | null } = { session: null };
   const view = render(
     <QueryClientProvider client={queryClient}>
       <WordAddinSessionController chats={[]}>
         {(session) => {
           pane.session = session;
-          return <div data-testid={testId}>{session.currentChatId ?? ""}</div>;
+          return (
+            <div data-testid={testId}>
+              {session.currentChatId ?? ""}
+              {onOpen && <OnPaneOpen run={onOpen} />}
+            </div>
+          );
         }}
       </WordAddinSessionController>
     </QueryClientProvider>,
@@ -175,11 +191,11 @@ describe("Word session controller", () => {
       const since = wordChangesSince(position);
       return since.ok ? since.entries.map((entry) => entry.chat) : [];
     };
-    const pane = await renderOpenedPane();
-    // The pane names its chat to the journal in an effect after it draws.
-    await flushLiveReads();
-
-    expect(writer()).toEqual(["chat-report"]);
+    const firstWrite = vi.fn(writer);
+    const pane = renderPane("pane", undefined, () => {
+      firstWrite();
+    });
+    await waitFor(() => expect(firstWrite).toHaveReturnedWith(["chat-report"]));
     act(() => pane.session().selectChat("chat-picked"));
     expect(writer()).toEqual(["chat-picked"]);
     act(() => pane.session().beginNewChat());
@@ -267,10 +283,8 @@ describe("Word session controller", () => {
     it("carries the open chat over to the new file and leaves the original's", async () => {
       const reportKey = await keyOf(REPORT_URL);
       recordWordDocumentChat(reportKey, "chat-report");
-      await renderOpenedPane();
-
-      saveAs(BUDGET_URL);
-      act(() => {
+      renderPane("pane", undefined, () => {
+        saveAs(BUDGET_URL);
         globalThis.dispatchEvent(new Event("focus"));
       });
 

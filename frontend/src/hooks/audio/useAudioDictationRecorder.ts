@@ -1485,6 +1485,11 @@ export function useAudioDictationRecorder({
         const shell = settled instanceof Promise ? await settled : settled;
         sessionAbort.signal.throwIfAborted();
         if (shell) {
+          if (shell.state === "closed") {
+            throw new Error(
+              t`The microphone was disconnected. Please check your microphone and start dictation again.`,
+            );
+          }
           // A microphone kept from a turn without the shell would be a second
           // owner of the device's audio.
           closeMicrophone();

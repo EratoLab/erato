@@ -3,6 +3,7 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -28,6 +29,7 @@ import { MAX_VIEW_DOWNLOAD_BYTES } from "@/lib/mcpApps/download";
 import { viewStyleVariables } from "@/lib/mcpApps/hostContext";
 import { resetViewHeightsForTests } from "@/lib/mcpApps/viewHeights";
 import {
+  connectView,
   PAGE_READY_GRACE_MS,
   VIEW_INITIALIZE_GRACE_MS,
   VIEW_TEARDOWN_TIMEOUT_MS,
@@ -47,6 +49,8 @@ import type {
   ToolUse,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Messages } from "@lingui/core";
+
+vi.mock("@/lib/mcpApps/viewHost", { spy: true });
 
 const SANDBOX_ORIGIN = "https://sandbox.example.com";
 const SANDBOX_PAGE = `${SANDBOX_ORIGIN}/public/common/mcp-apps-sandbox.html`;
@@ -373,7 +377,6 @@ describe("McpAppView", () => {
   beforeAll(() => {
     i18n.load("en", enMessages as unknown as Messages);
     i18n.activate("en");
-    // Kept for the whole file: a teardown may time out after its test.
     dropWindowsOfRemovedFrames();
   });
 
@@ -384,7 +387,18 @@ describe("McpAppView", () => {
     resetViewHeightsForTests();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    cleanup();
+    // Unmount starts the bridge handshake. A simulated frame may never reply.
+    const disconnects = vi
+      .mocked(connectView)
+      .mock.results.filter((result) => result.type === "return")
+      .map((result) => result.value.disconnect());
+    vi.mocked(connectView).mockClear();
+    if (vi.isFakeTimers()) {
+      await vi.advanceTimersByTimeAsync(VIEW_TEARDOWN_TIMEOUT_MS);
+    }
+    await Promise.all(disconnects);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
