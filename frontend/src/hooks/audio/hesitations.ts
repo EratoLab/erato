@@ -29,7 +29,7 @@ export const DEFAULT_HESITATION_WORDS = [
   "erm",
 ];
 
-const tokens = (text: string): string[] =>
+export const tokens = (text: string): string[] =>
   text
     .normalize("NFC")
     .toLowerCase()

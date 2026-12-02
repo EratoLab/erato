@@ -953,6 +953,49 @@ impl CommandWordsByLanguage {
         }
         (warnings, notes)
     }
+
+    /// Drops each listening-words entry that holds a stop, refusal,
+    /// negation, condition or question word of its language, with a warning
+    /// for each: said briefly over the voice, it would let the voice go on.
+    pub fn check_listening_words(
+        &self,
+        audio: &mut erato_config::config::AudioConversationalConfig,
+    ) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for (language, list) in &mut audio.listening_words {
+            list.retain(|entry| {
+                let problem = self.listening_problem(language, entry);
+                if let Some(problem) = problem {
+                    warnings.push(format!(
+                        "`audio_conversational.listening_words.{language}` entry {entry:?} dropped: {problem}."
+                    ));
+                }
+                problem.is_none()
+            });
+            for entry in list.iter_mut() {
+                *entry = entry.trim().to_lowercase();
+            }
+        }
+        warnings.sort();
+        warnings
+    }
+
+    fn listening_problem(&self, language: &str, entry: &str) -> Option<&'static str> {
+        let words = self.for_language(language);
+        let said = words_of(entry);
+        if said.is_empty() {
+            return Some("it has no word");
+        }
+        said.iter()
+            .any(|word| {
+                words.decides_meaning(word)
+                    || words.stopping.contains(word)
+                    || words.refusing.contains(word)
+            })
+            .then_some(
+                "it holds a stop, refusal, negation, condition or question word, which is never only listening",
+            )
+    }
 }
 
 #[cfg(test)]
@@ -966,6 +1009,30 @@ mod tests {
         for (name, _, base) in CONFIGURABLE {
             assert!(!base.is_empty(), "{name}");
         }
+    }
+
+    #[test]
+    fn the_built_in_listening_words_hold_no_stop_or_refusal() {
+        let words = CommandWordsByLanguage::default();
+        for (language, entries) in erato_config::config::LISTENING_WORDS_BASE {
+            for entry in *entries {
+                assert_eq!(words.listening_problem(language, entry), None, "{entry}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_listening_word_that_stops_or_refuses_is_dropped() {
+        let mut audio = erato_config::config::AudioConversationalConfig::default();
+        audio.listening_words.insert(
+            "de".into(),
+            ["Genau", "stopp", "hör auf", "nein", "warum", "ja ja"]
+                .map(String::from)
+                .to_vec(),
+        );
+        let warnings = CommandWordsByLanguage::default().check_listening_words(&mut audio);
+        assert_eq!(audio.listening_words["de"], ["genau", "ja ja"]);
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
     }
 
     #[test]

@@ -113,9 +113,14 @@ const SPEECH_LEAD_IN_MS = 500;
 type OverVoiceHold = {
   released: "speech" | "voice_ended" | null;
   gate: OverVoiceGate;
-  lowered: boolean;
+  /** The voice is silent for a stretch of speech not confirmed yet. */
+  paused: boolean;
+  /** Lets the voice go on should the detector's frames stop meanwhile. */
+  watchdog?: ReturnType<typeof setTimeout>;
   waiter?: (reason: "speech" | "voice_ended") => void;
 };
+/** No detector frame for this long while the voice waits for speech. */
+const PAUSED_WITHOUT_FRAMES_MS = 1500;
 
 /** A card's commands are a few words: it answers sooner than a conversation. */
 export const DEFAULT_CARD_END_OF_TURN_SILENCE_MS = 1000;
@@ -228,10 +233,14 @@ type UseAudioDictationRecorderOptions = {
   voiceSpeaking?: boolean;
   /** How long speech over the voice must last, in milliseconds. */
   overVoiceMinSpeechMs?: number;
-  /** The user talks over the voice; the caller makes it yield. */
+  /** The user talks over the voice: a turn, not only a sound. */
   onSpeechOverVoice?: () => void;
-  /** Speech over the voice may be starting: lower it, or restore it. */
-  onVoiceLowered?: (lowered: boolean) => void;
+  /**
+   * Speech over the voice may be starting: the voice falls silent, or goes
+   * on when the sound ended before it was confirmed. Once it is confirmed the
+   * voice stays silent for the caller to stop or resume.
+   */
+  onVoicePaused?: (paused: boolean) => void;
   /**
    * Whether a conversational turn's words are only hesitation sounds. Such a
    * turn does not end: nothing is sent, and the recording listens on.
@@ -314,7 +323,7 @@ export function useAudioDictationRecorder({
   voiceSpeaking = false,
   overVoiceMinSpeechMs,
   onSpeechOverVoice,
-  onVoiceLowered,
+  onVoicePaused,
   isHesitationOnly,
   chatId,
   onTurnLanguage,
@@ -483,7 +492,7 @@ export function useAudioDictationRecorder({
     resolveOverVoiceMinSpeechMs(overVoiceMinSpeechMs),
   );
   const onSpeechOverVoiceRef = useRef(onSpeechOverVoice);
-  const onVoiceLoweredRef = useRef(onVoiceLowered);
+  const onVoicePausedRef = useRef(onVoicePaused);
   /** The current recording's wait over the voice, from its start. */
   const holdRef = useRef<OverVoiceHold | null>(null);
   /** Speech after the voice paused for the current recording, once it has. */
@@ -548,19 +557,43 @@ export function useAudioDictationRecorder({
     overVoiceMinSpeechMsRef.current =
       resolveOverVoiceMinSpeechMs(overVoiceMinSpeechMs);
     onSpeechOverVoiceRef.current = onSpeechOverVoice;
-    onVoiceLoweredRef.current = onVoiceLowered;
-  }, [onSpeechOverVoice, onVoiceLowered, overVoiceMinSpeechMs]);
+    onVoicePausedRef.current = onVoicePaused;
+  }, [onSpeechOverVoice, onVoicePaused, overVoiceMinSpeechMs]);
 
-  const releaseHold = useCallback((reason: "speech" | "voice_ended") => {
-    const hold = holdRef.current;
-    if (!hold || hold.released) return;
-    hold.released = reason;
-    if (hold.lowered) {
-      hold.lowered = false;
-      onVoiceLoweredRef.current?.(false);
-    }
-    hold.waiter?.(reason);
+  /** The voice paused for speech that was no turn: it goes on. */
+  const letVoiceGoOn = useCallback((hold: OverVoiceHold) => {
+    clearTimeout(hold.watchdog);
+    hold.watchdog = undefined;
+    if (!hold.paused) return;
+    hold.paused = false;
+    spokeOnRef.current = null;
+    onVoicePausedRef.current?.(false);
   }, []);
+
+  /** Without the detector nothing can confirm or end the speech. */
+  const detectorGone = useCallback(
+    (hold: OverVoiceHold | null) => {
+      if (hold?.released !== null) return;
+      hold.gate = overVoiceGate();
+      letVoiceGoOn(hold);
+    },
+    [letVoiceGoOn],
+  );
+
+  const releaseHold = useCallback(
+    (reason: "speech" | "voice_ended") => {
+      const hold = holdRef.current;
+      if (!hold || hold.released) return;
+      hold.released = reason;
+      // Confirmed speech leaves the paused voice to the caller.
+      if (reason === "speech") {
+        clearTimeout(hold.watchdog);
+        hold.paused = false;
+      } else letVoiceGoOn(hold);
+      hold.waiter?.(reason);
+    },
+    [letVoiceGoOn],
+  );
 
   useEffect(() => {
     voiceSpeakingRef.current = voiceSpeaking;
@@ -1262,6 +1295,15 @@ export function useAudioDictationRecorder({
     [],
   );
 
+  /** All the user said from the speech that paused the voice on, in ms. */
+  const speechOverVoiceMs = useCallback((): number | undefined => {
+    const spoke = spokeOnRef.current;
+    const signals = recordingSignalsRef.current;
+    return spoke && signals
+      ? signals.speechMs - spoke.speechBeforeMs
+      : undefined;
+  }, []);
+
   /**
    * Ends the recording and drops what it heard: nothing more is sent for
    * transcription and no words arrive. For a recording whose words are no
@@ -1315,7 +1357,7 @@ export function useAudioDictationRecorder({
       sessionAbortRef.current = sessionAbort;
       const hold: OverVoiceHold | null =
         vadAutoStopEnabled && voiceSpeakingRef.current
-          ? { released: null, gate: overVoiceGate(), lowered: false }
+          ? { released: null, gate: overVoiceGate(), paused: false }
           : null;
       holdRef.current = hold;
       spokeOnRef.current = null;
@@ -1783,6 +1825,7 @@ export function useAudioDictationRecorder({
             const unsubscribeVad = vadEngine.subscribe((event) => {
               if (event.type === "error") {
                 stopVadEngine();
+                detectorGone(holdRef.current);
                 return;
               }
               const waiting = holdRef.current?.released === null;
@@ -1818,16 +1861,29 @@ export function useAudioDictationRecorder({
                   overVoiceMinSpeechMsRef.current,
                 );
                 current.gate = step.gate;
+                if ((step.paused || step.confirmed) && !spokeOnRef.current)
+                  spokeOnRef.current = spokeOnStart(
+                    playbackOutputDelayMs(),
+                    (recordingSignalsRef.current?.speechMs ?? 0) -
+                      step.gate.speechMs,
+                  );
+                if (step.paused && !current.paused) {
+                  current.paused = true;
+                  onVoicePausedRef.current?.(true);
+                }
+                if (current.paused) {
+                  clearTimeout(current.watchdog);
+                  current.watchdog = setTimeout(
+                    () => detectorGone(current),
+                    PAUSED_WITHOUT_FRAMES_MS,
+                  );
+                }
                 if (step.confirmed) {
-                  spokeOnRef.current = spokeOnStart(playbackOutputDelayMs());
                   onSpeechOverVoiceRef.current?.();
                   releaseHold("speech");
                   return;
                 }
-                if (step.lowered !== current.lowered) {
-                  current.lowered = step.lowered;
-                  onVoiceLoweredRef.current?.(step.lowered);
-                }
+                if (!step.paused) letVoiceGoOn(current);
                 return;
               }
               if (event.type === "speech_start") gate.speaking = true;
@@ -2143,10 +2199,7 @@ export function useAudioDictationRecorder({
           sessionAbortRef.current = null;
         }
         if (hold) {
-          if (hold.lowered) {
-            hold.lowered = false;
-            onVoiceLoweredRef.current?.(false);
-          }
+          letVoiceGoOn(hold);
           if (holdRef.current === hold) holdRef.current = null;
           if (isMounted()) setIsListeningOverVoice(false);
         }
@@ -2159,8 +2212,10 @@ export function useAudioDictationRecorder({
       closeQuietly,
       completeDictation,
       cutAtPause,
+      detectorGone,
       enabled,
       keepsMicrophone,
+      letVoiceGoOn,
       endOfTurnSilenceMs,
       ensureAudioContextReady,
       minSpeechMs,
@@ -2254,6 +2309,7 @@ export function useAudioDictationRecorder({
     cancelDictation,
     readRecordingSignals,
     spokeOnAfterVoice,
+    speechOverVoiceMs,
   };
 }
 

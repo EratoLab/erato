@@ -1,15 +1,54 @@
 import { numbersSaid } from "@/lib/toolCallGist/spokenNumbers";
 
 import { foldSpokenWords } from "./spokenWords";
+import { resolveOverVoiceMinSpeechMs } from "./talkOverVoice";
 
 import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
 
 /**
  * What a turn said over a reply's voice is: nothing (a cough, a noise), the
- * voice's own echo that got past echo cancellation, or the user's next
- * message, whatever its words.
+ * voice's own echo that got past echo cancellation, a backchannel, or the
+ * user's next message, whatever its words.
  */
-export type OverVoiceTurn = "empty" | "echo" | "message";
+export type OverVoiceTurn = "empty" | "echo" | "backchannel" | "message";
+
+/**
+ * A word or two said briefly over the voice ("ja", "genau", "mhm, okay")
+ * tells it to go on, as between people: no turn of its own, when all its
+ * words are the language's listening words. Anything else ("Stopp",
+ * "Nein") and a question are always one. Briefly is at most this much
+ * longer than the speech a turn over the voice needs
+ * (`talk_over_voice_min_speech_ms`).
+ */
+export const BACKCHANNEL_MAX_WORDS = 2;
+export const BACKCHANNEL_EXTRA_SPEECH_MS = 700;
+
+/** Latin, full-width, Arabic and Greek (U+037E). */
+const QUESTION_MARK = /[?\uFF1F\u061F\u037E]/u;
+
+/** Scripts written without spaces between words. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/**
+ * Words as the rules of `language` divide them; unknown where the browser
+ * cannot divide a script written without spaces.
+ */
+export function wordCount(text: string, language?: string): number | undefined {
+  if (typeof Intl.Segmenter !== "function")
+    return UNSPACED.test(text) ? undefined : foldSpokenWords(text).length;
+  let segmenter: Intl.Segmenter;
+  try {
+    segmenter = new Intl.Segmenter(language, { granularity: "word" });
+  } catch {
+    // A tag the browser does not take ("de_DE"): its own rules.
+    segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+  }
+  let count = 0;
+  for (const segment of segmenter.segment(text))
+    if (segment.isWordLike) count += 1;
+  return count;
+}
 
 /**
  * Words that only repeat the voice are its echo when they are covered this
@@ -135,21 +174,33 @@ export function repeatsWaitLine(
  * wait line played. The line falls silent then, so only speech that went on
  * afterwards is the person's: an echo, however the recognizer garbled it
  * ("Es hat. Lieb dich." for "Alles klar, einen Moment."), ends with the line.
+ * `speechMs`: all the user said from the speech that paused the voice on;
+ * `minSpeechMs`: the deployment's `talk_over_voice_min_speech_ms`;
+ * `language`: the turn's; `isListening`: whether words are only listening
+ * words in that language, none without it.
  */
 export function classifyOverVoiceTurn(
   text: string,
   {
     voiceText,
     spokeOn,
+    speechMs,
+    minSpeechMs,
+    language,
     numberWords,
     waitLines = [],
     overWaitLine = false,
+    isListening,
   }: {
     voiceText: string;
     spokeOn: boolean;
+    speechMs?: number;
+    minSpeechMs?: number;
+    language?: string;
     numberWords?: NumberWords;
     waitLines?: readonly string[];
     overWaitLine?: boolean;
+    isListening?: (text: string) => boolean;
   },
 ): OverVoiceTurn {
   if (foldSpokenWords(text).length === 0) return "empty";
@@ -163,5 +214,17 @@ export function classifyOverVoiceTurn(
     ) >= ECHO_COVERAGE
   )
     return "echo";
-  return "message";
+  if (
+    speechMs === undefined ||
+    speechMs >
+      resolveOverVoiceMinSpeechMs(minSpeechMs) + BACKCHANNEL_EXTRA_SPEECH_MS ||
+    QUESTION_MARK.test(text)
+  )
+    return "message";
+  const words = wordCount(text, language);
+  return words !== undefined &&
+    words <= BACKCHANNEL_MAX_WORDS &&
+    isListening?.(text) === true
+    ? "backchannel"
+    : "message";
 }

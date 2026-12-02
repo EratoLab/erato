@@ -394,6 +394,9 @@ impl AppState {
         for note in notes {
             tracing::info!("Hesitation words: {note}.");
         }
+        for warning in voice_command_words.check_listening_words(&mut config.audio_conversational) {
+            tracing::warn!("{warning}");
+        }
         for dropped in
             voice_command_words.check_wait_lines(&mut config.audio_conversational.wait_lines)
         {

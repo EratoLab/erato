@@ -123,6 +123,32 @@ pub fn misshaped_hesitations(schema: &config::Config) -> Vec<String> {
     dropped
 }
 
+const LISTENING_WORDS_PLACE: &str = "audio_conversational.listening_words";
+
+/// Reads `audio_conversational.listening_words` leaving out every wrong
+/// part; [`misshaped_listening_words`] names them.
+pub fn deserialize_listening_words<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, Vec<String>>, D::Error> {
+    use serde::Deserialize;
+    Ok(language_word_lists(
+        LISTENING_WORDS_PLACE,
+        Written::deserialize(deserializer)?,
+        &mut Vec::new(),
+    ))
+}
+
+/// The parts of `audio_conversational.listening_words` the loader leaves
+/// out, sorted.
+pub fn misshaped_listening_words(schema: &config::Config) -> Vec<String> {
+    let mut dropped = Vec::new();
+    if let Ok(written) = schema.get::<Written>(LISTENING_WORDS_PLACE) {
+        language_word_lists(LISTENING_WORDS_PLACE, written, &mut dropped);
+    }
+    dropped.sort();
+    dropped
+}
+
 /// The tables of `place` by language. A key that is not a lowercase
 /// language tag, or a language that is not a table, is dropped with a
 /// warning.

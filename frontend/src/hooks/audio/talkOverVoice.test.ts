@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  OVER_VOICE_PAUSE_MS,
   OVER_VOICE_SPEECH_PROBABILITY,
   overVoiceGate,
   overVoiceStep,
@@ -27,11 +28,23 @@ const repeat = (probability: number, ms: number) =>
   Array.from({ length: Math.ceil(ms / FRAME_MS) }, () => probability);
 
 describe("talking over the voice", () => {
-  it("confirms speech once it lasted the minimum, and lowers the voice before", () => {
+  it("pauses the voice after two sure frames in a row, and confirms speech once it lasted the minimum", () => {
+    expect(OVER_VOICE_PAUSE_MS).toBe(2 * FRAME_MS);
     const steps = run(repeat(0.95, 544));
-    expect(steps[0]).toMatchObject({ lowered: true, confirmed: false });
+    expect(steps[0]).toMatchObject({ paused: false, confirmed: false });
+    expect(steps[1]).toMatchObject({ paused: true, confirmed: false });
     expect(steps.findIndex((step) => step.confirmed)).toBe(15);
-    expect(steps.at(-1)?.confirmed).toBe(true);
+    expect(steps.at(-1)).toMatchObject({ paused: true, confirmed: true });
+  });
+
+  it("does not pause the voice for one sure frame alone, such as a blip of its echo", () => {
+    const steps = run([0.95, 0.4, 0.95, ...repeat(0.05, 300)]);
+    expect(steps.some((step) => step.paused)).toBe(false);
+  });
+
+  it("keeps the voice paused through a dip between syllables", () => {
+    const steps = run([...repeat(0.95, 96), ...repeat(0.4, 64)]);
+    expect(steps.at(-1)?.paused).toBe(true);
   });
 
   it("follows the configured minimum", () => {
@@ -41,11 +54,14 @@ describe("talking over the voice", () => {
     );
   });
 
-  it("does not confirm a sound that ends before the minimum, and restores the voice", () => {
+  it("does not confirm a sound that ends before the minimum, and lets the voice go on once it has", () => {
     // A cough or a short "mhm": 300 ms, then quiet.
     const steps = run([...repeat(0.95, 300), ...repeat(0.05, 300)]);
     expect(steps.some((step) => step.confirmed)).toBe(false);
-    expect(steps.at(-1)).toMatchObject({ lowered: false, confirmed: false });
+    // A dip longer than 100 ms ends the stretch: the fourth quiet frame.
+    const quiet = steps.findIndex((_, at) => at >= 10 && !steps[at].paused);
+    expect(quiet).toBe(10 + 3);
+    expect(steps.at(-1)).toMatchObject({ paused: false, confirmed: false });
   });
 
   it("does not add up short sounds separated by pauses", () => {
@@ -65,7 +81,7 @@ describe("talking over the voice", () => {
 
   it("never reacts to what the detector is unsure of, such as the voice's own echo", () => {
     const steps = run(repeat(OVER_VOICE_SPEECH_PROBABILITY - 0.01, 3000));
-    expect(steps.some((step) => step.lowered || step.confirmed)).toBe(false);
+    expect(steps.some((step) => step.paused || step.confirmed)).toBe(false);
   });
 });
 
