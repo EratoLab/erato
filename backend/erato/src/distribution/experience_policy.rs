@@ -1352,7 +1352,10 @@ mod tests {
             let audience = &document.audiences["engineering"];
             assert_eq!(&audience.approval_speech, expected, "{block}");
             assert_eq!(
-                audience.pinned_assistant_hub_assistant_id.unwrap().to_string(),
+                audience
+                    .pinned_assistant_hub_assistant_id
+                    .unwrap()
+                    .to_string(),
                 "6a3d2c76-2f6e-4e6f-8ad0-1f8f8f4f2a01"
             );
         }
