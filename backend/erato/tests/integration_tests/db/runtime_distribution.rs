@@ -70,9 +70,11 @@ fn expected_policy_document() -> ExperiencePolicyDocument {
                         organization_user_id: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a".to_string(),
                     },
                 ],
-                pinned_assistant_hub_assistant_id: "6a3d2c76-2f6e-4e6f-8ad0-1f8f8f4f2a01"
-                    .parse::<Uuid>()
-                    .unwrap(),
+                pinned_assistant_hub_assistant_id: Some(
+                    "6a3d2c76-2f6e-4e6f-8ad0-1f8f8f4f2a01"
+                        .parse::<Uuid>()
+                        .unwrap(),
+                ),
                 expires_at: None,
                 provenance: None,
             },
