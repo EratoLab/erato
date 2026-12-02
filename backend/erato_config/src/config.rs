@@ -1105,6 +1105,7 @@ pub struct AppConfig {
     /// Deployment-configured notices for the Settings dialog.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub disclaimers: DisclaimersConfig,
 
     // Starter prompts configuration.
@@ -1281,7 +1282,8 @@ pub struct AppConfig {
 
     // Audience-targeted news in the authenticated browser inbox.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub release_notes: ReleaseNotesConfig,
 
     // The web app's Scheduled page. The page itself is shown when
@@ -5833,10 +5835,12 @@ pub enum SharingUserDisplayMode {
 pub struct FrontendConfig {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub sharing: FrontendSharingConfig,
     /// Offer per-chat reasoning effort choices for reasoning-capable models.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub enable_reasoning_effort_picker: bool,
     // Where to find the static web frontend files to serve.
     // Defaults to `./public`
@@ -6018,6 +6022,7 @@ pub struct FrontendConfig {
     /// Maximum number of accessible assistants each user can pin.
     #[serde(default = "default_pinned_chats_limit")]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub pinned_assistants_limit: u64,
 
     // Whether to mask model-generated reasoning trace text in the chat UI.
@@ -6357,6 +6362,7 @@ pub struct AssistantsConfig {
     /// Allow effective editors to manage direct assistant sharing.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub allow_editors_to_manage_sharing: bool,
 
     /// Whether the direct assistant Share dialog offers the organization target.
@@ -6781,6 +6787,7 @@ pub struct DelegationAssistantsConfig {
     // Show assistant search beside the composer tools when mentions are available.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub dedicated_picker: bool,
 
     // Whether in-chat delegation to @-mentioned assistants is enabled.
@@ -6793,6 +6800,7 @@ pub struct DelegationAssistantsConfig {
     // Requires assistant delegation. Defaults to `false`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub discovery_enabled: bool,
 
     // Maximum number of assistants that can be mentioned in a single message.
@@ -10093,7 +10101,7 @@ pub struct AudioConversationalConfig {
         default,
         deserialize_with = "crate::spoken_language::deserialize_spoken_language"
     )]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
     pub spoken_language: crate::spoken_language::SpokenLanguageConfig,
     /// Whether the reply voice is stored with the message, so it can be
@@ -10305,6 +10313,7 @@ pub struct TurnInstructionsConfig {
     /// language they spoke. `{language}` is its English name. Unset, a
     /// built-in sentence is used.
     #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub spoken_language: TurnInstructionConfig,
 }
 
@@ -13364,7 +13373,8 @@ pub struct ModelCapabilities {
     pub cost_input_tokens_per_1m: Option<f64>,
     /// Optional price per 1 million cache-read input tokens in the budget currency.
     #[serde(default, deserialize_with = "deserialize_cached_input_rate")]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub cost_cached_input_tokens_per_1m: Option<f64>,
     // Price per 1 million output tokens (unit-less)
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
@@ -13454,8 +13464,9 @@ pub struct ModelSettings {
     pub reasoning_effort: Option<ModelReasoningEffort>,
     /// Ordered provider-compatible choices. An empty list disables the picker.
     #[serde(default, deserialize_with = "deserialize_effort_options")]
-    #[facet(erato_config::introduced_in(version = "0.9.0", under = "chat_provider"))]
-    #[facet(erato_config::introduced_in(version = "0.9.0", under = "chat_providers"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0", under = "chat_provider"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0", under = "chat_providers"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub reasoning_effort_options: Option<Vec<ModelReasoningEffort>>,
     // Optional verbosity setting for supported models.
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "chat_provider"))]
@@ -13508,12 +13519,14 @@ pub struct BudgetConfig {
     /// Reject new generations at the personal budget limit when budget tracking is enabled.
     /// Defaults to `false` in this release. The default will change to `true` in a future release.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub enforce_limit: bool,
 
     /// Let an admitted request finish even if it reaches the budget limit. Defaults to `true`.
     #[serde(default = "default_allow_request_to_finish")]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub allow_request_to_finish: bool,
 
     // The maximum budget amount per budget period (unit-less).
@@ -13540,12 +13553,14 @@ pub struct BudgetConfig {
 
     /// Settings for the read-only Budget tab in web Settings.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub frontend_tab: BudgetFrontendTabConfig,
 
     /// Prices keyed by the exact model or deployment identifier used for budget accounting.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub model_rates: HashMap<String, BudgetModelRate>,
 }
 
@@ -13553,20 +13568,20 @@ pub struct BudgetConfig {
 pub struct BudgetFrontendTabConfig {
     /// Show the Budget tab when budget tracking is enabled. Defaults to `false`.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub enabled: bool,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Clone, Facet, HeapSize)]
 pub struct BudgetModelRate {
     /// Price per 1 million prompt tokens in the budget currency.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub cost_input_tokens_per_1m: f64,
     /// Optional price per 1 million cache-read input tokens in the budget currency.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub cost_cached_input_tokens_per_1m: Option<f64>,
     /// Price per 1 million completion tokens in the budget currency.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub cost_output_tokens_per_1m: f64,
 }
 

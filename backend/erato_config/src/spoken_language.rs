@@ -47,7 +47,7 @@ pub struct SpokenLanguageConfig {
     /// Whether the voice follows the language the user speaks, turn by turn.
     /// Off, the voice always speaks the user's main language. Defaults to
     /// `true`.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub follow_speaker: bool,
     /// The languages people may speak here, as ISO 639-1 codes (`de`, `en`,
     /// `hi`), first = the main language for a user none of whose languages
@@ -55,11 +55,11 @@ pub struct SpokenLanguageConfig {
     /// languages where it takes them. A user's own languages are limited to
     /// this list. Entries that are not language codes are dropped with a
     /// warning. Defaults to empty: any language.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub languages: Vec<String>,
     /// Whether a user may list the languages they speak, unless a
     /// supervisor's audience setting says otherwise. Defaults to `true`.
-    #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub user_choice: bool,
 }
 
