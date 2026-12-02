@@ -97,7 +97,7 @@
   },
   "action_facets.facets.<facet-id>.draft_block_actions.<key>": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -187,7 +187,7 @@
   },
   "approval_speech.spoken": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
@@ -505,13 +505,13 @@
   },
   "assistant_hub.validate_version_semver_format": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "stable"
   },
   "assistants.allow_editors_to_manage_sharing": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
@@ -817,7 +817,7 @@
   },
   "audio_conversational.reply_speech.spoken": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "alpha"
   },
@@ -2053,7 +2053,7 @@
   },
   "client_tools.tools.<key>.approval": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2065,7 +2065,7 @@
   },
   "client_tools.tools.<key>.called_by": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2101,7 +2101,7 @@
   },
   "client_tools.tools.<key>.client_actions.[]": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2137,7 +2137,7 @@
   },
   "client_tools.tools.<key>.follows_tool": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2149,7 +2149,7 @@
   },
   "client_tools.tools.<key>.invalidated_read_tools.[]": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2173,7 +2173,7 @@
   },
   "client_tools.tools.<key>.max_calls_per_message": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2228,7 +2228,7 @@
   "client_tools.tools.<key>.submission.apply": {
     "default_value_security": "unreviewed",
     "hide_in_docs": true,
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2258,7 +2258,7 @@
   },
   "client_tools.tools.<key>.submission.more_steps_key": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2354,13 +2354,13 @@
   },
   "delegation.assistants.dedicated_picker": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
   "delegation.assistants.discovery_enabled": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
@@ -2636,19 +2636,19 @@
   },
   "disclaimers.disclaimers.<key>.content": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
   "disclaimers.disclaimers.<key>.title": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
   "disclaimers.enable_settings_tab": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
@@ -3757,7 +3757,7 @@
   },
   "frontend.pinned_assistants_limit": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
@@ -3769,19 +3769,19 @@
   },
   "frontend.sharing.assistant_group_sharing_notice": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
   "frontend.sharing.user_display_mode": {
     "default_value_security": "unreviewed",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "unreviewed",
     "stability": "beta"
   },
   "frontend.show_usage_advisory": {
     "default_value_security": "unknown_none",
-    "introduced_in": "unreleased",
+    "introduced_in": "0.10.0",
     "security_relevance": "none",
     "stability": "beta"
   },
