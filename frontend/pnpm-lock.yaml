@@ -198,6 +198,9 @@ importers:
       sse.js:
         specifier: ^2.5.0
         version: 2.5.0
+      string-width:
+        specifier: ^5.1.2
+        version: 5.1.2
       use-debounce:
         specifier: ^10.0.4
         version: 10.0.4(react@19.2.7)

@@ -2858,6 +2858,11 @@ msgstr "Nicht gesendet: eine Bestätigung wartet"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.input.pasteAttachmentFailed"
+msgstr "Einige eingefügte Anhänge konnten nicht hinzugefügt werden."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.input.sendLimit.chipMeta"
 msgstr "Über dem Limit von {limit}"
 

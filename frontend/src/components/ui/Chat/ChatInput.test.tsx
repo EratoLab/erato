@@ -59,6 +59,11 @@ import {
   removeHostShell,
   shellAnswers,
 } from "@/test/hostShellStub";
+import {
+  clipboardCases,
+  describeClipboardUpload,
+  readClipboardEvent,
+} from "@/test/officeClipboard";
 import { setPageVisibility } from "@/test/pageVisibility";
 import {
   teamsIndex,
@@ -690,6 +695,45 @@ describe("ChatInput", () => {
     expect(useFileUploadStore.getState().error).toBeNull();
   });
 
+  it.each(clipboardCases)(
+    "pastes the recorded Office selection %s",
+    async (caseId) => {
+      const uploadFiles = vi.fn(
+        async (files: File[]): Promise<FileUploadItem[]> =>
+          files.map((file, index) => ({
+            id: `fixture-${index + 1}`,
+            filename: file.name,
+            download_url: "",
+            file_capability: {
+              id: "image",
+              extensions: [],
+              mime_types: [file.type],
+              operations: [],
+            },
+            is_sharepoint_file: false,
+            file_contents_unavailable_missing_permissions: false,
+          })),
+      );
+      const { i18n } = await import("@lingui/core");
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} uploadFiles={uploadFiles} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+      const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+      await act(async () => {
+        fireEvent.paste(field, { clipboardData: readClipboardEvent(caseId) });
+      });
+      const files = uploadFiles.mock.calls.flatMap(([batch]) => batch);
+      expect({
+        markdown: field.value,
+        uploads: await Promise.all(files.map(describeClipboardUpload)),
+      }).toMatchSnapshot();
+    },
+  );
+
   it("routes pasted images through the preflighted uploadFiles", async () => {
     const queryClient = new QueryClient({
       defaultOptions: {
@@ -726,7 +770,10 @@ describe("ChatInput", () => {
 
     fireEvent.paste(screen.getByRole("textbox"), {
       clipboardData: {
+        types: ["Files"],
+        files: [],
         items: [{ kind: "file", type: "image/png", getAsFile: () => pasted }],
+        getData: () => "",
       },
     });
 
@@ -734,6 +781,59 @@ describe("ChatInput", () => {
     // that paste goes through it rather than reaching the API another way.
     expect(uploadFiles).toHaveBeenCalledTimes(1);
     expect(uploadFiles.mock.calls[0][0]).toHaveLength(1);
+  });
+
+  it("replaces the selected text and references only successful pasted uploads", async () => {
+    const setFileError = vi.fn();
+    const handleFilesUploaded = vi.fn();
+    mockUseChatInputHandlers.mockReturnValue({
+      attachedFiles: [],
+      fileError: null,
+      setFileError,
+      handleFilesUploaded,
+      handleRemoveFile: vi.fn(),
+      handleRemoveAllFiles: vi.fn(),
+      setAttachedFiles: vi.fn(),
+      createSubmitHandler: () => (event: FormEvent) => event.preventDefault(),
+    });
+    const uploaded = {
+      id: "pasted-1",
+      filename: "image2.png",
+    } as FileUploadItem;
+    const uploadFiles = vi.fn().mockResolvedValue([uploaded]);
+    const { i18n } = await import("@lingui/core");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider i18n={i18n}>
+          <ChatInput onSendMessage={vi.fn()} uploadFiles={uploadFiles} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(field, { target: { value: "A selected Z" } });
+    field.setSelectionRange(2, 10);
+    fireEvent.paste(field, {
+      clipboardData: {
+        types: ["text/html"],
+        files: [],
+        items: [],
+        getData: (type: string) =>
+          type === "text/html"
+            ? '<p class=MsoNormal>First <img alt="one" src="data:image/png;base64,AQ=="> then <img alt="two" src="data:image/png;base64,Ag=="></p>'
+            : "",
+      },
+    });
+    await waitFor(() =>
+      expect(field.value).toBe(
+        "A First one then ![two](erato-file://pasted-1) Z",
+      ),
+    );
+    expect(uploadFiles).toHaveBeenCalledTimes(1);
+    expect(handleFilesUploaded).toHaveBeenCalledWith([uploaded]);
+    expect(setFileError).toHaveBeenCalledWith(
+      "Some pasted attachments could not be added.",
+    );
+    expect(field.selectionStart).toBe(field.value.length - 2);
   });
 
   it("re-focuses the chat textarea when a response finishes streaming", async () => {

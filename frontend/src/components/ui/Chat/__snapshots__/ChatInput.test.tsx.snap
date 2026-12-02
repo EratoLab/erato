@@ -1,0 +1,194 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ChatInput > pastes the recorded Office selection ExcelFull 1`] = `
+{
+  "markdown": "| TABLE-606 | Artikel  | Menge | Preis  |
+| --------- | -------- | ----- | ------ |
+| P-101     | Karton   | 24    | 1,25 € |
+| P-102     | Etikett  | 12    | 0,35 € |
+| P-103     | Umschlag | 8     | 0,80 € |",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection ExcelRange 1`] = `
+{
+  "markdown": "| Karton  | 24  |
+| ------- | --- |
+| Etikett | 12  |",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T01 1`] = `
+{
+  "markdown": "PLAIN-101 Die Freigabe für Lieferung 17 erfolgt am Freitag.",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T02 1`] = `
+{
+  "markdown": "RICH-202 **Fett** · *Kursiv* · Unterstrichen · ~~Durchgestrichen~~ · Farbe · Markiert · H2O · m2",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T03 1`] = `
+{
+  "markdown": "UNICODE-303 Grüße · Straße · € 1.234,56 · 日本語 · العربية · 🧪	TAB-303
+SOFT-BREAK-303
+
+PARAGRAPH-303 Zweiter Absatz.",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T04 1`] = `
+{
+  "markdown": "1. LIST-404 Eingang prüfen
+2. Ergebnis festhalten
+- Beleg ablegen
+    - Dateinamen prüfen",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T05 1`] = `
+{
+  "markdown": "[Referenz öffnen](https://example.com/clipboard-fixture)",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T06a 1`] = `
+{
+  "markdown": "| **TABLE-606** | **Artikel** | **Menge** | **Preis** |
+| ------------- | ----------- | --------- | --------- |
+| P-101         | Karton      | 24        | 1,25 €    |
+| P-102         | Etikett     | 12        | 0,35 €    |
+| P-103         | Umschlag    | 8         | 0,80 €    |",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T06b 1`] = `
+{
+  "markdown": "| Karton  | 24  |
+| ------- | --- |
+| Etikett | 12  |",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T06c 1`] = `
+{
+  "markdown": "Karton",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T07 1`] = `
+{
+  "markdown": "| **MERGED-707 · Sammelübersicht** |                             |            |
+| -------------------------------- | --------------------------- | ---------- |
+| **Position**                     | **Beschreibung**            | **Status** |
+| Z-01                             | Erste Zeile<br>Zweite Zeile | Offen      |
+| Z-02                             | Leeres Statusfeld           |            |
+| Z-03                             | Summe € 42,00               | Erledigt   |",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T08 1`] = `
+{
+  "markdown": "![image1.png](erato-file://fixture-1)",
+  "uploads": [
+    {
+      "name": "image1.png",
+      "sha256": "eb87a46ff7fbc78f12ddb5bf811c0ab922c77a494b75056ceec505a55d9b3046",
+      "size": 1857,
+      "type": "image/png",
+    },
+  ],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T09 1`] = `
+{
+  "markdown": "INLINE-909 Anfang ![Three color bars and a checkerboard on a transparent background](erato-file://fixture-1) ENDE-909",
+  "uploads": [
+    {
+      "name": "image1.png",
+      "sha256": "5ac58d36967130d0c07363269ab0f3152d4cac044aef0cbbffc10982c5507fae",
+      "size": 1033,
+      "type": "image/png",
+    },
+  ],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T10a 1`] = `
+{
+  "markdown": "SHAPE-511 · freigegeben
+
+![Yellow rounded rectangle with editable text](erato-file://fixture-1)",
+  "uploads": [
+    {
+      "name": "image1.png",
+      "sha256": "c5d9302f2df3ba82e278aa174262cbbd46ee935d9e0f33dfc3cdbbb842f43861",
+      "size": 9024,
+      "type": "image/png",
+    },
+  ],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T10b 1`] = `
+{
+  "markdown": "SHAPE-511 · freigegeben",
+  "uploads": [],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T11 1`] = `
+{
+  "markdown": "Q=11/7+√5
+
+![image1.jpg](erato-file://fixture-1)",
+  "uploads": [
+    {
+      "name": "image1.jpg",
+      "sha256": "5be0d3f87216ab5decbeaf9275a7bc5f99be2d08e65f9e08cbc32a4f8ed163a2",
+      "size": 1887,
+      "type": "image/jpeg",
+    },
+  ],
+}
+`;
+
+exports[`ChatInput > pastes the recorded Office selection T12 1`] = `
+{
+  "markdown": "MIXED-1201 **Bestandsprüfung** am Montag in Bielefeld.
+
+| **Artikel** | **Ist** | **Soll** |
+| ----------- | ------- | -------- |
+| Karton      | 24      | 30       |
+| Etikett     | 12      | 12       |
+
+![Three color bars and a checkerboard on a transparent background](erato-file://fixture-1)
+
+- Differenz für Karton prüfen.
+- Ergebnis im Protokoll festhalten.
+
+MIXED-1202",
+  "uploads": [
+    {
+      "name": "image1.png",
+      "sha256": "5ac58d36967130d0c07363269ab0f3152d4cac044aef0cbbffc10982c5507fae",
+      "size": 1033,
+      "type": "image/png",
+    },
+  ],
+}
+`;

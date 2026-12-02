@@ -2858,6 +2858,11 @@ msgstr "Non envoyé : une confirmation est en attente"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.input.pasteAttachmentFailed"
+msgstr "Certaines pièces jointes collées n’ont pas pu être ajoutées."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.input.sendLimit.chipMeta"
 msgstr "Dépasse la limite de {limit}"
 
