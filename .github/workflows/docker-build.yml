@@ -53,6 +53,11 @@ on:
       - '**/Dockerfile'
       - '**/Dockerfile.*'
 
+concurrency:
+  # Main and release pushes each get their own group so every push can publish.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   K3D_VERSION: v5.9.0
   REGISTRY: registry.eratolabs.com
@@ -63,59 +68,12 @@ env:
   COMPONENT_KIT_EXAMPLE_IMAGE_NAME: erato/component-kit-example
   COMBINED_IMAGE_NAME: erato/app
   SQITCH_MIGRATOR_IMAGE_NAME: erato/app-sqitch-migrator
+  DOCKER_CACHE_SCOPE: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || 'main' }}
   SHA_TAG: ${{ github.sha }}
   PUBLISH_LATEST: ${{ github.ref == 'refs/heads/main' }}
   RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
 jobs:
-  resolve-registry-cache-refs:
-    name: Resolve registry build-cache refs
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    permissions: {}
-    outputs:
-      target: ${{ steps.cache-refs.outputs.target }}
-      source: ${{ steps.cache-refs.outputs.source }}
-      destination: ${{ steps.cache-refs.outputs.destination }}
-    steps:
-      - name: Resolve branch-aware cache scopes
-        id: cache-refs
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REPOSITORY: ${{ github.repository }}
-          BASE_REPOSITORY: ${{ github.event.pull_request.base.repo.full_name }}
-          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
-          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-        run: |
-          set -euo pipefail
-
-          cache_scope() {
-            local repository="$1"
-            local branch="$2"
-
-            if [[ "$repository" == "$REPOSITORY" && "$branch" == "main" ]]; then
-              printf 'main'
-            else
-              printf 'branch-%s' "$(printf '%s' "${repository}:${branch}" | sha256sum | cut -c1-32)"
-            fi
-          }
-
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            target_scope="$(cache_scope "$BASE_REPOSITORY" "$BASE_BRANCH")"
-            source_scope="$(cache_scope "$HEAD_REPOSITORY" "$HEAD_BRANCH")"
-            destination_scope="$source_scope"
-          else
-            target_scope="main"
-            source_scope=""
-            destination_scope="main"
-          fi
-
-          {
-            echo "target=$target_scope"
-            echo "source=$source_scope"
-            echo "destination=$destination_scope"
-          } >> "$GITHUB_OUTPUT"
-
   lint-frontend:
     timeout-minutes: 20
     name: "lint (frontend)"
@@ -723,7 +681,7 @@ jobs:
 
   test-e2e:
     name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"
-    needs: [build-and-push-amd64]
+    needs: [build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     strategy:
@@ -798,6 +756,18 @@ jobs:
 
           # Verify secrets are configured correctly
           ../../../scripts/setup-e2e-secrets check
+
+      - name: Mount k3d registry cache
+        uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: k3d-registry-amd64-${{ env.DOCKER_CACHE_SCOPE }}
+          path: /tmp/k3d-image-cache
+          # Each shard gets a writable clone. Publish one snapshot per run.
+          commit: ${{ matrix.scenario == 'basic' }}
+
+      - name: Configure k3d registry mirrors
+        working-directory: ./infrastructure
+        run: ./scripts/setup-ci-registry-mirrors
 
       - name: Spin up k3d cluster for tests
         working-directory: ./infrastructure
@@ -881,6 +851,15 @@ jobs:
           name: e2e-blob-report-${{ matrix.scenario }}${{ matrix.shard_name || '' }}
           path: e2e-tests/blob-report/
           retention-days: 30
+
+      - name: Stop registry mirrors before the cache snapshot
+        if: always()
+        run: |
+          for mirror in mirror-ghcr-io mirror-registry-eratolabs-com; do
+            if docker container inspect "$mirror" >/dev/null 2>&1; then
+              docker stop "$mirror"
+            fi
+          done
 
   # Aggregate gate over the sharded e2e matrix. The "main - Tests pass" repo
   # ruleset requires a check with this exact name; reporting it from a gate
@@ -973,12 +952,7 @@ jobs:
         run: ./infrastructure/scripts/release_erato_chart_dev.sh --release
 
   build-and-push-amd64:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -993,11 +967,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: app-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Backend image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           push: true
@@ -1006,14 +982,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-amd64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-amd64-buildcache', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-amd64-buildcache', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-amd64-buildcache
 
       - name: Build and push Frontend image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./frontend/Dockerfile
@@ -1023,14 +994,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.FRONTEND_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.FRONTEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-amd64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-amd64-buildcache', env.REGISTRY, env.FRONTEND_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-amd64-buildcache', env.REGISTRY, env.FRONTEND_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-amd64-buildcache
 
       - name: Build and push Combined image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./Dockerfile.combined
@@ -1044,14 +1010,9 @@ jobs:
             REGISTRY=${{ env.REGISTRY }}
             BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-amd64', env.RELEASE_VERSION) || format('{0}-amd64', env.SHA_TAG) }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-amd64', env.RELEASE_VERSION) || format('{0}-amd64', env.SHA_TAG) }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-amd64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-amd64-buildcache', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-amd64-buildcache', env.REGISTRY, env.COMBINED_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-amd64-buildcache
 
       - name: Build and push Sqitch migrator image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.sqitch-migrator
@@ -1061,19 +1022,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-amd64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-amd64-buildcache', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-amd64-buildcache', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-amd64-buildcache
 
   build-and-push-arm64:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -1088,11 +1039,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: app-arm64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Backend image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           push: true
@@ -1101,14 +1054,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-arm64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-arm64-buildcache', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-arm64-buildcache', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-arm64-buildcache
 
       - name: Build and push Frontend image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./frontend/Dockerfile
@@ -1118,14 +1066,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.FRONTEND_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.FRONTEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-arm64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-arm64-buildcache', env.REGISTRY, env.FRONTEND_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-arm64-buildcache', env.REGISTRY, env.FRONTEND_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-arm64-buildcache
 
       - name: Build and push Combined image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./Dockerfile.combined
@@ -1139,14 +1082,9 @@ jobs:
             REGISTRY=${{ env.REGISTRY }}
             BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-arm64', env.RELEASE_VERSION) || format('{0}-arm64', env.SHA_TAG) }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-arm64', env.RELEASE_VERSION) || format('{0}-arm64', env.SHA_TAG) }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-arm64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-arm64-buildcache', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-arm64-buildcache', env.REGISTRY, env.COMBINED_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-arm64-buildcache
 
       - name: Build and push Sqitch migrator image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.sqitch-migrator
@@ -1156,19 +1094,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-arm64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-arm64-buildcache', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-arm64-buildcache', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-arm64-buildcache
 
   build-and-push-component-kit-example:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -1183,11 +1111,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: component-kit-example-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push component-kit-example image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./component-kit-example/Dockerfile
@@ -1196,11 +1126,6 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest', env.REGISTRY, env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME }}:${{ env.SHA_TAG }}
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}', env.REGISTRY, env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-buildcache', env.REGISTRY, env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-buildcache', env.REGISTRY, env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-buildcache
 
   create-manifests:
     needs: [build-and-push-amd64, build-and-push-arm64]
@@ -1231,12 +1156,7 @@ jobs:
           done
 
   build-and-push-mock-llm-server-amd64:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -1251,11 +1171,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: mock-llm-server-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock LLM Server image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-llm-server
@@ -1265,19 +1187,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-amd64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-amd64-buildcache', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-amd64-buildcache', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-amd64-buildcache
 
   build-and-push-mock-llm-server-arm64:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -1292,11 +1204,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: mock-llm-server-arm64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock LLM Server image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-llm-server
@@ -1306,11 +1220,6 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-arm64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-arm64-buildcache', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-arm64-buildcache', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-arm64-buildcache
 
   create-manifests-mock-llm-server:
     needs: [build-and-push-mock-llm-server-amd64, build-and-push-mock-llm-server-arm64]
@@ -1339,12 +1248,7 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
 
   build-and-push-mock-mcp-server-amd64:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -1359,11 +1263,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: mock-mcp-server-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock MCP Server image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-mcp-server
@@ -1373,19 +1279,9 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-amd64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-amd64-buildcache', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-amd64-buildcache', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-amd64-buildcache
 
   build-and-push-mock-mcp-server-arm64:
-    needs: [resolve-registry-cache-refs]
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
-    env:
-      CACHE_TARGET: ${{ needs.resolve-registry-cache-refs.outputs.target }}
-      CACHE_SOURCE: ${{ needs.resolve-registry-cache-refs.outputs.source }}
-      CACHE_DESTINATION: ${{ needs.resolve-registry-cache-refs.outputs.destination }}
     permissions:
       contents: read
 
@@ -1400,11 +1296,13 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: mock-mcp-server-arm64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock MCP Server image
-        uses: docker/build-push-action@v7.4.0
+        uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-mcp-server
@@ -1414,11 +1312,6 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          cache-from: |
-            type=registry,image-manifest=true,ref=${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.CACHE_TARGET }}-arm64-buildcache
-            ${{ env.CACHE_SOURCE != '' && format('type=registry,image-manifest=true,ref={0}/{1}:{2}-arm64-buildcache', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.CACHE_SOURCE) || '' }}
-            ${{ env.CACHE_TARGET != 'main' && format('type=registry,image-manifest=true,ref={0}/{1}:main-arm64-buildcache', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME) || '' }}
-          cache-to: type=registry,image-manifest=true,mode=max,ref=${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.CACHE_DESTINATION }}-arm64-buildcache
 
   create-manifests-mock-mcp-server:
     needs: [build-and-push-mock-mcp-server-amd64, build-and-push-mock-mcp-server-arm64]
