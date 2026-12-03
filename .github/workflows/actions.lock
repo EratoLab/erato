@@ -39,6 +39,7 @@ workflows:
         - 'taiki-e/install-action@v2'
         - 'useblacksmith/build-push-action@v2.3.0'
         - 'useblacksmith/setup-docker-builder@v2.4.0'
+        - 'useblacksmith/stickydisk@v1.8.0'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -157,3 +158,8 @@ dependencies:
         commit: 'sha1-9657a6e02ca6445e6d6ce5ffaf370f4828dea50d'
         owner_id: 156274793
         repo_id: 1030038037
+    'useblacksmith/stickydisk@v1.8.0':
+        ref: 'v1.8.0'
+        commit: 'sha1-61dac6a8aa5927f7d3343d9dbdc8153787d08a1c'
+        owner_id: 156274793
+        repo_id: 899799214

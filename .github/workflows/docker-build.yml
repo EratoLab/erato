@@ -752,13 +752,17 @@ jobs:
           # Verify secrets are configured correctly
           ../../../scripts/setup-e2e-secrets check
 
-      - name: Configure k3d to use the runner's Docker Hub mirror
+      - name: Mount k3d registry cache
+        uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: k3d-registry-amd64-${{ env.DOCKER_CACHE_SCOPE }}
+          path: /tmp/k3d-image-cache
+          # Each shard gets a writable clone. Publish one snapshot per run.
+          commit: ${{ matrix.scenario == 'basic' }}
+
+      - name: Configure k3d registry mirrors
         working-directory: ./infrastructure
-        run: |
-          mirrors=$(docker info --format '{{json .RegistryConfig.Mirrors}}' | jq -ce 'select(length > 0)')
-          DOCKER_HUB_MIRRORS="$mirrors" yq -i '
-            .registries.config |= (from_yaml | .mirrors."docker.io".endpoint = env(DOCKER_HUB_MIRRORS) | to_yaml)
-          ' k3d/cluster-config.yaml
+        run: ./scripts/setup-ci-registry-mirrors
 
       - name: Spin up k3d cluster for tests
         working-directory: ./infrastructure
@@ -842,6 +846,15 @@ jobs:
           name: e2e-blob-report-${{ matrix.scenario }}${{ matrix.shard_name || '' }}
           path: e2e-tests/blob-report/
           retention-days: 30
+
+      - name: Stop registry mirrors before the cache snapshot
+        if: always()
+        run: |
+          for mirror in mirror-ghcr-io mirror-registry-eratolabs-com; do
+            if docker container inspect "$mirror" >/dev/null 2>&1; then
+              docker stop "$mirror"
+            fi
+          done
 
   # Aggregate gate over the sharded e2e matrix. The "main - Tests pass" repo
   # ruleset requires a check with this exact name; reporting it from a gate

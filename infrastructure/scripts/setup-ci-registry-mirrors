@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cache_dir=/tmp/k3d-image-cache
+network=k3d-e2e
+docker network create "$network"
+
+# Only image data goes on the sticky disk. Each proxy tracks its own upstream.
+for registry in ghcr.io registry.eratolabs.com; do
+  name="mirror-${registry//./-}"
+  mkdir -p "$cache_dir/$registry"
+  du -sh "$cache_dir/$registry"
+  ports=()
+  if [[ "$registry" == ghcr.io ]]; then
+    ports=(--publish 127.0.0.1:5001:5000)
+  fi
+  docker run --detach --name "$name" --network "$network" "${ports[@]}" \
+    --volume "$cache_dir/$registry:/var/lib/registry" \
+    --env "REGISTRY_PROXY_REMOTEURL=https://$registry" registry:2
+done
+
+# k3d pulls its helper images with host Docker before containerd starts.
+for helper in k3d-tools k3d-proxy; do
+  image="k3d-io/$helper:${K3D_VERSION#v}"
+  docker pull "localhost:5001/$image"
+  docker tag "localhost:5001/$image" "ghcr.io/$image"
+done
+
+mirrors=$(docker info --format '{{json .RegistryConfig.Mirrors}}' | jq -ce 'select(length > 0)')
+DOCKER_HUB_MIRRORS="$mirrors" K3D_NETWORK="$network" yq -i '
+  .network = strenv(K3D_NETWORK) |
+  .registries.config |= (from_yaml |
+    .mirrors."docker.io".endpoint = env(DOCKER_HUB_MIRRORS) |
+    .mirrors."ghcr.io".endpoint = ["http://mirror-ghcr-io:5000"] |
+    .mirrors."registry.eratolabs.com".endpoint = ["http://mirror-registry-eratolabs-com:5000"] |
+    to_yaml)
+' k3d/cluster-config.yaml
