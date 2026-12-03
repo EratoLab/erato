@@ -351,6 +351,10 @@ export function clientToolApprovalScopeAnchor(
 // eslint-disable-next-line lingui/no-unlocalized-strings -- API validation code
 export const CLIENT_TOOL_SCOPE_CHANGED = "scope_changed";
 
+/** The server's tool through which the model proposes a host's action. */
+// eslint-disable-next-line lingui/no-unlocalized-strings -- the server's tool name
+export const CLIENT_ACTION_TOOL_NAME = "propose_client_action";
+
 /**
  * What a handler answers, without reading, when the context changed from
  * outside the chat since the user allowed the scope. Not terminal: the server

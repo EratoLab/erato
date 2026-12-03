@@ -1552,6 +1552,11 @@ msgstr "on slide {position} empty the paragraph “{from}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyTableCell"
+msgstr "on slide {position} empty the table cell “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.fillNamed"
 msgstr "fill “{name}” on slide {position}"
 
@@ -1659,10 +1664,20 @@ msgid "officeAddin.powerpoint.changes.rewriteParagraph"
 msgstr "on slide {position} rewrite “{from}” as “{to}”"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCell"
+msgstr "on slide {position} set a table cell to “{to}”"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: op.cells.length
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.tableCells"
 msgstr "{0, plural, one {change # table cell on slide {position}} other {change # table cells on slide {position}}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCellsNamed"
+msgstr "{cells, plural, one {on slide {position} set # table cell (“{to}”, …)} other {on slide {position} set # table cells (“{to}”, …)}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1803,6 +1818,11 @@ msgstr "Picture of the selected slide"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Lets Erato see the layout, charts and pictures"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.powerpoint.settings.serverChanges"
+msgstr "Changes"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -2278,6 +2298,16 @@ msgstr "Outlook actions"
 #: src/outlook/components/AddinSettingsDialog.tsx
 msgid "officeAddin.settings.serversTools.outlookActions.everyDevice"
 msgstr "Built into Outlook · every device"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions"
+msgstr "PowerPoint actions"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions.everyDevice"
+msgstr "Built into PowerPoint · every device"
 
 #. js-lingui-explicit-id
 #: src/word/components/WordSettingsDialog.tsx

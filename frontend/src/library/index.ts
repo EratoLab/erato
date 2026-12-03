@@ -712,6 +712,7 @@ export {
   type AddinChatAccessProviderProps,
 } from "@/config/componentRegistry";
 export {
+  CLIENT_ACTION_TOOL_NAME,
   CLIENT_TOOL_SCOPE_CHANGED,
   clientToolAvailabilityChanged,
   clientToolScopeChanged,

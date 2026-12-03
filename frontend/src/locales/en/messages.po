@@ -1928,6 +1928,121 @@ msgid "chainedApproval.title"
 msgstr "Allow this change?"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.applied"
+msgstr "Applied"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.applying"
+msgstr "Applying…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.changesMade"
+msgstr "{count, plural, one {# change made} other {# changes made}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.leftOut"
+msgstr "{leftOut} left out"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.notApplied"
+msgstr "Not applied"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.paneGone"
+msgstr "The Erato pane was closed before Erato heard back. Check the file."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.partial"
+msgstr "Partly applied"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmed"
+msgstr "Not confirmed"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmedText"
+msgstr "It is not certain whether the change was made."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmedUndo"
+msgstr "{steps, plural, one {Undoing it takes # step.} other {Undoing it takes # steps.}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.undoSteps"
+msgstr "{count, plural, one {# undo step} other {# undo steps}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.busy"
+msgstr "Another change was still being made. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.changeRequested"
+msgstr "You asked for a different change. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.denied"
+msgstr "You denied this change. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.draftLost"
+msgstr "The Erato pane no longer had this change, for example after a reload. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.failed"
+msgstr "The change could not be made. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.neverAllowed"
+msgstr "You chose “Never allow”. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.otherItem"
+msgstr "A different file is open now. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.stale"
+msgstr "The file changed after this change was checked. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.stopped"
+msgstr "Stopped before anything was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.turnedOff"
+msgstr "This kind of change is turned off. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.unavailable"
+msgstr "This change cannot be made here. Nothing was changed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.withdrawn"
+msgstr "You no longer allow these changes. Nothing was changed."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatUsageAdvisory.tsx
 msgid "chat.ai_usage_advisory"
 msgstr "You are interacting with an AI chatbot. Generated answers may contain factual errors and should be verified before use."

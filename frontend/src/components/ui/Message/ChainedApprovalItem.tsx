@@ -8,6 +8,7 @@ import {
 } from "@/lib/toolCallGist/decisionLabels";
 
 import { ActionConfirmationCard } from "./ActionConfirmationCard";
+import { ChainedChangeHeading } from "./ChainedChangeHeading";
 
 import type { ActionConfirmationStatus } from "./ActionConfirmationCard";
 import type { ApprovalItemPart } from "./approvalItems";
@@ -59,20 +60,7 @@ export const ChainedApprovalItem = ({
       data-testid="chained-approval-item"
       data-runs-here={runsHere}
     >
-      <p
-        dir="auto"
-        className="text-sm font-medium text-theme-fg-primary [overflow-wrap:anywhere]"
-      >
-        {title}
-      </p>
-      {summary ? (
-        <p
-          dir="auto"
-          className="text-sm text-theme-fg-secondary [overflow-wrap:anywhere]"
-        >
-          {summary}
-        </p>
-      ) : null}
+      <ChainedChangeHeading title={title} summary={summary} />
       {note ? (
         <div
           className="text-sm text-theme-fg-secondary"

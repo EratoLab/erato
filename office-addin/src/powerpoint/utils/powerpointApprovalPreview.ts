@@ -299,6 +299,29 @@ function phrase(
     }
     case "edit_table": {
       const position = positions.get(op.slideId) ?? 0;
+      const cells = op.cells.length;
+      const written = op.cells.find((cell) => cell.text.trim());
+      const to = written ? quote(written.text.trim().replace(/\s+/g, " ")) : "";
+      if (cells === 1 && written)
+        return t({
+          id: "officeAddin.powerpoint.changes.tableCell",
+          message: `on slide ${position} set a table cell to “${to}”`,
+        });
+      if (cells === 1) {
+        const from = quote(op.cells[0].old.replace(/\s+/g, " "));
+        return t({
+          id: "officeAddin.powerpoint.changes.emptyTableCell",
+          message: `on slide ${position} empty the table cell “${from}”`,
+        });
+      }
+      if (written)
+        return t({
+          id: "officeAddin.powerpoint.changes.tableCellsNamed",
+          message: plural(cells, {
+            one: `on slide ${position} set # table cell (“${to}”, …)`,
+            other: `on slide ${position} set # table cells (“${to}”, …)`,
+          }),
+        });
       return t({
         id: "officeAddin.powerpoint.changes.tableCells",
         message: plural(op.cells.length, {

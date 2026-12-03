@@ -4,7 +4,6 @@ import {
   DocumentIcon,
   EntityRow,
   RadioCard,
-  useApprovalTools,
 } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
 import { useId, useMemo, useState } from "react";
@@ -13,12 +12,12 @@ import {
   AddinSettingsDialogCore,
   type AddinSettingsDialogCoreProps,
 } from "../../core/AddinSettingsDialogCore";
-import { carryOverMappingsFor } from "../../core/clientActions/proposalApply";
 import {
   useActionFacetClientActions,
   useAvailableActionFacetArgs,
   useAvailableActionFacetIds,
 } from "../../core/clientActions/useAvailableActionFacets";
+import { useHostApprovalTools } from "../../core/clientActions/useHostApprovalTools";
 import { useOffice } from "../../providers/OfficeProvider";
 import { wordCommentAdvertised } from "../utils/wordCommentSend";
 import {
@@ -36,15 +35,7 @@ import type { WordCommentAuthorMode } from "@erato/frontend/word-review";
 
 export function WordSettingsDialog(props: AddinSettingsDialogCoreProps) {
   const { supportsAudioCapture } = useOffice();
-  const approvalTools = useApprovalTools();
-  const wordTools = useMemo(() => {
-    const keys = new Set(
-      carryOverMappingsFor(approvalTools, "word").map(
-        (mapping) => mapping.serverKey,
-      ),
-    );
-    return approvalTools.filter((tool) => keys.has(tool.qualified_name));
-  }, [approvalTools]);
+  const wordTools = useHostApprovalTools("word");
   return (
     <AddinSettingsDialogCore
       {...props}

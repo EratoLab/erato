@@ -5,8 +5,8 @@ import {
 import { useRef, useState } from "react";
 
 import { PowerPointChatInput } from "./components/PowerPointChatInput";
+import { PowerPointSettingsDialog } from "./components/PowerPointSettingsDialog";
 import { AddinChatCoreView } from "../core/AddinChatCore";
-import { AddinSettingsDialogCore } from "../core/AddinSettingsDialogCore";
 
 import type { AddinChatHostProps } from "../core/AddinChatCore";
 
@@ -48,9 +48,7 @@ export function PowerPointAddinChatHost({ controller }: AddinChatHostProps) {
           rerunRef={rerunRef}
         />
       )}
-      renderSettings={(props) => (
-        <AddinSettingsDialogCore {...props} supportsDisclaimers />
-      )}
+      renderSettings={(props) => <PowerPointSettingsDialog {...props} />}
     />
   );
 }
