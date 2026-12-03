@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { hostShellWithCapability } from "@/lib/hostShell";
 import {
@@ -76,6 +83,11 @@ export interface ComposerBar {
   height: number;
   /** Puts the caret in the bar's field; false where it could not. */
   focus: () => Promise<boolean>;
+  /**
+   * Where the caret goes when the page next puts `text` in the field, instead
+   * of after it. The field keeps its focus, so its keyboard stays up.
+   */
+  placeCaret: (text: string, caret: number) => void;
 }
 
 /** Whether the host app offers the bar; it is worth describing only then. */
@@ -121,6 +133,7 @@ export function useComposerBar({
   // What the field holds as far as the page knows: the last text it put in
   // or heard back. Text the page holds otherwise is the page's own change.
   const field = useRef<{ text: string; draftId: string } | null>(null);
+  const pendingCaret = useRef<{ text: string; caret: number } | null>(null);
   const latestDraft = useRef(draftId);
   useLayoutEffect(() => {
     latestDraft.current = draftId;
@@ -215,9 +228,14 @@ export function useComposerBar({
       return;
     }
     field.current = { text, draftId };
+    const pending = pendingCaret.current;
+    pendingCaret.current = null;
     void requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
       text,
       draftId,
+      ...(pending?.text === text
+        ? { selection: { start: pending.caret, end: pending.caret } }
+        : {}),
     }).catch(() => {});
   }, [shell, drawn, text, draftId]);
 
@@ -231,5 +249,23 @@ export function useComposerBar({
     }
   };
 
-  return { active: drawn, height: drawn ? height : 0, focus };
+  const placeCaret = useCallback(
+    (text: string, caret: number) => {
+      if (!shell || !drawn) return;
+      const selection = { start: caret, end: caret };
+      // Text the field already holds starts no commit to send it with.
+      if (field.current?.text === text) {
+        void requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
+          text,
+          draftId: latestDraft.current,
+          selection,
+        }).catch(() => {});
+        return;
+      }
+      pendingCaret.current = { text, caret };
+    },
+    [shell, drawn],
+  );
+
+  return { active: drawn, height: drawn ? height : 0, focus, placeCaret };
 }

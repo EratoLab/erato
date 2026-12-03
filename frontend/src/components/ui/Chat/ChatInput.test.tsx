@@ -1815,6 +1815,113 @@ describe("ChatInput", () => {
         "composerBar.hide": null,
       });
 
+    it("keeps the app's bar and its keyboard while the \"@\" list floats above it, and puts the pick at the bar's caret", async () => {
+      const RESEARCHER = {
+        id: "assistant-research",
+        name: "Researcher",
+        description: "Finds and cites sources",
+      };
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+      });
+      mockUseListAssistants.mockReturnValue({ data: [RESEARCHER] });
+      mockUseFrequentAssistants.mockReturnValue({
+        data: { assistants: [RESEARCHER] },
+      });
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        barAnswers(),
+      );
+      onTestFinished(removeHostShell);
+      const { container } = await renderPhoneComposer({ touch: true });
+      offerBarMenu();
+      await waitFor(() =>
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        ),
+      );
+
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Ask @Re now",
+          selection: { start: 7, end: 7 },
+        }),
+      );
+      const option = await screen.findByTestId(
+        "chat-input-mention-option-assistant-research",
+      );
+      expect(container.querySelector("form")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+      expect(container.querySelector("textarea")).not.toHaveFocus();
+
+      const touch = { clientX: 20, clientY: 20 };
+      const started = fireEvent.touchStart(option, { touches: [touch] });
+      expect(started).toBe(false);
+      fireEvent.touchEnd(option, { changedTouches: [touch] });
+
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.setText", {
+          text: "Ask @Researcher now",
+          draftId: expect.any(String),
+          selection: { start: 16, end: 16 },
+        }),
+      );
+      expect(
+        screen.queryByTestId("chat-input-mention-option-assistant-research"),
+      ).not.toBeInTheDocument();
+      expect(container.querySelector("textarea")).not.toHaveFocus();
+      expect(request).not.toHaveBeenCalledWith("composerBar.hide");
+    });
+
+    it("puts a pick from the browse dialog at the caret the app's bar had", async () => {
+      const RESEARCHER = {
+        id: "assistant-research",
+        name: "Researcher",
+        description: "Finds and cites sources",
+      };
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+      });
+      mockUseListAssistants.mockReturnValue({ data: [RESEARCHER] });
+      mockUseFrequentAssistants.mockReturnValue({
+        data: { assistants: [RESEARCHER] },
+      });
+      installHostShell({ composerBar: 1, systemMenus: 1 }, barAnswers());
+      onTestFinished(removeHostShell);
+      const { container } = await renderPhoneComposer({ touch: true });
+      offerBarMenu();
+      await waitFor(() =>
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        ),
+      );
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Ask @Re now",
+          selection: { start: 7, end: 7 },
+        }),
+      );
+
+      fireEvent.click(await screen.findByTestId("chat-input-mention-browse"));
+      fireEvent.click(
+        await screen.findByTestId(
+          "chat-input-mention-browse-option-assistant-research",
+        ),
+      );
+
+      await waitFor(() =>
+        expect(container.querySelector("textarea")?.value).toBe(
+          "Ask @Researcher now",
+        ),
+      );
+    });
+
     describe("choosing the audio mode in an app's bar", () => {
       const bothModes = () => {
         const toggleDictation = vi.fn();

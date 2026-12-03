@@ -4,12 +4,17 @@ import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
 
 import { ADD_MENU_ITEM_SELECTOR } from "./ChatInputAddMenu";
+import { dragDirection } from "./useSidebarDrawerSwipe";
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
 import { PopoverChrome, PopoverSeparator } from "../Controls/PopoverPanel";
 import { Row } from "../Controls/Row";
 
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
-import type { KeyboardEvent as ReactKeyboardEvent, Ref } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  Ref,
+  RefObject,
+} from "react";
 
 export interface AssistantMentionPopoverHandle {
   /**
@@ -33,7 +38,76 @@ export interface AssistantMentionPopoverProps {
    * in the composer; a dialog opened from the panel keeps it.
    */
   onRestoreFocus: () => void;
+  /**
+   * The caret is in a field outside the page, the host app's composer bar,
+   * which keeps it while the panel is open.
+   */
+  caretOutsidePage?: boolean;
   ref?: Ref<AssistantMentionPopoverHandle>;
+}
+
+/**
+ * A touch on the page takes the caret, and the keyboard with it, from a field
+ * outside the page. While `enabled` the panel's touches are cancelled: a tap
+ * clicks its row and a drag scrolls the panel, so the keyboard stays up.
+ */
+function useTapsLeaveCaretOutside(
+  panelRef: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+) {
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!enabled || !panel) return;
+    let start: {
+      x: number;
+      y: number;
+      lastY: number;
+      row: HTMLElement | null;
+    } | null = null;
+    const onStart = (event: TouchEvent) => {
+      event.preventDefault();
+      const target = event.target instanceof Element ? event.target : null;
+      start =
+        event.touches.length === 1
+          ? {
+              x: event.touches[0].clientX,
+              y: event.touches[0].clientY,
+              lastY: event.touches[0].clientY,
+              row: target?.closest<HTMLElement>(ADD_MENU_ITEM_SELECTOR) ?? null,
+            }
+          : null;
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!start || event.touches.length !== 1) return;
+      const y = event.touches[0].clientY;
+      panel.scrollTop += start.lastY - y;
+      start.lastY = y;
+    };
+    const onEnd = (event: TouchEvent) => {
+      const tap = start;
+      start = null;
+      if (!tap?.row || event.changedTouches.length === 0) return;
+      const touch = event.changedTouches[0];
+      if (
+        dragDirection(touch.clientX - tap.x, touch.clientY - tap.y) === null
+      ) {
+        tap.row.click();
+      }
+    };
+    const onCancel = () => {
+      start = null;
+    };
+    panel.addEventListener("touchstart", onStart, { passive: false });
+    panel.addEventListener("touchmove", onMove);
+    panel.addEventListener("touchend", onEnd);
+    panel.addEventListener("touchcancel", onCancel);
+    return () => {
+      panel.removeEventListener("touchstart", onStart);
+      panel.removeEventListener("touchmove", onMove);
+      panel.removeEventListener("touchend", onEnd);
+      panel.removeEventListener("touchcancel", onCancel);
+    };
+  }, [enabled, panelRef]);
 }
 
 /**
@@ -52,6 +126,7 @@ export function AssistantMentionPopover({
   onSelect,
   onBrowse,
   onRestoreFocus,
+  caretOutsidePage = false,
   ref,
 }: AssistantMentionPopoverProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -62,6 +137,7 @@ export function AssistantMentionPopover({
     enabled: isOpen,
     itemSelector: ADD_MENU_ITEM_SELECTOR,
   });
+  useTapsLeaveCaretOutside(panelRef, isOpen && caretOutsidePage);
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
