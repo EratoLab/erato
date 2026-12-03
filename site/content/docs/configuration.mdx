@@ -1183,6 +1183,46 @@ Set it only if the add-in deployed to Outlook uses a different id.
 
 **Type:** `string | None`
 
+### `mobile`
+
+{/* erato_toml_config_key: mobile */}
+
+Settings Erato's phone apps read from this server before anyone signs in. The
+server publishes them without authentication at `GET /api/v1beta/mobile/description`
+(cached for five minutes), so a device management profile only has to carry the
+server address. Everything in this section is public. Behind oauth2-proxy, route the
+endpoint to the backend directly (Helm chart: `mobile.directRoute`).
+
+#### `mobile.intune`
+
+{/* erato_toml_config_key: mobile.intune */}
+{/* erato_toml_config_key: mobile.intune.client_id */}
+{/* erato_toml_config_key: mobile.intune.tenant_id */}
+
+Microsoft Intune app protection for the Erato iPhone app. `client_id` is the
+application (client) ID of the Entra app registration the app signs in with, and
+`tenant_id` is the directory (tenant) ID of your Entra tenant; both are GUIDs from
+the app registration's overview page. Set both or leave the section out: startup
+fails when only one is set or a value is not a GUID. Without the section the
+description reports `"intune": null` and the app runs unmanaged.
+
+```toml
+[mobile.intune]
+client_id = "6c3b2a10-1f2e-4d5c-8b7a-0123456789ab"
+tenant_id = "a1b2c3d4-e5f6-4a5b-9c8d-7e6f5a4b3c2d"
+```
+
+The description then contains:
+
+```json
+{
+  "intune": {
+    "client_id": "6c3b2a10-1f2e-4d5c-8b7a-0123456789ab",
+    "authority": "https://login.microsoftonline.com/a1b2c3d4-e5f6-4a5b-9c8d-7e6f5a4b3c2d"
+  }
+}
+```
+
 ### `i18n`
 
 {/* erato_toml_config_key: i18n */}

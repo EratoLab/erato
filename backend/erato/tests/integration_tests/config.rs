@@ -7427,3 +7427,81 @@ parameters = '{ "type": "object" }'
 "#,
     );
 }
+
+const MOBILE_INTUNE_CLIENT_ID: &str = "6c3b2a10-1f2e-4d5c-8b7a-0123456789ab";
+const MOBILE_INTUNE_TENANT_ID: &str = "a1b2c3d4-e5f6-4a5b-9c8d-7e6f5a4b3c2d";
+
+/// # Test Categories
+/// - `config-only`
+#[test]
+fn test_mobile_intune_config_publishes_client_id_and_authority() {
+    let config = migrate_config_with_action_facets(&format!(
+        r#"
+[mobile.intune]
+client_id = "{MOBILE_INTUNE_CLIENT_ID}"
+tenant_id = "{MOBILE_INTUNE_TENANT_ID}"
+"#
+    ));
+    let intune = config
+        .mobile
+        .intune_settings()
+        .expect("valid mobile configuration")
+        .expect("Intune is configured");
+    assert_eq!(intune.client_id, MOBILE_INTUNE_CLIENT_ID);
+    assert_eq!(
+        intune.authority(),
+        format!("https://login.microsoftonline.com/{MOBILE_INTUNE_TENANT_ID}")
+    );
+}
+
+/// # Test Categories
+/// - `config-only`
+#[test]
+fn test_mobile_intune_is_off_without_the_section() {
+    let config = migrate_config_with_action_facets("");
+    assert_eq!(config.mobile.intune_settings().unwrap(), None);
+}
+
+/// # Test Categories
+/// - `config-only`
+#[test]
+#[should_panic(
+    expected = "Invalid mobile configuration: `mobile.intune` needs both `client_id` and `tenant_id`; `tenant_id` is missing."
+)]
+fn test_mobile_intune_without_tenant_id_is_invalid() {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[mobile.intune]
+client_id = "{MOBILE_INTUNE_CLIENT_ID}"
+"#
+    ));
+}
+
+/// # Test Categories
+/// - `config-only`
+#[test]
+#[should_panic(
+    expected = "Invalid mobile configuration: `mobile.intune` needs both `client_id` and `tenant_id`; `client_id` is missing."
+)]
+fn test_mobile_intune_without_client_id_is_invalid() {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[mobile.intune]
+tenant_id = "{MOBILE_INTUNE_TENANT_ID}"
+"#
+    ));
+}
+
+/// # Test Categories
+/// - `config-only`
+#[test]
+#[should_panic(expected = "`mobile.intune.tenant_id` must be a GUID")]
+fn test_mobile_intune_tenant_domain_is_invalid() {
+    migrate_config_with_action_facets(&format!(
+        r#"
+[mobile.intune]
+client_id = "{MOBILE_INTUNE_CLIENT_ID}"
+tenant_id = "example.onmicrosoft.com"
+"#
+    ));
+}

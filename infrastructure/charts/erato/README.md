@@ -405,6 +405,28 @@ desktopSidecar:
 The backend verifies the package token itself and serves the endpoints only while
 its desktop sidecar distribution ships a `ui` artifact.
 
+### Mobile description
+
+The phone apps read `/api/v1beta/mobile/description` before anyone signs in, for
+example to learn the Intune app protection settings from `[mobile.intune]` in the
+Erato configuration. oauth2-proxy would send that request to sign-in. Enable the
+direct route, which adds an exact-path rule for the endpoint to the Ingress or
+HTTPRoute that targets the Erato application Service, and allow the ingress controller
+or Gateway pods through the backend NetworkPolicy (the peers default to
+`msTeamsBot.directRoute.ingressFrom`):
+
+```yaml
+mobile:
+  directRoute:
+    enabled: true
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+```
+
+The endpoint carries only public settings.
+
 ## Requirements
 
 | Repository | Name | Version |
@@ -508,6 +530,8 @@ its desktop sidecar distribution ships a `ui` artifact.
 | ingress.host | string | `"app.erato.internal"` | Default host for the ingress record |
 | ingress.tls.enabled | bool | `false` | Enable TLS configuration for the host defined at ingress.host |
 | ingress.tls.secretName | string | `""` | Secret containing TLS certificate |
+| mobile.directRoute.enabled | bool | `false` | Route the mobile description endpoint (`/api/v1beta/mobile/description`, exact path) straight to the backend Service instead of through oauth2-proxy. The phone apps read it before anyone signs in; it only carries public settings such as `[mobile.intune]` from the Erato configuration. Only relevant while oauth2-proxy is enabled; required for the iPhone app with Intune app protection. |
+| mobile.directRoute.ingressFrom | list | `[]` | NetworkPolicy peers (for example the ingress controller or Gateway pods) allowed to reach the backend port for this direct route. Empty falls back to `msTeamsBot.directRoute.ingressFrom`; one of the two is required while `backend.networkPolicy.enabled` is true, and these peers reach every backend route on that port. Example: ingressFrom:   - namespaceSelector:       matchLabels:         kubernetes.io/metadata.name: ingress-nginx |
 | msTeamsBot.appPassword.existingSecret | object | `{"key":"","name":""}` | Existing Secret holding the bot's client secret, passed to the backend as `integrations.ms_office.teams.bot.app_password`. The bot uses the add-in's Entra app registration by default, so this can point at the secret the oauth2-proxy client secret already lives in; no new credential is needed. Example: existingSecret:   name: erato-secrets   key: OAUTH2_PROXY_CLIENT_SECRET |
 | msTeamsBot.appPassword.existingSecret.key | string | `""` | Key within the Secret |
 | msTeamsBot.appPassword.existingSecret.name | string | `""` | Name of the Secret |
