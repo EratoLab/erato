@@ -114,9 +114,15 @@ fn now_in(ctx: &SystemPromptContext, now: DateTime<Utc>) -> DateTime<Tz> {
 }
 
 pub(crate) fn language_code_to_english_name(ctx: &SystemPromptContext) -> String {
-    english_language_name(ctx.preferred_language.unwrap_or("en"))
-        .unwrap_or("English")
-        .to_string()
+    written_language_name(ctx.preferred_language.unwrap_or("en")).to_string()
+}
+
+/// Names the writing system when the interface ships a script-specific catalog.
+pub(crate) fn written_language_name(code: &str) -> &'static str {
+    match code {
+        "zh" => "Simplified Chinese",
+        _ => english_language_name(code).unwrap_or("English"),
+    }
 }
 
 /// The English name of a language code, for the languages prompts name.
@@ -484,7 +490,7 @@ mod tests {
             ("it", "Italian"),
             ("pt", "Portuguese"),
             ("ru", "Russian"),
-            ("zh", "Chinese"),
+            ("zh", "Simplified Chinese"),
             ("ja", "Japanese"),
             ("ko", "Korean"),
             ("ar", "Arabic"),

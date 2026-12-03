@@ -9,7 +9,7 @@ import type { FrontendPlatform } from "@/app/env";
 import type { Messages } from "@lingui/core";
 
 export const defaultLocale = "en";
-export const supportedLocales = ["en", "de", "fr", "pl", "es"];
+export const supportedLocales = ["en", "de", "fr", "pl", "es", "zh"];
 
 type CompiledCatalog = {
   messages: Messages;
@@ -26,15 +26,8 @@ export function getSupportedLocale(
   if (!locale) {
     return null;
   }
-  // Exact match
-  if (supportedLocales.includes(locale)) {
-    return locale;
-  }
-  // Partial match on BCP-47 language tag. For example, "en-US" will match "en".
-  if (locale.length > 2 && supportedLocales.includes(locale.slice(0, 2))) {
-    return locale.slice(0, 2);
-  }
-  return null;
+  const [language] = locale.toLowerCase().split(/[-_]/);
+  return supportedLocales.includes(language) ? language : null;
 }
 
 // Validate detected locale

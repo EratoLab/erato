@@ -55,6 +55,7 @@ const PLAIN: Style = {
 /** Quotation marks a browser draws around `<q>` in each card language. */
 const QUOTES: Record<string, [string, string]> = {
   en: ["\u201c", "\u201d"],
+  zh: ["\u201c", "\u201d"],
   de: ["\u201e", "\u201c"],
   fr: ["\u00ab\u00a0", "\u00a0\u00bb"],
   es: ["\u00ab", "\u00bb"],

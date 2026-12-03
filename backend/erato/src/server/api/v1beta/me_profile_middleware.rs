@@ -467,7 +467,7 @@ pub(crate) async fn user_profile_middleware(
     }
 }
 
-const SUPPORTED_LANGUAGES: [&str; 5] = ["en", "de", "fr", "pl", "es"];
+const SUPPORTED_LANGUAGES: [&str; 6] = ["en", "de", "fr", "pl", "es", "zh"];
 
 /// Warns at startup for language data no card or voice can reach today:
 /// their language always passes [`normalize_supported_language`].
@@ -525,6 +525,13 @@ mod tests {
     #[test]
     fn normalizes_supported_language_from_exact_locale() {
         assert_eq!(normalize_supported_language(Some("fr-FR")), Some("fr"));
+    }
+
+    #[test]
+    fn resolves_chinese_script_and_region_variants_to_zh() {
+        for tag in ["zh", "zh-CN", "zh-Hans", "zh-TW", "zh-Hant"] {
+            assert_eq!(normalize_supported_language(Some(tag)), Some("zh"));
+        }
     }
 
     #[test]

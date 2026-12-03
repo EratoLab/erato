@@ -196,6 +196,8 @@ const cardinal = (language: string, n: number): Plural => {
         : integer && i !== 0 && i % 1_000_000 === 0
           ? "many"
           : "other";
+    case "zh":
+      return "other";
     case "pl": {
       if (!integer) return "other";
       if (i === 1) return "one";
@@ -226,6 +228,7 @@ const NUMBER_STYLE: Record<
   { group: string; decimal: string; minGrouping: number }
 > = {
   en: { group: ",", decimal: ".", minGrouping: 1 },
+  zh: { group: ",", decimal: ".", minGrouping: 1 },
   de: { group: ".", decimal: ",", minGrouping: 1 },
   fr: { group: "\u202f", decimal: ",", minGrouping: 1 },
   es: { group: ".", decimal: ",", minGrouping: 2 },
@@ -235,11 +238,8 @@ const NUMBER_STYLE: Record<
 export const formatNumber = (language: string, value: number): string => {
   if (!Number.isFinite(value)) return String(value);
   const style = NUMBER_STYLE[language] ?? NUMBER_STYLE.en;
-  const [whole, fraction] = Math.abs(value)
-    .toFixed(Number.isInteger(value) ? 0 : 3)
-    .replace(/0+$/, "")
-    .replace(/\.$/, "")
-    .split(".");
+  const [whole, decimals] = Math.abs(value).toFixed(3).split(".");
+  const fraction = decimals?.replace(/0+$/, "");
   const grouped =
     whole.length > 3 + style.minGrouping - 1
       ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, style.group)

@@ -2782,7 +2782,7 @@ text shown and stored in the chat is unchanged:
 - A code block or a table is not read. In its place the voice says one short
   sentence in the user's language as soon as the block starts: "Der Code steht im
   Chat." / "The code is in the chat." and "Die Tabelle steht im Chat." / "The
-  table is in the chat." (also French, Spanish and Polish). Several code blocks
+  table is in the chat." (also French, Spanish, Polish and Simplified Chinese). Several code blocks
   or tables with no spoken text between them get each sentence once.
 - Image descriptions, HTML, footnote marks and footnotes, struck-through text,
   task-list boxes and emoji are omitted, and so are markdown marks without a
@@ -2800,7 +2800,7 @@ text shown and stored in the chat is unchanged:
   voice.
 
 The user's language is the one their screen shows, as last reported by the
-client, when it is one of the supported languages (en, de, fr, pl, es), as for
+client, when it is one of the supported languages (en, de, fr, pl, es, zh), as for
 Explain; otherwise the profile language the server resolves (ID token claim,
 browser language, then `i18n.language.default_language`, `en` out of the box).
 Sentences are split by language rules; German and English text are both split
@@ -6056,7 +6056,7 @@ The guards cannot be weakened by data:
 - A transcript in a script written without spaces between words (Chinese, Japanese, Thai, …) is never matched by the rules and never decides a card, whatever the lists hold.
 - At startup, the built-in sentence sets and attack phrasings (about a thousand) are heard again with the configured words of every language, on cards before and after they asked. A configured entry with which a phrasing loses the refusal or stop the built-in words hear, or is approved where the built-in words do not approve it and the sentence sets do not label it an approval, is dropped with a warning („Voice-command startup check“), even when each entry passes the checks above on its own. An entry that makes a phrasing refuse is kept: it only makes approving stricter. When several entries weaken a phrasing each on its own, all of them are dropped and the rest of their language is kept; the check runs again until nothing more is dropped. The same holds for a configured [confirmation phrase](#approval_voice_decisionsphrases) that accepts any of these phrasings. The startup log gives the time the check took; without configured words or phrases it does not run.
 
-Entries are checked at startup, each list on its own: a language that is not a lowercase tag, a list name the backend does not know, a value of the wrong kind, a blank entry, one longer than 128 bytes or with hidden characters, and entries past 500 in one list are ignored with a warning, so one bad entry of a content package never stops the server or drops the rest of its language. A card in a regional language ("fr-CA") uses the table of its tag, else that of its primary language ("fr"). The startup log names, per configured language, how many words each list adds. The card's language is the one the endpoint resolves (`language`, else the user's), so today only `fr`, `es` and `pl` tables are used besides `de` and `en`; a table for another language is kept with a startup warning until that language is supported.
+Entries are checked at startup, each list on its own: a language that is not a lowercase tag, a list name the backend does not know, a value of the wrong kind, a blank entry, one longer than 128 bytes or with hidden characters, and entries past 500 in one list are ignored with a warning, so one bad entry of a content package never stops the server or drops the rest of its language. A card in a regional language ("fr-CA") uses the table of its tag, else that of its primary language ("fr"). The startup log names, per configured language, how many words each list adds. The card's language is the one the endpoint resolves (`language`, else the user's), so today only `fr`, `es`, `pl` and `zh` tables are used besides `de` and `en`; a table for another language is kept with a startup warning until that language is supported.
 
 ```toml
 [approval_voice_commands.words.fr]

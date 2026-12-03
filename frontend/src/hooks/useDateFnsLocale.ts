@@ -38,6 +38,9 @@ export function useDateFnsLocale(): Locale | undefined {
           case "es":
             locale = (await import("date-fns/locale/es")).es;
             break;
+          case "zh":
+            locale = (await import("date-fns/locale/zh-CN")).zhCN;
+            break;
           case "en":
           default:
             locale = enUS;

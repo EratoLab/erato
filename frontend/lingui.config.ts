@@ -19,7 +19,7 @@ const ROOT_DIR = process.cwd();
 
 export default defineConfig({
   sourceLocale: "en",
-  locales: ["en", "de", "fr", "pl", "es"], // English, German, French, Polish, and Spanish
+  locales: ["en", "de", "fr", "pl", "es", "zh"],
   extractors: [linguiExtraExtractor],
   catalogs: [
     {

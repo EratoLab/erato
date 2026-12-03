@@ -15,7 +15,7 @@ import type { Plugin } from "vite";
  * the backend code that loads it.
  */
 
-const LOCALES = ["en", "de", "fr", "es", "pl"];
+const LOCALES = ["en", "de", "fr", "es", "pl", "zh"];
 const PLACEHOLDER = "__ADAPTIVE_CARD_CATALOGS__";
 
 /** Whether the code holds `id` as a string literal, in any quotes. */

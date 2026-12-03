@@ -10,6 +10,7 @@ import { ToolUseStep } from "@/components/ui/Trace/steps/ToolUseStep";
 import calls from "@/lib/toolCallGist/fixtures/spokenCards/calls.json";
 import { messages as deMessages } from "@/locales/de/messages.json";
 import { messages as enMessages } from "@/locales/en/messages.json";
+import { messages as zhMessages } from "@/locales/zh/messages.json";
 
 import { renderTree } from "./hostTree";
 import { AbsoluteUrl, formatNumber } from "./polyfills";
@@ -241,6 +242,7 @@ beforeAll(() => {
   loadCatalogs({
     en: enMessages as unknown as Messages,
     de: deMessages as unknown as Messages,
+    zh: zhMessages as unknown as Messages,
   });
 });
 
@@ -308,6 +310,14 @@ describe("tool call cards for Adaptive Card surfaces", () => {
     expect(card.allowOnce).not.toBe("Allow once");
     expect(card.locale).toBe("de");
     expect(approvalItem({ locale: "xx", toolName: "t" }).locale).toBe("en");
+  });
+
+  it("renders a Traditional Chinese host's card using the Simplified Chinese catalog", () => {
+    const call = fixture("update-06-many-fields");
+    const card = approvalItem({ ...itemProps(call), locale: "zh-Hant" });
+    expect(card.locale).toBe("zh");
+    expect(card.question).toBe("要在 Dynamics 365 中执行此操作吗？");
+    expect(card.allowOnce).toBe("仅允许一次");
   });
 
   it("keeps a label-less call on the surface's own card", () => {
@@ -446,6 +456,8 @@ describe("URLs without a URL of the engine's own", () => {
 describe("number formatting without Intl", () => {
   it.each([
     ["en", 1154, "1,154"],
+    ["zh", 1234.5, "1,234.5"],
+    ["zh", 12000, "12,000"],
     ["de", 1154, "1.154"],
     ["es", 1154, "1154"],
     ["es", 12345, "12.345"],

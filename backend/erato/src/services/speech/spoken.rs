@@ -57,6 +57,7 @@ impl SpeechLanguage {
             "fr" => "Le tableau est dans le chat.",
             "es" => "La tabla está en el chat.",
             "pl" => "Tabela jest w czacie.",
+            "zh" => "请在聊天中查看表格。",
             _ => "The table is in the chat.",
         }
     }
@@ -67,6 +68,7 @@ impl SpeechLanguage {
             "fr" => "Le code est dans le chat.",
             "es" => "El código está en el chat.",
             "pl" => "Kod jest w czacie.",
+            "zh" => "请在聊天中查看代码。",
             _ => "The code is in the chat.",
         }
     }
