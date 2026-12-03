@@ -485,7 +485,7 @@ const stagePlatformLocalesPlugin = () => {
   const rootDir = __dirname;
   const sourceRoot = path.join(rootDir, "src", "locales");
   const targetRoot = path.join(rootDir, "public", "locales");
-  const supportedLocales = ["en", "de", "fr", "pl", "es"];
+  const supportedLocales = ["en", "de", "fr", "pl", "es", "zh"];
 
   const stage = () => {
     for (const locale of supportedLocales) {

@@ -44,6 +44,13 @@ describe("useDateFnsLocale", () => {
       expect(result.current?.code).toBe("en-US");
     });
 
+    it("uses Simplified Chinese for relative dates", async () => {
+      const { result } = renderHook(() => useDateFnsLocale(), {
+        wrapper: createWrapper("zh"),
+      });
+      await waitFor(() => expect(result.current?.code).toBe("zh-CN"));
+    });
+
     it("should return date-fns locale for German", async () => {
       const { result } = renderHook(() => useDateFnsLocale(), {
         wrapper: createWrapper("de"),
@@ -132,7 +139,7 @@ describe("useDateFnsLocale", () => {
     it("should match the exact list of supported locales", () => {
       // This test documents the expected supported locales
       // If this test fails, it means the supported locales have changed
-      const expectedLocales = ["en", "de", "fr", "pl", "es"];
+      const expectedLocales = ["en", "de", "fr", "pl", "es", "zh"];
 
       expect(supportedLocales).toEqual(expectedLocales);
 

@@ -35,7 +35,7 @@ import type { Messages } from "@lingui/core";
 import type { ReactNode } from "react";
 
 /** The languages the cards are written in; anything else reads in English. */
-export const CARD_LOCALES = ["en", "de", "fr", "es", "pl"] as const;
+export const CARD_LOCALES = ["en", "de", "fr", "es", "pl", "zh"] as const;
 
 export const loadCatalogs = (catalogs: Record<string, Messages>) => {
   i18n.load(catalogs);

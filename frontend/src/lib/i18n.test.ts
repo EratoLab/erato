@@ -73,7 +73,6 @@ describe("i18n Locale Detection (No Persistence)", () => {
 
     it("should return default locale for unsupported locales", () => {
       expect(getValidLocale("ja")).toBe(defaultLocale);
-      expect(getValidLocale("zh")).toBe(defaultLocale);
       expect(getValidLocale("invalid")).toBe(defaultLocale);
     });
 
@@ -83,6 +82,11 @@ describe("i18n Locale Detection (No Persistence)", () => {
   });
 
   describe("getSupportedLocale", () => {
+    it.each(["zh", "zh-CN", "zh-Hans", "zh-TW", "zh-Hant", "ZH-hant-HK"])(
+      "uses the Simplified Chinese catalog for %s",
+      (tag) => expect(getSupportedLocale(tag)).toBe("zh"),
+    );
+
     it("should resolve region-qualified host languages", () => {
       expect(getSupportedLocale("de-DE")).toBe("de");
       expect(getSupportedLocale("en-us")).toBe("en");
@@ -91,6 +95,7 @@ describe("i18n Locale Detection (No Persistence)", () => {
 
     it("should return null instead of the default locale", () => {
       expect(getSupportedLocale("it-IT")).toBeNull();
+      expect(getSupportedLocale("zho")).toBeNull();
       expect(getSupportedLocale("")).toBeNull();
       expect(getSupportedLocale(null)).toBeNull();
       expect(getSupportedLocale(undefined)).toBeNull();
@@ -136,7 +141,7 @@ describe("i18n Locale Detection (No Persistence)", () => {
 
       const result = detectLocale();
 
-      expect(result).toBe(defaultLocale); // Should fall back since "DE" !== "de"
+      expect(result).toBe("de");
     });
 
     it("should not use localStorage for detection", () => {
@@ -184,8 +189,8 @@ describe("i18n Locale Detection (No Persistence)", () => {
         },
         {
           detected: "zh-CN",
-          expected: defaultLocale,
-          _description: "Unsupported language",
+          expected: "zh",
+          _description: "Simplified Chinese browser",
         },
         {
           detected: null,
@@ -487,7 +492,7 @@ describe("i18n common catalog", () => {
 describe("i18n Module Exports", () => {
   it("should export expected constants", () => {
     expect(defaultLocale).toBe("en");
-    expect(supportedLocales).toEqual(["en", "de", "fr", "pl", "es"]);
+    expect(supportedLocales).toEqual(["en", "de", "fr", "pl", "es", "zh"]);
   });
 
   it("should export detection function", () => {

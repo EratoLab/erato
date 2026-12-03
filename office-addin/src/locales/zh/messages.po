@@ -1,0 +1,5940 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-04-16 11:06+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: zh\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Plural-Forms: \n"
+
+# ==============================
+# Explicit IDs
+# ==============================
+#. js-lingui-explicit-id
+#: src/core/AddinHistoryDrawerCore.tsx
+msgid "chat.history.recent"
+msgstr "最近"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.attendees"
+msgstr "收件人："
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.location"
+msgstr "地点："
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.noSubject"
+msgstr "（无）"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.openAppointment"
+msgstr "打开会议"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.opened"
+msgstr "已打开！"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.openFailed"
+msgstr "打开预约表单失败。您可以在 Outlook 中手动创建预约。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.opening"
+msgstr "正在打开..."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.subject"
+msgstr "主题："
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoAppointmentRenderer.tsx
+msgid "officeAddin.appointmentRenderer.when"
+msgstr "时间："
+
+#. js-lingui-explicit-id
+#: src/providers/OfficeProvider.tsx
+msgid "officeAddin.audio.draftSaveFailed"
+msgstr "由于麦克风权限重新加载，您的草稿无法保存。请发送您的草稿并重试。"
+
+#. js-lingui-explicit-id
+#: src/providers/OfficeProvider.tsx
+msgid "officeAddin.audio.pendingAttachments"
+msgstr "麦克风访问需要重新加载。请完成上传并发送或移除暂存的附件，然后重试。"
+
+# ==============================
+# Explicit IDs
+# ==============================
+#. js-lingui-explicit-id
+#: src/core/SharedAddinShell.tsx
+msgid "officeAddin.auth.authenticating"
+msgstr "正在验证身份..."
+
+#. js-lingui-explicit-id
+#: src/core/SessionAuthProvider.tsx
+msgid "officeAddin.auth.authenticationFailed"
+msgstr "验证失败"
+
+#. js-lingui-explicit-id
+#: src/auth/entraAuthSource.ts
+msgid "officeAddin.auth.msalClientIdMissing"
+msgstr "未配置 MSAL 客户端 ID"
+
+#. js-lingui-explicit-id
+#: src/auth/entraAuthSource.ts
+msgid "officeAddin.auth.msalNotInitialized"
+msgstr "MSAL 未初始化"
+
+#. js-lingui-explicit-id
+#: src/core/Oauth2ProxyLoginProvider.tsx
+msgid "officeAddin.auth.oauth2ProxyCookieBlocked"
+msgstr "登录已完成，但您的浏览器阻止在此页面内使用来自 {host} 的 Cookie。请在浏览器设置中允许 {host} 的 Cookie，然后重试。如果无法操作，请联系您的 Erato 管理员。"
+
+#. js-lingui-explicit-id
+#: src/core/Oauth2ProxyLoginProvider.tsx
+msgid "officeAddin.auth.oauth2ProxyCookieMisconfigured"
+msgstr "登录完成，但此 Erato 部署未设置为在 Office 网页版内登录。请联系您的 Erato 管理员。"
+
+#. js-lingui-explicit-id
+#: src/core/Oauth2ProxyLoginProvider.tsx
+msgid "officeAddin.auth.oauth2ProxyPopupBlocked"
+msgstr "登录弹窗被阻止。请允许此站点的弹窗，然后重试。"
+
+#. js-lingui-explicit-id
+#: src/core/Oauth2ProxyLoginProvider.tsx
+msgid "officeAddin.auth.oauth2ProxyProbeFailed"
+msgstr "无法连接到登录服务。请重试。"
+
+#. js-lingui-explicit-id
+#: src/core/SessionAuthProvider.tsx
+msgid "officeAddin.auth.oauth2ProxySessionFailed"
+msgstr "无法建立安全的 Erato 会话。请重新登录。"
+
+#. js-lingui-explicit-id
+#: src/core/Oauth2ProxyLoginProvider.tsx
+msgid "officeAddin.auth.oauth2ProxySignInTimedOut"
+msgstr "登录超时。请重试。"
+
+#. js-lingui-explicit-id
+#: src/core/SharedAddinShell.tsx
+msgid "officeAddin.auth.signIn"
+msgstr "登录"
+
+#. js-lingui-explicit-id
+#: src/core/SessionAuthProvider.tsx
+#: src/core/SharedAddinShell.tsx
+msgid "officeAddin.auth.signInToContinue"
+msgstr "登录以继续"
+
+#. js-lingui-explicit-id
+#: src/auth/UnsupportedAuthSource.ts
+msgid "officeAddin.auth.signInUnavailable"
+msgstr "此环境中不可用登录功能"
+
+#. js-lingui-explicit-id
+#: src/core/AddinChatCore.tsx
+msgid "officeAddin.chat.conversation.aria"
+msgstr "聊天对话"
+
+#. js-lingui-explicit-id
+#: src/core/AddinChatCore.tsx
+msgid "officeAddin.chat.conversation.dropzone.ariaLabel"
+msgstr "将文件拖放到对话中的任何位置以上传"
+
+#. js-lingui-explicit-id
+#: src/core/AddinChatCore.tsx
+msgid "officeAddin.chat.fileDrop.overlay.label"
+msgstr "拖放以上传"
+
+#. js-lingui-explicit-id
+#: src/core/AddinChatCore.tsx
+msgid "officeAddin.chat.fileDrop.overlay.maxSize"
+msgstr "最大文件大小：{maxSizeFormatted}"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookStartViewSwitcher.tsx
+msgid "officeAddin.chatAccess.denied"
+msgstr "您的账户不可用聊天功能。"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookStartViewSwitcher.tsx
+msgid "officeAddin.chatAccess.error"
+msgstr "无法验证聊天访问权限。"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookStartViewSwitcher.tsx
+msgid "officeAddin.chatAccess.loading"
+msgstr "正在检查聊天访问权限..."
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookStartViewSwitcher.tsx
+msgid "officeAddin.chatAccess.retry"
+msgstr "重试"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.dismissAppointmentContext"
+msgstr "不包含会议详情"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.dismissDraftContext"
+msgstr "不包含草稿"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.chatInput.dismissSelection"
+msgstr "取消选择"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.dropPipeline.reading"
+msgstr "正在读取第 {index} 封邮件，共 {total} 封…"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.dropPipeline.receiving"
+msgstr "{count, plural, =1 {正在接收 # 封邮件…} other {正在接收 # 封邮件…}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.dropPipeline.resolving"
+msgstr "正在邮箱中查找第 {index} 项，共 {total} 项……"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.dropPipeline.staging"
+msgstr "正在添加到聊天…"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookAddinChat.tsx
+msgid "officeAddin.chatInput.dropSkipped.noFetcher"
+msgstr "无法添加 {names}：.msg 文件需要已连接的邮箱。"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookAddinChat.tsx
+msgid "officeAddin.chatInput.dropSkipped.unparseable"
+msgstr "无法添加 {names}：不是可读的电子邮件。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.chatInput.emailBody"
+msgstr "邮件正文"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+#: src/outlook/utils/buildDropEmailGroup.ts
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.emailFallback"
+msgstr "电子邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.chatInput.emailLabel"
+msgstr "电子邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.emailThreadLoadError"
+msgstr "无法加载邮件线程"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.emailThreadLoadErrorDescription"
+msgstr "您仍可在没有此邮件上下文的情况下发送。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: error.filename
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.emailTrimFailed"
+msgstr "无法排除 {0} 的未勾选附件。消息未发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.expandingDroppedEmails"
+msgstr "正在处理拖放的邮件…"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.loadingEmailThreadDescription"
+msgstr "正在准备邮件上下文"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.removeDroppedEmailNamed"
+msgstr "移除 {subject}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.replyContext.untitled"
+msgstr "(无主题)"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.chatInput.stagedSize"
+msgstr "{used} / {limit}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildThreadGroup.ts
+msgid "officeAddin.chatInput.threadMessageCount"
+msgstr "{count, plural, =1 {# 条消息} other {# 条消息}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildThreadGroup.ts
+msgid "officeAddin.chatInput.unknownSender"
+msgstr "未知发送者"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.chatInput.uploadFailed"
+msgstr "无法上传 {names}。消息未发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/validateStagedPart.ts
+msgid "officeAddin.chatInput.validation.tooLarge"
+msgstr "文件超过服务器限制 {globalMaxFormatted}"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+#: src/outlook/utils/validateStagedPart.ts
+msgid "officeAddin.chatInput.validation.unsupported"
+msgstr "AI 不会读取此内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.email.allowAccessToLoad.action"
+msgstr "允许访问"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.email.allowAccessToLoad.description"
+msgstr "未附加此电子邮件，因为读取其邮箱需要您尚未授予的权限。"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.email.allowAccessToLoad.title"
+msgstr "允许访问以加载邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+msgid "officeAddin.email.signedIn.title"
+msgstr "已登录。"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.email.signInToLoad.action"
+msgstr "登录"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.email.signInToLoad.description"
+msgstr "此邮件未附加，因为读取它需要快速登录。"
+
+#. js-lingui-explicit-id
+#: src/outlook/providers/EntraGraphTokenProvider.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.email.signInToLoad.title"
+msgstr "登录以加载邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.copied"
+msgstr "已复制！"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.copy"
+msgstr "复制"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.done"
+msgstr "已完成！"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftChanged"
+msgstr "此建议提出后您的草稿已更改。请再次发送请求以包含您的编辑内容。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.draftPreservation"
+msgstr "替换整个草稿可能会移除图片或早期消息。请仅选择您想要重写的段落。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.insertAtCursor"
+msgstr "插入到光标处"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.insertFailed"
+msgstr "插入到撰写正文失败。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.inserting"
+msgstr "正在插入…"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.opened"
+msgstr "已打开！"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.opening"
+msgstr "正在打开..."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraft"
+msgstr "替换草稿"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceDraftFailed"
+msgstr "无法替换草稿。请确保它仍处于打开状态，然后重试。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replaceSelection"
+msgstr "替换所选内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replacing"
+msgstr "正在替换..."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.reply"
+msgstr "回复"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replyAll"
+msgstr "全部回复"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replyFailed"
+msgstr "打开回复表单失败。请确保收到的电子邮件仍处于打开状态，或使用复制。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.replyStaleItem"
+msgstr "此草稿是为其他电子邮件撰写的。请重新打开该电子邮件，或使用复制。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.emailRenderer.replyTooLarge"
+msgstr "草稿过大，无法预填回复。请改用复制并粘贴到回复中。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.selectionChanged"
+msgstr "您的请求后选择内容已更改。请重新选择原文以替换，或复制文本。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+msgid "officeAddin.emailRenderer.subjectReplaceFailed"
+msgstr "无法替换主题中的选定文本。请复制并自行编辑主题。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.alreadyAdded"
+msgstr "已添加"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.attachmentFallback"
+msgstr "附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.attachmentLoadFailed"
+msgstr "无法从 Outlook 加载此附件。请重试。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.cloudAttachmentUnsupported"
+msgstr "无法从 Outlook 上传云附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.emailContent"
+msgstr "邮件内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.emailThread"
+msgstr "邮件线程"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.inComposer"
+msgstr "已在编辑器中：请使用其芯片"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.loadingAttachments"
+msgstr "正在加载附件..."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+msgid "officeAddin.fileSource.sentInChat"
+msgstr "{fileName} · 已在此聊天中发送；再次添加"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.fileSource.updatingThread"
+msgstr "正在更新…"
+
+#. js-lingui-explicit-id
+#: src/core/AddinHistoryDrawerCore.tsx
+msgid "officeAddin.headerMenu.settings"
+msgstr "设置"
+
+#. js-lingui-explicit-id
+#: src/core/AddinHistoryDrawerCore.tsx
+msgid "officeAddin.historyDrawer.close"
+msgstr "关闭菜单"
+
+#. js-lingui-explicit-id
+#: src/core/AddinHistoryDrawerCore.tsx
+msgid "officeAddin.historyDrawer.empty"
+msgstr "暂无聊天"
+
+#. js-lingui-explicit-id
+#: src/core/AddinChatCore.tsx
+msgid "officeAddin.historyDrawer.open"
+msgstr "打开菜单"
+
+#. js-lingui-explicit-id
+#: src/core/AddinChatCore.tsx
+msgid "officeAddin.historyDrawer.openWithAttention"
+msgstr "{attentionCount, plural, =1 {打开菜单，有 # 个聊天需要关注} other {打开菜单，有 # 个聊天需要关注}}"
+
+#. js-lingui-explicit-id
+#: src/core/AddinHistoryDrawerCore.tsx
+msgid "officeAddin.historyDrawer.title"
+msgstr "菜单"
+
+#. js-lingui-explicit-id
+#: src/providers/OfficeProvider.tsx
+msgid "officeAddin.office.loading"
+msgstr "正在加载 Office 加载项..."
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.appointment.announce.sentInstead"
+msgstr "已包含会议详情。您的选择已关闭，直到其更改。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.appointment.detail.replacedBySelection"
+msgstr "已发送您的选择，而非会议详情。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.appointment.include"
+msgstr "包含会议详情"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+#: src/outlook/utils/outlookSentWith.ts
+msgid "officeAddin.outlook.context.appointment.label"
+msgstr "会议详情"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.appointment.meta.replacedBySelection"
+msgstr "由所选内容替换"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.appointment.meta.unchanged"
+msgstr "未更改，未重新发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.detail.cloud"
+msgstr "这是云文件的链接，Outlook 无法移交，因此未发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.detail.followUp"
+msgstr "附件仅随首条消息发送。请将其包含在内以随此消息发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.detail.notWithDrops"
+msgstr "在附加已拖放邮件时，不会发送草稿的附件。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.detail.notWithDropsEmail"
+msgstr "在附加已拖放邮件时，不会发送此邮件的附件。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.detail.sentEarlier"
+msgstr "Erato 已从较早的消息中获取此文件，因此不会再次发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.dismiss"
+msgstr "忽略 {name}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.include"
+msgstr "包含 {name}"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.meta.cloud"
+msgstr "云文件 · 无法发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.meta.draft"
+msgstr "草稿附件 · {size}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.meta.email"
+msgstr "电子邮件附件 · {size}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.meta.followUp"
+msgstr "后续消息中不包含"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.meta.notWithDrops"
+msgstr "随拖放邮件发送时不包含"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.meta.sentEarlier"
+msgstr "之前已发送，未重新发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachment.remove"
+msgstr "不包含 {name}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.detail.cloud"
+msgstr "这些是云文件的链接，Outlook 无法移交，因此未发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.detail.followUp"
+msgstr "附件仅随首条消息发送。请将其包含在内以随此消息发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.detail.notIncluded"
+msgstr "当前未包含附件。您下方的勾选已保留，包含它们时将恢复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.detail.sentEarlier"
+msgstr "Erato 已从较早消息获取这些文件，因此未再次发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.dismiss.draft"
+msgstr "忽略草稿附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.dismiss.email"
+msgstr "忽略电子邮件附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.include.draft"
+msgstr "包含草稿附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.include.email"
+msgstr "包含电子邮件附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.label.draft"
+msgstr "草稿附件 ({count})"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.label.email"
+msgstr "邮件附件（{count}）"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.meta.cloud"
+msgstr "云文件 · 无法发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.meta.followUp"
+msgstr "后续消息中不包含"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.meta.nothingChosen"
+msgstr "未选择任何内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.meta.notWithDrops"
+msgstr "随拖放邮件发送时不包含"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.meta.sentEarlier"
+msgstr "之前已发送，未重新发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.meta.some"
+msgstr "{sent}/{total} · {size}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.remove.draft"
+msgstr "不包含草稿附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.remove.email"
+msgstr "不包含邮件附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.spoken.draft"
+msgstr "草稿附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.attachments.spoken.email"
+msgstr "邮件附件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.attendees"
+msgstr "参会人员"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.cc"
+msgstr "抄送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.replyTo"
+msgstr "回复至"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.size"
+msgstr "大小"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.subject"
+msgstr "主题"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.to"
+msgstr "收件人"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.type"
+msgstr "类型"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.when"
+msgstr "时间"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.field.where"
+msgstr "地点"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.detail.lifetimeItem"
+msgstr "不发送此内容将保持到切换邮件项目为止。"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.draft.announce.sentInstead"
+msgstr "已包含草稿。您的选择已关闭，直到其更改。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookContextDetails.tsx
+msgid "officeAddin.outlook.context.draft.detail.bodyLabel"
+msgstr "草稿文本"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.detail.replacedBySelection"
+msgstr "已发送您的选择，而非草稿。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.detail.replyContext"
+msgstr "回复上下文仅在此处显示。它通过您的草稿传递给 Erato，且不会单独发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.detail.replyToValue"
+msgstr "{subject} — {sender}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.detail.scheduling"
+msgstr "日程安排优先级更高，因此此消息未包含您的草稿。结束日程安排后可再次发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.detail.unchanged"
+msgstr "Erato 已从较早消息获取此版本，因此未再次发送。修改后将再次发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.include"
+msgstr "包含草稿"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+#: src/outlook/utils/outlookSentWith.ts
+msgid "officeAddin.outlook.context.draft.label"
+msgstr "您的草稿"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.meta.replacedBySelection"
+msgstr "由所选内容替换"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.meta.replyTo"
+msgstr "回复至 {sender}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.meta.scheduling"
+msgstr "调度期间未发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.draft.meta.unchanged"
+msgstr "未更改，未重新发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+#: src/outlook/utils/outlookSentWith.ts
+msgid "officeAddin.outlook.context.draft.spoken"
+msgstr "草稿"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.outlook.context.drop.announce.added"
+msgstr "{count, plural, =1 {已添加 # 封邮件。} other {已添加 # 封邮件。}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatInput.tsx
+msgid "officeAddin.outlook.context.drop.announce.reading"
+msgstr "{count, plural, =1 {正在读取已丢弃的 # 封邮件。} other {正在读取已丢弃的 # 封邮件。}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.bodyAlwaysSent"
+msgstr "始终发送"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.bodyWithPictures"
+msgstr "{bodyPictures, plural, =1 {包含 # 张图片的邮件正文} other {包含 # 张图片的邮件正文}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.drop.meta.attachments"
+msgstr "{total, plural, =1 {{kept}/# 个附件} other {{kept}/# 个附件}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.partType.audio"
+msgstr "{format} 音频"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.partType.image"
+msgstr "{format} 图片"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.partType.pdf"
+msgstr "PDF 文档"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.partType.video"
+msgstr "{format} 视频"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.unnamedAttachment"
+msgstr "附件 {n}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.unnamedImage"
+msgstr "图片 {n}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/buildDropEmailGroup.ts
+msgid "officeAddin.outlook.context.drop.unnamedInlineImage"
+msgstr "内嵌图片 {n}"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.dropProgress.lockReason"
+msgstr "在 Erato 读取已拖放邮件时，无法取消拖放操作"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.dropProgress.spoken"
+msgstr "已丢弃的邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.lock.sending"
+msgstr "发送消息时无法更改此内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.retry"
+msgstr "重试"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.scheduling.announce.ended"
+msgstr "日程安排已结束。"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.scheduling.announce.endedDraft"
+msgstr "调度已结束。您的草稿已再次发送。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.scheduling.description"
+msgstr "日程安排在 Erato 上次读取您的日历后（直到 {time}）保持开启一小时。"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.scheduling.end"
+msgstr "结束日程安排"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.scheduling.label"
+msgstr "日程安排"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.selection.detail.insteadOfAppointment"
+msgstr "已发送您的选择，而非会议详情，因此 Erato 仅重写此文本。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.selection.detail.insteadOfDraft"
+msgstr "已发送您的选择，而非草稿，因此 Erato 仅重写此文本。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.selection.detail.lifetime"
+msgstr "不发送此内容将保持到选择更改或切换邮件项目为止。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.selection.include"
+msgstr "包含所选内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.selection.meta.replacesAppointment"
+msgstr "替换会议详情"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.selection.meta.replacesDraft"
+msgstr "替换草稿"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+#: src/outlook/utils/outlookSentWith.ts
+msgid "officeAddin.outlook.context.selection.spoken"
+msgstr "选定的内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+#: src/outlook/utils/outlookSentWith.ts
+msgid "officeAddin.outlook.context.selection.title"
+msgstr "所选文本"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.sendInstead"
+msgstr "改为发送此内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinChatAddMenuExtraContent.tsx
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.announce.included"
+msgstr "已包含电子邮件线程。"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.thread.announce.loaded"
+msgstr "已加载电子邮件线程。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.announce.restoredPartial"
+msgstr "已包含邮件线程。您之前的选择已恢复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.detail.intro"
+msgstr "取消勾选 Erato 不应读取的内容。附件计入 {limit} 限制。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.detail.lifetime"
+msgstr "排除邮件将持续到切换邮件项目。重新包含将恢复这些勾选。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.detail.notIncluded"
+msgstr "当前未包含邮件。您下方的选择已保留，包含时将恢复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.detail.trimFailedNote"
+msgstr "某些未勾选的附件位于转发电子邮件内，无法移除，因此未发送包含此电子邮件的消息。请再次勾选它们，或排除该电子邮件。"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.dismiss"
+msgstr "关闭电子邮件线程"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.include"
+msgstr "包含电子邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.includeEvery"
+msgstr "包含所有消息"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.meta.followUp"
+msgstr "后续消息中不包含"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.meta.loading"
+msgstr "正在加载电子邮件线程…"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.meta.nothingChosen"
+msgstr "未选择任何内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.meta.signingIn"
+msgstr "正在登录…"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.meta.someMessages"
+msgstr "{total, plural, =1 {已包含 # 条消息中的 {included} 条} other {已包含 # 条消息中的 {included} 条}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.meta.trimFailed"
+msgstr "无法排除未选中的部分"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.remove"
+msgstr "排除该邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookContextChips.ts
+msgid "officeAddin.outlook.context.thread.retryInclude"
+msgstr "尝试重新加载邮件"
+
+#. js-lingui-explicit-id
+#: src/outlook/hooks/useOutlookContextItems.tsx
+msgid "officeAddin.outlook.context.thread.spoken"
+msgstr "邮件线程"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.appointmentMaybeOpen"
+msgstr "该会议可能已在 Outlook 中打开。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.appointmentNotOpened"
+msgstr "未打开任何约会。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.appointmentOpened"
+msgstr "已在 Outlook 中打开约会。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.deniedAppointment"
+msgstr "已拒绝。未打开任何约会。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.deniedReply"
+msgstr "已拒绝。未打开任何回复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.openingAppointment"
+msgstr "正在打开约会…"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.openingReply"
+msgstr "正在打开回复…"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.otherEmail"
+msgstr "未打开回复：当前打开了另一封电子邮件。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.paneGoneAppointment"
+msgstr "未打开会议：Erato 窗格已关闭。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.paneGoneReply"
+msgstr "未打开回复：Erato 窗格已关闭。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyMaybeOpen"
+msgstr "该回复可能已在 Outlook 中打开。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyNotOpened"
+msgstr "未打开任何回复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpened"
+msgstr "已在 Outlook 中打开回复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.stoppedAppointment"
+msgstr "已停止。未打开任何约会。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.stoppedReply"
+msgstr "已停止。未打开任何回复。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.waiting"
+msgstr "等待您的决定"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookSentWith.ts
+msgid "officeAddin.outlook.sentWith.draft.meta.to"
+msgstr "{others, plural, =0 {收件人：{first}} other {收件人：{first} +#}}"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.outlook.settings.serverActions"
+msgstr "操作"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinPinHintBanner.tsx
+msgid "officeAddin.pinHint.description"
+msgstr "在固定此加载项之前，它将保留在您打开它的消息中。选择固定图标，以便在阅读时保持同步。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinPinHintBanner.tsx
+msgid "officeAddin.pinHint.dismiss"
+msgstr "忽略"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinPinHintBanner.tsx
+msgid "officeAddin.pinHint.title"
+msgstr "固定以跟踪邮件"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(op.title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.add"
+msgstr "{place}添加“{0}”（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addUntitled"
+msgstr "{place}添加一张幻灯片（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.afterSlide"
+msgstr "在第 {position} 张幻灯片之后"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.atEnd"
+msgstr "在末尾"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.atStart"
+msgstr "在开头"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: changedSlideCount(ops)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.count"
+msgstr "{0, plural, other {更改 # 张幻灯片：}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.delete"
+msgstr "删除第 {position} 张幻灯片（“{0}”）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteUntitled"
+msgstr "删除第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyParagraph"
+msgstr "清空第 {position} 张幻灯片上的段落“{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyTableCell"
+msgstr "清空第 {position} 张幻灯片上的表格单元格“{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillNamed"
+msgstr "填写第 {position} 张幻灯片上的“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillSubtitle"
+msgstr "填写第 {position} 张幻灯片的副标题"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillTitle"
+msgstr "填写第 {position} 张幻灯片的标题"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertMany"
+msgstr "{place}插入 {count} 张幻灯片（“{0}”等）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyUntitled"
+msgstr "{place}插入 {count} 张幻灯片"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertOne"
+msgstr "{place}插入“{0}”（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertOneUntitled"
+msgstr "{place}插入一张幻灯片（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layout"
+msgstr "将第 {position} 张幻灯片的版式设为 {layout}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.more"
+msgstr "另有 {left} 项"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moreWarnings"
+msgstr "{unshown, plural, other {另有 # 条警告。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.move"
+msgstr "移动第 {position} 张幻灯片，目标位置：{place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveAndResizeShape"
+msgstr "移动第 {position} 张幻灯片上的“{name}”并调整其大小"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveShape"
+msgstr "移动第 {position} 张幻灯片上的“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveToEnd"
+msgstr "将第 {position} 张幻灯片移至末尾"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveToStart"
+msgstr "将第 {position} 张幻灯片移至开头"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeText"
+msgstr "删除第 {position} 张幻灯片上的“{from}”"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replace"
+msgstr "用“{0}”替换第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceText"
+msgstr "将第 {position} 张幻灯片上的“{from}”改为“{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceUntitled"
+msgstr "用一张新幻灯片替换第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.resizeShape"
+msgstr "调整第 {position} 张幻灯片上“{name}”的大小"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.rewriteParagraph"
+msgstr "将第 {position} 张幻灯片上的段落“{from}”改写为“{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCell"
+msgstr "将第 {position} 张幻灯片上的一个表格单元格设为“{to}”"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: op.cells.length
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCells"
+msgstr "{0, plural, other {更改第 {position} 张幻灯片中的 # 个表格单元格}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCellsNamed"
+msgstr "{cells, plural, other {设置第 {position} 张幻灯片上的 # 个表格单元格（“{to}”等）}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.title"
+msgstr "更改“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.titleUnnamed"
+msgstr "更改演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.undo"
+msgstr "{steps, plural, other {要撤销这些更改，请先单击幻灯片，再按 {key} 共 # 次。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.heightFromText"
+msgstr "第 {position} 张幻灯片：PowerPoint 会根据文本内容自动设置“{shape}”的高度。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.keepOut"
+msgstr "第 {position} 张幻灯片：“{shape}”将伸入版式中应留空的区域。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.layoutLeavesText"
+msgstr "第 {position} 张幻灯片：如果新版式没有对应的占位符，其中的文本将保留在原处。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.lineBreakGoes"
+msgstr "第 {position} 张幻灯片：“{shape}”中被改写的段落将失去原有的换行。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
+msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本上的链接将被移除。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
+msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本的多种格式将统一为一种样式。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.overlap"
+msgstr "第 {position} 张幻灯片：“{shape}”将与“{other}”重叠。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
+msgstr "第 {position} 张幻灯片：替换后，原幻灯片的演讲者备注、批注、动画、切换效果及隐藏状态可能会丢失。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.chip.attachSlidePicture"
+msgstr "附加所选幻灯片的图片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.chip.exclude"
+msgstr "不包含此演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.chip.include"
+msgstr "包含此演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.chip.onDemand"
+msgstr "按需朗读"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.chip.spokenLabel"
+msgstr "演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.basic"
+msgstr "此 PowerPoint 版本仅允许 Erato 读取文本框及其位置。组内的标题、表格和形状无法读取。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.basicWithFile"
+msgstr "它会读取文本、表格、组内的形状、演讲者备注、图表数据和 SmartArt 文本。此 PowerPoint 版本不会告知它哪个形状是标题或项目符号的层级。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.full"
+msgstr "它读取幻灯片标题、带项目符号层级的文本、表格、组内形状和替代文本。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.fullWithFile"
+msgstr "它可读取幻灯片标题、带项目符号层级的文本、表格、组内的形状、替代文本、演讲者备注、图表数据和 SmartArt 文本。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.never"
+msgstr "无法读取演讲者备注、批注、图表数据和 SmartArt 文本。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.neverWithFile"
+msgstr "无法朗读批注和动画。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.off"
+msgstr "已排除：Erato 在此聊天中不读取此演示文稿。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.onDemand"
+msgstr "Erato 一次读取一张幻灯片，仅在您的请求需要时读取，并查看您选择了哪些幻灯片和形状。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/powerpointPresentationChip.tsx
+msgid "officeAddin.powerpoint.context.onDemandNoSelection"
+msgstr "Erato 仅在您的请求需要时逐张读取幻灯片。此 PowerPoint 版本不会告知它您选择了什么。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
+msgid "officeAddin.powerpoint.fileSource.heading"
+msgstr "演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
+msgid "officeAddin.powerpoint.fileSource.slidePicture"
+msgstr "所选幻灯片的图片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
+msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
+msgstr "让 Erato 查看布局、图表和图片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.powerpoint.settings.serverChanges"
+msgstr "更改"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.chooseDistribution"
+msgstr "选择如何分发 PowerPoint 加载项以生成其清单和安装说明。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.desktopRedirectUriInstruction"
+msgstr "在 Entra ID 应用注册中，添加 SPA 重定向 URI。Windows 和 Mac 上的 PowerPoint 通过它进行登录："
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.distributionGuidance"
+msgstr "对于拥有 Exchange Online 邮箱和符合条件的 Microsoft 365 订阅许可证的用户，请选择 Microsoft 365 管理中心。对于拥有本地 Exchange 邮箱或缺乏集中式部署的环境，请选择 SharePoint 应用目录。SharePoint 目录分发需要目录管理员，且不支持 Mac 版 PowerPoint。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.downloadSelectedManifest"
+msgstr "下载 PowerPoint 清单"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.integratedOpen"
+msgstr "部署到达用户后，重新启动 PowerPoint 并从其功能区按钮打开 Erato。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.sharepointOpen"
+msgstr "在 PowerPoint 中打开 Office 加载项对话框，并选择“我的组织”以添加 Erato。此分发方式没有 Erato 功能区按钮；请从加载项列表中打开它。网页版 PowerPoint 可使用 SharePoint Online 目录。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.sharepointTrust"
+msgstr "在 Windows 版 PowerPoint 中，打开 文件 → 选项 → 信任中心 → 信任中心设置 → 受信任的加载项目录。添加目录站点 URL，选择 在菜单中显示，然后重新启动 PowerPoint。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.supportedVersions"
+msgstr "受支持版本：Windows、Mac 和网页版 Microsoft 365 中的 PowerPoint，以及 Office LTSC 2024 中的 PowerPoint。PowerPoint 2016 和 2019 可能也会列出该加载项（例如来自 SharePoint 应用目录），但可能无法打开其窗格且不受支持。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.powerpoint.setup.webSignInInstruction"
+msgstr "网页版 PowerPoint 没有用于加载项的 Office 登录，因此用户通过此部署的 oauth2-proxy 登录弹窗进行登录。该登录使用代理的 Web 重定向 URI，每个部署已为 Erato Web 应用注册了该 URI。代理必须设置 <0>cookie_samesite = \"none\"</0>，以便会话 cookie 到达 PowerPoint 内的加载项："
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.attached"
+msgstr "{attachedCount, plural, =1 {已附加幻灯片图片。} other {已附加 # 张幻灯片图片。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.chatSwitched"
+msgstr "{uploadedCount, plural, =1 {切换聊天后幻灯片图片已完成，因此未附加在此处。如果需要，请再次添加。} other {切换聊天后幻灯片图片已完成，因此未附加在此处。如果需要，请再次添加它们。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.failed"
+msgstr "PowerPoint 无法生成幻灯片图片，因此未附加任何内容。请重试。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.leftOut"
+msgstr "{leftOut, plural, =1 {已附加所选 {selectedCount} 张幻灯片中的前 {attachedCount} 张。要添加最后一张，请选择它并再次添加。} other {已附加所选 {selectedCount} 张幻灯片中的前 {attachedCount} 张。要添加其余 # 张，请选择它们并再次添加。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.modelCannotRead"
+msgstr "{stagedPictureCount, plural, =1 {所选模型无法查看图片，因此不会读取附件中的幻灯片图片。请选择其他模型或移除图片。} other {所选模型无法查看图片，因此不会读取 # 张附件幻灯片图片。请选择其他模型或移除图片。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.noRoom"
+msgstr "此消息已包含尽可能多的文件。移除一个以添加幻灯片图片。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.nothingSelected"
+msgstr "请先在 PowerPoint 中选择一张幻灯片，然后添加其图片。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.rendering"
+msgstr "正在生成所选幻灯片的图片…"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.timeout"
+msgstr "PowerPoint 制作幻灯片图片耗时过长，因此未附加任何内容。请重试。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.uploadFailed"
+msgstr "{total, plural, =1 {幻灯片图片无法上传，因此未附加。} other {幻灯片图片无法上传，因此未附加任何内容。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/hooks/usePowerPointSlidePictures.ts
+msgid "officeAddin.powerpoint.slidePicture.uploadPartly"
+msgstr "{total} 张幻灯片图片中有 {missing} 张无法上传。其余已附加。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+msgid "officeAddin.proposal.appointmentFromDraft"
+msgstr "这将在 Outlook 中打开上面的约会。在您执行操作之前，不会保存或发送任何内容。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+msgid "officeAddin.proposal.replyFromDraft"
+msgstr "这将在 Outlook 中将上面的草稿作为回复打开。在按下发送之前，不会发送任何内容。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+msgid "officeAddin.proposal.replyTo"
+msgstr "收件人："
+
+#. js-lingui-explicit-id
+#: src/core/selection/selectionExcerpt.ts
+msgid "officeAddin.selection.quoted"
+msgstr "“{excerpt}”"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.selection.useThis"
+msgstr "使用此选定内容"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.actions.continue"
+msgstr "继续"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.actions.new"
+msgstr "新建"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.actions.pick"
+msgstr "选择"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.descriptionNoSuggestion"
+msgstr "为此电子邮件开始新聊天？"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.descriptionWithSuggestion"
+msgstr "继续此电子邮件的上一轮聊天，还是开始新的聊天？"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.title"
+msgstr "您已切换对话"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionAsk.untitledChat"
+msgstr "未命名聊天"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionPick.actions.back"
+msgstr "返回"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/sessionAskToast.tsx
+msgid "officeAddin.sessionPick.title"
+msgstr "选择最近的聊天"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.composeInherits.helper"
+msgstr "回复或转发电子邮件时，保留当前聊天，而不是开始新聊天。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.composeInherits.label"
+msgstr "转发或回复时保持同一聊天"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.ask.helper"
+msgstr "打开不同电子邮件时，询问是否继续之前的聊天或开始新聊天。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.ask.label"
+msgstr "对话变更时询问"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.legend"
+msgstr "当您切换到不同的电子邮件时"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.new.helper"
+msgstr "每次打开或切换到不同对话时，开始新聊天。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.new.label"
+msgstr "开始新聊天"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.resume.helper"
+msgstr "打开或切换电子邮件时，重新打开上一轮对话。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/BehaviorTabContent.tsx
+msgid "officeAddin.settings.addin.mode.resume.label"
+msgstr "恢复上次聊天"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.appearance.description"
+msgstr "选择 Erato 在此加载项中的外观。"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.appearance.heading"
+msgstr "颜色模式"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.appearance.outlook.staleness.note"
+msgstr "Windows 版 Outlook 需要完全重启才能应用主题更改（已知的 Office 错误）。请在上方选择“浅色”或“深色”以覆盖主机主题。"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.appearance.system.description.neutral"
+msgstr "匹配您的主机外观。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.appearance.system.description.outlook"
+msgstr "遵循您的 Outlook 主题。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.settings.appearance.system.description.word"
+msgstr "遵循您的 Word 主题。"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.audio.description"
+msgstr "选择并测试此加载项中用于语音输入的麦克风。"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.audio.heading"
+msgstr "麦克风"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.audio.unsupported"
+msgstr "此平台不支持音频输入"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.backToList"
+msgstr "返回设置"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.outlook.description"
+msgstr "配置 Outlook 邮件与聊天的映射方式，以及建议的 Outlook 操作的行为。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.outlook.heading"
+msgstr "Outlook 行为"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.placeholder.empty"
+msgstr "暂无可用设置。"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.serversTools.authorizeInBrowser"
+msgstr "在浏览器中授权"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.serversTools.description"
+msgstr "助手可连接或操作的所有内容。打开某一项以检查其连接状态或调整其权限。"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.serversTools.heading"
+msgstr "MCP 与应用"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.outlookActions"
+msgstr "Outlook 操作"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.outlookActions.everyDevice"
+msgstr "内置于 Outlook · 所有设备"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions"
+msgstr "PowerPoint 操作"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions.everyDevice"
+msgstr "内置于 PowerPoint · 所有设备"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.wordActions"
+msgstr "Word 操作"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.wordActions.builtIn"
+msgstr "内置于 Word"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.wordActions.everyDevice"
+msgstr "内置于 Word · 所有设备"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.tabs.appearance"
+msgstr "外观"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.tabs.audio"
+msgstr "麦克风"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.tabs.disclaimers"
+msgstr "免责声明"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/AddinSettingsDialog.tsx
+msgid "officeAddin.settings.tabs.outlook"
+msgstr "Outlook"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.tabs.serversTools"
+msgstr "MCP 与应用"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.tabs.user"
+msgstr "用户设置"
+
+#. js-lingui-explicit-id
+#: src/core/AddinSettingsDialogCore.tsx
+msgid "officeAddin.settings.title"
+msgstr "设置"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.actions.cancel"
+msgstr "取消"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.actions.save"
+msgstr "保存"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.actions.saving"
+msgstr "保存中..."
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.additionalInformation.label"
+msgstr "附加信息"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.additionalInformation.placeholder"
+msgstr "助手的任何额外上下文，例如“我服务于企业客户”"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.customInstructions.label"
+msgstr "助手的自定义指令"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.customInstructions.placeholder"
+msgstr "助手应如何表现？例如“偏好简洁的项目符号”"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.jobTitle.label"
+msgstr "职位"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.jobTitle.placeholder"
+msgstr "您的角色是什么？例如：产品经理"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.nickname.label"
+msgstr "昵称"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.nickname.placeholder"
+msgstr "助手应如何称呼您？例如：Max Mustermann"
+
+#. js-lingui-explicit-id
+#: src/core/UserSettingsTabContent.tsx
+msgid "officeAddin.settings.user.save.error"
+msgstr "无法保存首选项。请重试。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.comingSoon"
+msgstr "即将推出"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.copied"
+msgstr "已复制！"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.copyButton"
+msgstr "复制"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.downloadButton"
+msgstr "下载 manifest.xml"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.downloadManifest"
+msgstr "以 <0>manifest.xml</0> 格式下载。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeOnline.copy"
+msgstr "将下面的 XML 下载为 <0>manifest.xml</0>，然后在 Microsoft 365 管理中心下的“集成应用”中上传它。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeSelectorLabel"
+msgstr "Exchange 设置"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeServer.copy"
+msgstr "下载下面的 Exchange Server XML 为 <0>manifest.xml</0>，然后在 Exchange 管理中心或使用 Exchange 管理 Shell 安装它。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeServer.docsInstruction"
+msgstr "请遵循 Microsoft 的 <0>Exchange 加载项安装指南</0>。要将可用性限制为特定用户，请使用 <1>Exchange 管理 Shell 访问控制</1>。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeServer.downloadManifest"
+msgstr "以 <0>manifest.xml</0> 格式下载。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeServer.installInstruction"
+msgstr "在 Exchange 管理中心，转到 组织加载项，从文件添加自定义加载项，并上传下载的清单。您也可以使用 Exchange 管理 Shell 进行安装。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.exchangeServer.reviewManifest"
+msgstr "查看下方生成的 Exchange Server 清单 XML。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.eyebrow"
+msgstr "Office 加载项设置"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.loadingManifest"
+msgstr "正在加载清单..."
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.loadManifestFailed"
+msgstr "加载清单失败"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.manifestPreview"
+msgstr "清单预览"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.openExchangeAccessDocs"
+msgstr "限制用户访问"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.openExchangeAddinDocs"
+msgstr "打开 Exchange 加载项文档"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.openIntegratedApps"
+msgstr "打开集成应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.openIntegratedAppsInstruction"
+msgstr "打开<0>集成应用</0>并上传下载的文件。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.productSelectorLabel"
+msgstr "产品"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.redirectUriInstruction"
+msgstr "在 Entra ID 应用注册中，添加 SPA 重定向 URI："
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.reviewManifest"
+msgstr "查看下方生成的清单 XML。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.setup.title"
+msgstr "上传生成的清单"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookStartViewSwitcher.tsx
+msgid "officeAddin.startView.openChat"
+msgstr "切换到聊天"
+
+#. js-lingui-explicit-id
+#: src/outlook/OutlookStartViewSwitcher.tsx
+msgid "officeAddin.startView.openStart"
+msgstr "切换到开始视图"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.adminRolesUpload"
+msgstr "管理员角色：在机器人的资源组中创建资源的权限（如果订阅从未使用过，则注册 Microsoft.BotService 提供程序），用于应用注册和同意的“云应用程序管理员”角色，以及对于包，需要“全局管理员”（集成应用）或“Teams 管理员”（Teams 管理中心）。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.applyHelp"
+msgstr "查看预览后，运行 apply 命令。Cloud Shell 将显示目标和更改，并在执行前请求确认。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.applyResult"
+msgstr "助手报告已应用的更改和剩余步骤。记录凭据过期时间以便续期。如果它在部分更改后停止，请在重试之前检查报告的狀態。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.authenticationIdentity"
+msgstr "现有身份验证应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.botIdentity"
+msgstr "机器人消息应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.botName"
+msgstr "机器人名称"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.botTargetHelp"
+msgstr "要创建 Azure Bot，请输入现有的资源组和新建 Bot 的名称。如果订阅中已存在此部署的 Bot，请将两者留空。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.checkFirst"
+msgstr "第一个命令仅读取 Azure 和 Entra 信息；在运行 apply 命令之前，不会进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.checkHelp"
+msgstr "在 Cloud Shell 中选择 PowerShell 并登录上述租户。复制命令，将其粘贴到 Cloud Shell 中并按 Enter。它将从 Erato 下载修复版本，验证其 SHA-256 校验和，并运行只读检查。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.checkTitle"
+msgstr "打开云 shell 并检查设置"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.clipboardHelp"
+msgstr "剪贴板访问不可用。请选择并复制上述命令。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.cloudSupport"
+msgstr "此辅助程序支持公共 Azure 和全局 Bot Framework 令牌服务。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.commandCopied"
+msgstr "命令已复制到剪贴板。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.copyApply"
+msgstr "复制应用命令"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.copyCommand"
+msgstr "复制命令"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.copyPreview"
+msgstr "复制预览命令"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.currentConnectionCheck"
+msgstr "检查可使用当前连接。选择其他名称以预览或应用新的 SSO 设置。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.currentConnectionName"
+msgstr "当前 OAuth 连接名称"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.dataPermissions"
+msgstr "委派权限涵盖已登录用户的配置文件、组成员身份、文件、网站、聊天和频道消息。在应用之前，请查看预览中的确切权限。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.deploymentAddress"
+msgstr "部署地址"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.deploymentDetails"
+msgstr "部署详情和连接名称"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.deploymentSettings"
+msgstr "您的 Erato 管理员的设置"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.endpointFromPage"
+msgstr "这是打开此页面的地址。如果 Azure 无法访问它，请联系您的 Erato 管理员配置公共消息端点。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.enterTarget"
+msgstr "在上方输入有效的租户和订阅 ID 以启用命令。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.finalCheck"
+msgstr "在 Teams 桌面版和网页版中测试个人机器人聊天，然后测试 Teams 选项卡和其他 Office 加载项。仅检查 Azure 无法验证已安装的 Teams 包或成功登录。租户同意和条件访问仍可能需要交互。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.guidedChangesHelp"
+msgstr "设置会为现有应用注册创建一个免费的单租户 Azure Bot，或更新现有 Bot 的终结点和 Teams 频道。它通过添加 Teams SSO 设置和委托的 Microsoft Graph 权限来扩展应用，创建一个具有专用凭据（有效期最长一年）的独立 OAuth 连接，并授予租户范围的同意。现有的 Bot 身份、重定向、权限和凭据将予以保留。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.guidedConnectionHelp"
+msgstr "SSO 连接名称是此 Erato 部署使用的名称。只有之前设置的现有 Bot 可能具有要保留的当前连接；请在 Azure Bot 配置中检查其名称。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.guidedIntro"
+msgstr "使用您自己的管理员账户在 Azure Cloud Shell 中设置机器人。一条命令即可创建或更新 Azure 机器人、其 Teams 频道、单点登录和 OAuth 连接。Erato 无需进一步更改。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.guidedPermissionsHelp"
+msgstr "检查需要订阅的 Azure 机器人、Entra 应用和同意记录的读取访问权限。应用需要权限以在资源组中创建或更新 Azure 机器人，更新应用并添加凭据，以及对于租户范围的同意，需要“云应用程序管理员”角色。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: teamsHelperRelease.version
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.helperVersion"
+msgstr "PowerShell 辅助程序版本 {0}。无需本地安装或上传文件。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.integratedAppsLink"
+msgstr "已集成的应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.invalidBotTarget"
+msgstr "请输入资源组名称和机器人名称。机器人名称由 2 到 63 个字母、数字、句点、连字符或下划线组成。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.invalidConnections"
+msgstr "请使用不同的连接名称，长度为 1 到 64 个字母、数字、下划线或连字符。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.invalidIdentity"
+msgstr "此 Teams 包缺少有效的应用程序 ID。请联系您的 Erato 管理员先配置机器人和加载项的身份验证。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.invalidTarget"
+msgstr "请输入完整的 ID，格式为 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.manageAppsLink"
+msgstr "Teams 管理中心：管理应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.manualGuide"
+msgstr "手动设置和故障排除指南"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.openCloudShell"
+msgstr "打开 Azure Cloud Shell"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.outboundHosts"
+msgstr "允许 Erato 通过 HTTPS 访问 login.microsoftonline.com、login.botframework.com、*.botframework.com、smba.trafficmanager.net、graph.microsoft.com 和 *.sharepoint.com（用户添加的附件）。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.permissionsTitle"
+msgstr "权限和待审核的更改"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.prerequisitesTitle"
+msgstr "开始之前"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.previewApplyTitle"
+msgstr "预览并应用更改"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.previewHelp"
+msgstr "预览确切拟议的更改。此命令使用 -WhatIf 参数，不会更改 Azure 配置。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.publicEndpoint"
+msgstr "Microsoft 云会将每条 Teams 消息传递至下方的消息终结点，因此必须通过 HTTPS 从互联网访问该终结点，且证书需由公共受信任的 CA 颁发。对于仅限内部使用的部署，请仅发布此路径（例如通过反向代理、Web 应用防火墙或 Azure 应用程序网关）。Erato 会验证每条消息中 Microsoft 的签名。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.refreshStatus"
+msgstr "刷新状态"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.resourceGroup"
+msgstr "资源组"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.resourceLabel"
+msgstr "要配置的应用 ID URI"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.resultsHelp"
+msgstr "PASS 表示 Azure 设置存在。MISSING 表示仍需进行设置。如果检查因访问被拒绝或租户错误而停止，请先解决该问题。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.reviewTitle"
+msgstr "查看结果并在准备好时应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.settingsDifferHelp"
+msgstr "Erato 使用的值与此处选择的值不同。在测试之前，您的 Erato 管理员必须应用这些设置并部署。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.settingsUnreadable"
+msgstr "此页面无法读取部署的 Teams Bot 设置。如果 Erato 使用的值与此处选择的值不同，您的 Erato 管理员将应用这些设置并进行部署。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.setupPoliciesLink"
+msgstr "Teams 管理中心：设置策略"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.sourceLabel"
+msgstr "PowerShell 源"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.ssoConnectionName"
+msgstr "新的 SSO 连接名称"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.ssoDisabledHelp"
+msgstr "此部署中已关闭单点登录。设置完成后，您的 Erato 管理员将应用这些设置并部署。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusCredentialAccepted"
+msgstr "Entra 已接受 Erato 的机器人凭据。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusCredentialAppMissing"
+msgstr "Entra 在此租户中未找到 Erato 的 Bot 应用。请联系您的 Erato 管理员检查 Bot 的应用 ID 和租户；该应用还需要其企业应用，这由首次登录创建。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusCredentialRejected"
+msgstr "Entra 拒绝了 Erato 机器人的凭据。请联系您的 Erato 管理员检查机器人的应用密码。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusCredentialUnreachable"
+msgstr "Erato 无法通过 Microsoft Entra 验证机器人凭据。请检查能否访问 login.microsoftonline.com。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusNotReceivedYet"
+msgstr "尚未收到任何 Teams 消息。如果已发送，请检查公共消息端点和 Teams 频道。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusReceived"
+msgstr "收到来自此租户的 Teams 消息。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.statusTitleChecked"
+msgstr "Erato 看到的内容"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.subscriptionId"
+msgstr "订阅 ID"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.targetTitle"
+msgstr "选择 Azure 租户和订阅"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.tenantId"
+msgstr "租户 ID"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.tenantSubscriptionHelp"
+msgstr "租户是该部署的 Microsoft 365 租户。在 Azure 门户的订阅“概述”页面上找到订阅 ID。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.title"
+msgstr "Teams 机器人"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.uploadDeployHelp"
+msgstr "下载下方的 Teams 包。在 Microsoft 365 管理中心，打开“设置”>“集成应用”，将其作为 Teams 应用上传（或更新现有的 Erato 应用）并部署给用户：部署的应用将自动安装和更新，无需用户确认。或者，在 Teams 管理中心上传它，并通过应用设置策略安装。随后在 Teams 中向 Bot 发送消息；当 Bot 为用户安装时，它会向用户致意。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.uploadTitle"
+msgstr "上传 Teams 包并测试"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.viewCommand"
+msgstr "查看命令"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.bot.setup.viewScript"
+msgstr "查看脚本"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsChatPickerProvider.tsx
+msgid "officeAddin.teams.composer.announce.attached"
+msgstr "已附加 Teams 转录。"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsChatPickerProvider.tsx
+msgid "officeAddin.teams.composer.announce.removed"
+msgstr "Teams 转录已移除。"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsChatPickerProvider.tsx
+msgid "officeAddin.teams.composer.announce.updated"
+msgstr "已更新 Teams 转录。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatAddMenuExtraContent.tsx
+msgid "officeAddin.teams.fileSource.chats"
+msgstr "Teams 聊天…"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatAddMenuExtraContent.tsx
+msgid "officeAddin.teams.fileSource.chatsEditHint"
+msgstr "编辑转录中的对话"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatAddMenuExtraContent.tsx
+msgid "officeAddin.teams.fileSource.chatsHint"
+msgstr "选择要附加的对话或消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatAddMenuExtraContent.tsx
+msgid "officeAddin.teams.fileSource.heading"
+msgstr "Teams 内容"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatAddMenuExtraContent.tsx
+msgid "officeAddin.teams.fileSource.textUnsupported"
+msgstr "此工作区无法接受文本文件"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsProvider.tsx
+msgid "officeAddin.teams.initFailed"
+msgstr "无法连接到 Microsoft Teams。"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsProvider.tsx
+msgid "officeAddin.teams.loading"
+msgstr "正在加载 Microsoft Teams 选项卡…"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.attach"
+msgstr "添加附件"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.attachAnyway"
+msgstr "仍要附加"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.back"
+msgstr "返回聊天"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.cancel"
+msgstr "取消"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.channelHitIsReply"
+msgstr "无法从搜索结果中附加回复 — 请打开频道以选择它。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.channelHitProbeFailed"
+msgstr "无法检查此消息。请再次选择以重试。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.channelHitProbing"
+msgstr "正在检查此消息是否可以附加…"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.channelHitUnavailable"
+msgstr "无法附加频道消息 — 未授予频道访问权限。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.channelMessagesError"
+msgstr "无法加载此频道。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.channelsLoading"
+msgstr "正在加载频道…"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.chatsError"
+msgstr "无法加载您的 Teams 聊天。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.chatsSection"
+msgstr "聊天"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.clearSearch"
+msgstr "清除搜索"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.emptyPage"
+msgstr "此页面无内容 — 加载更多以继续查找。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.filePreviewFailed"
+msgstr "无法加载此文件进行预览。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.filePreviewTooLarge"
+msgstr "此文件过大，无法在此预览。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.includeEarlier"
+msgstr "包含更早的内容"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.loadEarlierMessages"
+msgstr "加载更早的消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.loadMoreChats"
+msgstr "加载更多聊天"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.loadMoreResults"
+msgstr "加载更多结果"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.messageCapReached"
+msgstr "每次最多可附加 {MAX_SELECTED_MESSAGES} 条独立消息。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.messagesError"
+msgstr "无法加载此对话。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.messagesSection"
+msgstr "消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.noChannelMessages"
+msgstr "此频道中尚无消息。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.noChatMatches"
+msgstr "没有与该名称匹配的聊天、频道或人员。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.noChats"
+msgstr "未找到 Teams 聊天。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.noMessages"
+msgstr "此对话中尚无消息。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.noSearchResults"
+msgstr "没有消息匹配“{searchTerm}”。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.nothingToAttach"
+msgstr "无可附加内容 — 所选消息没有可读内容。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: channel.name
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.openChannel"
+msgstr "打开 {0}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.openChat"
+msgstr "打开 {chatTitle}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: file.name
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.openSharedFile"
+msgstr "打开 {0}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.partialBuild"
+msgstr "已加载 {chatsCompleted} 个共 {chatsTotal} 个对话。是否附加已加载的内容？"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.partialList"
+msgstr "显示部分结果 — Teams 正在限制速率。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.pickedCount"
+msgstr "{count, plural, =1 {已选择 # 条消息} other {已选择 # 条消息}}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.privateChannel"
+msgstr "私有"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.progress"
+msgstr "已加载 {chatsCompleted} 个共 {chatsTotal} 个对话 — 获取到 {messagesFetched} 条消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.progressLabel"
+msgstr "正在加载 Teams 消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.progressLoading"
+msgstr "正在加载：{titles}…"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.progressWithDate"
+msgstr "已加载 {chatsCompleted} 个共 {chatsTotal} 个对话 — 获取到 {messagesFetched} 条消息，回溯至 {oldest}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.retry"
+msgstr "重试"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.searchError"
+msgstr "无法搜索 Teams 消息。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.searchLabel"
+msgstr "筛选 Teams 聊天或搜索消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.searchPlaceholder"
+msgstr "筛选聊天或搜索消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.searchRefreshing"
+msgstr "正在搜索…"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.searchScope"
+msgstr "搜索范围涵盖您在 Teams 中可访问的消息。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: channel.name
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.selectChannel"
+msgstr "选择 {0}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.selectChat"
+msgstr "选择 {chatTitle}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.selectionCount"
+msgstr "{selectedCount, plural, =1 {已选择 # 项} other {已选择 # 项}}"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.selectMessage"
+msgstr "选择来自 {senderName} 的消息"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.sharedChannel"
+msgstr "已共享"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.shortQuery"
+msgstr "请至少输入 3 个字符以搜索消息。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.title"
+msgstr "Teams 聊天"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.unknownSender"
+msgstr "未知发送者"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.update"
+msgstr "更新"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.updateRemovesHint"
+msgstr "未选择任何内容：更新将移除转录内容。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.uploadFailed"
+msgstr "无法附加转录内容。请重试。"
+
+#. js-lingui-explicit-id
+#: src/teams/components/TeamsChatPickerDialog.tsx
+msgid "officeAddin.teams.picker.wholeChatBound"
+msgstr "完整聊天会添加最后 {messageLimit} 条消息。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: window.location.host
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.authInstruction"
+msgstr "确保 Entra 应用注册包含此部署的 Teams NAA 代理重定向 URI：brk-multihub://{0}"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.botPackageInstruction"
+msgstr "此包还包含 Teams Bot。在下面的 Bot 设置之后上传它，并在其用户处进行部署：已部署的应用将安装和更新，无需征求用户同意。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.copy"
+msgstr "下载 Teams 应用包 ZIP 文件，并在 Microsoft 365 管理中心下的“集成应用”中上传它。JSON 预览仅供参考；请上传 ZIP 包。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.downloadButton"
+msgstr "下载 Teams 应用包"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.downloadFailed"
+msgstr "下载 Teams 应用包失败"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.downloadInstruction"
+msgstr "下载 ZIP 文件，然后在 Microsoft 365 管理中心中打开 设置，集成应用，并选择 上传自定义应用。选择 Teams 应用作为应用类型，并上传 ZIP 文件。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.manifestPreview"
+msgstr "Teams 清单预览 (JSON)"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.openIntegratedApps"
+msgstr "打开集成应用"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.teams.setup.uploadInstruction"
+msgstr "查看下方呈现的 Teams 清单 JSON。该包包含此清单及其图标。"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsAuthProvider.tsx
+msgid "officeAddin.teams.signedIn.title"
+msgstr "已登录。请尝试重新添加聊天。"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsAuthProvider.tsx
+msgid "officeAddin.teams.signInToLoad.action"
+msgstr "登录"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsAuthProvider.tsx
+msgid "officeAddin.teams.signInToLoad.description"
+msgstr "读取您的 Teams 聊天需要快速登录。"
+
+#. js-lingui-explicit-id
+#: src/teams/providers/TeamsAuthProvider.tsx
+msgid "officeAddin.teams.signInToLoad.title"
+msgstr "登录以加载 Teams 聊天"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApprovalPreview.ts
+msgid "officeAddin.word.apply.previewTitle"
+msgstr "更改“{name}”"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApprovalPreview.ts
+msgid "officeAddin.word.apply.previewTitleUnnamed"
+msgstr "更改文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.apply.stage.backup"
+msgstr "正在保存备份…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.apply.stage.checking"
+msgstr "正在检查文档…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.apply.stage.verifying"
+msgstr "正在验证…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.apply.stage.writing"
+msgstr "正在应用…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.adjusted"
+msgstr "Word 在撰写时自行调整了部分细节；内容符合提案。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.adjustment.firstParagraphSpacing"
+msgstr "Word 还更改了第一段之前的间距。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.appliedAdjusted"
+msgstr "已应用 Word 调整"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.appliedTracked"
+msgstr "已应用为以您的名义记录的修订。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.authoring.apply"
+msgstr "应用文档重写"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.backupDownloadFailed"
+msgstr "无法下载保存的原始文件。它仍在此窗格中可用。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.budgetTimeout"
+msgstr "模型上下文检查超时。请尝试重新发送请求。未对文档进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.budgetUnavailable"
+msgstr "模型上下文检查失败。请重试发送请求。未对文档进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.commentRemovalsNeedConfirmation"
+msgstr "此更改会删除评论线程，需先获得您的确认。未应用任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.compileFailed"
+msgstr "无法准备建议的 Word 结构。未进行任何更改。请请求新的重写。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.contentRefused.desktop"
+msgstr "Word 无法替换此文档，因为它包含无法编辑的内容。未进行任何更改。请复制草稿或请求较小的编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.contentRefused.interrupted"
+msgstr "由于文档包含无法编辑的内容，Word 已停止操作。文档可能已被部分更改。已保存原始文档以便恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.contentRefused.restore"
+msgstr "由于文档包含无法编辑的内容，Word 无法还原此文档。未进行任何更改。请改为下载原始文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.contentRefused.web"
+msgstr "Word 网页版无法替换此文档，因为它包含无法编辑的内容（例如日期选择器）。未进行任何更改。请复制草稿，在 Windows 或 Mac 版 Word 中打开文档，或请求较小的编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.copied"
+msgstr "草稿已复制。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.copy"
+msgstr "复制草稿"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.copyDetails"
+msgstr "复制详细信息"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.copyFailed"
+msgstr "无法复制草稿。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.detailsCopied"
+msgstr "详细信息已复制。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.detailsCopyFailed"
+msgstr "无法复制详细信息。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.downloadBody"
+msgstr "下载原始正文"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.downloadDocument"
+msgstr "下载原始文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.expired"
+msgstr "此文档快照已不再有效。请将文档包含在新请求中。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.failed"
+msgstr "重写无法应用。未对文档进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.importDisabled"
+msgstr "此更改需要全文档重写，此版本的 Word 已禁用该功能。未应用任何更改。请请求可以就地编写的小型编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.importDisabled.web"
+msgstr "此更改需要重写整个文档，而 Erato 无法在 Word 网页版中验证，因此未应用任何更改。请复制草稿，在 Windows 或 Mac 版 Word 中应用，或请求较小的编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.importedContent"
+msgstr "正文包含导入的内容，Word 尚未将其扩展为可读的文档块。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.importNeedsConfirmation"
+msgstr "此更改会替换整个文档，需先获得您的确认。未应用任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.incompleteRead"
+msgstr "此计划尚未读取完整文档。请请求一个读取整个文档的新重写。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.interrupted"
+msgstr "Word 在操作过程中已停止。文档可能已被部分更改。请在继续前检查文档；此计划不会再次运行。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.invalid"
+msgstr "建议的文档计划不完整或无效。请请求更正后的计划；未应用任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.locationChanged"
+msgstr "此源段落已更改或无法可靠定位。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.lockedContent"
+msgstr "受锁定的内容控件阻止替换此文档正文。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.missingContent"
+msgstr "Word 未包含与此主体关联的所有内容。由于无法保留这些对象，因此无法进行重构。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.modelBudget"
+msgstr "完整重写无法适应所选模型可用的上下文。请开始更短的聊天或选择具有更多上下文的模型。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.noCapture"
+msgstr "此窗格无法验证此重写操作的源文档。请将其包含在新请求中。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.notAllowed"
+msgstr "当前操作设置下不可用此操作。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.outputUnverified"
+msgstr "Word 已写入更改，但无法验证结果。已保存您的原始文档以便恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.authoring.packageBlocked"
+msgstr "网页版 Word 未移交完整文件，例如因为文档具有敏感度标签。Erato 仅读取了正文，因此无法更改页眉、页脚或页面布局，且任何更改都会替换整个正文，而不是就地编辑段落。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.packageGrowth"
+msgstr "Word 在写入时添加了重复的文档数据。已保存您的原始文档以便恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.packageTooLarge"
+msgstr "此文件过大，Erato 无法打开，因此无法读取或编辑它。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.partlyWritten"
+msgstr "Word 在应用 {applied} 个（共 {total} 个）更改后停止。您的原始文件已保存。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.placeholdersUnverified"
+msgstr "此更改需要重写整个文档，而 Erato 尚无法检查 Word 如何重写此文档内容控件的占位符文本。未应用任何更改。请请求可以就地编写的较小编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.preparingChanges"
+msgstr "正在准备文档更改…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.protectedOperation"
+msgstr "此建议会更改或删除受保护的本机内容。请请求保留这些对象并重写周围文本的修订计划。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.readFailed"
+msgstr "Word 无法读取此操作的文档。未进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.readOnlyTooLarge"
+msgstr "此文件过大，Erato 无法完全打开。Erato 仅接收包含的文本并可以改写它，但无法更改其结构或格式。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.readOnlyTooLargeTracking"
+msgstr "文件也过大，Erato 无法完全打开，因此 Erato 仅接收包含的文本。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.readOnlyTracking"
+msgstr "修订模式已开启。Erato 按照接受全部修订后的状态读取文档，无法查看各项更改的作者，也不会编辑文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.readOnlyUnavailable"
+msgstr "Word 未移交完整文档，因此 Erato 可以读取其文本但无法编辑。请重新发送以重试。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.readOnlyUnsupported"
+msgstr "Erato 无法编辑此文档的文件结构，因此只能读取其文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.rejectTracked"
+msgstr "拒绝这些修订"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.restoreBody"
+msgstr "恢复原始正文"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.restoreDocument"
+msgstr "恢复原始文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.restorePackageGrowth"
+msgstr "Word 在恢复时添加了重复的文档数据。您保存的原始文档仍可用于恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.restoreStyleUnverified"
+msgstr "Word 未恢复原始段落样式，因此“还原”不完整。请在 Word 中检查该段落的样式。您保存的原始内容仍可用于恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.restoreUnverified"
+msgstr "Word 无法验证恢复后的文档。您保存的原始文档仍可用于恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.reverting"
+msgstr "正在检查并恢复文档…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.revertNeedsImport"
+msgstr "不替换整个文档，Erato 无法在此处撤消此更改。请使用 Word 的“撤销”功能进行反向操作，或下载原始文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.revertStale"
+msgstr "应用更改后文档发生了更改。未执行还原，因为它可能会移除后续的编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.scopedNeedsInPlace"
+msgstr "此定向编辑无法就地写入，且定向编辑绝不会替换整个文档。未应用任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.sectionOrder"
+msgstr "此建议仅调整了章节边界，未指定其新布局。请提供完整的有序章节计划。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.authoring.showChanges"
+msgstr "在 Word 中显示更改"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.stale"
+msgstr "文档已更改。未应用任何操作。请发送新请求以刷新计划。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.staleProofing"
+msgstr "Erato 读取文档时，Word 仍在检查文档语言。未应用任何更改。请重新发送请求以使用已检查的文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.tooLarge"
+msgstr "此文档过大，无法整体重写。Erato 仍可逐节阅读和编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.tracking"
+msgstr "当前修订状态不支持文档结构调整。加载项未更改该设置。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.trackingNeedsImport"
+msgstr "此更改需要全文档重写，而在开启“修订”功能时无法运行。请关闭“修订”或请求较小的编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.unbalancedAnchors"
+msgstr "书签或批注超出了捕获的内容范围。需要其完整范围才能进行结构调整。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.unbalancedFields"
+msgstr "捕获的内容中不完整包含文档字段。需要其完整范围才能进行结构调整。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.unsupported"
+msgstr "Word 未为此文档提供完整的可编辑结构。未应用任何重写。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.unverifiedContent"
+msgstr "无法验证捕获的文档结构以进行重组。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.unverifiedPassages"
+msgstr "{count, plural, =1 {Word 已写入更改，但 # 个段落与建议不符。已保存您的原文以便恢复。} other {Word 已写入更改，但 # 个段落与建议不符。已保存您的原文以便恢复。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.verified"
+msgstr "已验证：文档与提议一致。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewCardParts.tsx
+msgid "officeAddin.word.authoring.wordDiagnostic"
+msgstr "Word 诊断"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.writeInterrupted"
+msgstr "Word 无法完成操作。文档可能已部分更改。已保存您的原文以便恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewCardParts.tsx
+msgid "officeAddin.word.card.blocked.identity"
+msgstr "此回答针对的是与当前打开文档不同的文档，因此无法在此应用。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewCardParts.tsx
+msgid "officeAddin.word.card.blocked.noCapture"
+msgstr "此窗格不再包含撰写此答案时所用的文档快照。请包含文档并重新请求以应用更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.card.confirmInsert"
+msgstr "这会将以下文本插入到光标所在的打开文档中。选定的段落永远不会被替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.card.failed"
+msgstr "Word 未接受更改。文档中未写入任何内容。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.card.inserted"
+msgstr "已插入文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.applied"
+msgstr "已应用。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordApprovalItemCard.tsx
+msgid "officeAddin.word.chained.apply"
+msgstr "应用更改"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.applying"
+msgstr "正在应用更改…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.cancelled"
+msgstr "已取消。未进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordApprovalItemCard.tsx
+#: src/word/components/WordProposalApprovalCard.tsx
+msgid "officeAddin.word.chained.consent"
+msgstr "应用此更改？"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.notChanged"
+msgstr "未更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.onScreen"
+msgstr "等待您在屏幕上的决策"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.otherDocument"
+msgstr "未更改：Word 中打开的文档与此更改所针对的文档不同。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.paneGone"
+msgstr "未更改：Erato 窗格已关闭。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.partial"
+msgstr "部分应用。Erato 将再次检查文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordApprovalItemCard.tsx
+msgid "officeAddin.word.chained.readAgain"
+msgstr "必须重新读取文档后才能进行此更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.stale"
+msgstr "未更改：必须重新读取文档后才能进行此更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.stopped"
+msgstr "已停止。未进行任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.unconfirmed"
+msgstr "更改可能已存在于文档中。Erato 将继续操作前会重新读取。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordChainedApply.ts
+msgid "officeAddin.word.chained.waiting"
+msgstr "等待您的决定"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.commentInstead"
+msgstr "发送的是批注，而非文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.dismiss"
+msgstr "不包含此文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.include"
+msgstr "包含此文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.newDocument"
+msgstr "新建文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.reading"
+msgstr "正在阅读文档…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.selectionInstead"
+msgstr "发送的是您的选择内容，而非文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.chip.selectLaterPart"
+msgstr "仅发送开头部分。若要处理后续部分，请在 Word 中选择它。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.clientActions.addComments"
+msgstr "添加批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.clientActions.applyEdits"
+msgstr "将更改应用到文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.clientActions.insertAtCursor"
+msgstr "在光标处插入文本"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.clientActions.modifyComments"
+msgstr "编辑或删除批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.clientActions.replaceSelection"
+msgstr "替换所选内容"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordClientActions.ts
+msgid "officeAddin.word.clientActions.respondToComments"
+msgstr "回复、解决或重新打开批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.coauthors.editingBody"
+msgstr "其他人正在编辑此文档。替换文档正文可能会丢弃他们在运行期间所做的更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.coauthors.editingImport"
+msgstr "其他人正在编辑此文档。替换整个文档可能会丢弃他们在运行期间所做的更改，且其光标会移至开头。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.coauthors.pendingBody"
+msgstr "Word 保留了尚未合并到您副本中的协作者更改；替换文档正文可能会丢弃这些更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.coauthors.pendingImport"
+msgstr "Word 保留了协作者尚未合并到您副本中的更改；替换整个文档可能会丢弃这些更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.always.emptyLabel"
+msgstr "此处的批注不带 AI 标签，因此 Erato 每次都会询问。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewCardParts.tsx
+msgid "officeAddin.word.comments.always.tainted"
+msgstr "此请求包含其他人的批注，因此 Erato 每次都会询问。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.apply.add"
+msgstr "{count, plural, =1 {添加 # 条批注} other {添加 # 条批注}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.apply.change"
+msgstr "{count, plural, =1 {应用 # 处更改} other {应用 # 处更改}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.askAgain"
+msgstr "使用当前批注再次提问"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.askAgainNote"
+msgstr "您的请求已返回消息框：请再次发送以处理当前批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.comments.atCursorMany"
+msgstr "{count, plural, =1 {您的光标位于 # 条批注中} other {您的光标位于 # 条批注中}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: input.authorName
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.assistant"
+msgstr "Word 将显示此批注由 {0} 撰写。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.delete"
+msgstr "Word 不保留删除者的痕迹。Erato 无法撤销删除操作。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.editOther"
+msgstr "更改了 Word 显示为 {author} 撰写的文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.editOwn"
+msgstr "Word 始终将您显示为作者。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.state"
+msgstr "Word 将此显示为 {you} 完成的操作；共同作者不会看到这是 Erato 完成的。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.user"
+msgstr "Word 将显示此内容由 {you} 撰写。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: draft.label
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.userLabelled"
+msgstr "Word 将显示此内容由 {you} 撰写。它以 \\\"{0}\\\" 开头。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.you"
+msgstr "你"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: input.userName
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.attribution.youNamed"
+msgstr "您 ({0})"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.comments.blocked.chooseComment"
+msgstr "您的光标位于多个批注中，因此 Erato 无法确定您指的是哪一个。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.comments.blocked.pickedGone"
+msgstr "您选择的批注已不在文档中。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.comments.blocked.readFailed"
+msgstr "Erato 无法读取 Word 中的批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.changeDefault"
+msgstr "更改默认值"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.choose"
+msgstr "选择批注…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.ambiguous"
+msgstr "Word 将其列出了两次"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.authorMode"
+msgstr "无法将 Erato 显示为作者"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.changed"
+msgstr "其文本自您的请求以来已更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.dependency"
+msgstr "前一步骤未执行"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.deselected"
+msgstr "您将其排除在外"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.gone"
+msgstr "它已不在文档中"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.hiddenText"
+msgstr "Word for the web 可能会显示段落中的隐藏文本；请使用 Windows 或 Mac 版 Word。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.newActivity"
+msgstr "自您的请求以来有人回复"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.notAllowed"
+msgstr "Word 不允许在此处执行此操作"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.passageAmbiguous"
+msgstr "该段落现在出现多次"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.passageChanged"
+msgstr "该段落自您的请求以来已更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.readOnly"
+msgstr "文档受保护"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.code.stateChanged"
+msgstr "自您请求以来，有人已解决或重新打开了它。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.copied"
+msgstr "已复制。将其粘贴到 Word 的批注中。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.copy"
+msgstr "复制批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.copyFailed"
+msgstr "复制失败。请选中文本并改为复制它。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.copyMode"
+msgstr "Erato 目前无法在此版本的 Word 中更改批注。请手动复制每个批注并发布到 Word 中。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.emails"
+msgstr "绝不会发送批注作者的电子邮件地址。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.nearbyDocument"
+msgstr "如果您的问题需要，Erato 可能会读取文档中的其他批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.nearbyNear"
+msgstr "如果您的问题需要，Erato 可能会读取您所选内容上方最多 {limit} 条和下方最多 {limit} 条批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.resolved"
+msgstr "已解决的批注仅在它们位于您的所选内容中或您要求时才会发送。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.resolvedMap"
+msgstr "列表包括已解决的批注，每个批注都包含其开头内容。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.rest"
+msgstr "{rest, plural, =1 {其余 # 条批注未发送。} other {其余 # 条批注未发送。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.sentMap"
+msgstr "{threads, plural, =1 {文档中批注的列表：包括作者、位置、状态及起始内容。} other {文档中 # 条批注的列表：每条批注的作者、位置、状态及起始内容。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.sentOpen"
+msgstr "{threads, plural, =1 {文档中的未解决批注及其回复。} other {文档中的 # 个未解决批注及其回复。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.sentSelection"
+msgstr "{threads, plural, =1 {您所选内容中的批注及其回复。} other {您所选内容中的 # 个批注及其回复。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.sentThread"
+msgstr "{author} 的批注及其回复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentCoverage.ts
+msgid "officeAddin.word.comments.coverage.trigger"
+msgstr "已发送内容"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: others.length
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.deleteReplies"
+msgstr "{0, plural, =1 {还将删除 {authors} 的 # 条回复。} other {还将删除 {authors} 的 # 条回复。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.dismissPick"
+msgstr "移除所选批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.editFormatting"
+msgstr "Word 仅保留纯文本：此批注中的粗体、链接和提及将丢失。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.expired"
+msgstr "这些批注更改属于此窗格的较早会话，因此无法再应用。请重新请求以获取新建议。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.comments.includeOpen"
+msgstr "包含未解决的批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.irreversible"
+msgstr "Erato 无法撤销此操作。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.keep"
+msgstr "保留"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.matchedByContent"
+msgstr "此文件仅按内容命名批注，因此 Erato 按作者、时间和文本进行匹配。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.open"
+msgstr "未解决"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.coverage"
+msgstr "{total, plural, =0 {此文档中没有批注。} =1 {此文档中的 # 个批注：{open} 个未解决，{resolved} 个已解决。} other {本文档共有 # 条批注，其中 {open} 条待处理，{resolved} 条已解决。}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.filter"
+msgstr "显示批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.filterAll"
+msgstr "全部 ({total})"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.filterOpen"
+msgstr "未解决 ({open})"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.filterResolved"
+msgstr "已解决 ({resolved})"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.inSelection"
+msgstr "您的选择中"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.list"
+msgstr "批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.noMatch"
+msgstr "没有与您的搜索匹配的批注。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.none"
+msgstr "此文档没有批注。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.noneOpen"
+msgstr "没有未解决的批注。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.noneResolved"
+msgstr "没有已解决的批注。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.refresh"
+msgstr "刷新"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.picker.replies"
+msgstr "{replies, plural, =0 {无回复} =1 {# 条回复} other {# 条回复}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.search"
+msgstr "搜索批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.searchPlaceholder"
+msgstr "按作者或文本搜索"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.sortActivity"
+msgstr "最新活动"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.sortBy"
+msgstr "排序：{current}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.sortDocument"
+msgstr "文档顺序"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.picker.statusOpen"
+msgstr "已打开"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.picker.statusResolved"
+msgstr "已解决"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.picker.timeUnknown"
+msgstr "时间未知"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.title"
+msgstr "选择批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.unplaced"
+msgstr "{unplaced, plural, =1 {Word 未为另外 # 个批注指定位置，因此未列出。} other {Word 未为另外 # 个批注指定位置，因此未列出。}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentPicker.tsx
+msgid "officeAddin.word.comments.picker.webHint"
+msgstr "在 Word for the web 中，点击文档中的批注不会在此处选中它。请从此列表中选择。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.postAsMe"
+msgstr "以我的名义发布"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.preparing"
+msgstr "正在准备批注更改…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.readingCount"
+msgstr "{done} / {total}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.readingProgress"
+msgstr "正在读取批注… 已完成 {done} 条，共 {total} 条"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: replies.length
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.replyCount"
+msgstr "{0, plural, =1 {# 条回复} other {# 条回复}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.resolved"
+msgstr "已解决"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.resolveInstead"
+msgstr "此线程属于其他人。解决它会保留他们的文字：请让 Erato 代为解决。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.retryFailed"
+msgstr "请重试 Word 未处理的行"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.revert"
+msgstr "撤销"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.revertConfirm"
+msgstr "撤销"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: cardState.revert.filter((r) => r.status === "reverted").length
+#. placeholder {1}: cardState.revert.length
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.reverted"
+msgstr "已撤销 {0} 条，共 {1} 条；撤销次数已用完。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.revertWarning"
+msgstr "撤消 Erato 在此处的操作？自有人更改以来，批注或回复将保持不变。已删除的批注无法恢复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.sendWithout"
+msgstr "不发送批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.showFailed"
+msgstr "Word 无法显示此位置：自您请求以来该位置已更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.showPassage"
+msgstr "显示段落"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.status.applied"
+msgstr "已完成"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.status.appliedAsUser"
+msgstr "以您的名义发布，标签为"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.status.failed"
+msgstr "未写入：Word 未接受"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.status.refused"
+msgstr "未写入"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.status.unchanged"
+msgstr "已如此；无更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.status.unverified"
+msgstr "已撰写但未确认。请检查文档后再试。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.switchToComment"
+msgstr "改为处理 {author} 的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.switchToPassage"
+msgstr "改为使用所选段落"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.tainted"
+msgstr "此请求包含其他人的批注。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: target.author
+#. placeholder {1}: excerpt(target.content)
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.target"
+msgstr "{0}: \"{1}\""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.thread.on"
+msgstr "位于“{shown}”上"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.thread.point"
+msgstr "未高亮文本的位置"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.thread.title"
+msgstr "{author} 的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.thread.titleWithReplies"
+msgstr "{replies, plural, =0 {{author} 的批注} =1 {{author} 的批注 · # 条回复} other {{author} 的批注 · # 条回复}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.thread.unknown"
+msgstr "选定的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApprovalPreview.ts
+msgid "officeAddin.word.comments.title.add"
+msgstr "{n, plural, =1 {添加评论} other {添加 # 条批注}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApprovalPreview.ts
+msgid "officeAddin.word.comments.title.modify"
+msgstr "编辑或删除批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApprovalPreview.ts
+msgid "officeAddin.word.comments.title.respond"
+msgstr "回复、解决或重新打开批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.userMode.anchor"
+msgstr "以您的名义发布并带有标签，因为该批注跨越多个段落。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.userMode.noName"
+msgstr "以您的名义发布并带有标签，因为您的 Erato 账户没有显示名称。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.userMode.tracking"
+msgstr "已以您的名义发布并添加标签，因为已开启修订功能。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.userMode.unavailable"
+msgstr "以您的名义发布并带有标签：目前 Erato 作为作者不可用。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.userMode.web"
+msgstr "以您的名义发布并带有标签：Word for the web 尚不支持 Erato 作为作者。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.add"
+msgstr "批注于"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.addSelection"
+msgstr "批注所选内容"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.deleteReply"
+msgstr "删除回复"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.deleteThread"
+msgstr "删除整个讨论串"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.editComment"
+msgstr "修改批注文本"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.editReply"
+msgstr "修改回复文本"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.reopen"
+msgstr "重新打开讨论串"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.reply"
+msgstr "在讨论串末尾回复"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.replyAfterReopen"
+msgstr "重新打开讨论串，然后回复"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentChangesCard.tsx
+msgid "officeAddin.word.comments.verb.resolve"
+msgstr "将讨论标记为已解决"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.why.chosen"
+msgstr "由您选择"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.why.cursor"
+msgstr "位于您的光标处"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.why.default"
+msgstr "您的默认设置"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.comments.withAgain"
+msgstr "包含批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordChatInput.tsx
+#: src/word/components/WordCommentDetails.tsx
+msgid "officeAddin.word.context.comment.announce.chosen"
+msgstr "由 {author} 选定的批注。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.comment.announce.commentInstead"
+msgstr "已包含 {author} 的批注。此消息将发送该批注而非原文段落。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.comment.announce.passageInstead"
+msgstr "已包含所选内容。此消息将不发送批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.announce.removed"
+msgstr "已移除此消息的批注。使用 + 可重新包含。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.atCursor"
+msgstr "光标处的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.attention"
+msgstr "{count, plural, =1 {光标位于 # 个批注中} other {光标位于 # 个批注中}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentDetails.tsx
+msgid "officeAddin.word.context.comment.choices"
+msgstr "光标处的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.ifIncluded"
+msgstr "如果包含"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.lifetime.message"
+msgstr "不发送批注仅对下一条消息有效。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.lifetime.pick"
+msgstr "选定的批注将保留，直到您选择其他批注、移除它或选择其他文本。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.meta.chooseOne"
+msgstr "选择一个"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.meta.gone"
+msgstr "文档中不再存在"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.meta.offForMessage"
+msgstr "此邮件中关闭"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.meta.readFailed"
+msgstr "无法读取批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.spoken"
+msgstr "批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.comment.spokenPicked"
+msgstr "选定的批注"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.document.announce.read"
+msgstr "文档已读取。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.document.announce.sentInstead"
+msgstr "已包含文档。您的选择范围在更改前将保持关闭状态。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.document.announce.sentInsteadOfComment"
+msgstr "已包含文档。此消息将不发送批注。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordContextDetails.tsx
+msgid "officeAddin.word.context.document.commentsHeading"
+msgstr "批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.commentsOffNote"
+msgstr "此消息未启用批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverage.authoring"
+msgstr "Erato 会读取请求所需的文档部分。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverage.changed"
+msgstr "自上次发送以来已更改：Erato 将随此消息重新读取。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverage.empty"
+msgstr "文档为空，因此仅发送文档名称。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverage.first"
+msgstr "{total, plural, =1 {Erato 收到第 {sent} 段，共 # 段。} other {Erato 收到第 {sent} 段，共 # 段。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverage.partial"
+msgstr "由于首段单独超出发送限制，Erato 仅收到第一段开头部分。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverage.whole"
+msgstr "{total, plural, =1 {Erato 收到整个文档，共 # 段。} other {Erato 收到整个文档，共 # 段。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverageHeading"
+msgstr "覆盖范围"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.coverageIfSentHeading"
+msgstr "如果发送"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.dismissError"
+msgstr "关闭文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.lifetime"
+msgstr "不发送此内容将仅在此聊天中有效。新聊天将遵循您的设置“{setting}”。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.document.lockReason"
+msgstr "当聊天已归档或任务正在运行时，无法更改此设置。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.beginningOnly"
+msgstr "仅开头"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.bodyOnly"
+msgstr "仅正文"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.cannotEdit"
+msgstr "无法编辑"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.changed"
+msgstr "上次发送后已更改"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.comments"
+msgstr "{comments, plural, =1 {# 条批注} other {# 条批注}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.commentsOff"
+msgstr "批注已关闭"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.commentsUnread"
+msgstr "无法读取批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.firstOf"
+msgstr "第 {sent} 条，共 {total} 条 ¶"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.notSentHere"
+msgstr "无法在此聊天中发送"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.paragraphs"
+msgstr "{total} ¶"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.readInParts"
+msgstr "分段阅读"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.readOnly"
+msgstr "只读"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.replacedByComment"
+msgstr "由批注替换"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.replacedBySelection"
+msgstr "由所选内容替换"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.trackChanges"
+msgstr "已开启修订"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.meta.unreadable"
+msgstr "无法读取文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.notSentHereEmptyNote"
+msgstr "此聊天仅适用于包含文本的文档，因此空文档不会被发送。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.notSentHereNote"
+msgstr "此聊天仅能启动新文档，因此不会发送包含文本的文档。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+#: src/word/utils/wordSentWith.ts
+msgid "officeAddin.word.context.document.spoken"
+msgstr "文档"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+#: src/word/utils/wordSentWith.ts
+msgid "officeAddin.word.context.document.unnamed"
+msgstr "此文档"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.document.unreadableNote"
+msgstr "Word 未移交此文档，因此未发送。请重试，或将其排除。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.openComments.announce.sentInstead"
+msgstr "已包含开放批注。此消息未发送批注。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.openComments.announce.sentInsteadOfSelection"
+msgstr "已包含开放批注。您的选择范围在更改前将保持关闭状态。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.commentInstead"
+msgstr "发送光标处或您选择的批注，而非开放批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.intro"
+msgstr "文档关闭时显示，以便您仅发送批注而不发送其文本。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.introNoDocument"
+msgstr "发送文档的开放批注及其回复。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.label"
+msgstr "打开批注 ({count})"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.lifetime"
+msgstr "不显示它们仅持续本次聊天。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.meta.included"
+msgstr "包含回复"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.meta.noneOpen"
+msgstr "无打开项"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.meta.notIncluded"
+msgstr "未包含"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.noneOpenIntro"
+msgstr "此文档中无开放批注。请选择“批注…”以处理已解决的批注。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.remove"
+msgstr "不显示打开的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordCommentChips.ts
+msgid "officeAddin.word.context.openComments.selectionInstead"
+msgstr "发送您的选择范围，而非开放批注。"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+#: src/word/utils/wordCommentChips.ts
+#: src/word/utils/wordSentWith.ts
+msgid "officeAddin.word.context.openComments.spoken"
+msgstr "打开批注"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.retry"
+msgstr "重试"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.announce.usedInstead"
+msgstr "已包含选择范围。它被发送以替代整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.commentInstead"
+msgstr "发送批注以替代此段落。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentDetails.tsx
+msgid "officeAddin.word.context.selection.commentsHeading"
+msgstr "此段落中的批注"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.eratoNote"
+msgstr "Erato 选择了此段落。它已显示，但在使用前不会发送。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.include"
+msgstr "包含所选内容"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.lifetime"
+msgstr "不指定则持续到所选内容更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta"
+msgstr "选定段落 · {paragraphs} ¶"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.commentsOff"
+msgstr "批注关闭 · {paragraphs} ¶"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.commentsUnread"
+msgstr "无法读取批注 · {paragraphs} ¶"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.readFailed"
+msgstr "读取失败 · 请重试"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.replacedByComment"
+msgstr "由批注替换"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.shownByErato"
+msgstr "由 Erato 显示 · {paragraphs} ¶"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.tooLong"
+msgstr "内容过长 · 仅显示开头部分"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.meta.withComments"
+msgstr "{commentCount, plural, =1 {包含 # 条批注 · {paragraphs} ¶} other {包含 # 条批注 · {paragraphs} ¶}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.paragraphs"
+msgstr "{count, plural, =1 {# 个段落} other {# 个段落}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.paragraphsErato"
+msgstr "{count, plural, =1 {# 段 · 在 Word 中显示后由 Erato 显示} other {# 段 · 在 Word 中显示后由 Erato 显示}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordContextDetails.tsx
+msgid "officeAddin.word.context.selection.quoteLabel"
+msgstr "所选文本"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentDetails.tsx
+msgid "officeAddin.word.context.selection.sendComments"
+msgstr "{count, plural, =1 {发送此段落的批注} other {发送此段落的 # 条批注}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordCommentDetails.tsx
+msgid "officeAddin.word.context.selection.sendCommentsHint"
+msgstr "此设置仅对当前消息生效"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+#: src/word/utils/wordSentWith.ts
+msgid "officeAddin.word.context.selection.spoken"
+msgstr "选定的内容"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.title"
+msgstr "选定的段落"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.context.selection.titleErato"
+msgstr "Erato 已选定此段落"
+
+#. js-lingui-explicit-id
+#: src/word/hooks/useWordContextItems.tsx
+msgid "officeAddin.word.context.sendInstead"
+msgstr "改为发送此内容"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDecisionChoices.tsx
+msgid "officeAddin.word.decision.standing.comments"
+msgstr "每条批注更改，包括新批注："
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDecisionChoices.tsx
+msgid "officeAddin.word.decision.standing.plan"
+msgstr "对文档的每次更改："
+
+#. js-lingui-explicit-id
+#: src/word/components/WordProposalApprovalCard.tsx
+msgid "officeAddin.word.decision.standing.proposal"
+msgstr "每次 Erato 提出此建议时："
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.askAgain"
+msgstr "对就地编辑再次确认"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.importConfirm.askAgainNote"
+msgstr "您的请求已返回消息框，仅要求就地编辑。请审阅后发送。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.coauthors"
+msgstr "同时编辑的人可能会丢失其最新更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.comments"
+msgstr "批注日期和已解决标记可能会更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.eratoUndo"
+msgstr "Erato 的“撤销”仅在有人编辑文档之前有效。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.importConfirm.inPlaceRequest"
+msgstr "请仅进行可就地编辑的更改，不要替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.label"
+msgstr "确认替换整个文档"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.tick"
+msgstr "我了解。替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+msgid "officeAddin.word.importConfirm.undo"
+msgstr "Word 的“撤销”无法撤消此更改。Erato 无法在 Word 网页版中验证结果，其“还原”可能无法恢复确切的原始内容，但原始内容仍可下载。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.importRefusal.disabled"
+msgstr "此更改需要全文重写，您的组织已在此版 Word 中禁用此功能。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.importRefusal.placeholders"
+msgstr "此更改需要全文档重写，而 Erato 尚无法检查 Word 如何重写此文档内容控件的占位符文本。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.importRefusal.scoped"
+msgstr "此定向编辑无法在此版 Word 中原位写入，且定向编辑绝不会替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.importRefusal.web"
+msgstr "此更改需要重写整个文档，而 Erato 无法在 Word 网页版中验证，因此未在此处应用。请复制草稿，在 Windows 或 Mac 版 Word 中应用，或再次请求可以就地进行的编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPartsCard.tsx
+msgid "officeAddin.word.parts.label"
+msgstr "分段文档更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPartsCard.tsx
+msgid "officeAddin.word.parts.stopped"
+msgstr "Erato 在结束前停止，因此无可应用内容。请重新发送请求以继续。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPartsCard.tsx
+msgid "officeAddin.word.parts.titleStopped"
+msgstr "更改未完成"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.changed"
+msgstr "{count, plural, =1 {已应用 — # 个批注线程意外更改。Word 的“撤销”可恢复被移除的批注。} other {已应用 — # 个批注线程意外更改。Word 的“撤销”可恢复被移除的批注。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.changed.web"
+msgstr "{count, plural, =1 {已应用——# 个评论线程意外更改。Word 网页版的“撤销”无法恢复；请从“版本历史记录”中还原较早版本。} other {已应用——# 个评论线程意外更改。Word 网页版的“撤销”无法恢复它们；请从“版本历史记录”中还原较早版本。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.copied"
+msgstr "评论线程已复制。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordImportConfirm.tsx
+#: src/word/components/WordPlanCommentRemovals.tsx
+msgid "officeAddin.word.planComments.copy"
+msgstr "复制这些线程"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.copyFailed"
+msgstr "无法复制批注线程。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: thread.author
+#. placeholder {1}: wordCommentThreadStatusText(thread.resolved)
+#. placeholder {2}: thread.quote
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.copyHead"
+msgstr "{0}（{1}）在“{2}”上："
+
+#. js-lingui-explicit-id
+#. placeholder {0}: thread.author
+#. placeholder {1}: wordCommentThreadStatusText(thread.resolved)
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.copyHeadPoint"
+msgstr "{0} ({1}):"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: reply.author
+#. placeholder {1}: reply.text
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.copyReply"
+msgstr " 来自 {0} 的回复：{1}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.deleted"
+msgstr "{count, plural, =1 {已删除 # 个批注线程，如您所确认。} other {已删除 # 个批注线程，如您所确认。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.intro"
+msgstr "{count, plural, =1 {删除此文本也会删除 # 个批注线程及其回复：} other {删除此文本还将删除 # 个评论线程及其回复：}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordPlanCommentRemovals.tsx
+msgid "officeAddin.word.planComments.keep"
+msgstr "保留带批注的段落"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.keepNote"
+msgstr "您的请求已返回消息框，要求保留已批注的段落。请审阅后发送。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: thread.author
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.keepPoint"
+msgstr "{0} 评论的要点"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.keepRequest"
+msgstr "保留这些批注所附的段落，以便其批注线程得以保留：{passages}。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.kept"
+msgstr "{count, plural, =1 {Word 保留了您同意删除的 # 个评论线程。} other {Word 保留了您同意删除的 # 个评论线程。}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordPlanCommentRemovals.tsx
+msgid "officeAddin.word.planComments.label"
+msgstr "此更改将删除的评论线程"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.open"
+msgstr "已打开"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.point"
+msgstr "对单个要点的评论"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.rebuild"
+msgstr "{count, plural, =1 {重建 # 个评论线程（日期和已解决状态可能会更改）。} other {重建 # 个评论线程（日期和已解决状态可能会更改）。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.replies"
+msgstr "{count, plural, =0 {无回复} =1 {# 条回复} other {# 条回复}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.resolved"
+msgstr "已解决"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.tick"
+msgstr "{count, plural, =1 {同时删除 # 个评论线程} other {同时删除 # 个评论线程}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordPlanCommentMessages.ts
+msgid "officeAddin.word.planComments.unchecked"
+msgstr "已应用。Erato 随后无法列出文档的批注，请在 Word 中检查。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.planReceipt.applied"
+msgstr "已应用：{title}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.planReceipt.restoredDocument"
+msgstr "已还原文档"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.planReceipt.undone"
+msgstr "已撤销：{title}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.planReview.consent"
+msgstr "是否应用上述已审核的更改？"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.receipt.proposed"
+msgstr "建议：{title}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.copied"
+msgstr "已复制！"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.copy"
+msgstr "复制报告"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.copyFailed"
+msgstr "无法复制报告。请重试。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: target.paragraph
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.paragraph"
+msgstr "第 {0} 段"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: target.paragraph
+#. placeholder {1}: target.through
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.paragraphRange"
+msgstr "第 {0}-{1} 段"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.ambiguous"
+msgstr "已跳过——该段落出现多次，无法确认其位置。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.applied"
+msgstr "已应用"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.changed"
+msgstr "已跳过 - 自您提出请求以来，该段落已更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.failed"
+msgstr "失败 - Word 拒绝了更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.overlapping"
+msgstr "已跳过 - 此批次中的另一项更改已涵盖此项"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.partialOrdinal"
+msgstr "已跳过 - 该段落仅部分发送，因此无法替换"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.revisions"
+msgstr "已跳过——该段落包含修订；请在 Word 中接受或拒绝修订，然后再次提问。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.revisionsBy"
+msgstr "已跳过——该段落包含 {names} 的修订；请在 Word 中接受或拒绝修订，然后再次提问。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.tracking"
+msgstr "已跳过 - 已开启修订模式，因此 Erato 不应用段落编辑"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.report.status.unknownOrdinal"
+msgstr "已跳过 - 该段落不属于发送内容的一部分"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.allOutcomes"
+msgstr "所有结果"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.allParagraphs"
+msgstr "所有段落"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.review.appliedCount"
+msgstr "已应用 {applied} 处编辑"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.applyAll"
+msgstr "应用全部 {total} 处编辑"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.applyOne"
+msgstr "应用编辑"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.batchScopeAll"
+msgstr "所有建议编辑均已应用，包括被筛选器隐藏的行。自请求以来已更改的段落将被跳过并列出。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordDecisionChoices.tsx
+#: src/word/components/WordImportConfirm.tsx
+#: src/word/components/WordPlanCommentRemovals.tsx
+msgid "officeAddin.word.review.cancel"
+msgstr "取消"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.review.changeParagraphs"
+msgstr "{paragraphs, plural, =1 {更改 # 段} other {更改 # 段}}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.clearedLocation"
+msgstr "光标已移至已清除的段落。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.clearRange"
+msgstr "清除文本并合并段落"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.clearText"
+msgstr "清除段落文本"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.comparisonLabel"
+msgstr "请求时的原文 → 建议的替换内容"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: capture.paragraphsSent
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.coverageWindow"
+msgstr "请求窗口：段落 1–{0}。仅审查了包含的文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.emptyFilter"
+msgstr "没有编辑内容符合此筛选条件。批次范围未发生变化。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.failed"
+msgstr "失败"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.review.failedCount"
+msgstr "{failed} 个失败"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.incomplete"
+msgstr "无法完成批量操作"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.insertTitle"
+msgstr "插入文本"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.invalid"
+msgstr "建议的更改不完整或无效。请要求提供更正后的建议；未应用任何更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.review.keepText"
+msgstr "保留当前文本"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.laterChangesHidden"
+msgstr "Word 中的后续更改未在此处反映。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+#: src/word/components/WordShowInWordButton.tsx
+msgid "officeAddin.word.review.locationChanged"
+msgstr "此段落已更改或移动。其确切位置无法再验证。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+#: src/word/components/WordShowInWordButton.tsx
+msgid "officeAddin.word.review.locationUnavailable"
+msgstr "位置不可用"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.noExactLocation"
+msgstr "无法从该批次可靠地定位此段落。比较结果仍可用。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.noOriginal"
+msgstr "重新加载后，原始比较和文档覆盖范围不可用。下方显示建议的文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.review.oneApplied"
+msgstr "已应用 1 处编辑"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.outcomeFilter"
+msgstr "结果"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.paragraphFilter"
+msgstr "段落"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: capture.partialOrdinal
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.partial"
+msgstr "段落 {0} 仅部分包含，无法替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.preparing"
+msgstr "正在准备更改…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.proposed"
+msgstr "已提议"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.replaceTextShort"
+msgstr "文本替换"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.restoreBody"
+msgstr "恢复正文"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.review.reverted"
+msgstr "已还原"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: applied + failed
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.revertedTotals"
+msgstr "已还原 {0} 处编辑 · 跳过 {skipped} 处"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertExpired"
+msgstr "此批次不可用“还原”功能。其一次性快照已被消耗或替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertFailed"
+msgstr "正文无法完全恢复。部分內容可能已恢复。一次性“还原”操作已消耗。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.reverting"
+msgstr "正在恢复文档正文…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertMissing"
+msgstr "此批次不可用“还原”功能。请在 Word 中使用“撤销”以移除已写入的内容。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertTitle"
+msgstr "是否恢复文档正文？"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertTrackingOff"
+msgstr "未执行“还原”，因为已开启“修订”功能。请关闭“修订”功能，然后再次还原该批次。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertUnavailable"
+msgstr "不可用“还原”功能：快照已被替换、消耗或属于其他文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.revertWarningGuarded"
+msgstr "是否将文档正文还原至该批次之前？如果正文自该批次后已更改，则不会还原任何内容。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+#: src/word/components/WordShowInWordButton.tsx
+msgid "officeAddin.word.review.selected"
+msgstr "已在 Word 中选择段落。这可能会更改后续操作的插入位置。"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: filtered.length
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.shown"
+msgstr "已显示 {0} 项，共 {total} 项"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.skipped"
+msgstr "已跳过"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordEditReport.tsx
+msgid "officeAddin.word.review.skippedCount"
+msgstr "已跳过 {skipped} 项"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewCardParts.tsx
+msgid "officeAddin.word.review.supportDetails"
+msgstr "支持详细信息"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.trackingOff"
+msgstr "编辑内容直接应用。Erato 不添加修订标记。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.trackingOnWithheld"
+msgstr "已开启“修订”功能，因此 Erato 不应用这些编辑。请在 Word 中自行进行编辑。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.trackingUnknown"
+msgstr "Word 的跟踪状态不可用。Erato 不会更改设置。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewPanel.tsx
+msgid "officeAddin.word.review.uncertainTotals"
+msgstr "{skipped} 已跳过 · {failed} 写入未确认"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordHostCardRenderer.tsx
+msgid "officeAddin.word.review.writeFailed"
+msgstr "应用过程中 Word 停止。部分更改可能已写入文档。请在继续前检查文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.body"
+msgstr "替换文档正文。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.formatting"
+msgstr "由于更改了格式或样式，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.lists"
+msgstr "由于更改了列表，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.moves"
+msgstr "由于移动了内容，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.objects"
+msgstr "由于更改了表格、图像或其他对象，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.other"
+msgstr "由于此更改无法就地写入，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.paragraphs"
+msgstr "由于添加、移除或拆分了段落，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.sections"
+msgstr "由于更改了节或页面布局，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.setting"
+msgstr "由于启用了兼容模式，替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.stories"
+msgstr "由于更改了页眉、页脚、批注或修订，将替换整个文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.import.unavailable"
+msgstr "替换整个文档（就地编辑已关闭）。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.inPlace"
+msgstr "{passages, plural, =1 {就地编辑 # 个段落。} other {就地编辑 # 个段落。}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.route.tracked"
+msgstr "{passages, plural, =1 {以您名义作为修订，就地编辑 # 个段落。} other {以您名义作为修订，就地编辑 # 个段落。}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: i + 1
+#: src/word/components/WordDocumentPlanCard.tsx
+msgid "officeAddin.word.scoped.locate"
+msgstr "定位段落 {0}"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.ambiguous"
+msgstr "此段落现在出现多次，因此 Erato 无法确定您指的是哪一处。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.appliedTracked"
+msgstr "已启用“修订”，因此替换操作为修订。在 Word 中拒绝该修订即可撤销。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.askAgain"
+msgstr "使用当前选区再次询问"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.askAgainNote"
+msgstr "您的请求已返回消息框。请选择目标段落，然后发送。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.comparisonLabel"
+msgstr "请求时的选择 → 建议的替换"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.copied"
+msgstr "已复制建议。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.copy"
+msgstr "复制建议"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.copyFailed"
+msgstr "复制失败。请选中文本并改为复制它。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.failed"
+msgstr "Word 未接受更改。未进行任何替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.flattensEmphasis"
+msgstr "替换后，此段落中加粗、斜体、下划线或带删除线的词语将采用段落的常规格式。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.bold"
+msgstr "粗体"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.italic"
+msgstr "斜体"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.noStrikethrough"
+msgstr "无删除线"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.notBold"
+msgstr "非粗体"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.notItalic"
+msgstr "非斜体"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.noUnderline"
+msgstr "无下划线"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.strikethrough"
+msgstr "删除线"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.format.underline"
+msgstr "下划线"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.formatsDropped"
+msgstr "该建议不再标记 {dropped} 的格式。如果这些字词仍在其中，“替换”会赋予它们周围文本的格式。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.invalid"
+msgstr "建议内容为空，或包含 Word 不保留为文本的字符。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.bookmark"
+msgstr "书签"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.break"
+msgstr "换行符"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.comment"
+msgstr "批注"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.control"
+msgstr "内容控件"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.field"
+msgstr "域"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.link"
+msgstr "链接"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.note"
+msgstr "笔记"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.item.picture"
+msgstr "图片"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.lineCount"
+msgstr "建议内容未实现每段一行。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.markersChanged"
+msgstr "该建议丢失或移动了段落的字段、链接、注释或批注，因此会删除或错放它。未进行任何替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.noCapture"
+msgstr "此窗格不再包含撰写此答案的段落。复制建议，或选择该段落并重新提问。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.notResponding"
+msgstr "Word 无响应。如果问题持续，请重新加载加载项窗格。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.otherDocument"
+msgstr "此答案是为另一文档中的段落撰写的，因此无法在此处替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.pickDifferent"
+msgstr "所选文本与您的请求中的段落不完全一致。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.pickEmphasis"
+msgstr "所选段落包含粗体、斜体、下划线或删除线文字，而您请求中的段落没有。替换会移除这些格式，因此未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.pickHint"
+msgstr "在 Word 中选择您所指的一项，然后选择“替换所选段落”。仅当文本完全相同时才会替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.pickUnread"
+msgstr "Erato 无法读取您的选择。请重试。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.preparing"
+msgstr "正在准备重写…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.rangeUnproven"
+msgstr "Word 无法定位段落内的具体文本。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordComposerNotice.ts
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.selection.readFailed"
+msgstr "Erato 无法读取您在 Word 中的选择内容，因此未发送您的消息。请重新发送，或取消选择以发送不含选择内容的消息。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.bookmark"
+msgstr "此段落包含书签（例如目录或交叉引用使用的书签），重写可能会破坏它。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.bookmarkCut"
+msgstr "所选内容内起始或结束了一个书签（例如交叉引用指向的书签），且重写无法确定其归属。请精确选中书签文本，或仅选中其前后文本，以便进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.cellParagraphs"
+msgstr "请选择此表格单元格中的一段文字进行替换。单元格内的多个段落仅用作上下文。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.content"
+msgstr "此段落包含链接、域、批注、注释、图片或其他内容，重写会导致这些内容丢失。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.formatting"
+msgstr "该段文本包含格式，重写后无法保留。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.host"
+msgstr "此版本的 Word 无法替换选定的文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.itemCut"
+msgstr "此选择开始或结束于字段或 Word 视为整体的另一项内部。请选择整个项或其周围的文本，以便进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.nestedTable"
+msgstr "嵌套表格中的文本仅作为上下文使用。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.position"
+msgstr "Erato 无法在文档中精确定位此段落，因此无法安全替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.script"
+msgstr "此段落包含上标或下标字符（如 m² 或 CO₂），重写会将其转换为普通文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.shape"
+msgstr "Erato 尚无法替换此类选择。请选择单个段落内的文本进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.size"
+msgstr "此选区过长，无法一次性替换。请选择较短的文本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.story"
+msgstr "页眉、页脚、批注和文本框中的文本仅作为上下文使用。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.table"
+msgstr "请选择单个表格单元格中的文本进行替换。跨多个单元格的选择仅用作上下文。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.tracked"
+msgstr "请先接受或拒绝此段落中的修订，然后重新选择。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reason.webPicture"
+msgstr "在网页版 Word 中，同一段落中图片后的文本无法被替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.replace"
+msgstr "替换"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.selection.replaced"
+msgstr "已替换所选段落。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.replacePicked"
+msgstr "替换所选段落"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.restore"
+msgstr "恢复段落"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertFailed"
+msgstr "该段落无法确定地恢复。请在 Word 中检查；Word 自带的“撤销”功能可能仍有帮助。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.reverting"
+msgstr "正在恢复段落…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertNotRun"
+msgstr "Word 未接受更改。文本未恢复；请再次尝试撤销。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertStale"
+msgstr "该段落在被替换后发生了更改。未执行“撤销”，因为这会移除后续的编辑内容。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertTimedOut"
+msgstr "Word 未在指定时间内响应。文本未恢复；请再次尝试撤销。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertTitle"
+msgstr "确定要恢复段落吗？"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertTracking"
+msgstr "未执行“撤销”，因为已开启“修订”功能。请在 Word 中拒绝该更改。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertWarning"
+msgstr "是否将该段落恢复为此替换操作前的状态？如果自替换后该段落已更改，则不会恢复任何内容。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.revertWarningParagraphs"
+msgstr "是否将该段落中的每个段落恢复为此替换操作前的状态？如果其中任何段落在自替换后已更改，则不会恢复任何内容。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.scope"
+msgstr "“替换”仅写入您选定的段落，且仅在该段落在您发出请求后未发生更改时有效。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.selection.sentInsteadOfDocument"
+msgstr "已发送，未包含文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordShowInWordButton.tsx
+msgid "officeAddin.word.selection.showUnavailable"
+msgstr "Word 未选中该文本。请稍后重试。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.siblingApplied"
+msgstr "此答案的另一个版本已存在于文档中。请撤销该版本以改用此版本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.siblingAppliedTracked"
+msgstr "此答案的另一个版本已存在于文档中。请在 Word 中拒绝该版本以改用此版本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.siblingAppliedWord"
+msgstr "文档中已有来自此答案的另一个版本。请在 Word 中移除它（例如使用 Word 自身的“撤销”），以改用此版本。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.siblingRefused"
+msgstr "此答案的另一个版本已应用于该段落。请撤销该版本，然后再次选择“替换”。未执行任何替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.siblingRefusedTracked"
+msgstr "来自此答案的另一个版本已应用于此段落。请在 Word 中拒绝它，然后再次选择“替换”。未进行任何替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.siblingRefusedWord"
+msgstr "此段落的另一个版本已从此答案应用。请在 Word 中移除它（例如使用 Word 自带的“撤销”），然后再次选择“替换”。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.stale"
+msgstr "该段文本在您的请求后已更改。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.timedOut"
+msgstr "Word 未在指定时间内响应。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.title"
+msgstr "选定段落的重写"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.trackedItems"
+msgstr "已开启“修订”功能，且该段落包含域、链接、批注、注释或书签，因此修订后的重写会将整个段落标记为已更改。请关闭“修订”功能以进行替换。未进行任何替换。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.selection.truncated"
+msgstr "内容过长，无法完整发送。仅发送开头部分。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordReviewReceipt.tsx
+msgid "officeAddin.word.selection.unchanged"
+msgstr "建议内容与原文一致。未进行替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.undoInWord"
+msgstr "要撤消此“替换”，请在文档中使用 Word 自带的“撤销”（Ctrl+Z，Mac 上为 ⌘Z）。在 Word 网页版中，Erato 的“撤销”最多覆盖 {WORD_WEB_REVERT_MAX_PARAGRAPHS} 个段落。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.undoReplaced"
+msgstr "应用其他更改将结束此撤销操作。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.unsupported"
+msgstr "该段落现在包含重写会丢失的内容或格式。未执行任何替换。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSelectionCard.tsx
+msgid "officeAddin.word.selection.unverified"
+msgstr "Word 可能已替换该段落，但无法检查结果。请在继续前查看文档；Word 自身的“撤销”会移除更改。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.send.notIncluded"
+msgstr "读取文档耗时过长，因此发送此消息时未包含文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.send.previousCapture"
+msgstr "读取文档耗时过长，因此 Erato 使用了较早的副本。最近的编辑可能缺失。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordChatInput.tsx
+#: src/word/utils/wordCommentText.ts
+msgid "officeAddin.word.send.readingComments"
+msgstr "正在读取批注…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordChatInput.tsx
+msgid "officeAddin.word.send.readingDocument"
+msgstr "正在阅读文档…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordChatInput.tsx
+msgid "officeAddin.word.send.readingSelection"
+msgstr "正在读取所选内容…"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.send.rerunNotIncluded"
+msgstr "Erato 未从 Word 获取文档，因此未重新执行您的请求。请保持 Word 打开并再次尝试。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.send.stillReading"
+msgstr "Word 仍在移交文档。"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordComposerNotice.ts
+msgid "officeAddin.word.send.withoutDocument"
+msgstr "不含文档发送"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentAuthor.assistant"
+msgstr "代表我，使用 Erato"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentAuthor.assistant.helper"
+msgstr "Word 会代表您在 Windows 和 Mac 版 Word 中将 Erato 显示为新批注的作者。您仍可在 Word 中编辑或删除它们。网页版 Word 的协作者可能会在重新加载前短暂看到您的姓名。回复以及网页版 Word 中的批注会带有您的姓名和 AI 标签。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentAuthor.enforced"
+msgstr "由您的组织设置。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentAuthor.legend"
+msgstr "新批注作者："
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentAuthor.user"
+msgstr "我（带 AI 标签，默认）"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentAuthor.user.helper"
+msgstr "Word 将您显示为作者；每条批注均以 AI 标签开头。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentPrecedence.comment"
+msgstr "处理批注内容"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentPrecedence.comment.helper"
+msgstr "Erato 不会提供替换文本的选项。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentPrecedence.legend"
+msgstr "当您选中的文本包含批注时，Erato 应："
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentPrecedence.selection"
+msgstr "处理所选文本（默认）"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.commentPrecedence.selection.helper"
+msgstr "批注会一并发送，且 Erato 可提供替换文本的选项。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.compatibilityMode"
+msgstr "应用时替换整个文档（兼容模式）"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.compatibilityMode.helper"
+msgstr "重写作为完整替换内容插入，而非仅编辑更改的段落。如果就地编辑导致问题，请使用此选项。当“修订”开启时，无法以这种方式应用重写。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.description"
+msgstr "选择新聊天如何使用当前打开的文档。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.heading"
+msgstr "Word 行为"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+#: src/word/utils/wordContextChips.ts
+msgid "officeAddin.word.settings.includeDocument"
+msgstr "在新聊天中包含打开的文档"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.includeDocument.helper"
+msgstr "发送消息时，Erato 会读取文档。您可以从任何聊天中移除它。"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.serverChanges"
+msgstr "更改"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordSettingsDialog.tsx
+msgid "officeAddin.word.settings.tab"
+msgstr "Word"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.authenticationPrerequisites"
+msgstr "身份验证前提条件"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.chooseDistribution"
+msgstr "选择如何分发 Word 加载项以生成其清单和安装说明。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.desktopRedirectUriInstruction"
+msgstr "在 Entra ID 应用注册中，添加 SPA 重定向 URI。Windows 和 Mac 上的 Word 通过它进行登录："
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.distributionGuidance"
+msgstr "对于拥有 Exchange Online 邮箱和符合条件的 Microsoft 365 订阅许可证的用户，请选择 Microsoft 365 管理中心。对于拥有本地 Exchange 邮箱或缺乏集中式部署的环境，请选择 SharePoint 应用目录。SharePoint 目录分发需要目录管理员，且不支持 Mac 版 Word。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.distributionLabel"
+msgstr "分发方式"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.downloadSelectedManifest"
+msgstr "下载 Word 清单"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.downloadVariant"
+msgstr "下载下面的 <0>{filename}</0>。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.integratedAppsOption"
+msgstr "Microsoft 365 管理中心"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.integratedOpen"
+msgstr "部署完成后，请重启 Word 并通过功能区按钮打开 Erato。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.integratedUpload"
+msgstr "在 Microsoft 365 管理中心中，打开“集成应用”并上传 XML 作为 Office 加载项。将其分配给目标用户或组。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.openCatalogDocs"
+msgstr "打开应用目录文档"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.sharepointOpen"
+msgstr "在 Word 中打开“加载项”对话框并选择“我的组织”以添加 Erato。此分发方式没有 Erato 功能区按钮；请从加载项列表中打开它。网页版 Word 可使用 SharePoint Online 目录。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.sharepointOption"
+msgstr "SharePoint 应用目录"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.sharepointTrust"
+msgstr "在 Windows 版 Word 中，打开“文件”→“选项”→“信任中心”→“信任中心设置”→“受信任的加载项目录”。添加目录站点 URL，选择“在菜单中显示”，然后重新启动 Word。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.sharepointUpload"
+msgstr "将 XML 上传到 SharePoint 应用目录中的“Office 应用”库。向目标用户授予对该目录的读取权限。"
+
+#. js-lingui-explicit-id
+#: src/pages/AddinSetupPage.tsx
+msgid "officeAddin.word.setup.webSignInInstruction"
+msgstr "网页版 Word 没有用于加载项的 Office 登录，因此用户通过此部署的 oauth2-proxy 登录弹窗进行登录。该登录使用代理的 Web 重定向 URI，每个部署已为 Erato Web 应用注册了该 URI。代理必须设置 <0>cookie_samesite = \"none\"</0>，以便会话 cookie 到达 Word 内的加载项："

@@ -9,7 +9,7 @@ import {
 
 export default defineConfig({
   sourceLocale: "en",
-  locales: ["en", "de", "fr", "pl", "es"],
+  locales: ["en", "de", "fr", "pl", "es", "zh"],
   extractors: [linguiExtraExtractor],
   catalogs: [
     {

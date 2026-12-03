@@ -6,6 +6,7 @@ use crate::models;
 use crate::models::message::{ContentPart, MessageSchema};
 use crate::policy::engine::PolicyEngine;
 use crate::services::genai::build_chat_options_for_completion;
+use crate::services::template_rendering::consumers::system_prompt::written_language_name;
 use crate::state::AppState;
 use axum::{
     Extension, Json,
@@ -151,16 +152,6 @@ fn context_window(text: &str, selected_text: &str) -> String {
         .collect()
 }
 
-fn language_name(language: &str) -> &'static str {
-    match language {
-        "de" => "German",
-        "fr" => "French",
-        "pl" => "Polish",
-        "es" => "Spanish",
-        _ => "English",
-    }
-}
-
 fn build_chat_request(
     system_prompt: String,
     language: &str,
@@ -170,7 +161,7 @@ fn build_chat_request(
     let system = format!(
         "{}\n\nAnswer in {}.",
         system_prompt.trim(),
-        language_name(language)
+        written_language_name(language)
     );
     let opening = format!(
         "This is the message the passage comes from:\n\n<message>\n{}\n</message>\n\nExplain this passage of it:\n\n<passage>\n{}\n</passage>",
