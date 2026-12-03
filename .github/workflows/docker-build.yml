@@ -54,6 +54,7 @@ on:
       - '**/Dockerfile.*'
 
 concurrency:
+  # Main and release pushes each get their own group so every push can publish.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
