@@ -17,6 +17,10 @@ for registry in ghcr.io registry.eratolabs.com; do
   docker run --detach --name "$name" --network "$network" "${ports[@]}" \
     --volume "$cache_dir/$registry:/var/lib/registry" \
     --env "REGISTRY_PROXY_REMOTEURL=https://$registry" registry:2
+  if ! timeout 45 bash -c 'until docker exec "$1" wget -qO /dev/null http://127.0.0.1:5000/v2/; do sleep 1; done' _ "$name"; then
+    docker logs --tail 20 "$name" >&2
+    exit 1
+  fi
 done
 
 # k3d pulls its helper images with host Docker before containerd starts.
