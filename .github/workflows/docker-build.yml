@@ -972,6 +972,8 @@ jobs:
       - name: Set up Blacksmith Docker builder
         uses: useblacksmith/setup-docker-builder@v2.4.0
         with:
+          # imagetools create --platform publishes each suffixed tag with its attestation.
+          buildx-version: v0.39.1
           cache-key: frontend-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Compile frontend assets and package both platform images
