@@ -1,4 +1,7 @@
-import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
+import {
+  PLACEHOLDER_TYPES,
+  TITLE_PLACEHOLDER_TYPES,
+} from "./powerpointPackage";
 
 import type { PptxLayoutTwin } from "./powerpointPackage";
 
@@ -80,14 +83,70 @@ const BACKDROP_SHARE = 0.5;
 /** A field starting this close below the title belongs to the title band. */
 const TITLE_BAND_GAP_PT = 36;
 const MARGIN_SHARE = 0.05;
-/** The design tools take at most 16 keep-out boxes, and a zone's text up to 200 characters. */
-const MAX_ZONES = 16;
-const MAX_ZONE_TEXT = 200;
+/** The design tools' limits: keep-out boxes, a zone's text, a layout's name and placeholders. */
+export const MAX_ZONES = 16;
+export const MAX_ZONE_TEXT = 200;
+const MAX_LAYOUT_NAME = 255;
+const MAX_LAYOUT_PLACEHOLDERS = 64;
+/** <p:ph idx> is an xsd:unsignedInt. */
+const MAX_IDX = 4294967295;
+/** OOXML's ST_SlideLayoutType. */
+const LAYOUT_TYPES = new Set([
+  "cust",
+  "title",
+  "tx",
+  "twoColTx",
+  "tbl",
+  "txAndChart",
+  "chartAndTx",
+  "dgm",
+  "chart",
+  "txAndClipArt",
+  "clipArtAndTx",
+  "titleOnly",
+  "blank",
+  "txAndObj",
+  "objAndTx",
+  "objOnly",
+  "obj",
+  "txAndMedia",
+  "mediaAndTx",
+  "objOverTx",
+  "txOverObj",
+  "txAndTwoObj",
+  "twoObjAndTx",
+  "twoObjOverTx",
+  "fourObj",
+  "vertTx",
+  "clipArtAndVertTx",
+  "vertTitleAndTx",
+  "vertTitleAndTxOverChart",
+  "twoObj",
+  "objAndTwoObj",
+  "twoObjAndObj",
+  "secHead",
+  "twoTxTwoObj",
+  "objTx",
+  "picTx",
+]);
 const SAME_BOX_PT = 1;
 const MIN_FREE_PT = 72;
 const MIN_COLLISION_PT2 = 1;
 const MIN_OFF_SLIDE_PT = 0.5;
 const MAX_REPORTED = 10;
+
+const isIdx = (idx: number | undefined): idx is number =>
+  idx !== undefined && Number.isInteger(idx) && idx >= 0 && idx <= MAX_IDX;
+
+/** Whether the design tools take this layout as the frame's layout. */
+export const fitsDesignTools = (layout: PptxLayoutTwin) =>
+  layout.name.trim() !== "" &&
+  layout.name.length <= MAX_LAYOUT_NAME &&
+  LAYOUT_TYPES.has(layout.type) &&
+  layout.placeholders.length <= MAX_LAYOUT_PLACEHOLDERS &&
+  layout.placeholders.every(
+    ({ type, idx }) => Object.hasOwn(PLACEHOLDER_TYPES, type) && isIdx(idx),
+  );
 
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
@@ -226,7 +285,7 @@ function inchBox(box: Box, slide: { w: number; h: number }): InchBox {
 function isSubtitle(field: Placed, title: Box, fields: Placed[]): boolean {
   const { box, placeholder } = field;
   return (
-    placeholder.idx !== undefined &&
+    isIdx(placeholder.idx) &&
     SUBTITLE_TYPES.has(placeholder.type ?? "") &&
     widthOverlap(box, title) >= Math.min(box.width, title.width) / 2 &&
     !fields.some(
@@ -243,14 +302,19 @@ function isSubtitle(field: Placed, title: Box, fields: Placed[]): boolean {
  * placeholders that are not small fields, else the free area under the title band; and the zones:
  * footer, date and slide-number placeholders plus the graphics slides of this layout show, clipped
  * to the slide. No frame where the title or a text placeholder has no box. `shownFooters`: the
- * footer types a new slide shows, whose zones carry idx and text.
+ * footer types a new slide shows, whose zones carry idx and text, unless the text is too long.
  */
 export function layoutFrame(
   slide: Size,
   allPlaceholders: readonly FramePlaceholder[],
   graphics: readonly Zone[],
   shownFooters: ReadonlySet<string> = new Set(),
-): { frame: LayoutFrame | null; zones: Zone[]; zonesLeftOut: number } {
+): {
+  frame: LayoutFrame | null;
+  zones: Zone[];
+  zonesLeftOut: number;
+  footerTextsTooLong: number;
+} {
   if (
     allPlaceholders.some(
       (p) =>
@@ -259,7 +323,7 @@ export function layoutFrame(
         (TITLE_PLACEHOLDER_TYPES.has(p.type) || FIELD_TYPES.has(p.type)),
     )
   )
-    return { frame: null, zones: [], zonesLeftOut: 0 };
+    return { frame: null, zones: [], zonesLeftOut: 0, footerTextsTooLong: 0 };
   const placeholders = allPlaceholders.filter((p) => isPlaced(p.box));
   const slideArea = area({ left: 0, top: 0, ...slide });
   const titleRead = placeholders.find(
@@ -288,6 +352,11 @@ export function layoutFrame(
     title && underTitle && isSubtitle(underTitle, title, fields)
       ? { box: underTitle.box, idx: underTitle.placeholder.idx! }
       : null;
+  const shown = (p: FramePlaceholder) =>
+    !!p.type && shownFooters.has(p.type) && isIdx(p.idx);
+  // A footer whose text the design tools cannot take gets no placeholder rather than an empty one.
+  const textTooLong = (p: FramePlaceholder) =>
+    (p.text?.length ?? 0) > MAX_ZONE_TEXT;
   let zones: Zone[] = [
     ...placeholders.flatMap((p) =>
       p.type && FOOTER_KINDS[p.type]
@@ -296,13 +365,8 @@ export function layoutFrame(
               box: p.box,
               kind: FOOTER_KINDS[p.type],
               name: p.name,
-              ...(p.idx !== undefined && shownFooters.has(p.type)
-                ? {
-                    idx: p.idx,
-                    ...(p.text && p.text.length <= MAX_ZONE_TEXT
-                      ? { text: p.text }
-                      : {}),
-                  }
+              ...(shown(p) && !textTooLong(p)
+                ? { idx: p.idx, ...(p.text ? { text: p.text } : {}) }
                 : {}),
             },
           ]
@@ -352,6 +416,8 @@ export function layoutFrame(
     },
     zones,
     zonesLeftOut,
+    footerTextsTooLong: placeholders.filter((p) => shown(p) && textTooLong(p))
+      .length,
   };
 }
 

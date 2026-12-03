@@ -848,7 +848,7 @@ export function readSmartArt(doc: Document): {
 }
 
 /** OOXML placeholder types in Office.js wording; an absent type is "obj". */
-const PLACEHOLDER_TYPES: Record<string, string> = {
+export const PLACEHOLDER_TYPES: Record<string, string> = {
   title: "Title",
   ctrTitle: "CenterTitle",
   subTitle: "Subtitle",
@@ -865,6 +865,11 @@ const PLACEHOLDER_TYPES: Record<string, string> = {
   sldNum: "SlideNumber",
   hdr: "Header",
 };
+/**
+ * Footer placeholder types, each also a <p:hf> flag. Without <p:hf> on the layout or the master a
+ * new slide shows none of them; with it, a flag left out is on.
+ */
+const FOOTER_XML_TYPES = ["ftr", "dt", "sldNum"];
 const VERTICAL_TYPES: Record<string, string> = {
   Title: "VerticalTitle",
   Body: "VerticalBody",
@@ -932,6 +937,11 @@ export interface PptxLayouts {
 }
 
 const isFalse = (value: string | null) => value === "0" || value === "false";
+
+const layoutHead = (root: Element) => ({
+  name: child(root, P, "cSld")?.getAttribute("name") ?? "",
+  type: root.getAttribute("type") ?? "cust",
+});
 
 /** Layout placeholders without a position take the master's of the same kind. */
 const masterFamily = (type: string) =>
@@ -1050,12 +1060,13 @@ export async function readPptxLayouts(
       const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
       const hf = child(layoutRoot, P, "hf") ?? child(masterRoot, P, "hf");
       layouts.set(layoutEntry.getAttribute("id")!, {
-        name: child(layoutRoot, P, "cSld")?.getAttribute("name") ?? "",
-        type: layoutRoot.getAttribute("type") ?? "cust",
+        ...layoutHead(layoutRoot),
         showMasterShapes: !isFalse(layoutRoot.getAttribute("showMasterSp")),
-        shownFooters: Object.entries(FOOTER_FLAGS).flatMap(([flag, type]) =>
-          isFalse(hf?.getAttribute(flag) ?? null) ? [] : [type],
-        ),
+        shownFooters: hf
+          ? FOOTER_XML_TYPES.filter(
+              (type) => !isFalse(hf.getAttribute(type)),
+            ).map((type) => PLACEHOLDER_TYPES[type])
+          : [],
         shapes: layoutTreeShapes(layoutRoot, masterShapes),
         masterShapes,
       });
@@ -1066,13 +1077,6 @@ export async function readPptxLayouts(
     layouts,
   };
 }
-
-/** <p:hf> flags; a flag left out is on. */
-const FOOTER_FLAGS: Record<string, string> = {
-  ftr: "Footer",
-  dt: "Date",
-  sldNum: "SlideNumber",
-};
 
 export const layoutTwin = (
   layout: Pick<PptxLayout, "name" | "type" | "shapes">,
@@ -1094,7 +1098,7 @@ export function sameLayoutTwin(a: PptxLayoutTwin, b: PptxLayoutTwin): boolean {
     [
       ...new Set(
         twin.placeholders
-          .filter(({ type }) => !Object.hasOwn(FOOTER_FLAGS, type))
+          .filter(({ type }) => !FOOTER_XML_TYPES.includes(type))
           .map(({ type, idx }) => `${type}:${idx}`),
       ),
     ]
@@ -1123,8 +1127,7 @@ export async function readPptxSlideLayouts(
         target,
         root
           ? layoutTwin({
-              name: child(root, P, "cSld")?.getAttribute("name") ?? "",
-              type: root.getAttribute("type") ?? "cust",
+              ...layoutHead(root),
               shapes: layoutTreeShapes(root, []),
             })
           : null,

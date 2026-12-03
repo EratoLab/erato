@@ -724,7 +724,7 @@ describe("layout frames and placeholder keys", () => {
   it("gives idx and text only to the footers a new slide shows: the layout's <p:hf> decides, else the master's", async () => {
     const file = aurelisFile({
       master: 'sldNum="0" dt="0"',
-      layouts: { [CONTENT_LAYOUT_ID]: 'ftr="0"' },
+      layouts: { [CONTENT_LAYOUT_ID]: { hf: 'ftr="0"' } },
     });
     const { layouts } = await detail(aurelisDeck({ file: { bytes: file } }), [
       CONTENT_LAYOUT_ID,
@@ -742,6 +742,30 @@ describe("layout frames and placeholder keys", () => {
       kind: "footer",
       idx: 10,
     });
+  });
+
+  it("gives no footer an idx where neither the layout nor the master has <p:hf>", async () => {
+    const file = aurelisFile({ master: null });
+    const { layouts } = await detail(aurelisDeck({ file: { bytes: file } }), [
+      CONTENT_LAYOUT_ID,
+    ]);
+    expect(layouts[0].frame.keepOut.slice(0, 2)).toEqual([
+      { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
+      { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer" },
+    ]);
+  });
+
+  it("leaves out a layout the design tools do not take, and says so", async () => {
+    const file = aurelisFile({
+      layouts: { [CONTENT_LAYOUT_ID]: { name: "x".repeat(256) } },
+    });
+    const { layouts, notes } = await detail(
+      aurelisDeck({ file: { bytes: file } }),
+      [CONTENT_LAYOUT_ID],
+    );
+    expect(layouts[0].frame).not.toHaveProperty("layout");
+    expect(layouts[0].frame).toEqual({ ...CONTENT_FRAME, layout: undefined });
+    expect(notes).toEqual([expect.stringContaining("A frame without layout")]);
   });
 
   it("gives a layout without a subline no subtitle", async () => {

@@ -178,6 +178,32 @@ describe("layouts as a slide added from them shows them", () => {
     ]);
   });
 
+  it("shows no footer where neither the layout nor the master has <p:hf>", async () => {
+    const bare = buildPptx([], {
+      masters: [
+        {
+          sldMasterId: 2147483648,
+          layouts: [
+            {
+              sldLayoutId: TITLE_ONLY,
+              name: "Title only",
+              shapes: [
+                ph("2", "Title 1", "title"),
+                ph("3", "Footer 2", "ftr", 11),
+                ph("4", "Number 3", "sldNum", 12),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const { layouts } = await readPptxLayouts(
+      await openOfficeZip(bytesSource(bare)),
+      [String(TITLE_ONLY)],
+    );
+    expect(layouts.get(String(TITLE_ONLY))!.shownFooters).toEqual([]);
+  });
+
   it("reads the layout a slide names as its twin", async () => {
     const z = await zip();
     expect(

@@ -383,6 +383,22 @@ describe("powerpoint_apply_changes", () => {
     expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
   });
 
+  it("applies the layout to a file without the twin even where its slides land on it, as the card counts", async () => {
+    const files = chatFiles({ f: { titles: ["Order intake by region"] } });
+    const deck = boardDeck({
+      insertedSlides: (base64) => files.insertedSlides(base64).map(onContent),
+    });
+    const { host, apply } = setup(deck);
+    const receipt = await stage(deck, [insertF], { download: files.download });
+    expect(receipt.undo_steps).toBe(2);
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(host.layoutApplies).toEqual([
+      { slideId: deck.slides[1].id, layoutId: CONTENT_LAYOUT_ID },
+    ]);
+    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
+    expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
+  });
+
   it("changes a layout and moves a slide in one final batch", async () => {
     const deck = boardDeck();
     const { host, apply } = setup(deck);

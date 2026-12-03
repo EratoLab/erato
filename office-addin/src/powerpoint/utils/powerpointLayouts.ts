@@ -3,7 +3,12 @@ import {
   powerpointFileFailure,
   withPresentationFile,
 } from "./powerpointFile";
-import { layoutFrame } from "./powerpointLayoutFrame";
+import {
+  fitsDesignTools,
+  layoutFrame,
+  MAX_ZONE_TEXT,
+  MAX_ZONES,
+} from "./powerpointLayoutFrame";
 import {
   layoutTwin,
   readPptxLayouts,
@@ -568,12 +573,6 @@ function placeholdersWithKeys(
   });
 }
 
-/** The design tools refuse a frame whose layout breaks these. */
-const fitsDesignTools = (twin: PptxLayoutTwin) =>
-  twin.name.trim() !== "" &&
-  twin.name.length <= 255 &&
-  twin.placeholders.length <= 64;
-
 /**
  * Live boxes where the host reads them; the file says which placeholder is which (idx), which
  * shapes are hidden, and whether the layout shows the master's graphics.
@@ -631,14 +630,21 @@ function analyse(
     );
   if (computed.zonesLeftOut > 0)
     notes.push(
-      `${computed.zonesLeftOut} smaller keep-out areas were left out; the design tools take 16.`,
+      `${computed.zonesLeftOut} smaller keep-out areas were left out; the design tools take ${MAX_ZONES}.`,
+    );
+  if (computed.footerTextsTooLong > 0)
+    notes.push(
+      `A footer or date text over ${MAX_ZONE_TEXT} characters gets no idx in keepOut: slides made in that frame leave the footer out.`,
+    );
+  const layout = twin && fitsDesignTools(twin) ? twin : null;
+  if (computed.frame && twin && !layout)
+    notes.push(
+      "A frame without layout: the design tools do not take that layout's name, type or placeholders, so a slide made in it brings a layout of its own.",
     );
   return {
     ...base,
     frame:
-      computed.frame && twin && fitsDesignTools(twin)
-        ? { ...computed.frame, layout: twin }
-        : computed.frame,
+      computed.frame && layout ? { ...computed.frame, layout } : computed.frame,
     zones: computed.zones,
     notes,
   };

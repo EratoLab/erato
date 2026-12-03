@@ -229,23 +229,27 @@ function fileShape(spec: ShapeSpec): string {
   }
 }
 
-/** `hf`: <p:hf> attributes of the master and of layouts by id. */
-export function aurelisFile(
-  hf: { master?: string; layouts?: Record<string, string> } = {},
-): Uint8Array {
+/** `master`: the master's <p:hf> attributes, null for no <p:hf>; `layouts`: changes by layout id. */
+export function aurelisFile({
+  master = 'hdr="0" dt="0"',
+  layouts = {},
+}: {
+  master?: string | null;
+  layouts?: Record<string, Partial<Pick<FixtureLayout, "name" | "hf">>>;
+} = {}): Uint8Array {
   return buildPptx([], {
     slideSize: { width: 960, height: 540 },
     masters: [
       {
         sldMasterId: Number(MASTER_ID.split("#")[0]),
         shapes: MASTER.map(fileShape),
-        hf: hf.master,
+        hf: master ?? undefined,
         layouts: LAYOUTS.map((layout) => ({
           sldLayoutId: Number(layout.id.split("#")[0]),
           name: layout.name,
           shapes: layout.shapes.map(fileShape),
           showMasterShapes: layout.showMasterShapes,
-          hf: hf.layouts?.[layout.id],
+          ...layouts[layout.id],
         })),
       },
     ],
