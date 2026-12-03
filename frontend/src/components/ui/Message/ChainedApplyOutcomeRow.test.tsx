@@ -5,6 +5,7 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { componentRegistry } from "@/config/componentRegistry";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
 
@@ -199,6 +200,8 @@ describe("ChainedApplyOutcomeRow in a message", () => {
     expect(
       within(row).getByText("You denied this change. Nothing was changed."),
     ).toBeInTheDocument();
+    expect(within(row).getByText(TITLE)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("To undo");
   });
 
   it("draws no row while the change waits for its card", () => {
@@ -209,16 +212,41 @@ describe("ChainedApplyOutcomeRow in a message", () => {
   });
 
   it("leaves a change whose card the host draws itself to the host", () => {
-    renderMessage(applied, {
-      facetId: "doc-facet",
-      renderMode: "suggestions",
-      submittedCards: [
-        { toolCallId: SUBMIT, language: "host-plan", content: SUBMIT },
-      ],
-    });
-    expect(
-      screen.queryByTestId("chained-apply-outcome"),
-    ).not.toBeInTheDocument();
+    const original = componentRegistry.HostCardCodeBlock;
+    componentRegistry.HostCardCodeBlock = function SubmittedCardStub({
+      content,
+    }) {
+      return <div data-testid="submitted-card">{content}</div>;
+    };
+    try {
+      const card = {
+        toolCallId: SUBMIT,
+        language: "host-plan",
+        content: "Host card",
+      };
+      const view = renderMessage(applied, {
+        facetId: "doc-facet",
+        renderMode: "suggestions",
+        cardFenceLanguages: ["host-plan"],
+        submittedCards: [card],
+      });
+      expect(screen.getByTestId("submitted-card")).toHaveTextContent(
+        "Host card",
+      );
+      expect(
+        screen.queryByTestId("chained-apply-outcome"),
+      ).not.toBeInTheDocument();
+      view.unmount();
+      renderMessage(applied, {
+        facetId: "doc-facet",
+        renderMode: "suggestions",
+        submittedCards: [card],
+      });
+      expect(screen.queryByTestId("submitted-card")).not.toBeInTheDocument();
+      expect(screen.getByTestId("chained-apply-outcome")).toBeInTheDocument();
+    } finally {
+      componentRegistry.HostCardCodeBlock = original;
+    }
   });
 });
 
@@ -242,14 +270,19 @@ describe("ChainedApplyOutcomeRow", () => {
       "It is not certain whether the change was made. Undoing it takes 2 steps.",
     ],
     [
-      { kind: "not_applied", why: "pane_gone" },
-      "Not applied",
-      "The Erato pane was closed before the change was made.",
+      { kind: "unconfirmed", undoSteps: 0, paneGone: true },
+      "Not confirmed",
+      "The Erato pane was closed before Erato heard back. Check the file.",
     ],
     [
       { kind: "not_applied", why: "stale" },
       "Not applied",
       "The file changed after this change was checked. Nothing was changed.",
+    ],
+    [
+      { kind: "not_applied", why: "draft_lost" },
+      "Not applied",
+      "The Erato pane no longer had this change, for example after a reload. Nothing was changed.",
     ],
   ])("says %j", (state, pill, detail) => {
     renderRow(state);
@@ -257,6 +290,43 @@ describe("ChainedApplyOutcomeRow", () => {
     const shown = screen.queryByTestId("chained-apply-outcome-detail");
     if (detail === null) expect(shown).not.toBeInTheDocument();
     else expect(shown).toHaveTextContent(detail);
+  });
+
+  it.each<[ChainedApplyState, boolean]>([
+    [{ kind: "applying" }, true],
+    [{ kind: "applied", changed: 1, undoSteps: 1 }, true],
+    [{ kind: "partial", changed: 1, leftOut: 1, undoSteps: 1 }, true],
+    [{ kind: "unconfirmed", undoSteps: 1 }, false],
+    [{ kind: "not_applied", why: "stale" }, false],
+    [{ kind: "not_applied", why: "failed" }, false],
+  ])(
+    "shows how to undo only for a change that was made: %j",
+    (state, shown) => {
+      renderRow(
+        state,
+        <ChainedApplyOutcomeRow
+          outcome={{ callId: APPLY, title: TITLE, summary: SUMMARY, state }}
+        />,
+      );
+      if (shown) expect(screen.getByText(SUMMARY)).toBeInTheDocument();
+      else expect(screen.queryByText(/To undo/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("announces a new outcome but not the one it mounted with", () => {
+    const row = (state: ChainedApplyState) => (
+      <I18nProvider i18n={i18n}>
+        <ChainedApplyOutcomeRow
+          outcome={{ callId: APPLY, title: TITLE, state }}
+        />
+      </I18nProvider>
+    );
+    const view = render(row({ kind: "applying" }));
+    expect(screen.getByRole("status")).toHaveTextContent("");
+    view.rerender(row({ kind: "applied", changed: 1, undoSteps: 1 }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Applied. 1 change made · 1 undo step",
+    );
   });
 
   it("marks a failure apart from the user's own choice", () => {

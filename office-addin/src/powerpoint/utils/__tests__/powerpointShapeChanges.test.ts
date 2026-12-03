@@ -484,11 +484,11 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
           row: 0,
           column: 1,
           old: "Actual",
-          text: "Natural hedge and 12-month forward cover",
+          text: "Budget agreed for the second half",
         },
       ]),
     ).toContain(
-      "on slide 2 set a table cell to “Natural hedge and 12-month forward cover”",
+      "on slide 2 set a table cell to “Budget agreed for the second half”",
     );
     expect(
       await summary([
@@ -496,14 +496,17 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
           row: 0,
           column: 1,
           old: "Actual",
-          text: "Natural hedge, 12-month forward cover and options",
+          text: "Budget agreed for the second half, pending review",
         },
       ]),
     ).toContain(
-      "on slide 2 set a table cell to “Natural hedge, 12-month forward cover a…”",
+      "on slide 2 set a table cell to “Budget agreed for the second half, pend…”",
     );
     expect(
       await summary([{ row: 0, column: 1, old: "Actual", text: "" }]),
+    ).toContain("on slide 2 empty the table cell “Actual”");
+    expect(
+      await summary([{ row: 0, column: 1, old: "Actual", text: "  " }]),
     ).toContain("on slide 2 empty the table cell “Actual”");
     expect(
       await summary([

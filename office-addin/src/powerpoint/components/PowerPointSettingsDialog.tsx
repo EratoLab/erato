@@ -3,31 +3,19 @@ import {
   ClientToolDecisionList,
   DocumentIcon,
   EntityRow,
-  useApprovalTools,
 } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
-import { useMemo } from "react";
 
 import {
   AddinSettingsDialogCore,
   type AddinSettingsDialogCoreProps,
 } from "../../core/AddinSettingsDialogCore";
-import { carryOverMappingsFor } from "../../core/clientActions/proposalApply";
-
-/** The pane's PowerPoint namespace, as the server names its tools. */
-const POWERPOINT_NAMESPACE = "powerpoint";
+import { useHostApprovalTools } from "../../core/clientActions/useHostApprovalTools";
+import { POWERPOINT_NAMESPACE } from "../utils/powerpointClientTools";
 
 export function PowerPointSettingsDialog(props: AddinSettingsDialogCoreProps) {
-  const approvalTools = useApprovalTools();
   // Kept with the account, so every device has the same choice.
-  const powerpointTools = useMemo(() => {
-    const keys = new Set(
-      carryOverMappingsFor(approvalTools, POWERPOINT_NAMESPACE).map(
-        (mapping) => mapping.serverKey,
-      ),
-    );
-    return approvalTools.filter((tool) => keys.has(tool.qualified_name));
-  }, [approvalTools]);
+  const powerpointTools = useHostApprovalTools(POWERPOINT_NAMESPACE);
   return (
     <AddinSettingsDialogCore
       {...props}

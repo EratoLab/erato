@@ -300,8 +300,8 @@ function phrase(
     case "edit_table": {
       const position = positions.get(op.slideId) ?? 0;
       const cells = op.cells.length;
-      const written = op.cells.find((cell) => cell.text);
-      const to = written ? quote(written.text.replace(/\s+/g, " ")) : "";
+      const written = op.cells.find((cell) => cell.text.trim());
+      const to = written ? quote(written.text.trim().replace(/\s+/g, " ")) : "";
       if (cells === 1 && written)
         return t({
           id: "officeAddin.powerpoint.changes.tableCell",

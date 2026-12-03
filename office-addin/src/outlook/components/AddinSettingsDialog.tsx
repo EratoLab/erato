@@ -3,31 +3,21 @@ import {
   ClientToolDecisionList,
   EntityRow,
   MailIcon,
-  useApprovalTools,
 } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
-import { useMemo } from "react";
 
 import { BehaviorTabContent } from "./BehaviorTabContent";
 import {
   AddinSettingsDialogCore,
   type AddinSettingsDialogCoreProps,
 } from "../../core/AddinSettingsDialogCore";
-import { carryOverMappingsFor } from "../../core/clientActions/proposalApply";
+import { useHostApprovalTools } from "../../core/clientActions/useHostApprovalTools";
 import { useOffice } from "../../providers/OfficeProvider";
 
 export function AddinSettingsDialog(props: AddinSettingsDialogCoreProps) {
   const { supportsAudioCapture } = useOffice();
-  const approvalTools = useApprovalTools();
   // Kept with the account, so every device has the same choice.
-  const outlookTools = useMemo(() => {
-    const keys = new Set(
-      carryOverMappingsFor(approvalTools, "outlook").map(
-        (mapping) => mapping.serverKey,
-      ),
-    );
-    return approvalTools.filter((tool) => keys.has(tool.qualified_name));
-  }, [approvalTools]);
+  const outlookTools = useHostApprovalTools("outlook");
   return (
     <AddinSettingsDialogCore
       {...props}

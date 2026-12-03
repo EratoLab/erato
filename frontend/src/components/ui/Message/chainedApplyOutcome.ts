@@ -1,13 +1,25 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's status and reason values */
-import { cleanServerText, isRecord } from "@/lib/toolCallGist/serverText";
-import { submittedCardsOf } from "@/types/chat";
+import {
+  CLIENT_ACTION_TOOL_NAME,
+  CLIENT_TOOL_SCOPE_CHANGED,
+} from "@/hooks/chat/clientToolExecutors";
+import { approvalDisplayOf } from "@/lib/toolCallGist/approvalCard";
+import {
+  cleanServerText,
+  countOf,
+  isRecord,
+  MAX_SERVER_DESCRIPTION_CHARS,
+  MAX_SERVER_TEXT_CHARS,
+} from "@/lib/toolCallGist/serverText";
+
+import { approvalItemsOf } from "./approvalItems";
 
 import type { ToolDecision } from "../Trace/Trace";
 import type {
   ContentPart,
+  ToolDisplayMetadata,
   ToolUse,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
-import type { HostArtifact } from "@/types/chat";
 
 /** Why a chained change was not made, as the row says it. */
 export type ChainedApplyNotApplied =
@@ -17,9 +29,9 @@ export type ChainedApplyNotApplied =
   | "change_requested"
   | "withdrawn"
   | "stopped"
-  | "pane_gone"
   | "busy"
   | "stale"
+  | "draft_lost"
   | "other_item"
   | "unavailable"
   | "failed";
@@ -28,7 +40,7 @@ export type ChainedApplyState =
   | { kind: "applying" }
   | { kind: "applied"; changed: number; undoSteps: number }
   | { kind: "partial"; changed: number; leftOut: number; undoSteps: number }
-  | { kind: "unconfirmed"; undoSteps: number }
+  | { kind: "unconfirmed"; undoSteps: number; paneGone?: true }
   | { kind: "not_applied"; why: ChainedApplyNotApplied };
 
 /** What became of a change the server applied after a submission the client accepted. */
@@ -39,19 +51,13 @@ export interface ChainedApplyOutcome {
   state: ChainedApplyState;
 }
 
-// A proposed action is the answer's own drafted block, which its host shows with its state.
-const PROPOSAL_TOOL = "propose_client_action";
-const MAX_TITLE_CHARS = 200;
-const MAX_SUMMARY_CHARS = 500;
-
-const countOf = (value: unknown): number =>
+const lengthOf = (value: unknown): number =>
   Array.isArray(value) ? value.length : 0;
 
-const stepsOf = (value: unknown): number =>
-  typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0;
-
-const textOf = (value: unknown, max: number): string | undefined =>
-  cleanServerText(value, max).text || undefined;
+const textOf = (value: unknown, max: number): string | undefined => {
+  const { text, truncated } = cleanServerText(value, max);
+  return text ? (truncated ? `${text}…` : text) : undefined;
+};
 
 /** The server's call id for the change a submission or proposal handed in. */
 const appliedBy = (part: ToolUse): string | undefined => {
@@ -79,6 +85,13 @@ const notApplied = (why: ChainedApplyNotApplied): ChainedApplyState => ({
   why,
 });
 
+// The server records a lost pane the same way before and after it handed the call over.
+const PANE_GONE: ChainedApplyState = {
+  kind: "unconfirmed",
+  undoSteps: 0,
+  paneGone: true,
+};
+
 const fromDecision = (
   decision: Extract<ToolDecision, { status: "denied" }>,
 ): ChainedApplyState =>
@@ -96,15 +109,15 @@ const fromHostResult = (
   result: Record<string, unknown>,
 ): ChainedApplyState | undefined => {
   const reason = typeof result.reason === "string" ? result.reason : "";
-  const undoSteps = stepsOf(result.undo_steps);
+  const undoSteps = countOf(result.undo_steps);
   switch (result.status) {
     case "applied":
-      return { kind: "applied", changed: countOf(result.changed), undoSteps };
+      return { kind: "applied", changed: lengthOf(result.changed), undoSteps };
     case "partial":
       return {
         kind: "partial",
-        changed: countOf(result.changed),
-        leftOut: countOf(result.left_out),
+        changed: lengthOf(result.changed),
+        leftOut: lengthOf(result.left_out),
         undoSteps,
       };
     case "unconfirmed":
@@ -113,14 +126,11 @@ const fromHostResult = (
     case "needs_decision":
       return undefined;
     case "stale":
-      return notApplied("stale");
+      return notApplied(reason === "draft_lost" ? "draft_lost" : "stale");
     case "unavailable":
+      if (reason === "pane_gone") return PANE_GONE;
       return notApplied(
-        reason === "pane_gone"
-          ? "pane_gone"
-          : reason.startsWith("other_")
-            ? "other_item"
-            : "unavailable",
+        reason.startsWith("other_") ? "other_item" : "unavailable",
       );
     default:
       return notApplied(
@@ -137,9 +147,10 @@ const fromHostResult = (
 const NEVER_ACTED = new Set(["context_unavailable", "expired"]);
 
 const fromCancelled = (reason: unknown): ChainedApplyState => {
-  if (reason === "pane_gone") return notApplied("pane_gone");
+  if (reason === "pane_gone") return PANE_GONE;
   if (reason === "aborted") return notApplied("stopped");
   if (reason === "withdrawn") return notApplied("withdrawn");
+  if (reason === CLIENT_TOOL_SCOPE_CHANGED) return notApplied("stale");
   if (typeof reason === "string" && NEVER_ACTED.has(reason))
     return notApplied("unavailable");
   // A client that did not answer in time may still have acted.
@@ -173,20 +184,19 @@ const askedIds = (part: ContentPart): string[] =>
       ]
     : [];
 
-/** The title and summary the approval request showed for a call, as the server cleaned them. */
+/** The title and summary the approval request showed for a call. */
 const askedDisplay = (
   content: readonly ContentPart[],
   callId: string,
-): { title?: unknown; description?: unknown } | undefined => {
+): ToolDisplayMetadata | undefined => {
   for (let index = content.length - 1; index >= 0; index--) {
     const part = content[index];
     if (part.content_type !== "tool_approval_request") continue;
-    const item = (part.approvals ?? []).find(
-      (approval) => approval.tool_call_id === callId,
+    const item = approvalItemsOf(part).find(
+      (candidate) => candidate.tool_call_id === callId,
     );
-    const display: unknown =
-      item?.display ?? (part.tool_call_id === callId ? part.display : null);
-    if (isRecord(display)) return display;
+    const display = item && approvalDisplayOf(item.display, item.tool_name);
+    if (display) return display;
   }
   return undefined;
 };
@@ -202,19 +212,17 @@ const receiptPreview = (
 
 /**
  * The outcome of every change in a message that the server applied after a client accepted a
- * submission, by the call id of that apply, where the host draws no card of its own for it: the
- * receipt's title and summary and how the call ended. Read from the stored parts alone, so a
- * reloaded message shows the same. A call still waiting for its card has no outcome yet.
+ * submission, by the call id of that apply: the receipt's title and summary and how the call
+ * ended. Read from the stored parts alone, so a reloaded message shows the same. A call still
+ * waiting for its card has no outcome yet, and a submission whose card the host draws
+ * (`hostCardCallIds`) is left to that card.
  */
 export function chainedApplyOutcomesOf(
   content: readonly ContentPart[],
   decisions: Readonly<Record<string, ToolDecision | undefined>>,
-  hostArtifact?: Pick<HostArtifact, "submittedCard" | "submittedCards"> | null,
+  hostCardCallIds: ReadonlySet<string> = new Set(),
 ): Map<string, ChainedApplyOutcome> {
   const outcomes = new Map<string, ChainedApplyOutcome>();
-  const hostCards = new Set(
-    submittedCardsOf(hostArtifact).map((card) => card.toolCallId),
-  );
   const submissions = new Map<string, ToolUse>();
   const calls = new Map<string, ToolUse>();
   const asked = new Set<string>();
@@ -223,10 +231,11 @@ export function chainedApplyOutcomesOf(
     if (part.content_type !== "tool_use" || !part.tool_call_id) continue;
     calls.set(part.tool_call_id, part);
     const applyId = appliedBy(part);
+    // A proposed action is the answer's own drafted block, which its host shows with its state.
     if (
       applyId &&
-      part.tool_name !== PROPOSAL_TOOL &&
-      !hostCards.has(part.tool_call_id)
+      part.tool_name !== CLIENT_ACTION_TOOL_NAME &&
+      !hostCardCallIds.has(part.tool_call_id)
     )
       submissions.set(applyId, part);
   }
@@ -245,14 +254,14 @@ export function chainedApplyOutcomesOf(
     const shown = askedDisplay(content, callId);
     const preview = receiptPreview(submission);
     const title =
-      textOf(shown?.title, MAX_TITLE_CHARS) ??
-      textOf(preview?.title, MAX_TITLE_CHARS) ??
-      textOf(call.display?.title, MAX_TITLE_CHARS) ??
+      textOf(shown?.title, MAX_SERVER_TEXT_CHARS) ??
+      textOf(preview?.title, MAX_SERVER_TEXT_CHARS) ??
+      textOf(call.display?.title, MAX_SERVER_TEXT_CHARS) ??
       call.tool_name ??
       callId;
     const summary =
-      textOf(shown?.description, MAX_SUMMARY_CHARS) ??
-      textOf(preview?.summary, MAX_SUMMARY_CHARS);
+      textOf(shown?.description, MAX_SERVER_DESCRIPTION_CHARS) ??
+      textOf(preview?.summary, MAX_SERVER_DESCRIPTION_CHARS);
     outcomes.set(callId, {
       callId,
       title,

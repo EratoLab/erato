@@ -1954,6 +1954,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.paneGone"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
 msgid "chainedOutcome.partial"
 msgstr ""
 
@@ -1994,6 +1999,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.draftLost"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
 msgid "chainedOutcome.why.failed"
 msgstr ""
 
@@ -2005,11 +2015,6 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
 msgid "chainedOutcome.why.otherItem"
-msgstr ""
-
-#. js-lingui-explicit-id
-#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
-msgid "chainedOutcome.why.paneGone"
 msgstr ""
 
 #. js-lingui-explicit-id

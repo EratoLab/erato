@@ -75,7 +75,7 @@ const WORD_TOOL = {
 };
 const POWERPOINT_TOOL = {
   qualified_name: "powerpoint/powerpoint_apply_changes",
-  title: "Change the open PowerPoint presentation",
+  title: "PowerPoint changes",
   client_actions: [
     "powerpoint.change_slides",
     "powerpoint.delete_slides",

@@ -97,8 +97,8 @@ const denied: ToolDecision = {
 const outcome = (
   content: ContentPart[],
   decisions: Record<string, ToolDecision> = {},
-  hostArtifact?: Parameters<typeof chainedApplyOutcomesOf>[2],
-) => chainedApplyOutcomesOf(content, decisions, hostArtifact).get(APPLY);
+  hostCardCallIds?: ReadonlySet<string>,
+) => chainedApplyOutcomesOf(content, decisions, hostCardCallIds).get(APPLY);
 
 describe("chainedApplyOutcomesOf", () => {
   it("keeps what was asked and the applied result after Allow once", () => {
@@ -124,6 +124,15 @@ describe("chainedApplyOutcomesOf", () => {
       summary: askedDisplay.description,
       state: { kind: "applied", changed: 2, undoSteps: 1 },
     });
+  });
+
+  it("keeps what an older request without approval items asked", () => {
+    const older = part({ ...request(), approvals: null });
+    expect(
+      outcome([submission(), older, apply({ result: { status: "applied" } })], {
+        [APPLY]: approved,
+      })?.title,
+    ).toBe(askedDisplay.title);
   });
 
   it("takes the receipt's preview for a change applied under Always", () => {
@@ -215,8 +224,12 @@ describe("chainedApplyOutcomesOf", () => {
       { kind: "not_applied", why: "stale" },
     ],
     [
+      { status: "stale", reason: "draft_lost" },
+      { kind: "not_applied", why: "draft_lost" },
+    ],
+    [
       { status: "unavailable", reason: "pane_gone" },
-      { kind: "not_applied", why: "pane_gone" },
+      { kind: "unconfirmed", undoSteps: 0, paneGone: true },
     ],
     [
       { status: "unavailable", reason: "other_document" },
@@ -246,9 +259,10 @@ describe("chainedApplyOutcomesOf", () => {
   });
 
   it.each([
-    ["pane_gone", { kind: "not_applied", why: "pane_gone" }],
+    ["pane_gone", { kind: "unconfirmed", undoSteps: 0, paneGone: true }],
     ["aborted", { kind: "not_applied", why: "stopped" }],
     ["context_unavailable", { kind: "not_applied", why: "unavailable" }],
+    ["scope_changed", { kind: "not_applied", why: "stale" }],
     ["timeout", { kind: "unconfirmed", undoSteps: 0 }],
   ])("reads the server's own end of the call: %s", (reason, state) => {
     expect(
@@ -257,6 +271,19 @@ describe("chainedApplyOutcomesOf", () => {
         {},
       )?.state,
     ).toEqual(state);
+  });
+
+  it("does not claim nothing changed when the pane went away after Allow", () => {
+    expect(
+      outcome(
+        [
+          submission(),
+          request(),
+          apply({ status: "cancelled", reason: "pane_gone" }, "error"),
+        ],
+        { [APPLY]: approved },
+      )?.state,
+    ).toEqual({ kind: "unconfirmed", undoSteps: 0, paneGone: true });
   });
 
   it("reads a call no client could run as not made here", () => {
@@ -273,30 +300,8 @@ describe("chainedApplyOutcomesOf", () => {
 
   it("leaves a change to the host that draws its own card for it", () => {
     const content = [submission(), apply({ result: { status: "applied" } })];
-    expect(
-      outcome(
-        content,
-        {},
-        {
-          submittedCards: [
-            { toolCallId: SUBMIT, language: "erato-plan", content: SUBMIT },
-          ],
-        },
-      ),
-    ).toBeUndefined();
-    expect(
-      outcome(
-        content,
-        {},
-        {
-          submittedCard: {
-            toolCallId: "another",
-            language: "erato-plan",
-            content: "x",
-          },
-        },
-      ),
-    ).toBeDefined();
+    expect(outcome(content, {}, new Set([SUBMIT]))).toBeUndefined();
+    expect(outcome(content, {}, new Set(["another"]))).toBeDefined();
   });
 
   it("leaves a proposed action to the answer's own block", () => {
@@ -326,6 +331,16 @@ describe("chainedApplyOutcomesOf", () => {
     ]);
     expect(cleaned?.title).toBe("Change “Deck”");
     expect(cleaned).not.toHaveProperty("summary");
+    const long = outcome([
+      submission({
+        output: {
+          result: { approval_preview: { summary: "x".repeat(4_001) } },
+          apply: { call_id: APPLY },
+        },
+      }),
+      apply({ result: { status: "applied" } }),
+    ])?.summary;
+    expect(long).toBe(`${"x".repeat(4_000)}…`);
     expect(
       outcome([
         submission({ output: { apply: { call_id: APPLY } } }),

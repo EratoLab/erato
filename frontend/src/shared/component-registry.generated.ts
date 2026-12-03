@@ -428,6 +428,7 @@ export type { ChainedApplyOutcome } from "@/components/ui/Message/chainedApplyOu
 export type { ChainedApplyState } from "@/components/ui/Message/chainedApplyOutcome";
 export { ChainedApplyOutcomeRow } from "@/components/ui/Message/ChainedApplyOutcomeRow";
 export { ChainedApprovalItem } from "@/components/ui/Message/ChainedApprovalItem";
+export { ChainedChangeHeading } from "@/components/ui/Message/ChainedChangeHeading";
 export { ClientToolFileApprovals } from "@/components/ui/Message/ClientToolFileApproval";
 export { CollapsibleCodeBlock } from "@/components/ui/Message/CollapsibleCodeBlock";
 export type { CollapsibleCodeBlockProps } from "@/components/ui/Message/CollapsibleCodeBlock";

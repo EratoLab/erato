@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 
 const title = "Change “Quarterly review”";
 const summary =
-  "Tidy the agenda. Change 1 slide: on slide 30 set a table cell to “Natural hedge and 12-month f…”. To undo: click on the slide, then press Ctrl+Z once.";
+  "Tidy the agenda. Change 1 slide: on slide 3 set a table cell to “Forecast”. To undo: click on the slide, then press Ctrl+Z once.";
 
 const outcome = (
   state: ChainedApplyOutcome["state"],
@@ -60,10 +60,11 @@ export const AllOutcomes: Story = {
           { kind: "applied", changed: 2, undoSteps: 1 },
           { kind: "partial", changed: 1, leftOut: 1, undoSteps: 1 },
           { kind: "unconfirmed", undoSteps: 1 },
+          { kind: "unconfirmed", undoSteps: 0, paneGone: true },
           { kind: "not_applied", why: "denied" },
           { kind: "not_applied", why: "turned_off" },
           { kind: "not_applied", why: "stale" },
-          { kind: "not_applied", why: "pane_gone" },
+          { kind: "not_applied", why: "draft_lost" },
         ] satisfies ChainedApplyOutcome["state"][]
       ).map((state, index) => (
         <ChainedApplyOutcomeRow

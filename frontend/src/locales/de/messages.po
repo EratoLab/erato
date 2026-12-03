@@ -1954,6 +1954,11 @@ msgstr "Nicht angewendet"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.paneGone"
+msgstr "Der Erato-Bereich wurde geschlossen, bevor Erato eine Rückmeldung erhielt. Prüfen Sie die Datei."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
 msgid "chainedOutcome.partial"
 msgstr "Teilweise angewendet"
 
@@ -1994,6 +1999,11 @@ msgstr "Sie haben diese Änderung abgelehnt. Es wurde nichts geändert."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.draftLost"
+msgstr "Der Erato-Bereich hatte diese Änderung nicht mehr, etwa nach einem Neuladen. Es wurde nichts geändert."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
 msgid "chainedOutcome.why.failed"
 msgstr "Die Änderung konnte nicht vorgenommen werden. Es wurde nichts geändert."
 
@@ -2006,11 +2016,6 @@ msgstr "Sie haben „Nie erlauben“ gewählt. Es wurde nichts geändert."
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
 msgid "chainedOutcome.why.otherItem"
 msgstr "Inzwischen ist eine andere Datei geöffnet. Es wurde nichts geändert."
-
-#. js-lingui-explicit-id
-#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
-msgid "chainedOutcome.why.paneGone"
-msgstr "Der Erato-Bereich wurde geschlossen, bevor die Änderung vorgenommen wurde."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ChainedApplyOutcomeRow.tsx

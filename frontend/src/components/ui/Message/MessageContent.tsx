@@ -1653,9 +1653,34 @@ export const MessageContent = memo(function MessageContent({
     [content],
   );
 
+  // Each submitted card with the index of the call it shows, in call order:
+  // it is drawn after the step that made the call.
+  const submittedCards = React.useMemo(() => {
+    const cards = submittedCardsOf(hostArtifact);
+    if (cards.length === 0) return [];
+    const rules = fenceRulesFor(hostArtifact ?? null);
+    return cards
+      .filter((card) => rules.isHostCardLanguage(card.language))
+      .flatMap((card) => {
+        const index = content.findIndex(
+          (part) =>
+            part.content_type === "tool_use" &&
+            part.tool_call_id === card.toolCallId &&
+            (card.pending === true || part.status === "success"),
+        );
+        return index === -1 ? [] : [{ card, index }];
+      })
+      .sort((left, right) => left.index - right.index);
+  }, [content, hostArtifact]);
+
   const chainedOutcomes = React.useMemo(
-    () => chainedApplyOutcomesOf(messageContent, toolDecisions, hostArtifact),
-    [messageContent, toolDecisions, hostArtifact],
+    () =>
+      chainedApplyOutcomesOf(
+        messageContent,
+        toolDecisions,
+        new Set(submittedCards.map(({ card }) => card.toolCallId)),
+      ),
+    [messageContent, toolDecisions, submittedCards],
   );
 
   // A waiting task's item settles with its slot: the last `tool_use` of the
@@ -2118,25 +2143,6 @@ export const MessageContent = memo(function MessageContent({
     [content],
   );
 
-  // Each submitted card with the index of the call it shows, in call order:
-  // it is drawn after the step that made the call.
-  const submittedCards = React.useMemo(() => {
-    const cards = submittedCardsOf(hostArtifact);
-    if (cards.length === 0) return [];
-    const rules = fenceRulesFor(hostArtifact ?? null);
-    return cards
-      .filter((card) => rules.isHostCardLanguage(card.language))
-      .flatMap((card) => {
-        const index = content.findIndex(
-          (part) =>
-            part.content_type === "tool_use" &&
-            part.tool_call_id === card.toolCallId &&
-            (card.pending === true || part.status === "success"),
-        );
-        return index === -1 ? [] : [{ card, index }];
-      })
-      .sort((left, right) => left.index - right.index);
-  }, [content, hostArtifact]);
   const unplacedCards = submittedCards.filter(
     ({ index }) =>
       !clusters.some(

@@ -17,6 +17,9 @@ import type {
   ClientToolExecutor,
 } from "@erato/frontend/library";
 
+/** The pane's namespace, as the server names its tools. */
+export const POWERPOINT_NAMESPACE = "powerpoint";
+
 /** Model-facing names: frozen once a configuration package references them. */
 export const POWERPOINT_READ_PRESENTATION_TOOL = "powerpoint_read_presentation";
 export const POWERPOINT_READ_SLIDE_TOOL = "powerpoint_read_slide";

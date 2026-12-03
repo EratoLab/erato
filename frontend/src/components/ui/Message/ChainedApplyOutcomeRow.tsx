@@ -1,5 +1,7 @@
 import { plural, t } from "@lingui/core/macro";
+import { useState } from "react";
 
+import { ChainedChangeHeading } from "./ChainedChangeHeading";
 import { usersChoice } from "./chainedApplyOutcome";
 import { Card } from "../Container/Card";
 import { StatusPill } from "../Feedback/StatusPill";
@@ -96,11 +98,6 @@ const notAppliedText = (why: ChainedApplyNotApplied): string => {
         id: "chainedOutcome.why.stopped",
         message: "Stopped before anything was changed.",
       });
-    case "pane_gone":
-      return t({
-        id: "chainedOutcome.why.paneGone",
-        message: "The Erato pane was closed before the change was made.",
-      });
     case "busy":
       return t({
         id: "chainedOutcome.why.busy",
@@ -111,6 +108,12 @@ const notAppliedText = (why: ChainedApplyNotApplied): string => {
         id: "chainedOutcome.why.stale",
         message:
           "The file changed after this change was checked. Nothing was changed.",
+      });
+    case "draft_lost":
+      return t({
+        id: "chainedOutcome.why.draftLost",
+        message:
+          "The Erato pane no longer had this change, for example after a reload. Nothing was changed.",
       });
     case "other_item":
       return t({
@@ -154,6 +157,12 @@ const detailOf = (state: ChainedApplyState): string | undefined => {
         .join(" · ");
     }
     case "unconfirmed": {
+      if (state.paneGone)
+        return t({
+          id: "chainedOutcome.paneGone",
+          message:
+            "The Erato pane was closed before Erato heard back. Check the file.",
+        });
       const steps = state.undoSteps;
       return [
         t({
@@ -178,6 +187,12 @@ const detailOf = (state: ChainedApplyState): string | undefined => {
   }
 };
 
+// The approval's summary tells how to undo a change, which only holds for one that was made.
+const showsSummary = (state: ChainedApplyState): boolean =>
+  state.kind === "applying" ||
+  state.kind === "applied" ||
+  state.kind === "partial";
+
 /**
  * What became of a change the server applied after the user's app accepted it, kept in the
  * message once its card is gone: the change's title and summary and the outcome.
@@ -190,12 +205,13 @@ export function ChainedApplyOutcomeRow({
   const { title, summary, state } = outcome;
   const pill = pillOf(state);
   const detail = detailOf(state);
+  const status = detail ? `${pill.label}. ${detail}` : pill.label;
+  // Announced only when it changes, so a settled row in a past answer stays silent.
+  const [shownFirst] = useState(status);
   return (
     <Card
       variant="surface"
       size="sm"
-      as="section"
-      aria-label={title}
       className="my-2 min-w-0"
       bodyClassName="space-y-1"
       data-ui="chained-apply-outcome"
@@ -203,25 +219,11 @@ export function ChainedApplyOutcomeRow({
       data-outcome={state.kind}
       data-why={state.kind === "not_applied" ? state.why : undefined}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-        <p
-          dir="auto"
-          className="min-w-0 text-sm font-medium text-theme-fg-primary [overflow-wrap:anywhere]"
-        >
-          {title}
-        </p>
-        <span aria-live="polite" className="inline-flex">
-          <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
-        </span>
-      </div>
-      {summary ? (
-        <p
-          dir="auto"
-          className="text-sm text-theme-fg-secondary [overflow-wrap:anywhere]"
-        >
-          {summary}
-        </p>
-      ) : null}
+      <ChainedChangeHeading
+        title={title}
+        summary={showsSummary(state) ? summary : undefined}
+        aside={<StatusPill tone={pill.tone}>{pill.label}</StatusPill>}
+      />
       {detail ? (
         <p
           className="text-sm text-theme-fg-primary"
@@ -230,6 +232,9 @@ export function ChainedApplyOutcomeRow({
           {detail}
         </p>
       ) : null}
+      <p role="status" className="sr-only">
+        {status === shownFirst ? "" : status}
+      </p>
     </Card>
   );
 }
