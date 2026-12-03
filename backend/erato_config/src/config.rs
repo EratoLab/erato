@@ -8519,7 +8519,7 @@ pub struct ClientToolConfig {
     pub follows_tool: Option<String>,
 
     /// Calls the server makes of this tool in one answer, whatever their
-    /// outcome. Must be 1–20. Default: 5. Only with `follows_tool`.
+    /// outcome. Must be 1–50. Default: 5. Only with `follows_tool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub max_calls_per_message: Option<u32>,
@@ -9292,8 +9292,8 @@ fn validate_server_called_tools(tools: &HashMap<String, ClientToolConfig>) {
                 pair[0], pair[1]
             );
         }
-        if !(1..=20).contains(&tool.max_calls_per_message()) {
-            panic!("Client tool '{qualified}' max_calls_per_message must be 1–20.");
+        if !(1..=50).contains(&tool.max_calls_per_message()) {
+            panic!("Client tool '{qualified}' max_calls_per_message must be 1–50.");
         }
         for name in tool.invalidated_read_tools.iter().flatten() {
             let read = configured_non_submission_tool(tools, name);
@@ -12350,6 +12350,10 @@ pub struct MsOfficeAddinDefaultSettings {
     /// these.
     #[serde(default)]
     pub comment_writes: MsOfficeAddinCommentWriteSettings,
+    /// How much one PowerPoint tool call, or one answer, may take. Users cannot change these.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub powerpoint_limits: MsOfficeAddinPowerPointLimits,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Default, Facet, HeapSize)]
@@ -12395,6 +12399,42 @@ pub struct MsOfficeAddinCommentRowCaps {
     pub modify: Option<u32>,
 }
 
+/// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
+/// 6 slide pictures per answer and 8 layouts per detail read.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointLimits {
+    /// Operations in one `powerpoint_submit_changes` call.
+    pub changes_per_call: Option<u32>,
+    /// Slides in the file of one `insert_slides` operation.
+    pub slides_per_inserted_file: Option<u32>,
+    /// Slide pictures `powerpoint_view_slide` makes in one answer; the message's file limit
+    /// still applies.
+    pub slide_pictures_per_answer: Option<u32>,
+    /// Layout ids one `powerpoint_read_layouts` call reads in detail.
+    pub layouts_per_read: Option<u32>,
+}
+
+impl MsOfficeAddinPowerPointLimits {
+    /// Each key with its largest allowed value.
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 4] {
+        [
+            ("changes_per_call", self.changes_per_call, 200),
+            (
+                "slides_per_inserted_file",
+                self.slides_per_inserted_file,
+                100,
+            ),
+            (
+                "slide_pictures_per_answer",
+                self.slide_pictures_per_answer,
+                20,
+            ),
+            ("layouts_per_read", self.layouts_per_read, 50),
+        ]
+    }
+}
+
 /// The longest label a comment starts with.
 const MS_OFFICE_ADDIN_COMMENT_LABEL_MAX: usize = 40;
 /// The author template before `{user}` is filled in. The add-in shortens the user's name so the
@@ -12433,6 +12473,13 @@ impl MsOfficeAddinDefaultSettings {
                 ));
             }
         }
+        for (key, value, max) in self.powerpoint_limits.ranges() {
+            if value.is_some_and(|value| value == 0 || value > max) {
+                return Err(eyre!(
+                    "Microsoft Office add-in default setting `powerpoint_limits.{key}` must be between 1 and {max}."
+                ));
+            }
+        }
         Ok(())
     }
 }
@@ -12460,6 +12507,7 @@ impl Default for MsOfficeAddinDefaultSettings {
             comment_author_enforced: false,
             comment_assistant_author: default_ms_office_addin_comment_assistant_author(),
             comment_writes: MsOfficeAddinCommentWriteSettings::default(),
+            powerpoint_limits: MsOfficeAddinPowerPointLimits::default(),
         }
     }
 }

@@ -1,8 +1,8 @@
 import { fetchUploadFile } from "@erato/frontend/library";
 
+import { powerpointLimit } from "./powerpointLimits";
 import { invalid, slideNotFound } from "./powerpointReads";
 import {
-  MAX_SLIDE_PICTURES,
   renderSlidePicture,
   SLIDE_PICTURE_TIMEOUT_MS,
 } from "./powerpointSlidePicture";
@@ -117,7 +117,10 @@ export function slidePictureTool(upload = uploadSlidePicture) {
       );
     if (!chatId) return notMade("this turn has no chat to add it to.");
     if (signal?.aborted) return notMade("the turn was stopped.");
-    const max = Math.min(MAX_SLIDE_PICTURES, limits.maxFiles);
+    const max = Math.min(
+      powerpointLimit("slide_pictures_per_answer"),
+      limits.maxFiles,
+    );
     const used = attempts.get(turn) ?? 0;
     if (used >= max)
       return notMade(

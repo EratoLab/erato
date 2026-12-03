@@ -1050,6 +1050,7 @@ fn build_frontend_environment_with(
         let default_settings = &config.integrations.ms_office.addin.default_settings;
         let word_apply = &default_settings.word_apply;
         let comment_writes = &default_settings.comment_writes;
+        let powerpoint_limits = &default_settings.powerpoint_limits;
         let word_apply_host = |policy: MsOfficeAddinWordApplyPolicy| {
             serde_json::json!({
                 "in_place": policy.in_place,
@@ -1082,6 +1083,12 @@ fn build_frontend_environment_with(
                         "respond": comment_writes.max_rows.respond,
                         "modify": comment_writes.max_rows.modify,
                     },
+                },
+                "powerpoint_limits": {
+                    "changes_per_call": powerpoint_limits.changes_per_call,
+                    "slides_per_inserted_file": powerpoint_limits.slides_per_inserted_file,
+                    "slide_pictures_per_answer": powerpoint_limits.slide_pictures_per_answer,
+                    "layouts_per_read": powerpoint_limits.layouts_per_read,
                 },
             }),
         );
@@ -2624,6 +2631,12 @@ mod tests {
                     "assistant_author": null,
                     "max_rows": {"add": null, "respond": null, "modify": null},
                 },
+                "powerpoint_limits": {
+                    "changes_per_call": null,
+                    "slides_per_inserted_file": null,
+                    "slide_pictures_per_answer": null,
+                    "layouts_per_read": null,
+                },
             }))
         );
 
@@ -2643,6 +2656,8 @@ mod tests {
             Some(crate::config::MsOfficeAddinCommentWriteMode::Copy);
         default_settings.comment_writes.assistant_author = Some(false);
         default_settings.comment_writes.max_rows.add = Some(10);
+        default_settings.powerpoint_limits.changes_per_call = Some(80);
+        default_settings.powerpoint_limits.slide_pictures_per_answer = Some(4);
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
@@ -2666,6 +2681,12 @@ mod tests {
                     "modify": null,
                     "assistant_author": false,
                     "max_rows": {"add": 10, "respond": null, "modify": null},
+                },
+                "powerpoint_limits": {
+                    "changes_per_call": 80,
+                    "slides_per_inserted_file": null,
+                    "slide_pictures_per_answer": 4,
+                    "layouts_per_read": null,
                 },
             }))
         );

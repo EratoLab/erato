@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   AGENDA_LAYOUT_ID,
@@ -13,6 +13,7 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
   buildPptx,
   themeXml,
@@ -298,9 +299,36 @@ describe("powerpoint_read_layouts", () => {
     });
     expect(result).toMatchObject({
       ok: false,
+      error: "At most 8 layoutIds per call; ask for the rest in another call.",
       validationErrors: [{ path: "/layoutIds" }],
     });
     expect(host.runs).toBe(0);
+  });
+
+  it("takes as many layouts per call as the deployment sets, and the list says how many", async () => {
+    onTestFinished(setPowerPointLimits({ layouts_per_read: 12 }));
+    installFakePowerPoint(deck());
+    const read = register()!;
+    const list = (await read.executor({ layoutIds: null })) as {
+      result: { next: string };
+    };
+    expect(list.result.next).toContain("call again with up to 12 layoutIds");
+    expect(
+      await read.executor({
+        layoutIds: Array.from({ length: 13 }, (_, i) => `${i}#`),
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: "At most 12 layoutIds per call; ask for the rest in another call.",
+    });
+    expect(
+      await read.executor({
+        layoutIds: [
+          TWO_TEXTS_ID,
+          ...Array.from({ length: 11 }, (_, i) => `${i}#`),
+        ],
+      }),
+    ).toMatchObject({ ok: true });
   });
 
   it("counts placeholders without types on the basic tier", async () => {

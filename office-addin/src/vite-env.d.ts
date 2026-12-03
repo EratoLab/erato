@@ -36,6 +36,13 @@ interface OfficeAddinCommentWriteSettings {
   max_rows?: { add?: number; respond?: number; modify?: number };
 }
 
+interface OfficeAddinPowerPointLimits {
+  changes_per_call?: number;
+  slides_per_inserted_file?: number;
+  slide_pictures_per_answer?: number;
+  layouts_per_read?: number;
+}
+
 interface OfficeAddinDefaultSettings {
   mode?: "resume" | "ask" | "new";
   compose_inherits_from_read?: boolean;
@@ -52,6 +59,8 @@ interface OfficeAddinDefaultSettings {
   comment_assistant_author?: string;
   /** Deployment switches for comment actions; see wordCommentPolicy. */
   comment_writes?: OfficeAddinCommentWriteSettings;
+  /** Unset keys keep the pane's defaults; see powerpointLimits. */
+  powerpoint_limits?: OfficeAddinPowerPointLimits;
 }
 
 interface Window {
