@@ -5309,6 +5309,18 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "mobile.intune.client_id": {
+    "default_value_security": "unknown_none",
+    "introduced_in": "unreleased",
+    "security_relevance": "none",
+    "stability": "alpha"
+  },
+  "mobile.intune.tenant_id": {
+    "default_value_security": "unknown_none",
+    "introduced_in": "unreleased",
+    "security_relevance": "none",
+    "stability": "alpha"
+  },
   "model_permissions.rules.<rule-name>.chat_provider_ids.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.0",

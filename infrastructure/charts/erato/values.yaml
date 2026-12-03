@@ -116,6 +116,18 @@ desktopSidecar:
       #         kubernetes.io/metadata.name: ingress-nginx
       ingressFrom: []
 
+mobile:
+  directRoute:
+    # -- Route the mobile description endpoint (`/api/v1beta/mobile/description`, exact path) straight to the backend Service instead of through oauth2-proxy. The phone apps read it before anyone signs in; it only carries public settings such as `[mobile.intune]` from the Erato configuration. Only relevant while oauth2-proxy is enabled; required for the iPhone app with Intune app protection.
+    enabled: false
+    # -- NetworkPolicy peers (for example the ingress controller or Gateway pods) allowed to reach the backend port for this direct route. Empty falls back to `msTeamsBot.directRoute.ingressFrom`; one of the two is required while `backend.networkPolicy.enabled` is true, and these peers reach every backend route on that port.
+    # Example:
+    # ingressFrom:
+    #   - namespaceSelector:
+    #       matchLabels:
+    #         kubernetes.io/metadata.name: ingress-nginx
+    ingressFrom: []
+
 oauth2Proxy:
   # -- Enable OAuth2 Proxy for authentication
   enabled: true

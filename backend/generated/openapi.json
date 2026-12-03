@@ -5406,6 +5406,26 @@
         ]
       }
     },
+    "/api/v1beta/mobile/description": {
+      "get": {
+        "tags": [
+          "mobile"
+        ],
+        "operationId": "description",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileDescription"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1beta/prompt-optimizer": {
       "post": {
         "tags": [],
@@ -13211,6 +13231,39 @@
           "message_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "MobileDescription": {
+        "type": "object",
+        "properties": {
+          "intune": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MobileIntuneDescription",
+                "description": "Microsoft Intune app protection; `null` when the server does not\nconfigure it."
+              }
+            ]
+          }
+        }
+      },
+      "MobileIntuneDescription": {
+        "type": "object",
+        "required": [
+          "client_id",
+          "authority"
+        ],
+        "properties": {
+          "authority": {
+            "type": "string",
+            "description": "Entra authority, `https://login.microsoftonline.com/<tenant id>`."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Application (client) ID of the Entra app registration."
           }
         }
       },

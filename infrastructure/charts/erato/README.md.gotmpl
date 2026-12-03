@@ -407,6 +407,28 @@ desktopSidecar:
 The backend verifies the package token itself and serves the endpoints only while
 its desktop sidecar distribution ships a `ui` artifact.
 
+### Mobile description
+
+The phone apps read `/api/v1beta/mobile/description` before anyone signs in, for
+example to learn the Intune app protection settings from `[mobile.intune]` in the
+Erato configuration. oauth2-proxy would send that request to sign-in. Enable the
+direct route, which adds an exact-path rule for the endpoint to the Ingress or
+HTTPRoute that targets the Erato application Service, and allow the ingress controller
+or Gateway pods through the backend NetworkPolicy (the peers default to
+`msTeamsBot.directRoute.ingressFrom`):
+
+```yaml
+mobile:
+  directRoute:
+    enabled: true
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+```
+
+The endpoint carries only public settings.
+
 {{ template "chart.requirementsSection" . }}
 
 {{ template "chart.valuesSection" . }}

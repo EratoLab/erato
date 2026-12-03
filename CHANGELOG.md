@@ -30,6 +30,8 @@ Typical "Notable changes" categories to copy & paste:
 
 **The model knows how much of a spoken reply was heard.** When the user stops or talks over the voice before a reply is read to its end, the next message tells the model what they heard, once, and from then on a spoken turn sees that reply's spoken part only up to there; the chat keeps the whole reply. The wording is `turn_instructions.interrupted_reply`.
 
+**Mobile description for the phone apps.** A new public endpoint, `GET /api/v1beta/mobile/description`, tells Erato's phone apps the server's settings before anyone signs in, so a device management profile only has to carry the server address. It starts with Microsoft Intune app protection for the iPhone app: set `mobile.intune.client_id` and `mobile.intune.tenant_id` (both GUIDs, both required together) and the endpoint returns the client ID and the Entra authority; without them it returns `"intune": null`. Behind oauth2-proxy, enable the Helm chart's `mobile.directRoute` so the endpoint is reachable without a session. Alpha. [#PRNUM](https://github.com/EratoLab/erato/pull/PRNUM)
+
 ## [0.10.0] - 2026-12-02
 
 ### Notable changes

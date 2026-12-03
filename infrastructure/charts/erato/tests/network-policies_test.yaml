@@ -269,3 +269,43 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: desktopSidecar.uiPackage.directRoute.ingressFrom or msTeamsBot.directRoute.ingressFrom must list the ingress controller or Gateway pods while backend.networkPolicy.enabled is true
+
+  - it: should admit the configured peers for the mobile description direct route
+    set:
+      mobile.directRoute.enabled: true
+      mobile.directRoute.ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-backend-network-policy
+    asserts:
+      - equal:
+          path: spec.ingress[1].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: ingress-nginx
+      - equal:
+          path: spec.ingress[1].ports[0].port
+          value: 3130
+
+  - it: should fall back to the Teams bot peers for the mobile description direct route
+    set:
+      mobile.directRoute.enabled: true
+      msTeamsBot.directRoute.ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-shared
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-backend-network-policy
+    asserts:
+      - equal:
+          path: spec.ingress[1].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: ingress-shared
+
+  - it: should refuse the mobile description direct route without NetworkPolicy peers
+    set:
+      mobile.directRoute.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: mobile.directRoute.ingressFrom or msTeamsBot.directRoute.ingressFrom must list the ingress controller or Gateway pods while backend.networkPolicy.enabled is true

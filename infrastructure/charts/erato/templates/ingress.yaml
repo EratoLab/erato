@@ -54,6 +54,16 @@ spec:
                 port:
                   number: 3130
           {{- end }}
+          {{- if and .Values.mobile.directRoute.enabled .Values.oauth2Proxy.enabled }}
+          # Mobile description: public, read by the phone apps before sign-in
+          - path: /api/v1beta/mobile/description
+            pathType: Exact
+            backend:
+              service:
+                name: {{ printf "%s-erato-app" .Release.Name }}
+                port:
+                  number: 3130
+          {{- end }}
           # Main application routes through oauth2-proxy (if enabled)
           - path: /
             pathType: Prefix
