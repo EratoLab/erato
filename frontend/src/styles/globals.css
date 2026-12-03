@@ -2611,8 +2611,23 @@ body:has(.app-viewport) {
 
 /* The viewer fits the slide to the viewport's padding box, so side padding
    pushes the fitted slide past the right edge. */
-.pptx-preview-theme[data-pptx-layout="narrow"] .rpv-viewport {
+.pptx-preview-theme .rpv-viewport {
   padding-inline: 0;
+}
+
+/* PptxPreview sizes the wide viewer from these, so the viewer's own
+   narrow-window strip must not apply. */
+.pptx-preview-theme[data-pptx-layout="wide"] .rpv-filmstrip {
+  width: var(--pptx-strip-width);
+  flex-basis: var(--pptx-strip-width);
+}
+
+.pptx-preview-theme[data-pptx-layout="wide"] .rpv-stage {
+  padding-inline: var(--pptx-slide-gutter);
+}
+
+.pptx-preview-theme[data-pptx-layout="wide"] .rpv-viewport {
+  padding-block: var(--pptx-slide-gutter);
 }
 
 /* The narrow preview is as tall as its slide; until the slide is there, this

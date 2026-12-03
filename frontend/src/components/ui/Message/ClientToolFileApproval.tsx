@@ -7,7 +7,11 @@ import { ActionConfirmationCard } from "./ActionConfirmationCard";
 import { TaskChatLink } from "./TaskChatLink";
 import { Card } from "../Container/Card";
 import { Alert } from "../Feedback/Alert";
-import { FilePreviewContent } from "../FilePreview/FilePreviewContent";
+import {
+  FilePreviewContent,
+  previewWidthClass,
+  resolvePreviewKind,
+} from "../FilePreview/FilePreviewContent";
 import { OutlookSourceAction } from "../FilePreview/OutlookSourceAction";
 import { AttachmentTile } from "../FileUpload/AttachmentTile";
 import { ModalBase } from "../Modal/ModalBase";
@@ -194,7 +198,9 @@ function ClientToolFileApprovalCard({
               isOpen
               onClose={() => setPreview(null)}
               title={`${t`Preview:`} ${preview.name}`}
-              contentClassName="max-w-4xl"
+              contentClassName={previewWidthClass(
+                resolvePreviewKind(preview.name, preview.type),
+              )}
             >
               <FilePreviewContent
                 filename={preview.name}

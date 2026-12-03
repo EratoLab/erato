@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/Controls/Button";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import {
   FilePreviewContent,
+  previewWidthClass,
   resolvePreviewKind,
+  type PreviewKind,
 } from "@/components/ui/FilePreview/FilePreviewContent";
 import { OutlookSourceAction } from "@/components/ui/FilePreview/OutlookSourceAction";
 import { AudioTranscriptExcerpt } from "@/components/ui/FileUpload/AudioTranscriptExcerpt";
@@ -37,16 +39,16 @@ const getPreviewUrl = (
  */
 const resolvePreviewSource = (
   file: FileUploadItem,
-): { url: string; canPreview: boolean } => {
+): { url: string; canPreview: boolean; kind: PreviewKind | null } => {
   const previewUrl = getPreviewUrl(file);
   const kind = resolvePreviewKind(
     file.filename,
     file.file_capability.mime_types[0],
   );
   if (kind === null) {
-    return { url: "", canPreview: false };
+    return { url: "", canPreview: false, kind };
   }
-  return { url: previewUrl ?? "", canPreview: Boolean(previewUrl) };
+  return { url: previewUrl ?? "", canPreview: Boolean(previewUrl), kind };
 };
 
 interface FilePreviewModalProps {
@@ -127,7 +129,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
 
   const isUnavailableMissingPermissions =
     file.file_contents_unavailable_missing_permissions;
-  const { url, canPreview } = resolvePreviewSource(file);
+  const { url, canPreview, kind } = resolvePreviewSource(file);
 
   const actionButtons = (
     <div className="mt-4 flex flex-wrap justify-center gap-3">
@@ -206,7 +208,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title={`${t`Preview:`} ${getFileName(file)}`}
-      contentClassName={canPreview ? "max-w-4xl" : "max-w-md"}
+      contentClassName={canPreview ? previewWidthClass(kind) : "max-w-md"}
     >
       {renderPreview()}
     </ModalBase>
