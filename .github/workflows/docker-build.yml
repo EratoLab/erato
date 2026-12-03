@@ -752,10 +752,18 @@ jobs:
           # Verify secrets are configured correctly
           ../../../scripts/setup-e2e-secrets check
 
+      - name: Configure k3d to use the runner's Docker Hub mirror
+        working-directory: ./infrastructure
+        run: |
+          mirrors=$(docker info --format '{{json .RegistryConfig.Mirrors}}' | jq -ce 'select(length > 0)')
+          DOCKER_HUB_MIRRORS="$mirrors" yq -i '
+            .registries.config |= (from_yaml | .mirrors."docker.io".endpoint = env(DOCKER_HUB_MIRRORS) | to_yaml)
+          ' k3d/cluster-config.yaml
+
       - name: Spin up k3d cluster for tests
         working-directory: ./infrastructure
         run: |
-          ./scripts/setup-dev --wait --chart-dep-update --preload-chart-images \
+          ./scripts/setup-dev --wait --chart-dep-update \
             --erato-image-repository ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }} \
             --erato-image-tag ${{ env.SHA_TAG }}-amd64 \
             --scenario ${{ matrix.scenario }}
