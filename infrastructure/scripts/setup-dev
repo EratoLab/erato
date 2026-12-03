@@ -701,6 +701,31 @@ def print_kubernetes_diagnostics(namespace: str) -> None:
             print(f"(no output; kubectl exited with status {result.returncode})")
 
 
+def preload_chart_images(cluster_config: ClusterConfig, helm_args: list[str]):
+    """Pull workload images through the host Docker cache into k3d's containerd."""
+    rendered = run_command([
+        "helm", "template", "erato-local", str(cluster_config.chart_path),
+        "--namespace", cluster_config.namespace, "--skip-tests", *helm_args,
+    ], capture_output=True)
+    images = set()
+    for resource in yaml.safe_load_all(rendered.stdout):
+        if not resource:
+            continue
+        spec = resource.get("spec", {})
+        if resource["kind"] == "Cluster" and "imageName" in spec:
+            images.add(spec["imageName"])  # PostgreSQL pods are created by the CNPG operator.
+        if resource["kind"] == "CronJob":
+            spec = spec["jobTemplate"]["spec"]
+        pod = spec.get("template", {}).get("spec", spec)
+        for field in ("initContainers", "containers"):
+            images.update(container["image"] for container in pod.get(field, []))
+
+    for image in sorted(images):
+        run_command(["docker", "pull", image])
+    run_command(["k3d", "image", "import", "--mode", "direct",
+                 "--cluster", cluster_config.cluster_name, *sorted(images)])
+
+
 def install_erato_chart(config: ScriptConfig, cluster_config: ClusterConfig, helm_args: list[str]):
     """Install/upgrade Erato local development chart."""
     print("Installing/upgrading Erato local development chart...")
@@ -858,6 +883,8 @@ def main():
         dest="file_storage_config_source",
         help="Source file for file storage config (e.g., 'config/erato.file-storage.toml')"
     )
+    parser.add_argument("--preload-chart-images", action="store_true",
+                        help="Pull chart images with host Docker and import them into k3d")
     add_selection(parser)
     for port in ("ingress", "dex", "api"):
         add_port(parser, port)
@@ -1107,6 +1134,12 @@ def main():
     wait_for_webhook("ingress-nginx", "ingress-nginx-controller-admission", "NGINX admission webhook")
     wait_for_webhook("cnpg-system", "cnpg-webhook-service", "CNPG webhook")
     
+    if args.preload_chart_images:
+        # Docker has just refreshed these tags. Let pods use the imported copies.
+        for workload in ("erato.backend", "erato.backend.migrations", "mockLlmServer", "mockMcpServer"):
+            helm_args.extend(["--set", f"{workload}.image.pullPolicy=IfNotPresent"])
+        preload_chart_images(cluster_config, helm_args)
+
     # Install Erato chart
     install_erato_chart(config, cluster_config, helm_args)
 
