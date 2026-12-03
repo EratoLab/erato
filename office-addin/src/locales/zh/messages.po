@@ -1229,6 +1229,238 @@ msgid "officeAddin.pinHint.title"
 msgstr "固定以跟踪邮件"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(op.title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.add"
+msgstr "{place}添加“{0}”（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addUntitled"
+msgstr "{place}添加一张幻灯片（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.afterSlide"
+msgstr "在第 {position} 张幻灯片之后"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.atEnd"
+msgstr "在末尾"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.atStart"
+msgstr "在开头"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: changedSlideCount(ops)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.count"
+msgstr "{0, plural, other {更改 # 张幻灯片：}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.delete"
+msgstr "删除第 {position} 张幻灯片（“{0}”）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteUntitled"
+msgstr "删除第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyParagraph"
+msgstr "清空第 {position} 张幻灯片上的段落“{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.emptyTableCell"
+msgstr "清空第 {position} 张幻灯片上的表格单元格“{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillNamed"
+msgstr "填写第 {position} 张幻灯片上的“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillSubtitle"
+msgstr "填写第 {position} 张幻灯片的副标题"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.fillTitle"
+msgstr "填写第 {position} 张幻灯片的标题"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertMany"
+msgstr "{place}插入 {count} 张幻灯片（“{0}”等）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyUntitled"
+msgstr "{place}插入 {count} 张幻灯片"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertOne"
+msgstr "{place}插入“{0}”（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertOneUntitled"
+msgstr "{place}插入一张幻灯片（版式：{layout}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layout"
+msgstr "将第 {position} 张幻灯片的版式设为 {layout}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.more"
+msgstr "另有 {left} 项"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moreWarnings"
+msgstr "{unshown, plural, other {另有 # 条警告。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.move"
+msgstr "移动第 {position} 张幻灯片，目标位置：{place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveAndResizeShape"
+msgstr "移动第 {position} 张幻灯片上的“{name}”并调整其大小"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveShape"
+msgstr "移动第 {position} 张幻灯片上的“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveToEnd"
+msgstr "将第 {position} 张幻灯片移至末尾"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.moveToStart"
+msgstr "将第 {position} 张幻灯片移至开头"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeText"
+msgstr "删除第 {position} 张幻灯片上的“{from}”"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replace"
+msgstr "用“{0}”替换第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceText"
+msgstr "将第 {position} 张幻灯片上的“{from}”改为“{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.replaceUntitled"
+msgstr "用一张新幻灯片替换第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.resizeShape"
+msgstr "调整第 {position} 张幻灯片上“{name}”的大小"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.rewriteParagraph"
+msgstr "将第 {position} 张幻灯片上的段落“{from}”改写为“{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCell"
+msgstr "将第 {position} 张幻灯片上的一个表格单元格设为“{to}”"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: op.cells.length
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCells"
+msgstr "{0, plural, other {更改第 {position} 张幻灯片中的 # 个表格单元格}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.tableCellsNamed"
+msgstr "{cells, plural, other {设置第 {position} 张幻灯片上的 # 个表格单元格（“{to}”等）}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.title"
+msgstr "更改“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.titleUnnamed"
+msgstr "更改演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.undo"
+msgstr "{steps, plural, other {要撤销这些更改，请先单击幻灯片，再按 {key} 共 # 次。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.heightFromText"
+msgstr "第 {position} 张幻灯片：PowerPoint 会根据文本内容自动设置“{shape}”的高度。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.keepOut"
+msgstr "第 {position} 张幻灯片：“{shape}”将伸入版式中应留空的区域。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.layoutLeavesText"
+msgstr "第 {position} 张幻灯片：如果新版式没有对应的占位符，其中的文本将保留在原处。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.lineBreakGoes"
+msgstr "第 {position} 张幻灯片：“{shape}”中被改写的段落将失去原有的换行。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
+msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本上的链接将被移除。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
+msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本的多种格式将统一为一种样式。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.overlap"
+msgstr "第 {position} 张幻灯片：“{shape}”将与“{other}”重叠。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
+msgstr "第 {position} 张幻灯片：替换后，原幻灯片的演讲者备注、批注、动画、切换效果及隐藏状态可能会丢失。"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/powerpointPresentationChip.tsx
 msgid "officeAddin.powerpoint.chip.attachSlidePicture"
 msgstr "附加所选幻灯片的图片"
@@ -1312,6 +1544,11 @@ msgstr "所选幻灯片的图片"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "让 Erato 查看布局、图表和图片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.powerpoint.settings.serverChanges"
+msgstr "更改"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -1617,6 +1854,16 @@ msgstr "Outlook 操作"
 #: src/outlook/components/AddinSettingsDialog.tsx
 msgid "officeAddin.settings.serversTools.outlookActions.everyDevice"
 msgstr "内置于 Outlook · 所有设备"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions"
+msgstr "PowerPoint 操作"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointSettingsDialog.tsx
+msgid "officeAddin.settings.serversTools.powerpointActions.everyDevice"
+msgstr "内置于 PowerPoint · 所有设备"
 
 #. js-lingui-explicit-id
 #: src/word/components/WordSettingsDialog.tsx

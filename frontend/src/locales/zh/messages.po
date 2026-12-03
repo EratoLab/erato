@@ -1843,6 +1843,121 @@ msgid "chainedApproval.title"
 msgstr "允许此更改？"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.applied"
+msgstr "已应用"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.applying"
+msgstr "正在应用…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.changesMade"
+msgstr "{count, plural, other {已应用 # 项更改}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.leftOut"
+msgstr "有 {leftOut} 项未应用"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.notApplied"
+msgstr "未应用"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.paneGone"
+msgstr "Erato 窗格在收到结果前已关闭。请检查文件。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.partial"
+msgstr "已部分应用"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmed"
+msgstr "未确认"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmedText"
+msgstr "无法确认是否已应用此更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.unconfirmedUndo"
+msgstr "{steps, plural, other {撤销此更改需要 # 步。}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.undoSteps"
+msgstr "{count, plural, other {撤销需 # 步}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.busy"
+msgstr "另一项更改仍在应用中。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.changeRequested"
+msgstr "您要求进行另一项更改。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.denied"
+msgstr "您拒绝了此更改。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.draftLost"
+msgstr "Erato 窗格中已没有这项待应用的更改，可能是因为窗格重新加载了。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.failed"
+msgstr "无法应用此更改。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.neverAllowed"
+msgstr "您选择了“永不允许”。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.otherItem"
+msgstr "当前打开的是另一个文件。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.stale"
+msgstr "检查此更改后，文件发生了变化。此次操作未更改文件。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.stopped"
+msgstr "操作已停止，文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.turnedOff"
+msgstr "此类更改已禁用。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.unavailable"
+msgstr "无法在此处应用此更改。文件未作任何更改。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ChainedApplyOutcomeRow.tsx
+msgid "chainedOutcome.why.withdrawn"
+msgstr "您已撤回对此类更改的授权。文件未作任何更改。"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatUsageAdvisory.tsx
 msgid "chat.ai_usage_advisory"
 msgstr "您正在与 AI 聊天机器人交互。生成的答案可能包含事实错误，使用前应进行验证。"

@@ -238,8 +238,8 @@ const NUMBER_STYLE: Record<
 export const formatNumber = (language: string, value: number): string => {
   if (!Number.isFinite(value)) return String(value);
   const style = NUMBER_STYLE[language] ?? NUMBER_STYLE.en;
-  const [whole, decimals] = Math.abs(value).toFixed(3).split(".");
-  const fraction = decimals?.replace(/0+$/, "");
+  const [whole, decimals = ""] = Math.abs(value).toFixed(3).split(".");
+  const fraction = decimals.replace(/0+$/, "");
   const grouped =
     whole.length > 3 + style.minGrouping - 1
       ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, style.group)
