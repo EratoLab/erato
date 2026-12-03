@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AGENDA_LAYOUT_ID,
   aurelisDeck,
+  aurelisFile,
   CONTENT_LAYOUT_ID,
   MASTER_ID,
   WIDE_LAYOUT_ID,
@@ -680,11 +681,30 @@ const CONTENT_FRAME = {
   subtitle: { x: 0.833, y: 1.111, w: 8.333, h: 0.333, idx: 12 },
   content: { x: 0.833, y: 1.806, w: 11.667, h: 4.444 },
   keepOut: [
-    { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
-    { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer" },
+    { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber", idx: 14 },
+    {
+      x: 1.806,
+      y: 7.028,
+      w: 4.167,
+      h: 0.25,
+      kind: "footer",
+      idx: 15,
+      text: "Aurelis · fictive figures",
+    },
     { x: 11.611, y: 6.917, w: 1.278, h: 0.417, kind: "picture" },
     { x: 0.833, y: 6.917, w: 0.667, h: 0.014, kind: "line" },
   ],
+  layout: {
+    name: "Title, subline and content",
+    type: "cust",
+    placeholders: [
+      { type: "title", idx: 0 },
+      { type: "body", idx: 12 },
+      { type: "obj", idx: 1 },
+      { type: "sldNum", idx: 14 },
+      { type: "ftr", idx: 15 },
+    ],
+  },
 };
 
 describe("layout frames and placeholder keys", () => {
@@ -699,6 +719,53 @@ describe("layout frames and placeholder keys", () => {
       "idx:15",
     ]);
     expect(notes).toBeUndefined();
+  });
+
+  it("gives idx and text only to the footers a new slide shows: the layout's <p:hf> decides, else the master's", async () => {
+    const file = aurelisFile({
+      master: 'sldNum="0" dt="0"',
+      layouts: { [CONTENT_LAYOUT_ID]: { hf: 'ftr="0"' } },
+    });
+    const { layouts } = await detail(aurelisDeck({ file: { bytes: file } }), [
+      CONTENT_LAYOUT_ID,
+      AGENDA_LAYOUT_ID,
+    ]);
+    expect(layouts[0].frame.keepOut.slice(0, 2)).toEqual([
+      { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber", idx: 14 },
+      { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer" },
+    ]);
+    expect(layouts[1].frame.keepOut[0]).toEqual({
+      x: 1.806,
+      y: 7.028,
+      w: 3.611,
+      h: 0.25,
+      kind: "footer",
+      idx: 10,
+    });
+  });
+
+  it("gives no footer an idx where neither the layout nor the master has <p:hf>", async () => {
+    const file = aurelisFile({ master: null });
+    const { layouts } = await detail(aurelisDeck({ file: { bytes: file } }), [
+      CONTENT_LAYOUT_ID,
+    ]);
+    expect(layouts[0].frame.keepOut.slice(0, 2)).toEqual([
+      { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
+      { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer" },
+    ]);
+  });
+
+  it("leaves out a layout the design tools do not take, and says so", async () => {
+    const file = aurelisFile({
+      layouts: { [CONTENT_LAYOUT_ID]: { name: "x".repeat(256) } },
+    });
+    const { layouts, notes } = await detail(
+      aurelisDeck({ file: { bytes: file } }),
+      [CONTENT_LAYOUT_ID],
+    );
+    expect(layouts[0].frame).not.toHaveProperty("layout");
+    expect(layouts[0].frame).toEqual({ ...CONTENT_FRAME, layout: undefined });
+    expect(notes).toEqual([expect.stringContaining("A frame without layout")]);
   });
 
   it("gives a layout without a subline no subtitle", async () => {
@@ -718,9 +785,21 @@ describe("layout frames and placeholder keys", () => {
       subtitle: null,
       content: { x: 0.833, y: 1.111, w: 11.667, h: 5.806 },
       keepOut: [
-        { x: 1.806, y: 7.028, w: 3.611, h: 0.25, kind: "footer" },
+        { x: 1.806, y: 7.028, w: 3.611, h: 0.25, kind: "footer", idx: 10 },
         { x: 11.611, y: 6.917, w: 1.278, h: 0.417, kind: "picture" },
       ],
+      layout: {
+        name: "Agenda",
+        type: "cust",
+        placeholders: [
+          { type: "title", idx: 0 },
+          { type: "body", idx: 20 },
+          { type: "body", idx: 21 },
+          { type: "body", idx: 22 },
+          { type: "body", idx: 23 },
+          { type: "ftr", idx: 10 },
+        ],
+      },
     });
     expect(layouts[0].placeholders.map(({ key }) => key)).toEqual([
       "title",

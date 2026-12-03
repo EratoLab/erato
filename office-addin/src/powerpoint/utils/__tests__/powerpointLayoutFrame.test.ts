@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { layoutFrame } from "../powerpointLayoutFrame";
+import { fitsDesignTools, layoutFrame } from "../powerpointLayoutFrame";
 
 import type { Box, FramePlaceholder, Zone } from "../powerpointLayoutFrame";
+import type { PptxLayoutTwin } from "../powerpointPackage";
 
 const SLIDE = { width: 960, height: 540 };
 const box = (
@@ -114,6 +115,9 @@ describe("layoutFrame", () => {
     const noIdx = frameOf(SLIDE, [TITLE, subline], [LOGO]);
     expect(noIdx.subtitle).toBeNull();
     expect(noIdx.content.y).toBe(1.444);
+    expect(
+      frameOf(SLIDE, [TITLE, { ...subline, idx: -1 }], [LOGO]).subtitle,
+    ).toBeNull();
 
     expect(frameOf(SLIDE, [{ ...subline, idx: 12 }], [LOGO])).toMatchObject({
       title: null,
@@ -264,6 +268,72 @@ describe("layoutFrame", () => {
     ]);
   });
 
+  const DATE: FramePlaceholder = {
+    name: "Date",
+    type: "Date",
+    box: box(700, 506, 160, 18),
+  };
+  const NUMBER: FramePlaceholder = {
+    name: "Number",
+    type: "SlideNumber",
+    box: box(60, 506, 40, 18),
+  };
+
+  it("gives idx and text only to the footer zones a new slide shows, and no idx to one whose text is over 200 characters", () => {
+    const { frame, footerTextsTooLong } = layoutFrame(
+      SLIDE,
+      [
+        TITLE,
+        { ...FOOTER, idx: 11, text: "Fictive Ltd" },
+        { ...DATE, idx: 10, text: "x".repeat(201) },
+        { ...NUMBER, idx: 12 },
+      ],
+      [],
+      new Set(["Footer", "Date"]),
+    );
+    expect(frame?.keepOut).toEqual([
+      {
+        x: 1.806,
+        y: 7.028,
+        w: 4.167,
+        h: 0.25,
+        kind: "footer",
+        idx: 11,
+        text: "Fictive Ltd",
+      },
+      { x: 9.722, y: 7.028, w: 2.222, h: 0.25, kind: "date" },
+      { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber" },
+    ]);
+    expect(footerTextsTooLong).toBe(1);
+  });
+
+  it("gives a footer zone no idx that is not a whole number from 0 to 4294967295", () => {
+    const frame = frameOf(
+      SLIDE,
+      [
+        TITLE,
+        { ...FOOTER, idx: -1 },
+        { ...DATE, idx: 1.5 },
+        { ...NUMBER, idx: 4294967296 },
+      ],
+      [],
+      new Set(["Footer", "Date", "SlideNumber"]),
+    );
+    expect(frame.keepOut.map(({ idx }) => idx)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(
+      frameOf(
+        SLIDE,
+        [TITLE, { ...NUMBER, idx: 4294967295 }],
+        [],
+        new Set(["SlideNumber"]),
+      ).keepOut[0].idx,
+    ).toBe(4294967295);
+  });
+
   it("keeps the 16 largest zones", () => {
     const zones = Array.from({ length: 18 }, (_, i) =>
       zone(box(10 + i * 50, 500, 10 + i, 10), `zone ${i}`),
@@ -277,5 +347,41 @@ describe("layoutFrame", () => {
     expect(frame?.keepOut.map(({ kind }) => kind)).toEqual(
       zones.slice(2).map(({ kind }) => kind),
     );
+  });
+});
+
+describe("fitsDesignTools", () => {
+  const LAYOUT: PptxLayoutTwin = {
+    name: "Title only",
+    type: "titleOnly",
+    placeholders: [
+      { type: "title", idx: 0 },
+      { type: "ftr", idx: 11 },
+    ],
+  };
+  const placeholders = (count: number) =>
+    Array.from({ length: count }, (_, idx) => ({ type: "body", idx }));
+
+  it("takes a name up to 255 characters and up to 64 placeholders", () => {
+    expect(fitsDesignTools(LAYOUT)).toBe(true);
+    expect(fitsDesignTools({ ...LAYOUT, name: "x".repeat(255) })).toBe(true);
+    expect(fitsDesignTools({ ...LAYOUT, placeholders: placeholders(64) })).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["a blank name", { name: "  " }],
+    ["a name over 255 characters", { name: "x".repeat(256) }],
+    ["over 64 placeholders", { placeholders: placeholders(65) }],
+    ["a layout type outside OOXML", { type: "custom" }],
+    [
+      "a placeholder type outside OOXML",
+      { placeholders: [{ type: "footer", idx: 1 }] },
+    ],
+    ["a negative idx", { placeholders: [{ type: "body", idx: -1 }] }],
+    ["a fractional idx", { placeholders: [{ type: "body", idx: 1.5 }] }],
+  ])("refuses %s", (_, change: Partial<PptxLayoutTwin>) => {
+    expect(fitsDesignTools({ ...LAYOUT, ...change })).toBe(false);
   });
 });

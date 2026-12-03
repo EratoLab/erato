@@ -3,8 +3,14 @@ import {
   powerpointFileFailure,
   withPresentationFile,
 } from "./powerpointFile";
-import { layoutFrame } from "./powerpointLayoutFrame";
 import {
+  fitsDesignTools,
+  layoutFrame,
+  MAX_ZONE_TEXT,
+  MAX_ZONES,
+} from "./powerpointLayoutFrame";
+import {
+  layoutTwin,
   readPptxLayouts,
   readPptxMasterThemes,
   TITLE_PLACEHOLDER_TYPES,
@@ -28,6 +34,7 @@ import type {
   PptxLayout,
   PptxLayouts,
   PptxLayoutShape,
+  PptxLayoutTwin,
   PptxMasterTheme,
   PptxTheme,
 } from "./powerpointPackage";
@@ -355,6 +362,8 @@ export interface LayoutPlaceholder {
   box: Box;
   /** <p:ph idx>, known only from the file. */
   idx?: number;
+  /** A footer's or date's own text, known only from the file. */
+  text?: string;
 }
 
 export interface LayoutAnalysis {
@@ -365,6 +374,8 @@ export interface LayoutAnalysis {
   placeholders: LayoutPlaceholder[] | null;
   slideSize: Size | null;
   frame: LayoutFrame | null;
+  /** The layout in OOXML values; null where the file was not read. */
+  twin: PptxLayoutTwin | null;
   /** The keep-out zones behind the frame, in points. */
   zones: Zone[];
   notes: string[];
@@ -529,6 +540,9 @@ function placeholdersWithKeys(
                   type: shape.placeholder.type,
                   box: shape.box,
                   idx: shape.placeholder.idx,
+                  ...(shape.placeholder.text
+                    ? { text: shape.placeholder.text }
+                    : {}),
                 },
               ]
             : [],
@@ -554,6 +568,7 @@ function placeholdersWithKeys(
       type,
       box,
       ...(file ? { idx: file.idx } : {}),
+      ...(file?.text ? { text: file.text } : {}),
     };
   });
 }
@@ -586,12 +601,14 @@ function analyse(
       ? []
       : graphics(live.masterShapes, saved?.masterShapes ?? [])),
   ];
+  const twin = saved ? layoutTwin(saved) : null;
   const base = {
     id: live.id,
     name: live.name,
     master: live.master,
     placeholders,
     slideSize,
+    twin,
   };
   if (!slideSize || !placeholders) {
     notes.push(
@@ -601,18 +618,33 @@ function analyse(
     );
     return { ...base, frame: null, zones: [], notes };
   }
-  const computed = layoutFrame(slideSize, placeholders, zones);
+  const computed = layoutFrame(
+    slideSize,
+    placeholders,
+    zones,
+    new Set(saved?.shownFooters),
+  );
   if (!computed.frame)
     notes.push(
       "No frame: PowerPoint gave a title or text placeholder no position, and the presentation file did not supply it.",
     );
   if (computed.zonesLeftOut > 0)
     notes.push(
-      `${computed.zonesLeftOut} smaller keep-out areas were left out; the design tools take 16.`,
+      `${computed.zonesLeftOut} smaller keep-out areas were left out; the design tools take ${MAX_ZONES}.`,
+    );
+  if (computed.footerTextsTooLong > 0)
+    notes.push(
+      `A footer or date text over ${MAX_ZONE_TEXT} characters gets no idx in keepOut: slides made in that frame leave the footer out.`,
+    );
+  const layout = twin && fitsDesignTools(twin) ? twin : null;
+  if (computed.frame && twin && !layout)
+    notes.push(
+      "A frame without layout: the design tools do not take that layout's name, type or placeholders, so a slide made in it brings a layout of its own.",
     );
   return {
     ...base,
-    frame: computed.frame,
+    frame:
+      computed.frame && layout ? { ...computed.frame, layout } : computed.frame,
     zones: computed.zones,
     notes,
   };

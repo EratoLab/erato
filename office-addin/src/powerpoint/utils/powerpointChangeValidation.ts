@@ -9,7 +9,9 @@ import {
 import {
   readPptxLayouts,
   readPptxSlide,
+  readPptxSlideLayouts,
   readPptxSlideList,
+  sameLayoutTwin,
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
 import { runPowerPoint } from "./powerpointRun";
@@ -35,6 +37,7 @@ import type {
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
+import type { PptxLayoutTwin } from "./powerpointPackage";
 import type {
   EditedSlide,
   EditTargets,
@@ -169,6 +172,8 @@ export interface DraftFile {
   slideCount: number;
   titles: string[];
   slideSize: Size | null;
+  /** Each slide's layout as the file names it; empty where it could not be read. */
+  layouts: (PptxLayoutTwin | null)[];
 }
 
 export type FileCheck =
@@ -206,9 +211,13 @@ export async function checkGeneratedFile(
     const list = await readPptxSlideList(zip);
     if (list.length === 0) return notPptx;
     const { slideSize } = await readPptxLayouts(zip, []);
+    const parts = list
+      .slice(0, POWERPOINT_INSERT_LIMITS.maxSlides)
+      .map(({ part }) => part);
+    const layouts = await readPptxSlideLayouts(zip, parts).catch(() => []);
     const titles: string[] = [];
-    for (const entry of list.slice(0, POWERPOINT_INSERT_LIMITS.maxSlides)) {
-      const slide = await readPptxSlide(zip, entry.part).catch(() => null);
+    for (const part of parts) {
+      const slide = await readPptxSlide(zip, part).catch(() => null);
       const title = slide?.shapes.find(
         (shape) =>
           shape.placeholder === "title" || shape.placeholder === "ctrTitle",
@@ -225,6 +234,7 @@ export async function checkGeneratedFile(
         slideCount: list.length,
         titles,
         slideSize,
+        layouts,
       },
     };
   } catch {
@@ -260,6 +270,8 @@ export type DraftOp =
       anchor: string;
       layout: LayoutRef;
       file: DraftFile;
+      /** Every slide of the file brings the layout's twin, so the receipt counts no layout step. */
+      twinned: boolean;
     }
   | {
       op: "replace_slide";
@@ -267,6 +279,7 @@ export type DraftOp =
       slideId: string;
       layout: LayoutRef;
       file: DraftFile;
+      twinned: boolean;
     }
   | { op: "delete_slide"; index: number; slideId: string }
   | { op: "move_slide"; index: number; slideId: string; anchor: string }
@@ -481,6 +494,14 @@ export function validatePowerPointChanges({
     }
     return file;
   };
+  const twinned = (file: DraftFile, layout: LayoutRef) => {
+    const twin = analyses.get(layout.id)?.twin;
+    return (
+      !!twin &&
+      file.layouts.length === file.slideCount &&
+      file.layouts.every((own) => !!own && sameLayoutTwin(own, twin))
+    );
+  };
 
   // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved twice.
   for (const [slideId, indices] of named) {
@@ -605,6 +626,7 @@ export function validatePowerPointChanges({
             anchor: change.afterSlideId,
             layout,
             file,
+            twinned: twinned(file, layout),
           });
         return;
       }
@@ -635,6 +657,7 @@ export function validatePowerPointChanges({
             slideId: change.slideId,
             layout,
             file,
+            twinned: twinned(file, layout),
           });
           warnings.push({ kind: "replace_losses", slideId: change.slideId });
         }

@@ -1,6 +1,7 @@
 import { buildPptx, group, line, ph, pic, sp } from "./pptxFixture";
 
 import type { FakeDeck, FakeLayout, FakeShape } from "./fakePowerPoint";
+import type { FixtureLayout } from "./pptxFixture";
 
 /**
  * A fictive corporate master, "Aurelis": a logo and a short rule at the bottom, a bleed frame
@@ -18,6 +19,7 @@ interface ShapeSpec {
   /** The file gives no position: the master placeholder's applies. */
   inherits?: boolean;
   hidden?: boolean;
+  text?: string;
 }
 
 const OOXML: Record<string, string | null> = {
@@ -125,6 +127,7 @@ const LAYOUTS: {
         idx: 15,
         box: [130, 506, 300, 18],
         inherits: true,
+        text: "Aurelis · fictive figures",
       },
     ],
   },
@@ -204,6 +207,7 @@ function fileShape(spec: ShapeSpec): string {
       spec.idx,
       spec.inherits ? undefined : box,
       spec.hidden,
+      spec.text,
     );
   switch (spec.type) {
     case "Image":
@@ -225,22 +229,41 @@ function fileShape(spec: ShapeSpec): string {
   }
 }
 
-export function aurelisFile(): Uint8Array {
+/** `master`: the master's <p:hf> attributes, null for no <p:hf>; `layouts`: changes by layout id. */
+export function aurelisFile({
+  master = 'hdr="0" dt="0"',
+  layouts = {},
+}: {
+  master?: string | null;
+  layouts?: Record<string, Partial<Pick<FixtureLayout, "name" | "hf">>>;
+} = {}): Uint8Array {
   return buildPptx([], {
     slideSize: { width: 960, height: 540 },
     masters: [
       {
         sldMasterId: Number(MASTER_ID.split("#")[0]),
         shapes: MASTER.map(fileShape),
+        hf: master ?? undefined,
         layouts: LAYOUTS.map((layout) => ({
           sldLayoutId: Number(layout.id.split("#")[0]),
           name: layout.name,
           shapes: layout.shapes.map(fileShape),
           showMasterShapes: layout.showMasterShapes,
+          ...layouts[layout.id],
         })),
       },
     ],
   });
+}
+
+/** An Aurelis layout as a generated file's own layout copies it: same name and placeholders. */
+export function aurelisLayoutTwin(layoutId: string): FixtureLayout {
+  const layout = LAYOUTS.find(({ id }) => id === layoutId)!;
+  return {
+    sldLayoutId: 2147483649,
+    name: layout.name,
+    shapes: layout.shapes.filter(({ role }) => role).map(fileShape),
+  };
 }
 
 /** With the file unless `file` is false; Office.js lists hidden shapes like the others. */
