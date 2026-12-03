@@ -53,6 +53,10 @@ on:
       - '**/Dockerfile'
       - '**/Dockerfile.*'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   K3D_VERSION: v5.9.0
   REGISTRY: registry.eratolabs.com
