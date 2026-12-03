@@ -185,6 +185,11 @@ export function resolvePreviewKind(
   return null;
 }
 
+/** The preview frame's width: slides are landscape, other files suit a page. */
+export function previewWidthClass(kind: PreviewKind | null): string {
+  return kind === "pptx" ? "max-w-7xl" : "max-w-4xl";
+}
+
 export interface FilePreviewContentProps {
   filename: string;
   url: string;

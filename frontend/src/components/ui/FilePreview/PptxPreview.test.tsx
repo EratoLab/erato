@@ -3,19 +3,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PptxPreview } from "./PptxPreview";
 
-import type { ReactPptxViewerProps } from "@extend-ai/react-pptx";
+import type {
+  ParsedPresentation,
+  ReactPptxViewerProps,
+} from "@extend-ai/react-pptx";
+
+let viewerProps: ReactPptxViewerProps | undefined;
 
 vi.mock("@extend-ai/react-pptx", () => ({
   setWasmSource: vi.fn(),
-  ReactPptxViewer: (props: ReactPptxViewerProps) => (
-    <div
-      data-testid="mock-react-pptx-viewer"
-      data-mode={props.mode}
-      data-show-toolbar={String(props.showToolbar)}
-      data-show-thumbnails={String(props.showThumbnails)}
-      data-width={props.width === undefined ? undefined : String(props.width)}
-    />
-  ),
+  ReactPptxViewer: (props: ReactPptxViewerProps) => {
+    viewerProps = props;
+    return (
+      <div
+        data-testid="mock-react-pptx-viewer"
+        data-mode={props.mode}
+        data-show-toolbar={String(props.showToolbar)}
+        data-show-thumbnails={String(props.showThumbnails)}
+        data-width={props.width === undefined ? undefined : String(props.width)}
+        data-height={String(props.height)}
+      />
+    );
+  },
 }));
 vi.mock("@extend-ai/react-pptx/pptx_wasm_bg.wasm?url", () => ({
   default: "/pptx_wasm_bg.wasm",
@@ -26,6 +35,22 @@ const PREVIEW_URL = "https://files.example.com/download/hiring-process.pptx";
 
 let containerWidth = 0;
 const resizeCallbacks: Array<() => void> = [];
+
+// A 10 x 7.5 inch slide: 960 x 720 CSS pixels.
+const FOUR_BY_THREE = {
+  kind: "parsed-presentation",
+  document: { size: { widthEmu: 9144000, heightEmu: 6858000 } },
+} as unknown as ParsedPresentation;
+
+const TOOLBAR_AND_BORDERS = 50;
+
+function viewerSize() {
+  const viewer = screen.getByTestId("mock-react-pptx-viewer");
+  return {
+    width: Number(viewer.dataset.width),
+    slideAreaHeight: Number(viewer.dataset.height),
+  };
+}
 
 function resizeContainer(width: number) {
   containerWidth = width;
@@ -59,6 +84,7 @@ describe("PptxPreview", () => {
     vi.unstubAllGlobals();
     resizeCallbacks.length = 0;
     containerWidth = 0;
+    viewerProps = undefined;
   });
 
   it("keeps the thumbnail strip beside the slide in a wide layout", () => {
@@ -71,7 +97,36 @@ describe("PptxPreview", () => {
     );
     const viewer = screen.getByTestId("mock-react-pptx-viewer");
     expect(viewer).toHaveAttribute("data-show-thumbnails", "true");
-    expect(viewer).not.toHaveAttribute("data-width");
+  });
+
+  it("gives the slide the full width on a tall window", () => {
+    vi.stubGlobal("innerHeight", 1346);
+    containerWidth = 1248;
+    render(<PptxPreview url={PREVIEW_URL} />);
+
+    expect(viewerSize().width).toBe(1248);
+  });
+
+  it("narrows the viewer to fit a short window", () => {
+    vi.stubGlobal("innerHeight", 800);
+    containerWidth = 1248;
+    render(<PptxPreview url={PREVIEW_URL} />);
+
+    const { width, slideAreaHeight } = viewerSize();
+    expect(width).toBeLessThan(1248);
+    expect(slideAreaHeight + TOOLBAR_AND_BORDERS).toBeLessThanOrEqual(600);
+  });
+
+  it("stops at the slide's own size once the presentation reports it", () => {
+    vi.stubGlobal("innerHeight", 1346);
+    containerWidth = 1248;
+    render(<PptxPreview url={PREVIEW_URL} />);
+
+    act(() => viewerProps?.onLoad?.(FOUR_BY_THREE));
+
+    const { width, slideAreaHeight } = viewerSize();
+    expect(width).toBeLessThan(1248);
+    expect(slideAreaHeight).toBeGreaterThanOrEqual(720);
   });
 
   it("shows the slide alone at task-pane width, with the page arrows", () => {
@@ -103,7 +158,7 @@ describe("PptxPreview", () => {
 
     resizeContainer(900);
     expect(viewer).toHaveAttribute("data-show-thumbnails", "true");
-    expect(viewer).not.toHaveAttribute("data-width");
+    expect(viewer).toHaveAttribute("data-width", "900");
   });
 
   it("keeps the narrower width when the scrollbar it brought in goes away", () => {
