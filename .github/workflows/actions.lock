@@ -17,9 +17,9 @@ workflows:
         - 'docker/setup-buildx-action@v4.4.1'
     '.github/workflows/docker-build-profiling.yml':
         - 'actions/checkout@v7.0.1'
-        - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
-        - 'docker/setup-buildx-action@v4.4.1'
+        - 'useblacksmith/build-push-action@v2.3.0'
+        - 'useblacksmith/setup-docker-builder@v2.4.0'
     '.github/workflows/docker-build.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -29,7 +29,6 @@ workflows:
         - 'astral-sh/setup-uv@v10.4.2'
         - 'awalsh128/cache-apt-pkgs-action@v2.0.1'
         - 'azure/setup-helm@v5.1.0'
-        - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'embarkstudios/cargo-deny-action@v2'
@@ -38,6 +37,8 @@ workflows:
         - 'softprops/action-gh-release@v3.0.5'
         - 'swatinem/rust-cache@v2'
         - 'taiki-e/install-action@v2'
+        - 'useblacksmith/build-push-action@v2.3.0'
+        - 'useblacksmith/setup-docker-builder@v2.4.0'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -146,3 +147,13 @@ dependencies:
         commit: 'sha1-43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
         owner_id: 43724913
         repo_id: 442947557
+    'useblacksmith/build-push-action@v2.3.0':
+        ref: 'v2.3.0'
+        commit: 'sha1-9b0579bbec7a6cad2f171596c57e7ac1e7658850'
+        owner_id: 156274793
+        repo_id: 855945457
+    'useblacksmith/setup-docker-builder@v2.4.0':
+        ref: 'v2.4.0'
+        commit: 'sha1-9657a6e02ca6445e6d6ce5ffaf370f4828dea50d'
+        owner_id: 156274793
+        repo_id: 1030038037
