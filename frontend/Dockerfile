@@ -1,4 +1,6 @@
-FROM node:22.22.2-trixie@sha256:e61770466a526ffb31c33ae045beecd3921896ae83a898e48a68b2fca68accae AS base
+# Both target images contain browser assets. Run the compiler and generate its
+# dependency notices once on the builder, then copy them into each scratch image.
+FROM --platform=$BUILDPLATFORM node:22.22.2-trixie@sha256:e61770466a526ffb31c33ae045beecd3921896ae83a898e48a68b2fca68accae AS base
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"

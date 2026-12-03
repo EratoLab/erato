@@ -951,7 +951,55 @@ jobs:
       - name: "Package and push Helm chart"
         run: ./infrastructure/scripts/release_erato_chart_dev.sh --release
 
-  build-and-push-amd64:
+  build-frontend:
+    runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
+    permissions:
+      contents: read
+
+    outputs:
+      digest: ${{ steps.frontend.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Log in to Erato Labs registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: registry.eratolabs.com
+          username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: frontend-amd64-${{ env.DOCKER_CACHE_SCOPE }}
+
+      - name: Compile frontend assets and package both platform images
+        id: frontend
+        uses: useblacksmith/build-push-action@v2.3.0
+        with:
+          context: .
+          file: ./frontend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }},push-by-digest=true,push=true
+
+      - name: Publish platform frontend tags
+        env:
+          DIGEST: ${{ steps.frontend.outputs.digest }}
+        run: |
+          image="$REGISTRY/$FRONTEND_IMAGE_NAME"
+          for arch in amd64 arm64; do
+            tags=(-t "$image:$SHA_TAG-$arch")
+            if [[ "$PUBLISH_LATEST" == true ]]; then
+              tags+=(-t "$image:latest-$arch")
+            fi
+            if [[ -n "$RELEASE_VERSION" ]]; then
+              tags+=(-t "$image:$RELEASE_VERSION-$arch")
+            fi
+            docker buildx imagetools create --platform "linux/$arch" "${tags[@]}" "$image@$DIGEST"
+          done
+
+  build-native-amd64:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -983,34 +1031,6 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
-      - name: Build and push Frontend image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: .
-          file: ./frontend/Dockerfile
-          push: true
-          platforms: linux/amd64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.FRONTEND_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.FRONTEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-
-      - name: Build and push Combined image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: .
-          file: ./Dockerfile.combined
-          push: true
-          platforms: linux/amd64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.COMBINED_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          build-args: |
-            REGISTRY=${{ env.REGISTRY }}
-            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-amd64', env.RELEASE_VERSION) || format('{0}-amd64', env.SHA_TAG) }}
-            FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-amd64', env.RELEASE_VERSION) || format('{0}-amd64', env.SHA_TAG) }}
-
       - name: Build and push Sqitch migrator image
         uses: useblacksmith/build-push-action@v2.3.0
         with:
@@ -1023,7 +1043,7 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
-  build-and-push-arm64:
+  build-native-arm64:
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
     permissions:
       contents: read
@@ -1055,34 +1075,6 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
-      - name: Build and push Frontend image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: .
-          file: ./frontend/Dockerfile
-          push: true
-          platforms: linux/arm64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.FRONTEND_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.FRONTEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-
-      - name: Build and push Combined image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: .
-          file: ./Dockerfile.combined
-          push: true
-          platforms: linux/arm64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.COMBINED_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-          build-args: |
-            REGISTRY=${{ env.REGISTRY }}
-            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-arm64', env.RELEASE_VERSION) || format('{0}-arm64', env.SHA_TAG) }}
-            FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}:${{ env.RELEASE_VERSION != '' && format('{0}-arm64', env.RELEASE_VERSION) || format('{0}-arm64', env.SHA_TAG) }}
-
       - name: Build and push Sqitch migrator image
         uses: useblacksmith/build-push-action@v2.3.0
         with:
@@ -1094,6 +1086,56 @@ jobs:
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+
+  build-and-push-amd64:
+    runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
+    needs: [build-native-amd64, build-frontend]
+    env:
+      ARCH: amd64
+    permissions:
+      contents: read
+
+    steps: &combined-steps
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Log in to Erato Labs registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: registry.eratolabs.com
+          username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+
+      - name: Set up Blacksmith Docker builder
+        uses: useblacksmith/setup-docker-builder@v2.4.0
+        with:
+          cache-key: combined-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
+
+      - name: Build and push Combined image
+        uses: useblacksmith/build-push-action@v2.3.0
+        with:
+          context: .
+          file: ./Dockerfile.combined
+          push: true
+          platforms: linux/${{ env.ARCH }}
+          tags: |
+            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.ARCH) || '' }}
+            ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
+          build-args: |
+            REGISTRY=${{ env.REGISTRY }}
+            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}@${{ needs.build-frontend.outputs.digest }}
+
+  build-and-push-arm64:
+    runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
+    needs: [build-native-arm64, build-frontend]
+    env:
+      ARCH: arm64
+    permissions:
+      contents: read
+
+    steps: *combined-steps
 
   build-and-push-component-kit-example:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
