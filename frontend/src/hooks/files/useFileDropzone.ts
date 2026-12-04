@@ -25,6 +25,8 @@ import {
 } from "@/utils/validateFileSizes";
 
 import {
+  CombinedUploadError,
+  TooManyFilesError,
   UploadNetworkError,
   UploadTooLargeError,
   UploadUnknownError,
@@ -254,13 +256,17 @@ export function useFileDropzone({
         setUploading(true);
         setError(null);
 
+        let unsupported: UnsupportedFileTypeError | null = null;
         // Pre-validate files against capabilities (if loaded)
         if (!isLoadingCapabilities && capabilities.length > 0) {
           const { valid, invalid } = validateFiles(files, capabilities);
 
           // Name the unsupported files and carry on with the rest of the batch.
           if (invalid.length > 0) {
-            setError(new UnsupportedFileTypeError(invalid.map((f) => f.name)));
+            unsupported = new UnsupportedFileTypeError(
+              invalid.map((f) => f.name),
+            );
+            setError(unsupported);
           }
           if (valid.length === 0) {
             return;
@@ -273,6 +279,14 @@ export function useFileDropzone({
         }
 
         const filesToUpload = files.slice(0, multiple ? maxFiles : 1);
+        if (multiple && files.length > maxFiles) {
+          const tooMany = new TooManyFilesError(maxFiles);
+          setError(
+            unsupported
+              ? new CombinedUploadError([unsupported, tooMany])
+              : tooMany,
+          );
+        }
 
         // After the type check and the maxFiles trim, before any network call.
         // Nothing awaits before this throw, so `isUploading` never renders true.

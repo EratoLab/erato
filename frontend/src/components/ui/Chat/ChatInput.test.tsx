@@ -74,6 +74,7 @@ import {
 
 import { ChatInput, type ComposerSizeLimit } from "./ChatInput";
 import { buildAssistantMentionSection } from "./assistantMentionSection";
+import { useStagedAttachmentRow } from "../FileUpload/stagedAttachmentRow";
 import { useToastStore } from "../Toast/toastStore";
 
 import type {
@@ -282,8 +283,9 @@ function CountingPreview({
   onRemoveFile: (id: string) => void;
   onRemoveAllFiles: () => void;
 }) {
+  const inRow = useStagedAttachmentRow();
   return (
-    <div>
+    <div data-in-row={inRow || undefined}>
       <div data-testid="attachments-preview">{attachedFiles.length}</div>
       {attachedFiles.map((file) => (
         <button
@@ -2484,6 +2486,75 @@ describe("ChatInput", () => {
     // The override drives removal through the same handler the default uses.
     fireEvent.click(screen.getByTestId("inline-remove-file"));
     expect(removeFile).toHaveBeenCalledWith("file-1");
+  });
+
+  describe("the phone's sideways row of staged files", () => {
+    const staged = [
+      {
+        id: "file-1",
+        filename: "notes.txt",
+        download_url: "/files/notes.txt",
+        file_contents_unavailable_missing_permissions: false,
+      },
+    ] as unknown as FileUploadItem[];
+
+    const renderComposer = async (props: { stagedFilesInRow?: boolean }) => {
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: staged,
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler: () => (event: FormEvent) => event.preventDefault(),
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      return render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} {...props} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+    };
+    const inRow = () =>
+      screen.getByTestId("attachments-preview").parentElement?.dataset.inRow;
+
+    it("stands the web chat's files in the row on a phone", async () => {
+      mockUseIsNarrowTouchScreen.mockReturnValue(true);
+      await renderComposer({ stagedFilesInRow: true });
+      expect(inRow()).toBe("true");
+    });
+
+    it("keeps the bands in an Office pane on the same phone", async () => {
+      mockUseIsNarrowTouchScreen.mockReturnValue(true);
+      await renderComposer({});
+      expect(inRow()).toBeUndefined();
+    });
+
+    it("keeps the bands on a wide screen", async () => {
+      mockUseIsNarrowTouchScreen.mockReturnValue(false);
+      await renderComposer({ stagedFilesInRow: true });
+      expect(inRow()).toBeUndefined();
+    });
+
+    it("leaves a kit's own preview out of the row", async () => {
+      mockUseIsNarrowTouchScreen.mockReturnValue(true);
+      const KitPreview = () => (
+        <div data-testid="kit-preview">{String(useStagedAttachmentRow())}</div>
+      );
+      componentRegistry.ChatInputAttachmentPreview = KitPreview;
+      try {
+        await renderComposer({ stagedFilesInRow: true });
+        expect(screen.getByTestId("kit-preview")).toHaveTextContent("false");
+      } finally {
+        componentRegistry.ChatInputAttachmentPreview = null;
+      }
+    });
   });
 
   // Guard against the prop chain silently breaking. The Outlook add-in

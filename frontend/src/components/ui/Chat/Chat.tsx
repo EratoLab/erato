@@ -887,6 +887,7 @@ export const Chat = ({
       onControlledIsAudioModeChange={setIsAudioMode}
       renderUsageAdvisory={false}
       centered={centeredEmpty}
+      stagedFilesInRow
     />
   );
 

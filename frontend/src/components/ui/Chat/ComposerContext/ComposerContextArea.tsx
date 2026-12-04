@@ -4,6 +4,10 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ComposerContextLane } from "./ComposerContextLane";
 import { chipBudgetInStagedArea } from "./composerContextLayout";
 import { useLiveAnnouncement } from "./useLiveAnnouncement";
+import {
+  useStagedAttachmentRow,
+  useStagedRowScroll,
+} from "../../FileUpload/stagedAttachmentRow";
 
 import type {
   ComposerContextChipFaceProps,
@@ -17,6 +21,11 @@ export interface ComposerContextAreaProps {
   files: ReactNode;
   /** Whether the slot has files to draw; with no chips either, the area takes no space. */
   hasFiles: boolean;
+  /**
+   * How many files the slot holds, so the phone's sideways row scrolls to
+   * each one that arrives. Without it every file after the first is missed.
+   */
+  fileCount?: number;
   onFocusComposer?: () => void;
   onRemoveClaimedFiles?: (fileIds: string[]) => void;
   /** Wins over `componentRegistry.ComposerContextChipFace`. */
@@ -40,6 +49,7 @@ export const ComposerContextArea = ({
   items,
   files,
   hasFiles,
+  fileCount = hasFiles ? 1 : 0,
   onFocusComposer,
   onRemoveClaimedFiles,
   chipFace,
@@ -51,6 +61,20 @@ export const ComposerContextArea = ({
   const [budget, setBudget] = useState<number | undefined>(undefined);
   const [overflowBelow, setOverflowBelow] = useState(false);
   const empty = items.length === 0 && !hasFiles;
+  // On a phone, chips and files stand in one sideways row with no height cap
+  // (stagedAttachmentRow): the cap reads "none", so the chips never fold.
+  const row = useStagedAttachmentRow();
+  const rowScroll = useStagedRowScroll<HTMLDivElement>(
+    items.length + fileCount,
+  );
+  const setRowNode = rowScroll.ref;
+  const setAreaRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      areaRef.current = node;
+      setRowNode(row ? node : null);
+    },
+    [setRowNode, row],
+  );
 
   // Marks content past the fold, so the tile the cap cuts fades into the
   // pinned "Remove all" row instead of reading as a rendering glitch.
@@ -59,9 +83,10 @@ export const ComposerContextArea = ({
     if (!area) {
       return;
     }
-    const next = area.scrollTop + area.clientHeight < area.scrollHeight - 1;
+    const next =
+      !row && area.scrollTop + area.clientHeight < area.scrollHeight - 1;
     setOverflowBelow((current) => (current === next ? current : next));
-  }, []);
+  }, [row]);
 
   useLayoutEffect(readOverflow);
 
@@ -107,25 +132,34 @@ export const ComposerContextArea = ({
   return (
     <>
       <div
-        ref={areaRef}
+        ref={setAreaRef}
         data-ui="composer-staged-area"
+        data-layout={row ? "row" : undefined}
         data-overflow-below={overflowBelow ? "true" : undefined}
-        onScroll={readOverflow}
+        data-fade-start={row ? rowScroll["data-fade-start"] : undefined}
+        data-fade-end={row ? rowScroll["data-fade-end"] : undefined}
+        onScroll={row ? rowScroll.onScroll : readOverflow}
         // The overhang pays for focus rings and corner controls in padding and
         // takes it back in margin; overflow-y-auto would clip them otherwise.
         // A file tile's ring sits outside its frame, so the left needs it too.
         className={clsx(
-          "-mx-1 -mt-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 pt-1",
+          row
+            ? "scrollbar-hidden items-center"
+            : "-mx-1 -mt-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 pt-1",
           empty ? "hidden" : "flex",
         )}
-        style={{
-          // Chips are tiles too, so the area makes room for them; files alone
-          // keep the web composer's cap.
-          maxHeight:
-            items.length > 0
-              ? "var(--theme-layout-composer-context-area-max-height)"
-              : "var(--theme-layout-attachment-tile-staged-max-height)",
-        }}
+        style={
+          row
+            ? undefined
+            : {
+                // Chips are tiles too, so the area makes room for them; files
+                // alone keep the web composer's cap.
+                maxHeight:
+                  items.length > 0
+                    ? "var(--theme-layout-composer-context-area-max-height)"
+                    : "var(--theme-layout-attachment-tile-staged-max-height)",
+              }
+        }
       >
         <ComposerContextLane
           items={items}

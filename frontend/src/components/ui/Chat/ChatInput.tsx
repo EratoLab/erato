@@ -112,7 +112,10 @@ import {
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
 import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
-import { UnsupportedFileTypeError } from "@/hooks/files/errors";
+import {
+  TooManyFilesError,
+  UnsupportedFileTypeError,
+} from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
 import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
@@ -238,6 +241,7 @@ import { BudgetWarning } from "../Feedback/ChatWarnings/BudgetWarning";
 import { ConnectionWarning } from "../Feedback/ChatWarnings/ConnectionWarning";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
 import { getFileType } from "../FileUpload/FilePreviewBase";
+import { StagedAttachmentRowContext } from "../FileUpload/stagedAttachmentRow";
 import { toast } from "../Toast/toast";
 import { useToastStore } from "../Toast/toastStore";
 
@@ -479,6 +483,11 @@ interface ChatInputProps {
    * toggle's description changes; the switch stays one control.
    */
   pausesHostActionsWhenWritesOff?: boolean;
+  /**
+   * On a phone held in the hand the staged files stand in one sideways row.
+   * Hosts that leave it off keep the bands.
+   */
+  stagedFilesInRow?: boolean;
 }
 
 interface DictationTarget {
@@ -597,6 +606,7 @@ export const ChatInput = ({
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
   centered = false,
+  stagedFilesInRow = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
 }: ChatInputPropsWithRef) => {
@@ -2550,15 +2560,22 @@ export const ChatInput = ({
             references.set(resources[index], remaining.splice(match, 1)[0]);
         });
       }
-      if (
-        selection.resources.some(({ file }) => !file || !references.has(file))
-      ) {
-        setFileError(
+      const failed =
+        selection.resources.some(({ file }) => !file) ||
+        resources
+          .slice(0, availableSlots)
+          .some((file) => !references.has(file));
+      const problems = [
+        resources.length > availableSlots &&
+          new TooManyFilesError(maxFiles).message,
+        failed &&
           t({
             id: "chat.input.pasteAttachmentFailed",
             message: "Some pasted attachments could not be added.",
           }),
-        );
+      ].filter(Boolean);
+      if (problems.length > 0) {
+        setFileError(problems.join(" "));
       }
       const text = selection.markdown(references);
       if (!text) return;
@@ -4713,18 +4730,25 @@ export const ChatInput = ({
           {(() => {
             const StagedAttachments =
               ChatInputAttachmentPreview ?? FileAttachmentsPreview;
+            const Row = StagedAttachmentRowContext.Provider;
+            const inRow =
+              stagedFilesInRow &&
+              isNarrowTouchScreen &&
+              !ChatInputAttachmentPreview;
             if (contextItems === undefined) {
               return (
-                <StagedAttachments
-                  attachedFiles={stagedFiles}
-                  maxFiles={maxFiles}
-                  onRemoveFile={handleRemoveFileById}
-                  onRemoveAllFiles={handleRemoveAllFilesWithTokenReset}
-                  onFilePreview={onFilePreview}
-                  disabled={composeLocked}
-                  showFileTypes={showFileTypes}
-                  audioTranscription={audioTranscriptionControls}
-                />
+                <Row value={inRow}>
+                  <StagedAttachments
+                    attachedFiles={stagedFiles}
+                    maxFiles={maxFiles}
+                    onRemoveFile={handleRemoveFileById}
+                    onRemoveAllFiles={handleRemoveAllFilesWithTokenReset}
+                    onFilePreview={onFilePreview}
+                    disabled={composeLocked}
+                    showFileTypes={showFileTypes}
+                    audioTranscription={audioTranscriptionControls}
+                  />
+                </Row>
               );
             }
             const someClaimed = claimedFileIds.size > 0;
@@ -4742,24 +4766,27 @@ export const ChatInput = ({
               audioTranscription: audioTranscriptionControls,
             };
             return (
-              <ComposerContextArea
-                items={laneItems ?? contextItems}
-                hasFiles={slotFiles.length > 0}
-                onFocusComposer={focusInput}
-                onRemoveClaimedFiles={removeClaimedFiles}
-                files={
-                  ChatInputAttachmentPreview ? (
-                    <ChatInputAttachmentPreview {...slotProps} />
-                  ) : (
-                    <FileAttachmentsPreview
-                      {...slotProps}
-                      stagedCount={
-                        someClaimed ? attachedFiles.length : undefined
-                      }
-                    />
-                  )
-                }
-              />
+              <Row value={inRow}>
+                <ComposerContextArea
+                  items={laneItems ?? contextItems}
+                  hasFiles={slotFiles.length > 0}
+                  fileCount={slotFiles.length}
+                  onFocusComposer={focusInput}
+                  onRemoveClaimedFiles={removeClaimedFiles}
+                  files={
+                    ChatInputAttachmentPreview ? (
+                      <ChatInputAttachmentPreview {...slotProps} />
+                    ) : (
+                      <FileAttachmentsPreview
+                        {...slotProps}
+                        stagedCount={
+                          someClaimed ? attachedFiles.length : undefined
+                        }
+                      />
+                    )
+                  }
+                />
+              </Row>
             );
           })()}
 

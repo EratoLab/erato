@@ -312,6 +312,8 @@
   --theme-layout-attachment-tile-medium-media-size: 7rem;
   --theme-layout-attachment-tile-medium-doc-max-width: 18rem;
   --theme-layout-attachment-tile-staged-max-height: 12rem;
+  --theme-layout-attachment-tile-staged-row-size: 64px;
+  --theme-layout-attachment-tile-staged-row-gap: 6px;
   --theme-layout-composer-context-chip-height: calc(3.25rem + 2px);
   --theme-layout-composer-context-area-max-height: 16.5rem;
   --theme-layout-composer-context-detail-width: 24rem;
@@ -1049,7 +1051,10 @@ body {
      their anatomy, so they read the tile corner and default to a document
      tile's height: two lines, its padding and its border. */
   .composer-context-chip-geometry {
-    height: var(--theme-layout-composer-context-chip-height);
+    height: var(
+      --composer-context-chip-height,
+      var(--theme-layout-composer-context-chip-height)
+    );
     border-radius: var(--attachment-tile-radius, var(--theme-radius-base));
   }
 
@@ -1473,18 +1478,20 @@ body:has(.app-viewport) {
   );
   padding-block: var(--theme-spacing-input-compact-padding-x);
   /* Up to a capsule. A larger theme radius would make a taller composer a
-     stadium. */
-  border-radius: min(
+     stadium. A variable too, so the staged files' corners follow it. */
+  --chat-input-radius: min(
     var(--theme-radius-input),
     var(--chat-input-capsule-radius)
   );
+  border-radius: var(--chat-input-radius);
 }
 
 /* With system glass the platform's capsule, whatever the theme's radius; it
    keeps those ends when the text grows to more lines. */
 :where(html[data-system-glass]:not([data-theme-shapes="theme"]))
   [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
-  border-radius: var(--chat-input-capsule-radius);
+  --chat-input-radius: var(--chat-input-capsule-radius);
+  border-radius: var(--chat-input-radius);
 }
 
 /* One text line (1.5rem) as tall as the buttons beside it. Audio mode's state
@@ -3095,4 +3102,257 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
   padding: 1rem;
   border-radius: var(--settings-group-radius);
   background-color: var(--theme-bg-primary);
+}
+
+/* Staged files in the web chat's composer on a phone held in the hand: one
+   row of equal-height tiles that swipes sideways instead of growing the
+   composer (stagedAttachmentRow decides the structure). Pixels, like the tap
+   sizes, so the tiles keep their size under the app's text size setting.
+   Weighted like the hooks alone, so a theme.css rule on a hook still wins. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :where(
+      [data-ui="attachment-tile-row"],
+      [data-ui="composer-staged-area"][data-layout="row"]
+    ) {
+      --staged-row-tile: var(--theme-layout-attachment-tile-staged-row-size);
+      --staged-row-gap: var(--theme-layout-attachment-tile-staged-row-gap);
+      --staged-row-inset: var(--theme-spacing-input-compact-padding-x);
+      --staged-row-plate-inset: 10px;
+      --staged-row-remove-size: 22px;
+      --staged-row-remove-offset: 4px;
+      /* How far the remove control's touch area reaches past the tile's top
+         edge; the row keeps that much room so the edge cannot clip it. */
+      --staged-row-overhang: calc(
+        (var(--touch-target-min) - var(--staged-row-remove-size)) / 2 -
+          var(--staged-row-remove-offset)
+      );
+      --attachment-tile-compact-media-size: var(--staged-row-tile);
+      /* About 2.3 documents to a row, so a row that runs on never ends on a
+         tile's edge and a slice of the next one shows there is more. 100cqi
+         is the row's width, as it is the size container. */
+      --staged-row-doc-width: calc(
+        (100cqi + var(--staged-row-inset) - 2 * var(--staged-row-gap)) / 2.3
+      );
+      --attachment-tile-compact-doc-max-width: var(--staged-row-doc-width);
+      --composer-context-chip-height: var(--staged-row-tile);
+      /* Concentric with the field's corner: its radius less its padding and
+         border, and the plate's less its inset. */
+      --attachment-tile-radius: max(
+        0.25rem,
+        var(--chat-input-radius, var(--theme-radius-input)) -
+          var(--staged-row-inset) - 1px
+      );
+      --attachment-tile-icon-radius: max(
+        0.25rem,
+        var(--attachment-tile-radius) - var(--staged-row-plate-inset)
+      );
+    }
+
+    /* Its width comes from the field, never from its files: without the size
+       containment the files' total width sizes the centred empty-chat layout
+       around it and pushes the page sideways. */
+    :where(
+      [data-ui="attachment-tile-row"][data-scroll="true"],
+      [data-ui="composer-staged-area"][data-layout="row"]
+    ) {
+      --staged-row-fade-start: 0px;
+      --staged-row-fade-end: 0px;
+      container-type: inline-size;
+      flex-wrap: nowrap;
+      gap: var(--staged-row-gap);
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-x: contain;
+      margin-inline: calc(-1 * var(--staged-row-inset));
+      padding-inline: var(--staged-row-inset);
+      scroll-padding-inline: var(--staged-row-inset);
+      margin-block: calc(-1 * var(--staged-row-overhang));
+      padding-block: var(--staged-row-overhang);
+      -webkit-mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--staged-row-fade-start),
+        #000 calc(100% - var(--staged-row-fade-end)),
+        transparent
+      );
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--staged-row-fade-start),
+        #000 calc(100% - var(--staged-row-fade-end)),
+        transparent
+      );
+    }
+
+    :where(
+        [data-ui="attachment-tile-row"],
+        [data-ui="composer-staged-area"][data-layout="row"]
+      )[data-fade-start] {
+      --staged-row-fade-start: 28px;
+    }
+
+    :where(
+        [data-ui="attachment-tile-row"],
+        [data-ui="composer-staged-area"][data-layout="row"]
+      )[data-fade-end] {
+      --staged-row-fade-end: 28px;
+    }
+
+    :where([data-ui="composer-staged-area"][data-layout="row"])
+      > :is(
+        [data-ui="composer-context-lane"],
+        [data-ui="composer-staged-files"]
+      ),
+    :where([data-ui="composer-staged-area"][data-layout="row"])
+      [data-ui="composer-context-lane"] {
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+
+    :where([data-ui="attachment-tile-row"]) {
+      gap: var(--staged-row-gap);
+    }
+
+    :where([data-ui="attachment-tile-row"]) > * {
+      flex-shrink: 0;
+    }
+
+    :where([data-ui="attachment-tile-row"]) > [data-tile="document"] {
+      width: var(--attachment-tile-compact-doc-max-width);
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile"][data-media="document"] {
+      min-height: var(--staged-row-tile);
+      padding-block: 0;
+      padding-inline: var(--staged-row-plate-inset)
+        calc(var(--staged-row-remove-offset) + var(--staged-row-remove-size));
+      gap: 8px;
+    }
+
+    /* A recording that failed keeps its status and Retry within the row's
+       height: the status alone, without the words so far, over a smaller
+       Retry on a wider card. */
+    :where([data-ui="attachment-tile-row"])
+      > [data-tile="document"]:has([data-ui="attachment-tile-action"]) {
+      --attachment-tile-compact-doc-max-width: calc(
+        var(--staged-row-doc-width) * 1.5
+      );
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile"]:has(> [data-ui="attachment-tile-action"]) {
+      justify-content: center;
+      gap: 2px;
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile"]:has(> [data-ui="attachment-tile-action"])
+      [data-ui="attachment-tile-icon"] {
+      width: 24px;
+      height: 24px;
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile"]:has(> [data-ui="attachment-tile-action"])
+      [data-ui="attachment-tile-excerpt"] {
+      display: none;
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-action"] {
+      --staged-row-action-height: 24px;
+      align-self: flex-start;
+      min-height: 0;
+      height: var(--staged-row-action-height);
+      padding-inline: 8px;
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+
+    /* Drawn small, touched full size: it sits at the card's bottom left, so
+       its touch area stays clear of the remove control's at the top right. */
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile-action"]::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: calc(
+        (var(--staged-row-action-height) - var(--touch-target-min)) / 2
+      );
+      bottom: calc(
+        (var(--staged-row-action-height) - var(--touch-target-min)) / 2
+      );
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-icon"] {
+      width: 36px;
+      height: 36px;
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile-icon"]
+      > * {
+      width: 20px;
+      height: 20px;
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-name"] {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.125rem;
+    }
+
+    /* The ring keeps the circle apart from a picture of its own colour. */
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-remove"] {
+      top: var(--staged-row-remove-offset);
+      right: var(--staged-row-remove-offset);
+      width: var(--staged-row-remove-size);
+      height: var(--staged-row-remove-size);
+      border-width: 0;
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--theme-bg-primary) 70%, transparent),
+        0 1px 3px rgb(0 0 0 / 0.25);
+      opacity: 1;
+      background-color: color-mix(
+        in srgb,
+        var(--theme-fg-primary) 72%,
+        transparent
+      );
+      color: var(--theme-bg-primary);
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-remove"]:disabled {
+      opacity: 0.4;
+    }
+
+    /* A full touch target that stops halfway into the gap to the next tile;
+       what it gives up on the right it takes over the tile's own face. */
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-remove"]::before {
+      --staged-row-remove-reach: calc(
+        var(--staged-row-remove-offset) + var(--staged-row-gap) / 2
+      );
+      content: "";
+      position: absolute;
+      top: calc((var(--staged-row-remove-size) - var(--touch-target-min)) / 2);
+      bottom: calc(
+        (var(--staged-row-remove-size) - var(--touch-target-min)) / 2
+      );
+      right: calc(-1 * var(--staged-row-remove-reach));
+      left: calc(
+        var(--staged-row-remove-size) + var(--staged-row-remove-reach) -
+          var(--touch-target-min)
+      );
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-remove"] svg {
+      width: 12px;
+      height: 12px;
+    }
+  }
 }

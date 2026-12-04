@@ -1,11 +1,13 @@
 import { I18nProvider } from "@lingui/react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { messages as enMessages } from "@/locales/en/messages.json";
 
 import { FileAttachmentsPreview } from "./FileAttachmentsPreview";
+import { StagedAttachmentRowContext } from "./stagedAttachmentRow";
+import { ComposerContextArea } from "../Chat/ComposerContext/ComposerContextArea";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Messages } from "@lingui/core";
@@ -551,3 +553,179 @@ describe("inside the composer's shared staged area", () => {
     });
   });
 });
+
+describe("in the phone composer's staged row", () => {
+  const mixed = [
+    file("1", "spec.pdf"),
+    file("2", "beach.png", "https://example.invalid/beach"),
+    file("3", "notes.txt"),
+    file("4", "board.png", "https://example.invalid/board"),
+  ];
+  const tileOrder = (container: HTMLElement) =>
+    Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '[data-ui="attachment-tile-row"] > [data-tile]',
+      ),
+    ).map((tile) => tile.dataset.tile);
+
+  it("puts every file in one scrolling row in the order added, without the bulk row", async () => {
+    const { container } = await renderWithProviders(
+      <StagedAttachmentRowContext.Provider value>
+        <FileAttachmentsPreview
+          attachedFiles={mixed}
+          maxFiles={10}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+        />
+      </StagedAttachmentRowContext.Provider>,
+    );
+
+    const row = container.querySelector('[data-ui="attachment-tile-row"]');
+    expect(row).toHaveAttribute("data-scroll", "true");
+    expect(tileOrder(container)).toEqual([
+      "document",
+      "image",
+      "document",
+      "image",
+    ]);
+    expect(capturedCap(container)).toBeNull();
+    expect(screen.queryByText("4/10")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Remove all attachments" }),
+    ).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(4);
+  });
+
+  it("names a document by its type alone, without a size", async () => {
+    await renderWithProviders(
+      <StagedAttachmentRowContext.Provider value>
+        <FileAttachmentsPreview
+          attachedFiles={[
+            { ...file("1", "spec.pdf"), size: 2048 } as FileUploadItem,
+          ]}
+          maxFiles={10}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+        />
+      </StagedAttachmentRowContext.Provider>,
+    );
+    const meta = document.querySelector('[data-ui="attachment-tile-meta"]');
+    expect(meta).toHaveTextContent(/^PDF$/);
+  });
+
+  it("lets the shared area scroll the row and drops its height cap", async () => {
+    const { container } = await renderWithProviders(
+      <StagedAttachmentRowContext.Provider value>
+        <ComposerContextArea
+          items={[]}
+          hasFiles
+          files={
+            <FileAttachmentsPreview
+              attachedFiles={mixed}
+              maxFiles={10}
+              onRemoveFile={vi.fn()}
+              onRemoveAllFiles={vi.fn()}
+              sharedHeightCap
+            />
+          }
+        />
+      </StagedAttachmentRowContext.Provider>,
+    );
+    const area = container.querySelector('[data-ui="composer-staged-area"]');
+    expect(area).toHaveAttribute("data-layout", "row");
+    expect(area).not.toHaveAttribute("style");
+    expect(
+      container.querySelector('[data-ui="attachment-tile-row"]'),
+    ).not.toHaveAttribute("data-scroll");
+    expect(
+      screen.queryByRole("button", { name: "Remove all attachments" }),
+    ).toBeNull();
+  });
+});
+
+describe("the staged row's scroll", () => {
+  // jsdom lays nothing out: the row is 300 wide and its content 1000.
+  const scrolled = new WeakMap<Element, number>();
+  const stubbed = ["scrollWidth", "clientWidth", "scrollLeft"] as const;
+  const originals = stubbed.map(
+    (key) =>
+      [key, Object.getOwnPropertyDescriptor(Element.prototype, key)] as const,
+  );
+  beforeEach(() => {
+    Object.defineProperty(Element.prototype, "scrollWidth", {
+      configurable: true,
+      get: () => 1000,
+    });
+    Object.defineProperty(Element.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(Element.prototype, "scrollLeft", {
+      configurable: true,
+      get(this: Element) {
+        return scrolled.get(this) ?? 0;
+      },
+      set(this: Element, value: number) {
+        scrolled.set(this, Math.min(value, 700));
+      },
+    });
+  });
+  afterEach(() => {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) {
+        Object.defineProperty(Element.prototype, key, descriptor);
+      } else {
+        delete (Element.prototype as unknown as Record<string, unknown>)[key];
+      }
+    }
+  });
+
+  const area = (files: FileUploadItem[]) => (
+    <StagedAttachmentRowContext.Provider value>
+      <ComposerContextArea
+        items={[]}
+        hasFiles={files.length > 0}
+        fileCount={files.length}
+        files={
+          <FileAttachmentsPreview
+            attachedFiles={files}
+            maxFiles={10}
+            onRemoveFile={vi.fn()}
+            onRemoveAllFiles={vi.fn()}
+            sharedHeightCap
+          />
+        }
+      />
+    </StagedAttachmentRowContext.Provider>
+  );
+
+  it("scrolls the shared area to every file that arrives, not only the first", async () => {
+    const first = [file("1", "spec.pdf")];
+    const { container, rerender } = await renderWithProviders(area(first));
+    const row = container.querySelector<HTMLElement>(
+      '[data-ui="composer-staged-area"]',
+    )!;
+    expect(row).toHaveAttribute("data-fade-end", "true");
+    expect(row).not.toHaveAttribute("data-fade-start");
+
+    row.scrollLeft = 0;
+    rerender(
+      <I18nProvider i18n={(await import("@lingui/core")).i18n}>
+        <ThemeProvider
+          enableCustomTheme={false}
+          initialThemeMode="light"
+          persistThemeMode={false}
+        >
+          {area([...first, file("2", "notes.txt")])}
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    expect(row.scrollLeft).toBe(700);
+    expect(row).toHaveAttribute("data-fade-start", "true");
+    expect(row).not.toHaveAttribute("data-fade-end");
+  });
+});
+
+const capturedCap = (container: HTMLElement) =>
+  container.querySelector('[style*="attachment-tile-staged-max-height"]');
