@@ -1577,6 +1577,17 @@ msgid "officeAddin.powerpoint.changes.insertMany"
 msgstr "{count} Folien („{0}“, …) {place} einfügen"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+msgstr "{count} Folien („{0}“, …) {place} einfügen, jede auf ihrem eigenen Layout: {layouts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+msgstr "{count} Folien {place} einfügen, jede auf ihrem eigenen Layout: {layouts}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertManyUntitled"
 msgstr "{count} Folien {place} einfügen"
@@ -1596,6 +1607,11 @@ msgstr "eine Folie {place} einfügen (Layout {layout})"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.layout"
 msgstr "Folie {position} das Layout {layout} geben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layoutsOfMaster"
+msgstr "{layouts} (Folienmaster {master})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1631,6 +1647,21 @@ msgstr "Folie {position} ans Ende verschieben"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
 msgstr "Folie {position} an den Anfang verschieben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.footer"
+msgstr "Neue Folien erhalten die Fußzeile, die die Folien der Präsentation tragen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.noFooter"
+msgstr "Neue Folien erhalten keine Fußzeile, da die Folien der Präsentation keine tragen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.tidy"
+msgstr "Platzhalter, die die neuen Folien leer lassen, entfallen."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

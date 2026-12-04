@@ -8,9 +8,11 @@ import {
   readPowerPointSelection,
   readPowerPointSlide,
 } from "./powerpointReads";
+import { templateFileTool } from "./powerpointTemplateTool";
 import { slidePictureTool } from "./powerpointViewSlide";
 
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { TemplateFileUploadLimits } from "./powerpointTemplateTool";
 import type { SlidePictureLimits } from "./powerpointViewSlide";
 import type {
   ClientToolExecutionResult,
@@ -28,6 +30,7 @@ export const POWERPOINT_VIEW_SLIDE_TOOL = "powerpoint_view_slide";
 export const POWERPOINT_READ_LAYOUTS_TOOL = "powerpoint_read_layouts";
 export const POWERPOINT_SUBMIT_CHANGES_TOOL = "powerpoint_submit_changes";
 export const POWERPOINT_APPLY_CHANGES_TOOL = "powerpoint_apply_changes";
+export const POWERPOINT_TEMPLATE_FILE_TOOL = "powerpoint_template_file";
 
 const inclusionOff = (): Promise<ClientToolExecutionResult> =>
   Promise.resolve({ ok: false, error: "Presentation inclusion is off." });
@@ -37,7 +40,8 @@ const viewSlide = slidePictureTool();
 
 /**
  * The PowerPoint pane's tools: four reads, given `view` the slide picture, and where the host can
- * write the change submission with the server's apply call. A tool is registered only where the
+ * write the change submission with the server's apply call and, given `template`, the template
+ * file. A tool is registered only where the
  * host can do it, and listed to the server only for a send that included the presentation. It
  * stays listed for the rest of that turn, so a call made after the user turned inclusion off is
  * answered that inclusion is off instead of failing as unknown. The submission and its apply are
@@ -49,6 +53,7 @@ export function registerPowerPointClientTools({
   readEnabled,
   listed,
   view,
+  template,
 }: {
   support: PowerPointReadSupport;
   /** The presentation is included right now. */
@@ -60,6 +65,14 @@ export function registerPowerPointClientTools({
    * that takes pictures and uploads on.
    */
   view?: { listed: () => boolean; limits: () => SlidePictureLimits };
+  /**
+   * The open deck's master as a template file, where the pane writes and reads the file.
+   * `listed` is like the reads' and also needs uploads on.
+   */
+  template?: {
+    listed: () => boolean;
+    limits: () => TemplateFileUploadLimits;
+  };
 }): () => void {
   const tools: [string, boolean, ClientToolExecutor][] = [
     [
@@ -80,7 +93,7 @@ export function registerPowerPointClientTools({
     [
       POWERPOINT_READ_LAYOUTS_TOOL,
       support.slides,
-      (input) => readPowerPointLayouts(support, input),
+      (input, context) => readPowerPointLayouts(support, input, context),
     ],
   ];
   const unregister = tools
@@ -88,7 +101,8 @@ export function registerPowerPointClientTools({
     .map(([name, , read]) =>
       registerClientToolExecutor(
         name,
-        (input) => (readEnabled() ? read(input) : inclusionOff()),
+        (input, context) =>
+          readEnabled() ? read(input, context) : inclusionOff(),
         listed,
       ),
     );
@@ -104,6 +118,24 @@ export function registerPowerPointClientTools({
         POWERPOINT_APPLY_CHANGES_TOOL,
         createPowerPointApplyExecutor({ readEnabled }),
         writesListed,
+      ),
+    );
+  }
+  if (
+    support.writes &&
+    support.presentationFile &&
+    support.slides &&
+    template
+  ) {
+    const makeTemplate = templateFileTool({ support });
+    unregister.push(
+      registerClientToolExecutor(
+        POWERPOINT_TEMPLATE_FILE_TOOL,
+        (input, context) =>
+          readEnabled()
+            ? makeTemplate(input, context, template.limits())
+            : inclusionOff(),
+        template.listed,
       ),
     );
   }

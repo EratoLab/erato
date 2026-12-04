@@ -1,7 +1,7 @@
 import { buildPptx, group, line, ph, pic, sp } from "./pptxFixture";
 
 import type { FakeDeck, FakeLayout, FakeShape } from "./fakePowerPoint";
-import type { FixtureLayout } from "./pptxFixture";
+import type { FixtureLayout, FixtureSlide } from "./pptxFixture";
 
 /**
  * A fictive corporate master, "Aurelis": a logo and a short rule at the bottom, a bleed frame
@@ -233,11 +233,13 @@ function fileShape(spec: ShapeSpec): string {
 export function aurelisFile({
   master = 'hdr="0" dt="0"',
   layouts = {},
+  slides = [],
 }: {
   master?: string | null;
   layouts?: Record<string, Partial<Pick<FixtureLayout, "name" | "hf">>>;
+  slides?: FixtureSlide[];
 } = {}): Uint8Array {
-  return buildPptx([], {
+  return buildPptx(slides, {
     slideSize: { width: 960, height: 540 },
     masters: [
       {

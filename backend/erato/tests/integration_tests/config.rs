@@ -760,6 +760,64 @@ fn test_config_with_powerpoint_limits() {
     assert_eq!(limits.slides_per_inserted_file, Some(1));
     assert_eq!(limits.slide_pictures_per_answer, Some(20));
     assert_eq!(limits.layouts_per_read, None);
+    assert_eq!(limits.kb_per_template_picture, None);
+}
+
+#[test]
+fn test_config_with_powerpoint_template_and_insert_limits() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_LIMITS}\nkb_per_template_picture = 10240\nkb_template_pictures_total = 1\nkb_per_inserted_file = 51200\ntemplate_file_timeout_ms = 60000\n"
+    ));
+    let limits = &config
+        .integrations
+        .ms_office
+        .addin
+        .default_settings
+        .powerpoint_limits;
+    assert_eq!(limits.kb_per_template_picture, Some(10240));
+    assert_eq!(limits.kb_template_pictures_total, Some(1));
+    assert_eq!(limits.kb_per_inserted_file, Some(51200));
+    assert_eq!(limits.template_file_timeout_ms, Some(60000));
+}
+
+#[test]
+fn test_config_with_powerpoint_footer_limits_and_layout_role_weights() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_LIMITS}\ntemplate_copies_per_pane = 200\nfooter_evidence_slides = 1\nfooter_majority_percent = 99\ncharacters_per_footer = 2000\n[integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights]\ntype = 4\ntwo_bodies = 0\n"
+    ));
+    let settings = &config.integrations.ms_office.addin.default_settings;
+    let limits = &settings.powerpoint_limits;
+    assert_eq!(limits.template_copies_per_pane, Some(200));
+    assert_eq!(limits.footer_evidence_slides, Some(1));
+    assert_eq!(limits.footer_majority_percent, Some(99));
+    assert_eq!(limits.characters_per_footer, Some(2000));
+    let weights = &settings.powerpoint_layout_roles.weights;
+    assert_eq!(weights.layout_type, Some(4));
+    assert_eq!(weights.two_bodies, Some(0));
+    assert_eq!(weights.body, None);
+}
+
+#[test]
+fn test_config_with_powerpoint_layout_role_weight_out_of_range_is_invalid() {
+    for (line, error) in [
+        (
+            "picture = 101",
+            "`powerpoint_layout_roles.weights.picture` must be between 0 and 100",
+        ),
+        ("name = 3", "unknown field `name`"),
+    ] {
+        let config = format!(
+            "{MS_OFFICE_ADDIN_BASE}\n[integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights]\n{line}\n"
+        );
+        let panic =
+            std::panic::catch_unwind(|| ms_office_addin_config_from_toml(&config)).expect_err(line);
+        let message = panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()))
+            .unwrap_or_default();
+        assert!(message.contains(error), "{line}: {message}");
+    }
 }
 
 #[test]
@@ -782,6 +840,22 @@ fn test_config_with_powerpoint_limits_out_of_range_is_invalid() {
             "`powerpoint_limits.layouts_per_read` must be between 1 and 50",
         ),
         ("layouts_per_read = -1", "layouts_per_read"),
+        (
+            "kb_template_pictures_total = 10241",
+            "`powerpoint_limits.kb_template_pictures_total` must be between 1 and 10240",
+        ),
+        (
+            "kb_per_inserted_file = 0",
+            "`powerpoint_limits.kb_per_inserted_file` must be between 1 and 51200",
+        ),
+        (
+            "template_file_timeout_ms = 600001",
+            "`powerpoint_limits.template_file_timeout_ms` must be between 1 and 600000",
+        ),
+        (
+            "footer_majority_percent = 100",
+            "`powerpoint_limits.footer_majority_percent` must be between 1 and 99",
+        ),
         (
             "pictures_per_answer = 4",
             "unknown field `pictures_per_answer`",

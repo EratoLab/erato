@@ -1073,6 +1073,7 @@ fn build_frontend_environment_with(
         let word_apply = &default_settings.word_apply;
         let comment_writes = &default_settings.comment_writes;
         let powerpoint_limits = &default_settings.powerpoint_limits;
+        let role_weights = &default_settings.powerpoint_layout_roles.weights;
         let word_apply_host = |policy: MsOfficeAddinWordApplyPolicy| {
             serde_json::json!({
                 "in_place": policy.in_place,
@@ -1111,6 +1112,28 @@ fn build_frontend_environment_with(
                     "slides_per_inserted_file": powerpoint_limits.slides_per_inserted_file,
                     "slide_pictures_per_answer": powerpoint_limits.slide_pictures_per_answer,
                     "layouts_per_read": powerpoint_limits.layouts_per_read,
+                    "kb_per_template_picture": powerpoint_limits.kb_per_template_picture,
+                    "kb_template_pictures_total": powerpoint_limits.kb_template_pictures_total,
+                    "kb_per_inserted_file": powerpoint_limits.kb_per_inserted_file,
+                    "template_file_timeout_ms": powerpoint_limits.template_file_timeout_ms,
+                    "template_copies_per_pane": powerpoint_limits.template_copies_per_pane,
+                    "footer_evidence_slides": powerpoint_limits.footer_evidence_slides,
+                    "footer_majority_percent": powerpoint_limits.footer_majority_percent,
+                    "characters_per_footer": powerpoint_limits.characters_per_footer,
+                },
+                "powerpoint_layout_roles": {
+                    "weights": {
+                        "type": role_weights.layout_type,
+                        "body": role_weights.body,
+                        "agenda_grid": role_weights.agenda_grid,
+                        "two_bodies": role_weights.two_bodies,
+                        "big_title": role_weights.big_title,
+                        "field_under_title": role_weights.field_under_title,
+                        "picture": role_weights.picture,
+                        "chart_or_table": role_weights.chart_or_table,
+                        "free_area": role_weights.free_area,
+                        "order": role_weights.order,
+                    },
                 },
             }),
         );
@@ -2756,6 +2779,28 @@ mod tests {
                     "slides_per_inserted_file": null,
                     "slide_pictures_per_answer": null,
                     "layouts_per_read": null,
+                    "kb_per_template_picture": null,
+                    "kb_template_pictures_total": null,
+                    "kb_per_inserted_file": null,
+                    "template_file_timeout_ms": null,
+                    "template_copies_per_pane": null,
+                    "footer_evidence_slides": null,
+                    "footer_majority_percent": null,
+                    "characters_per_footer": null,
+                },
+                "powerpoint_layout_roles": {
+                    "weights": {
+                        "type": null,
+                        "body": null,
+                        "agenda_grid": null,
+                        "two_bodies": null,
+                        "big_title": null,
+                        "field_under_title": null,
+                        "picture": null,
+                        "chart_or_table": null,
+                        "free_area": null,
+                        "order": null,
+                    },
                 },
             }))
         );
@@ -2778,6 +2823,9 @@ mod tests {
         default_settings.comment_writes.max_rows.add = Some(10);
         default_settings.powerpoint_limits.changes_per_call = Some(80);
         default_settings.powerpoint_limits.slide_pictures_per_answer = Some(4);
+        default_settings.powerpoint_limits.kb_per_inserted_file = Some(8192);
+        default_settings.powerpoint_limits.footer_evidence_slides = Some(5);
+        default_settings.powerpoint_layout_roles.weights.layout_type = Some(4);
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
@@ -2807,6 +2855,28 @@ mod tests {
                     "slides_per_inserted_file": null,
                     "slide_pictures_per_answer": 4,
                     "layouts_per_read": null,
+                    "kb_per_template_picture": null,
+                    "kb_template_pictures_total": null,
+                    "kb_per_inserted_file": 8192,
+                    "template_file_timeout_ms": null,
+                    "template_copies_per_pane": null,
+                    "footer_evidence_slides": 5,
+                    "footer_majority_percent": null,
+                    "characters_per_footer": null,
+                },
+                "powerpoint_layout_roles": {
+                    "weights": {
+                        "type": 4,
+                        "body": null,
+                        "agenda_grid": null,
+                        "two_bodies": null,
+                        "big_title": null,
+                        "field_under_title": null,
+                        "picture": null,
+                        "chart_or_table": null,
+                        "free_area": null,
+                        "order": null,
+                    },
                 },
             }))
         );

@@ -25,6 +25,8 @@ const MAX_CHART_POINTS = 200;
 const MAX_SMART_ART_NODES = 200;
 const MAX_LABEL_CHARACTERS = 100;
 const MAX_NAME_CHARACTERS = 200;
+/** A layout placeholder's own text is kept to compare slides with, not to show. */
+const MAX_OWN_TEXT_CHARACTERS = 300;
 
 export interface PowerPointChartSeriesOut {
   name?: string;
@@ -894,7 +896,8 @@ export interface PptxLayoutShape {
   type: string;
   /**
    * `idx` is <p:ph idx>, 0 where absent as OOXML defaults it; `xmlType` is <p:ph type>, "obj" where
-   * absent. `text`: a footer's or date's own text, where it holds no field.
+   * absent. `text`: the placeholder's own text where it holds no field: a footer's or date's in
+   * full, any other's prompt cut to MAX_OWN_TEXT_CHARACTERS.
    */
   placeholder?: {
     type: string;
@@ -911,6 +914,8 @@ export interface PptxLayoutShape {
 }
 
 export interface PptxLayout {
+  /** The layout's part name in the package. */
+  part: string;
   name: string;
   /** <p:sldLayout type>, "cust" where absent. */
   type: string;
@@ -975,9 +980,12 @@ function layoutTreeShapes(
       const idx = numberAttribute(ph, "idx") ?? 0;
       const xmlType = ph?.getAttribute("type") ?? "obj";
       const base = PLACEHOLDER_TYPES[xmlType];
-      const own =
-        xmlType === "ftr" || xmlType === "dt"
-          ? textBody(child(el, P, "txBody"))
+      const own = ph ? textBody(child(el, P, "txBody")) : null;
+      const ownText =
+        own?.text && !own.hasField
+          ? xmlType === "ftr" || xmlType === "dt"
+            ? own.text
+            : capText(own.text, MAX_OWN_TEXT_CHARACTERS)
           : null;
       const type = ph
         ? ph.getAttribute("orient") === "vert"
@@ -1007,7 +1015,7 @@ function layoutTreeShapes(
                 key: placeholderKey(type, idx),
                 idx,
                 xmlType,
-                ...(own?.text && !own.hasField ? { text: own.text } : {}),
+                ...(ownText ? { text: ownText } : {}),
               },
             }
           : {}),
@@ -1060,6 +1068,7 @@ export async function readPptxLayouts(
       const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
       const hf = child(layoutRoot, P, "hf") ?? child(masterRoot, P, "hf");
       layouts.set(layoutEntry.getAttribute("id")!, {
+        part: layoutRel.target,
         ...layoutHead(layoutRoot),
         showMasterShapes: !isFalse(layoutRoot.getAttribute("showMasterSp")),
         shownFooters: hf
@@ -1107,35 +1116,75 @@ export function sameLayoutTwin(a: PptxLayoutTwin, b: PptxLayoutTwin): boolean {
   return a.name === b.name && a.type === b.type && set(a) === set(b);
 }
 
+/** The layout a slide of a file names. */
+export interface PptxSlideLayoutRef {
+  part: string;
+  /** Its id in its master's sldLayoutIdLst; null where the master does not list it. */
+  sldLayoutId: string | null;
+  twin: PptxLayoutTwin;
+}
+
 /** The layout each slide part names; null where the file gives it none. */
 export async function readPptxSlideLayouts(
   zip: OfficeZip,
   parts: readonly string[],
-): Promise<(PptxLayoutTwin | null)[]> {
-  const read = new Map<string, PptxLayoutTwin | null>();
-  const twins: (PptxLayoutTwin | null)[] = [];
+): Promise<(PptxSlideLayoutRef | null)[]> {
+  const layouts = new Map<string, PptxSlideLayoutRef | null>();
+  let ids: Map<string, string> | null = null;
+  /** Layout part to its sldLayoutId, over every master the presentation lists. */
+  const idOf = async (layoutPart: string) => {
+    if (!ids) {
+      ids = new Map();
+      const { root, rels } = await readPresentationPart(zip);
+      for (const entry of children(
+        child(root, P, "sldMasterIdLst"),
+        P,
+        "sldMasterId",
+      )) {
+        const master = rels.get(entry.getAttributeNS(R, "id") ?? "");
+        if (!master || master.external || !zip.has(master.target)) continue;
+        const masterRoot = (await readXml(zip, master.target)).documentElement;
+        const masterRels = await readRelationships(zip, master.target);
+        for (const layout of children(
+          child(masterRoot, P, "sldLayoutIdLst"),
+          P,
+          "sldLayoutId",
+        )) {
+          const rel = masterRels.get(layout.getAttributeNS(R, "id") ?? "");
+          const id = layout.getAttribute("id");
+          if (rel && !rel.external && id) ids.set(rel.target, id);
+        }
+      }
+    }
+    return ids.get(layoutPart) ?? null;
+  };
+  const refs: (PptxSlideLayoutRef | null)[] = [];
   for (const part of parts) {
     const target = relOfType(
       await readRelationships(zip, part),
       "slideLayout",
     )?.target;
-    if (target && !read.has(target)) {
+    if (target && !layouts.has(target)) {
       const root = zip.has(target)
         ? (await readXml(zip, target)).documentElement
         : null;
-      read.set(
+      layouts.set(
         target,
         root
-          ? layoutTwin({
-              ...layoutHead(root),
-              shapes: layoutTreeShapes(root, []),
-            })
+          ? {
+              part: target,
+              sldLayoutId: await idOf(target),
+              twin: layoutTwin({
+                ...layoutHead(root),
+                shapes: layoutTreeShapes(root, []),
+              }),
+            }
           : null,
       );
     }
-    twins.push(target ? (read.get(target) ?? null) : null);
+    refs.push(target ? (layouts.get(target) ?? null) : null);
   }
-  return twins;
+  return refs;
 }
 
 export async function readPptxSlide(
@@ -1159,6 +1208,34 @@ export async function readPptxSlide(
     unmodeled: context.unmodeled,
     shapes,
   };
+}
+
+export interface PptxSlidePlaceholder {
+  /** Office.js placeholder type. */
+  type: string;
+  text: string;
+  hasField: boolean;
+}
+
+/** A slide's top-level placeholders in tree order. */
+export async function readPptxSlidePlaceholders(
+  zip: OfficeZip,
+  part: string,
+): Promise<PptxSlidePlaceholder[]> {
+  const root = (await readXml(zip, part)).documentElement;
+  const tree = path(root, [P, "cSld"], [P, "spTree"]);
+  return children(tree, P, "sp").flatMap((sp) => {
+    const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
+    if (!ph) return [];
+    const base = PLACEHOLDER_TYPES[ph.getAttribute("type") ?? "obj"];
+    const type =
+      ph.getAttribute("orient") === "vert"
+        ? (VERTICAL_TYPES[base] ?? base)
+        : base;
+    return [
+      { type: type ?? "Unsupported", ...textBody(child(sp, P, "txBody")) },
+    ];
+  });
 }
 
 async function readNotes(

@@ -8,6 +8,29 @@ import type {
   ValidationWarning,
 } from "./powerpointChangeValidation";
 
+/** What a change does to the slides it creates beyond their phrases. */
+export type CardNote = "footer" | "noFooter" | "tidy";
+
+function noteText(note: CardNote): string {
+  switch (note) {
+    case "footer":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.footer",
+        message: "New slides get the footer the deck's slides carry.",
+      });
+    case "noFooter":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.noFooter",
+        message: "New slides get no footer, as the deck's slides carry none.",
+      });
+    case "tidy":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.tidy",
+        message: "Placeholders the new slides leave empty are left off.",
+      });
+  }
+}
+
 /** What the decision place shows for a change, and the kinds of operation it uses. */
 export interface PowerPointApprovalPreview {
   title: string;
@@ -20,6 +43,7 @@ const MAX_TITLE_CHARACTERS = 200;
 const MAX_SUMMARY_CHARACTERS = 500;
 const MAX_INTENT_CHARACTERS = 150;
 const MAX_QUOTE_CHARACTERS = 40;
+const MAX_LAYOUT_LIST_CHARACTERS = 120;
 
 const cap = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -132,19 +156,60 @@ function where(anchor: string, positions: ReadonlyMap<string, number>) {
   });
 }
 
+/** Layout names in order of first use, each with its count where it repeats. */
+function layoutList(layouts: readonly { name: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { name } of layouts) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return cap(
+    [...counts]
+      .map(([name, count]) => (count === 1 ? name : `${name} ×${count}`))
+      .join(", "),
+    MAX_LAYOUT_LIST_CHARACTERS,
+  );
+}
+
+/** In a deck with several masters, the layouts slides keep from their file name their master. */
+function ofMaster(
+  layouts: string,
+  masterId: string | undefined,
+  masters: ReadonlyMap<string, string>,
+): string {
+  if (masters.size < 2 || !masterId) return layouts;
+  const master = quote(masters.get(masterId) ?? "");
+  return t({
+    id: "officeAddin.powerpoint.changes.layoutsOfMaster",
+    message: `${layouts} (master ${master})`,
+  });
+}
+
 /** `short` leaves the titles out of the phrases for slides that go. */
 function phrase(
   op: DraftOp,
   positions: ReadonlyMap<string, number>,
   titles: ReadonlyMap<string, string | null>,
+  masters: ReadonlyMap<string, string>,
   short = false,
 ): string {
   switch (op.op) {
     case "insert_slides": {
       const place = where(op.anchor, positions);
-      const layout = op.layout.name;
+      const masterId = op.layouts[0]?.masterId;
+      const first = op.layouts[0]?.name ?? "";
+      const layout = op.ownLayouts ? ofMaster(first, masterId, masters) : first;
       const title = op.file.titles.find(Boolean);
       const count = op.file.slideCount;
+      if (count > 1 && op.ownLayouts) {
+        const layouts = ofMaster(layoutList(op.layouts), masterId, masters);
+        return title
+          ? t({
+              id: "officeAddin.powerpoint.changes.insertManyOwnLayouts",
+              message: `insert ${count} slides (“${quote(title)}”, …) ${place}, each on its own layout: ${layouts}`,
+            })
+          : t({
+              id: "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled",
+              message: `insert ${count} slides ${place}, each on its own layout: ${layouts}`,
+            });
+      }
       if (count === 1)
         return title
           ? t({
@@ -381,6 +446,7 @@ export function powerpointApprovalPreview({
   actions,
   presentationName,
   mac,
+  notes = [],
 }: {
   intent: string;
   ops: readonly DraftOp[];
@@ -390,6 +456,7 @@ export function powerpointApprovalPreview({
   actions: string[];
   presentationName: string;
   mac: boolean;
+  notes?: readonly CardNote[];
 }): { preview: PowerPointApprovalPreview; shown: ValidationWarning[] } {
   const positions = new Map(deck.slides.map((slide, i) => [slide.id, i + 1]));
   const titles = new Map(deck.slides.map((slide) => [slide.id, slide.title]));
@@ -408,9 +475,14 @@ export function powerpointApprovalPreview({
   const warningTexts = ranked.map((warning) =>
     powerpointWarningText(warning, positions.get(warning.slideId) ?? 0),
   );
-  const undo = powerpointUndoText(undoSteps, mac);
-  const full = ops.map((op) => phrase(op, positions, titles));
-  const short = ops.map((op) => phrase(op, positions, titles, true));
+  const undo = [
+    ...notes.map(noteText),
+    powerpointUndoText(undoSteps, mac),
+  ].join(" ");
+  const full = ops.map((op) => phrase(op, positions, titles, deck.masters));
+  const short = ops.map((op) =>
+    phrase(op, positions, titles, deck.masters, true),
+  );
   const compose = (
     phrases: readonly string[],
     kept: ReadonlySet<number>,

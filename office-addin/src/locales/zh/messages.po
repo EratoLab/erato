@@ -1303,6 +1303,17 @@ msgid "officeAddin.powerpoint.changes.insertMany"
 msgstr "{place}插入 {count} 张幻灯片（“{0}”等）"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+msgstr "{place}插入 {count} 张幻灯片（“{0}”等），各用其自身版式：{layouts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+msgstr "{place}插入 {count} 张幻灯片，各用其自身版式：{layouts}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertManyUntitled"
 msgstr "{place}插入 {count} 张幻灯片"
@@ -1322,6 +1333,11 @@ msgstr "{place}插入一张幻灯片（版式：{layout}）"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.layout"
 msgstr "将第 {position} 张幻灯片的版式设为 {layout}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layoutsOfMaster"
+msgstr "{layouts}（母版 {master}）"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1357,6 +1373,21 @@ msgstr "将第 {position} 张幻灯片移至末尾"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
 msgstr "将第 {position} 张幻灯片移至开头"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.footer"
+msgstr "新幻灯片使用演示文稿幻灯片所带的页脚。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.noFooter"
+msgstr "新幻灯片不带页脚，因为演示文稿的幻灯片都没有页脚。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.tidy"
+msgstr "新幻灯片中留空的占位符将被省略。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

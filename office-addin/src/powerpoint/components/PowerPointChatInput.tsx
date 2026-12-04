@@ -87,6 +87,8 @@ export function PowerPointChatInput({
   const viewEnabledRef = useRef(false);
   viewEnabledRef.current = viewPossible && modelTakesPictures;
   const lastSendViewRef = useRef(false);
+  const uploadEnabledRef = useRef(uploadEnabled);
+  uploadEnabledRef.current = uploadEnabled;
   const uploadLimitsRef = useRef({ maxFiles: 0, maxBytes: 0 });
   uploadLimitsRef.current = {
     maxFiles: chatInputProps.maxFiles,
@@ -102,6 +104,13 @@ export function PowerPointChatInput({
           listed: () =>
             !rerunRef?.current &&
             (lastSendViewRef.current || viewEnabledRef.current),
+          limits: () => uploadLimitsRef.current,
+        },
+        template: {
+          listed: () =>
+            !rerunRef?.current &&
+            uploadEnabledRef.current &&
+            (lastSendIncludedRef.current || readEnabledRef.current),
           limits: () => uploadLimitsRef.current,
         },
       }),

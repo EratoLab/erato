@@ -100,7 +100,8 @@ export type PowerPointChange =
       op: "insert_slides";
       fileId: string;
       afterSlideId: string;
-      applyLayoutId: string;
+      /** null: each slide keeps its own layout, mapped onto the deck's. */
+      applyLayoutId: string | null;
     }
   | {
       op: "replace_slide";
@@ -258,7 +259,11 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
   },
   edit_table: { slideId: "id", shapeId: "id", cells: "cells" },
   add_slide: { layoutId: "id", afterSlideId: "id", fill: "fill" },
-  insert_slides: { fileId: "id", afterSlideId: "id", applyLayoutId: "id" },
+  insert_slides: {
+    fileId: "id",
+    afterSlideId: "id",
+    applyLayoutId: "idOrNull",
+  },
   replace_slide: { slideId: "id", fileId: "id", applyLayoutId: "idOrNull" },
   delete_slide: { slideId: "id" },
   move_slide: { slideId: "id", afterSlideId: "id" },

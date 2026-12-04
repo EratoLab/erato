@@ -5,35 +5,48 @@ import {
 } from "./powerpointApprovalPreview";
 import {
   checkGeneratedFile,
+  opLayouts,
   readDeckState,
   validatePowerPointChanges,
 } from "./powerpointChangeValidation";
-import { predictedUndoSteps } from "./powerpointChangeWrite";
+import {
+  anchorSlideOf,
+  createdSlidePlans,
+  predictedUndoSteps,
+} from "./powerpointChangeWrite";
 import {
   parsePowerPointChanges,
   powerpointChangeActions,
   powerpointRecovery,
 } from "./powerpointChanges";
+import { noDeckFooters, readDeckFooters } from "./powerpointDeckFooters";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
-import { POWERPOINT_FILE_LIMITS } from "./powerpointFile";
+import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
+import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
 import {
   GROW_TO_FIT,
   isShapeChange,
   readEditTargets,
 } from "./powerpointShapeChanges";
 import { jsonBytes } from "./powerpointShapeRead";
+import { templateCopiesOf } from "./powerpointTemplateTool";
 
+import type { CardNote } from "./powerpointApprovalPreview";
 import type {
+  DeckFileLayout,
   DeckState,
+  DraftOp,
   FileCheck,
   ValidationWarning,
 } from "./powerpointChangeValidation";
+import type { CreatedSlidePlan } from "./powerpointChangeWrite";
 import type {
   PowerPointChangeCode,
   PowerPointChangeIssue,
 } from "./powerpointChanges";
+import type { DeckFooters } from "./powerpointDeckFooters";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
@@ -91,6 +104,92 @@ const reject = (
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
+
+/** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
+const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
+
+/** Every deck layout as the presentation file has it; empty where the file is not read. */
+async function readDeckFileLayouts(
+  support: PowerPointReadSupport,
+  deck: DeckState,
+  deadline: number,
+): Promise<Map<string, DeckFileLayout>> {
+  if (!support.presentationFile) return new Map();
+  const ids = new Map(
+    [...deck.layouts.keys()].flatMap((id) => {
+      const own = fileLayoutId(id);
+      return own ? [[own, id] as const] : [];
+    }),
+  );
+  try {
+    const { layouts } = await withPresentationFile(deadline, (zip) =>
+      readPptxLayouts(zip, [...ids.keys()]),
+    );
+    return new Map(
+      [...layouts].flatMap(([own, layout]) => {
+        const id = ids.get(own);
+        return id
+          ? [
+              [
+                id,
+                {
+                  part: layout.part,
+                  sldLayoutId: own,
+                  name: layout.name,
+                  twin: layoutTwin(layout),
+                },
+              ] as const,
+            ]
+          : [];
+      }),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+/** What the card says about created slides beyond their phrases: footers and the tidy-up. */
+function cardNotes(plans: readonly CreatedSlidePlan[]): CardNote[] {
+  const notes: CardNote[] = [];
+  if (plans.some(({ footer }) => footer && "write" in footer))
+    notes.push("footer");
+  else if (plans.some(({ footer }) => footer && "leaveOff" in footer))
+    notes.push("noFooter");
+  if (plans.some(({ leftOff }) => leftOff)) notes.push("tidy");
+  return notes;
+}
+
+/**
+ * The live footers of the masters slides are created on, where the file says the slides' footer
+ * holds a field: that one is kept, as plain text would replace the field.
+ */
+async function readCreatedFooters(
+  ops: readonly DraftOp[],
+  before: readonly string[],
+  analyses: ReadonlyMap<string, LayoutAnalysis>,
+): Promise<DeckFooters> {
+  const created = ops.flatMap((op) =>
+    op.op === "add_slide" ||
+    op.op === "insert_slides" ||
+    op.op === "replace_slide"
+      ? [op]
+      : [],
+  );
+  const footers = await readDeckFooters(
+    new Set(created.flatMap((op) => opLayouts(op).map((l) => l.masterId))),
+    new Set(created.flatMap((op) => anchorSlideOf(op, before) ?? [])),
+  );
+  for (const analysis of analyses.values()) {
+    const master = footers.masters.get(analysis.master.id);
+    if (
+      master &&
+      analysis.masterFooter?.kind === "keep" &&
+      analysis.masterFooter.field
+    )
+      master.decision = analysis.masterFooter;
+  }
+  return footers;
+}
 
 export interface PowerPointSubmissionDeps {
   support: PowerPointReadSupport;
@@ -184,7 +283,7 @@ export function createPowerPointSubmissionExecutor({
         case "change_layout":
           return [change.layoutId];
         case "insert_slides":
-          return [change.applyLayoutId];
+          return change.applyLayoutId === null ? [] : [change.applyLayoutId];
         case "replace_slide":
           return [
             change.applyLayoutId ??
@@ -222,17 +321,44 @@ export function createPowerPointSubmissionExecutor({
     }
     if (context.signal?.aborted) return { ok: false, error: "Stopped." };
 
+    const keepsOwnLayouts = changes.some(
+      (change) =>
+        change.op === "insert_slides" && change.applyLayoutId === null,
+    );
     const validated = validatePowerPointChanges({
       changes,
       deck,
       analyses,
       files,
       targets,
+      templates: keepsOwnLayouts ? templateCopiesOf(context.chatId) : [],
+      deckFile: keepsOwnLayouts
+        ? await readDeckFileLayouts(support, deck, deadline)
+        : new Map(),
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides } = validated;
+    // The layouts slides keep from their file are known only now; their analyses serve the checks.
+    const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
+    if (mapped.some((id) => !analyses.has(id)))
+      try {
+        analyses = await layoutAnalyses(
+          support,
+          [...new Set([...analyses.keys(), ...mapped])],
+          deadline,
+          layoutAnalysesForRequest(context.messageId),
+        );
+      } catch {
+        // The checks after the write go without frames for those layouts.
+      }
     const before = deck.slides.map((slide) => slide.id);
-    const undoSteps = predictedUndoSteps(ops, before);
+    let footers = noDeckFooters();
+    try {
+      footers = await readCreatedFooters(ops, before, analyses);
+    } catch {
+      // Created slides keep their footers as PowerPoint made them.
+    }
+    const undoSteps = predictedUndoSteps(ops, before, analyses, footers);
     const positions = new Map(before.map((id, i) => [id, i + 1]));
     const modelWarnings: string[] = [];
     for (const warning of warnings) {
@@ -252,6 +378,7 @@ export function createPowerPointSubmissionExecutor({
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
+      notes: cardNotes(createdSlidePlans(ops, before, analyses, footers)),
     });
     // Only an overlap the card named counts as approved knowingly.
     for (const op of ops)
@@ -264,7 +391,7 @@ export function createPowerPointSubmissionExecutor({
             : [],
         );
     const used = new Set([
-      ...ops.flatMap((op) => ("layout" in op ? [op.layout.id] : [])),
+      ...ops.flatMap(opLayouts).map(({ id }) => id),
       ...[...editedSlides.values()].map((slide) => slide.layoutId),
     ]);
     rememberPowerPointChange({
@@ -294,6 +421,7 @@ export function createPowerPointSubmissionExecutor({
         (sum, op) => sum + ("file" in op ? op.file.bytes : 0),
         0,
       ),
+      footers,
     });
     return {
       ok: true,
