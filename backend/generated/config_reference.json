@@ -4186,6 +4186,30 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.changes_per_call": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.layouts_per_read": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.slide_pictures_per_answer": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.slides_per_inserted_file": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "integrations.ms_office.addin.default_settings.word_apply.mac.in_place": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

@@ -6,6 +6,7 @@ import {
   readAllLayouts,
   readShapes,
 } from "./powerpointLayouts";
+import { powerpointLimit } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
@@ -83,7 +84,9 @@ export interface PowerPointApplyResult {
   slides?: PowerPointSlideReport[];
 }
 
-const MAX_LISTED = 30;
+/** A call at its limit gets one entry per operation. */
+const listed = <T>(items: readonly T[]) =>
+  items.slice(0, powerpointLimit("changes_per_call"));
 const MAX_CHECKS = 10;
 const SAME_BOX_PT = 1;
 
@@ -368,7 +371,7 @@ export async function writePowerPointChange(
           return {
             status: "stale",
             reason: "deck_changed",
-            left_out: leftOut.slice(0, MAX_LISTED),
+            left_out: listed(leftOut),
           };
         if (signal?.aborted) return { status: "failed", reason: "stopped" };
 
@@ -857,8 +860,8 @@ async function verify(
   return {
     status,
     verified,
-    changed: changed.slice(0, MAX_LISTED),
-    left_out: leftOut.slice(0, MAX_LISTED),
+    changed: listed(changed),
+    left_out: listed(leftOut),
     warnings,
     undo_steps: undoSteps,
     needs_follow_up: !verified || followUp,
@@ -867,6 +870,6 @@ async function verify(
       : verified
         ? null
         : "not_verified",
-    slides: reports.slice(0, MAX_LISTED),
+    slides: listed(reports),
   };
 }

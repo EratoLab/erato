@@ -743,6 +743,62 @@ fn test_config_with_comment_row_cap_out_of_range_is_invalid() {
     ));
 }
 
+const POWERPOINT_LIMITS: &str = "[integrations.ms_office.addin.default_settings.powerpoint_limits]";
+
+#[test]
+fn test_config_with_powerpoint_limits() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_LIMITS}\nchanges_per_call = 200\nslides_per_inserted_file = 1\nslide_pictures_per_answer = 20\n"
+    ));
+    let limits = &config
+        .integrations
+        .ms_office
+        .addin
+        .default_settings
+        .powerpoint_limits;
+    assert_eq!(limits.changes_per_call, Some(200));
+    assert_eq!(limits.slides_per_inserted_file, Some(1));
+    assert_eq!(limits.slide_pictures_per_answer, Some(20));
+    assert_eq!(limits.layouts_per_read, None);
+}
+
+#[test]
+fn test_config_with_powerpoint_limits_out_of_range_is_invalid() {
+    for (line, error) in [
+        (
+            "changes_per_call = 201",
+            "`powerpoint_limits.changes_per_call` must be between 1 and 200",
+        ),
+        (
+            "slides_per_inserted_file = 0",
+            "`powerpoint_limits.slides_per_inserted_file` must be between 1 and 100",
+        ),
+        (
+            "slide_pictures_per_answer = 21",
+            "`powerpoint_limits.slide_pictures_per_answer` must be between 1 and 20",
+        ),
+        (
+            "layouts_per_read = 51",
+            "`powerpoint_limits.layouts_per_read` must be between 1 and 50",
+        ),
+        ("layouts_per_read = -1", "layouts_per_read"),
+        (
+            "pictures_per_answer = 4",
+            "unknown field `pictures_per_answer`",
+        ),
+    ] {
+        let config = format!("{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_LIMITS}\n{line}\n");
+        let panic =
+            std::panic::catch_unwind(|| ms_office_addin_config_from_toml(&config)).expect_err(line);
+        let message = panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()))
+            .unwrap_or_default();
+        assert!(message.contains(error), "{line}: {message}");
+    }
+}
+
 #[test]
 fn test_config_with_ms_office_addin_launch_events() {
     let config = ms_office_addin_config_from_toml(
@@ -4100,12 +4156,24 @@ fn more_steps_key_points_to_a_top_level_argument() {
 }
 
 #[test]
-#[should_panic(expected = "max_calls_per_message must be 1–20")]
+#[should_panic(expected = "max_calls_per_message must be 1–50")]
 fn max_calls_per_message_is_bounded() {
     migrate_config_with_action_facets(&CHAINED_APPLY.replace(
         "follows_tool = \"editor/submit_draft\"",
-        "follows_tool = \"editor/submit_draft\"\nmax_calls_per_message = 21",
+        "follows_tool = \"editor/submit_draft\"\nmax_calls_per_message = 51",
     ));
+}
+
+#[test]
+fn max_calls_per_message_takes_up_to_50() {
+    let config = migrate_config_with_action_facets(&CHAINED_APPLY.replace(
+        "follows_tool = \"editor/submit_draft\"",
+        "follows_tool = \"editor/submit_draft\"\nmax_calls_per_message = 50",
+    ));
+    assert_eq!(
+        config.client_tools.tools["apply"].max_calls_per_message(),
+        50
+    );
 }
 
 #[test]

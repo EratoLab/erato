@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   fakePngBase64,
@@ -6,6 +6,7 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import { readPowerPointSlide } from "../powerpointReads";
 import { runPowerPoint } from "../powerpointRun";
@@ -30,6 +31,7 @@ vi.mock("@erato/frontend/library", async () => {
   });
 });
 
+beforeEach(() => setPowerPointLimits({ slide_pictures_per_answer: 3 }));
 afterEach(() => {
   removeFakePowerPoint();
   mocks.fetchUploadFile.mockReset();
@@ -158,7 +160,25 @@ describe("powerpoint_view_slide", () => {
     expect(host.runs).toBe(0);
   });
 
-  it("makes at most three pictures in one turn and refuses the fourth in words the model can act on", async () => {
+  it("makes six pictures in one turn where the deployment sets no limit, and names the limit when it refuses", async () => {
+    setPowerPointLimits({ slide_pictures_per_answer: undefined });
+    installFakePowerPoint(deck());
+    const { upload } = uploads();
+    const tool = slidePictureTool(upload);
+    for (let i = 0; i < 6; i++)
+      await expect(
+        tool({ slideId: "257#" }, context(), LIMITS),
+      ).resolves.toMatchObject({ ok: true });
+    await expect(tool({ slideId: "256#" }, context(), LIMITS)).resolves.toEqual(
+      {
+        ok: false,
+        error:
+          "No picture was made: this turn already asked for 6 slide pictures, the most one turn may ask for.",
+      },
+    );
+  });
+
+  it("makes at most the deployment's pictures in one turn and refuses the next in words the model can act on", async () => {
     installFakePowerPoint(deck());
     const { upload } = uploads();
     const tool = slidePictureTool(upload);

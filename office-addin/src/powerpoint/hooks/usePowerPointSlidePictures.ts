@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useModelTakesSlidePictures } from "./useModelTakesSlidePictures";
 import {
-  MAX_SLIDE_PICTURES,
+  MAX_SLIDE_PICTURES_PER_ADD,
   renderSelectedSlidePictures,
 } from "../utils/powerpointSlidePicture";
 
@@ -210,7 +210,7 @@ export function usePowerPointSlidePictures({
       }),
     });
     const result = await renderSelectedSlidePictures({
-      limit: Math.min(MAX_SLIDE_PICTURES, room),
+      limit: Math.min(MAX_SLIDE_PICTURES_PER_ADD, room),
     });
     // Nothing is uploaded yet, so a chat switch leaves nothing behind.
     if (!mountedRef.current || !sameChat()) return;

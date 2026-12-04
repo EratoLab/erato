@@ -9,6 +9,7 @@ import {
   MAX_ZONE_TEXT,
   MAX_ZONES,
 } from "./powerpointLayoutFrame";
+import { powerpointLimit } from "./powerpointLimits";
 import {
   layoutTwin,
   readPptxLayouts,
@@ -41,7 +42,6 @@ import type {
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
-const MAX_DETAIL_LAYOUTS = 8;
 const MAX_NAME_CHARACTERS = 60;
 const MAX_REASON_CHARACTERS = 200;
 /** Room the continuation fields take beside a full page. */
@@ -295,7 +295,7 @@ function listPage(
       ? TYPE_KEY
       : "This PowerPoint version does not tell placeholder types: counts only.",
     masters: listed,
-    next: `For each placeholder's key, name, type and box, and each layout's frame for the design tools, call again with up to ${MAX_DETAIL_LAYOUTS} layoutIds.`,
+    next: `For each placeholder's key, name, type and box, and each layout's frame for the design tools, call again with up to ${powerpointLimit("layouts_per_read")} layoutIds.`,
   };
   let index = 0;
   const items = masters.flatMap(
@@ -826,11 +826,12 @@ function parseInput(
       ),
     };
   const ids = [...new Set(value as string[])];
-  if (ids.length > MAX_DETAIL_LAYOUTS)
+  const max = powerpointLimit("layouts_per_read");
+  if (ids.length > max)
     return {
       error: invalid(
         "/layoutIds",
-        `At most ${MAX_DETAIL_LAYOUTS} layoutIds per call; ask for the rest in another call.`,
+        `At most ${max} layoutIds per call; ask for the rest in another call.`,
       ),
     };
   return { layoutIds: ids.length > 0 ? ids : null, startLayout: start };

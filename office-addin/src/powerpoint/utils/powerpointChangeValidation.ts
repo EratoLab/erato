@@ -1,4 +1,4 @@
-import { END, START } from "./powerpointChanges";
+import { END, MAX_POWERPOINT_ISSUES, START } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import {
   placeholdersOf,
@@ -6,6 +6,7 @@ import {
   readAllLayouts,
   readShapes,
 } from "./powerpointLayouts";
+import { powerpointLimit } from "./powerpointLimits";
 import {
   readPptxLayouts,
   readPptxSlide,
@@ -45,10 +46,9 @@ import type {
 } from "./powerpointShapeChanges";
 import type { SlidePlacement } from "./powerpointSlideOrder";
 
-/** Pane limits for an inserted file; 5 MB of PPTX is about 6.7 MB of base64 in one request. */
+/** 5 MB of PPTX is about 6.7 MB of base64 in one request. */
 export const POWERPOINT_INSERT_LIMITS = {
   maxFileBytes: 5 * 1024 * 1024,
-  maxSlides: 20,
 };
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
@@ -212,7 +212,7 @@ export async function checkGeneratedFile(
     if (list.length === 0) return notPptx;
     const { slideSize } = await readPptxLayouts(zip, []);
     const parts = list
-      .slice(0, POWERPOINT_INSERT_LIMITS.maxSlides)
+      .slice(0, powerpointLimit("slides_per_inserted_file"))
       .map(({ part }) => part);
     const layouts = await readPptxSlideLayouts(zip, parts).catch(() => []);
     const titles: string[] = [];
@@ -378,7 +378,8 @@ function keyedPlaceholders(placeholders: readonly LayoutPlaceholder[]) {
 
 /**
  * Checks the parsed operations against the live deck, its layouts and the downloaded files, and
- * reports every error it finds (at most 16). Every slide reference means the deck before the change.
+ * reports every error it finds, up to MAX_POWERPOINT_ISSUES. Every slide reference means the deck
+ * before the change.
  */
 export function validatePowerPointChanges({
   changes,
@@ -395,7 +396,8 @@ export function validatePowerPointChanges({
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
-    if (issues.length < 16) issues.push({ path, code, message });
+    if (issues.length < MAX_POWERPOINT_ISSUES)
+      issues.push({ path, code, message });
   };
   const slides = new Map(
     deck.slides.map((slide, i) => [slide.id, { slide, position: i + 1 }]),
@@ -467,7 +469,7 @@ export function validatePowerPointChanges({
       return undefined;
     }
     const { file } = check;
-    const { maxSlides } = POWERPOINT_INSERT_LIMITS;
+    const maxSlides = powerpointLimit("slides_per_inserted_file");
     if (oneSlide ? file.slideCount !== 1 : file.slideCount > maxSlides) {
       add(
         path,

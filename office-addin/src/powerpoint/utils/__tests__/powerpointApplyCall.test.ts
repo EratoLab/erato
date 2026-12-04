@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -27,6 +28,7 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import {
   createPowerPointApplyExecutor,
@@ -420,6 +422,32 @@ describe("powerpoint_apply_changes", () => {
       changed: ["slide 3: layout Title and wide text", "slide 2: moved from 4"],
     });
     expect(receipt.undo_steps).toBe(1);
+  });
+
+  it("lists as many changes as one call may hold", async () => {
+    onTestFinished(setPowerPointLimits({ changes_per_call: 2 }));
+    const files = chatFiles({ f: { titles: ["Intake A", "Intake B", "C"] } });
+    const deck = boardDeck({ insertedSlides: files.insertedSlides });
+    const { apply } = setup(deck);
+    await stage(
+      deck,
+      [
+        {
+          op: "insert_slides",
+          fileId: "f",
+          afterSlideId: S2,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ],
+      { download: files.download },
+    );
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(deck.slides).toHaveLength(7);
+    expect(done.changed).toEqual([
+      "slide 3 (new): inserted, layout Title, subline and content",
+      "slide 4 (new): inserted, layout Title, subline and content",
+    ]);
+    expect(done.slides).toHaveLength(2);
   });
 
   it("writes nothing when a slide the change names went since the check", async () => {

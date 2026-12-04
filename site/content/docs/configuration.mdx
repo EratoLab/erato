@@ -4545,6 +4545,45 @@ modify = "copy"
 assistant_author = false
 ```
 
+##### `integrations.ms_office.addin.default_settings.powerpoint_limits`
+
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.changes_per_call */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.slides_per_inserted_file */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.slide_pictures_per_answer */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.layouts_per_read */}
+
+Limits of the PowerPoint pane, which users cannot change. Raise them for long
+decks. The pane names the active value whenever it refuses a call over it, and
+`powerpoint_read_layouts` names its value in the list's `next`, so a tool
+description needs no number.
+
+- `changes_per_call`: operations in one `powerpoint_submit_changes` call, 1 to
+  200. Default 50, so a change that touches each slide of a 40-slide deck once
+  fits one call. The apply result lists that many changed and new slides.
+- `slides_per_inserted_file`: slides in the file of one `insert_slides`
+  operation, 1 to 100. Default 40. A file stays limited to 5 MB.
+- `slide_pictures_per_answer`: pictures `powerpoint_view_slide` makes in one
+  answer, failed renders included, 1 to 20. Default 6, about 3,000 to 5,000
+  tokens of pictures. The message's file limit applies when it is lower.
+- `layouts_per_read`: layout ids one `powerpoint_read_layouts` call reads in
+  detail, 1 to 50. Default 8. Layouts past the 20 KB result go to
+  `nextLayoutIds` either way.
+
+How many changes one answer applies is the apply tool's
+`client_tools.tools.<key>.max_calls_per_message`.
+
+**Default value:** `{}`
+
+**Type:** `object`
+
+**Example:**
+
+```toml
+[integrations.ms_office.addin.default_settings.powerpoint_limits]
+changes_per_call = 80
+slide_pictures_per_answer = 10
+```
+
 ##### `integrations.ms_office.addin.favicon_path`
 
 {/* erato_toml_config_key: integrations.ms_office.addin.favicon_path */}
@@ -8700,7 +8739,7 @@ client_actions = ["editor.apply_draft"]
 - **`approval`** _(default: `"user_decision"`)_ - `user_decision` follows the user's Ask, Always or Never for the tool; a server-called tool asks while the user has stored none. `every_call` asks on every call and never offers Always. `none` runs without asking and is left out of the user's settings; a server-called tool cannot use it. `every_call` and `none` cannot be combined with `child_access = "read"`.
 - **`client_actions`** _(default: `[]`)_ - The action facet action ids the tool carries out. An action facet whose `client_actions_always_ask` lists one the call uses makes that call ask every time in that facet. An id belongs to at most one server-called tool.
 - **`follows_tool`** _(default: none)_ - Qualified name of a configured submission tool. The server calls this tool once for each accepted call of that submission, through this tool's approval. At most one tool follows a submission; only a `called_by = "server"` tool can set it. Without a tool that follows it, acceptance ends generation as before. A config that still has a `submission.apply` table does not load.
-- **`max_calls_per_message`** _(default: 5, range: 1–20)_ - Calls of the following tool per answer, whatever their outcome. A submission after the last one is refused before it reaches the client, and the model is told to say what is left. Only with `follows_tool`.
+- **`max_calls_per_message`** _(default: 5, range: 1–50)_ - Calls of the following tool per answer, whatever their outcome. A submission after the last one is refused before it reaches the client, and the model is told to say what is left. Only with `follows_tool`.
 - **`invalidated_read_tools`** _(default: the followed submission's `recovery_read_tools`)_ - Read tools of the submission's namespace whose results describe the state an applied change replaced. When the answer goes on after a call, their earlier results in it reach the model shortened to their `replay` receipt; the stored results stay complete. Tools without a `replay` table are never shortened. Only with `follows_tool`.
 
 After the apply's result the answer ends without another model request, unless
