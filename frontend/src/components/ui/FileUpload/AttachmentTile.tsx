@@ -442,7 +442,9 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
         )}
       </span>
     ) : (
-      <AttachmentTileTitle>{filename}</AttachmentTileTitle>
+      <AttachmentTileTitle data-ui="attachment-tile-name">
+        {filename}
+      </AttachmentTileTitle>
     );
 
   const imageProps: React.ImgHTMLAttributes<HTMLImageElement> = {
@@ -694,6 +696,7 @@ export const AttachmentTile: React.FC<AttachmentTileProps> = ({
         } as React.CSSProperties
       }
       data-filetype={fileType}
+      data-tile={isMedia ? "image" : "document"}
     >
       {content}
 

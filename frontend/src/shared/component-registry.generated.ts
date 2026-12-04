@@ -260,6 +260,9 @@ export type { GroupedFileAttachmentsPreviewProps } from "@/components/ui/FileUpl
 export type { GroupedFileAttachmentsPreviewRenderers } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
 export type { GroupedFileAttachmentsPreviewState } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
 export type { ThreadMessageAttachmentItem } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
+export { StagedAttachmentRowContext } from "@/components/ui/FileUpload/stagedAttachmentRow";
+export { useStagedAttachmentRow } from "@/components/ui/FileUpload/stagedAttachmentRow";
+export { useStagedRowScroll } from "@/components/ui/FileUpload/stagedAttachmentRow";
 export { ThreadMessageCard } from "@/components/ui/FileUpload/ThreadMessageCard";
 export type { ThreadMessageCardPresentation } from "@/components/ui/FileUpload/ThreadMessageCard";
 export type { ThreadMessageCardProps } from "@/components/ui/FileUpload/ThreadMessageCard";

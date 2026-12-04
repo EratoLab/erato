@@ -238,6 +238,7 @@ import { BudgetWarning } from "../Feedback/ChatWarnings/BudgetWarning";
 import { ConnectionWarning } from "../Feedback/ChatWarnings/ConnectionWarning";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
 import { getFileType } from "../FileUpload/FilePreviewBase";
+import { StagedAttachmentRowContext } from "../FileUpload/stagedAttachmentRow";
 import { toast } from "../Toast/toast";
 import { useToastStore } from "../Toast/toastStore";
 
@@ -4713,18 +4714,21 @@ export const ChatInput = ({
           {(() => {
             const StagedAttachments =
               ChatInputAttachmentPreview ?? FileAttachmentsPreview;
+            const Row = StagedAttachmentRowContext.Provider;
             if (contextItems === undefined) {
               return (
-                <StagedAttachments
-                  attachedFiles={stagedFiles}
-                  maxFiles={maxFiles}
-                  onRemoveFile={handleRemoveFileById}
-                  onRemoveAllFiles={handleRemoveAllFilesWithTokenReset}
-                  onFilePreview={onFilePreview}
-                  disabled={composeLocked}
-                  showFileTypes={showFileTypes}
-                  audioTranscription={audioTranscriptionControls}
-                />
+                <Row value={isNarrowTouchScreen}>
+                  <StagedAttachments
+                    attachedFiles={stagedFiles}
+                    maxFiles={maxFiles}
+                    onRemoveFile={handleRemoveFileById}
+                    onRemoveAllFiles={handleRemoveAllFilesWithTokenReset}
+                    onFilePreview={onFilePreview}
+                    disabled={composeLocked}
+                    showFileTypes={showFileTypes}
+                    audioTranscription={audioTranscriptionControls}
+                  />
+                </Row>
               );
             }
             const someClaimed = claimedFileIds.size > 0;
@@ -4742,24 +4746,26 @@ export const ChatInput = ({
               audioTranscription: audioTranscriptionControls,
             };
             return (
-              <ComposerContextArea
-                items={laneItems ?? contextItems}
-                hasFiles={slotFiles.length > 0}
-                onFocusComposer={focusInput}
-                onRemoveClaimedFiles={removeClaimedFiles}
-                files={
-                  ChatInputAttachmentPreview ? (
-                    <ChatInputAttachmentPreview {...slotProps} />
-                  ) : (
-                    <FileAttachmentsPreview
-                      {...slotProps}
-                      stagedCount={
-                        someClaimed ? attachedFiles.length : undefined
-                      }
-                    />
-                  )
-                }
-              />
+              <Row value={isNarrowTouchScreen}>
+                <ComposerContextArea
+                  items={laneItems ?? contextItems}
+                  hasFiles={slotFiles.length > 0}
+                  onFocusComposer={focusInput}
+                  onRemoveClaimedFiles={removeClaimedFiles}
+                  files={
+                    ChatInputAttachmentPreview ? (
+                      <ChatInputAttachmentPreview {...slotProps} />
+                    ) : (
+                      <FileAttachmentsPreview
+                        {...slotProps}
+                        stagedCount={
+                          someClaimed ? attachedFiles.length : undefined
+                        }
+                      />
+                    )
+                  }
+                />
+              </Row>
             );
           })()}
 

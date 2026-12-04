@@ -1473,18 +1473,20 @@ body:has(.app-viewport) {
   );
   padding-block: var(--theme-spacing-input-compact-padding-x);
   /* Up to a capsule. A larger theme radius would make a taller composer a
-     stadium. */
-  border-radius: min(
+     stadium. A variable too, so the staged files' corners follow it. */
+  --chat-input-radius: min(
     var(--theme-radius-input),
     var(--chat-input-capsule-radius)
   );
+  border-radius: var(--chat-input-radius);
 }
 
 /* With system glass the platform's capsule, whatever the theme's radius; it
    keeps those ends when the text grows to more lines. */
 :where(html[data-system-glass]:not([data-theme-shapes="theme"]))
   [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
-  border-radius: var(--chat-input-capsule-radius);
+  --chat-input-radius: var(--chat-input-capsule-radius);
+  border-radius: var(--chat-input-radius);
 }
 
 /* One text line (1.5rem) as tall as the buttons beside it. Audio mode's state
@@ -3095,4 +3097,177 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
   padding: 1rem;
   border-radius: var(--settings-group-radius);
   background-color: var(--theme-bg-primary);
+}
+
+/* Staged files in the composer on a phone held in the hand, as the iOS chat
+   apps draw them: one row above the text that swipes sideways, never wraps
+   and never grows the composer (stagedAttachmentRow decides the structure).
+   Every tile is one height: pictures are squares, documents equal cards with
+   the name on up to two lines and the type under it, and the remove control
+   is a filled circle inside the corner with a 44 pt touch area. The corners
+   sit concentric with the field's. Pixels, like the tap sizes: the tiles
+   keep their size under Erato's text size setting. Weighted like the hooks
+   alone, so a theme.css rule on a hook still wins. */
+@media (max-width: 639.98px) {
+  @media not all and (hover: hover) and (pointer: fine) {
+    :where(
+      [data-ui="attachment-tile-row"],
+      [data-ui="composer-staged-area"][data-layout="row"]
+    ) {
+      --staged-row-tile: 64px;
+      --staged-row-inset: var(--theme-spacing-input-compact-padding-x);
+      --theme-layout-attachment-tile-compact-media-size: var(--staged-row-tile);
+      --theme-layout-attachment-tile-compact-doc-max-width: 176px;
+      --theme-layout-composer-context-chip-height: var(--staged-row-tile);
+      /* The field's corner less its padding and border. */
+      --attachment-tile-radius: max(
+        0.25rem,
+        var(--chat-input-radius, var(--theme-radius-input)) -
+          var(--staged-row-inset) - 1px
+      );
+      /* The type plate sits 12px inside the card. */
+      --attachment-tile-icon-radius: max(
+        0.25rem,
+        var(--attachment-tile-radius) - 12px
+      );
+    }
+
+    /* The scrolling row runs to the field's inner edges and fades out where
+       it is cut off. The block padding keeps the remove control's touch area
+       and focus rings from being clipped, and the margin takes it back. */
+    :where(
+      [data-ui="attachment-tile-row"][data-scroll="true"],
+      [data-ui="composer-staged-area"][data-layout="row"]
+    ) {
+      --staged-row-fade-start: 0px;
+      --staged-row-fade-end: 0px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      margin-inline: calc(-1 * var(--staged-row-inset));
+      padding-inline: var(--staged-row-inset);
+      scroll-padding-inline: var(--staged-row-inset);
+      margin-block: -4px;
+      padding-block: 4px;
+      -webkit-mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--staged-row-fade-start),
+        #000 calc(100% - var(--staged-row-fade-end)),
+        transparent
+      );
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--staged-row-fade-start),
+        #000 calc(100% - var(--staged-row-fade-end)),
+        transparent
+      );
+    }
+
+    :where(
+        [data-ui="attachment-tile-row"][data-scroll="true"],
+        [data-ui="composer-staged-area"][data-layout="row"]
+      )::-webkit-scrollbar {
+      display: none;
+    }
+
+    :where(
+        [data-ui="attachment-tile-row"],
+        [data-ui="composer-staged-area"][data-layout="row"]
+      )[data-fade-start] {
+      --staged-row-fade-start: 20px;
+    }
+
+    :where(
+        [data-ui="attachment-tile-row"],
+        [data-ui="composer-staged-area"][data-layout="row"]
+      )[data-fade-end] {
+      --staged-row-fade-end: 28px;
+    }
+
+    /* Inside the shared area the chips and the files stand in its row. */
+    :where([data-ui="composer-staged-area"][data-layout="row"])
+      > :is(
+        [data-ui="composer-context-lane"],
+        [data-ui="composer-staged-files"]
+      ),
+    :where([data-ui="composer-staged-area"][data-layout="row"])
+      [data-ui="composer-context-lane"] {
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+
+    :where([data-ui="attachment-tile-row"]) > * {
+      flex-shrink: 0;
+    }
+
+    :where([data-ui="attachment-tile-row"]) > [data-tile="document"] {
+      width: var(--theme-layout-attachment-tile-compact-doc-max-width);
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile"][data-media="document"] {
+      min-height: var(--staged-row-tile);
+      padding-block: 0;
+      padding-inline: 12px 30px;
+      gap: 10px;
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-icon"] {
+      width: 40px;
+      height: 40px;
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile-icon"]
+      > * {
+      width: 20px;
+      height: 20px;
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-name"] {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.125rem;
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-remove"] {
+      top: 4px;
+      right: 4px;
+      width: 22px;
+      height: 22px;
+      border-width: 0;
+      box-shadow: none;
+      opacity: 1;
+      background-color: color-mix(
+        in srgb,
+        var(--theme-fg-primary) 72%,
+        transparent
+      );
+      color: var(--theme-bg-primary);
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-remove"]:disabled {
+      opacity: 0.4;
+    }
+
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-remove"]::before {
+      content: "";
+      position: absolute;
+      inset: -11px;
+    }
+
+    :where([data-ui="attachment-tile-row"]) [data-ui="attachment-remove"] svg {
+      width: 12px;
+      height: 12px;
+    }
+  }
 }

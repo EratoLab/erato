@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { messages as enMessages } from "@/locales/en/messages.json";
 
+import { ComposerContextArea } from "../Chat/ComposerContext/ComposerContextArea";
 import { FileAttachmentsPreview } from "./FileAttachmentsPreview";
+import { StagedAttachmentRowContext } from "./stagedAttachmentRow";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Messages } from "@lingui/core";
@@ -551,3 +553,95 @@ describe("inside the composer's shared staged area", () => {
     });
   });
 });
+
+describe("in the phone composer's staged row", () => {
+  const mixed = [
+    file("1", "spec.pdf"),
+    file("2", "beach.png", "https://example.invalid/beach"),
+    file("3", "notes.txt"),
+    file("4", "board.png", "https://example.invalid/board"),
+  ];
+  const tileOrder = (container: HTMLElement) =>
+    Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '[data-ui="attachment-tile-row"] > [data-tile]',
+      ),
+    ).map((tile) => tile.dataset.tile);
+
+  it("puts every file in one scrolling row in the order added, without the bulk row", async () => {
+    const { container } = await renderWithProviders(
+      <StagedAttachmentRowContext.Provider value>
+        <FileAttachmentsPreview
+          attachedFiles={mixed}
+          maxFiles={10}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+        />
+      </StagedAttachmentRowContext.Provider>,
+    );
+
+    const row = container.querySelector('[data-ui="attachment-tile-row"]');
+    expect(row).toHaveAttribute("data-scroll", "true");
+    expect(tileOrder(container)).toEqual([
+      "document",
+      "image",
+      "document",
+      "image",
+    ]);
+    expect(capturedCap(container)).toBeNull();
+    expect(screen.queryByText("4/10")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Remove all attachments" }),
+    ).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(4);
+  });
+
+  it("names a document by its type alone, without a size", async () => {
+    await renderWithProviders(
+      <StagedAttachmentRowContext.Provider value>
+        <FileAttachmentsPreview
+          attachedFiles={[
+            { ...file("1", "spec.pdf"), size: 2048 } as FileUploadItem,
+          ]}
+          maxFiles={10}
+          onRemoveFile={vi.fn()}
+          onRemoveAllFiles={vi.fn()}
+        />
+      </StagedAttachmentRowContext.Provider>,
+    );
+    const meta = document.querySelector('[data-ui="attachment-tile-meta"]');
+    expect(meta).toHaveTextContent(/^PDF$/);
+  });
+
+  it("lets the shared area scroll the row and drops its height cap", async () => {
+    const { container } = await renderWithProviders(
+      <StagedAttachmentRowContext.Provider value>
+        <ComposerContextArea
+          items={[]}
+          hasFiles
+          files={
+            <FileAttachmentsPreview
+              attachedFiles={mixed}
+              maxFiles={10}
+              onRemoveFile={vi.fn()}
+              onRemoveAllFiles={vi.fn()}
+              sharedHeightCap
+            />
+          }
+        />
+      </StagedAttachmentRowContext.Provider>,
+    );
+    const area = container.querySelector('[data-ui="composer-staged-area"]');
+    expect(area).toHaveAttribute("data-layout", "row");
+    expect(area).not.toHaveAttribute("style");
+    expect(
+      container.querySelector('[data-ui="attachment-tile-row"]'),
+    ).not.toHaveAttribute("data-scroll");
+    expect(
+      screen.queryByRole("button", { name: "Remove all attachments" }),
+    ).toBeNull();
+  });
+});
+
+const capturedCap = (container: HTMLElement) =>
+  container.querySelector('[style*="attachment-tile-staged-max-height"]');

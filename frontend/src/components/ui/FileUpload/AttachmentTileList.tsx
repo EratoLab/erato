@@ -9,6 +9,10 @@ import {
   type AttachmentTileStatus,
 } from "./AttachmentTile";
 import { getFileName, getFileType } from "./FilePreviewBase";
+import {
+  useStagedAttachmentRow,
+  useStagedRowScroll,
+} from "./stagedAttachmentRow";
 import { Button } from "../Controls/Button";
 
 import type { FileResource } from "./FilePreviewBase";
@@ -93,6 +97,14 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
   stagedCount,
   className,
 }) => {
+  // Staged files in the phone composer: one sideways row in the order added,
+  // no bands, and no count or "Remove all" (files leave one by one there).
+  const stagedRow =
+    useStagedAttachmentRow() && (capHeight || stickyBulkControls);
+  // Inside the composer's shared area the area itself is the scrolling row.
+  const ownsRowScroll = stagedRow && !stickyBulkControls;
+  const rowScroll = useStagedRowScroll<HTMLDivElement>(items.length);
+
   if (items.length === 0) {
     return null;
   }
@@ -144,6 +156,7 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
       showCaption: showCaptions,
       expandable,
       disabled: item.disabled ?? disabled,
+      ...(stagedRow ? { showSize: false } : {}),
       onRemove: onRemove ? () => onRemove(item.id) : undefined,
       onActivate: onActivate ? () => onActivate(item) : undefined,
     };
@@ -157,6 +170,19 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
       </Fragment>
     );
   };
+
+  if (stagedRow && !renderItems) {
+    return (
+      <div
+        {...(ownsRowScroll ? rowScroll : {})}
+        data-ui="attachment-tile-row"
+        data-scroll={ownsRowScroll ? "true" : undefined}
+        className={clsx("flex items-center gap-2", className)}
+      >
+        {items.map(renderTile)}
+      </div>
+    );
+  }
 
   return (
     <div className={clsx("flex flex-col gap-2", className)}>

@@ -4,6 +4,10 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ComposerContextLane } from "./ComposerContextLane";
 import { chipBudgetInStagedArea } from "./composerContextLayout";
 import { useLiveAnnouncement } from "./useLiveAnnouncement";
+import {
+  useStagedAttachmentRow,
+  useStagedRowScroll,
+} from "../../FileUpload/stagedAttachmentRow";
 
 import type {
   ComposerContextChipFaceProps,
@@ -51,6 +55,20 @@ export const ComposerContextArea = ({
   const [budget, setBudget] = useState<number | undefined>(undefined);
   const [overflowBelow, setOverflowBelow] = useState(false);
   const empty = items.length === 0 && !hasFiles;
+  // On a phone, chips and files stand in one sideways row with no height cap
+  // (stagedAttachmentRow): the cap reads "none", so the chips never fold.
+  const row = useStagedAttachmentRow();
+  const rowScroll = useStagedRowScroll<HTMLDivElement>(
+    items.length + (hasFiles ? 1 : 0),
+  );
+  const setRowNode = rowScroll.ref;
+  const setAreaRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      areaRef.current = node;
+      setRowNode(node);
+    },
+    [setRowNode],
+  );
 
   // Marks content past the fold, so the tile the cap cuts fades into the
   // pinned "Remove all" row instead of reading as a rendering glitch.
@@ -107,25 +125,37 @@ export const ComposerContextArea = ({
   return (
     <>
       <div
-        ref={areaRef}
+        ref={setAreaRef}
         data-ui="composer-staged-area"
+        data-layout={row ? "row" : undefined}
         data-overflow-below={overflowBelow ? "true" : undefined}
-        onScroll={readOverflow}
+        data-fade-start={row ? rowScroll["data-fade-start"] : undefined}
+        data-fade-end={row ? rowScroll["data-fade-end"] : undefined}
+        onScroll={() => {
+          readOverflow();
+          rowScroll.onScroll();
+        }}
         // The overhang pays for focus rings and corner controls in padding and
         // takes it back in margin; overflow-y-auto would clip them otherwise.
         // A file tile's ring sits outside its frame, so the left needs it too.
         className={clsx(
-          "-mx-1 -mt-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 pt-1",
+          row
+            ? "items-center gap-2"
+            : "-mx-1 -mt-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 pt-1",
           empty ? "hidden" : "flex",
         )}
-        style={{
-          // Chips are tiles too, so the area makes room for them; files alone
-          // keep the web composer's cap.
-          maxHeight:
-            items.length > 0
-              ? "var(--theme-layout-composer-context-area-max-height)"
-              : "var(--theme-layout-attachment-tile-staged-max-height)",
-        }}
+        style={
+          row
+            ? undefined
+            : {
+                // Chips are tiles too, so the area makes room for them; files
+                // alone keep the web composer's cap.
+                maxHeight:
+                  items.length > 0
+                    ? "var(--theme-layout-composer-context-area-max-height)"
+                    : "var(--theme-layout-attachment-tile-staged-max-height)",
+              }
+        }
       >
         <ComposerContextLane
           items={items}
