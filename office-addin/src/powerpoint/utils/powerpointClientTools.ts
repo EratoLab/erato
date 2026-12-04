@@ -121,12 +121,7 @@ export function registerPowerPointClientTools({
       ),
     );
   }
-  if (
-    support.writes &&
-    support.presentationFile &&
-    support.slides &&
-    template
-  ) {
+  if (support.templateFile && support.writes && template) {
     const makeTemplate = templateFileTool({ support });
     unregister.push(
       registerClientToolExecutor(
