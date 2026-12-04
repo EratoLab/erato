@@ -1086,6 +1086,7 @@ fn build_frontend_environment_with(
             FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS.to_string(),
             serde_json::json!({
                 "mode": default_settings.mode,
+                "pictures_per_answer": config.generation.pictures_per_message,
                 "compose_inherits_from_read": default_settings.compose_inherits_from_read,
                 "word_include_document": default_settings.word_include_document,
                 "word_apply": {
@@ -2769,6 +2770,7 @@ mod tests {
                 .get(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS),
             Some(&serde_json::json!({
                 "mode": "ask",
+                "pictures_per_answer": 6,
                 "compose_inherits_from_read": true,
                 "word_include_document": true,
                 "word_apply": {
@@ -2860,6 +2862,7 @@ mod tests {
                 .get(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS),
             Some(&serde_json::json!({
                 "mode": "resume",
+                "pictures_per_answer": 6,
                 "compose_inherits_from_read": false,
                 "word_include_document": false,
                 "word_apply": {

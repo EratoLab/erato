@@ -5736,6 +5736,7 @@ fn test_runtime_configuration_captures_source_files_verbatim_in_order() {
 fn test_config_generation_rejects_zero_max_tool_calls_per_message() {
     let config = GenerationConfig {
         max_tool_calls_per_message: 0,
+        ..GenerationConfig::default()
     };
 
     let error = config
@@ -5746,6 +5747,23 @@ fn test_config_generation_rejects_zero_max_tool_calls_per_message() {
         error.to_string(),
         "generation.max_tool_calls_per_message must be greater than 0"
     );
+}
+
+#[test]
+fn test_config_generation_pictures_per_message() {
+    assert_eq!(GenerationConfig::default().pictures_per_message, 6);
+    for pictures_per_message in [0, 51] {
+        let error = GenerationConfig {
+            pictures_per_message,
+            ..GenerationConfig::default()
+        }
+        .validate()
+        .expect_err("pictures_per_message out of range should be rejected");
+        assert_eq!(
+            error.to_string(),
+            "generation.pictures_per_message must be between 1 and 50"
+        );
+    }
 }
 
 #[test]

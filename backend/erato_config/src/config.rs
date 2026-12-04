@@ -4212,15 +4212,26 @@ pub struct GenerationConfig {
     // Defaults to 15.
     #[serde(default = "default_max_tool_calls_per_message")]
     pub max_tool_calls_per_message: u32,
+    // Pictures tool results may show the model while it generates one assistant message:
+    // design-tool previews and the PowerPoint pane's slide pictures share it. Pictures past it
+    // reach the model as a line naming this setting.
+    //
+    // Defaults to 6.
+    #[serde(default = "default_pictures_per_message")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub pictures_per_message: u32,
 }
 
 impl Default for GenerationConfig {
     fn default() -> Self {
         Self {
             max_tool_calls_per_message: default_max_tool_calls_per_message(),
+            pictures_per_message: default_pictures_per_message(),
         }
     }
 }
+
+const MAX_PICTURES_PER_MESSAGE: u32 = 50;
 
 impl GenerationConfig {
     pub fn validate(&self) -> Result<(), Report> {
@@ -4229,9 +4240,18 @@ impl GenerationConfig {
                 "generation.max_tool_calls_per_message must be greater than 0"
             ));
         }
+        if !(1..=MAX_PICTURES_PER_MESSAGE).contains(&self.pictures_per_message) {
+            return Err(eyre!(
+                "generation.pictures_per_message must be between 1 and {MAX_PICTURES_PER_MESSAGE}"
+            ));
+        }
 
         Ok(())
     }
+}
+
+fn default_pictures_per_message() -> u32 {
+    6
 }
 
 fn default_max_tool_calls_per_message() -> u32 {
@@ -12508,8 +12528,8 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub changes_per_call: Option<u32>,
     /// Slides in the file of one `insert_slides` operation.
     pub slides_per_inserted_file: Option<u32>,
-    /// Slide pictures `powerpoint_view_slide` makes in one answer; the message's file limit
-    /// still applies.
+    /// Slide pictures `powerpoint_view_slide` makes in one answer; unset, the pane takes
+    /// `generation.pictures_per_message`. The message's file limit still applies.
     pub slide_pictures_per_answer: Option<u32>,
     /// Layout ids one `powerpoint_read_layouts` call reads in detail.
     pub layouts_per_read: Option<u32>,

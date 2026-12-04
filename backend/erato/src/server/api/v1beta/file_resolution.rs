@@ -722,6 +722,51 @@ pub(crate) fn resolve_directive_markers_with_config(
 }
 
 #[cfg(test)]
+mod tool_picture_tests {
+    use super::{Attachment, ToolPictures};
+    use crate::models::message::{ContentPart, ContentPartText};
+    use crate::services::file_context::Coverage;
+
+    fn picture(id: &str) -> Attachment {
+        Attachment {
+            requested_in_full: false,
+            retrieval_indicator: String::new(),
+            id: id.into(),
+            filename: format!("{id}.png"),
+            uri: None,
+            text: None,
+            csv_source: None,
+            image: Some(ContentPart::Text(ContentPartText {
+                text: "image".into(),
+            })),
+            image_tokens: 0,
+            coverage: Coverage::Complete,
+            reason: String::new(),
+        }
+    }
+
+    #[test]
+    fn pictures_past_the_answers_budget_are_left_out_with_the_setting_named() {
+        let mut pictures = ToolPictures::new(2, 1);
+        let mut first = picture("a");
+        let mut second = picture("b");
+        let mut text = picture("c");
+        text.image = None;
+        assert!(!pictures.admit(&mut first));
+        assert!(!pictures.admit(&mut text));
+        assert!(pictures.admit(&mut second));
+        assert!(first.image.is_some());
+        assert!(second.image.is_none());
+        assert_eq!(second.coverage, Coverage::Unavailable);
+        assert!(
+            second
+                .reason
+                .contains("the most generation.pictures_per_message = 2 allows")
+        );
+    }
+}
+
+#[cfg(test)]
 mod client_tool_file_tests {
     use super::bounded_tool_file_text;
 
@@ -813,6 +858,45 @@ pub(crate) struct AttachmentSlot {
     id: Uuid,
     start: usize,
     len: usize,
+    /// A picture past the answer's budget: planned without its image on every replan.
+    withheld: bool,
+}
+
+/// Pictures tool results put in front of the model during one answer, design-tool previews and
+/// the PowerPoint pane's slide pictures alike, against `generation.pictures_per_message`.
+pub(crate) struct ToolPictures {
+    limit: usize,
+    shown: usize,
+}
+
+impl ToolPictures {
+    pub(crate) fn new(limit: u32, shown: usize) -> Self {
+        Self {
+            limit: limit as usize,
+            shown,
+        }
+    }
+
+    /// Counts a new picture; past the budget it is left out and the file says why.
+    fn admit(&mut self, file: &mut Attachment) -> bool {
+        if file.image.is_none() {
+            return false;
+        }
+        if self.shown < self.limit {
+            self.shown += 1;
+            return false;
+        }
+        withhold(file, self.limit);
+        true
+    }
+}
+
+fn withhold(file: &mut Attachment, limit: usize) {
+    file.image = None;
+    file.coverage = Coverage::Unavailable;
+    file.reason = format!(
+        "Picture not shown: this answer already showed {limit} pictures from tools, the most generation.pictures_per_message = {limit} allows. Describe what you need from it in words, or look at it in a later answer."
+    );
 }
 
 pub(crate) fn attachment_slots(
@@ -838,6 +922,7 @@ pub(crate) fn attachment_slots(
                 id,
                 start,
                 len: plan.parts.len(),
+                withheld: false,
             });
             cursor = start + plan.parts.len();
         }
@@ -856,14 +941,16 @@ pub(crate) async fn replan_tool_attachments(
     new_ids: &[Uuid],
     access_token: Option<&str>,
     provider: &crate::config::ChatProviderConfig,
+    pictures: &mut ToolPictures,
 ) -> Result<(), Report> {
     let ctx = access_token.map(|access_token| SharepointContext { access_token });
     let mut files = Vec::new();
+    let mut withheld = Vec::new();
     retrieval.offered = retrieval.enabled && (!slots.is_empty() || !new_ids.is_empty());
-    for (id, requested) in slots
+    for (id, requested, held) in slots
         .iter()
-        .map(|s| (s.id, s.requested_in_full))
-        .chain(new_ids.iter().map(|id| (*id, false)))
+        .map(|s| (s.id, s.requested_in_full, Some(s.withheld)))
+        .chain(new_ids.iter().map(|id| (*id, false, None)))
     {
         if retrieval.enabled {
             retrieval.files.insert(
@@ -898,9 +985,21 @@ pub(crate) async fn replan_tool_attachments(
             load_attachment(app_state, id, ctx.as_ref()).await
         };
         file.requested_in_full = requested;
+        let held = match held {
+            Some(true) if file.image.is_some() => {
+                withhold(&mut file, pictures.limit);
+                true
+            }
+            Some(held) => held,
+            None => pictures.admit(&mut file),
+        };
+        withheld.push(held);
         retrieval.observe(&file);
         file.retrieval_indicator = retrieval.indicator(&file);
         files.push(file);
+    }
+    for (slot, held) in slots.iter_mut().zip(&withheld) {
+        slot.withheld = *held;
     }
     if retrieval.offered {
         let tools = request.tools.get_or_insert_with(Vec::new);
@@ -945,7 +1044,12 @@ pub(crate) async fn replan_tool_attachments(
         slot.start = start;
         slot.len = len;
     }
-    for (id, plan) in new_ids.iter().zip(plans.iter().skip(slots.len())) {
+    let known = slots.len();
+    for ((id, plan), held) in new_ids
+        .iter()
+        .zip(plans.iter().skip(known))
+        .zip(withheld.iter().skip(known))
+    {
         let start = request.messages.len();
         request.messages.extend(
             plan.parts
@@ -957,6 +1061,7 @@ pub(crate) async fn replan_tool_attachments(
             id: *id,
             start,
             len: plan.parts.len(),
+            withheld: *held,
         });
     }
     Ok(())

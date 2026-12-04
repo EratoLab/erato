@@ -3857,6 +3857,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "generation.pictures_per_message": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "generation_status.heartbeat_interval_secs": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

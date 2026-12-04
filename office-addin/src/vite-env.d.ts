@@ -81,6 +81,8 @@ interface OfficeAddinPowerPointLayoutRoleWeights {
 
 interface OfficeAddinDefaultSettings {
   mode?: "resume" | "ask" | "new";
+  /** generation.pictures_per_message: the pictures tools may show the model in one answer. */
+  pictures_per_answer?: number;
   compose_inherits_from_read?: boolean;
   word_include_document?: boolean;
   /** Deployment switches per Word host; see wordApplyPolicy. */

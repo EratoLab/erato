@@ -60,6 +60,37 @@ export function powerpointEvenOut(): boolean {
   return configured !== false;
 }
 
+const MAX_PICTURES_PER_ANSWER = 50;
+
+/**
+ * The pictures the pane's slide picture may make in one answer, and the setting that says so:
+ * `powerpoint_limits.slide_pictures_per_answer` where the deployment sets it, else the answer's
+ * budget the server counts every tool's pictures against.
+ */
+export function powerpointPictureBudget(): { value: number; key: string } {
+  const settings =
+    typeof window === "undefined"
+      ? undefined
+      : window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+  const own = settings?.powerpoint_limits?.slide_pictures_per_answer;
+  if (own !== undefined && powerpointLimit("slide_pictures_per_answer") === own)
+    return {
+      value: own,
+      key: "powerpoint_limits.slide_pictures_per_answer",
+    };
+  const shared = settings?.pictures_per_answer;
+  return {
+    value:
+      typeof shared === "number" &&
+      Number.isSafeInteger(shared) &&
+      shared >= 1 &&
+      shared <= MAX_PICTURES_PER_ANSWER
+        ? shared
+        : LIMITS.slide_pictures_per_answer.fallback,
+    key: "generation.pictures_per_message",
+  };
+}
+
 /** The deployment's value, read when a call runs, else the pane's default. */
 export function powerpointLimit(key: PowerPointLimit): number {
   const configured =
