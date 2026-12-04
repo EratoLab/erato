@@ -1815,6 +1815,179 @@ describe("ChatInput", () => {
         "composerBar.hide": null,
       });
 
+    const RESEARCHER = {
+      id: "assistant-research",
+      name: "Researcher",
+      description: "Finds and cites sources",
+    };
+    // The app's bar holds "Ask @Re now" with its caret after "@Re".
+    const typeMentionInBar = async () => {
+      mockUseAssistantsFeature.mockReturnValue({
+        enabled: true,
+        delegationEnabled: true,
+      });
+      mockUseListAssistants.mockReturnValue({ data: [RESEARCHER] });
+      mockUseFrequentAssistants.mockReturnValue({
+        data: { assistants: [RESEARCHER] },
+      });
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        barAnswers(),
+      );
+      onTestFinished(removeHostShell);
+      const { container } = await renderPhoneComposer({ touch: true });
+      offerBarMenu();
+      await waitFor(() =>
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        ),
+      );
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Ask @Re now",
+          selection: { start: 7, end: 7 },
+        }),
+      );
+      const option = await screen.findByTestId(
+        "chat-input-mention-option-assistant-research",
+      );
+      return { request, container, option };
+    };
+
+    it('scrolls the "@" list by finger over the app\'s bar and picks nothing, even when the finger comes back', async () => {
+      const { request, container, option } = await typeMentionInBar();
+      const rows = container.ownerDocument.querySelector<HTMLElement>(
+        '[data-ui="chat-input-mention-menu-content"]',
+      );
+      expect(rows).not.toBeNull();
+      const scrolled = vi.fn();
+      Object.defineProperty(rows, "scrollTop", {
+        configurable: true,
+        get: () => 0,
+        set: scrolled,
+      });
+
+      fireEvent.touchStart(option, {
+        touches: [{ clientX: 20, clientY: 100 }],
+      });
+      fireEvent.touchMove(option, { touches: [{ clientX: 20, clientY: 40 }] });
+      fireEvent.touchMove(option, { touches: [{ clientX: 20, clientY: 98 }] });
+      fireEvent.touchEnd(option, {
+        changedTouches: [{ clientX: 20, clientY: 98 }],
+      });
+
+      expect(scrolled).toHaveBeenCalledWith(60);
+      expect(request).not.toHaveBeenCalledWith(
+        "composerBar.setText",
+        expect.objectContaining({ text: "Ask @Researcher now" }),
+      );
+      expect(
+        screen.getByTestId("chat-input-mention-option-assistant-research"),
+      ).toBeInTheDocument();
+    });
+
+    it('tells a screen reader the "@" list is above the app\'s bar, outside the hidden form', async () => {
+      const { container } = await typeMentionInBar();
+      const status = await screen.findByText(
+        "Assistant suggestions available above the message field.",
+      );
+      expect(status).toHaveAttribute("role", "status");
+      expect(container.querySelector("form")).not.toContainElement(status);
+    });
+
+    it('closes the "@" list once a send from the app\'s bar empties the draft', async () => {
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler:
+          (
+            message: string,
+            _files: unknown,
+            send: (text: string) => void,
+            _busy: boolean,
+            _disabled: boolean,
+            clear: () => void,
+          ) =>
+          (event: FormEvent) => {
+            event.preventDefault();
+            send(message.trim());
+            clear();
+          },
+      });
+      const { container } = await typeMentionInBar();
+      act(() =>
+        emitHostShellEvent("composerBar.send", { text: "Ask @Re now" }),
+      );
+      await waitFor(() =>
+        expect(container.querySelector("textarea")).toHaveValue(""),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("chat-input-mention-option-assistant-research"),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it("keeps the app's bar up while the \"@\" list is open, cancels the tap on it and puts the pick at the bar's caret", async () => {
+      const { request, container, option } = await typeMentionInBar();
+      expect(container.querySelector("form")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+      expect(container.querySelector("textarea")).not.toHaveFocus();
+
+      const touch = { clientX: 20, clientY: 20 };
+      const started = fireEvent.touchStart(option, { touches: [touch] });
+      expect(started).toBe(false);
+      fireEvent.touchEnd(option, { changedTouches: [touch] });
+
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.setText", {
+          text: "Ask @Researcher now",
+          draftId: expect.any(String),
+          selection: { start: 16, end: 16 },
+        }),
+      );
+      expect(
+        screen.queryByTestId("chat-input-mention-option-assistant-research"),
+      ).not.toBeInTheDocument();
+      expect(container.querySelector("textarea")).not.toHaveFocus();
+      expect(request).not.toHaveBeenCalledWith("composerBar.hide");
+    });
+
+    it('keeps the text after the "@" for a pick from the browse dialog, and the bar\'s caret after the mention', async () => {
+      const { request, container } = await typeMentionInBar();
+
+      fireEvent.click(await screen.findByTestId("chat-input-mention-browse"));
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.hide"),
+      );
+      fireEvent.click(
+        await screen.findByTestId(
+          "chat-input-mention-browse-option-assistant-research",
+        ),
+      );
+
+      await waitFor(() =>
+        expect(container.querySelector("textarea")?.value).toBe(
+          "Ask @Researcher now",
+        ),
+      );
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.setText", {
+          text: "Ask @Researcher now",
+          draftId: expect.any(String),
+          selection: { start: 16, end: 16 },
+        }),
+      );
+    });
+
     describe("choosing the audio mode in an app's bar", () => {
       const bothModes = () => {
         const toggleDictation = vi.fn();

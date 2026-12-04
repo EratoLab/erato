@@ -3713,6 +3713,11 @@ msgid "chatInput.mentions.pickerAnnouncement"
 msgstr "可用助手建议。按向下箭头浏览，或按 Enter 提及第一个。"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chatInput.mentions.pickerAnnouncementAbove"
+msgstr "消息输入框上方有可用的助手建议。"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantMentionPopover.tsx
 msgid "chatInput.mentions.pickerLabel"
 msgstr "助手建议"

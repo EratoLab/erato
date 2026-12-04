@@ -61,8 +61,6 @@ import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
  * shows its web composer, whole, never half a bar.
  */
 export type ComposerWebOnly =
-  /** The "@" assistant picker is open. */
-  | "mentionPicker"
   /** The "Choose audio mode" card shows. */
   | "audioModeChoice"
   /** The card that asks whether a mentioned assistant runs in the background. */

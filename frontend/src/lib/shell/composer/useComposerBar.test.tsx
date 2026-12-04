@@ -254,4 +254,77 @@ describe("useComposerBar", () => {
     await waitFor(() => expect(result.current.active).toBe(true));
     await expect(result.current.focus()).resolves.toBe(true);
   });
+
+  it("puts a caret the page placed with the text it puts in, and only with that text", async () => {
+    const request = shellDrawing();
+    const heard = handlers();
+    const { result, rerender } = render({
+      bar: typed,
+      text: "Ask @Re",
+      draftId: "chat-1",
+      handlers: heard,
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(1),
+    );
+
+    act(() => result.current.placeCaret("Ask @Researcher now", 16));
+    rerender({
+      bar: typed,
+      text: "Ask @Researcher now!",
+      draftId: "chat-1",
+      handlers: heard,
+    });
+    act(() => result.current.placeCaret("Ask @Researcher  now", 16));
+    rerender({
+      bar: typed,
+      text: "Ask @Researcher  now",
+      draftId: "chat-1",
+      handlers: heard,
+    });
+
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(3),
+    );
+    expect(calls(request, "composerBar.setText").slice(1)).toEqual([
+      [
+        "composerBar.setText",
+        { text: "Ask @Researcher now!", draftId: "chat-1" },
+      ],
+      [
+        "composerBar.setText",
+        {
+          text: "Ask @Researcher  now",
+          draftId: "chat-1",
+          selection: { start: 16, end: 16 },
+        },
+      ],
+    ]);
+  });
+
+  it("puts a caret at once when the field already holds the text", async () => {
+    const request = shellDrawing();
+    const { result } = render({
+      bar: typed,
+      text: "Ask @Researcher now",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(1),
+    );
+
+    act(() => result.current.placeCaret("Ask @Researcher now", 16));
+
+    expect(calls(request, "composerBar.setText")[1]).toEqual([
+      "composerBar.setText",
+      {
+        text: "Ask @Researcher now",
+        draftId: "chat-1",
+        selection: { start: 16, end: 16 },
+      },
+    ]);
+  });
 });

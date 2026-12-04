@@ -144,7 +144,6 @@ const limitFixtures = Object.fromEntries(
 );
 
 const webOnly = everyValue<ComposerWebOnly>()(
-  "mentionPicker",
   "audioModeChoice",
   "runModeChoice",
   "editingMessage",

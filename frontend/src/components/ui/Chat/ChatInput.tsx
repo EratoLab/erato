@@ -192,6 +192,7 @@ import {
   selectedMention,
   moveSelectedMentions,
   detectMentionTrigger,
+  mentionToken,
   pruneTrackedMentions,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
@@ -274,7 +275,10 @@ import type {
   ComposerSendLimit,
 } from "@/lib/shell/composer/composerTexts";
 import type { ComposerBarState } from "@/lib/shell/composer/describeComposerBar";
-import type { ComposerBarHandlers } from "@/lib/shell/composer/useComposerBar";
+import type {
+  ComposerBar,
+  ComposerBarHandlers,
+} from "@/lib/shell/composer/useComposerBar";
 import type {
   AssistantMention,
   MentionTrigger,
@@ -1208,9 +1212,18 @@ export const ChatInput = ({
   const [mentionedAssistants, setMentionedAssistants] = useState<
     AssistantMention[]
   >([]);
-  const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(
-    null,
-  );
+  const [trackedMentionTrigger, setMentionTrigger] =
+    useState<MentionTrigger | null>(null);
+  // The text can change with no caret event to re-detect it (a send from the
+  // app's bar), so a trigger counts only while the text still holds it.
+  const mentionTrigger =
+    trackedMentionTrigger &&
+    message.startsWith(
+      mentionToken(trackedMentionTrigger.query),
+      trackedMentionTrigger.startIndex,
+    )
+      ? trackedMentionTrigger
+      : null;
   const dismissedMentionRef = useRef<{
     startIndex: number;
     text: string;
@@ -1631,10 +1644,11 @@ export const ChatInput = ({
     [],
   );
 
-  const barFocusRef = useRef<(() => Promise<boolean>) | null>(null);
+  /** The composer bar hook's latest; `active` while the app draws the bar. */
+  const barRef = useRef<ComposerBar | null>(null);
   const focusInput = useCallback(() => {
-    if (barFocusRef.current) {
-      void barFocusRef.current();
+    if (barRef.current?.active) {
+      void barRef.current.focus();
       return;
     }
     textareaRef.current?.focus();
@@ -2290,7 +2304,21 @@ export const ChatInput = ({
     scrollTextareaToEndRef.current = false;
   }, [message]);
 
-  const placeCaret = usePendingCaret(textareaRef);
+  const placeTextareaCaret = usePendingCaret(textareaRef);
+  // In the app's bar the caret and the keyboard stay in its field.
+  const placeCaret = useCallback(
+    (text: string, caret: number) => {
+      const bar = barRef.current;
+      if (!bar?.active) {
+        placeTextareaCaret(text, caret);
+        bar?.placeCaret(text, caret);
+        return;
+      }
+      bar.placeCaret(text, caret);
+      void bar.focus();
+    },
+    [placeTextareaCaret],
+  );
 
   useEffect(() => {
     appendToDraftRef.current = (block, options) => {
@@ -2647,8 +2675,10 @@ export const ChatInput = ({
         hasTrigger || message.length === 0 || /\s$/.test(message)
           ? message
           : `${message} `;
-      const caret = hasTrigger
-        ? (textareaRef.current?.selectionStart ?? text.length)
+      // A trigger ends at the caret it was found at, in the page's field or
+      // the app's bar, which may have stepped aside since (the browse dialog).
+      const caret = mentionTrigger
+        ? mentionTrigger.startIndex + mentionToken(mentionTrigger.query).length
         : text.length;
       const trigger = mentionTrigger ?? { query: "", startIndex: text.length };
       // Quote a real assistant named Any to distinguish it from discovery in saved text.
@@ -4244,26 +4274,24 @@ export const ChatInput = ({
         ]
       : []),
   ];
-  const barWebOnly: ComposerBarState["webOnly"] = isMentionPickerOpen
-    ? "mentionPicker"
-    : audioModeChoiceOpen
-      ? "audioModeChoice"
-      : delegationRunModeIntent !== null
-        ? "runModeChoice"
-        : editingMessage
-          ? "editingMessage"
-          : ChatInputAttachmentPreview
-            ? "kitChips"
-            : contextItems !== undefined
-              ? "hostContext"
-              : isAssistantBrowserOpen ||
-                  isMcpToolsBrowserOpen ||
-                  queueReplacePending ||
-                  barAddMenu?.dialogOpen
-                ? "dialog"
-                : sendErrorReport
-                  ? "errorReport"
-                  : undefined;
+  const barWebOnly: ComposerBarState["webOnly"] = audioModeChoiceOpen
+    ? "audioModeChoice"
+    : delegationRunModeIntent !== null
+      ? "runModeChoice"
+      : editingMessage
+        ? "editingMessage"
+        : ChatInputAttachmentPreview
+          ? "kitChips"
+          : contextItems !== undefined
+            ? "hostContext"
+            : isAssistantBrowserOpen ||
+                isMcpToolsBrowserOpen ||
+                queueReplacePending ||
+                barAddMenu?.dialogOpen
+              ? "dialog"
+              : sendErrorReport
+                ? "errorReport"
+                : undefined;
   /* eslint-enable lingui/no-unlocalized-strings */
   const barDescription =
     barOffered &&
@@ -4352,11 +4380,8 @@ export const ChatInput = ({
     barSendPending.current = false;
     sendFromBarRef.current();
   }, [message]);
-  const barCaret = useRef(0);
-
   const barHandlers: ComposerBarHandlers = {
     text: (typed, selection) => {
-      barCaret.current = selection.start;
       setMessage(typed);
       syncMentionTriggerAt(typed, selection.start);
     },
@@ -4431,18 +4456,16 @@ export const ChatInput = ({
     handlers: barHandlers,
   });
   useLayoutEffect(() => {
-    barFocusRef.current = composerBar.active ? composerBar.focus : null;
+    barRef.current = composerBar;
   });
   useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
     void composerBar.focus();
   };
-  // The "@" picker is the web composer's: it takes over at the bar's caret.
   // Back, the bar takes the focus the web composer had.
   const barWasActive = useRef(false);
   useEffect(() => {
-    const steppedAside = barWasActive.current && !composerBar.active;
     const cameBack = !barWasActive.current && composerBar.active;
     barWasActive.current = composerBar.active;
     const focused = document.activeElement;
@@ -4452,14 +4475,9 @@ export const ChatInput = ({
       formRef.current?.contains(focused)
     ) {
       focused.blur();
-      void barFocusRef.current?.();
-      return;
+      void barRef.current?.focus();
     }
-    if (!steppedAside || !isMentionPickerOpen) return;
-    const field = textareaRef.current;
-    field?.focus();
-    field?.setSelectionRange(barCaret.current, barCaret.current);
-  }, [composerBar.active, isMentionPickerOpen]);
+  }, [composerBar.active]);
 
   const composerView = (
     <div className="mx-auto w-full" style={shellWrapperStyle}>
@@ -4679,9 +4697,10 @@ export const ChatInput = ({
           }
         >
           {/* Out of flow on purpose: the shell is a gapped flex column, so an
-              in-flow anchor would add a row of spacing to every composer. */}
+              in-flow anchor would add a row of spacing to every composer.
+              Flex, so the anchor sits on the shell's top edge, not a baseline. */}
           {canMentionAssistants && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-0">
+            <div className="pointer-events-none absolute inset-x-0 top-0 flex h-0">
               <AssistantMentionPopover
                 ref={mentionPopoverRef}
                 isOpen={isMentionPickerOpen}
@@ -4694,24 +4713,8 @@ export const ChatInput = ({
                 onSelect={insertAssistantMention}
                 onBrowse={() => setIsAssistantBrowserOpen(true)}
                 onRestoreFocus={focusInput}
+                caretOutsidePage={composerBar.active}
               />
-            </div>
-          )}
-
-          {/* The picker leaves the caret in the textarea, so nothing else tells
-              a screen reader it opened or that Enter now inserts instead of
-              sending. Mounted unconditionally because a live region only
-              announces content that changes after it exists, and deliberately
-              countless so filtering does not re-announce on every keystroke. */}
-          {canMentionAssistants && (
-            <div className="sr-only" role="status" aria-live="polite">
-              {isMentionPickerOpen
-                ? t({
-                    id: "chatInput.mentions.pickerAnnouncement",
-                    message:
-                      "Assistant suggestions available. Press the down arrow to browse them, or Enter to mention the first.",
-                  })
-                : ""}
             </div>
           )}
 
@@ -5295,6 +5298,29 @@ export const ChatInput = ({
           )}
         </div>
       </form>
+      {/* The picker leaves the caret in the field, so nothing else tells a
+          screen reader it opened. Outside the form, which is hidden while the
+          app's bar draws the composer. Mounted unconditionally because a live
+          region only announces content that changes after it exists, and
+          deliberately countless so filtering does not re-announce on every
+          keystroke. */}
+      {canMentionAssistants && (
+        <div className="sr-only" role="status" aria-live="polite">
+          {!isMentionPickerOpen
+            ? ""
+            : composerBar.active
+              ? t({
+                  id: "chatInput.mentions.pickerAnnouncementAbove",
+                  message:
+                    "Assistant suggestions available above the message field.",
+                })
+              : t({
+                  id: "chatInput.mentions.pickerAnnouncement",
+                  message:
+                    "Assistant suggestions available. Press the down arrow to browse them, or Enter to mention the first.",
+                })}
+        </div>
+      )}
       {showAudioStatusLive && (
         <div
           className="sr-only"
