@@ -4493,6 +4493,10 @@ assistant_author = false
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.slides_per_inserted_file */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.slide_pictures_per_answer */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.layouts_per_read */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_template_picture */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_template_pictures_total */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_inserted_file */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.template_file_timeout_ms */}
 
 Limits of the PowerPoint pane, which users cannot change. Raise them for long
 decks. The pane names the active value whenever it refuses a call over it, and
@@ -4503,13 +4507,26 @@ description needs no number.
   200. Default 50, so a change that touches each slide of a 40-slide deck once
   fits one call. The apply result lists that many changed and new slides.
 - `slides_per_inserted_file`: slides in the file of one `insert_slides`
-  operation, 1 to 100. Default 40. A file stays limited to 5 MB.
+  operation, 1 to 100. Default 40.
 - `slide_pictures_per_answer`: pictures `powerpoint_view_slide` makes in one
   answer, failed renders included, 1 to 20. Default 6, about 3,000 to 5,000
   tokens of pictures. The message's file limit applies when it is lower.
 - `layouts_per_read`: layout ids one `powerpoint_read_layouts` call reads in
   detail, 1 to 50. Default 8. Layouts past the 20 KB result go to
   `nextLayoutIds` either way.
+- `kb_per_template_picture`: in the file `powerpoint_template_file` makes from
+  the open deck's slide master, a picture above this many KB becomes a 1×1
+  plain fill under the same part name, 1 to 10240. Default 256. Slides built on
+  the file show such pictures as plain fills until they are inserted into the
+  deck, which keeps its own pictures.
+- `kb_template_pictures_total`: the template file's pictures together, 1 to
+  10240. Default 4096. Above it the largest remaining pictures become plain
+  fills first. Keep it below the design server's file limit.
+- `kb_per_inserted_file`: the PPTX file of one `insert_slides` or
+  `replace_slide` operation, 1 to 51200. Default 5120.
+- `template_file_timeout_ms`: how long `powerpoint_template_file` may take to
+  read the deck and upload the file, 1 to 600000. Default 45000; keep it below
+  the tool's own `timeout_ms`.
 
 How many changes one answer applies is the apply tool's
 `client_tools.tools.<key>.max_calls_per_message`.

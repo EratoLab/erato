@@ -41,6 +41,10 @@ interface OfficeAddinPowerPointLimits {
   slides_per_inserted_file?: number;
   slide_pictures_per_answer?: number;
   layouts_per_read?: number;
+  kb_per_template_picture?: number;
+  kb_template_pictures_total?: number;
+  kb_per_inserted_file?: number;
+  template_file_timeout_ms?: number;
 }
 
 interface OfficeAddinDefaultSettings {

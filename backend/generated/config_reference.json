@@ -4186,6 +4186,24 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_inserted_file": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_template_picture": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.kb_template_pictures_total": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "integrations.ms_office.addin.default_settings.powerpoint_limits.layouts_per_read": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.11.0",
@@ -4199,6 +4217,12 @@
     "stability": "unreviewed"
   },
   "integrations.ms_office.addin.default_settings.powerpoint_limits.slides_per_inserted_file": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.template_file_timeout_ms": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",

@@ -14,7 +14,7 @@ import { pngSize, SLIDE_PICTURE_TIMEOUT_MS } from "../powerpointSlidePicture";
 import {
   slidePictureTool,
   uploadErrorText,
-  uploadSlidePicture,
+  uploadChatFile,
 } from "../powerpointViewSlide";
 
 import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
@@ -444,14 +444,14 @@ describe("powerpoint_view_slide", () => {
   });
 });
 
-describe("uploadSlidePicture", () => {
+describe("uploadChatFile", () => {
   it("uploads the file into the chat through the files API and returns its id", async () => {
     mocks.fetchUploadFile.mockResolvedValue({ files: [{ id: "file-9" }] });
     const file = new File([atob(fakePngBase64("x"))], "slide-2.png", {
       type: "image/png",
     });
     const signal = new AbortController().signal;
-    await expect(uploadSlidePicture(file, "chat-1", signal)).resolves.toBe(
+    await expect(uploadChatFile(file, "chat-1", signal)).resolves.toBe(
       "file-9",
     );
     const [variables, passedSignal] = mocks.fetchUploadFile.mock.calls[0];
@@ -463,7 +463,7 @@ describe("uploadSlidePicture", () => {
   it("fails when the server took no file", async () => {
     mocks.fetchUploadFile.mockResolvedValue({ files: [] });
     await expect(
-      uploadSlidePicture(new File(["x"], "slide.png"), "chat-1"),
+      uploadChatFile(new File(["x"], "slide.png"), "chat-1"),
     ).rejects.toThrow("the server took no file");
   });
 });

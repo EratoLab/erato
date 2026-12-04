@@ -760,6 +760,24 @@ fn test_config_with_powerpoint_limits() {
     assert_eq!(limits.slides_per_inserted_file, Some(1));
     assert_eq!(limits.slide_pictures_per_answer, Some(20));
     assert_eq!(limits.layouts_per_read, None);
+    assert_eq!(limits.kb_per_template_picture, None);
+}
+
+#[test]
+fn test_config_with_powerpoint_template_and_insert_limits() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_LIMITS}\nkb_per_template_picture = 10240\nkb_template_pictures_total = 1\nkb_per_inserted_file = 51200\ntemplate_file_timeout_ms = 60000\n"
+    ));
+    let limits = &config
+        .integrations
+        .ms_office
+        .addin
+        .default_settings
+        .powerpoint_limits;
+    assert_eq!(limits.kb_per_template_picture, Some(10240));
+    assert_eq!(limits.kb_template_pictures_total, Some(1));
+    assert_eq!(limits.kb_per_inserted_file, Some(51200));
+    assert_eq!(limits.template_file_timeout_ms, Some(60000));
 }
 
 #[test]
@@ -782,6 +800,18 @@ fn test_config_with_powerpoint_limits_out_of_range_is_invalid() {
             "`powerpoint_limits.layouts_per_read` must be between 1 and 50",
         ),
         ("layouts_per_read = -1", "layouts_per_read"),
+        (
+            "kb_template_pictures_total = 10241",
+            "`powerpoint_limits.kb_template_pictures_total` must be between 1 and 10240",
+        ),
+        (
+            "kb_per_inserted_file = 0",
+            "`powerpoint_limits.kb_per_inserted_file` must be between 1 and 51200",
+        ),
+        (
+            "template_file_timeout_ms = 600001",
+            "`powerpoint_limits.template_file_timeout_ms` must be between 1 and 600000",
+        ),
         (
             "pictures_per_answer = 4",
             "unknown field `pictures_per_answer`",

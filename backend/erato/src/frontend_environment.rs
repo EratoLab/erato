@@ -1089,6 +1089,10 @@ fn build_frontend_environment_with(
                     "slides_per_inserted_file": powerpoint_limits.slides_per_inserted_file,
                     "slide_pictures_per_answer": powerpoint_limits.slide_pictures_per_answer,
                     "layouts_per_read": powerpoint_limits.layouts_per_read,
+                    "kb_per_template_picture": powerpoint_limits.kb_per_template_picture,
+                    "kb_template_pictures_total": powerpoint_limits.kb_template_pictures_total,
+                    "kb_per_inserted_file": powerpoint_limits.kb_per_inserted_file,
+                    "template_file_timeout_ms": powerpoint_limits.template_file_timeout_ms,
                 },
             }),
         );
@@ -2636,6 +2640,10 @@ mod tests {
                     "slides_per_inserted_file": null,
                     "slide_pictures_per_answer": null,
                     "layouts_per_read": null,
+                    "kb_per_template_picture": null,
+                    "kb_template_pictures_total": null,
+                    "kb_per_inserted_file": null,
+                    "template_file_timeout_ms": null,
                 },
             }))
         );
@@ -2658,6 +2666,7 @@ mod tests {
         default_settings.comment_writes.max_rows.add = Some(10);
         default_settings.powerpoint_limits.changes_per_call = Some(80);
         default_settings.powerpoint_limits.slide_pictures_per_answer = Some(4);
+        default_settings.powerpoint_limits.kb_per_inserted_file = Some(8192);
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
@@ -2687,6 +2696,10 @@ mod tests {
                     "slides_per_inserted_file": null,
                     "slide_pictures_per_answer": 4,
                     "layouts_per_read": null,
+                    "kb_per_template_picture": null,
+                    "kb_template_pictures_total": null,
+                    "kb_per_inserted_file": 8192,
+                    "template_file_timeout_ms": null,
                 },
             }))
         );

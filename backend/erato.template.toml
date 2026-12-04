@@ -274,6 +274,10 @@ chat_provider_ids = ["test-token-limit"]
 # slides_per_inserted_file = 40   # slides in the file of one insert_slides operation (1-100)
 # slide_pictures_per_answer = 6   # pictures powerpoint_view_slide makes in one answer (1-20), at most the message's file limit
 # layouts_per_read = 8            # layout ids one powerpoint_read_layouts call reads in detail (1-50)
+# kb_per_template_picture = 256   # template file pictures above this become plain fills (1-10240)
+# kb_template_pictures_total = 4096 # template file pictures together; the largest go first (1-10240)
+# kb_per_inserted_file = 5120     # the PPTX file of one insert_slides or replace_slide (1-51200)
+# template_file_timeout_ms = 45000 # powerpoint_template_file's own deadline (1-600000)
 #
 # # Runtime hosting the Outlook launch event handlers. Required as soon as at
 # # least one launch event is configured, rejected when none are. Both paths are

@@ -12400,7 +12400,8 @@ pub struct MsOfficeAddinCommentRowCaps {
 }
 
 /// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
-/// 6 slide pictures per answer and 8 layouts per detail read.
+/// 6 slide pictures per answer, 8 layouts per detail read, template pictures up to 256 KB each and
+/// 4096 KB together, inserted files up to 5120 KB and 45 s for a template file.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
 #[serde(deny_unknown_fields)]
 pub struct MsOfficeAddinPowerPointLimits {
@@ -12413,11 +12414,19 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub slide_pictures_per_answer: Option<u32>,
     /// Layout ids one `powerpoint_read_layouts` call reads in detail.
     pub layouts_per_read: Option<u32>,
+    /// KB above which a picture of `powerpoint_template_file`'s file becomes a plain fill.
+    pub kb_per_template_picture: Option<u32>,
+    /// KB the template file's pictures take together; the largest become plain fills first.
+    pub kb_template_pictures_total: Option<u32>,
+    /// KB of the PPTX file of one `insert_slides` or `replace_slide` operation.
+    pub kb_per_inserted_file: Option<u32>,
+    /// Milliseconds `powerpoint_template_file` may take to read the deck and upload the file.
+    pub template_file_timeout_ms: Option<u32>,
 }
 
 impl MsOfficeAddinPowerPointLimits {
     /// Each key with its largest allowed value.
-    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 4] {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 8] {
         [
             ("changes_per_call", self.changes_per_call, 200),
             (
@@ -12431,6 +12440,22 @@ impl MsOfficeAddinPowerPointLimits {
                 20,
             ),
             ("layouts_per_read", self.layouts_per_read, 50),
+            (
+                "kb_per_template_picture",
+                self.kb_per_template_picture,
+                10240,
+            ),
+            (
+                "kb_template_pictures_total",
+                self.kb_template_pictures_total,
+                10240,
+            ),
+            ("kb_per_inserted_file", self.kb_per_inserted_file, 51200),
+            (
+                "template_file_timeout_ms",
+                self.template_file_timeout_ms,
+                600000,
+            ),
         ]
     }
 }

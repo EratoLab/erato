@@ -46,10 +46,6 @@ import type {
 } from "./powerpointShapeChanges";
 import type { SlidePlacement } from "./powerpointSlideOrder";
 
-/** 5 MB of PPTX is about 6.7 MB of base64 in one request. */
-export const POWERPOINT_INSERT_LIMITS = {
-  maxFileBytes: 5 * 1024 * 1024,
-};
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
 
@@ -186,14 +182,14 @@ export async function checkGeneratedFile(
   download: FileDownloader,
   signal?: AbortSignal,
 ): Promise<FileCheck> {
-  const { maxFileBytes } = POWERPOINT_INSERT_LIMITS;
-  const got = await download(fileId, maxFileBytes, signal);
+  const maxKb = powerpointLimit("kb_per_inserted_file");
+  const got = await download(fileId, maxKb * 1024, signal);
   if (!got.ok)
     return got.tooLarge
       ? {
           ok: false,
           code: "file_too_large",
-          message: `The file is over ${maxFileBytes / 1024 / 1024} MB: make fewer slides per file, or fewer pictures.`,
+          message: `The file is over powerpoint_limits.kb_per_inserted_file = ${maxKb} KB: make fewer slides per file, or fewer pictures.`,
         }
       : {
           ok: false,
