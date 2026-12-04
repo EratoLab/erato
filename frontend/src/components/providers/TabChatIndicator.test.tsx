@@ -74,13 +74,13 @@ describe("TabChatIndicator", () => {
     vi.unstubAllGlobals();
   });
 
-  it("uses the configured image for badges and restores it when visible", async () => {
+  it("uses the configured badge image and restores the original icon variants", async () => {
     window.FAVICON_PATH = "/public/common/custom-theme/acme/icon.png";
     setStreaming(true);
     const { unmount } = render(<TabChatIndicator />);
-    expect(iconHrefs()).toEqual([window.FAVICON_PATH, window.FAVICON_PATH]);
+    expect(iconHrefs()).toEqual(["/favicon.ico", "/favicon.svg"]);
     const svgLink = document.querySelector('link[rel="icon"][type]');
-    expect(svgLink).toBeNull();
+    expect(svgLink).toHaveAttribute("href", "/favicon.svg");
 
     setHidden(true);
     await waitFor(() => {
@@ -90,10 +90,10 @@ describe("TabChatIndicator", () => {
 
     setHidden(false);
     await waitFor(() => {
-      expect(iconHrefs()).toEqual([window.FAVICON_PATH, window.FAVICON_PATH]);
+      expect(iconHrefs()).toEqual(["/favicon.ico", "/favicon.svg"]);
     });
     unmount();
-    expect(iconHrefs()).toEqual([window.FAVICON_PATH, window.FAVICON_PATH]);
+    expect(iconHrefs()).toEqual(["/favicon.ico", "/favicon.svg"]);
   });
 
   it("leaves the original icons alone while the tab is visible", async () => {

@@ -14,7 +14,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use eyre::{Report, eyre};
 use serde::Deserialize;
-use std::ffi::OsStr;
 // use utoipa::openapi::OpenApiBuilder;
 use url::Url;
 use utoipa::{IntoParams, OpenApi};
@@ -949,46 +948,6 @@ async fn teams_app_package(
     }
 }
 
-async fn favicon(State(app_state): State<AppState>, path: &'static str) -> Response {
-    if let Ok(candidate) = app_state.distribution.branding.favicon_source(false, path) {
-        match crate::latency::sync_span("frontend.read_favicon")
-            .in_scope(|| std::fs::read(&candidate))
-        {
-            Ok(contents) => {
-                let content_type = match candidate.extension().and_then(OsStr::to_str) {
-                    Some("svg") => "image/svg+xml",
-                    Some("png") => "image/png",
-                    Some("jpg" | "jpeg") => "image/jpeg",
-                    _ => "image/x-icon",
-                };
-                return (
-                    [(header::CONTENT_TYPE, HeaderValue::from_static(content_type))],
-                    contents,
-                )
-                    .into_response();
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to read favicon: {err}"),
-                )
-                    .into_response();
-            }
-        }
-    }
-
-    (StatusCode::NOT_FOUND, "Favicon not found").into_response()
-}
-
-async fn favicon_ico(State(app_state): State<AppState>) -> Response {
-    favicon(State(app_state), "favicon.ico").await
-}
-
-async fn favicon_svg(State(app_state): State<AppState>) -> Response {
-    favicon(State(app_state), "favicon.svg").await
-}
-
 async fn runtime_translation(
     State(app_state): State<AppState>,
     Path(locale_path): Path<String>,
@@ -1048,8 +1007,6 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             "/api/licenses",
             get(crate::server::license_notices::license_notices),
         )
-        .route("/favicon.ico", get(favicon_ico))
-        .route("/favicon.svg", get(favicon_svg))
         .route(
             "/public/common/overrides/index.json",
             get(runtime_translation_index),

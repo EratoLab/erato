@@ -37,9 +37,6 @@ const fetchBaseIcon = async (): Promise<BaseIcon | null> => {
   if (!contentType.startsWith("image/")) {
     return null;
   }
-  // The backend resolves themed favicons by precedence and answers this .svg
-  // path with a theme's .ico bytes when that is all it ships, so the response
-  // header decides the branch and the URL extension cannot.
   if (contentType.includes("svg")) {
     return { kind: "svg", markup: await response.text() };
   }

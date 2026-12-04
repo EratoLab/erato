@@ -99,7 +99,7 @@ Office first tries its platform `theme.json`, then the shared theme. Conventiona
 
 Server-side icon sources are distinct from browser URLs and ZIP names. Explicit source paths win, then existing files in the platform theme, shared theme and Office bundle. Sources accept paths relative to the named theme or local shared-public URLs; missing explicit sources fail, and remote sources and traversal are rejected. Conventional manifest icons may live under `assets/` inside the theme or directly beside `theme.json`. Existing Office icon URL settings and Teams bundle-relative package filenames retain their meaning.
 
-Office manifest icon URLs, task-pane/launch/runtime URLs, legacy routes, and Teams ZIP paths remain stable when source settings or themes change. Office icon requests at canonical and legacy URLs return the configured bytes. Teams clients cache installed package icons: changing the server's source updates newly downloaded ZIPs; showing those bytes in an already installed Teams app still requires installing an updated package with a higher version. Browser favicon badges use the configured favicon; touch/home-screen links use it when overridden.
+Office manifest icon URLs, task-pane/launch/runtime URLs, legacy routes, and Teams ZIP paths remain stable when source settings or themes change. Office icon requests at canonical and legacy URLs return the configured bytes. Teams clients cache installed package icons: changing the server's source updates newly downloaded ZIPs; showing those bytes in an already installed Teams app still requires installing an updated package with a higher version. Browser tabs use the ICO and SVG variants of the selected favicon. Touch and home-screen links use its 192 px PNG variant.
 
 ## Theme Structure
 
