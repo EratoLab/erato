@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { messages as enMessages } from "@/locales/en/messages.json";
 
-import { ComposerContextArea } from "../Chat/ComposerContext/ComposerContextArea";
 import { FileAttachmentsPreview } from "./FileAttachmentsPreview";
 import { StagedAttachmentRowContext } from "./stagedAttachmentRow";
+import { ComposerContextArea } from "../Chat/ComposerContext/ComposerContextArea";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Messages } from "@lingui/core";
