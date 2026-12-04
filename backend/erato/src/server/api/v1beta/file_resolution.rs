@@ -746,6 +746,24 @@ mod tool_picture_tests {
     }
 
     #[test]
+    fn a_resumed_answer_counts_only_the_pictures_it_showed() {
+        let mut pictures = ToolPictures::new(6, 0);
+        let mut png = picture("chart");
+        let mut svg = picture("diagram");
+        svg.filename = "diagram.svg".into();
+        svg.image = None;
+        pictures.admit(&mut svg);
+        pictures.admit(&mut png);
+        let parked = crate::services::client_operations::TurnConsumption {
+            tool_pictures: pictures.shown(),
+            ..Default::default()
+        };
+        let resumed: crate::services::client_operations::TurnConsumption =
+            serde_json::from_value(serde_json::to_value(&parked).unwrap()).unwrap();
+        assert_eq!(ToolPictures::new(6, resumed.tool_pictures).shown(), 1);
+    }
+
+    #[test]
     fn pictures_past_the_answers_budget_are_left_out_with_the_setting_named() {
         let mut pictures = ToolPictures::new(2, 1);
         let mut first = picture("a");
@@ -870,11 +888,16 @@ pub(crate) struct ToolPictures {
 }
 
 impl ToolPictures {
-    pub(crate) fn new(limit: u32, shown: usize) -> Self {
+    pub(crate) fn new(limit: u32, shown: u32) -> Self {
         Self {
             limit: limit as usize,
-            shown,
+            shown: shown as usize,
         }
+    }
+
+    /// The pictures shown so far, which a parked answer keeps for its resume.
+    pub(crate) fn shown(&self) -> u32 {
+        u32::try_from(self.shown).unwrap_or(u32::MAX)
     }
 
     /// Counts a new picture; past the budget it is left out and the file says why.

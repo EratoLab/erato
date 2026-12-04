@@ -8198,13 +8198,9 @@ async fn stream_generate_chat_completion<'a>(
     let mut current_message_content = initial_message_content;
     let mut attachment_slots =
         super::file_resolution::attachment_slots(&chat_request, &attachment_plans);
-    // A resumed answer counts the pictures its tools showed before it paused.
     let mut tool_pictures = super::file_resolution::ToolPictures::new(
         app_state.config.generation.pictures_per_message,
-        current_message_content
-            .iter()
-            .filter(|part| matches!(part, ContentPart::ImageFilePointer(_)))
-            .count(),
+        consumption.tool_pictures,
     );
     let mut planned_output_pointer_positions: HashSet<usize> = current_message_content
         .iter()
@@ -8326,6 +8322,7 @@ async fn stream_generate_chat_completion<'a>(
                 chained_applies: chained_applies.clone(),
                 chained_applies_run,
                 ask_next_chained_apply,
+                tool_pictures: tool_pictures.shown(),
             }
         };
     }

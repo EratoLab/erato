@@ -275,7 +275,7 @@ chat_provider_ids = ["test-token-limit"]
 # [integrations.ms_office.addin.default_settings.powerpoint_limits]
 # changes_per_call = 50           # operations in one powerpoint_submit_changes call (1-200)
 # slides_per_inserted_file = 40   # slides in the file of one insert_slides operation (1-100)
-# slide_pictures_per_answer = 6   # pictures powerpoint_view_slide makes in one answer (1-20); unset: generation.pictures_per_message
+# slide_pictures_per_answer = 6   # pictures powerpoint_view_slide makes in one answer (1-20), at most generation.pictures_per_message
 # layouts_per_read = 8            # layout ids one powerpoint_read_layouts call reads in detail (1-50)
 # kb_per_template_picture = 256   # template file pictures above this become plain fills (1-10240)
 # kb_template_pictures_total = 4096 # template file pictures together; the largest go first (1-10240)

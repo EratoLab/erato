@@ -4593,10 +4593,11 @@ description needs no number.
 - `slides_per_inserted_file`: slides in the file of one `insert_slides`
   operation, 1 to 100. Default 40.
 - `slide_pictures_per_answer`: pictures `powerpoint_view_slide` makes in one
-  answer, failed renders included, 1 to 20. Unset, the pane takes
+  answer, failed renders included, 1 to 20. The pane takes
   `generation.pictures_per_message` (6), the budget every tool's pictures in an
-  answer count against, design-tool previews included; set it to keep the
-  pane's own pictures lower. The message's file limit applies when it is lower.
+  answer count against, design-tool previews included; set this lower to keep
+  the pane's own pictures lower. A value above that budget has no effect. The
+  message's file limit applies when it is lower.
 - `layouts_per_read`: layout ids one `powerpoint_read_layouts` call reads in
   detail, 1 to 50. Default 8. Layouts past the 20 KB result go to
   `nextLayoutIds` either way.
@@ -4641,7 +4642,7 @@ How many changes one answer applies is the apply tool's
 ```toml
 [integrations.ms_office.addin.default_settings.powerpoint_limits]
 changes_per_call = 80
-slide_pictures_per_answer = 10
+slide_pictures_per_answer = 4
 ```
 
 ##### `integrations.ms_office.addin.default_settings.powerpoint_fit`

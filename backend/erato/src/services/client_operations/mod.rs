@@ -435,6 +435,10 @@ pub struct TurnConsumption {
     /// Chained applies dispatched in the answer, whatever their outcome.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub chained_applies_run: u32,
+    /// Pictures the answer's tool results put in front of the model, against
+    /// `generation.pictures_per_message`; a resumed answer counts on from it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tool_pictures: u32,
     /// The user asked for a change on a chained apply's card: the next one
     /// asks even under a standing Always.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

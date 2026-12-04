@@ -193,6 +193,31 @@ describe("powerpoint_view_slide", () => {
     );
   });
 
+  it("keeps the pane's own limit within the answer's picture budget", async () => {
+    setPowerPointLimits({ slide_pictures_per_answer: 10 });
+    const previous = window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+    window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = {
+      ...previous,
+      pictures_per_answer: 2,
+    };
+    onTestFinished(() => {
+      window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = previous;
+    });
+    installFakePowerPoint(deck());
+    const tool = slidePictureTool(uploads().upload);
+    for (const slideId of ["256#", "257#"])
+      await expect(tool({ slideId }, context(), LIMITS)).resolves.toMatchObject(
+        { ok: true },
+      );
+    await expect(tool({ slideId: "258#" }, context(), LIMITS)).resolves.toEqual(
+      {
+        ok: false,
+        error:
+          "No picture was made: this answer already asked for 2 slide pictures, the most generation.pictures_per_message = 2 allows; work from the pictures you have.",
+      },
+    );
+  });
+
   it("makes six pictures in one turn where the deployment sets no limit, and names the limit when it refuses", async () => {
     setPowerPointLimits({ slide_pictures_per_answer: undefined });
     installFakePowerPoint(deck());
