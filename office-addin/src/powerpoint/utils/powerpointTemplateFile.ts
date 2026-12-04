@@ -363,6 +363,46 @@ function setFooters(doc: Document, text: string | null) {
   }
 }
 
+/** Each asked master's declared footer, from the footers of its slides in the file. */
+export async function readDeclaredFooters(
+  zip: OfficeZip,
+  sldMasterIds: readonly string[],
+): Promise<Map<string, string | null>> {
+  const presentation = await presentationParts(zip);
+  const wanted = new Set(sldMasterIds);
+  const footers = new Map<string, string | null>();
+  for (const entry of children(
+    child(presentation.root, P, "sldMasterIdLst"),
+    P,
+    "sldMasterId",
+  )) {
+    const id = entry.getAttribute("id") ?? "";
+    const rel = presentation.rels.find(
+      (item) => item.id === entry.getAttributeNS(R, "id"),
+    );
+    if (!wanted.has(id) || !rel || rel.external || !zip.has(rel.target))
+      continue;
+    const root = (await readXml(zip, rel.target)).documentElement;
+    const layouts = await masterLayouts(
+      zip,
+      rel.target,
+      root,
+      await readRels(zip, rel.target),
+    ).catch(() => []);
+    footers.set(
+      id,
+      declaredFooter(
+        await slideFooters(
+          zip,
+          presentation,
+          new Set(layouts.map((layout) => layout.part)),
+        ),
+      ),
+    );
+  }
+  return footers;
+}
+
 const isImageRel = (rel: Relationship) =>
   typeEnds(rel, "image") || rel.type === HDPHOTO;
 
@@ -569,7 +609,6 @@ export async function buildTemplateFile(
     ...(themeRel ? [themeRel.target] : []),
   ]);
 
-  // Pictures: every internal image the kept parts name, within the size rules.
   const sizes = new Map(zip.entries().map((entry) => [entry.name, entry.size]));
   const media = new Set<string>();
   for (const { rels } of kept)

@@ -93,7 +93,7 @@ export function registerPowerPointClientTools({
     [
       POWERPOINT_READ_LAYOUTS_TOOL,
       support.slides,
-      (input) => readPowerPointLayouts(support, input),
+      (input, context) => readPowerPointLayouts(support, input, context),
     ],
   ];
   const unregister = tools
@@ -101,7 +101,8 @@ export function registerPowerPointClientTools({
     .map(([name, , read]) =>
       registerClientToolExecutor(
         name,
-        (input) => (readEnabled() ? read(input) : inclusionOff()),
+        (input, context) =>
+          readEnabled() ? read(input, context) : inclusionOff(),
         listed,
       ),
     );

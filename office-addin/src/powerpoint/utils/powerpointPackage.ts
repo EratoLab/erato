@@ -1115,7 +1115,6 @@ export function sameLayoutTwin(a: PptxLayoutTwin, b: PptxLayoutTwin): boolean {
 
 /** The layout a slide of a file names. */
 export interface PptxSlideLayoutRef {
-  /** The layout's part name. */
   part: string;
   /** Its id in its master's sldLayoutIdLst; null where the master does not list it. */
   sldLayoutId: string | null;
