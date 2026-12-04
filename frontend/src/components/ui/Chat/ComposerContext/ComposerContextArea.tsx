@@ -65,9 +65,9 @@ export const ComposerContextArea = ({
   const setAreaRef = useCallback(
     (node: HTMLDivElement | null) => {
       areaRef.current = node;
-      setRowNode(node);
+      setRowNode(row ? node : null);
     },
-    [setRowNode],
+    [setRowNode, row],
   );
 
   // Marks content past the fold, so the tile the cap cuts fades into the
@@ -131,10 +131,7 @@ export const ComposerContextArea = ({
         data-overflow-below={overflowBelow ? "true" : undefined}
         data-fade-start={row ? rowScroll["data-fade-start"] : undefined}
         data-fade-end={row ? rowScroll["data-fade-end"] : undefined}
-        onScroll={() => {
-          readOverflow();
-          rowScroll.onScroll();
-        }}
+        onScroll={row ? rowScroll.onScroll : readOverflow}
         // The overhang pays for focus rings and corner controls in padding and
         // takes it back in margin; overflow-y-auto would clip them otherwise.
         // A file tile's ring sits outside its frame, so the left needs it too.
