@@ -17,6 +17,7 @@ import { makeFileWithSize } from "@/test/fileFixtures";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
 import {
+  CombinedUploadError,
   TooManyFilesError,
   UnsupportedFileTypeError,
   UploadTooLargeError,
@@ -685,6 +686,35 @@ describe("useFileDropzone", () => {
 
       expect(result.current.error).toBeInstanceOf(TooManyFilesError);
       expect(mockFetchUploadFile).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the unsupported type beside the trim when a batch has both", async () => {
+      vi.mocked(fetchUploadFile).mockResolvedValue({
+        files: [createMockUploadedFile("file1", "a.pdf")],
+      });
+      const { result } = renderHook(() =>
+        useFileDropzone({
+          chatId: "existing-chat-id",
+          multiple: true,
+          maxFiles: 1,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.uploadFiles([
+          makeFileWithSize("odd.bin", 10),
+          makeFileWithSize("a.pdf", 10, "application/pdf"),
+          makeFileWithSize("b.pdf", 10, "application/pdf"),
+        ]);
+      });
+
+      expect(result.current.error).toBeInstanceOf(CombinedUploadError);
+      expect(result.current.error?.message).toContain(
+        new UnsupportedFileTypeError("odd.bin").message,
+      );
+      expect(result.current.error?.message).toContain(
+        new TooManyFilesError(1).message,
+      );
     });
 
     it("reports the unsupported type, not the size, when a file fails both", async () => {

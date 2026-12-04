@@ -3232,7 +3232,8 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
     }
 
     /* A recording that failed keeps its status and Retry within the row's
-       height: the status over a smaller Retry, on a wider card. */
+       height: the status alone, without the words so far, over a smaller
+       Retry on a wider card. */
     :where([data-ui="attachment-tile-row"])
       > [data-tile="document"]:has([data-ui="attachment-tile-action"]) {
       --attachment-tile-compact-doc-max-width: calc(
@@ -3253,13 +3254,35 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
       height: 24px;
     }
 
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile"]:has(> [data-ui="attachment-tile-action"])
+      [data-ui="attachment-tile-excerpt"] {
+      display: none;
+    }
+
     :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-action"] {
+      --staged-row-action-height: 24px;
       align-self: flex-start;
       min-height: 0;
-      height: 24px;
+      height: var(--staged-row-action-height);
       padding-inline: 8px;
       font-size: 0.75rem;
       white-space: nowrap;
+    }
+
+    /* Drawn small, touched full size: it sits at the card's bottom left, so
+       its touch area stays clear of the remove control's at the top right. */
+    :where([data-ui="attachment-tile-row"])
+      [data-ui="attachment-tile-action"]::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: calc(
+        (var(--staged-row-action-height) - var(--touch-target-min)) / 2
+      );
+      bottom: calc(
+        (var(--staged-row-action-height) - var(--touch-target-min)) / 2
+      );
     }
 
     :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-icon"] {

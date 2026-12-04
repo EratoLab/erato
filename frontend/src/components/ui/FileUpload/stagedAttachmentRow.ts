@@ -8,8 +8,8 @@ import {
 } from "react";
 
 /**
- * Set by the web chat's composer on a phone held in the hand, around its own
- * preview only: staged files, and the context chips beside them, stand in one
+ * Set by a composer that asks for it, on a phone held in the hand, around
+ * its own preview only: staged files, and the context chips beside them, stand in one
  * row that swipes sideways, as in the iOS chat apps, instead of wrapping into
  * bands that grow the composer. The look is the phone layer in globals.css.
  */
@@ -49,19 +49,38 @@ export function useStagedRowScroll<T extends HTMLElement>(count: number) {
     read();
   }, [row, count, read]);
 
-  // The tiles too: one that settles to its size after an upload or a
-  // picture's load changes what is cut off without resizing the row.
+  // The tiles too, as they come and go: one that settles to its size after
+  // an upload or a picture's load changes what is cut off without resizing
+  // the row.
   useLayoutEffect(() => {
     if (!row) {
       return;
     }
-    const observer = new ResizeObserver(read);
-    observer.observe(row);
+    const resizes = new ResizeObserver(read);
+    resizes.observe(row);
     for (const child of Array.from(row.children)) {
-      observer.observe(child);
+      resizes.observe(child);
     }
-    return () => observer.disconnect();
-  }, [row, count, read]);
+    const arrivals = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          if (node instanceof Element) {
+            resizes.observe(node);
+          }
+        }
+        for (const node of Array.from(record.removedNodes)) {
+          if (node instanceof Element) {
+            resizes.unobserve(node);
+          }
+        }
+      }
+    });
+    arrivals.observe(row, { childList: true });
+    return () => {
+      arrivals.disconnect();
+      resizes.disconnect();
+    };
+  }, [row, read]);
 
   return {
     ref: setRow,

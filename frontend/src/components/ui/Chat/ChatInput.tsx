@@ -484,8 +484,8 @@ interface ChatInputProps {
    */
   pausesHostActionsWhenWritesOff?: boolean;
   /**
-   * The web chat's own composer: on a phone held in the hand its staged files
-   * stand in one sideways row. Office panes leave it off and keep the bands.
+   * On a phone held in the hand the staged files stand in one sideways row.
+   * Hosts that leave it off keep the bands.
    */
   stagedFilesInRow?: boolean;
 }
@@ -2560,17 +2560,22 @@ export const ChatInput = ({
             references.set(resources[index], remaining.splice(match, 1)[0]);
         });
       }
-      if (resources.length > availableSlots) {
-        setFileError(new TooManyFilesError(maxFiles).message);
-      } else if (
-        selection.resources.some(({ file }) => !file || !references.has(file))
-      ) {
-        setFileError(
+      const failed =
+        selection.resources.some(({ file }) => !file) ||
+        resources
+          .slice(0, availableSlots)
+          .some((file) => !references.has(file));
+      const problems = [
+        resources.length > availableSlots &&
+          new TooManyFilesError(maxFiles).message,
+        failed &&
           t({
             id: "chat.input.pasteAttachmentFailed",
             message: "Some pasted attachments could not be added.",
           }),
-        );
+      ].filter(Boolean);
+      if (problems.length > 0) {
+        setFileError(problems.join(" "));
       }
       const text = selection.markdown(references);
       if (!text) return;
@@ -4726,7 +4731,6 @@ export const ChatInput = ({
             const StagedAttachments =
               ChatInputAttachmentPreview ?? FileAttachmentsPreview;
             const Row = StagedAttachmentRowContext.Provider;
-            // A kit's own preview keeps its layout.
             const inRow =
               stagedFilesInRow &&
               isNarrowTouchScreen &&
