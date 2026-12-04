@@ -3115,9 +3115,16 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
       [data-ui="composer-staged-area"][data-layout="row"]
     ) {
       --staged-row-tile: 64px;
+      --staged-row-gap: 6px;
       --staged-row-inset: var(--theme-spacing-input-compact-padding-x);
       --theme-layout-attachment-tile-compact-media-size: var(--staged-row-tile);
-      --theme-layout-attachment-tile-compact-doc-max-width: 176px;
+      /* About 2.3 documents to a row, from the row's own width (it is the
+         size container), so a row that runs on never ends on a tile's edge
+         and a slice of the next one always shows that there is more. Read
+         where a tile uses it, so 100cqi is the row's width. */
+      --theme-layout-attachment-tile-compact-doc-max-width: calc(
+        (100cqi + var(--staged-row-inset) - 2 * var(--staged-row-gap)) / 2.3
+      );
       --theme-layout-composer-context-chip-height: var(--staged-row-tile);
       /* The field's corner less its padding and border. */
       --attachment-tile-radius: max(
@@ -3125,10 +3132,10 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
         var(--chat-input-radius, var(--theme-radius-input)) -
           var(--staged-row-inset) - 1px
       );
-      /* The type plate sits 12px inside the card. */
+      /* The type plate sits 10px inside the card. */
       --attachment-tile-icon-radius: max(
         0.25rem,
-        var(--attachment-tile-radius) - 12px
+        var(--attachment-tile-radius) - 10px
       );
     }
 
@@ -3136,16 +3143,17 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
        it is cut off. The block padding keeps the remove control's touch area
        and focus rings from being clipped, and the margin takes it back. Its
        width comes from the field, never from its files: without the
-       containment the files' total width sizes the centred empty-chat
-       layout around it and pushes the page sideways. */
+       containment (a size container's) the files' total width sizes the
+       centred empty-chat layout around it and pushes the page sideways. */
     :where(
       [data-ui="attachment-tile-row"][data-scroll="true"],
       [data-ui="composer-staged-area"][data-layout="row"]
     ) {
       --staged-row-fade-start: 0px;
       --staged-row-fade-end: 0px;
-      contain: inline-size;
+      container-type: inline-size;
       flex-wrap: nowrap;
+      gap: var(--staged-row-gap);
       overflow-x: auto;
       overflow-y: hidden;
       overscroll-behavior-x: contain;
@@ -3182,7 +3190,7 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
         [data-ui="attachment-tile-row"],
         [data-ui="composer-staged-area"][data-layout="row"]
       )[data-fade-start] {
-      --staged-row-fade-start: 20px;
+      --staged-row-fade-start: 28px;
     }
 
     :where(
@@ -3204,6 +3212,10 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
       flex-shrink: 0;
     }
 
+    :where([data-ui="attachment-tile-row"]) {
+      gap: var(--staged-row-gap);
+    }
+
     :where([data-ui="attachment-tile-row"]) > * {
       flex-shrink: 0;
     }
@@ -3216,13 +3228,13 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
       [data-ui="attachment-tile"][data-media="document"] {
       min-height: var(--staged-row-tile);
       padding-block: 0;
-      padding-inline: 12px 30px;
-      gap: 10px;
+      padding-inline: 10px 28px;
+      gap: 8px;
     }
 
     :where([data-ui="attachment-tile-row"]) [data-ui="attachment-tile-icon"] {
-      width: 40px;
-      height: 40px;
+      width: 36px;
+      height: 36px;
     }
 
     :where([data-ui="attachment-tile-row"])

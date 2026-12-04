@@ -177,7 +177,7 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
         {...(ownsRowScroll ? rowScroll : {})}
         data-ui="attachment-tile-row"
         data-scroll={ownsRowScroll ? "true" : undefined}
-        className={clsx("flex items-center gap-2", className)}
+        className={clsx("flex items-center", className)}
       >
         {items.map(renderTile)}
       </div>

@@ -137,7 +137,7 @@ export const ComposerContextArea = ({
         // A file tile's ring sits outside its frame, so the left needs it too.
         className={clsx(
           row
-            ? "items-center gap-2"
+            ? "items-center"
             : "-mx-1 -mt-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 pt-1",
           empty ? "hidden" : "flex",
         )}
