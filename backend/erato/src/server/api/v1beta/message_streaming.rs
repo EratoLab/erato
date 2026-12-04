@@ -51,7 +51,9 @@ use crate::services::genai_langfuse::{
 use crate::services::langfuse::TracingLangfuseClient;
 use crate::services::mcp_apps::view_uri;
 use crate::services::mcp_call_error::failed_call_row;
-use crate::services::mcp_manager::{McpRequestAuthContext, convert_mcp_tools_to_genai_tools};
+use crate::services::mcp_manager::{
+    McpFileAccess, McpRequestAuthContext, convert_mcp_tools_to_genai_tools,
+};
 use crate::services::mcp_session_manager::is_tool_allowed_to_wait;
 use crate::services::mcp_tool_approval::{
     McpToolEffectiveState, effective_mcp_tool_state, evaluate_mcp_tool_approval,
@@ -11441,6 +11443,7 @@ async fn stream_generate_chat_completion<'a>(
                 chat_id,
                 managed_tool_call,
                 &mcp_auth_context,
+                McpFileAccess { policy, subject },
                 platform,
                 Some(progress_tx),
             );
@@ -26105,6 +26108,7 @@ pub(crate) async fn run_continuation(
             let app_view_uri = view_uri(&managed_tool.tool).map(str::to_owned);
             let started_at = now_timestamp();
             let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
+            let subject = me_user.to_subject();
             let dispatched_call = mcp.servers.call_tool_with_progress(
                 chat.id,
                 crate::services::mcp_manager::ManagedToolCall {
@@ -26120,6 +26124,10 @@ pub(crate) async fn run_continuation(
                     }),
                 },
                 &mcp_auth_context,
+                McpFileAccess {
+                    policy,
+                    subject: &subject,
+                },
                 // The parked turn's surface, wherever the card was answered.
                 generation_parameters
                     .request_context

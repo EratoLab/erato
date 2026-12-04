@@ -4,8 +4,8 @@ use erato::config::{
     McpServerAuthenticationConfig, McpServerConfig, McpServerFixedAuthenticationConfig,
     McpServerForwardedAuthenticationConfig, McpServerForwardedCredential,
 };
-use erato::services::mcp_manager::McpRequestAuthContext;
 use erato::services::mcp_manager::McpServers;
+use erato::services::mcp_manager::{McpFileAccess, McpRequestAuthContext};
 use genai::chat::ToolCall as GenaiToolCall;
 use sea_orm::prelude::Uuid;
 use serde_json::json;
@@ -185,8 +185,18 @@ async fn test_mcp_auth_variants_execute_expected_tools(pool: Pool<Postgres>) {
         assert_eq!(managed_tool_call.tool.name, tool.tool.name);
         assert_eq!(managed_tool_call.server_id, server_id);
 
+        let policy = erato::policy::engine::PolicyEngine::new();
+        let subject = erato::policy::types::Subject::User("caller".into());
         mcp_servers
-            .call_tool(chat_id, managed_tool_call, &auth_context)
+            .call_tool(
+                chat_id,
+                managed_tool_call,
+                &auth_context,
+                McpFileAccess {
+                    policy: &policy,
+                    subject: &subject,
+                },
+            )
             .await
             .expect("Expected MCP tool call to succeed");
     }
