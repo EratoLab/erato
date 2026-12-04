@@ -176,12 +176,13 @@ export const ManyAttachments: Story = {
     handleFileAttachments: action("handle file attachments"),
     showFileTypes: true,
     initialFiles: manyStagedFiles,
+    stagedFilesInRow: true,
   },
   parameters: {
     docs: {
       description: {
         story:
-          "Pictures and documents staged together. On a phone held in the hand they stand in one sideways row of equal-height tiles; elsewhere they band by kind under a height cap.",
+          "Pictures and documents staged together in the web chat's composer. On a phone held in the hand they stand in one sideways row of equal-height tiles; elsewhere they band by kind under a height cap.",
       },
     },
   },
@@ -353,6 +354,7 @@ const RecordingComposer = ({ phase }: { phase: AudioStoryPhase }) => {
         showFileTypes
         initialFiles={[recordingFile(`recording-${phase}`, phase)]}
         onFilePreview={setPreview}
+        stagedFilesInRow
       />
       <FilePreviewModal
         isOpen={preview !== null}

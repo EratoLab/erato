@@ -767,6 +767,16 @@ one chip again, and the context the message was sent with is a locked chip
 whose meta reads "Sent as before", because an edit sends it again. Kit chip
 faces and attachment previews apply there unchanged.
 
+### Staged files on a phone
+
+On a phone held in the hand, the web chat's own composer stands its staged
+files in one row that swipes sideways, in place of the bands with the count
+and "Remove all". Every tile is `layout.attachmentTile.stagedRowSize` high
+(64px) with `layout.attachmentTile.stagedRowGap` (6px) between them; the row
+is `attachment-tile-row`. A registered `ChatInputAttachmentPreview`, or a
+`renderItems` of your own, keeps its layout there, and the Office panes keep
+the bands.
+
 ### Staged recordings
 
 A recording staged in the composer carries its transcription status on its own

@@ -21,6 +21,11 @@ export interface ComposerContextAreaProps {
   files: ReactNode;
   /** Whether the slot has files to draw; with no chips either, the area takes no space. */
   hasFiles: boolean;
+  /**
+   * How many files the slot holds, so the phone's sideways row scrolls to
+   * each one that arrives. Without it every file after the first is missed.
+   */
+  fileCount?: number;
   onFocusComposer?: () => void;
   onRemoveClaimedFiles?: (fileIds: string[]) => void;
   /** Wins over `componentRegistry.ComposerContextChipFace`. */
@@ -44,6 +49,7 @@ export const ComposerContextArea = ({
   items,
   files,
   hasFiles,
+  fileCount = hasFiles ? 1 : 0,
   onFocusComposer,
   onRemoveClaimedFiles,
   chipFace,
@@ -59,7 +65,7 @@ export const ComposerContextArea = ({
   // (stagedAttachmentRow): the cap reads "none", so the chips never fold.
   const row = useStagedAttachmentRow();
   const rowScroll = useStagedRowScroll<HTMLDivElement>(
-    items.length + (hasFiles ? 1 : 0),
+    items.length + fileCount,
   );
   const setRowNode = rowScroll.ref;
   const setAreaRef = useCallback(
@@ -77,9 +83,10 @@ export const ComposerContextArea = ({
     if (!area) {
       return;
     }
-    const next = area.scrollTop + area.clientHeight < area.scrollHeight - 1;
+    const next =
+      !row && area.scrollTop + area.clientHeight < area.scrollHeight - 1;
     setOverflowBelow((current) => (current === next ? current : next));
-  }, []);
+  }, [row]);
 
   useLayoutEffect(readOverflow);
 
@@ -137,7 +144,7 @@ export const ComposerContextArea = ({
         // A file tile's ring sits outside its frame, so the left needs it too.
         className={clsx(
           row
-            ? "items-center"
+            ? "scrollbar-hidden items-center"
             : "-mx-1 -mt-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 pt-1",
           empty ? "hidden" : "flex",
         )}

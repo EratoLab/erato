@@ -8,11 +8,10 @@ import {
 } from "react";
 
 /**
- * Set by the composer on a phone held in the hand: staged files, and the
- * context chips beside them, stand in one row that swipes sideways, as in the
- * iOS chat apps, instead of wrapping into bands that grow the composer. The
- * look is the phone layer in globals.css; this only changes the structure, so
- * a kit's own preview is untouched.
+ * Set by the web chat's composer on a phone held in the hand, around its own
+ * preview only: staged files, and the context chips beside them, stand in one
+ * row that swipes sideways, as in the iOS chat apps, instead of wrapping into
+ * bands that grow the composer. The look is the phone layer in globals.css.
  */
 export const StagedAttachmentRowContext = createContext(false);
 
@@ -21,7 +20,8 @@ export const useStagedAttachmentRow = () =>
 
 /**
  * The row's scroll state, as data attributes the stylesheet fades the cut
- * edges by. A row that grows scrolls to its end, where the newest file is.
+ * edges by. A row that gains an item scrolls to its end, where the newest
+ * file is. `count` is every item in the row.
  */
 export function useStagedRowScroll<T extends HTMLElement>(count: number) {
   // State rather than a ref object: the row mounts and unmounts with its
@@ -47,16 +47,21 @@ export function useStagedRowScroll<T extends HTMLElement>(count: number) {
     }
     previousCount.current = count;
     read();
-  });
+  }, [row, count, read]);
 
+  // The tiles too: one that settles to its size after an upload or a
+  // picture's load changes what is cut off without resizing the row.
   useLayoutEffect(() => {
     if (!row) {
       return;
     }
     const observer = new ResizeObserver(read);
     observer.observe(row);
+    for (const child of Array.from(row.children)) {
+      observer.observe(child);
+    }
     return () => observer.disconnect();
-  }, [row, read]);
+  }, [row, count, read]);
 
   return {
     ref: setRow,

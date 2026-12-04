@@ -81,11 +81,17 @@ export interface AttachmentTileStatus {
   };
 }
 
-/** Sizes are tokens so a theme can retune them; the plate stays proportional chrome. */
+/**
+ * Sizes are tokens so a theme can retune them; the plate stays proportional
+ * chrome. A row that sets its own compact sizes (the phone's staged row) does
+ * so through the unprefixed variables, leaving the theme's tokens alone.
+ */
 const TILE_GEOMETRY = {
   compact: {
-    mediaSize: "var(--theme-layout-attachment-tile-compact-media-size)",
-    docMaxWidth: "var(--theme-layout-attachment-tile-compact-doc-max-width)",
+    mediaSize:
+      "var(--attachment-tile-compact-media-size, var(--theme-layout-attachment-tile-compact-media-size))",
+    docMaxWidth:
+      "var(--attachment-tile-compact-doc-max-width, var(--theme-layout-attachment-tile-compact-doc-max-width))",
     iconBox: "size-8",
     icon: "size-4",
   },

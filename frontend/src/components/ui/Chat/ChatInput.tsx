@@ -112,7 +112,10 @@ import {
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
 import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
-import { UnsupportedFileTypeError } from "@/hooks/files/errors";
+import {
+  TooManyFilesError,
+  UnsupportedFileTypeError,
+} from "@/hooks/files/errors";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useChatInputHandlers } from "@/hooks/ui";
 import { useFrontendErrorReport } from "@/hooks/ui/useFrontendErrorReport";
@@ -480,6 +483,11 @@ interface ChatInputProps {
    * toggle's description changes; the switch stays one control.
    */
   pausesHostActionsWhenWritesOff?: boolean;
+  /**
+   * The web chat's own composer: on a phone held in the hand its staged files
+   * stand in one sideways row. Office panes leave it off and keep the bands.
+   */
+  stagedFilesInRow?: boolean;
 }
 
 interface DictationTarget {
@@ -598,6 +606,7 @@ export const ChatInput = ({
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
   centered = false,
+  stagedFilesInRow = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
 }: ChatInputPropsWithRef) => {
@@ -2551,7 +2560,9 @@ export const ChatInput = ({
             references.set(resources[index], remaining.splice(match, 1)[0]);
         });
       }
-      if (
+      if (resources.length > availableSlots) {
+        setFileError(new TooManyFilesError(maxFiles).message);
+      } else if (
         selection.resources.some(({ file }) => !file || !references.has(file))
       ) {
         setFileError(
@@ -4715,9 +4726,14 @@ export const ChatInput = ({
             const StagedAttachments =
               ChatInputAttachmentPreview ?? FileAttachmentsPreview;
             const Row = StagedAttachmentRowContext.Provider;
+            // A kit's own preview keeps its layout.
+            const inRow =
+              stagedFilesInRow &&
+              isNarrowTouchScreen &&
+              !ChatInputAttachmentPreview;
             if (contextItems === undefined) {
               return (
-                <Row value={isNarrowTouchScreen}>
+                <Row value={inRow}>
                   <StagedAttachments
                     attachedFiles={stagedFiles}
                     maxFiles={maxFiles}
@@ -4746,10 +4762,11 @@ export const ChatInput = ({
               audioTranscription: audioTranscriptionControls,
             };
             return (
-              <Row value={isNarrowTouchScreen}>
+              <Row value={inRow}>
                 <ComposerContextArea
                   items={laneItems ?? contextItems}
                   hasFiles={slotFiles.length > 0}
+                  fileCount={slotFiles.length}
                   onFocusComposer={focusInput}
                   onRemoveClaimedFiles={removeClaimedFiles}
                   files={

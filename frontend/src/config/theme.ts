@@ -270,6 +270,10 @@ export type ThemeLayout = {
     mediumDocMaxWidth: string;
     /** Height the staged area caps at before it scrolls. */
     stagedMaxHeight: string;
+    /** Height of every tile in the phone's sideways row of staged files. */
+    stagedRowSize: string;
+    /** Gap between the tiles in that row. */
+    stagedRowGap: string;
   };
   /** Context chips in the composer and the popover their detail opens in. */
   composerContext: {
@@ -611,6 +615,8 @@ export const defaultTheme: Theme = {
       mediumMediaSize: "7rem",
       mediumDocMaxWidth: "18rem",
       stagedMaxHeight: "12rem",
+      stagedRowSize: "64px",
+      stagedRowGap: "6px",
     },
     composerContext: {
       chipHeight: "calc(3.25rem + 2px)",

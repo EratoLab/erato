@@ -1,6 +1,6 @@
 import { I18nProvider } from "@lingui/react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { messages as enMessages } from "@/locales/en/messages.json";
@@ -640,6 +640,90 @@ describe("in the phone composer's staged row", () => {
     expect(
       screen.queryByRole("button", { name: "Remove all attachments" }),
     ).toBeNull();
+  });
+});
+
+describe("the staged row's scroll", () => {
+  // jsdom lays nothing out: the row is 300 wide and its content 1000.
+  const scrolled = new WeakMap<Element, number>();
+  const stubbed = ["scrollWidth", "clientWidth", "scrollLeft"] as const;
+  const originals = stubbed.map(
+    (key) =>
+      [key, Object.getOwnPropertyDescriptor(Element.prototype, key)] as const,
+  );
+  beforeEach(() => {
+    Object.defineProperty(Element.prototype, "scrollWidth", {
+      configurable: true,
+      get: () => 1000,
+    });
+    Object.defineProperty(Element.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(Element.prototype, "scrollLeft", {
+      configurable: true,
+      get(this: Element) {
+        return scrolled.get(this) ?? 0;
+      },
+      set(this: Element, value: number) {
+        scrolled.set(this, Math.min(value, 700));
+      },
+    });
+  });
+  afterEach(() => {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) {
+        Object.defineProperty(Element.prototype, key, descriptor);
+      } else {
+        delete (Element.prototype as unknown as Record<string, unknown>)[key];
+      }
+    }
+  });
+
+  const area = (files: FileUploadItem[]) => (
+    <StagedAttachmentRowContext.Provider value>
+      <ComposerContextArea
+        items={[]}
+        hasFiles={files.length > 0}
+        fileCount={files.length}
+        files={
+          <FileAttachmentsPreview
+            attachedFiles={files}
+            maxFiles={10}
+            onRemoveFile={vi.fn()}
+            onRemoveAllFiles={vi.fn()}
+            sharedHeightCap
+          />
+        }
+      />
+    </StagedAttachmentRowContext.Provider>
+  );
+
+  it("scrolls the shared area to every file that arrives, not only the first", async () => {
+    const first = [file("1", "spec.pdf")];
+    const { container, rerender } = await renderWithProviders(area(first));
+    const row = container.querySelector<HTMLElement>(
+      '[data-ui="composer-staged-area"]',
+    )!;
+    expect(row).toHaveAttribute("data-fade-end", "true");
+    expect(row).not.toHaveAttribute("data-fade-start");
+
+    row.scrollLeft = 0;
+    rerender(
+      <I18nProvider i18n={(await import("@lingui/core")).i18n}>
+        <ThemeProvider
+          enableCustomTheme={false}
+          initialThemeMode="light"
+          persistThemeMode={false}
+        >
+          {area([...first, file("2", "notes.txt")])}
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    expect(row.scrollLeft).toBe(700);
+    expect(row).toHaveAttribute("data-fade-start", "true");
+    expect(row).not.toHaveAttribute("data-fade-end");
   });
 });
 

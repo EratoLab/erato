@@ -97,10 +97,12 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
   stagedCount,
   className,
 }) => {
-  // Staged files in the phone composer: one sideways row in the order added,
-  // no bands, and no count or "Remove all" (files leave one by one there).
+  // Files leave one by one there, so no count and no "Remove all". A kit's
+  // `renderItems` keeps its own layout.
   const stagedRow =
-    useStagedAttachmentRow() && (capHeight || stickyBulkControls);
+    useStagedAttachmentRow() &&
+    (capHeight || stickyBulkControls) &&
+    !renderItems;
   // Inside the composer's shared area the area itself is the scrolling row.
   const ownsRowScroll = stagedRow && !stickyBulkControls;
   const rowScroll = useStagedRowScroll<HTMLDivElement>(items.length);
@@ -171,13 +173,25 @@ export const AttachmentTileList: React.FC<AttachmentTileListProps> = ({
     );
   };
 
-  if (stagedRow && !renderItems) {
+  if (stagedRow) {
     return (
       <div
         {...(ownsRowScroll ? rowScroll : {})}
+        role="group"
+        aria-label={t({
+          id: "chat.attachments.row_label",
+          message: plural(count, {
+            one: "# attached file",
+            other: "# attached files",
+          }),
+        })}
         data-ui="attachment-tile-row"
         data-scroll={ownsRowScroll ? "true" : undefined}
-        className={clsx("flex items-center", className)}
+        className={clsx(
+          "flex items-center",
+          ownsRowScroll && "scrollbar-hidden",
+          className,
+        )}
       >
         {items.map(renderTile)}
       </div>

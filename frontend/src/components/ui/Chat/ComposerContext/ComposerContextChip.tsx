@@ -31,7 +31,7 @@ import type {
 export type ComposerContextControl = "remove" | "restore" | null;
 
 const CHIP_MAX_WIDTH =
-  "min(100%, calc(var(--theme-layout-attachment-tile-compact-doc-max-width) * 1.5))";
+  "min(100%, calc(var(--attachment-tile-compact-doc-max-width, var(--theme-layout-attachment-tile-compact-doc-max-width)) * 1.5))";
 
 /**
  * Which control a chip draws, from its state alone: a suggested item offers

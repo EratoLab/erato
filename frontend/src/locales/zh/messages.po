@@ -1998,6 +1998,11 @@ msgid "chat.attachments.remove_all_shown"
 msgstr "{count, plural, =1 {移除全部：# 个文件} other {移除全部：# 个文件}}"
 
 #. js-lingui-explicit-id
+#: src/components/ui/FileUpload/AttachmentTileList.tsx
+msgid "chat.attachments.row_label"
+msgstr "{count, plural, other {# 个附件}}"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerContext/composerContextStrings.ts
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "chat.attachments.show_less"
@@ -11549,6 +11554,11 @@ msgstr "文件过大。最大大小：{maxSize}。"
 #: src/hooks/files/errors.ts
 msgid "upload.error.tooLargeNamed"
 msgstr "{count, plural, =1 {文件过大：{filenames}。最大大小：{maxSize}。} other {文件过大：{filenames}。最大大小：{maxSize}。}}"
+
+#. js-lingui-explicit-id
+#: src/hooks/files/errors.ts
+msgid "upload.error.tooManyFiles"
+msgstr "{count, plural, other {每条消息最多 # 个文件。其余文件未添加。}}"
 
 #. js-lingui-explicit-id
 #: src/hooks/files/errors.ts

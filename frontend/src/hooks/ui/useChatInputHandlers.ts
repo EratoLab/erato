@@ -4,8 +4,9 @@
  * This hook encapsulates the logic for the chat input component,
  * including file attachment management and form submission.
  */
-import { useState, useCallback } from "react";
+import { useState, useCallback, useLayoutEffect, useRef } from "react";
 
+import { TooManyFilesError } from "@/hooks/files/errors";
 import { createLogger } from "@/utils/debugLogger";
 import { mergeUniqueFilesById } from "@/utils/file/mergeUniqueFilesById";
 
@@ -16,6 +17,25 @@ const logger = createLogger("HOOK", "useChatInputHandlers");
 
 function isAudioTranscriptionAttachment(file: FileUploadItem): boolean {
   return Boolean(file.audio_transcription);
+}
+
+/** Staged files with `files` added, before the limit. */
+function mergeStagedFiles(
+  prevFiles: FileUploadItem[],
+  files: FileUploadItem[],
+): FileUploadItem[] {
+  const incomingAudioFiles = files.filter(isAudioTranscriptionAttachment);
+  if (incomingAudioFiles.length === 0) {
+    return mergeUniqueFilesById(prevFiles, files);
+  }
+  // Keep at most one audio file and always prefer the most recently uploaded audio attachment.
+  return [
+    ...mergeUniqueFilesById(
+      prevFiles.filter((file) => !isAudioTranscriptionAttachment(file)),
+      files.filter((file) => !isAudioTranscriptionAttachment(file)),
+    ),
+    incomingAudioFiles[incomingAudioFiles.length - 1],
+  ];
 }
 
 interface UseChatInputHandlersResult {
@@ -56,33 +76,24 @@ export function useChatInputHandlers(
     useState<FileUploadItem[]>(initialFiles);
   const [fileError, setFileError] = useState<string | null>(null);
 
+  // Read when files arrive, so the callback keeps its identity.
+  const attachedFilesRef = useRef(attachedFiles);
+  useLayoutEffect(() => {
+    attachedFilesRef.current = attachedFiles;
+  });
+
   // Handle uploaded files
   const handleFilesUploaded = useCallback(
     (files: FileUploadItem[]) => {
       logger.log("handleFilesUploaded called with:", files);
+      if (mergeStagedFiles(attachedFilesRef.current, files).length > maxFiles) {
+        setFileError(new TooManyFilesError(maxFiles).message);
+      }
       setAttachedFilesState((prevFiles) => {
-        const incomingAudioFiles = files.filter(isAudioTranscriptionAttachment);
-        const hasIncomingAudio = incomingAudioFiles.length > 0;
-        const incomingAudioFile =
-          incomingAudioFiles[incomingAudioFiles.length - 1];
-        const incomingNonAudioFiles = files.filter(
-          (file) => !isAudioTranscriptionAttachment(file),
+        const limitedFiles = mergeStagedFiles(prevFiles, files).slice(
+          0,
+          maxFiles,
         );
-        const existingNonAudioFiles = prevFiles.filter(
-          (file) => !isAudioTranscriptionAttachment(file),
-        );
-        // Keep at most one audio file and always prefer the most recently uploaded audio attachment.
-        const nextFiles = hasIncomingAudio
-          ? [
-              ...mergeUniqueFilesById(
-                existingNonAudioFiles,
-                incomingNonAudioFiles,
-              ),
-              incomingAudioFile,
-            ]
-          : mergeUniqueFilesById(prevFiles, files);
-
-        const limitedFiles = nextFiles.slice(0, maxFiles);
 
         // Notify parent component if handler provided
         if (handleFileAttachments) {

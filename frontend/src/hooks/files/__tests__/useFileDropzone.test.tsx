@@ -16,7 +16,11 @@ import { useFileCapabilitiesContext } from "@/providers/FileCapabilitiesProvider
 import { makeFileWithSize } from "@/test/fileFixtures";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
-import { UnsupportedFileTypeError, UploadTooLargeError } from "../errors";
+import {
+  TooManyFilesError,
+  UnsupportedFileTypeError,
+  UploadTooLargeError,
+} from "../errors";
 import { useFileDropzone } from "../useFileDropzone";
 import { useFileUploadStore } from "../useFileUploadStore";
 
@@ -658,7 +662,7 @@ describe("useFileDropzone", () => {
       expect(result.current.error).toBeInstanceOf(UploadTooLargeError);
     });
 
-    it("ignores an oversized file the maxFiles trim already discarded", async () => {
+    it("reports the trim, not the size, of an oversized file the maxFiles trim discarded", async () => {
       const mockFetchUploadFile = vi.mocked(fetchUploadFile);
       mockFetchUploadFile.mockResolvedValue({
         files: [createMockUploadedFile("file1", "ok.pdf")],
@@ -679,7 +683,7 @@ describe("useFileDropzone", () => {
         ]);
       });
 
-      expect(result.current.error).toBeNull();
+      expect(result.current.error).toBeInstanceOf(TooManyFilesError);
       expect(mockFetchUploadFile).toHaveBeenCalledTimes(1);
     });
 

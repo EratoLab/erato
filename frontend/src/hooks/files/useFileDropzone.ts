@@ -25,6 +25,7 @@ import {
 } from "@/utils/validateFileSizes";
 
 import {
+  TooManyFilesError,
   UploadNetworkError,
   UploadTooLargeError,
   UploadUnknownError,
@@ -273,6 +274,9 @@ export function useFileDropzone({
         }
 
         const filesToUpload = files.slice(0, multiple ? maxFiles : 1);
+        if (multiple && files.length > maxFiles) {
+          setError(new TooManyFilesError(maxFiles));
+        }
 
         // After the type check and the maxFiles trim, before any network call.
         // Nothing awaits before this throw, so `isUploading` never renders true.
