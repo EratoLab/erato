@@ -825,7 +825,7 @@ const POWERPOINT_FIT: &str = "[integrations.ms_office.addin.default_settings.pow
 #[test]
 fn test_config_with_powerpoint_fit() {
     let config = ms_office_addin_config_from_toml(&format!(
-        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_FIT}\nmin_title_pt = 18\nmin_text_pt = 9\nslack_lines = 0\n"
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_FIT}\nmin_title_pt = 18\nmin_text_pt = 9\nslack_lines = 0\neven_out = false\nslides_compared = 5000\n"
     ));
     let fit = &config
         .integrations
@@ -837,6 +837,8 @@ fn test_config_with_powerpoint_fit() {
     assert_eq!(fit.min_text_pt, Some(9));
     assert_eq!(fit.slack_lines, Some(0));
     assert_eq!(fit.min_size_share_permille, None);
+    assert_eq!(fit.even_out, Some(false));
+    assert_eq!(fit.slides_compared, Some(5000));
 }
 
 #[test]
@@ -853,6 +855,10 @@ fn test_config_with_powerpoint_fit_out_of_range_is_invalid() {
         (
             "slack_lines = 21",
             "`powerpoint_fit.slack_lines` must be between 0 and 20",
+        ),
+        (
+            "title_group_min_share_permille = 0",
+            "`powerpoint_fit.title_group_min_share_permille` must be between 1 and 1000",
         ),
         ("min_title = 20", "unknown field `min_title`"),
     ] {

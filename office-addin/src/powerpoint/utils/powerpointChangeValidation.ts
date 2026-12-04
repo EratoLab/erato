@@ -39,7 +39,7 @@ import type {
   PowerPointChangeIssue,
 } from "./powerpointChanges";
 import type { FileDownloader } from "./powerpointGeneratedFile";
-import type { Size } from "./powerpointLayoutFrame";
+import type { Box, Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
 import type { PptxLayoutTwin, PptxSlideLayoutRef } from "./powerpointPackage";
 import type {
@@ -173,7 +173,28 @@ export interface DraftFile {
   layouts: (PptxSlideLayoutRef | null)[];
   /** Each slide's placeholder types (Office.js wording); null where the slide could not be read. */
   placeholders: (string[] | null)[];
+  /** Each slide's text placeholders with their own size and box; null where not read. */
+  texts?: (FileText[] | null)[];
 }
+
+/** A text placeholder of a file slide, as the evening-out compares it. */
+export interface FileText {
+  xmlType: string;
+  idx: number | null;
+  paragraphs: string[];
+  /** Its own size; null where it inherits its layout's. */
+  size: number | null;
+  /** Its own box; null where it takes its layout's. */
+  box: Box | null;
+}
+
+const TEXT_XML_TYPES = new Set([
+  "title",
+  "ctrTitle",
+  "subTitle",
+  "body",
+  "obj",
+]);
 
 export type FileCheck =
   | { ok: true; file: DraftFile }
@@ -216,6 +237,7 @@ export async function checkGeneratedFile(
     const layouts = await readPptxSlideLayouts(zip, parts).catch(() => []);
     const titles: string[] = [];
     const placeholders: (string[] | null)[] = [];
+    const texts: (FileText[] | null)[] = [];
     for (const part of parts) {
       const slide = await readPptxSlide(zip, part).catch(() => null);
       const title = slide?.shapes.find(
@@ -223,6 +245,27 @@ export async function checkGeneratedFile(
           shape.placeholder === "title" || shape.placeholder === "ctrTitle",
       )?.text;
       titles.push(title ? firstLine(title) : "");
+      texts.push(
+        slide
+          ? slide.shapes.flatMap((shape) =>
+              shape.placeholder &&
+              TEXT_XML_TYPES.has(shape.placeholder) &&
+              shape.text
+                ? [
+                    {
+                      xmlType: shape.placeholder,
+                      idx: shape.placeholderIdx ?? null,
+                      paragraphs: normalizePowerPointText(shape.text).split(
+                        "\n",
+                      ),
+                      size: shape.size ?? null,
+                      box: shape.box ?? null,
+                    },
+                  ]
+                : [],
+            )
+          : null,
+      );
       placeholders.push(
         await readPptxSlidePlaceholders(zip, part).then(
           (list) => list.map(({ type }) => type),
@@ -242,6 +285,7 @@ export async function checkGeneratedFile(
         slideSize,
         layouts,
         placeholders,
+        texts,
       },
     };
   } catch {

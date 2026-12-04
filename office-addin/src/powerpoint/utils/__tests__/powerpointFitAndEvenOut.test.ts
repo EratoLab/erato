@@ -6,19 +6,27 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
 import {
   aurelisFile,
+  CONTENT_LAYOUT_ID,
   WIDE_LAYOUT_ID,
 } from "../../../test/mocks/powerpoint/aurelisMaster";
-import { BOARD, boardDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  BOARD,
+  boardDeck,
+  chatFiles,
+} from "../../../test/mocks/powerpoint/boardDeck";
 import {
   installFakePowerPoint,
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointFit } from "../../../test/mocks/powerpoint/limits";
+import { buildPptx, sp } from "../../../test/mocks/powerpoint/pptxFixture";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import {
   createPowerPointApplyExecutor,
@@ -42,7 +50,7 @@ const MAC = powerpointReadSupport(requirementsUpTo("1.10"), {
   platform: "Mac",
   fileApi: true,
 });
-const S4 = BOARD[3];
+const [, S2, , S4] = BOARD;
 /** Titles at 32 pt, single spacing: one line fills the Aurelis title box. */
 const TITLE_32 =
   '<p:titleStyle><a:lvl1pPr><a:lnSpc><a:spcPct val="100000"/></a:lnSpc><a:defRPr sz="3200"/></a:lvl1pPr></p:titleStyle>';
@@ -113,6 +121,9 @@ async function apply(callId = "call-1"): Promise<PowerPointApplyResult> {
   return (answer as { result: PowerPointApplyResult }).result;
 }
 
+/** Two lines at the layout's size, one more than the title box and the space under it hold. */
+const LONG_TITLE =
+  "Fictive priorities for the coming year: growth in services, a leaner cost base, new talent and two fictive markets";
 /** So long that the deck's titles cannot follow it down. */
 const VERY_LONG_TITLE =
   "Fictive priorities for the coming year: growth in services and software, a leaner cost base across all regions, new talent in sales and engineering, two fictive markets in the north, and a plan to measure each of them every single quarter";
@@ -156,7 +167,20 @@ describe("fit before the apply", () => {
     );
   });
 
-  it("shrinks a title that grows past the free space, before the apply, and says so on the card", async () => {
+  it("takes a short title as the layout sets it, writing no size or box", async () => {
+    const deck = deck32();
+    const host = installFakePowerPoint(deck);
+    const receipt = summaryOf(await submit([addWide("Next steps")]));
+    expect(receipt.approval_preview.summary).not.toMatch(/larger box/);
+    const done = await apply();
+    expect(host.fontSizeWrites).toEqual([]);
+    expect(host.boxWrites).toEqual([]);
+    expect(
+      done.slides?.find((slide) => slide.change === "added")?.title,
+    ).toEqual({ pt: 32 });
+  });
+
+  it("shrinks a long title on its own where the deck's group cannot follow, and reports it as an outlier", async () => {
     const deck = deck32();
     const host = installFakePowerPoint(deck);
     const receipt = summaryOf(await submit([addWide(VERY_LONG_TITLE)]));
@@ -171,6 +195,129 @@ describe("fit before the apply", () => {
     expect(
       host.fontSizeWrites.every((write) => write.shapeId === title.id),
     ).toBe(true);
+    const report = done.slides?.find((slide) => slide.change === "added");
+    expect(report?.title?.pt).toBe(title.fontSize);
+    expect(report?.title?.flags).toEqual(
+      expect.arrayContaining(["title:shrunk", "outlier"]),
+    );
+    expect(receipt.approval_preview.summary).not.toMatch(/evens out slide/);
     expect(done.undo_steps).toBe(receipt.undo_steps);
+  });
+});
+
+describe("evening-out with the apply", () => {
+  it("brings the deck's titles of the same group to the size the new title needs, as the card says", async () => {
+    const deck = deck32();
+    const host = installFakePowerPoint(deck);
+    const receipt = summaryOf(await submit([addWide(LONG_TITLE)]));
+    const summary = receipt.approval_preview.summary;
+    expect(summary).toMatch(
+      /Titles of the new slides take the size and place of the deck's titles on the same layouts \(\d+(\.5)? pt\)\. This also evens out slides 1, 2, 3, 4\./,
+    );
+    const done = await apply();
+    const sizes = deck.slides.map(
+      (slide) => slide.shapes.find((shape) => shape.role === "Title")!.fontSize,
+    );
+    expect(new Set(sizes).size).toBe(1);
+    expect(sizes[0]).toBeLessThan(32);
+    expect(sizes[0]).toBeGreaterThanOrEqual(25.6);
+    expect(host.writeSyncs.at(-1)).toContain("font");
+    expect(
+      done.slides
+        ?.filter((slide) => slide.change === "evened")
+        .map((slide) => [slide.position, slide.title]),
+    ).toEqual(
+      [1, 2, 3, 4].map((position) => [
+        position,
+        { pt: sizes[0], flags: ["evened"] },
+      ]),
+    );
+    expect(done.undo_steps).toBe(receipt.undo_steps);
+  });
+
+  it("leaves a deck slide whose title changed since the check, and says so", async () => {
+    const deck = deck32();
+    installFakePowerPoint(deck);
+    summaryOf(await submit([addWide(LONG_TITLE)]));
+    deck.slides[1].shapes[0].text = "Revenue, rewritten by the user";
+    const done = await apply();
+    expect(done.left_out).toContain(
+      "slide 2: its title changed since the check, so it was not evened out",
+    );
+    expect(deck.slides[1].shapes[0].fontSize).toBe(32);
+  });
+
+  it("evens out an inserted slide's own title size and box to the layout's", async () => {
+    const bytes = buildPptx([
+      {
+        sldId: 256,
+        shapes: [
+          sp(
+            "2",
+            "Order intake by region",
+            { left: 50, top: 20, width: 800, height: 60 },
+            { placeholder: "title" },
+          ).replace("<a:r><a:t>", '<a:r><a:rPr sz="2350"/><a:t>'),
+        ],
+      },
+    ]);
+    const files = chatFiles({
+      f: { titles: ["Order intake by region"], bytes },
+    });
+    const deck = deck32({
+      insertedSlides: (base64) =>
+        files.insertedSlides(base64).map((slide) => ({
+          ...slide,
+          shapes: slide.shapes.map((shape) =>
+            shape.role === "Title" ? { ...shape, fontSize: 23.5 } : shape,
+          ),
+        })),
+    });
+    const host = installFakePowerPoint(deck);
+    const receipt = summaryOf(
+      await submit(
+        [
+          {
+            op: "insert_slides",
+            fileId: "f",
+            afterSlideId: S2,
+            applyLayoutId: CONTENT_LAYOUT_ID,
+          },
+        ],
+        { download: files.download },
+      ),
+    );
+    expect(receipt.approval_preview.summary).toContain(
+      "Titles of the new slides take the size and place of the deck's titles on the same layouts (32 pt).",
+    );
+    const done = await apply();
+    const inserted = deck.slides[2].shapes.find(
+      (shape) => shape.role === "Title",
+    )!;
+    expect(inserted).toMatchObject({
+      fontSize: 32,
+      left: 60,
+      top: 30,
+      width: 780,
+      height: 44,
+    });
+    expect(host.fontSizeWrites).toEqual([{ shapeId: inserted.id, size: 32 }]);
+    expect(
+      done.slides?.find((slide) => slide.change === "inserted")?.title,
+    ).toEqual({ pt: 32, flags: ["evened"] });
+    expect(done.undo_steps).toBe(receipt.undo_steps);
+  });
+
+  it("evens nothing out where the deployment turned it off", async () => {
+    onTestFinished(setPowerPointFit({ even_out: false }));
+    const deck = deck32();
+    const host = installFakePowerPoint(deck);
+    const receipt = summaryOf(await submit([addWide(LONG_TITLE)]));
+    expect(receipt.approval_preview.summary).not.toMatch(/evens out/);
+    await apply();
+    expect(
+      deck.slides.slice(0, 4).map((slide) => slide.shapes[0].fontSize),
+    ).toEqual([32, 32, 32, 32]);
+    expect(host.fontSizeWrites.length).toBe(1);
   });
 });

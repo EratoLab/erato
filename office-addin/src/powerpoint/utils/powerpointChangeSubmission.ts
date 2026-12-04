@@ -20,10 +20,12 @@ import {
   powerpointRecovery,
 } from "./powerpointChanges";
 import { noDeckFooters, readDeckFooters } from "./powerpointDeckFooters";
+import { planDeckEvenOut } from "./powerpointEvenOut";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
+import { powerpointEvenOut } from "./powerpointLimits";
 import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
 import {
   GROW_TO_FIT,
@@ -47,6 +49,7 @@ import type {
   PowerPointChangeIssue,
 } from "./powerpointChanges";
 import type { DeckFooters } from "./powerpointDeckFooters";
+import type { EvenGroup } from "./powerpointEvenOut";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
@@ -161,9 +164,13 @@ function cardNotes(plans: readonly CreatedSlidePlan[]): CardNote[] {
 
 /**
  * What the card says about fitting text: placeholders of new slides that get a larger box or a
- * smaller size.
+ * smaller size, and per role the size the evening-out gives and the deck's slides it touches.
  */
-function fitNotes(ops: readonly DraftOp[]): CardNote[] {
+function fitNotes(
+  ops: readonly DraftOp[],
+  evenOut: readonly EvenGroup[],
+  positions: ReadonlyMap<string, number>,
+): CardNote[] {
   const fitted = ops.reduce(
     (n, op) =>
       op.op === "add_slide"
@@ -174,7 +181,34 @@ function fitNotes(ops: readonly DraftOp[]): CardNote[] {
         : n,
     0,
   );
-  return fitted > 0 ? [{ kind: "fitted", count: fitted }] : [];
+  const notes: CardNote[] =
+    fitted > 0 ? [{ kind: "fitted", count: fitted }] : [];
+  for (const role of ["title", "subline"] as const) {
+    const groups = evenOut.filter((group) => group.role === role);
+    if (groups.length === 0) continue;
+    const touched = groups.flatMap((group) =>
+      group.members.flatMap(({ sample, writeSize, writeBox }) =>
+        !sample.created && (writeSize !== null || writeBox !== null)
+          ? [positions.get(sample.slide) ?? 0]
+          : [],
+      ),
+    );
+    const changes = groups.some((group) =>
+      group.members.some(
+        ({ writeSize, writeBox }) => writeSize !== null || writeBox !== null,
+      ),
+    );
+    if (!changes) continue;
+    notes.push({
+      kind: "evened",
+      role,
+      sizes: [...new Set(groups.map((group) => group.size))].sort(
+        (a, b) => b - a,
+      ),
+      slides: [...new Set(touched)].sort((a, b) => a - b),
+    });
+  }
+  return notes;
 }
 
 /**
@@ -376,7 +410,29 @@ export function createPowerPointSubmissionExecutor({
     } catch {
       // Created slides keep their footers as PowerPoint made them.
     }
-    const undoSteps = predictedUndoSteps(ops, before, analyses, footers);
+    let evenOut: EvenGroup[] = [];
+    if (powerpointEvenOut())
+      try {
+        const planned = await planDeckEvenOut({
+          support,
+          ops,
+          deck,
+          analyses,
+          deadline,
+          cache: layoutAnalysesForRequest(context.messageId),
+        });
+        evenOut = planned.groups;
+        analyses = planned.analyses;
+      } catch {
+        // The change goes without evening-out; its own slides keep their plan-time fit.
+      }
+    const undoSteps = predictedUndoSteps(
+      ops,
+      before,
+      analyses,
+      footers,
+      evenOut,
+    );
     const positions = new Map(before.map((id, i) => [id, i + 1]));
     const modelWarnings: string[] = [];
     for (const warning of warnings) {
@@ -398,7 +454,7 @@ export function createPowerPointSubmissionExecutor({
       mac: mac(),
       notes: [
         ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
-        ...fitNotes(ops),
+        ...fitNotes(ops, evenOut, positions),
       ],
     });
     // Only an overlap the card named counts as approved knowingly.
@@ -414,6 +470,9 @@ export function createPowerPointSubmissionExecutor({
     const used = new Set([
       ...ops.flatMap(opLayouts).map(({ id }) => id),
       ...[...editedSlides.values()].map((slide) => slide.layoutId),
+      ...evenOut.flatMap((group) =>
+        group.members.map((member) => member.sample.layoutId),
+      ),
     ]);
     rememberPowerPointChange({
       callId: context.toolCallId,
@@ -443,6 +502,7 @@ export function createPowerPointSubmissionExecutor({
         0,
       ),
       footers,
+      evenOut,
     });
     return {
       ok: true,

@@ -170,7 +170,7 @@ describe("powerpoint_submit_changes", () => {
       },
     });
     expect(result.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. New slides get no footer, as the deck's slides carry none. Placeholders the new slides leave empty are left off. To undo: click on the slide, then press ⌘Z 4 times.",
+      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. New slides get no footer, as the deck's slides carry none. Placeholders the new slides leave empty are left off. Titles of the new slides take the size and place of the deck's titles on the same layouts (18 pt). To undo: click on the slide, then press ⌘Z 4 times.",
     );
     expect(files.calls).toEqual(["file-1"]);
     expect(host.writeSyncs).toEqual([]);

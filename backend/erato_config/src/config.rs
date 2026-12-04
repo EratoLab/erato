@@ -12578,7 +12578,8 @@ impl MsOfficeAddinPowerPointLimits {
 
 /// Unset keys keep the add-in's defaults: floors of 20 pt for titles, 14 pt for text and 12 pt for
 /// text the layout sets smaller, never below 600 per mille of the layout's size; one line of slack
-/// into free space.
+/// into free space; titles evened out with a change down to 800 per mille of the layout's size,
+/// over up to 300 of the deck's slides.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
 #[serde(deny_unknown_fields)]
 pub struct MsOfficeAddinPowerPointFit {
@@ -12592,11 +12593,21 @@ pub struct MsOfficeAddinPowerPointFit {
     pub min_size_share_permille: Option<u32>,
     /// Lines a text may run past its box into free space as the template designed it.
     pub slack_lines: Option<u32>,
+    /// False leaves the deck's titles and sublines as they are when a change creates slides.
+    pub even_out: Option<bool>,
+    /// How far a group of titles follows its longest one down, in per mille of the layout's size.
+    pub title_group_min_share_permille: Option<u32>,
+    /// Titles of a group whose sizes differ by more than this, in tenths of a point, are evened out.
+    pub title_size_spread_tenth_pt: Option<u32>,
+    /// Titles of a group whose boxes differ by more than this, in tenths of a point, are evened out.
+    pub title_position_tenth_pt: Option<u32>,
+    /// The deck's slides the evening-out reads at most.
+    pub slides_compared: Option<u32>,
 }
 
 impl MsOfficeAddinPowerPointFit {
     /// Each key with its smallest and largest allowed value.
-    fn ranges(&self) -> [(&'static str, Option<u32>, u32, u32); 5] {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32, u32); 9] {
         [
             ("min_title_pt", self.min_title_pt, 1, 400),
             ("min_text_pt", self.min_text_pt, 1, 400),
@@ -12608,6 +12619,25 @@ impl MsOfficeAddinPowerPointFit {
                 1000,
             ),
             ("slack_lines", self.slack_lines, 0, 20),
+            (
+                "title_group_min_share_permille",
+                self.title_group_min_share_permille,
+                1,
+                1000,
+            ),
+            (
+                "title_size_spread_tenth_pt",
+                self.title_size_spread_tenth_pt,
+                0,
+                1000,
+            ),
+            (
+                "title_position_tenth_pt",
+                self.title_position_tenth_pt,
+                0,
+                7200,
+            ),
+            ("slides_compared", self.slides_compared, 1, 5000),
         ]
     }
 }

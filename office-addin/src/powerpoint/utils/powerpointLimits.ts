@@ -21,14 +21,18 @@ export type PowerPointLimit = keyof typeof LIMITS;
 
 /**
  * Defaults and ranges of `integrations.ms_office.addin.default_settings.powerpoint_fit`: floors
- * in points, shares in per mille.
+ * in points, shares in per mille, spreads and positions in tenths of a point.
  */
 const FIT = {
   min_title_pt: { fallback: 20, min: 1, max: 400 },
   min_text_pt: { fallback: 14, min: 1, max: 400 },
   min_small_text_pt: { fallback: 12, min: 1, max: 400 },
   min_size_share_permille: { fallback: 600, min: 1, max: 1000 },
+  title_group_min_share_permille: { fallback: 800, min: 1, max: 1000 },
+  title_size_spread_tenth_pt: { fallback: 5, min: 0, max: 1000 },
+  title_position_tenth_pt: { fallback: 22, min: 0, max: 7200 },
   slack_lines: { fallback: 1, min: 0, max: 20 },
+  slides_compared: { fallback: 300, min: 1, max: 5000 },
 } as const;
 
 export type PowerPointFitSetting = keyof typeof FIT;
@@ -45,6 +49,15 @@ export function powerpointFitSetting(key: PowerPointFitSetting): number {
     configured <= max
     ? configured
     : fallback;
+}
+
+/** Created and existing slides' titles and sublines are evened out with the change. */
+export function powerpointEvenOut(): boolean {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS?.powerpoint_fit?.even_out;
+  return configured !== false;
 }
 
 /** The deployment's value, read when a call runs, else the pane's default. */

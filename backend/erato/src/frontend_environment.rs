@@ -1128,6 +1128,11 @@ fn build_frontend_environment_with(
                     "min_small_text_pt": powerpoint_fit.min_small_text_pt,
                     "min_size_share_permille": powerpoint_fit.min_size_share_permille,
                     "slack_lines": powerpoint_fit.slack_lines,
+                    "even_out": powerpoint_fit.even_out,
+                    "title_group_min_share_permille": powerpoint_fit.title_group_min_share_permille,
+                    "title_size_spread_tenth_pt": powerpoint_fit.title_size_spread_tenth_pt,
+                    "title_position_tenth_pt": powerpoint_fit.title_position_tenth_pt,
+                    "slides_compared": powerpoint_fit.slides_compared,
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2802,6 +2807,11 @@ mod tests {
                     "min_small_text_pt": null,
                     "min_size_share_permille": null,
                     "slack_lines": null,
+                    "even_out": null,
+                    "title_group_min_share_permille": null,
+                    "title_size_spread_tenth_pt": null,
+                    "title_position_tenth_pt": null,
+                    "slides_compared": null,
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2843,6 +2853,7 @@ mod tests {
         default_settings.powerpoint_layout_roles.weights.layout_type = Some(4);
         default_settings.powerpoint_fit.min_title_pt = Some(18);
         default_settings.powerpoint_fit.slack_lines = Some(0);
+        default_settings.powerpoint_fit.even_out = Some(false);
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
@@ -2887,6 +2898,11 @@ mod tests {
                     "min_small_text_pt": null,
                     "min_size_share_permille": null,
                     "slack_lines": 0,
+                    "even_out": false,
+                    "title_group_min_share_permille": null,
+                    "title_size_spread_tenth_pt": null,
+                    "title_position_tenth_pt": null,
+                    "slides_compared": null,
                 },
                 "powerpoint_layout_roles": {
                     "weights": {

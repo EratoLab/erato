@@ -65,6 +65,10 @@ export interface PptxShape {
   type: string;
   /** Placeholder type from the file ("title", "body"…); absent for other shapes. */
   placeholder?: string;
+  /** <p:ph idx>, where the file gives one. */
+  placeholderIdx?: number;
+  /** The first run's own size in points, where the file sets one. */
+  size?: number;
   box?: { left: number; top: number; width: number; height: number };
   text?: string;
   /** Holds a field (slide number, date) whose saved text may differ from the screen. */
@@ -431,6 +435,7 @@ function nonVisual(el: Element) {
     id: cNvPr?.getAttribute("id") ?? "",
     name: cNvPr?.getAttribute("name") ?? "",
     placeholder: ph ? (ph.getAttribute("type") ?? "body") : undefined,
+    placeholderIdx: numberAttribute(ph, "idx") ?? undefined,
     textBox:
       path(nv, [P, "cNvSpPr"])?.getAttribute("txBox") === "1" ||
       path(nv, [P, "cNvSpPr"])?.getAttribute("txBox") === "true",
@@ -450,6 +455,9 @@ async function readShape(
     name: nv.name,
     type: "Unsupported",
     ...(nv.placeholder ? { placeholder: nv.placeholder } : {}),
+    ...(nv.placeholderIdx !== undefined
+      ? { placeholderIdx: nv.placeholderIdx }
+      : {}),
   };
   const withBox = (xfrm: Element | null) => {
     const box = xfrmBox(xfrm, transform);
@@ -460,6 +468,11 @@ async function readShape(
     const { text, hasField } = textBody(body);
     if (text) base.text = text;
     if (hasField) base.hasField = true;
+    const size = numberAttribute(
+      descendants(body, A, "rPr").find((rPr) => rPr.hasAttribute("sz")) ?? null,
+      "sz",
+    );
+    if (text && size !== null) base.size = size / 100;
   };
   switch (el.localName) {
     case "sp":

@@ -57,7 +57,12 @@ interface OfficeAddinPowerPointFit {
   min_text_pt?: number;
   min_small_text_pt?: number;
   min_size_share_permille?: number;
+  title_group_min_share_permille?: number;
+  title_size_spread_tenth_pt?: number;
+  title_position_tenth_pt?: number;
   slack_lines?: number;
+  slides_compared?: number;
+  even_out?: boolean;
 }
 
 /** Weights of the structure features that give a layout its role; see powerpointLayoutRoles. */

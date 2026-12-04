@@ -1376,6 +1376,21 @@ msgstr "将第 {position} 张幻灯片移至开头"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenExisting"
+msgstr "{count, plural, other {这也会统一幻灯片 {slides}。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublines"
+msgstr "新幻灯片的副标题将采用演示文稿中相同版式副标题的大小和位置（{sizes}）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitles"
+msgstr "新幻灯片的标题将采用演示文稿中相同版式标题的大小和位置（{sizes}）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.fitted"
 msgstr "{count, plural, other {超出文本框的文字将获得更大的文本框或更小的字号（# 个占位符）。}}"
 

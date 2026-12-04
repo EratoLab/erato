@@ -14,10 +14,49 @@ export type CardNote =
   | "noFooter"
   | "tidy"
   /** Placeholders of new slides that get a larger box or a smaller size for their text. */
-  | { kind: "fitted"; count: number };
+  | { kind: "fitted"; count: number }
+  /** Titles or sublines evened out at these sizes; `slides`: the deck's slides it also touches. */
+  | {
+      kind: "evened";
+      role: "title" | "subline";
+      sizes: number[];
+      slides: number[];
+    };
+
+const MAX_LISTED_SLIDES = 12;
+
+function slideList(slides: readonly number[]): string {
+  const shown = slides.slice(0, MAX_LISTED_SLIDES).join(", ");
+  return slides.length > MAX_LISTED_SLIDES ? `${shown}, …` : shown;
+}
+
+function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
+  const sizes = note.sizes.map((size) => `${size} pt`).join(", ");
+  const count = note.slides.length;
+  const slides = slideList(note.slides);
+  const head =
+    note.role === "title"
+      ? t({
+          id: "officeAddin.powerpoint.changes.note.evenTitles",
+          message: `Titles of the new slides take the size and place of the deck's titles on the same layouts (${sizes}).`,
+        })
+      : t({
+          id: "officeAddin.powerpoint.changes.note.evenSublines",
+          message: `Sublines of the new slides take the size and place of the deck's sublines on the same layouts (${sizes}).`,
+        });
+  if (count === 0) return head;
+  return `${head} ${t({
+    id: "officeAddin.powerpoint.changes.note.evenExisting",
+    message: plural(count, {
+      one: `This also evens out slide ${slides}.`,
+      other: `This also evens out slides ${slides}.`,
+    }),
+  })}`;
+}
 
 function noteText(note: CardNote): string {
   if (typeof note === "object") {
+    if (note.kind === "evened") return evenedText(note);
     const count = note.count;
     return t({
       id: "officeAddin.powerpoint.changes.note.fitted",

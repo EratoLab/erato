@@ -1650,6 +1650,21 @@ msgstr "move slide {position} to the start"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenExisting"
+msgstr "{count, plural, one {This also evens out slide {slides}.} other {This also evens out slides {slides}.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublines"
+msgstr "Sublines of the new slides take the size and place of the deck's sublines on the same layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitles"
+msgstr "Titles of the new slides take the size and place of the deck's titles on the same layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.fitted"
 msgstr "{count, plural, one {Text that would run past its box gets a larger box or a smaller size (# placeholder).} other {Text that would run past its box gets a larger box or a smaller size (# placeholders).}}"
 

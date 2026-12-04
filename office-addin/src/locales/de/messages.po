@@ -1650,6 +1650,21 @@ msgstr "Folie {position} an den Anfang verschieben"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenExisting"
+msgstr "{count, plural, one {Das gleicht auch Folie {slides} an.} other {Das gleicht auch die Folien {slides} an.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublines"
+msgstr "Unterzeilen der neuen Folien übernehmen Größe und Position der Unterzeilen des Foliensatzes auf denselben Layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitles"
+msgstr "Titel der neuen Folien übernehmen Größe und Position der Titel des Foliensatzes auf denselben Layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.fitted"
 msgstr "{count, plural, one {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).} other {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).}}"
 
