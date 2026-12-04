@@ -27,6 +27,7 @@ const NORDWIND = path.join(
 );
 const TITLE_SLIDE = "2147483649";
 const CONTENT = "2147483650";
+const CHAPTER = "2147483651";
 
 /** The fictive master, with `patch` applied to the parts it names. */
 async function nordwind(patch: Record<string, (xml: string) => string> = {}) {
@@ -144,6 +145,29 @@ describe("inherited text styles", () => {
         .shapes.find((shape) => shape.placeholder?.type === "Footer")
         ?.placeholder?.style?.size,
     ).toBeGreaterThan(0);
+  });
+
+  it("reads a layout's own background and colour map, else the master's", async () => {
+    const zip = await nordwind({
+      "ppt/slideLayouts/slideLayout6.xml": (xml) =>
+        xml
+          .replace(
+            /(<p:cSld[^>]*>)/,
+            '$1<p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"><a:lumMod val="90000"/></a:schemeClr></a:solidFill><a:effectLst/></p:bgPr></p:bg>',
+          )
+          .replace(
+            "<a:masterClrMapping/>",
+            '<a:overrideClrMapping bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>',
+          ),
+    });
+    const { layouts } = await readPptxLayouts(zip, [CONTENT, CHAPTER]);
+    expect(layouts.get(CONTENT)).toMatchObject({
+      background: { fill: "#FFFFFF", dark: false },
+      colorMap: null,
+    });
+    const chapter = layouts.get(CHAPTER)!;
+    expect(chapter.colorMap).toMatchObject({ bg1: "dk1", tx1: "lt1" });
+    expect(chapter.background?.dark).toBe(true);
   });
 });
 

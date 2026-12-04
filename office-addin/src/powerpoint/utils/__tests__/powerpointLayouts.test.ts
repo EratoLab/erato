@@ -19,6 +19,8 @@ import {
   sp,
   themeXml,
 } from "../../../test/mocks/powerpoint/pptxFixture";
+import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
+import { writeOfficeZip } from "../../../utils/officeZipWriter";
 import {
   POWERPOINT_READ_LAYOUTS_TOOL,
   registerPowerPointClientTools,
@@ -734,7 +736,47 @@ const CONTENT_FRAME = {
   },
 };
 
+/** The Aurelis file with its master's XML changed by `patch`. */
+async function patchedMaster(patch: (xml: string) => string) {
+  const source = await openOfficeZip(bytesSource(aurelisFile()));
+  const part = "ppt/slideMasters/slideMaster1.xml";
+  const files = [];
+  for (const { name } of source.entries()) {
+    const data = await source.read(name, 1e8);
+    files.push({
+      name,
+      data:
+        name === part
+          ? new TextEncoder().encode(patch(new TextDecoder().decode(data)))
+          : data,
+    });
+  }
+  return writeOfficeZip(files);
+}
+
 describe("layout frames and placeholder keys", () => {
+  it("gives the frame the layout's background and colour map, so the design tools pick inks that read on it", async () => {
+    const bytes = await patchedMaster((xml) =>
+      xml
+        .replace(
+          "<p:cSld>",
+          '<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="0E2841"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>',
+        )
+        .replace(
+          "</p:cSld>",
+          '</p:cSld><p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>',
+        ),
+    );
+    const { layouts } = await detail(aurelisDeck({ file: { bytes } }), [
+      CONTENT_LAYOUT_ID,
+    ]);
+    expect(layouts[0].frame).toEqual({
+      ...CONTENT_FRAME,
+      background: { fill: "#0E2841", dark: true },
+      colorMap: expect.objectContaining({ bg1: "dk1", tx1: "lt1" }),
+    });
+  });
+
   it("gives each text placeholder its size and about what it holds there", async () => {
     const { layouts } = await detail(aurelisDeck(), [CONTENT_LAYOUT_ID]);
     const title = (

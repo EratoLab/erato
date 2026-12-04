@@ -932,6 +932,12 @@ export interface PptxTextStyle {
     | { kind: "grow" };
 }
 
+/** A layout's background: its colour where it is one, else whether it is dark. */
+export interface PptxBackground {
+  fill?: string;
+  dark: boolean;
+}
+
 export interface PptxLayoutShape {
   id: string;
   name: string;
@@ -970,6 +976,10 @@ export interface PptxLayout {
   shownFooters: string[];
   shapes: PptxLayoutShape[];
   masterShapes: PptxLayoutShape[];
+  /** The layout's background, else its master's; null where it is a picture or not read. */
+  background: PptxBackground | null;
+  /** The colour map its slides resolve scheme colours through, where it is not the usual one. */
+  colorMap: Record<string, string> | null;
 }
 
 /** A layout as PowerPoint compares an inserted slide's layout with the deck's: OOXML values. */
@@ -1013,11 +1023,164 @@ const NO_TEXT_XML_TYPES = new Set([
   "media",
   "sldImg",
 ]);
-/** What a master contributes to its layouts' text styles. */
+const DEFAULT_COLOR_MAP: Record<string, string> = {
+  bg1: "lt1",
+  tx1: "dk1",
+  bg2: "lt2",
+  tx2: "dk2",
+  accent1: "accent1",
+  accent2: "accent2",
+  accent3: "accent3",
+  accent4: "accent4",
+  accent5: "accent5",
+  accent6: "accent6",
+  hlink: "hlink",
+  folHlink: "folHlink",
+};
+/** Below this luminance a background is dark (the design interpreter's DARK_LUMINANCE). */
+const DARK_LUMINANCE = 0.18;
+
+/** What a master contributes to its layouts' styles and colours. */
 interface MasterContext {
   root: Element;
   theme: PptxTheme | null;
   defaultTextStyle: Element | null;
+}
+
+type Rgb = [number, number, number];
+const hexRgb = (hex: string): Rgb =>
+  [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as Rgb;
+const rgbHex = (rgb: Rgb) =>
+  `#${rgb
+    .map((v) =>
+      Math.round(Math.min(1, Math.max(0, v)) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")
+    .toUpperCase()}`;
+
+function toHsl([r, g, b]: Rgb): Rgb {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h =
+    max === r
+      ? (g - b) / d + (g < b ? 6 : 0)
+      : max === g
+        ? (b - r) / d + 2
+        : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function fromHsl([h, s, l]: Rgb): Rgb {
+  if (s === 0) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t: number) => {
+    const u = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    if (u < 1 / 6) return p + (q - p) * 6 * u;
+    if (u < 1 / 2) return q;
+    if (u < 2 / 3) return p + (q - p) * (2 / 3 - u) * 6;
+    return p;
+  };
+  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3)];
+}
+
+/** lumMod, lumOff, tint and shade, as PowerPoint applies them; other modifiers are ignored. */
+function modified(hex: string, color: Element): string {
+  let rgb = hexRgb(hex);
+  for (const mod of Array.from(color.children)) {
+    const value = (numberAttribute(mod, "val") ?? 100000) / 100000;
+    if (mod.localName === "lumMod" || mod.localName === "lumOff") {
+      const [h, s, l] = toHsl(rgb);
+      rgb = fromHsl([
+        h,
+        s,
+        Math.min(
+          1,
+          Math.max(0, mod.localName === "lumMod" ? l * value : l + value),
+        ),
+      ]);
+    } else if (mod.localName === "shade")
+      rgb = rgb.map((v) => v * value) as Rgb;
+    else if (mod.localName === "tint")
+      rgb = rgb.map((v) => v + (1 - v) * (1 - value)) as Rgb;
+  }
+  return rgbHex(rgb);
+}
+
+/** The colour a fill or colour holder names, scheme colours through the map and theme. */
+function colorOf(
+  holder: Element | null,
+  theme: PptxTheme | null,
+  map: Record<string, string>,
+): string | null {
+  const color = Array.from(holder?.children ?? []).find(
+    (el) => el.namespaceURI === A && el.localName.endsWith("Clr"),
+  );
+  if (!color) return null;
+  let hex: string | null = null;
+  if (color.localName === "schemeClr") {
+    const name = color.getAttribute("val") ?? "";
+    const slot = map[name] ?? name;
+    hex = (theme?.colors as Record<string, string | null>)?.[slot] ?? null;
+  } else hex = hexColor(holder);
+  return hex ? modified(hex, color) : null;
+}
+
+const luminance = (hex: string) =>
+  hexRgb(hex)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, k) => sum + v * [0.2126, 0.7152, 0.0722][k], 0);
+
+/** undefined where the part has no background of its own; null for one this reader cannot judge. */
+function backgroundOf(
+  root: Element,
+  theme: PptxTheme | null,
+  map: Record<string, string>,
+): PptxBackground | null | undefined {
+  const bg = path(root, [P, "cSld"], [P, "bg"]);
+  if (!bg) return undefined;
+  const ref = child(bg, P, "bgRef");
+  const properties = child(bg, P, "bgPr");
+  const solid = ref ?? child(properties, A, "solidFill");
+  if (solid) {
+    const fill = colorOf(solid, theme, map);
+    return fill ? { fill, dark: luminance(fill) < DARK_LUMINANCE } : null;
+  }
+  const stops = children(
+    path(properties, [A, "gradFill"], [A, "gsLst"]),
+    A,
+    "gs",
+  ).flatMap((stop) => colorOf(stop, theme, map) ?? []);
+  if (stops.length === 0) return null;
+  const mean =
+    stops.reduce((sum, stop) => sum + luminance(stop), 0) / stops.length;
+  return { dark: mean < DARK_LUMINANCE };
+}
+
+function colorMapOf(el: Element | null): Record<string, string> | null {
+  if (!el) return null;
+  const map: Record<string, string> = {};
+  for (const key of Object.keys(DEFAULT_COLOR_MAP))
+    map[key] = el.getAttribute(key) ?? DEFAULT_COLOR_MAP[key];
+  return map;
+}
+
+const sameMap = (a: Record<string, string>, b: Record<string, string>) =>
+  Object.keys(DEFAULT_COLOR_MAP).every((key) => a[key] === b[key]);
+
+/** The master's colour map, with the layout's override where it has one. */
+function layoutColorMap(layoutRoot: Element, masterRoot: Element) {
+  return (
+    colorMapOf(path(layoutRoot, [P, "clrMapOvr"], [A, "overrideClrMapping"])) ??
+    colorMapOf(child(masterRoot, P, "clrMap")) ??
+    DEFAULT_COLOR_MAP
+  );
 }
 
 const spacing = (
@@ -1281,6 +1444,11 @@ export async function readPptxLayouts(
         continue;
       const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
       const hf = child(layoutRoot, P, "hf") ?? child(masterRoot, P, "hf");
+      const map = layoutColorMap(layoutRoot, masterRoot);
+      const background =
+        backgroundOf(layoutRoot, theme, map) ??
+        backgroundOf(masterRoot, theme, map) ??
+        null;
       layouts.set(layoutEntry.getAttribute("id")!, {
         part: layoutRel.target,
         ...layoutHead(layoutRoot),
@@ -1292,6 +1460,8 @@ export async function readPptxLayouts(
           : [],
         shapes: layoutTreeShapes(layoutRoot, masterShapes, context),
         masterShapes,
+        background,
+        colorMap: sameMap(map, DEFAULT_COLOR_MAP) ? null : map,
       });
     }
   }

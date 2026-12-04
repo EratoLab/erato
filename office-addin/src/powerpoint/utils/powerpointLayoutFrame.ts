@@ -3,7 +3,7 @@ import {
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
 
-import type { PptxLayoutTwin } from "./powerpointPackage";
+import type { PptxBackground, PptxLayoutTwin } from "./powerpointPackage";
 
 /** Points, as Office.js and the file reader give boxes. */
 export interface Box {
@@ -47,6 +47,10 @@ export interface LayoutFrame {
   keepOut: (InchBox & { kind: string; idx?: number; text?: string })[];
   /** The target layout in OOXML values, so the design tools write its twin. */
   layout?: PptxLayoutTwin;
+  /** The layout's background, so the design tools judge contrast and pick inks against it. */
+  background?: PptxBackground;
+  /** The colour map scheme colours resolve through on the layout, where it is not the usual one. */
+  colorMap?: Record<string, string>;
 }
 
 export interface FramePlaceholder {

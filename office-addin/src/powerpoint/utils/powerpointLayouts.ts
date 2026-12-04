@@ -88,7 +88,7 @@ const TYPE_KEY =
 const ROLE_KEY =
   "role: what a layout is for, from its type and placeholders in the presentation file: title, agenda, section, content (title only), bullets (title and text), two_column, picture, closing, blank; null where the file does not tell.";
 const FRAME_NOTE =
-  "Inches. Pass a layout's frame unchanged to the design tools as frame, and its master's theme from the compact list as theme with source \"deck\". subtitle is the small text placeholder right under the title (null: the layout has none).";
+  "Inches. Pass a layout's frame unchanged to the design tools as frame, and its master's theme from the compact list as theme with source \"deck\". subtitle is the small text placeholder right under the title (null: the layout has none). background and colorMap, where present, are the layout's.";
 const CAPACITY_NOTE =
   "textPt: the size a text placeholder's text takes; capacity: about the lines and characters it holds at that size. Write text that fits: longer text is made smaller or refused.";
 
@@ -740,6 +740,8 @@ function analyse(
       ? {
           ...computed.frame,
           ...(layout ? { layout } : {}),
+          ...(saved?.background ? { background: saved.background } : {}),
+          ...(saved?.colorMap ? { colorMap: saved.colorMap } : {}),
         }
       : null,
     zones: computed.zones,
