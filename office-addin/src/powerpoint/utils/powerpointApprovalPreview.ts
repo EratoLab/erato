@@ -20,6 +20,7 @@ const MAX_TITLE_CHARACTERS = 200;
 const MAX_SUMMARY_CHARACTERS = 500;
 const MAX_INTENT_CHARACTERS = 150;
 const MAX_QUOTE_CHARACTERS = 40;
+const MAX_LAYOUT_LIST_CHARACTERS = 120;
 
 const cap = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -132,6 +133,18 @@ function where(anchor: string, positions: ReadonlyMap<string, number>) {
   });
 }
 
+/** Layout names in order of first use, each with its count where it repeats. */
+function layoutList(layouts: readonly { name: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { name } of layouts) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return cap(
+    [...counts]
+      .map(([name, count]) => (count === 1 ? name : `${name} ×${count}`))
+      .join(", "),
+    MAX_LAYOUT_LIST_CHARACTERS,
+  );
+}
+
 /** `short` leaves the titles out of the phrases for slides that go. */
 function phrase(
   op: DraftOp,
@@ -142,9 +155,21 @@ function phrase(
   switch (op.op) {
     case "insert_slides": {
       const place = where(op.anchor, positions);
-      const layout = op.layout.name;
+      const layout = op.layouts[0]?.name ?? "";
       const title = op.file.titles.find(Boolean);
       const count = op.file.slideCount;
+      if (count > 1 && op.ownLayouts) {
+        const layouts = layoutList(op.layouts);
+        return title
+          ? t({
+              id: "officeAddin.powerpoint.changes.insertManyOwnLayouts",
+              message: `insert ${count} slides (“${quote(title)}”, …) ${place}, each on its own layout: ${layouts}`,
+            })
+          : t({
+              id: "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled",
+              message: `insert ${count} slides ${place}, each on its own layout: ${layouts}`,
+            });
+      }
       if (count === 1)
         return title
           ? t({

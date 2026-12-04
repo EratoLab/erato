@@ -1,4 +1,4 @@
-import { placementsOf } from "./powerpointChangeValidation";
+import { opLayouts, placementsOf } from "./powerpointChangeValidation";
 import { END, START } from "./powerpointChanges";
 import { FOOTER_KINDS, slideChecks } from "./powerpointLayoutFrame";
 import {
@@ -31,7 +31,7 @@ import {
 } from "./powerpointSlideOrder";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
-import type { DraftOp } from "./powerpointChangeValidation";
+import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type {
   LayoutAnalysis,
@@ -82,6 +82,8 @@ export interface PowerPointApplyResult {
   needs_follow_up?: boolean;
   reason?: string | null;
   slides?: PowerPointSlideReport[];
+  /** Layouts the inserted files added to the deck's masters. */
+  layoutsAdded?: { master: string; layout: string }[];
 }
 
 /** A call at its limit gets one entry per operation. */
@@ -348,11 +350,7 @@ export async function writePowerPointChange(
               (id) =>
                 `slide ${draft.before.indexOf(id) + 1}: deleted since the check`,
             ),
-          ...[
-            ...new Set(
-              ops.flatMap((op) => ("layout" in op ? [op.layout] : [])),
-            ),
-          ]
+          ...[...new Set(ops.flatMap(opLayouts))]
             .filter((layout) => !layoutIds.has(layout.id))
             .map(
               (layout) =>
@@ -379,8 +377,7 @@ export async function writePowerPointChange(
         const ids = new Map<string, string>();
         const id = (key: string) => ids.get(key) ?? key;
         const ran = new Set<number>();
-        let layoutInFlight: { slideIds: string[]; layoutId: string } | null =
-          null;
+        let layoutInFlight: { slideId: string; layoutId: string }[] = [];
         let current = live;
         /** The slides not in `current`, which it brings up to date. */
         const freshSlides = async () => {
@@ -390,12 +387,10 @@ export async function writePowerPointChange(
           current = slides.items.map((slide) => slide.id);
           return slides.items.filter((slide) => !known.has(slide.id));
         };
-        const layoutProxy = (op: {
-          layout: { id: string; masterId: string };
-        }) =>
+        const layoutProxy = (layout: { id: string; masterId: string }) =>
           presentation.slideMasters
-            .getItem(op.layout.masterId)
-            .layouts.getItem(op.layout.id);
+            .getItem(layout.masterId)
+            .layouts.getItem(layout.id);
         try {
           // Inserts, each followed by its layout, in list order.
           const chainEnd = new Map<string, string>();
@@ -421,18 +416,28 @@ export async function writePowerPointChange(
               ids.set(newSlideKey(op.index, k), slideId),
             );
             if (added.length > 0) chainEnd.set(anchor, added.at(-1)!);
-            // Only a twin's slides already on the layout skip it, as the receipt counted.
-            const elsewhere = (
-              op.twinned
-                ? fresh.filter((slide) => slide.layout.id !== op.layout.id)
-                : fresh
-            ).map((slide) => slide.id);
-            const layout = layoutProxy(op);
-            for (const slideId of elsewhere)
-              presentation.slides.getItem(slideId).applyLayout(layout);
-            layoutInFlight = { slideIds: elsewhere, layoutId: op.layout.id };
+            // Slides already on their layout skip it where the file brings twins or keeps its own
+            // layouts, as the receipt counted.
+            const targets =
+              op.op === "insert_slides" ? op.layouts : [op.layout];
+            const skip =
+              op.twinned || (op.op === "insert_slides" && op.ownLayouts);
+            const elsewhere = fresh.flatMap((slide, k) => {
+              const layout = targets[Math.min(k, targets.length - 1)];
+              return skip && slide.layout.id === layout.id
+                ? []
+                : [{ slideId: slide.id, layout }];
+            });
+            for (const { slideId, layout } of elsewhere)
+              presentation.slides
+                .getItem(slideId)
+                .applyLayout(layoutProxy(layout));
+            layoutInFlight = elsewhere.map(({ slideId, layout }) => ({
+              slideId,
+              layoutId: layout.id,
+            }));
             if (elsewhere.length > 0) await writeSync("layout");
-            layoutInFlight = null;
+            layoutInFlight = [];
             // A replacement whose insert added no slide keeps its old slide.
             if (added.length === op.file.slideCount) ran.add(op.index);
           }
@@ -496,7 +501,7 @@ export async function writePowerPointChange(
             if (op.op === "change_layout") {
               presentation.slides
                 .getItem(op.slideId)
-                .applyLayout(layoutProxy(op));
+                .applyLayout(layoutProxy(op.layout));
               queued += 1;
             }
           const target = intendedOrder(live, placements, id).filter((slideId) =>
@@ -540,6 +545,7 @@ export async function writePowerPointChange(
           ids,
           ran,
           countsBefore,
+          layoutIdsBefore: layoutIds,
           committed,
           writeError: failure.error,
           layoutInFlight,
@@ -586,6 +592,7 @@ async function verify(
     ids,
     ran,
     countsBefore,
+    layoutIdsBefore,
     committed,
     writeError,
     layoutInFlight,
@@ -595,10 +602,11 @@ async function verify(
     ids: Map<string, string>;
     ran: Set<number>;
     countsBefore: Map<string, number>;
+    layoutIdsBefore: ReadonlySet<string>;
     committed: number;
     writeError: WriteFailed | null;
-    /** The new slides and layout of a layout sync that failed. */
-    layoutInFlight: { slideIds: string[]; layoutId: string } | null;
+    /** The new slides and their layouts of a layout sync that failed. */
+    layoutInFlight: { slideId: string; layoutId: string }[];
     shapeTargets: ShapeTargets;
   },
 ): Promise<PowerPointApplyResult> {
@@ -659,9 +667,13 @@ async function verify(
           { length: op.op === "insert_slides" ? op.file.slideCount : 1 },
           (_, k) => newSlideKey(op.index, k),
         );
-        const made = keys.flatMap((key) => {
+        const targets: LayoutRef[] =
+          op.op === "insert_slides" ? op.layouts : [op.layout];
+        const made = keys.flatMap((key, k) => {
           const slideId = ids.get(key);
-          return slideId && byId.has(slideId) ? [slideId] : [];
+          return slideId && byId.has(slideId)
+            ? [{ slideId, layout: targets[Math.min(k, targets.length - 1)] }]
+            : [];
         });
         if (made.length < keys.length && strangers.length > 0) {
           unsure = true;
@@ -698,11 +710,11 @@ async function verify(
             : op.op === "add_slide"
               ? "added"
               : "replaced";
-        for (const slideId of made) {
-          const layoutOk = byId.get(slideId)?.layout.id === op.layout.id;
+        for (const { slideId, layout } of made) {
+          const layoutOk = byId.get(slideId)?.layout.id === layout.id;
           if (!layoutOk)
             leftOut.push(
-              `slide ${position(slideId)}: layout ${op.layout.name} not applied`,
+              `slide ${position(slideId)}: layout ${layout.name} not applied`,
             );
           changed.push(
             change === "replaced"
@@ -715,7 +727,7 @@ async function verify(
             change,
             layout: layoutName(slideId),
           });
-          checked.push({ slideId, layoutId: op.layout.id });
+          checked.push({ slideId, layoutId: layout.id });
           if (op.op === "add_slide") fills.push({ slideId, fill: op });
         }
         break;
@@ -823,6 +835,12 @@ async function verify(
     }
   });
 
+  const layoutsAdded = layouts
+    .filter(({ layout }) => !layoutIdsBefore.has(layout.id))
+    .map(({ master, layout }) => ({
+      master: master.name,
+      layout: layout.name,
+    }));
   const countsAfter = layoutCounts(layouts);
   for (const [masterId, after] of countsAfter) {
     const grown = after - (countsBefore.get(masterId) ?? 0);
@@ -843,9 +861,9 @@ async function verify(
       : writeError?.phase === "insert" || writeError?.phase === "add"
         ? strangers.length > 0
         : writeError?.phase === "layout"
-          ? !!layoutInFlight?.slideIds.some(
-              (slideId) =>
-                byId.get(slideId)?.layout.id === layoutInFlight.layoutId,
+          ? layoutInFlight.some(
+              ({ slideId, layoutId }) =>
+                byId.get(slideId)?.layout.id === layoutId,
             )
           : false;
   const undoSteps = committed + (landed ? 1 : 0);
@@ -871,5 +889,6 @@ async function verify(
         ? null
         : "not_verified",
     slides: listed(reports),
+    ...(layoutsAdded.length > 0 ? { layoutsAdded: listed(layoutsAdded) } : {}),
   };
 }

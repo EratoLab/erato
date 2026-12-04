@@ -1107,35 +1107,76 @@ export function sameLayoutTwin(a: PptxLayoutTwin, b: PptxLayoutTwin): boolean {
   return a.name === b.name && a.type === b.type && set(a) === set(b);
 }
 
+/** The layout a slide of a file names. */
+export interface PptxSlideLayoutRef {
+  /** The layout's part name. */
+  part: string;
+  /** Its id in its master's sldLayoutIdLst; null where the master does not list it. */
+  sldLayoutId: string | null;
+  twin: PptxLayoutTwin;
+}
+
 /** The layout each slide part names; null where the file gives it none. */
 export async function readPptxSlideLayouts(
   zip: OfficeZip,
   parts: readonly string[],
-): Promise<(PptxLayoutTwin | null)[]> {
-  const read = new Map<string, PptxLayoutTwin | null>();
-  const twins: (PptxLayoutTwin | null)[] = [];
+): Promise<(PptxSlideLayoutRef | null)[]> {
+  const layouts = new Map<string, PptxSlideLayoutRef | null>();
+  let ids: Map<string, string> | null = null;
+  /** Layout part to its sldLayoutId, over every master the presentation lists. */
+  const idOf = async (layoutPart: string) => {
+    if (!ids) {
+      ids = new Map();
+      const { root, rels } = await readPresentationPart(zip);
+      for (const entry of children(
+        child(root, P, "sldMasterIdLst"),
+        P,
+        "sldMasterId",
+      )) {
+        const master = rels.get(entry.getAttributeNS(R, "id") ?? "");
+        if (!master || master.external || !zip.has(master.target)) continue;
+        const masterRoot = (await readXml(zip, master.target)).documentElement;
+        const masterRels = await readRelationships(zip, master.target);
+        for (const layout of children(
+          child(masterRoot, P, "sldLayoutIdLst"),
+          P,
+          "sldLayoutId",
+        )) {
+          const rel = masterRels.get(layout.getAttributeNS(R, "id") ?? "");
+          const id = layout.getAttribute("id");
+          if (rel && !rel.external && id) ids.set(rel.target, id);
+        }
+      }
+    }
+    return ids.get(layoutPart) ?? null;
+  };
+  const refs: (PptxSlideLayoutRef | null)[] = [];
   for (const part of parts) {
     const target = relOfType(
       await readRelationships(zip, part),
       "slideLayout",
     )?.target;
-    if (target && !read.has(target)) {
+    if (target && !layouts.has(target)) {
       const root = zip.has(target)
         ? (await readXml(zip, target)).documentElement
         : null;
-      read.set(
+      layouts.set(
         target,
         root
-          ? layoutTwin({
-              ...layoutHead(root),
-              shapes: layoutTreeShapes(root, []),
-            })
+          ? {
+              part: target,
+              sldLayoutId: await idOf(target),
+              twin: layoutTwin({
+                ...layoutHead(root),
+                shapes: layoutTreeShapes(root, []),
+              }),
+            }
           : null,
       );
     }
-    twins.push(target ? (read.get(target) ?? null) : null);
+    refs.push(target ? (layouts.get(target) ?? null) : null);
   }
-  return twins;
+  return refs;
 }
 
 export async function readPptxSlide(

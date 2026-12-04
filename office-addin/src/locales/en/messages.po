@@ -1577,6 +1577,17 @@ msgid "officeAddin.powerpoint.changes.insertMany"
 msgstr "insert {count} slides (“{0}”, …) {place}"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+msgstr "insert {count} slides (“{0}”, …) {place}, each on its own layout: {layouts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+msgstr "insert {count} slides {place}, each on its own layout: {layouts}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertManyUntitled"
 msgstr "insert {count} slides {place}"

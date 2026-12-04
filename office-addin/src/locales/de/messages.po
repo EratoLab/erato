@@ -1577,6 +1577,17 @@ msgid "officeAddin.powerpoint.changes.insertMany"
 msgstr "{count} Folien („{0}“, …) {place} einfügen"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+msgstr "{count} Folien („{0}“, …) {place} einfügen, jede auf ihrem eigenen Layout: {layouts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+msgstr "{count} Folien {place} einfügen, jede auf ihrem eigenen Layout: {layouts}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertManyUntitled"
 msgstr "{count} Folien {place} einfügen"

@@ -5,6 +5,7 @@ import {
 } from "./powerpointApprovalPreview";
 import {
   checkGeneratedFile,
+  opLayouts,
   readDeckState,
   validatePowerPointChanges,
 } from "./powerpointChangeValidation";
@@ -15,15 +16,17 @@ import {
   powerpointRecovery,
 } from "./powerpointChanges";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
-import { POWERPOINT_FILE_LIMITS } from "./powerpointFile";
+import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
+import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
 import {
   GROW_TO_FIT,
   isShapeChange,
   readEditTargets,
 } from "./powerpointShapeChanges";
 import { jsonBytes } from "./powerpointShapeRead";
+import { templateCopiesOf } from "./powerpointTemplateTool";
 
 import type {
   DeckState,
@@ -36,6 +39,7 @@ import type {
 } from "./powerpointChanges";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
+import type { PptxLayoutTwin } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { EditTargets } from "./powerpointShapeChanges";
 import type {
@@ -91,6 +95,37 @@ const reject = (
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
+
+/** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
+const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
+
+/** Every deck layout's twin from the presentation file; empty where the file is not read. */
+async function readLayoutTwins(
+  support: PowerPointReadSupport,
+  deck: DeckState,
+  deadline: number,
+): Promise<Map<string, PptxLayoutTwin>> {
+  if (!support.presentationFile) return new Map();
+  const ids = new Map(
+    [...deck.layouts.keys()].flatMap((id) => {
+      const own = fileLayoutId(id);
+      return own ? [[own, id] as const] : [];
+    }),
+  );
+  try {
+    const { layouts } = await withPresentationFile(deadline, (zip) =>
+      readPptxLayouts(zip, [...ids.keys()]),
+    );
+    return new Map(
+      [...layouts].flatMap(([own, layout]) => {
+        const id = ids.get(own);
+        return id ? [[id, layoutTwin(layout)] as const] : [];
+      }),
+    );
+  } catch {
+    return new Map();
+  }
+}
 
 export interface PowerPointSubmissionDeps {
   support: PowerPointReadSupport;
@@ -184,7 +219,7 @@ export function createPowerPointSubmissionExecutor({
         case "change_layout":
           return [change.layoutId];
         case "insert_slides":
-          return [change.applyLayoutId];
+          return change.applyLayoutId === null ? [] : [change.applyLayoutId];
         case "replace_slide":
           return [
             change.applyLayoutId ??
@@ -222,15 +257,36 @@ export function createPowerPointSubmissionExecutor({
     }
     if (context.signal?.aborted) return { ok: false, error: "Stopped." };
 
+    const keepsOwnLayouts = changes.some(
+      (change) =>
+        change.op === "insert_slides" && change.applyLayoutId === null,
+    );
     const validated = validatePowerPointChanges({
       changes,
       deck,
       analyses,
       files,
       targets,
+      templates: keepsOwnLayouts ? templateCopiesOf(context.chatId) : [],
+      layoutTwins: keepsOwnLayouts
+        ? await readLayoutTwins(support, deck, deadline)
+        : new Map(),
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides } = validated;
+    // The layouts slides keep from their file are known only now; their analyses serve the checks.
+    const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
+    if (mapped.some((id) => !analyses.has(id)))
+      try {
+        analyses = await layoutAnalyses(
+          support,
+          [...new Set([...analyses.keys(), ...mapped])],
+          deadline,
+          layoutAnalysesForRequest(context.messageId),
+        );
+      } catch {
+        // The checks after the write go without frames for those layouts.
+      }
     const before = deck.slides.map((slide) => slide.id);
     const undoSteps = predictedUndoSteps(ops, before);
     const positions = new Map(before.map((id, i) => [id, i + 1]));
@@ -264,7 +320,7 @@ export function createPowerPointSubmissionExecutor({
             : [],
         );
     const used = new Set([
-      ...ops.flatMap((op) => ("layout" in op ? [op.layout.id] : [])),
+      ...ops.flatMap(opLayouts).map(({ id }) => id),
       ...[...editedSlides.values()].map((slide) => slide.layoutId),
     ]);
     rememberPowerPointChange({

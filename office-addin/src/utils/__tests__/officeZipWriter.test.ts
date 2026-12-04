@@ -77,9 +77,7 @@ describe("onePixelPicture", () => {
     expect(new TextDecoder().decode(onePixelPicture("gif")!.slice(0, 6))).toBe(
       "GIF87a",
     );
-    expect(new TextDecoder().decode(onePixelPicture("svg")!)).toContain(
-      "<svg",
-    );
+    expect(new TextDecoder().decode(onePixelPicture("svg")!)).toContain("<svg");
     expect(onePixelPicture("emf")).toBeNull();
   });
 });

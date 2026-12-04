@@ -1303,6 +1303,17 @@ msgid "officeAddin.powerpoint.changes.insertMany"
 msgstr "{place}插入 {count} 张幻灯片（“{0}”等）"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+msgstr "{place}插入 {count} 张幻灯片（“{0}”等），各用其自身版式：{layouts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+msgstr "{place}插入 {count} 张幻灯片，各用其自身版式：{layouts}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertManyUntitled"
 msgstr "{place}插入 {count} 张幻灯片"
