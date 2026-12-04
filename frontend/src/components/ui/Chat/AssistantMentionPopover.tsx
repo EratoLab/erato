@@ -60,8 +60,9 @@ function useTapsLeaveCaretOutside(
 ) {
   useEffect(() => {
     const panel = panelRef.current;
-    const rows = panel?.querySelector<HTMLElement>(MENU_CONTENT_SELECTOR);
-    if (!enabled || !panel || !rows) return;
+    if (!enabled || !panel) return;
+    const rows =
+      panel.querySelector<HTMLElement>(MENU_CONTENT_SELECTOR) ?? panel;
     let touch: {
       x: number;
       y: number;

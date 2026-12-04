@@ -1644,7 +1644,7 @@ export const ChatInput = ({
     [],
   );
 
-  /** The app's bar where the app offers one; `active` while it draws. */
+  /** The composer bar hook's latest; `active` while the app draws the bar. */
   const barRef = useRef<ComposerBar | null>(null);
   const focusInput = useCallback(() => {
     if (barRef.current?.active) {

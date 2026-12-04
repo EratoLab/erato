@@ -1934,43 +1934,8 @@ describe("ChatInput", () => {
       );
     });
 
-    it("keeps the app's bar and its keyboard while the \"@\" list floats above it, and puts the pick at the bar's caret", async () => {
-      const RESEARCHER = {
-        id: "assistant-research",
-        name: "Researcher",
-        description: "Finds and cites sources",
-      };
-      mockUseAssistantsFeature.mockReturnValue({
-        enabled: true,
-        delegationEnabled: true,
-      });
-      mockUseListAssistants.mockReturnValue({ data: [RESEARCHER] });
-      mockUseFrequentAssistants.mockReturnValue({
-        data: { assistants: [RESEARCHER] },
-      });
-      const request = installHostShell(
-        { composerBar: 1, systemMenus: 1 },
-        barAnswers(),
-      );
-      onTestFinished(removeHostShell);
-      const { container } = await renderPhoneComposer({ touch: true });
-      offerBarMenu();
-      await waitFor(() =>
-        expect(container.querySelector("form")).toHaveAttribute(
-          "aria-hidden",
-          "true",
-        ),
-      );
-
-      act(() =>
-        emitHostShellEvent("composerBar.text", {
-          text: "Ask @Re now",
-          selection: { start: 7, end: 7 },
-        }),
-      );
-      const option = await screen.findByTestId(
-        "chat-input-mention-option-assistant-research",
-      );
+    it("keeps the app's bar up while the \"@\" list is open, cancels the tap on it and puts the pick at the bar's caret", async () => {
+      const { request, container, option } = await typeMentionInBar();
       expect(container.querySelector("form")).toHaveAttribute(
         "aria-hidden",
         "true",
@@ -2000,6 +1965,9 @@ describe("ChatInput", () => {
       const { request, container } = await typeMentionInBar();
 
       fireEvent.click(await screen.findByTestId("chat-input-mention-browse"));
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.hide"),
+      );
       fireEvent.click(
         await screen.findByTestId(
           "chat-input-mention-browse-option-assistant-research",

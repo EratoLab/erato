@@ -269,6 +269,13 @@ describe("useComposerBar", () => {
       expect(calls(request, "composerBar.setText")).toHaveLength(1),
     );
 
+    act(() => result.current.placeCaret("Ask @Researcher now", 16));
+    rerender({
+      bar: typed,
+      text: "Ask @Researcher now!",
+      draftId: "chat-1",
+      handlers: heard,
+    });
     act(() => result.current.placeCaret("Ask @Researcher  now", 16));
     rerender({
       bar: typed,
@@ -276,12 +283,15 @@ describe("useComposerBar", () => {
       draftId: "chat-1",
       handlers: heard,
     });
-    rerender({ bar: typed, text: "", draftId: "chat-1", handlers: heard });
 
     await waitFor(() =>
       expect(calls(request, "composerBar.setText")).toHaveLength(3),
     );
     expect(calls(request, "composerBar.setText").slice(1)).toEqual([
+      [
+        "composerBar.setText",
+        { text: "Ask @Researcher now!", draftId: "chat-1" },
+      ],
       [
         "composerBar.setText",
         {
@@ -290,7 +300,6 @@ describe("useComposerBar", () => {
           selection: { start: 16, end: 16 },
         },
       ],
-      ["composerBar.setText", { text: "", draftId: "chat-1" }],
     ]);
   });
 
