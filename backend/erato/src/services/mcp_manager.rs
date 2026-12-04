@@ -1,7 +1,7 @@
 use crate::config::{AppConfig, McpRuntimeConfig};
-use crate::models::file_upload::get_file_upload_by_id;
+use crate::db::entity::file_uploads;
 use crate::models::message::ToolResultDetails;
-use crate::policy::prelude::{PolicyEngine, Subject};
+use crate::policy::prelude::{Action, PolicyEngine, ResourceKind, Subject};
 use crate::services::file_storage::SharepointContext;
 use crate::services::mcp_call_error::{McpCallError, McpCallFailure};
 use crate::services::mcp_session_manager::{
@@ -14,6 +14,7 @@ use genai::chat::Tool as GenaiTool;
 use genai::chat::ToolCall as GenaiToolCall;
 use genai::chat::ToolName as GenaiToolName;
 use rmcp::model::CallToolRequestParams;
+use sea_orm::DatabaseConnection;
 use sea_orm::prelude::Uuid;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -945,6 +946,70 @@ async fn resolve_file_upload_to_base64(
     Ok(STANDARD.encode(file_bytes))
 }
 
+/// The upload an argument names, if the caller may read it. Missing and
+/// unreadable uploads read alike, so the refusal does not tell whether an id
+/// exists; a failed lookup is no refusal and reads as one that can be retried.
+async fn readable_file_upload(
+    db: &DatabaseConnection,
+    file_access: McpFileAccess<'_>,
+    file_upload_id: Uuid,
+    pointer: &str,
+    chat_id: Uuid,
+) -> Result<file_uploads::Model, Report> {
+    let McpFileAccess { policy, subject } = file_access;
+    let lookup = async {
+        policy
+            .rebuild_data_if_needed(db, &AppConfig::default())
+            .await?;
+        let Some(file_upload) = policy.load_file_model(db, file_upload_id).await? else {
+            return Ok(Err("not found"));
+        };
+        // Unlike `authorize!`, a denial here is an empty list, not an error.
+        let readable = policy
+            .filter_authorized_ids(
+                subject,
+                ResourceKind::FileUpload,
+                &[file_upload.id],
+                Action::Read,
+            )
+            .await?;
+        Ok::<_, Report>(if readable.contains(&file_upload.id) {
+            Ok(file_upload)
+        } else {
+            Err("access denied")
+        })
+    };
+    match lookup.await {
+        Ok(Ok(file_upload)) => Ok(file_upload),
+        Ok(Err(reason)) => {
+            tracing::warn!(
+                %chat_id,
+                %file_upload_id,
+                user_id = subject.user_id(),
+                pointer,
+                reason,
+                "Refused an MCP file argument the caller cannot read"
+            );
+            Err(eyre!(
+                "Refused MCP file argument at '{pointer}': erato-file://{file_upload_id} is not a file the user can read. Use a file reference from this chat: an uploaded file or one a tool result listed."
+            ))
+        }
+        Err(error) => {
+            tracing::error!(
+                %chat_id,
+                %file_upload_id,
+                user_id = subject.user_id(),
+                pointer,
+                error = %format!("{error:#}"),
+                "Could not check access to an MCP file argument"
+            );
+            Err(error.wrap_err(format!(
+                "Could not check access to the MCP file argument at '{pointer}'; try again"
+            )))
+        }
+    }
+}
+
 async fn convert_mcp_tool_call_file_fields(
     input_schema: &serde_json::Value,
     tool_call_arguments: &mut serde_json::Value,
@@ -985,31 +1050,14 @@ async fn convert_mcp_tool_call_file_fields(
             .app_state
             .ok_or_eyre("Cannot resolve MCP file references without application state")?;
 
-        // Missing and unreadable uploads read alike, so the refusal does not
-        // tell whether an id exists.
-        let file_upload = match get_file_upload_by_id(
+        let file_upload = readable_file_upload(
             &app_state.db,
-            file_access.policy,
-            file_access.subject,
-            &file_upload_id,
+            file_access,
+            file_upload_id,
+            &pointer,
+            chat_id,
         )
-        .await
-        {
-            Ok(file_upload) => file_upload,
-            Err(error) => {
-                tracing::warn!(
-                    %chat_id,
-                    %file_upload_id,
-                    user_id = file_access.subject.user_id(),
-                    pointer = %pointer,
-                    error = %format!("{error:#}"),
-                    "Refused an MCP file argument the caller cannot read"
-                );
-                return Err(eyre!(
-                    "Refused MCP file argument at '{pointer}': erato-file://{file_upload_id} is not a file the user can read. Use a file reference from this chat: an uploaded file or one a tool result listed."
-                ));
-            }
-        };
+        .await?;
 
         let encoded =
             resolve_file_upload_to_base64(app_state, &file_upload, auth_context.access_token)
@@ -1385,5 +1433,40 @@ mod tests {
             assert!(error.contains("/files/0/data_base64"));
             assert!(error.contains("erato-file://<UUID>"));
         }
+    }
+
+    #[tokio::test]
+    async fn failed_mcp_file_access_check_is_no_refusal() {
+        // A missing socket fails at once; a refused TCP port is retried until
+        // the pool's acquire timeout.
+        let options = sqlx::postgres::PgConnectOptions::new()
+            .socket(std::env::temp_dir().join(format!("erato-no-db-{}", super::Uuid::new_v4())))
+            .database("erato");
+        let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(
+            sqlx::postgres::PgPoolOptions::new().connect_lazy_with(options),
+        );
+        let policy = super::PolicyEngine::new();
+        let subject = super::Subject::User("user".into());
+        let error = super::readable_file_upload(
+            &db,
+            super::McpFileAccess {
+                policy: &policy,
+                subject: &subject,
+            },
+            super::Uuid::new_v4(),
+            "/files/0/data_base64",
+            super::Uuid::new_v4(),
+        )
+        .await
+        .unwrap_err();
+        let text = crate::services::mcp_call_error::McpCallError::report(
+            crate::services::mcp_call_error::McpCallFailure::NotSent,
+            error,
+        )
+        .to_string();
+        assert_eq!(
+            text,
+            "Could not check access to the MCP file argument at '/files/0/data_base64'; try again"
+        );
     }
 }
