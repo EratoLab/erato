@@ -22,6 +22,7 @@ pub mod me_profile_middleware;
 pub mod message_streaming;
 mod message_streaming_file_extraction;
 pub mod message_text_actions;
+pub mod mobile;
 pub mod ms_office;
 pub mod office_host_report;
 pub mod policy_engine_middleware;
@@ -542,6 +543,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             "/desktop-sidecar/ui-package/manifest.json",
             get(desktop_sidecar::ui_package_manifest),
         )
+        // Phone apps read this before sign-in.
+        .route("/mobile/description", get(mobile::description))
         .nest("/me", me_routes)
         .merge(authenticated_routes)
         .fallback(fallback);
@@ -632,6 +635,7 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         desktop_sidecar::ui_package_token,
         desktop_sidecar::ui_package_manifest,
         desktop_sidecar::ui_package_archive,
+        mobile::description,
         assistant_usage::get_assistant_usage,
         assistants::create_assistant,
         assistants::list_assistants,
@@ -845,6 +849,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         desktop_sidecar::DesktopSidecarDistributionPlatformResponse,
         desktop_sidecar::DesktopSidecarDistributionFileResponse,
         desktop_sidecar::DesktopSidecarUiPackageTokenResponse,
+        mobile::MobileDescription,
+        mobile::MobileIntuneDescription,
         crate::config::BudgetCurrency,
         sharepoint::Drive,
         sharepoint::DriveItem,

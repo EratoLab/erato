@@ -208,7 +208,7 @@ Optional browser URLs for the light/dark application logos and assistant avatar,
 
 {/* erato_toml_config_key: frontend.favicon_path */}
 
-Browser URL for the favicon. Use a deployment-root-relative path to a served image, such as an SVG, ICO, or PNG. Chat activity badges use the same image.
+Local source for the browser favicon. Point this at a served PNG, ICO, or SVG. Erato serves the ICO, SVG, and 192 px touch PNG at separate stable URLs and uses the SVG for chat activity badges. A PNG source produces ICO frames at 16, 32, and 48 px.
 
 **Default value:** `/favicon.svg` (uses the theme favicon or the bundled default, with the existing ICO fallback)
 
@@ -222,6 +222,24 @@ favicon_path = "/public/common/custom-theme/my-company/icon.png"
 ```
 
 For local frontend development, set `VITE_FAVICON_PATH` to override this value.
+
+#### `frontend.asset_revalidation_interval_seconds`
+
+{/* erato_toml_config_key: frontend.asset_revalidation_interval_seconds */}
+
+A nonnegative integer in seconds. The default, `0`, keeps the first successful load of each fixed-name frontend file in memory for the pod's lifetime. With a positive value, the first request after the interval checks the mounted file. Aliases share the source check. The server keeps the last successful representation available during transient failures. Browsers can revalidate each representation using its ETag in either mode.
+
+This applies to local logos, avatars, model icons, theme files and fonts, component kit files, generated favicons, and Office and Teams branding URLs. Fingerprinted bundles retain immutable caching. External images, inline data URLs, and separately served API responses have their own cache behavior.
+
+If an init container embeds a mounted PNG in a theme SVG, point `favicon_path` directly at the PNG under the served public directory and remove the SVG generation step.
+
+```toml
+[frontend]
+favicon_path = "/public/common/runtime-asset/avatar.png"
+asset_revalidation_interval_seconds = 30
+```
+
+Once a replacement is visible on the mount, subsequent requests after expiry can pick it up without a rollout. Images already displayed and Office or Teams packages already downloaded refresh when the client requests them again.
 
 #### `frontend.translation_po_compilation_mode`
 
@@ -1182,6 +1200,46 @@ Set it only if the add-in deployed to Outlook uses a different id.
 **Default value:** `None`
 
 **Type:** `string | None`
+
+### `mobile`
+
+{/* erato_toml_config_key: mobile */}
+
+Settings Erato's phone apps read from this server before anyone signs in. The
+server publishes them without authentication at `GET /api/v1beta/mobile/description`
+(cached for five minutes), so a device management profile only has to carry the
+server address. Everything in this section is public. Behind oauth2-proxy, route the
+endpoint to the backend directly (Helm chart: `mobile.directRoute`).
+
+#### `mobile.intune`
+
+{/* erato_toml_config_key: mobile.intune */}
+{/* erato_toml_config_key: mobile.intune.client_id */}
+{/* erato_toml_config_key: mobile.intune.tenant_id */}
+
+Microsoft Intune app protection for the Erato iPhone app. `client_id` is the
+application (client) ID of the Entra app registration the app signs in with, and
+`tenant_id` is the directory (tenant) ID of your Entra tenant; both are GUIDs from
+the app registration's overview page. Set both or leave the section out: startup
+fails when only one is set or a value is not a GUID. Without the section the
+description reports `"intune": null` and the app runs unmanaged.
+
+```toml
+[mobile.intune]
+client_id = "6c3b2a10-1f2e-4d5c-8b7a-0123456789ab"
+tenant_id = "a1b2c3d4-e5f6-4a5b-9c8d-7e6f5a4b3c2d"
+```
+
+The description then contains:
+
+```json
+{
+  "intune": {
+    "client_id": "6c3b2a10-1f2e-4d5c-8b7a-0123456789ab",
+    "authority": "https://login.microsoftonline.com/a1b2c3d4-e5f6-4a5b-9c8d-7e6f5a4b3c2d"
+  }
+}
+```
 
 ### `i18n`
 
@@ -4613,7 +4671,7 @@ body = 5
 
 {/* erato_toml_config_key: integrations.ms_office.addin.favicon_path */}
 
-Optional local image source for the Office favicon. Unset inherits `frontend.favicon_path`. With the default main favicon setting, conventional platform theme favicons take precedence over shared theme favicons, then the bundled main favicon. Office HTML references `/public/platform-office-addin/favicon.svg`; both SVG/ICO routes at that mount and the legacy `/office-addin` mount serve the selected image with its actual content type. Changing the source keeps these URLs stable.
+Optional local image source for the Office favicon. Unset inherits `frontend.favicon_path`. With the default main favicon setting, conventional platform theme favicons take precedence over shared theme favicons, then the bundled main favicon. Office HTML references separate ICO, SVG, and touch PNG variants under `/public/platform-office-addin`. The legacy `/office-addin` mount serves the same variants. Changing the source keeps these URLs stable.
 
 Sources use the local path rules described below for manifest icons. Example: `favicon_path = "/public/common/custom-theme/acme/office-favicon.png"`.
 

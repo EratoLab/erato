@@ -12,6 +12,8 @@ pub use erato_config::config_reference;
 pub mod db;
 pub mod deployment_identity;
 pub mod distribution;
+mod favicon;
+mod frontend_assets;
 pub mod frontend_environment;
 pub mod frontend_static_files;
 pub mod http_validators;

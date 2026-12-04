@@ -1000,6 +1000,15 @@ pub struct AppConfig {
     #[serde(default)]
     pub desktop_sidecar: DesktopSidecarConfig,
 
+    /// Settings Erato's phone apps read from this server before anyone signs
+    /// in, published at `/api/v1beta/mobile/description`. Everything here is
+    /// public.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "alpha"))]
+    #[facet(erato_config::security_relevance(level = "none"))]
+    pub mobile: MobileConfig,
+
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
     pub i18n: I18nConfig,
@@ -1356,6 +1365,68 @@ impl ClientToolFileApproval {
             Self::Ask => "ask",
             Self::AlwaysAllow => "always_allow",
         }
+    }
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
+pub struct MobileConfig {
+    /// Microsoft Intune app protection for the iPhone app. Set both keys or
+    /// neither; without this section the app runs unmanaged.
+    #[serde(default)]
+    pub intune: Option<MobileIntuneConfig>,
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
+pub struct MobileIntuneConfig {
+    /// Application (client) ID of the Entra app registration the iPhone app
+    /// signs in with for Intune enrolment.
+    pub client_id: Option<String>,
+    /// Directory (tenant) ID of the customer's Entra tenant.
+    pub tenant_id: Option<String>,
+}
+
+/// Validated `[mobile.intune]` values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobileIntuneSettings {
+    pub client_id: String,
+    pub tenant_id: String,
+}
+
+impl MobileIntuneSettings {
+    pub fn authority(&self) -> String {
+        format!("https://login.microsoftonline.com/{}", self.tenant_id)
+    }
+}
+
+impl MobileConfig {
+    pub fn validate(&self) -> Result<(), Report> {
+        self.intune_settings().map(|_| ())
+    }
+
+    pub fn intune_settings(&self) -> Result<Option<MobileIntuneSettings>, Report> {
+        let Some(intune) = &self.intune else {
+            return Ok(None);
+        };
+        let required = |name: &str, value: Option<&str>| -> Result<String, Report> {
+            let value = value.map(str::trim).unwrap_or_default();
+            if value.is_empty() {
+                return Err(eyre!(
+                    "`mobile.intune` needs both `client_id` and `tenant_id`; `{name}` is missing. \
+                     Set both, or remove the section to leave Intune off."
+                ));
+            }
+            match uuid::Uuid::parse_str(value) {
+                Ok(id) if !id.is_nil() => Ok(id.hyphenated().to_string()),
+                _ => Err(eyre!(
+                    "`mobile.intune.{name}` must be a GUID like 00000000-0000-0000-0000-000000000000 \
+                     (from the Entra app registration's overview page)."
+                )),
+            }
+        };
+        Ok(Some(MobileIntuneSettings {
+            client_id: required("client_id", intune.client_id.as_deref())?,
+            tenant_id: required("tenant_id", intune.tenant_id.as_deref())?,
+        }))
     }
 }
 
@@ -1952,6 +2023,10 @@ impl AppConfig {
 
         if let Err(e) = config.frontend.validate() {
             panic!("Invalid frontend configuration: {}", e);
+        }
+
+        if let Err(e) = config.mobile.validate() {
+            panic!("Invalid mobile configuration: {}", e);
         }
 
         // Migrate single chat_provider to new chat_providers structure and handle Azure OpenAI migration
@@ -5861,7 +5936,12 @@ pub struct FrontendConfig {
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
     pub theme: Option<String>,
 
-    // Browser URL for the favicon. Defaults to `/favicon.svg`, which resolves
+    /// Seconds between on-demand checks of fixed-name frontend assets. Zero keeps the first snapshot.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    pub asset_revalidation_interval_seconds: u64,
+
+    // Local source for the favicon. Defaults to `/favicon.svg`, which resolves
     // the theme favicon or the bundled default.
     #[serde(default = "default_favicon_path")]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
@@ -6054,6 +6134,7 @@ impl Default for FrontendConfig {
             web_frontend_bundle_path: default_web_frontend_bundle_path(),
             translation_po_compilation_mode: Default::default(),
             theme: None,
+            asset_revalidation_interval_seconds: 0,
             favicon_path: default_favicon_path(),
             logo_path: None,
             logo_dark_path: None,
@@ -6213,6 +6294,13 @@ fn default_favicon_path() -> String {
 }
 
 impl FrontendConfig {
+    pub fn favicon_source(&self) -> &str {
+        self.additional_environment
+            .get("FAVICON_PATH")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(&self.favicon_path)
+    }
+
     pub fn validate(&self) -> Result<(), Report> {
         if self.max_files == 0 {
             return Err(eyre!("frontend.max_files must be greater than 0"));

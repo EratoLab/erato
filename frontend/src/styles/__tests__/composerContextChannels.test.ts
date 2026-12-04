@@ -51,11 +51,11 @@ describe("composer context chip channels", () => {
     expect(rawCss).toMatch(/^\.composer-context-chip-skin \{/m);
   });
 
-  it("sizes the chip from its token and takes the tile corner", () => {
+  it("sizes the chip from its token, or a row's own height, and takes the tile corner", () => {
     declares(
       ".composer-context-chip-geometry",
       "height",
-      "var(--theme-layout-composer-context-chip-height)",
+      "var(--composer-context-chip-height, var(--theme-layout-composer-context-chip-height))",
     );
     declares(
       ".composer-context-chip-geometry",

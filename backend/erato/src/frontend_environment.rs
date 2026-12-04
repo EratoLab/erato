@@ -202,6 +202,8 @@ pub struct FrontendRegistry {
     frontends: Vec<ServedFrontend>,
     configured_voices: ConfiguredVoices,
     branding: crate::distribution::branding::BrandingAssets,
+    #[heap_size(opaque)]
+    assets: crate::frontend_assets::FrontendAssets,
     #[heap_size(skip)]
     file_etags: crate::frontend_static_files::FileEtags,
 }
@@ -313,6 +315,9 @@ pub fn build_frontend_registry(
         frontends,
         configured_voices: ConfiguredVoices::of(config),
         branding: distribution.branding.clone(),
+        assets: crate::frontend_assets::FrontendAssets::new(
+            config.frontend.asset_revalidation_interval_seconds,
+        ),
         file_etags: crate::frontend_static_files::FileEtags::default(),
     }
 }
@@ -523,12 +528,28 @@ fn build_frontend_environment_with(
     }
 
     // Inject frontend configuration flags
+    let web_source = config.frontend.favicon_source();
+    let (source, mount) = match frontend_kind {
+        FrontendKind::Web => (web_source, ""),
+        FrontendKind::OfficeAddin => (
+            config
+                .integrations
+                .ms_office
+                .addin
+                .favicon_path
+                .as_deref()
+                .unwrap_or(web_source),
+            OFFICE_ADDIN_MOUNT_PATH,
+        ),
+    };
+    let icon_url = if external_icon_url(source) {
+        source.into()
+    } else {
+        format!("{mount}/favicon.svg")
+    };
     env.additional_environment.insert(
-        FRONTEND_ENV_KEY_FAVICON_PATH.to_string(),
-        Value::String(match frontend_kind {
-            FrontendKind::Web => config.frontend.favicon_path.clone(),
-            FrontendKind::OfficeAddin => format!("{OFFICE_ADDIN_MOUNT_PATH}/favicon.svg"),
-        }),
+        FRONTEND_ENV_KEY_FAVICON_PATH.into(),
+        Value::String(icon_url),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_DISABLE_UPLOAD.to_string(),
@@ -1009,6 +1030,7 @@ fn build_frontend_environment_with(
     for (key, value) in &config.additional_frontend_environment() {
         // An explicit sidecar port is the shared source of truth for downloads and clients.
         if (key == "DESKTOP_SIDECAR_URL" && config.desktop_sidecar.port.is_some())
+            || key == FRONTEND_ENV_KEY_FAVICON_PATH
             || key == "DESKTOP_SIDECAR_WINDOWS_LAUNCH_SCHEME"
         {
             continue;
@@ -1170,6 +1192,13 @@ fn is_component_kit_react_runtime_script_path(path: &str) -> bool {
             && path.ends_with(".js"))
 }
 
+fn external_icon_url(source: &str) -> bool {
+    source.starts_with("https://")
+        || source.starts_with("http://")
+        || source.starts_with("//")
+        || source.starts_with("data:")
+}
+
 /// Rewrites HTML to inject a `<script>` tag (which contains global JS variables that act like environment variables)
 /// into the `<head>` tag.
 pub fn inject_environment_script_tag(
@@ -1238,15 +1267,33 @@ pub fn inject_environment_script_tag(
                 element!(
                     "link[rel~=\"icon\"], link[rel=\"apple-touch-icon\"]",
                     |el| {
-                        if let Some(path) = frontend_env
+                        if let Some(svg) = frontend_env
                             .additional_environment
                             .get(FRONTEND_ENV_KEY_FAVICON_PATH)
                             .and_then(Value::as_str)
-                            .filter(|path| *path != "/favicon.svg")
                         {
-                            el.set_attribute("href", path)?;
-                            el.remove_attribute("type");
-                            el.remove_attribute("sizes");
+                            if external_icon_url(svg) {
+                                el.set_attribute("href", svg)?;
+                                el.remove_attribute("type");
+                                el.remove_attribute("sizes");
+                                return Ok(());
+                            }
+                            let Some(base) = svg.strip_suffix("/favicon.svg") else {
+                                return Ok(());
+                            };
+
+                            let name =
+                                if el.get_attribute("rel").as_deref() == Some("apple-touch-icon") {
+                                    "apple-touch-icon.png"
+                                } else if el
+                                    .get_attribute("href")
+                                    .is_some_and(|href| href.ends_with(".ico"))
+                                {
+                                    "favicon.ico"
+                                } else {
+                                    "favicon.svg"
+                                };
+                            el.set_attribute("href", &format!("{base}/{name}"))?;
                         }
                         Ok(())
                     }
@@ -1465,6 +1512,61 @@ pub mod axum {
         response.map(|body| body.map_err(Into::into).boxed_unsync())
     }
 
+    fn snapshot_response(
+        asset: crate::frontend_assets::Asset,
+        req: &Request<Body>,
+        csp: Option<&HeaderValue>,
+    ) -> Response<UnsyncBoxBody<Bytes, BoxError>> {
+        use http::header::*;
+        if let Some(tag) = matching_entity_tag(req.headers().get(IF_NONE_MATCH), &asset.etag) {
+            return not_modified_response(tag, "no-cache", csp);
+        }
+        let mut response = Response::builder()
+            .header(ETAG, &asset.etag)
+            .header(CACHE_CONTROL, "no-cache")
+            .header(CONTENT_TYPE, asset.media_type)
+            .header(ACCEPT_RANGES, "bytes");
+        let mut bytes = asset.bytes;
+        if let Some(range) = req.headers().get(RANGE)
+            && req
+                .headers()
+                .get(IF_RANGE)
+                .is_none_or(|tag| tag.as_bytes() == asset.etag.as_bytes())
+        {
+            let size = bytes.len() as u64;
+            let ranges = range
+                .to_str()
+                .ok()
+                .and_then(|s| http_range_header::parse_range_header(s).ok())
+                .and_then(|parsed| parsed.validate(size).ok());
+            if let Some([r]) = ranges.as_deref()
+                && *r.end() < size
+            {
+                let (start, end) = (*r.start(), *r.end());
+                response = response
+                    .status(StatusCode::PARTIAL_CONTENT)
+                    .header(CONTENT_RANGE, format!("bytes {start}-{end}/{size}"));
+                bytes = bytes.slice(start as usize..=end as usize);
+            } else {
+                response = response
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(CONTENT_RANGE, format!("bytes */{size}"));
+                bytes = Bytes::new();
+            }
+        }
+        let mut response = response
+            .header(CONTENT_LENGTH, bytes.len())
+            .body(full_body(if req.method() == http::Method::HEAD {
+                Bytes::new()
+            } else {
+                bytes
+            }))
+            .unwrap();
+        ensure_vary_accept_encoding(response.headers_mut());
+        insert_content_security_policy(response.headers_mut(), csp);
+        response
+    }
+
     /// The service the router falls back to: the file handler below, with
     /// on-the-fly compression for responses that have no precompressed copy.
     /// Only frontend files pass through here; `/api/` routes never do.
@@ -1502,7 +1604,11 @@ pub mod axum {
         let client_etag = req.headers().get(http::header::IF_NONE_MATCH).cloned();
 
         let translation_catalogs = if TranslationCatalogs::is_messages_json_path(&request_path) {
-            Some(reloadable.read().await.translation_catalogs.clone())
+            let state = reloadable.read().await;
+            state
+                .translation_catalogs
+                .compiles_on_demand()
+                .then(|| state.translation_catalogs.clone())
         } else {
             None
         };
@@ -1528,54 +1634,11 @@ pub mod axum {
                 .unwrap());
         }
 
-        if let Some(source) = frontend_registry.branding.served_source(&request_path) {
-            let Ok(source) = source else {
-                return Ok(not_found_response());
-            };
-            let etag_value = frontend_registry.file_etags.etag_for(&source).await;
-            if let Some(etag_value) = &etag_value
-                && let Some(matched) = matching_entity_tag(client_etag.as_ref(), etag_value)
-            {
-                return Ok(not_modified_response(matched, "no-cache", None));
-            }
-            let mut response = box_file_response(
-                ServeFile::new(source)
-                    .try_call(prepare_file_request(req, etag_value.as_deref()))
-                    .await
-                    .unwrap(),
-            );
-            apply_file_cache_headers(&mut response, etag_value.as_deref(), "no-cache");
-            return Ok(response);
-        }
-
-        let mut frontend_environment = frontend.environment.clone();
-        let component_kits = frontend.component_kits.clone();
-        let import_map_json = frontend.import_map_json.clone();
-        let content_security_policy = frontend.content_security_policy.clone();
-        let should_inject_environment = frontend.inject_environment;
-        let bundle_dir_path =
-            crate::latency::sync_span("frontend.canonicalize_bundle").in_scope(|| {
-                PathBuf::from(frontend.bundle_path.clone())
-                    .canonicalize()
-                    .expect("Unable to normalize frontend bundle path")
-            });
-        let fallback_path = frontend.fallback_to_404.then(|| {
-            crate::latency::sync_span("frontend.canonicalize_fallback").in_scope(|| {
-                PathBuf::from(frontend.bundle_path.clone())
-                    .join("404.html")
-                    .canonicalize()
-                    .expect("Unable to normalize frontend bundle path for 404.html")
-            })
-        });
-
-        // Check if we have any rewrite rules that match
-        let stripped_path = frontend_relative_path(req.uri().path(), &frontend.mount_path);
-        let req = rewrite_request_path(req, &frontend.mount_path);
-        let rewritten_request_path = req.uri().path().to_string();
-
+        let relative = frontend_relative_path(&request_path, &frontend.mount_path);
+        let root = PathBuf::from(&frontend.bundle_path);
         if let Some(catalogs) = &translation_catalogs
-            && let Some((po_path, compilation)) = catalogs
-                .compile_messages_json_for_request(&bundle_dir_path, &rewritten_request_path)
+            && let Some((po_path, compilation)) =
+                catalogs.compile_messages_json_for_request(&root, &relative)
         {
             match compilation {
                 Ok(compiled) => {
@@ -1585,7 +1648,7 @@ pub mod axum {
                         return Ok(not_modified_response(
                             matched,
                             cache_control,
-                            content_security_policy.as_ref(),
+                            frontend.content_security_policy.as_ref(),
                         ));
                     }
 
@@ -1597,7 +1660,7 @@ pub mod axum {
                     apply_file_cache_headers(&mut res, Some(&compiled.etag), cache_control);
                     insert_content_security_policy(
                         res.headers_mut(),
-                        content_security_policy.as_ref(),
+                        frontend.content_security_policy.as_ref(),
                     );
                     return Ok(res);
                 }
@@ -1617,31 +1680,92 @@ pub mod axum {
                 frontend
                     .rewrites
                     .iter()
-                    .find_map(|rewrite| rewrite.destination_for(&stripped_path))
-                    .map(ToOwned::to_owned)
+                    .find_map(|rule| rule.destination_for(&relative))
             })
             .flatten();
+        let named_file = resolve_bundle_file(&root, &relative).filter(|(path, _)| {
+            rewritten_path.is_none()
+                && !(frontend.inject_environment
+                    && matches!(
+                        path.extension().and_then(|ext| ext.to_str()),
+                        Some("html" | "htm")
+                    ))
+        });
+        let fingerprinted = named_file
+            .as_ref()
+            .is_some_and(|(_, name)| frontend.fingerprinted_files.contains(name));
+        if !fingerprinted && let Some((path, name)) = named_file.clone() {
+            if req.method() != http::Method::GET && req.method() != http::Method::HEAD {
+                return Ok(Response::builder()
+                    .status(StatusCode::METHOD_NOT_ALLOWED)
+                    .header(http::header::ALLOW, "GET,HEAD")
+                    .body(full_body(Bytes::new()))
+                    .unwrap());
+            }
+            let registry = frontend_registry.clone();
+            let mount = frontend.mount_path.clone();
+            let root = root.clone();
+            let now = tokio::time::Instant::now();
+            let task = tokio::task::spawn_blocking(move || {
+                let url = format!("{}/{}", mount.trim_end_matches('/'), name);
+                let variant = matches!(
+                    mount.as_str(),
+                    "/" | OFFICE_ADDIN_MOUNT_PATH | OFFICE_ADDIN_LEGACY_MOUNT_PATH
+                )
+                .then(|| crate::favicon::Variant::from_filename(&name))
+                .flatten();
+                registry.assets.load(&url, variant, now, || {
+                    if let Some(candidates) = registry.branding.served_candidates(&url) {
+                        return Ok((candidates?, true));
+                    }
+                    Ok((
+                        vec![
+                            crate::distribution::branding::LocalFile::new(&root, path.clone()),
+                            crate::distribution::branding::LocalFile::bundle_link(path),
+                        ],
+                        false,
+                    ))
+                })
+            })
+            .await;
+            match task {
+                Ok(Ok(Some(asset))) => {
+                    return Ok(snapshot_response(
+                        asset,
+                        &req,
+                        frontend.content_security_policy.as_ref(),
+                    ));
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(error))
+                    if error
+                        .downcast_ref::<io::Error>()
+                        .is_some_and(|err| err.kind() == io::ErrorKind::NotFound) =>
+                {
+                    return Ok(not_found_response());
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, %request_path, "Could not serve frontend asset");
+                    return Ok(internal_server_error_response());
+                }
+                Err(_) => return Ok(internal_server_error_response()),
+            }
+        }
 
-        // A file the request names directly. HTML that gets the environment
-        // injected is rewritten per request and carries no validator; SPA
-        // routes and directories resolve to such HTML.
-        let named_file = rewritten_path
-            .is_none()
-            .then(|| resolve_bundle_file(&bundle_dir_path, &rewritten_request_path))
-            .flatten()
-            .filter(|(path, _)| {
-                !should_inject_environment
-                    || !path
-                        .extension()
-                        .is_some_and(|extension| extension == "html" || extension == "htm")
-            });
+        let mut frontend_environment = frontend.environment.clone();
+        let component_kits = frontend.component_kits.clone();
+        let import_map_json = frontend.import_map_json.clone();
+        let content_security_policy = frontend.content_security_policy.clone();
+        let should_inject_environment = frontend.inject_environment;
+        let bundle_dir_path = root;
+        let fallback_path = frontend
+            .fallback_to_404
+            .then(|| bundle_dir_path.join("404.html"));
+        let req = rewrite_request_path(req, &frontend.mount_path);
         let etag_value = match &named_file {
             Some((path, _)) => frontend_registry.file_etags.etag_for(path).await,
             None => None,
         };
-        let fingerprinted = named_file
-            .as_ref()
-            .is_some_and(|(_, relative)| frontend.fingerprinted_files.contains(relative));
         let cache_control = cache_control_for_file(fingerprinted);
         if let Some(etag_value) = &etag_value
             && let Some(matched) = matching_entity_tag(client_etag.as_ref(), etag_value)
@@ -2367,7 +2491,9 @@ mod tests {
         let theme = dir.path().join("web/custom-theme/acme");
         std::fs::create_dir_all(&theme).unwrap();
         std::fs::create_dir_all(dir.path().join("office")).unwrap();
-        std::fs::write(theme.join("icon.png"), b"theme-png").unwrap();
+        image::RgbaImage::new(4, 2)
+            .save(theme.join("icon.png"))
+            .unwrap();
         std::fs::write(theme.join("theme.json"), br#"{"name":"Acme","theme":{}}"#).unwrap();
         std::fs::create_dir_all(theme.join("locales/en")).unwrap();
         std::fs::write(theme.join("locales/en/messages.po"), "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"branding.assistant_name\"\nmsgstr \"Acme\"\n").unwrap();
@@ -2446,18 +2572,20 @@ mod tests {
                 .await
                 .unwrap();
                 assert_eq!(response.status(), 200);
-                assert_eq!(response.headers()["content-type"], "image/png");
+                let mime = crate::favicon::Variant::from_filename(asset)
+                    .map_or("image/png", |v| v.media_type());
+                assert_eq!(response.headers()["content-type"], mime);
                 assert_eq!(response.headers()["cache-control"], "no-cache");
-                assert_eq!(
-                    response
-                        .into_body()
-                        .collect()
-                        .await
-                        .unwrap()
-                        .to_bytes()
-                        .as_ref(),
-                    b"theme-png"
-                );
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                if asset == "favicon.svg" {
+                    assert!(
+                        std::str::from_utf8(&bytes)
+                            .unwrap()
+                            .contains("data:image/png;base64,")
+                    );
+                } else {
+                    image::load_from_memory(&bytes).unwrap();
+                }
             }
         }
         let environment = build_frontend_environment(&config, FrontendKind::OfficeAddin);
@@ -2467,7 +2595,7 @@ mod tests {
         assert!(
             String::from_utf8(output)
                 .unwrap()
-                .contains(r#"href="/public/platform-office-addin/favicon.svg""#)
+                .contains(r#"href="/public/platform-office-addin/favicon.ico""#)
         );
     }
 
@@ -2528,7 +2656,7 @@ mod tests {
     }
 
     #[test]
-    fn favicon_path_is_injected_into_frontend_environment() {
+    fn local_favicon_sources_publish_the_generated_variant_urls() {
         let mut config = AppConfig::default();
         for path in ["/favicon.svg", "/public/common/custom-theme/acme/icon.png"] {
             config.frontend.favicon_path = path.to_string();
@@ -2537,23 +2665,15 @@ mod tests {
                 environment
                     .additional_environment
                     .get(FRONTEND_ENV_KEY_FAVICON_PATH),
-                Some(&Value::String(path.to_string()))
+                Some(&Value::String("/favicon.svg".into()))
             );
             let input = br#"<html><head><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple.png"></head></html>"#;
             let mut output = Vec::new();
             inject_environment_script_tag(input, &mut output, &environment, &[], None).unwrap();
             let output = String::from_utf8(output).unwrap();
-            if path == "/favicon.svg" {
-                assert!(output.contains(r#"href="/favicon.ico" sizes="any""#));
-                assert!(output.contains(r#"href="/favicon.svg" type="image/svg+xml""#));
-            } else {
-                assert_eq!(output.matches(&format!("href=\"{path}\"")).count(), 3);
-                assert!(!output.contains("image/svg+xml"));
-                assert!(!output.contains("sizes="));
-            }
-            if path == "/favicon.svg" {
-                assert!(output.contains(r#"rel="apple-touch-icon" href="/apple.png""#));
-            }
+            assert!(output.contains(r#"href="/favicon.ico" sizes="any""#));
+            assert!(output.contains(r#"href="/favicon.svg" type="image/svg+xml""#));
+            assert!(output.contains(r#"rel="apple-touch-icon" href="/apple-touch-icon.png""#));
         }
     }
 
@@ -3118,6 +3238,7 @@ mod tests {
             branding: crate::distribution::branding::BrandingAssets::from_config(
                 &AppConfig::default(),
             ),
+            assets: Default::default(),
             file_etags: crate::frontend_static_files::FileEtags::default(),
         };
 
@@ -3138,6 +3259,7 @@ mod tests {
             branding: crate::distribution::branding::BrandingAssets::from_config(
                 &AppConfig::default(),
             ),
+            assets: Default::default(),
             file_etags: crate::frontend_static_files::FileEtags::default(),
         };
 
@@ -3424,6 +3546,10 @@ mod tests {
 
     impl FileServingFixture {
         fn new() -> Self {
+            Self::with_settings(serde_json::json!({}))
+        }
+
+        fn with_settings(settings: Value) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let web = dir.path().join("web");
             let office = dir.path().join("office");
@@ -3485,7 +3611,10 @@ mod tests {
                     std::fs::write(path, content).unwrap();
                 }
             }
-            let mut config = AppConfig::default();
+            let mut config = AppConfig {
+                frontend: serde_json::from_value(settings).unwrap(),
+                ..AppConfig::default()
+            };
             config.frontend.theme = Some("acme".into());
             config.frontend.web_frontend_bundle_path = web.display().to_string();
             config.integrations.ms_office.addin.enabled = true;
@@ -3541,6 +3670,157 @@ mod tests {
             .map(|value| value.to_str().unwrap())
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn mounted_avatar_and_favicon_variants_share_refreshes() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use std::time::Duration;
+        const AVATAR: &str = "/public/common/runtime-asset/Hugo_Avatar.png";
+        const MODEL_ICON: &str = "/public/common/branding/model.svg";
+        const ROUTES: [&str; 6] = [
+            AVATAR,
+            "/favicon.ico",
+            "/favicon.svg",
+            "/apple-touch-icon.png",
+            "/office-addin/favicon.ico",
+            "/public/platform-office-addin/favicon.svg",
+        ];
+        for seconds in [None, Some(0), Some(30)] {
+            let mut settings =
+                serde_json::json!({"additional_environment": {"FAVICON_PATH": AVATAR}});
+            if let Some(seconds) = seconds {
+                settings["asset_revalidation_interval_seconds"] = seconds.into();
+            }
+            let fixture = FileServingFixture::with_settings(settings);
+            let wrapper = fixture.web.join(MODEL_ICON.trim_start_matches('/'));
+            std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+            std::fs::write(
+                &wrapper,
+                format!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="{AVATAR}"/></svg>"#
+                ),
+            )
+            .unwrap();
+            let (response, _) = fixture.get(MODEL_ICON, &[]).await;
+            let wrapper_tag = header(&response, "etag").unwrap();
+            let path = fixture.web.join(AVATAR.trim_start_matches('/'));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let write = |color| {
+                image::RgbaImage::from_pixel(8, 4, image::Rgba(color))
+                    .save(&path)
+                    .unwrap()
+            };
+            write([255, 0, 0, 128]);
+
+            let first =
+                futures::future::join_all(ROUTES.iter().map(|url| fixture.get(url, &[]))).await;
+            let tags: Vec<_> = first
+                .iter()
+                .map(|(r, _)| {
+                    assert_eq!(r.status(), 200);
+                    header(r, "etag").unwrap().to_owned()
+                })
+                .collect();
+            assert_eq!(fixture.registry.assets.counts(AVATAR), (1, 3));
+            assert_eq!(first[0].1, std::fs::read(&path).unwrap());
+            assert_eq!(tags[1], tags[4]);
+            assert_eq!(tags[2], tags[5]);
+            let ico = &first[1].1;
+            assert_eq!(&ico[..6], &[0, 0, 1, 0, 3, 0]);
+            for (entry, size) in ico[6..54].as_chunks::<16>().0.iter().zip([16, 32, 48]) {
+                let length = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
+                let start = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
+                let frame = image::load_from_memory(&ico[start..start + length])
+                    .unwrap()
+                    .into_rgba8();
+                assert_eq!((frame.width(), frame.height()), (size, size));
+                assert_eq!(frame.get_pixel(0, 0)[3], 0);
+                assert_eq!(frame.get_pixel(size / 2, size / 2)[3], 128);
+            }
+            let svg = std::str::from_utf8(&first[2].1).unwrap();
+            assert!(svg.contains(&STANDARD.encode(&first[0].1)));
+            let touch = image::load_from_memory(&first[3].1).unwrap();
+            assert_eq!((touch.width(), touch.height()), (192, 192));
+
+            write([0, 255, 0, 128]);
+            tokio::time::advance(Duration::from_secs(29)).await;
+            for (url, tag) in ROUTES.iter().zip(&tags) {
+                assert_eq!(
+                    fixture.get(url, &[("if-none-match", tag)]).await.0.status(),
+                    304
+                );
+            }
+            std::fs::remove_file(&path).unwrap();
+            tokio::time::advance(Duration::from_secs(1)).await;
+            let repeated = futures::future::join_all(
+                ROUTES
+                    .iter()
+                    .cycle()
+                    .take(24)
+                    .map(|url| fixture.get(url, &[])),
+            )
+            .await;
+            for ((r, bytes), (old, old_bytes)) in repeated.iter().zip(first.iter().cycle()) {
+                assert_eq!(header(r, "etag"), header(old, "etag"));
+                assert_eq!(bytes, old_bytes);
+            }
+            let (alias, bytes) = fixture.get("/office-addin/apple-touch-icon.png", &[]).await;
+            assert_eq!(header(&alias, "etag"), Some(tags[3].as_str()));
+            assert_eq!(bytes, first[3].1);
+            let refresh = seconds == Some(30);
+            assert_eq!(
+                fixture.registry.assets.counts(AVATAR),
+                (if refresh { 2 } else { 1 }, 3)
+            );
+            write([0, 255, 0, 128]);
+            tokio::time::advance(Duration::from_secs(30)).await;
+            for (url, tag) in ROUTES.iter().zip(&tags) {
+                let (r, bytes) = fixture.get(url, &[("if-none-match", tag)]).await;
+                if refresh {
+                    assert_eq!(r.status(), 200);
+                    let new_tag = header(&r, "etag").unwrap();
+                    assert_ne!(tag, new_tag);
+                    use sha2::Digest;
+                    assert_eq!(
+                        new_tag,
+                        crate::http_validators::content_etag(&sha2::Sha256::digest(&bytes))
+                    );
+                    assert_eq!(
+                        fixture
+                            .get(url, &[("if-none-match", new_tag)])
+                            .await
+                            .0
+                            .status(),
+                        304
+                    );
+                } else {
+                    assert_eq!(r.status(), 304);
+                }
+            }
+            assert_eq!(
+                fixture
+                    .get(MODEL_ICON, &[("if-none-match", wrapper_tag)])
+                    .await
+                    .0
+                    .status(),
+                304
+            );
+            if refresh {
+                assert_eq!(fixture.registry.assets.counts(MODEL_ICON), (2, 0));
+                assert_eq!(fixture.registry.assets.counts(AVATAR), (3, 6));
+                let (_, good) = fixture.get("/favicon.ico", &[]).await;
+                std::fs::write(&path, b"incomplete png").unwrap();
+                tokio::time::advance(Duration::from_secs(30)).await;
+                for _ in 0..3 {
+                    assert_eq!(fixture.get("/favicon.ico", &[]).await.1, good);
+                }
+                assert_eq!(fixture.registry.assets.counts(AVATAR), (4, 7));
+                write([0, 0, 255, 255]);
+                tokio::time::advance(Duration::from_secs(30)).await;
+                assert_ne!(fixture.get("/favicon.ico", &[]).await.1, good);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn fingerprinted_files_are_kept_for_a_year_and_sent_precompressed() {
         let fixture = FileServingFixture::new();
@@ -3593,6 +3873,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fixed_name_ranges_use_the_cached_representation() {
+        let fixture = FileServingFixture::new();
+        let path = "/public/common/test.css";
+        std::fs::write(fixture.web.join(path.trim_start_matches('/')), b"body{}").unwrap();
+        let (r, bytes) = fixture.get(path, &[("range", "bytes=0-3")]).await;
+        assert_eq!(r.status(), 206);
+        assert_eq!(bytes, b"body");
+        assert_eq!(header(&r, "content-range"), Some("bytes 0-3/6"));
+
+        std::fs::write(fixture.web.join("empty.css"), []).unwrap();
+        let (r, bytes) = fixture.get("/empty.css", &[("range", "bytes=0-")]).await;
+        assert_eq!(r.status(), 416);
+        assert!(bytes.is_empty());
+    }
+
+    #[tokio::test]
     async fn byte_ranges_come_from_the_uncompressed_file() {
         let fixture = FileServingFixture::new();
 
@@ -3626,7 +3922,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn other_bundle_files_are_checked_on_each_use_by_content() {
+    async fn fixed_name_assets_keep_the_first_snapshot_by_default() {
         let fixture = FileServingFixture::new();
         let path = "/public/common/assets/unlisted-Zz9Yy8Xx.js";
 
@@ -3670,12 +3966,8 @@ mod tests {
                 ],
             )
             .await;
-        assert_eq!(
-            response.status(),
-            200,
-            "If-None-Match outranks If-Modified-Since"
-        );
-        assert_eq!(body, b"changed();");
+        assert_eq!(response.status(), 304);
+        assert!(body.is_empty());
     }
 
     #[tokio::test]

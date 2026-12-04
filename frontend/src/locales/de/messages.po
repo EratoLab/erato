@@ -2083,6 +2083,11 @@ msgid "chat.attachments.remove_all_shown"
 msgstr "{count, plural, one {Alle entfernen: # Datei} other {Alle entfernen: # Dateien}}"
 
 #. js-lingui-explicit-id
+#: src/components/ui/FileUpload/AttachmentTileList.tsx
+msgid "chat.attachments.row_label"
+msgstr "{count, plural, one {# angehängte Datei} other {# angehängte Dateien}}"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerContext/composerContextStrings.ts
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "chat.attachments.show_less"
@@ -12394,6 +12399,11 @@ msgstr "Datei ist zu groß. Maximale Größe: {maxSize}."
 #: src/hooks/files/errors.ts
 msgid "upload.error.tooLargeNamed"
 msgstr "{count, plural, one {Datei ist zu groß: {filenames}. Maximale Größe: {maxSize}.} other {Dateien sind zu groß: {filenames}. Maximale Größe: {maxSize}.}}"
+
+#. js-lingui-explicit-id
+#: src/hooks/files/errors.ts
+msgid "upload.error.tooManyFiles"
+msgstr "{count, plural, one {Bis zu # Datei pro Nachricht. Die übrigen wurden nicht hinzugefügt.} other {Bis zu # Dateien pro Nachricht. Die übrigen wurden nicht hinzugefügt.}}"
 
 #. js-lingui-explicit-id
 #: src/hooks/files/errors.ts

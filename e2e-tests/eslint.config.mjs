@@ -24,6 +24,7 @@ export default [
       "storybook-outlook-context-chips/**/*.ts",
       "storybook-teams-context-chips/**/*.ts",
       "storybook-word-comments-notices-audio/**/*.ts",
+      "storybook-pptx-preview/**/*.ts",
     ],
     languageOptions: { parser: tsParser },
     plugins: { playwright },

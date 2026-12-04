@@ -181,6 +181,7 @@ export type { StatusPillTone } from "@/components/ui/Feedback/StatusPill";
 export { AudioPreview } from "@/components/ui/FilePreview/AudioPreview";
 export { EmlPreview } from "@/components/ui/FilePreview/EmlPreview";
 export { FilePreviewContent } from "@/components/ui/FilePreview/FilePreviewContent";
+export { previewWidthClass } from "@/components/ui/FilePreview/FilePreviewContent";
 export { resolvePreviewKind } from "@/components/ui/FilePreview/FilePreviewContent";
 export type { FilePreviewContentProps } from "@/components/ui/FilePreview/FilePreviewContent";
 export type { PreviewKind } from "@/components/ui/FilePreview/FilePreviewContent";

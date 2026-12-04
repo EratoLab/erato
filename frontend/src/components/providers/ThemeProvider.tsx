@@ -451,6 +451,14 @@ const getThemeVariableEntries = (theme: Theme): Array<[string, string]> => {
       theme.layout.attachmentTile.stagedMaxHeight,
     ],
     [
+      "--theme-layout-attachment-tile-staged-row-size",
+      theme.layout.attachmentTile.stagedRowSize,
+    ],
+    [
+      "--theme-layout-attachment-tile-staged-row-gap",
+      theme.layout.attachmentTile.stagedRowGap,
+    ],
+    [
       "--theme-layout-composer-context-chip-height",
       theme.layout.composerContext.chipHeight,
     ],

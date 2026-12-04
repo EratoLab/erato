@@ -91,6 +91,15 @@ export class SharedFileWithoutContentError extends Error {
   }
 }
 
+/** More files were picked or pasted than one message carries; the rest were left out. */
+export class TooManyFilesError extends Error {
+  constructor(maxFiles: number) {
+    super(i18n._("upload.error.tooManyFiles", { count: maxFiles }));
+    // eslint-disable-next-line lingui/no-unlocalized-strings
+    this.name = "TooManyFilesError";
+  }
+}
+
 /** Several reports about one set of files, shown together in the one error slot. */
 export class CombinedUploadError extends Error {
   constructor(errors: Error[]) {
@@ -198,4 +207,5 @@ export type UploadError =
   | CloudLinkError
   | UnsupportedFileTypeError
   | SharedFileWithoutContentError
+  | TooManyFilesError
   | CombinedUploadError;

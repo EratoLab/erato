@@ -59,7 +59,10 @@ vi.mock("../FileUpload/AttachmentTile", () => ({
     </div>
   ),
 }));
-vi.mock("../FilePreview/FilePreviewContent", () => ({
+vi.mock("../FilePreview/FilePreviewContent", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../FilePreview/FilePreviewContent")
+  >()),
   FilePreviewContent: ({ url }: { url: string }) => (
     <div data-testid="preview">{url}</div>
   ),

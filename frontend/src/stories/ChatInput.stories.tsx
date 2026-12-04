@@ -139,6 +139,55 @@ export const WithInitialAttachments: Story = {
   },
 };
 
+const swatch = (color: string) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"><rect width="120" height="90" fill="${color}"/><circle cx="42" cy="36" r="16" fill="#fff" fill-opacity=".8"/></svg>`,
+  )}`;
+
+const stagedFile = (
+  id: string,
+  filename: string,
+  previewUrl?: string,
+): FileUploadItem => ({
+  id,
+  filename,
+  download_url: `https://example.com/${id}`,
+  preview_url: previewUrl,
+  file_contents_unavailable_missing_permissions: false,
+  is_sharepoint_file: false,
+  file_capability: documentCapability,
+});
+
+/** Seven files as added, pictures and documents mixed. */
+const manyStagedFiles: FileUploadItem[] = [
+  stagedFile("p1", "Beach photo.png", swatch("#3b82f6")),
+  stagedFile("p2", "Whiteboard.png", swatch("#f59e0b")),
+  stagedFile("d1", "Quarterly report notes.txt"),
+  stagedFile("d2", "Customer list.csv"),
+  stagedFile("p3", "Receipt.png", swatch("#10b981")),
+  stagedFile("d3", "Meeting minutes 2026-12-03.md"),
+  stagedFile("d4", "Travel plan.txt"),
+];
+
+export const ManyAttachments: Story = {
+  args: {
+    ...defaultArgs,
+    showControls: true,
+    handleFileAttachments: action("handle file attachments"),
+    showFileTypes: true,
+    initialFiles: manyStagedFiles,
+    stagedFilesInRow: true,
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Pictures and documents staged together in the web chat's composer. On a phone held in the hand they stand in one sideways row of equal-height tiles; elsewhere they band by kind under a height cap.",
+      },
+    },
+  },
+};
+
 export const WithoutControls: Story = {
   args: {
     onSendMessage: action("message sent"),
@@ -305,6 +354,7 @@ const RecordingComposer = ({ phase }: { phase: AudioStoryPhase }) => {
         showFileTypes
         initialFiles={[recordingFile(`recording-${phase}`, phase)]}
         onFilePreview={setPreview}
+        stagedFilesInRow
       />
       <FilePreviewModal
         isOpen={preview !== null}

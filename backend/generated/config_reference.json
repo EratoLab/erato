@@ -3617,6 +3617,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.asset_revalidation_interval_seconds": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "frontend.assistant_avatar_path": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
@@ -5440,6 +5446,18 @@
     "introduced_in": "0.9.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
+  },
+  "mobile.intune.client_id": {
+    "default_value_security": "unknown_none",
+    "introduced_in": "unreleased",
+    "security_relevance": "none",
+    "stability": "alpha"
+  },
+  "mobile.intune.tenant_id": {
+    "default_value_security": "unknown_none",
+    "introduced_in": "unreleased",
+    "security_relevance": "none",
+    "stability": "alpha"
   },
   "model_permissions.rules.<rule-name>.chat_provider_ids.[]": {
     "default_value_security": "unreviewed",

@@ -1,11 +1,40 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { TooManyFilesError } from "@/hooks/files/errors";
+
 import { useChatInputHandlers } from "../useChatInputHandlers";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 describe("useChatInputHandlers", () => {
+  const uploaded = (id: string) =>
+    ({
+      id,
+      filename: `${id}.pdf`,
+      download_url: `https://files.example.com/${id}.pdf`,
+    }) as unknown as FileUploadItem;
+
+  it("says the limit when files arrive past it, and only then", () => {
+    const { result } = renderHook(() =>
+      useChatInputHandlers(2, undefined, [uploaded("a")]),
+    );
+
+    act(() => {
+      result.current.handleFilesUploaded([uploaded("b")]);
+    });
+    expect(result.current.fileError).toBeNull();
+
+    act(() => {
+      result.current.handleFilesUploaded([uploaded("c")]);
+    });
+    expect(result.current.attachedFiles.map((file) => file.id)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(result.current.fileError).toBe(new TooManyFilesError(2).message);
+  });
+
   it("deduplicates uploaded files by id when the same upload is reported twice", () => {
     const onAttachmentsChanged = vi.fn();
     const uploadedFile = {

@@ -288,6 +288,21 @@ const withheldExports = [
       "byproducts of the row module rather than anything a kit was offered: the limit reaches an override as a prop the host has already defaulted, and the handler half of ChatHistoryRowMenuOptions, with the builder that binds it from the list's props, is what the host assembles per row (for the web list and the app's panel alike)",
   },
   {
+    modulePath: path.join(
+      componentsDir,
+      "ui",
+      "FileUpload",
+      "stagedAttachmentRow.ts",
+    ),
+    names: [
+      "StagedAttachmentRowContext",
+      "useStagedAttachmentRow",
+      "useStagedRowScroll",
+    ],
+    reason:
+      "the composer's own switch to the phone's sideways row of staged files and the scroll state its stylesheet reads; a kit's preview is never put in that row, so offering them would make an internal layout a contract",
+  },
+  {
     modulePath: path.join(componentsDir, "providers", "ThemeProvider.tsx"),
     names: ["__resetThemeAssetProbeCache"],
     reason:

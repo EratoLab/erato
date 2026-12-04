@@ -113,6 +113,9 @@ describe("FilePreviewModal", () => {
       "data-url",
       "https://files.example.com/preview/shared-report.pdf",
     );
+    expect(document.querySelector('[data-ui="modal-shell"]')).toHaveClass(
+      "max-w-4xl",
+    );
   });
 
   it("states the caller's reason instead of blaming the file type", () => {
@@ -253,6 +256,9 @@ describe("FilePreviewModal", () => {
     expect(await screen.findByTestId("mock-react-pptx-viewer")).toHaveAttribute(
       "data-source",
       "https://files.example.com/preview/roadmap.pptx",
+    );
+    expect(document.querySelector('[data-ui="modal-shell"]')).toHaveClass(
+      "max-w-7xl",
     );
   });
 
