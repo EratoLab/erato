@@ -5936,7 +5936,12 @@ pub struct FrontendConfig {
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
     pub theme: Option<String>,
 
-    // Browser URL for the favicon. Defaults to `/favicon.svg`, which resolves
+    /// Seconds between on-demand checks of fixed-name frontend assets. Zero keeps the first snapshot.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    pub asset_revalidation_interval_seconds: u64,
+
+    // Local source for the favicon. Defaults to `/favicon.svg`, which resolves
     // the theme favicon or the bundled default.
     #[serde(default = "default_favicon_path")]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
@@ -6129,6 +6134,7 @@ impl Default for FrontendConfig {
             web_frontend_bundle_path: default_web_frontend_bundle_path(),
             translation_po_compilation_mode: Default::default(),
             theme: None,
+            asset_revalidation_interval_seconds: 0,
             favicon_path: default_favicon_path(),
             logo_path: None,
             logo_dark_path: None,
@@ -6288,6 +6294,13 @@ fn default_favicon_path() -> String {
 }
 
 impl FrontendConfig {
+    pub fn favicon_source(&self) -> &str {
+        self.additional_environment
+            .get("FAVICON_PATH")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(&self.favicon_path)
+    }
+
     pub fn validate(&self) -> Result<(), Report> {
         if self.max_files == 0 {
             return Err(eyre!("frontend.max_files must be greater than 0"));

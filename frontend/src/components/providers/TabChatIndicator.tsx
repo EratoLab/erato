@@ -23,13 +23,17 @@ import {
  */
 export function TabChatIndicator() {
   const activity = useTabChatActivity();
-  const { faviconPath } = env();
+  const { frontendPlatform, faviconPath } = env();
+  const customIcon =
+    frontendPlatform === "platform-desktop-ui" && faviconPath !== "/favicon.svg"
+      ? faviconPath
+      : import.meta.env.VITE_FAVICON_PATH;
 
   useEffect(() => {
-    if (faviconPath !== "/favicon.svg") {
-      configureIconLinks(faviconPath);
+    if (customIcon) {
+      configureIconLinks(customIcon);
     }
-  }, [faviconPath]);
+  }, [customIcon]);
 
   useEffect(() => {
     if (activity === "idle") {

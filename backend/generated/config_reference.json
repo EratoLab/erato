@@ -3617,6 +3617,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.asset_revalidation_interval_seconds": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.10.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "frontend.assistant_avatar_path": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

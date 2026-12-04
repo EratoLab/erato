@@ -108,6 +108,10 @@ impl TranslationCatalogs {
         }
     }
 
+    pub fn compiles_on_demand(&self) -> bool {
+        self.compilation_mode == TranslationPoCompilationMode::JustInTime
+    }
+
     /// Compiles the PO source corresponding to a served `messages.json`
     /// request. `None` means the request is not a JIT translation artifact.
     pub fn compile_messages_json_for_request(
@@ -115,7 +119,7 @@ impl TranslationCatalogs {
         bundle_root: &Path,
         request_path: &str,
     ) -> Option<(PathBuf, io::Result<CompiledMessagesJson>)> {
-        if self.compilation_mode != TranslationPoCompilationMode::JustInTime {
+        if !self.compiles_on_demand() {
             return None;
         }
         let po_path = translation_po_path_for_messages_json(bundle_root, request_path)?;
@@ -129,7 +133,7 @@ impl TranslationCatalogs {
         &self,
         po_path: &Path,
     ) -> Option<io::Result<CompiledMessagesJson>> {
-        if self.compilation_mode != TranslationPoCompilationMode::JustInTime {
+        if !self.compiles_on_demand() {
             return None;
         }
         let compiled = crate::latency::sync_span("translation.compile_messages_json")

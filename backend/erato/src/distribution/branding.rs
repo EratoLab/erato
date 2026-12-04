@@ -58,6 +58,10 @@ impl BrandingAssets {
     /// Only served public roots or paths relative to the selected theme are
     /// accepted. Canonical containment also rejects symlinks escaping a root.
     pub fn resolve_source(&self, source: &str, office: bool) -> Result<PathBuf> {
+        first_existing(self.resolve_source_candidates(source, office)?)
+    }
+
+    fn resolve_source_candidates(&self, source: &str, office: bool) -> Result<Vec<LocalFile>> {
         let (roots, relative) = if let Some(relative) = source.strip_prefix("/public/common/") {
             (
                 vec![
@@ -88,17 +92,23 @@ impl BrandingAssets {
             safe_relative_path(relative),
             "unsafe branding source path: {source}"
         );
-        for root in roots {
-            if let Some(path) = contained_file(&root, relative) {
-                return Ok(path);
-            }
-        }
-        eyre::bail!("branding source is missing or outside its public root: {source}");
+        Ok(roots
+            .into_iter()
+            .map(|root| LocalFile::new(&root, root.join(relative)))
+            .collect())
     }
 
     pub fn icon_source(&self, source: Option<&str>, bundle_relative: &str) -> Result<PathBuf> {
+        first_existing(self.icon_source_candidates(source, bundle_relative)?)
+    }
+
+    fn icon_source_candidates(
+        &self,
+        source: Option<&str>,
+        bundle_relative: &str,
+    ) -> Result<Vec<LocalFile>> {
         if let Some(source) = source {
-            return self.resolve_source(source, true);
+            return self.resolve_source_candidates(source, true);
         }
         ensure!(
             safe_relative_path(bundle_relative),
@@ -106,6 +116,7 @@ impl BrandingAssets {
         );
         // An existing platform file is a real per-asset override. A shared
         // theme supplies the asset when the platform theme does not ship it.
+        let mut candidates = Vec::new();
         for root in self.theme_roots(true) {
             for relative in [
                 bundle_relative,
@@ -114,28 +125,30 @@ impl BrandingAssets {
                     .and_then(|n| n.to_str())
                     .unwrap_or(bundle_relative),
             ] {
-                if let Some(path) = contained_file(&root, relative) {
-                    return Ok(path);
-                }
+                candidates.push(LocalFile::new(&root, root.join(relative)));
             }
         }
-        contained_file(self.bundles.office_addin.root(), bundle_relative).ok_or_else(|| {
-            eyre::eyre!("Office bundle icon is missing or unsafe: {bundle_relative}")
-        })
+        let root = self.bundles.office_addin.root();
+        candidates.push(LocalFile::new(root, root.join(bundle_relative)));
+        Ok(candidates)
     }
 
     pub fn favicon_source(&self, office: bool, filename: &str) -> Result<PathBuf> {
+        first_existing(self.favicon_source_candidates(office, filename)?)
+    }
+
+    fn favicon_source_candidates(&self, office: bool, filename: &str) -> Result<Vec<LocalFile>> {
+        let web_source = self.frontend.favicon_source();
         let configured = if office {
-            self.addin
-                .favicon_path
-                .as_deref()
-                .unwrap_or(&self.frontend.favicon_path)
+            self.addin.favicon_path.as_deref().unwrap_or(web_source)
         } else {
-            &self.frontend.favicon_path
+            web_source
         };
         if !matches!(configured, "/favicon.svg" | "/favicon.ico") {
             if configured.starts_with('/')
-                && !configured.starts_with("/public/")
+                && !configured.starts_with("/public/common/")
+                && !configured.starts_with("/public/platform-office-addin/")
+                && !configured.starts_with("//")
                 && !configured.starts_with("/office-addin/")
             {
                 let relative = configured.trim_start_matches('/');
@@ -143,43 +156,52 @@ impl BrandingAssets {
                     safe_relative_path(relative),
                     "unsafe favicon source path: {configured}"
                 );
-                return contained_file(self.bundles.main.root(), relative)
-                    .ok_or_else(|| eyre::eyre!("favicon source is missing: {configured}"));
+                let root = self.bundles.main.root();
+                return Ok(vec![LocalFile::new(root, root.join(relative))]);
             }
-            return self.resolve_source(configured, office);
+            return self.resolve_source_candidates(configured, office);
         }
+        let alternate = if filename == "favicon.svg" {
+            "favicon.ico"
+        } else {
+            "favicon.svg"
+        };
+        let mut candidates = Vec::new();
         if office {
             for root in self.theme_roots(true) {
-                for name in [
-                    filename,
-                    if filename == "favicon.svg" {
-                        "favicon.ico"
-                    } else {
-                        "favicon.svg"
-                    },
-                ] {
-                    if let Some(path) = contained_file(&root, name) {
-                        return Ok(path);
-                    }
+                for name in [filename, alternate] {
+                    candidates.push(LocalFile::new(&root, root.join(name)));
                 }
             }
         }
-        self.bundles
-            .main
-            .favicon_candidates(self.frontend.theme.as_deref(), filename)
-            .into_iter()
-            .find(|path| path.is_file())
-            .ok_or_else(|| eyre::eyre!("favicon is missing"))
+        let main = &self.bundles.main;
+        candidates.extend(
+            main.favicon_candidates(self.frontend.theme.as_deref(), filename)
+                .into_iter()
+                .chain(main.favicon_candidates(None, alternate))
+                .map(|path| LocalFile::new(main.root(), path)),
+        );
+        Ok(candidates)
     }
 
     /// Map both canonical and legacy Office URLs to the same source. Existing
     /// URL configuration remains authoritative; source settings never rewrite it.
     pub fn served_source(&self, request_path: &str) -> Option<Result<PathBuf>> {
-        for mount in [OFFICE_ADDIN_MOUNT_PATH, OFFICE_ADDIN_LEGACY_MOUNT_PATH] {
-            if let Some(filename @ ("favicon.svg" | "favicon.ico")) =
+        self.served_candidates(request_path)
+            .map(|files| first_existing(files?))
+    }
+
+    pub(crate) fn served_candidates(&self, request_path: &str) -> Option<Result<Vec<LocalFile>>> {
+        for mount in ["", OFFICE_ADDIN_MOUNT_PATH, OFFICE_ADDIN_LEGACY_MOUNT_PATH] {
+            if let Some(filename @ ("favicon.svg" | "favicon.ico" | "apple-touch-icon.png")) =
                 request_path.strip_prefix(&format!("{mount}/"))
             {
-                return Some(self.favicon_source(true, filename));
+                let source_name = if filename == "apple-touch-icon.png" {
+                    "favicon.ico"
+                } else {
+                    filename
+                };
+                return Some(self.favicon_source_candidates(!mount.is_empty(), source_name));
             }
         }
         let manifest = &self.addin.manifest;
@@ -211,9 +233,9 @@ impl BrandingAssets {
             };
             if matches {
                 return Some(if source.is_some() || safe_relative_path(relative) {
-                    self.icon_source(source.as_deref(), relative)
+                    self.icon_source_candidates(source.as_deref(), relative)
                 } else {
-                    self.resolve_source(relative, true)
+                    self.resolve_source_candidates(relative, true)
                 });
             }
         }
@@ -221,7 +243,7 @@ impl BrandingAssets {
         // built-in themes under root/public/common/custom-theme. Serve both
         // through the same shared public URL, with the runtime mount first.
         if request_path.starts_with("/public/common/custom-theme/") {
-            return Some(self.resolve_source(request_path, false));
+            return Some(self.resolve_source_candidates(request_path, false));
         }
         None
     }
@@ -326,10 +348,52 @@ pub(crate) fn safe_relative_path(path: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_)))
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct LocalFile {
+    root: Option<PathBuf>,
+    pub path: PathBuf,
+}
+
+impl LocalFile {
+    pub fn new(root: &Path, path: PathBuf) -> Self {
+        Self {
+            root: Some(root.into()),
+            path,
+        }
+    }
+
+    // ServeDir follows links installed by the bundle's publisher. Branding
+    // source settings have stricter containment rules, even for the same URL.
+    pub fn bundle_link(path: PathBuf) -> Self {
+        Self { root: None, path }
+    }
+
+    pub fn cache_key(&self) -> (PathBuf, bool) {
+        (self.path.clone(), self.root.is_some())
+    }
+
+    pub fn resolve(&self) -> Result<PathBuf> {
+        let path = self.path.canonicalize()?;
+        if let Some(root) = &self.root {
+            ensure!(
+                path.starts_with(root.canonicalize()?),
+                "outside public root"
+            );
+        }
+        ensure!(path.is_file(), "not a regular file");
+        Ok(path)
+    }
+}
+
+fn first_existing(files: Vec<LocalFile>) -> Result<PathBuf> {
+    files
+        .into_iter()
+        .find_map(|file| file.resolve().ok())
+        .ok_or_else(|| eyre::eyre!("branding source is missing or outside its public root"))
+}
+
 fn contained_file(root: &Path, relative: &str) -> Option<PathBuf> {
-    let root = root.canonicalize().ok()?;
-    let path = root.join(relative).canonicalize().ok()?;
-    (path.starts_with(root) && path.is_file()).then_some(path)
+    LocalFile::new(root, root.join(relative)).resolve().ok()
 }
 
 #[cfg(test)]
