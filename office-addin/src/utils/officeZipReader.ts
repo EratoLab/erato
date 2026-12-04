@@ -6,8 +6,19 @@ export interface ZipByteSource {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
+export interface OfficeZipEntry {
+  name: string;
+  /** Declared size once unpacked, from the central directory. */
+  size: number;
+  compressedSize: number;
+  /** 0 stored, 8 deflate. */
+  method: number;
+}
+
 export interface OfficeZip {
   has(name: string): boolean;
+  /** The readable parts in directory order, without fetching any of them. */
+  entries(): OfficeZipEntry[];
   /** Inflates one part. Throws OfficeZipTooLargeError past `maxBytes` before inflating. */
   read(name: string, maxBytes: number): Promise<Uint8Array>;
 }
@@ -156,6 +167,13 @@ export async function openOfficeZip(source: ZipByteSource): Promise<OfficeZip> {
 
   return {
     has: (name) => entries.has(name),
+    entries: () =>
+      [...entries].map(([name, { size, compressedSize, method }]) => ({
+        name,
+        size,
+        compressedSize,
+        method,
+      })),
     async read(name, maxBytes) {
       const entry = entries.get(name);
       if (!entry) throw new Error(`The package has no part ${name}.`);
