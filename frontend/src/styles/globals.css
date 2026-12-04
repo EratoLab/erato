@@ -3134,13 +3134,17 @@ html[data-system-glass]:not([data-theme-shapes="theme"]) {
 
     /* The scrolling row runs to the field's inner edges and fades out where
        it is cut off. The block padding keeps the remove control's touch area
-       and focus rings from being clipped, and the margin takes it back. */
+       and focus rings from being clipped, and the margin takes it back. Its
+       width comes from the field, never from its files: without the
+       containment the files' total width sizes the centred empty-chat
+       layout around it and pushes the page sideways. */
     :where(
       [data-ui="attachment-tile-row"][data-scroll="true"],
       [data-ui="composer-staged-area"][data-layout="row"]
     ) {
       --staged-row-fade-start: 0px;
       --staged-row-fade-end: 0px;
+      contain: inline-size;
       flex-wrap: nowrap;
       overflow-x: auto;
       overflow-y: hidden;
