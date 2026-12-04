@@ -1,5 +1,10 @@
+import { readDeckFooters } from "./powerpointDeckFooters";
 import { powerpointFileFailure, withPresentationFile } from "./powerpointFile";
-import { readAllLayouts } from "./powerpointLayouts";
+import {
+  placeholdersOf,
+  readAllLayouts,
+  readShapes,
+} from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
 import { invalid } from "./powerpointReads";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
@@ -7,6 +12,9 @@ import { capText } from "./powerpointShapeRead";
 import { buildTemplateFile, TemplateFileError } from "./powerpointTemplateFile";
 import { uploadChatFile, uploadErrorText } from "./powerpointViewSlide";
 
+import type { DeckFooters } from "./powerpointDeckFooters";
+import type { FooterDecision } from "./powerpointFooterRule";
+import type { Box } from "./powerpointLayoutFrame";
 import type { PptxLayoutTwin } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { TemplateFileBuild } from "./powerpointTemplateFile";
@@ -19,9 +27,9 @@ import type {
 export const TEMPLATE_FILE_NAME = "presentation-template.pptx";
 const PPTX_TYPE =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-/** Template copies remembered per pane session, across chats. */
-const MAX_COPIES = 8;
 const MAX_LISTED_MEDIA = 20;
+/** Points a live placeholder box may differ from the saved one, from rounding. */
+const SAME_BOX_PT = 2;
 const MAX_NAMED_LAYOUTS = 3;
 const MAX_NAME_CHARACTERS = 60;
 const REMEMBERED_CALLS = 20;
@@ -58,7 +66,8 @@ function rememberCopy(copy: TemplateCopy) {
   );
   if (at >= 0) copies.splice(at, 1);
   copies.push(copy);
-  while (copies.length > MAX_COPIES) copies.shift();
+  while (copies.length > powerpointLimit("template_copies_per_pane"))
+    copies.shift();
 }
 
 /** The template copies of a chat, the latest first. */
@@ -90,7 +99,10 @@ interface LiveMaster {
   layouts: { id: string; name: string }[];
 }
 
-async function readLiveMasters(support: PowerPointReadSupport) {
+async function readLiveMasters(
+  support: PowerPointReadSupport,
+  timeoutMs: number,
+) {
   return runPowerPoint(async (context) => {
     const { masters, layouts } = await readAllLayouts(context);
     const slides = context.presentation.slides.load("items/slideMaster/id");
@@ -118,7 +130,39 @@ async function readLiveMasters(support: PowerPointReadSupport) {
       slideMasters: slides.items.map((slide) => slide.slideMaster.id),
       selected,
     };
-  });
+  }, timeoutMs);
+}
+
+type LivePlaceholders = { type: string | null; box: Box }[];
+
+/** The master's layouts' placeholders as the open deck has them; null where PowerPoint refused. */
+async function readLivePlaceholders(
+  support: PowerPointReadSupport,
+  master: LiveMaster,
+  timeoutMs: number,
+): Promise<Map<string, LivePlaceholders | null>> {
+  return runPowerPoint(async (context) => {
+    const layouts = context.presentation.slideMasters.getItem(
+      master.id,
+    ).layouts;
+    const lists = await readShapes(
+      context,
+      master.layouts.map((layout) => layouts.getItem(layout.id).shapes),
+      support.placeholderRole,
+      true,
+    );
+    return new Map(
+      master.layouts.map((layout, i) => {
+        const list = lists[i];
+        return [
+          layout.id,
+          list
+            ? placeholdersOf(list).map(({ type, box }) => ({ type, box }))
+            : null,
+        ] as const;
+      }),
+    );
+  }, timeoutMs);
 }
 
 function chooseMaster(
@@ -135,8 +179,48 @@ function chooseMaster(
   )[0];
 }
 
-/** The layouts whose id or name differ between the file and the open deck; none when they agree. */
-function staleLayouts(build: TemplateFileBuild, live: LiveMaster): string[] {
+const boxDiffers = (a: Box, b: Box) =>
+  (["left", "top", "width", "height"] as const).some(
+    (side) => Math.abs(a[side] - b[side]) > SAME_BOX_PT,
+  );
+
+/** Placeholders paired by type and rank differ in number or, where both have a box, in place. */
+function geometryDiffers(
+  saved: TemplateFileBuild["layouts"][number],
+  live: LivePlaceholders,
+): boolean {
+  if (live.length === 0) return false;
+  const types = new Set([
+    ...saved.placeholders.map(({ type }) => type),
+    ...live.map(({ type }) => type),
+  ]);
+  for (const type of types) {
+    if (type === null) return false;
+    const inFile = saved.placeholders.filter((item) => item.type === type);
+    const inDeck = live.filter((item) => item.type === type);
+    if (inFile.length !== inDeck.length) return true;
+    if (
+      inFile.some(({ box }, i) => {
+        const shown = inDeck[i].box;
+        return (
+          !!box && shown.width > 0 && shown.height > 0 && boxDiffers(box, shown)
+        );
+      })
+    )
+      return true;
+  }
+  return false;
+}
+
+/**
+ * The layouts whose id, name or placeholder boxes differ between the file and the open deck; none
+ * when they agree.
+ */
+function staleLayouts(
+  build: TemplateFileBuild,
+  live: LiveMaster,
+  placeholders: ReadonlyMap<string, LivePlaceholders | null>,
+): string[] {
   const inFile = new Map(
     build.layouts.map((layout) => [layout.sldLayoutId, layout.name]),
   );
@@ -149,8 +233,18 @@ function staleLayouts(build: TemplateFileBuild, live: LiveMaster): string[] {
   const names = new Set<string>();
   for (const [id, name] of inDeck) if (inFile.get(id) !== name) names.add(name);
   for (const [id, name] of inFile) if (!inDeck.has(id)) names.add(name);
+  for (const layout of live.layouts) {
+    const saved = build.layouts.find(
+      (item) => item.sldLayoutId === fileId(layout.id),
+    );
+    const shown = placeholders.get(layout.id);
+    if (saved && shown && geometryDiffers(saved, shown)) names.add(layout.name);
+  }
   return [...names];
 }
+
+const decisionKey = (decision: FooterDecision) =>
+  decision.kind === "text" ? `text:${decision.text}` : decision.kind;
 
 const fail = (why: string): ClientToolExecutionResult => ({
   ok: false,
@@ -210,9 +304,10 @@ export function templateFileTool({
     if (!chatId) return fail("this turn has no chat to add it to.");
 
     const deadline = Date.now() + powerpointLimit("template_file_timeout_ms");
+    const left = () => Math.max(0, deadline - Date.now());
     let live: Awaited<ReturnType<typeof readLiveMasters>>;
     try {
-      live = await readLiveMasters(support);
+      live = await readLiveMasters(support, left());
     } catch (error) {
       return fail(
         `PowerPoint did not hand over its slide masters (${powerpointErrorText(error)}).`,
@@ -259,7 +354,28 @@ export function templateFileTool({
       return fail(`${powerpointFileFailure(error)}.`);
     }
     if (!support.fileIsCurrent) {
-      const stale = staleLayouts(build, master);
+      let shown = new Map<string, LivePlaceholders | null>();
+      let footers: DeckFooters | null = null;
+      try {
+        shown = await readLivePlaceholders(support, master, left());
+        footers = await readDeckFooters(
+          new Set([master.id]),
+          new Set(),
+          left(),
+        );
+      } catch {
+        // Ids and names are compared without the boxes and the footer.
+      }
+      const stale = staleLayouts(build, master, shown);
+      const liveFooter = footers?.masters.get(master.id)?.decision;
+      if (
+        stale.length === 0 &&
+        liveFooter &&
+        liveFooter.kind !== "keep" &&
+        build.footerDecision.kind !== "keep" &&
+        decisionKey(liveFooter) !== decisionKey(build.footerDecision)
+      )
+        return staleLine("the slides' footer differs");
       if (stale.length > 0) {
         const named = stale.slice(0, MAX_NAMED_LAYOUTS).map(quoted).join(", ");
         const more =
@@ -267,7 +383,7 @@ export function templateFileTool({
             ? ` and ${stale.length - MAX_NAMED_LAYOUTS} more`
             : "";
         return staleLine(
-          `${stale.length === 1 ? "layout" : "layouts"} ${named}${more} differ`,
+          `${stale.length === 1 ? "layout" : "layouts"} ${named}${more} ${stale.length === 1 ? "differs" : "differ"}`,
         );
       }
     }
@@ -283,6 +399,15 @@ export function templateFileTool({
       return { ok: true, result: earlier.result };
     }
     if (signal?.aborted) return fail("the turn was stopped.");
+    const outOfTime = () =>
+      fail(
+        "the template file was not ready within powerpoint_limits.template_file_timeout_ms.",
+      );
+    if (left() === 0) return outOfTime();
+    const bounded = new AbortController();
+    const stop = () => bounded.abort();
+    const timer = setTimeout(stop, left());
+    signal?.addEventListener("abort", stop, { once: true });
     let uploaded: string;
     try {
       uploaded = await upload(
@@ -290,12 +415,16 @@ export function templateFileTool({
           type: PPTX_TYPE,
         }),
         chatId,
-        signal,
+        bounded.signal,
       );
     } catch (error) {
+      if (bounded.signal.aborted && !signal?.aborted) return outOfTime();
       return fail(
         `the template file could not be uploaded to the chat (${uploadErrorText(error)}).`,
       );
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
     const liveIds = new Map(
       master.layouts.flatMap((layout) => {

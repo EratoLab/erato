@@ -1,8 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
   MASTER_1,
   MASTER_2,
@@ -16,11 +17,7 @@ import {
   readPptxMasterThemes,
   readPptxSlideList,
 } from "../powerpointPackage";
-import {
-  buildTemplateFile,
-  declaredFooter,
-  relativeTarget,
-} from "../powerpointTemplateFile";
+import { buildTemplateFile, relativeTarget } from "../powerpointTemplateFile";
 
 const LIMITS = {
   maxPictureBytes: 256 * 1024,
@@ -42,17 +39,6 @@ async function build(
     parseOfficeXml(new TextDecoder().decode(await zip.read(name, 1 << 24)));
   return { result, zip, xml };
 }
-
-describe("declaredFooter", () => {
-  it("takes the footer most slides carry, the first of equals, and none for empty footers", () => {
-    expect(declaredFooter(["A", "B", "B", null, " "])).toBe("B");
-    expect(declaredFooter(["A", "B"])).toBe("A");
-    expect(declaredFooter([" A ", "A"])).toBe("A");
-    expect(declaredFooter([null, "", "  "])).toBeNull();
-    expect(declaredFooter([])).toBeNull();
-    expect(declaredFooter(["x".repeat(201)])).toBeNull();
-  });
-});
 
 describe("relativeTarget", () => {
   it("writes targets as PowerPoint does", () => {
@@ -191,9 +177,29 @@ describe("buildTemplateFile", () => {
     }
   });
 
-  it("empties the copy's footers and declares none where no slide carries one", async () => {
+  it("writes every XML part with one declaration, as hosts that serialize a document's own do", async () => {
+    const serializer = XMLSerializer.prototype.serializeToString;
+    const spy = vi
+      .spyOn(XMLSerializer.prototype, "serializeToString")
+      .mockImplementation(function (this: XMLSerializer, node: Node) {
+        const out = serializer.call(this, node);
+        return node.nodeType === Node.DOCUMENT_NODE
+          ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${out}`
+          : out;
+      });
+    onTestFinished(() => spy.mockRestore());
+    const { zip } = await build(await templateDeck());
+    for (const { name } of zip.entries()) {
+      if (!/\.(xml|rels)$/.test(name)) continue;
+      const text = new TextDecoder().decode(await zip.read(name, 1 << 24));
+      expect(text.match(/<\?xml/g), name).toHaveLength(1);
+      expect(() => parseOfficeXml(text), name).not.toThrow();
+    }
+  });
+
+  it("empties the copy's footers and declares none where the master's slides carry none", async () => {
     const { result, zip, xml } = await build(
-      await templateDeck({ footers: [null, " "] }),
+      await templateDeck({ footers: [null, " ", null] }),
     );
     expect(result.footer).toBeNull();
     expect(zip.has("docProps/custom.xml")).toBe(false);
@@ -203,6 +209,28 @@ describe("buildTemplateFile", () => {
     expect(master).not.toContain("Presentation title");
     const rels = new TextDecoder().decode(await zip.read("_rels/.rels", 1e6));
     expect(rels).not.toContain("custom-properties");
+  });
+
+  it("keeps the copy's footers where too few slides tell, the most common holds a field, or it is too long", async () => {
+    const keeps = async (deck: Uint8Array) => {
+      const { result, zip, xml } = await build(deck);
+      expect(result.footer).toBeNull();
+      expect(zip.has("docProps/custom.xml")).toBe(false);
+      expect(
+        new XMLSerializer().serializeToString(
+          await xml("ppt/slideLayouts/slideLayout1.xml"),
+        ),
+      ).toContain("Presentation title");
+    };
+    await keeps(await templateDeck({ footers: [null] }));
+    await keeps(
+      await templateDeck({
+        footers: ["12/4/2026", "12/4/2026", "12/4/2026"],
+        fieldFooters: [0, 1, 2],
+      }),
+    );
+    onTestFinished(setPowerPointLimits({ characters_per_footer: 10 }));
+    await keeps(await templateDeck());
   });
 
   it("replaces pictures above the size limit with a plain fill of the same format and name", async () => {

@@ -3,6 +3,7 @@ import {
   powerpointFileFailure,
   withPresentationFile,
 } from "./powerpointFile";
+import { packageFooter } from "./powerpointFooterRule";
 import {
   fitsDesignTools,
   layoutFrame,
@@ -32,6 +33,7 @@ import {
 } from "./powerpointShapeRead";
 import { readDeclaredFooters } from "./powerpointTemplateFile";
 
+import type { FooterDecision } from "./powerpointFooterRule";
 import type { Box, LayoutFrame, Size, Zone } from "./powerpointLayoutFrame";
 import type {
   PptxLayout,
@@ -430,6 +432,8 @@ export interface LayoutAnalysis {
   zones: Zone[];
   /** The footer, date and slide-number types a slide added from it shows; [] where the file was not read. */
   shownFooters: string[];
+  /** What its master's slides in the file decide about a new slide's footer; null where not read. */
+  masterFooter: FooterDecision | null;
   notes: string[];
 }
 
@@ -490,8 +494,8 @@ async function readLiveLayouts(
 type FileLayouts =
   | {
       read: PptxLayouts;
-      /** By sldMasterId: the footer the master's slides declare; absent where not asked. */
-      footers: Map<string, string | null>;
+      /** By sldMasterId: what the master's slides in the file decide about a new slide's footer. */
+      footers: Map<string, FooterDecision>;
     }
   | { reason: string };
 
@@ -510,7 +514,7 @@ async function readFileLayouts(
       footers:
         masters.length > 0
           ? await readDeclaredFooters(zip, masters)
-          : new Map<string, string | null>(),
+          : new Map<string, FooterDecision>(),
     }));
   } catch (error) {
     return { reason: powerpointFileFailure(error) };
@@ -664,6 +668,10 @@ function analyse(
       : graphics(live.masterShapes, saved?.masterShapes ?? [])),
   ];
   const twin = saved ? layoutTwin(saved) : null;
+  const masterFooter =
+    "footers" in file
+      ? (file.footers.get(fileId(live.master.id) ?? "") ?? null)
+      : null;
   const base = {
     id: live.id,
     name: live.name,
@@ -672,6 +680,7 @@ function analyse(
     slideSize,
     twin,
     shownFooters: saved?.shownFooters ?? [],
+    masterFooter,
   };
   if (!slideSize || !placeholders) {
     notes.push(
@@ -683,10 +692,7 @@ function analyse(
   }
   // A frame's footer carries the deck's declared footer, never the layout's sample text, and its
   // date no literal text.
-  const declared =
-    "footers" in file
-      ? file.footers.get(fileId(live.master.id) ?? "")
-      : undefined;
+  const declared = packageFooter(masterFooter ?? undefined);
   const framed = placeholders.map(({ text, ...placeholder }) =>
     placeholder.type === "Footer"
       ? { ...placeholder, ...(declared ? { text: declared } : {}) }
@@ -766,7 +772,6 @@ export async function analyseLayouts(
   layoutIds: readonly string[],
   deadline: number,
   cache?: LayoutAnalyses,
-  { footers = false }: { footers?: boolean } = {},
 ): Promise<{ analyses: LayoutAnalysis[]; notFound: string[] }> {
   const live = await runPowerPoint((context) =>
     readLiveLayouts(context, support, layoutIds),
@@ -776,9 +781,7 @@ export async function analyseLayouts(
       ? await readFileLayouts(
           support,
           live.layouts.map(({ id }) => id),
-          footers
-            ? [...new Set(live.layouts.map(({ master }) => master.id))]
-            : [],
+          [...new Set(live.layouts.map(({ master }) => master.id))],
           deadline,
         )
       : { reason: "no layout asked for" };
@@ -841,7 +844,6 @@ async function layoutDetail(
     layoutIds,
     deadline,
     cache,
-    { footers: true },
   );
   const notes = [...new Set(analyses.flatMap((analysis) => analysis.notes))];
   const size = analyses.find((analysis) => analysis.slideSize)?.slideSize;

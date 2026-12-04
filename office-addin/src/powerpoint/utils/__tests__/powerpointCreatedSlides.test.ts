@@ -303,7 +303,7 @@ describe("slides a change creates", () => {
   });
 
   it("leaves a new slide's footer off where the deck's slides carry none", async () => {
-    const deck = await openDeck([null, null], { addKeepsFooters: true });
+    const deck = await openDeck([null, null, null], { addKeepsFooters: true });
     installFakePowerPoint(deck);
     expect(
       summary(
@@ -317,12 +317,76 @@ describe("slides a change creates", () => {
       deck.slides.at(-1)!.shapes.some((shape) => shape.role === "Footer"),
     ).toBe(false);
     expect(done.leftOff).toEqual([
-      { slide: 3, name: "Subtitle 2", type: "Subtitle" },
-      { slide: 3, name: "Footer Placeholder 3", type: "Footer" },
+      { slide: 4, name: "Subtitle 2", type: "Subtitle" },
+      { slide: 4, name: "Footer Placeholder 3", type: "Footer" },
     ]);
+    expect(done.slides?.[0].checks?.footers).toBeUndefined();
   });
 
-  it("flags a placeholder that shows its layout's own text, which the change did not write", async () => {
+  it("keeps PowerPoint's footer where too few of the master's slides tell", async () => {
+    const deck = await openDeck([null], { addKeepsFooters: true });
+    installFakePowerPoint(deck);
+    expect(summary(await submit([addTitleSlide([])]))).not.toContain("footer");
+    const done = await apply();
+    const footer = deck.slides
+      .at(-1)!
+      .shapes.find((shape) => shape.role === "Footer");
+    expect(footer?.text).toBe("Presentation title");
+    expect(done).toMatchObject({ status: "applied", undo_steps: 1 });
+  });
+
+  it("takes the footer of the slide the new one follows where the deck's slides agree on none", async () => {
+    const deck = await openDeck(["Fictive A", "Fictive B", "Fictive C"], {
+      addKeepsFooters: true,
+    });
+    installFakePowerPoint(deck);
+    await submit([
+      {
+        ...addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+        afterSlideId: deck.slides[1].id,
+      },
+    ]);
+    await apply();
+    expect(
+      deck.slides[2].shapes.find((shape) => shape.role === "Footer")?.text,
+    ).toBe("Fictive B");
+  });
+
+  it("keeps a footer the deck's slides hold as a field, which plain text would replace", async () => {
+    const deck = await openDeck(["12/5/2026", "12/5/2026", "12/5/2026"], {
+      addKeepsFooters: true,
+    });
+    deck.file = {
+      bytes: await templateDeck({
+        photoBytes: 1000,
+        layouts: LAYOUTS.map((item) => item.file),
+        footers: ["12/4/2026", "12/4/2026", "12/4/2026"],
+        fieldFooters: [0, 1, 2],
+        slideLayouts: [CONTENT.file.sldLayoutId],
+      }),
+    };
+    installFakePowerPoint(deck);
+    await submit([addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }])]);
+    await apply();
+    expect(
+      deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")?.text,
+    ).toBe("Presentation title");
+  });
+
+  it("counts the final batch of a footer-only tidy, as the write does", async () => {
+    const deck = await openDeck(
+      ["Fictive board", "Fictive board", "Fictive board"],
+      { addKeepsFooters: true },
+    );
+    const host = installFakePowerPoint(deck);
+    const staged = await submit([addTitleSlide([])]);
+    expect(staged).toMatchObject({ ok: true, result: { undo_steps: 2 } });
+    const done = await apply();
+    expect(host.writeSyncs).toEqual([["add"], ["text"]]);
+    expect(done.undo_steps).toBe(2);
+  });
+
+  it("leaves the date and footer lines a new slide shares with its layout out of the layout-text check", async () => {
     const deck = await openDeck(["Fictive board"], { addKeepsFooters: true });
     installFakePowerPoint(deck);
     await submit([
@@ -334,13 +398,10 @@ describe("slides a change creates", () => {
       },
     ]);
     const done = await apply();
-    const date = deck.slides
-      .at(-1)!
-      .shapes.find((shape) => shape.role === "Date");
-    expect(done.slides?.[0].checks?.templateText).toEqual([
-      { id: date!.id, key: "idx:10", name: "Date Placeholder 4", type: "Date" },
-    ]);
-    expect(done.needs_follow_up).toBe(true);
+    expect(
+      deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Date")?.text,
+    ).toBe("12/4/2026");
+    expect(done.slides?.[0].checks?.templateText).toBeUndefined();
   });
 
   it("takes a footer key on add_slide, and reports footers missing where PowerPoint made none", async () => {

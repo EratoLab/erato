@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   installFakePowerPoint,
@@ -14,7 +17,7 @@ import {
   POWERPOINT_READ_LAYOUTS_TOOL,
   registerPowerPointClientTools,
 } from "../powerpointClientTools";
-import { layoutRoles } from "../powerpointLayoutRoles";
+import { layoutRoles, roleWeights } from "../powerpointLayoutRoles";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 
 import type { RoleLayout, RolePlaceholder } from "../powerpointLayoutRoles";
@@ -60,7 +63,43 @@ const neutral = (...placeholders: RolePlaceholder[]): RoleLayout => ({
   placeholders: [...placeholders, ...FOOTERS],
 });
 
+const fixture = JSON.parse(
+  readFileSync(
+    path.join(__dirname, "../../../test/fixtures/powerpoint/layout-roles.json"),
+    "utf8",
+  ),
+) as {
+  slide: { width: number; height: number };
+  layouts: (RoleLayout & { name: string; roleWithoutName: string })[];
+};
+
 describe("layoutRoles", () => {
+  it("gives the roles shared with the design tools, from type and structure alone", () => {
+    expect(
+      fixture.layouts.map((layout, i) => [
+        layout.name,
+        layoutRoles(fixture.layouts, fixture.slide)[i],
+      ]),
+    ).toEqual(
+      fixture.layouts.map((layout) => [layout.name, layout.roleWithoutName]),
+    );
+  });
+
+  it("takes the deployment's weights for the structure features", () => {
+    const twoContent = fixture.layouts.find(
+      (layout) => layout.name === "Two Content",
+    )!;
+    expect(layoutRoles([twoContent], fixture.slide)).toEqual(["two_column"]);
+    onTestFinished(() => {
+      delete window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+    });
+    window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = {
+      powerpoint_layout_roles: { weights: { two_bodies: 0, body: 7 } },
+    };
+    expect(roleWeights()).toMatchObject({ two_bodies: 0, body: 7, type: 1 });
+    expect(layoutRoles([twoContent], fixture.slide)).toEqual(["bullets"]);
+  });
+
   it("tells roles from structure alone where every layout is custom", () => {
     expect(
       layoutRoles(
@@ -77,7 +116,7 @@ describe("layoutRoles", () => {
             ph("Body", 120, 310, 600, 40),
           ),
           neutral(TOP_TITLE, ph("Body", 40, 130, 880, 340)),
-          neutral(ph("Title", 80, 200, 800, 100), ph("Body", 80, 310, 800, 40)),
+          neutral(ph("Title", 80, 150, 800, 140), ph("Body", 80, 300, 800, 60)),
           neutral(
             TOP_TITLE,
             ph("Content", 40, 130, 430, 340),
@@ -91,7 +130,7 @@ describe("layoutRoles", () => {
           neutral(TOP_TITLE, ph("Chart", 40, 130, 880, 340)),
           neutral(TOP_TITLE),
           neutral(),
-          neutral(ph("Title", 80, 200, 800, 120)),
+          neutral(ph("CenterTitle", 80, 200, 800, 140)),
         ],
         SLIDE,
       ),
@@ -105,7 +144,7 @@ describe("layoutRoles", () => {
       "content",
       "content",
       "blank",
-      "closing",
+      "title",
     ]);
   });
 
@@ -120,23 +159,14 @@ describe("layoutRoles", () => {
           { type: "secHead", placeholders: [TOP_TITLE] },
           { type: "titleOnly", placeholders: [TOP_TITLE] },
           { type: "blank", placeholders: FOOTERS },
-          {
-            type: "title",
-            placeholders: [ph("CenterTitle", 80, 150, 800, 120)],
-          },
         ],
         SLIDE,
       ),
-    ).toEqual(["title", "section", "content", "blank", "closing"]);
+    ).toEqual(["title", "section", "content", "blank"]);
   });
 
-  it("never puts bullets on a layout without a body, whatever its type says", () => {
-    expect(
-      layoutRoles(
-        [neutral(TOP_TITLE), { type: "obj", placeholders: [TOP_TITLE] }],
-        SLIDE,
-      ),
-    ).toEqual(["content", "content"]);
+  it("gives no role without the slide size", () => {
+    expect(layoutRoles([neutral(TOP_TITLE)], null)).toEqual([null]);
   });
 });
 
@@ -178,7 +208,7 @@ describe("roles in the layout list", () => {
       ["Title and Content", "bullets"],
       ["Section Header", "section"],
       ["Two Content", "two_column"],
-      ["Closing", "closing"],
+      ["Closing", "title"],
     ]);
   });
 });

@@ -29,6 +29,7 @@ import {
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
+import { buildPptx, sp } from "../../../test/mocks/powerpoint/pptxFixture";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import {
   createPowerPointApplyExecutor,
@@ -412,6 +413,61 @@ describe("powerpoint_apply_changes", () => {
       ["shapeDelete"],
     ]);
     expect(done).toMatchObject({ status: "applied", undo_steps: 3 });
+  });
+
+  it("counts no final batch where the layout brings no placeholder the slide lacks, as the write finds", async () => {
+    const subline: FakeShape = {
+      id: "4",
+      name: "Subline",
+      type: "Placeholder",
+      role: "Body",
+      text: "Fictive subline",
+    };
+    const bytes = buildPptx([
+      {
+        sldId: 256,
+        shapes: [
+          sp(
+            "2",
+            "Backlog",
+            { left: 50, top: 20, width: 800, height: 60 },
+            {
+              placeholder: "title",
+            },
+          ),
+          sp(
+            "4",
+            "Fictive subline",
+            { left: 60, top: 80, width: 600, height: 24 },
+            { placeholder: "body" },
+          ),
+        ],
+      },
+    ]);
+    const files = chatFiles({
+      f: { titles: ["Backlog"], bytes, extra: [subline] },
+    });
+    for (const addsNothing of [false, true]) {
+      const deck = boardDeck({
+        applyLayoutAddsNothing: addsNothing,
+        insertedSlides: files.insertedSlides,
+      });
+      const { host, apply } = setup(deck);
+      const receipt = await stage(deck, [insertF], {
+        download: files.download,
+        callId: `subline-${addsNothing}`,
+      });
+      expect(receipt.undo_steps).toBe(2);
+      const done = result(
+        await apply(
+          applyInput(`subline-${addsNothing}`),
+          applyContext(`subline-${addsNothing}`),
+        ),
+      );
+      expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
+      expect(done.undo_steps).toBe(receipt.undo_steps);
+      removeFakePowerPoint();
+    }
   });
 
   it("changes a layout and moves a slide in one final batch", async () => {

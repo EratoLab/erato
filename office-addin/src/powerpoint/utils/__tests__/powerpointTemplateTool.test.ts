@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   installFakePowerPoint,
@@ -252,6 +260,104 @@ describe("powerpoint_template_file", () => {
       upload: vi.fn().mockResolvedValue("file-9"),
     })({ masterId: null }, context(), LIMITS);
     expect(current).toMatchObject({ ok: true });
+  });
+
+  it("refuses where a layout's placeholders moved or the slides' footer changed since the save", async () => {
+    const ph = (
+      id: string,
+      role: string,
+      [left, top, width, height]: number[],
+    ) => ({
+      id,
+      name: role,
+      type: "Placeholder",
+      role,
+      left,
+      top,
+      width,
+      height,
+    });
+    const moved = await fictiveDeck();
+    moved.masters![0].layouts[2].shapes = [
+      ph("2", "Title", [80, 150, 800, 120]),
+      ph("3", "Body", [80, 330, 800, 60]),
+    ];
+    installFakePowerPoint(moved);
+    const upload = vi.fn();
+    expect(
+      await templateFileTool({ support: support("Mac"), upload })(
+        { masterId: null },
+        context(),
+        LIMITS,
+      ),
+    ).toEqual({
+      ok: false,
+      error:
+        'No template file was made: the presentation file PowerPoint handed over is older than the open deck (layout "Section Header" differs); save the presentation, then call again.',
+    });
+    removeFakePowerPoint();
+
+    const footer = await fictiveDeck();
+    footer.masters![0].layouts[1].shapes = [
+      ph("2", "Title", [40, 30, 820, 80]),
+      ph("3", "Content", [40, 140, 880, 340]),
+      ph("4", "Footer", [300, 500, 360, 30]),
+      ph("5", "SlideNumber", [880, 500, 60, 30]),
+    ];
+    for (const slide of footer.slides)
+      slide.shapes = [
+        {
+          ...ph("4", "Footer", [300, 500, 360, 30]),
+          text: "Fictive board · Q4",
+        },
+      ];
+    installFakePowerPoint(footer);
+    expect(
+      await templateFileTool({ support: support("Mac"), upload })(
+        { masterId: null },
+        context(),
+        LIMITS,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("(the slides' footer differs)"),
+    });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("gives up an upload that outlasts template_file_timeout_ms", async () => {
+    onTestFinished(setPowerPointLimits({ template_file_timeout_ms: 1500 }));
+    installFakePowerPoint(await fictiveDeck());
+    const upload = vi.fn(
+      (_file: File, _chat: string, signal?: AbortSignal) =>
+        new Promise<string>((_, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+        ),
+    );
+    expect(
+      await templateFileTool({ support: support(), upload })(
+        { masterId: null },
+        context(),
+        LIMITS,
+      ),
+    ).toEqual({
+      ok: false,
+      error:
+        "No template file was made: the template file was not ready within powerpoint_limits.template_file_timeout_ms.",
+    });
+  });
+
+  it("remembers as many copies as template_copies_per_pane", async () => {
+    onTestFinished(setPowerPointLimits({ template_copies_per_pane: 1 }));
+    installFakePowerPoint(await fictiveDeck());
+    const tool = templateFileTool({
+      support: support(),
+      upload: vi.fn().mockResolvedValue("file-7"),
+    });
+    await tool({ masterId: null }, context("chat-1"), LIMITS);
+    await tool({ masterId: null }, context("chat-2"), LIMITS);
+    expect(templateCopiesOf("chat-1")).toEqual([]);
+    expect(templateCopiesOf("chat-2")).toHaveLength(1);
   });
 
   it("refuses where the master was added since the file was saved", async () => {

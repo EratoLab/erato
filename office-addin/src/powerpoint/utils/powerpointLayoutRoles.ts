@@ -15,50 +15,77 @@ export const LAYOUT_ROLES = [
 export type LayoutRole = (typeof LAYOUT_ROLES)[number];
 
 /**
- * The design interpreter's default weights (roles.json) without the name feature: the pane has no
- * language tables, so structure and type decide. `default` only breaks a tie among no features.
+ * Weights of the structure features. These defaults let a feature that names one role outweigh a
+ * body, and a body the layout type; a deployment sets its design tools' own in
+ * `powerpoint_layout_roles.weights` so the pane's roles agree with theirs.
  */
-const WEIGHTS = {
-  type: 4,
-  body: 5,
-  agendaGrid: 7,
-  twoBodies: 6,
-  bigTitle: 3,
-  fieldUnderTitle: 2,
-  picture: 6,
-  chartOrTable: 2,
+export const DEFAULT_ROLE_WEIGHTS = {
+  type: 1,
+  body: 2,
+  agenda_grid: 3,
+  two_bodies: 3,
+  big_title: 1,
+  field_under_title: 2,
+  picture: 3,
+  chart_or_table: 2,
+  free_area: 1,
   order: 1,
-  default: 1,
 };
+export type RoleWeights = typeof DEFAULT_ROLE_WEIGHTS;
+const MAX_WEIGHT = 100;
 
-const BY_TYPE: Record<string, LayoutRole[]> = {
-  title: ["title", "closing"],
-  secHead: ["section"],
-  obj: ["bullets"],
-  tx: ["bullets"],
-  titleOnly: ["content"],
-  twoObj: ["two_column"],
-  twoTxTwoObj: ["two_column"],
-  twoColTx: ["two_column"],
-  picTx: ["picture"],
-  blank: ["blank"],
+/** The deployment's weights, read when a call runs; a missing or out-of-range one keeps the default. */
+export function roleWeights(): RoleWeights {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS?.powerpoint_layout_roles
+          ?.weights;
+  const weights = { ...DEFAULT_ROLE_WEIGHTS };
+  for (const key of Object.keys(weights) as (keyof RoleWeights)[]) {
+    const value = configured?.[key];
+    if (
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      value <= MAX_WEIGHT
+    )
+      weights[key] = value;
+  }
+  return weights;
+}
+
+const TYPE_ROLES: Record<string, Partial<Record<LayoutRole, number>>> = {
+  title: { title: 1, closing: 0.5 },
+  secHead: { section: 1 },
+  obj: { bullets: 1 },
+  tx: { bullets: 1 },
+  titleOnly: { content: 1 },
+  twoObj: { two_column: 1 },
+  twoTxTwoObj: { two_column: 1 },
+  twoColTx: { two_column: 1 },
+  picTx: { picture: 1 },
+  blank: { blank: 1 },
+  chart: { content: 1 },
+  tbl: { content: 1 },
 };
-
+const TEXT_ROLES: LayoutRole[] = ["agenda", "content", "bullets", "two_column"];
 const TITLES = new Set(["Title", "CenterTitle", "VerticalTitle"]);
-const BODIES = new Set(["Body", "Content", "VerticalBody", "VerticalContent"]);
-const FIELDS = new Set([...BODIES, "Subtitle"]);
-/** A text placeholder lower than this share of the slide is a field, not a body. */
-const SMALL_FIELD_SHARE = 0.12;
-/** A title whose middle lies in this band of the slide's height sits centred. */
-const CENTRED_BAND: [number, number] = [0.25, 0.75];
-const FIELD_GAP_SHARE = 0.15;
-const SAME_SIZE_PT = 1;
-const MIN_GRID_FIELDS = 3;
+const TEXT_TYPES = new Set(["Body", "Content", "Subtitle"]);
+const BODY_TYPES = new Set(["Body", "Content"]);
+const FOOTER_TYPES = new Set(["Date", "Footer", "SlideNumber"]);
+/** A body at least this share of the slide's height holds items. */
+const LARGE_SHARE = 0.2;
+/** A text placeholder lower than this share of the slide's height is a field. */
+const SMALL_SHARE = 0.12;
+const SAME_PT = 4;
+/** Tie-breaks weigh this share of their weight. */
+const TIE = 0.001;
 
 export interface RolePlaceholder {
   /** Office.js placeholder type; null where unknown. */
   type: string | null;
-  /** Points; absent where the host gave none. */
+  /** Points; absent where the file gives none. */
   box?: Box;
 }
 
@@ -68,101 +95,158 @@ export interface RoleLayout {
   placeholders: readonly RolePlaceholder[];
 }
 
-const bottom = (box: Box) => box.top + box.height;
-const sideBySide = (a: Box, b: Box) =>
-  Math.min(bottom(a), bottom(b)) > Math.max(a.top, b.top) &&
-  (a.left + a.width <= b.left || b.left + b.width <= a.left);
+type Placed = RolePlaceholder & { type: string; box: Box };
 
-function features(
-  layout: RoleLayout,
-  slide: Size | null,
-): Map<LayoutRole, number> {
-  const scores = new Map<LayoutRole, number>();
-  const add = (roles: readonly LayoutRole[], weight: number) => {
-    for (const role of roles)
-      scores.set(role, (scores.get(role) ?? 0) + weight);
-  };
-  add(BY_TYPE[layout.type ?? ""] ?? [], WEIGHTS.type);
-  const of = (types: Set<string>) =>
-    layout.placeholders.filter((p) => p.type && types.has(p.type));
-  const title = of(TITLES)[0];
-  const isField = (p: RolePlaceholder) =>
-    !!slide && !!p.box && p.box.height < SMALL_FIELD_SHARE * slide.height;
-  const bodies = of(BODIES).filter((p) => !isField(p));
-  const fields = of(FIELDS).filter(isField);
-  if (bodies.length > 0) add(["bullets"], WEIGHTS.body);
-  const boxed = bodies.flatMap((p) => (p.box ? [p.box] : []));
-  if (boxed.some((a, i) => boxed.slice(i + 1).some((b) => sideBySide(a, b))))
-    add(["two_column"], WEIGHTS.twoBodies);
-  const sizes = new Map<string, number>();
-  for (const { box } of fields)
-    if (box) {
-      const key = `${Math.round(box.width / SAME_SIZE_PT)}x${Math.round(box.height / SAME_SIZE_PT)}`;
-      sizes.set(key, (sizes.get(key) ?? 0) + 1);
-    }
-  if ([...sizes.values()].some((count) => count >= MIN_GRID_FIELDS))
-    add(["agenda"], WEIGHTS.agendaGrid);
-  if (of(new Set(["Picture"])).length > 0) add(["picture"], WEIGHTS.picture);
-  if (of(new Set(["Chart", "Table"])).length > 0)
-    add(["content"], WEIGHTS.chartOrTable);
-  if (title && bodies.length === 0 && slide && title.box) {
-    const middle = (title.box.top + title.box.height / 2) / slide.height;
-    if (middle >= CENTRED_BAND[0] && middle <= CENTRED_BAND[1])
-      add(["title", "section", "closing"], WEIGHTS.bigTitle);
-    const under = fields.find(
-      (field) =>
-        field.box &&
-        field.box.top >= bottom(title.box!) - SAME_SIZE_PT &&
-        field.box.top - bottom(title.box!) <= FIELD_GAP_SHARE * slide.height,
+const right = (box: Box) => box.left + box.width;
+const bottom = (box: Box) => box.top + box.height;
+const across = (a: Box, b: Box) =>
+  Math.min(right(a), right(b)) - Math.max(a.left, b.left);
+const down = (a: Box, b: Box) =>
+  Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top);
+
+/** Three or more same-size small text placeholders, none above the title. */
+function agendaGrid(
+  placed: readonly Placed[],
+  title: Placed | undefined,
+  tall: number,
+): boolean {
+  const groups: Placed[][] = [];
+  for (const field of placed) {
+    if (
+      field === title ||
+      !TEXT_TYPES.has(field.type) ||
+      field.box.height >= SMALL_SHARE * tall
+    )
+      continue;
+    const group = groups.find(
+      ([first]) =>
+        Math.abs(first.box.height - field.box.height) <= SAME_PT &&
+        Math.abs(first.box.width - field.box.width) <= SAME_PT,
     );
-    // A subtitle under the title makes a title slide; a text field there a chapter's number or subline.
-    if (under)
-      add(
-        [under.type === "Subtitle" ? "title" : "section"],
-        WEIGHTS.fieldUnderTitle,
-      );
+    if (group) group.push(field);
+    else groups.push([field]);
   }
-  if (title && bodies.length === 0) add(["content"], WEIGHTS.default);
-  // Items need a body to go into, whatever the type says.
-  if (bodies.length === 0) {
-    scores.delete("bullets");
-    scores.delete("two_column");
+  const topics = groups
+    .filter((group) => group.length >= 3)
+    .sort((a, b) => b[0].box.width - a[0].box.width)[0];
+  return (
+    !!topics &&
+    !(title && topics.some((field) => field.box.top < title.box.top))
+  );
+}
+
+function scoresOf(
+  layout: RoleLayout,
+  slide: Size,
+  w: RoleWeights,
+): Record<LayoutRole, number> {
+  const tall = slide.height;
+  const placed = layout.placeholders.filter(
+    (p): p is Placed => !!p.type && !!p.box,
+  );
+  const hasTitle = layout.placeholders.some(
+    (p) => p.type && TITLES.has(p.type),
+  );
+  const title = placed.find((p) => TITLES.has(p.type));
+  const bodies = placed.filter(
+    (p) =>
+      p !== title &&
+      BODY_TYPES.has(p.type) &&
+      p.box.height >= LARGE_SHARE * tall,
+  );
+  const bigTitle =
+    !!title &&
+    (title.box.height >= 0.25 * tall ||
+      (title.box.top > 0.2 * tall && title.box.height >= 0.15 * tall));
+  // A body under a big title that is no larger than the title is its subline, not a body for items.
+  const realBodies = bodies.filter(
+    (body) => !(bigTitle && title && body.box.height <= title.box.height),
+  );
+  const twoBodies =
+    realBodies.length >= 2 &&
+    realBodies.some((a) =>
+      realBodies.some(
+        (b) =>
+          a !== b &&
+          down(a.box, b.box) > 0.5 * Math.min(a.box.height, b.box.height) &&
+          across(a.box, b.box) <= 0,
+      ),
+    );
+  const fields = placed.filter(
+    (p) => p !== title && TEXT_TYPES.has(p.type) && !realBodies.includes(p),
+  );
+  const centreTitle = layout.placeholders.some((p) => p.type === "CenterTitle");
+  const fieldUnderTitle =
+    !!title &&
+    !centreTitle &&
+    realBodies.length === 0 &&
+    fields.some(
+      (field) =>
+        field.box.top >= title.box.top + title.box.height * 0.5 &&
+        across(field.box, title.box) >
+          0.5 * Math.min(field.box.width, title.box.width),
+    );
+
+  const scores = Object.fromEntries(
+    LAYOUT_ROLES.map((role) => [role, 0]),
+  ) as Record<LayoutRole, number>;
+  const typeRoles = centreTitle
+    ? TYPE_ROLES.title
+    : (TYPE_ROLES[layout.type ?? ""] ?? {});
+  for (const [role, share] of Object.entries(typeRoles))
+    scores[role as LayoutRole] += w.type * share;
+  if (realBodies.length > 0) {
+    scores.bullets += w.body;
+    scores.agenda += w.body / 2;
   }
-  if (!title && bodies.length === 0 && fields.length === 0)
-    add(["blank"], WEIGHTS.default);
+  if (agendaGrid(placed, title, tall)) scores.agenda += w.agenda_grid;
+  if (twoBodies) scores.two_column += w.two_bodies;
+  if (bigTitle && realBodies.length === 0)
+    for (const role of ["title", "section", "closing"] as const)
+      scores[role] += w.big_title;
+  if (fieldUnderTitle) scores.section += w.field_under_title;
+  if (layout.placeholders.some((p) => p.type === "Picture")) {
+    scores.picture += w.picture;
+    for (const role of TEXT_ROLES) scores[role] -= w.picture;
+  }
+  if (layout.placeholders.some((p) => p.type === "Chart" || p.type === "Table"))
+    scores.content += w.chart_or_table;
+  if (hasTitle && realBodies.length === 0 && !bigTitle && fields.length === 0)
+    scores.content += w.free_area;
+  if (
+    !hasTitle &&
+    layout.placeholders.every((p) => !!p.type && FOOTER_TYPES.has(p.type))
+  )
+    scores.blank += w.type;
   return scores;
 }
 
-const best = (scores: ReadonlyMap<LayoutRole, number>) =>
-  LAYOUT_ROLES.reduce<LayoutRole | null>(
-    (winner, role) =>
-      (scores.get(role) ?? 0) > (winner ? (scores.get(winner) ?? 0) : 0)
-        ? role
-        : winner,
-    null,
-  );
+const isTitleTyped = (layout: RoleLayout) =>
+  layout.type === "title" ||
+  layout.placeholders.some((p) => p.type === "CenterTitle");
 
 /**
- * Each layout's role from its type and placeholder structure, in the master's order: between
- * title-like roles the first layout leans to title and the last one to closing. Null where nothing
- * points anywhere.
+ * Each layout's role from its type and placeholder structure, in the master's order: the first
+ * layout leans to title and the last title-typed one to closing, as tie-breaks only. Null where no
+ * role scores above zero, or without the slide size.
  */
 export function layoutRoles(
   layouts: readonly RoleLayout[],
   slide: Size | null,
+  weights: RoleWeights = roleWeights(),
 ): (LayoutRole | null)[] {
-  const scored = layouts.map((layout) => features(layout, slide));
-  const first = scored[0];
-  if (first && (first.get("title") ?? 0) > 0)
-    first.set("title", (first.get("title") ?? 0) + WEIGHTS.order);
-  const titleLike = scored
-    .map((scores, i) => ({ scores, i }))
-    .filter(({ scores }) => (scores.get("closing") ?? 0) > 0);
-  const last = titleLike.at(-1);
-  if (last && last.i > 0)
-    last.scores.set(
-      "closing",
-      (last.scores.get("closing") ?? 0) + WEIGHTS.order,
+  if (!slide) return layouts.map(() => null);
+  const lastTitleTyped = layouts.reduce(
+    (last, layout, i) => (isTitleTyped(layout) ? i : last),
+    -1,
+  );
+  return layouts.map((layout, index) => {
+    const scores = scoresOf(layout, slide, weights);
+    if (index === 0) scores.title += TIE * weights.order;
+    if (index === lastTitleTyped) scores.closing += TIE * weights.order;
+    const best = LAYOUT_ROLES.reduce((top, role) =>
+      scores[role] > scores[top] ? role : top,
     );
-  return scored.map(best);
+    return scores[best] > 0 ? best : null;
+  });
 }

@@ -12354,6 +12354,10 @@ pub struct MsOfficeAddinDefaultSettings {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
     pub powerpoint_limits: MsOfficeAddinPowerPointLimits,
+    /// How the PowerPoint pane gives layouts their roles. Users cannot change these.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub powerpoint_layout_roles: MsOfficeAddinPowerPointLayoutRoles,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Default, Facet, HeapSize)]
@@ -12401,7 +12405,9 @@ pub struct MsOfficeAddinCommentRowCaps {
 
 /// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
 /// 6 slide pictures per answer, 8 layouts per detail read, template pictures up to 256 KB each and
-/// 4096 KB together, inserted files up to 5120 KB and 45 s for a template file.
+/// 4096 KB together, inserted files up to 5120 KB, 45 s for a template file, 32 template copies
+/// per pane, a footer decided by more than 50 % of at least 3 slides, and design-tool footers of up
+/// to 200 characters.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
 #[serde(deny_unknown_fields)]
 pub struct MsOfficeAddinPowerPointLimits {
@@ -12422,11 +12428,20 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub kb_per_inserted_file: Option<u32>,
     /// Milliseconds `powerpoint_template_file` may take to read the deck and upload the file.
     pub template_file_timeout_ms: Option<u32>,
+    /// Template copies one pane remembers across chats, to upload an unchanged master once.
+    pub template_copies_per_pane: Option<u32>,
+    /// Slides of a master, on layouts with a footer placeholder, before their footers decide a new
+    /// slide's footer.
+    pub footer_evidence_slides: Option<u32>,
+    /// Percent of those slides that must carry a footer, or none, for it to be decided.
+    pub footer_majority_percent: Option<u32>,
+    /// Characters of a decided footer the design tools get as `deck.footer`.
+    pub characters_per_footer: Option<u32>,
 }
 
 impl MsOfficeAddinPowerPointLimits {
     /// Each key with its largest allowed value.
-    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 8] {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 12] {
         [
             ("changes_per_call", self.changes_per_call, 200),
             (
@@ -12456,9 +12471,73 @@ impl MsOfficeAddinPowerPointLimits {
                 self.template_file_timeout_ms,
                 600000,
             ),
+            (
+                "template_copies_per_pane",
+                self.template_copies_per_pane,
+                200,
+            ),
+            ("footer_evidence_slides", self.footer_evidence_slides, 200),
+            ("footer_majority_percent", self.footer_majority_percent, 99),
+            ("characters_per_footer", self.characters_per_footer, 2000),
         ]
     }
 }
+
+/// How the PowerPoint pane gives each layout its role from its type and placeholder structure.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointLayoutRoles {
+    #[serde(default)]
+    pub weights: MsOfficeAddinPowerPointLayoutRoleWeights,
+}
+
+/// Weights of the structure features, 0 to 100; unset keys keep the add-in's defaults. A
+/// deployment sets its design tools' own so the pane's roles agree with theirs.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointLayoutRoleWeights {
+    /// The layout's type, or a centred title.
+    #[serde(rename = "type")]
+    #[facet(rename = "type")]
+    pub layout_type: Option<u32>,
+    /// A large body placeholder: bullets, half for agenda.
+    pub body: Option<u32>,
+    /// Three or more same-size small text placeholders: agenda.
+    pub agenda_grid: Option<u32>,
+    /// Two large bodies side by side: two columns.
+    pub two_bodies: Option<u32>,
+    /// A large title and no body: title, section and closing.
+    pub big_title: Option<u32>,
+    /// A small field under the title and no body: section.
+    pub field_under_title: Option<u32>,
+    /// A picture placeholder: picture, and as much away from the text roles.
+    pub picture: Option<u32>,
+    /// A chart or table placeholder: content.
+    pub chart_or_table: Option<u32>,
+    /// A title over free space: content.
+    pub free_area: Option<u32>,
+    /// The tie-break toward title for the first layout and closing for the last title-typed one.
+    pub order: Option<u32>,
+}
+
+impl MsOfficeAddinPowerPointLayoutRoleWeights {
+    fn values(&self) -> [(&'static str, Option<u32>); 10] {
+        [
+            ("type", self.layout_type),
+            ("body", self.body),
+            ("agenda_grid", self.agenda_grid),
+            ("two_bodies", self.two_bodies),
+            ("big_title", self.big_title),
+            ("field_under_title", self.field_under_title),
+            ("picture", self.picture),
+            ("chart_or_table", self.chart_or_table),
+            ("free_area", self.free_area),
+            ("order", self.order),
+        ]
+    }
+}
+
+const MS_OFFICE_ADDIN_LAYOUT_ROLE_WEIGHT_MAX: u32 = 100;
 
 /// The longest label a comment starts with.
 const MS_OFFICE_ADDIN_COMMENT_LABEL_MAX: usize = 40;
@@ -12505,6 +12584,13 @@ impl MsOfficeAddinDefaultSettings {
                 ));
             }
         }
+        for (key, value) in self.powerpoint_layout_roles.weights.values() {
+            if value.is_some_and(|value| value > MS_OFFICE_ADDIN_LAYOUT_ROLE_WEIGHT_MAX) {
+                return Err(eyre!(
+                    "Microsoft Office add-in default setting `powerpoint_layout_roles.weights.{key}` must be between 0 and {MS_OFFICE_ADDIN_LAYOUT_ROLE_WEIGHT_MAX}."
+                ));
+            }
+        }
         Ok(())
     }
 }
@@ -12533,6 +12619,7 @@ impl Default for MsOfficeAddinDefaultSettings {
             comment_assistant_author: default_ms_office_addin_comment_assistant_author(),
             comment_writes: MsOfficeAddinCommentWriteSettings::default(),
             powerpoint_limits: MsOfficeAddinPowerPointLimits::default(),
+            powerpoint_layout_roles: MsOfficeAddinPowerPointLayoutRoles::default(),
         }
     }
 }

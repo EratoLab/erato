@@ -1336,6 +1336,11 @@ msgstr "将第 {position} 张幻灯片的版式设为 {layout}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layoutsOfMaster"
+msgstr "{layouts}（母版 {master}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "另有 {left} 项"
 

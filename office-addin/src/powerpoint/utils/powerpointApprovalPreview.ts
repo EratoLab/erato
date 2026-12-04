@@ -168,21 +168,38 @@ function layoutList(layouts: readonly { name: string }[]): string {
   );
 }
 
+/** In a deck with several masters, the layouts slides keep from their file name their master. */
+function ofMaster(
+  layouts: string,
+  masterId: string | undefined,
+  masters: ReadonlyMap<string, string>,
+): string {
+  if (masters.size < 2 || !masterId) return layouts;
+  const master = quote(masters.get(masterId) ?? "");
+  return t({
+    id: "officeAddin.powerpoint.changes.layoutsOfMaster",
+    message: `${layouts} (master ${master})`,
+  });
+}
+
 /** `short` leaves the titles out of the phrases for slides that go. */
 function phrase(
   op: DraftOp,
   positions: ReadonlyMap<string, number>,
   titles: ReadonlyMap<string, string | null>,
+  masters: ReadonlyMap<string, string>,
   short = false,
 ): string {
   switch (op.op) {
     case "insert_slides": {
       const place = where(op.anchor, positions);
-      const layout = op.layouts[0]?.name ?? "";
+      const masterId = op.layouts[0]?.masterId;
+      const first = op.layouts[0]?.name ?? "";
+      const layout = op.ownLayouts ? ofMaster(first, masterId, masters) : first;
       const title = op.file.titles.find(Boolean);
       const count = op.file.slideCount;
       if (count > 1 && op.ownLayouts) {
-        const layouts = layoutList(op.layouts);
+        const layouts = ofMaster(layoutList(op.layouts), masterId, masters);
         return title
           ? t({
               id: "officeAddin.powerpoint.changes.insertManyOwnLayouts",
@@ -462,8 +479,10 @@ export function powerpointApprovalPreview({
     ...notes.map(noteText),
     powerpointUndoText(undoSteps, mac),
   ].join(" ");
-  const full = ops.map((op) => phrase(op, positions, titles));
-  const short = ops.map((op) => phrase(op, positions, titles, true));
+  const full = ops.map((op) => phrase(op, positions, titles, deck.masters));
+  const short = ops.map((op) =>
+    phrase(op, positions, titles, deck.masters, true),
+  );
   const compose = (
     phrases: readonly string[],
     kept: ReadonlySet<number>,

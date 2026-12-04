@@ -26,8 +26,8 @@ export interface PowerPointAcceptedChange {
   undoSteps: number;
   /** Bytes of the files it inserts. */
   fileBytes: number;
-  /** By master id, for the slides it creates: the deck's footer and the footer kinds its slides carry. */
-  footers: Map<string, DeckFooters>;
+  /** For the slides it creates: their masters' footer decisions and the anchors' footers. */
+  footers: DeckFooters;
 }
 
 const MAX_ACCEPTED = 32;

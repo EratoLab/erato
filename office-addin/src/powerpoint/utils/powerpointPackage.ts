@@ -914,6 +914,8 @@ export interface PptxLayoutShape {
 }
 
 export interface PptxLayout {
+  /** The layout's part name in the package. */
+  part: string;
   name: string;
   /** <p:sldLayout type>, "cust" where absent. */
   type: string;
@@ -1066,6 +1068,7 @@ export async function readPptxLayouts(
       const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
       const hf = child(layoutRoot, P, "hf") ?? child(masterRoot, P, "hf");
       layouts.set(layoutEntry.getAttribute("id")!, {
+        part: layoutRel.target,
         ...layoutHead(layoutRoot),
         showMasterShapes: !isFalse(layoutRoot.getAttribute("showMasterSp")),
         shownFooters: hf
@@ -1205,6 +1208,34 @@ export async function readPptxSlide(
     unmodeled: context.unmodeled,
     shapes,
   };
+}
+
+export interface PptxSlidePlaceholder {
+  /** Office.js placeholder type. */
+  type: string;
+  text: string;
+  hasField: boolean;
+}
+
+/** A slide's top-level placeholders in tree order. */
+export async function readPptxSlidePlaceholders(
+  zip: OfficeZip,
+  part: string,
+): Promise<PptxSlidePlaceholder[]> {
+  const root = (await readXml(zip, part)).documentElement;
+  const tree = path(root, [P, "cSld"], [P, "spTree"]);
+  return children(tree, P, "sp").flatMap((sp) => {
+    const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
+    if (!ph) return [];
+    const base = PLACEHOLDER_TYPES[ph.getAttribute("type") ?? "obj"];
+    const type =
+      ph.getAttribute("orient") === "vert"
+        ? (VERTICAL_TYPES[base] ?? base)
+        : base;
+    return [
+      { type: type ?? "Unsupported", ...textBody(child(sp, P, "txBody")) },
+    ];
+  });
 }
 
 async function readNotes(

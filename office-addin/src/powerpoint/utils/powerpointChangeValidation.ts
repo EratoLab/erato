@@ -12,6 +12,7 @@ import {
   readPptxSlide,
   readPptxSlideLayouts,
   readPptxSlideList,
+  readPptxSlidePlaceholders,
   sameLayoutTwin,
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
@@ -23,6 +24,7 @@ import {
   validateShapeChange,
 } from "./powerpointShapeChanges";
 import {
+  capText,
   failed,
   normalizePowerPointText,
   readEach,
@@ -49,6 +51,7 @@ import type { TemplateCopy } from "./powerpointTemplateTool";
 
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
+const MAX_NAME_CHARACTERS = 60;
 
 export interface DeckSlide {
   id: string;
@@ -67,6 +70,8 @@ export interface DeckLayout {
 export interface DeckState {
   slides: DeckSlide[];
   layouts: Map<string, DeckLayout>;
+  /** Master names by id. */
+  masters: Map<string, string>;
   /** Layouts per master id. */
   layoutCounts: Map<string, number>;
   slideSize: Size | null;
@@ -121,7 +126,7 @@ export async function readDeckState(
       "items/id,items/layout/id,items/slideMaster/id",
     );
     await context.sync();
-    const { layouts } = await readAllLayouts(context);
+    const { masters, layouts } = await readAllLayouts(context);
     const [size] = await readEach(context, [presentation], (p) => {
       const setup = p.pageSetup.load("slideWidth,slideHeight");
       return () => ({
@@ -147,6 +152,7 @@ export async function readDeckState(
           { id: layout.id, name: layout.name, masterId: master.id },
         ]),
       ),
+      masters: new Map(masters.map((master) => [master.id, master.name])),
       layoutCounts,
       slideSize: size && !failed(size) ? size : null,
     };
@@ -163,6 +169,8 @@ export interface DraftFile {
   slideSize: Size | null;
   /** Each slide's layout as the file names it; empty where it could not be read. */
   layouts: (PptxSlideLayoutRef | null)[];
+  /** Each slide's placeholder types (Office.js wording); null where the slide could not be read. */
+  placeholders: (string[] | null)[];
 }
 
 export type FileCheck =
@@ -205,6 +213,7 @@ export async function checkGeneratedFile(
       .map(({ part }) => part);
     const layouts = await readPptxSlideLayouts(zip, parts).catch(() => []);
     const titles: string[] = [];
+    const placeholders: (string[] | null)[] = [];
     for (const part of parts) {
       const slide = await readPptxSlide(zip, part).catch(() => null);
       const title = slide?.shapes.find(
@@ -212,6 +221,12 @@ export async function checkGeneratedFile(
           shape.placeholder === "title" || shape.placeholder === "ctrTitle",
       )?.text;
       titles.push(title ? firstLine(title) : "");
+      placeholders.push(
+        await readPptxSlidePlaceholders(zip, part).then(
+          (list) => list.map(({ type }) => type),
+          () => null,
+        ),
+      );
     }
     return {
       ok: true,
@@ -224,6 +239,7 @@ export async function checkGeneratedFile(
         titles,
         slideSize,
         layouts,
+        placeholders,
       },
     };
   } catch {
@@ -235,6 +251,14 @@ export interface LayoutRef {
   id: string;
   name: string;
   masterId: string;
+}
+
+/** A deck layout as the presentation file has it. */
+export interface DeckFileLayout {
+  part: string;
+  sldLayoutId: string;
+  name: string;
+  twin: PptxLayoutTwin;
 }
 
 export interface DraftFill {
@@ -384,17 +408,17 @@ export function validatePowerPointChanges({
   files,
   targets = { slides: new Map(), ranges: new Map() },
   templates = [],
-  layoutTwins = new Map(),
+  deckFile = new Map(),
 }: {
   changes: readonly PowerPointChange[];
   deck: DeckState;
   analyses: ReadonlyMap<string, LayoutAnalysis>;
   files: ReadonlyMap<string, FileCheck>;
   targets?: EditTargets;
-  /** The template copies of this chat, the latest first. */
+  /** The template copies this pane made, the latest first. */
   templates?: readonly TemplateCopy[];
-  /** Each deck layout's twin from the presentation file, by layout id. */
-  layoutTwins?: ReadonlyMap<string, PptxLayoutTwin>;
+  /** Each deck layout as the presentation file has it, by layout id. */
+  deckFile?: ReadonlyMap<string, DeckFileLayout>;
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
@@ -506,9 +530,30 @@ export function validatePowerPointChanges({
       file.layouts.every((own) => !!own && sameLayoutTwin(own.twin, twin))
     );
   };
+  const masterName = (id: string | undefined) =>
+    `"${capText(deck.masters.get(id ?? "") ?? "", MAX_NAME_CHARACTERS)}"`;
+  /** Deck layouts by what a file slide names: layout part, sldLayoutId and name, as a copy keeps them. */
+  const sameLayout = new Map<string, string>();
+  const refKey = (part: string, sldLayoutId: string | null, name: string) =>
+    `${part}|${sldLayoutId ?? ""}|${name}`;
+  for (const [id, own] of deckFile)
+    sameLayout.set(refKey(own.part, own.sldLayoutId, own.name), id);
+  for (const copy of templates)
+    for (const [part, own] of copy.layouts) {
+      const key = refKey(part, own.sldLayoutId, own.name);
+      if (!sameLayout.has(key)) sameLayout.set(key, own.liveId);
+    }
+  const twinOf = new Map(
+    [...deckFile].map(([id, own]) => [id, own.twin] as const),
+  );
+  for (const copy of templates)
+    for (const own of copy.layouts.values())
+      if (!twinOf.has(own.liveId)) twinOf.set(own.liveId, own.twin);
   /**
-   * Each file slide's deck layout: by the template copy the file was built on (same layout parts,
-   * ids and names), else by its twin among the master's layouts, refused where that is not one.
+   * Each file slide's deck layout: the one it was built on, found by the layout part, id and name
+   * the open deck's file or this pane's template copy keeps, whichever master it is on; else its
+   * single twin among the anchor's master's layouts. Refused where that is not one layout of the
+   * anchor's master.
    */
   const ownLayoutsOf = (
     file: DraftFile,
@@ -516,72 +561,84 @@ export function validatePowerPointChanges({
     path: string,
   ): { layouts: LayoutRef[]; twinned: boolean } | undefined => {
     const refs = file.layouts;
-    const complete = refs.length === file.slideCount;
-    const copy = templates.find(
-      (item) =>
-        item.master.id === masterId &&
-        complete &&
-        refs.every((ref) => {
-          const own = ref && item.layouts.get(ref.part);
-          return (
-            !!own &&
-            own.sldLayoutId === ref.sldLayoutId &&
-            own.name === ref.twin.name
-          );
-        }),
-    );
-    const twinOf = new Map(layoutTwins);
-    for (const layout of copy?.layouts.values() ?? [])
-      if (!twinOf.has(layout.liveId)) twinOf.set(layout.liveId, layout.twin);
     const masterLayouts = [...deck.layouts.values()].filter(
       (layout) => layout.masterId === masterId,
     );
-    const twinsOf = (twin: PptxLayoutTwin) =>
-      masterLayouts.filter((layout) => {
+    const twinsOf = (twin: PptxLayoutTwin, among = masterLayouts) =>
+      among.filter((layout) => {
         const own = twinOf.get(layout.id);
         return !!own && sameLayoutTwin(twin, own);
       });
-    if (!copy && twinOf.size === 0) {
+    if (twinOf.size === 0) {
       add(
         path,
         "invalid",
-        "The presentation file was not read, so the file's slides cannot be matched to this master's layouts: give applyLayoutId.",
+        templates.length === 0 && refs.some((ref) => ref?.sldLayoutId)
+          ? "The presentation file was not read, and this pane does not know the template file the slides were built on (made before the pane reloaded?): call powerpoint_template_file again, which needs no rebuild of the slides, or give applyLayoutId."
+          : "The presentation file was not read, so the file's slides cannot be matched to this master's layouts: give applyLayoutId.",
       );
       return undefined;
     }
     const layouts: LayoutRef[] = [];
-    let allTwinned = complete;
+    let allTwinned = refs.length === file.slideCount;
     for (let k = 0; k < file.slideCount; k++) {
       const ref = refs[k] ?? null;
       const slide = `Slide ${k + 1} of the file`;
-      const name = ref ? `"${ref.twin.name}"` : "";
-      if (copy && ref) {
-        const layout = deck.layouts.get(copy.layouts.get(ref.part)!.liveId);
-        if (!layout || layout.masterId !== masterId) {
-          add(
-            path,
-            "layout_not_found",
-            `${slide} is on layout ${name}, which this master no longer has: call powerpoint_template_file again and build the slides on its file, or give applyLayoutId.`,
-          );
-          return undefined;
-        }
-        layouts.push(layout);
-        const twins = twinsOf(ref.twin);
-        if (twins.length !== 1 || twins[0] !== layout) allTwinned = false;
-        continue;
-      }
-      const matches = ref ? twinsOf(ref.twin) : [];
-      if (!ref || matches.length !== 1) {
+      if (!ref) {
         add(
           path,
           "invalid",
-          !ref
-            ? `${slide} names no layout: build the slides on powerpoint_template_file's file, or give applyLayoutId.`
-            : `${slide} is on layout ${name}, which matches ${matches.length} layouts of this master; build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
+          `${slide} names no layout: build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
         );
         return undefined;
       }
-      layouts.push(matches[0]);
+      const name = `"${capText(ref.twin.name, MAX_NAME_CHARACTERS)}"`;
+      const builtOnId = sameLayout.get(
+        refKey(ref.part, ref.sldLayoutId, ref.twin.name),
+      );
+      const builtOn = builtOnId ? deck.layouts.get(builtOnId) : undefined;
+      const elsewhere = builtOn
+        ? builtOn.masterId !== masterId
+          ? builtOn.masterId
+          : null
+        : (() => {
+            const others = twinsOf(ref.twin, [...deck.layouts.values()]);
+            return others.length > 0 &&
+              others.every((layout) => layout.masterId !== masterId)
+              ? others[0].masterId
+              : null;
+          })();
+      if (elsewhere) {
+        add(
+          path,
+          "other_master",
+          `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, and the slide the new slides follow is on the master ${masterName(masterId)}: place them after a slide on ${masterName(elsewhere)}, or build them on powerpoint_template_file's file for ${masterName(masterId)}.`,
+        );
+        return undefined;
+      }
+      if (builtOnId && !builtOn) {
+        add(
+          path,
+          "layout_not_found",
+          `${slide} is on layout ${name}, which this master no longer has: call powerpoint_template_file again and build the slides on its file, or give applyLayoutId.`,
+        );
+        return undefined;
+      }
+      const twins = twinsOf(ref.twin);
+      if (builtOn) {
+        layouts.push(builtOn);
+        if (twins.length !== 1 || twins[0] !== builtOn) allTwinned = false;
+        continue;
+      }
+      if (twins.length !== 1) {
+        add(
+          path,
+          "invalid",
+          `${slide} is on layout ${name}, which matches ${twins.length} layouts of this master; build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
+        );
+        return undefined;
+      }
+      layouts.push(twins[0]);
     }
     return { layouts, twinned: allTwinned };
   };

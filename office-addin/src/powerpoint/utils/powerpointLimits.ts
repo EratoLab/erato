@@ -11,6 +11,10 @@ const LIMITS = {
   kb_template_pictures_total: { fallback: 4096, max: 10240 },
   kb_per_inserted_file: { fallback: 5120, max: 51200 },
   template_file_timeout_ms: { fallback: 45000, max: 600000 },
+  template_copies_per_pane: { fallback: 32, max: 200 },
+  footer_evidence_slides: { fallback: 3, max: 200 },
+  footer_majority_percent: { fallback: 50, max: 99 },
+  characters_per_footer: { fallback: 200, max: 2000 },
 } as const;
 
 export type PowerPointLimit = keyof typeof LIMITS;

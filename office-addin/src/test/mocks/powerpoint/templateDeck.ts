@@ -94,6 +94,8 @@ export interface TemplateDeckLayout {
 export interface TemplateDeckOptions {
   /** Footer text per slide of the first master, in deck order; null: no footer placeholder. */
   footers?: (string | null)[];
+  /** Slides (0-based) whose footer is a date field showing its text. */
+  fieldFooters?: number[];
   /** Bytes of the first master's background photo. */
   photoBytes?: number;
   /** Bytes of the EMF logo on the content layout. */
@@ -172,7 +174,13 @@ export function templateDeckParts(
   options: TemplateDeckOptions = {},
 ): Map<string, Uint8Array> {
   const {
-    footers = ["Fictive board · Q3", "Fictive board · Q3", "Draft", null],
+    footers = [
+      "Fictive board · Q3",
+      "Fictive board · Q3",
+      "Draft",
+      "Fictive board · Q3",
+      null,
+    ],
     photoBytes = 600 * 1024,
     emfBytes = 40 * 1024,
     layouts = DEFAULT_LAYOUTS,
@@ -444,7 +452,16 @@ export function templateDeckParts(
           null,
           `${SECRET_TEXTS[0]} ${n}`,
         ),
-        ...(footer === null ? [] : [footerPlaceholder(4, footer)]),
+        ...(footer === null
+          ? []
+          : options.fieldFooters?.includes(i)
+            ? [
+                footerPlaceholder(4, "").replace(
+                  '<a:p><a:pPr algn="l"/></a:p>',
+                  `<a:p><a:fld id="{00000000-0000-0000-0000-00000000000F}" type="datetime1"><a:t>${footer}</a:t></a:fld></a:p>`,
+                ),
+              ]
+            : [footerPlaceholder(4, footer)]),
       ])}</p:cSld></p:sld>`,
     );
     text(

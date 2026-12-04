@@ -45,6 +45,24 @@ interface OfficeAddinPowerPointLimits {
   kb_template_pictures_total?: number;
   kb_per_inserted_file?: number;
   template_file_timeout_ms?: number;
+  template_copies_per_pane?: number;
+  footer_evidence_slides?: number;
+  footer_majority_percent?: number;
+  characters_per_footer?: number;
+}
+
+/** Weights of the structure features that give a layout its role; see powerpointLayoutRoles. */
+interface OfficeAddinPowerPointLayoutRoleWeights {
+  type?: number;
+  body?: number;
+  agenda_grid?: number;
+  two_bodies?: number;
+  big_title?: number;
+  field_under_title?: number;
+  picture?: number;
+  chart_or_table?: number;
+  free_area?: number;
+  order?: number;
 }
 
 interface OfficeAddinDefaultSettings {
@@ -65,6 +83,9 @@ interface OfficeAddinDefaultSettings {
   comment_writes?: OfficeAddinCommentWriteSettings;
   /** Unset keys keep the pane's defaults; see powerpointLimits. */
   powerpoint_limits?: OfficeAddinPowerPointLimits;
+  powerpoint_layout_roles?: {
+    weights?: OfficeAddinPowerPointLayoutRoleWeights;
+  };
 }
 
 interface Window {

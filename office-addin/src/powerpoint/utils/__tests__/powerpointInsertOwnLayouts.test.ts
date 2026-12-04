@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_LAYOUTS,
   MASTER_1,
+  MASTER_2,
   placeholder,
   templateDeck,
 } from "../../../test/mocks/powerpoint/templateDeck";
@@ -37,6 +38,7 @@ import {
 
 import type {
   FakeDeck,
+  FakeShape,
   FakeSlide,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { TemplateDeckLayout } from "../../../test/mocks/powerpoint/templateDeck";
@@ -71,16 +73,35 @@ beforeEach(() => {
 });
 afterEach(() => removeFakePowerPoint());
 
+/** Another template's copy of the layouts: the same names and placeholders, other ids. */
+const OTHER_IDS = 50;
+const elsewhere = (layouts: TemplateDeckLayout[]) =>
+  layouts.map((layout) => ({
+    ...layout,
+    sldLayoutId: layout.sldLayoutId + OTHER_IDS,
+  }));
+
 /** The open deck: two slides on the fictive master, its saved file the same master. */
 async function openDeck({
   layouts = DEFAULT_LAYOUTS,
   landsOn = BUILT_ON,
-}: { layouts?: TemplateDeckLayout[]; landsOn?: number[] } = {}) {
+  otherTemplate = false,
+  liveShapes = {},
+}: {
+  layouts?: TemplateDeckLayout[];
+  landsOn?: number[];
+  /** The slides are built on another template with the same layouts. */
+  otherTemplate?: boolean;
+  /** Live placeholders by layout name. */
+  liveShapes?: Record<string, FakeShape[]>;
+} = {}) {
   const generated = await templateDeck({
     photoBytes: 1000,
     footers: ["Fictive board", "Fictive board", "Fictive board", null],
-    slideLayouts: BUILT_ON,
-    layouts,
+    slideLayouts: otherTemplate
+      ? BUILT_ON.map((id) => id + OTHER_IDS)
+      : BUILT_ON,
+    layouts: otherTemplate ? elsewhere(layouts) : layouts,
   });
   const deck: FakeDeck = {
     masters: [
@@ -90,7 +111,7 @@ async function openDeck({
         layouts: layouts.map((layout) => ({
           id: live(layout.sldLayoutId),
           name: layout.name,
-          shapes: [],
+          shapes: liveShapes[layout.name] ?? [],
         })),
       },
     ],
@@ -132,9 +153,30 @@ const insert = {
   applyLayoutId: null,
 };
 
+/** The deck's second master, as the fictive file has it, with one slide on it. */
+const AURORA_ID = `${MASTER_2}#5102`;
+function withAurora(deck: FakeDeck) {
+  deck.masters!.push({
+    id: AURORA_ID,
+    name: "Fictive Aurora",
+    layouts: [
+      { id: live(2147483661), name: "Aurora Title", shapes: [] },
+      { id: live(2147483662), name: "Aurora Content", shapes: [] },
+    ],
+  });
+  deck.slides.push({
+    id: "300#3",
+    layout: "Aurora Content",
+    layoutId: live(2147483662),
+    masterId: AURORA_ID,
+    shapes: [titleShape("Existing on Aurora")],
+  });
+}
+
 async function submit(
   download: FileDownloader,
   chatId = "c1",
+  change: Record<string, unknown> = insert,
 ): Promise<ClientToolExecutionResult> {
   return createPowerPointSubmissionExecutor({
     support: MAC,
@@ -144,7 +186,7 @@ async function submit(
     identity: () => "https://files.example/fictive.pptx",
     mac: () => true,
   })(
-    { intent: "Add the board briefing", changes: [insert] },
+    { intent: "Add the board briefing", changes: [change] },
     { toolCallId: "call-1", messageId: "m1", chatId },
   );
 }
@@ -220,8 +262,22 @@ describe("insert_slides with applyLayoutId null", () => {
     expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
   });
 
-  it("maps a file not built on a copy by its twins among the master's layouts", async () => {
+  it("maps slides built on the deck's template by the deck's own file, after the pane forgot its copies", async () => {
     const { deck, download } = await openDeck();
+    installFakePowerPoint(deck);
+    const staged = receipt(await submit(download, "another-chat"));
+    expect(staged.undo_steps).toBe(1);
+    const done = applied(await apply());
+    expect(done.slides?.map((slide) => slide.layout)).toEqual([
+      "Title Slide",
+      "Title and Content",
+      "Section Header",
+      "Closing",
+    ]);
+  });
+
+  it("maps a file built on another template by its twins among the master's layouts", async () => {
+    const { deck, download } = await openDeck({ otherTemplate: true });
     installFakePowerPoint(deck);
     const staged = receipt(await submit(download, "another-chat"));
     expect(staged.undo_steps).toBe(1);
@@ -246,6 +302,7 @@ describe("insert_slides with applyLayoutId null", () => {
     };
     const { deck, download } = await openDeck({
       layouts: [...DEFAULT_LAYOUTS, twin],
+      otherTemplate: true,
     });
     const host = installFakePowerPoint(deck);
     const answer = await submit(download, "another-chat");
@@ -268,8 +325,31 @@ describe("insert_slides with applyLayoutId null", () => {
       ...DEFAULT_LAYOUTS[2],
       sldLayoutId: 2147483659,
     };
+    const section: FakeShape[] = [
+      {
+        id: "2",
+        name: "Title 1",
+        type: "Placeholder",
+        role: "Title",
+        left: 80,
+        top: 200,
+        width: 800,
+        height: 120,
+      },
+      {
+        id: "3",
+        name: "Text Placeholder 2",
+        type: "Placeholder",
+        role: "Body",
+        left: 80,
+        top: 330,
+        width: 800,
+        height: 60,
+      },
+    ];
     const { deck, download } = await openDeck({
       layouts: [...DEFAULT_LAYOUTS, twin],
+      liveShapes: { "Section Header": section },
     });
     installFakePowerPoint(deck);
     await makeTemplate();
@@ -314,6 +394,39 @@ describe("insert_slides with applyLayoutId null", () => {
         },
       ],
     });
+  });
+
+  it("refuses slides built on one master's template after a slide on another master, naming both", async () => {
+    const { deck, download } = await openDeck();
+    withAurora(deck);
+    const host = installFakePowerPoint(deck);
+    await makeTemplate();
+    const answer = await submit(download, "c1", {
+      ...insert,
+      afterSlideId: "300#3",
+    });
+    expect(answer).toMatchObject({
+      ok: false,
+      validationErrors: [
+        {
+          path: "/changes/0/fileId",
+          code: "other_master",
+          message:
+            'Slide 1 of the file is built on layout "Title Slide" of the master "Fictive Nordwind", and the slide the new slides follow is on the master "Fictive Aurora": place them after a slide on "Fictive Nordwind", or build them on powerpoint_template_file\'s file for "Fictive Aurora".',
+        },
+      ],
+    });
+    expect(host.inserts).toEqual([]);
+  });
+
+  it("names the master of the layouts on the card where the deck has several", async () => {
+    const { deck, download } = await openDeck();
+    withAurora(deck);
+    installFakePowerPoint(deck);
+    const staged = receipt(await submit(download, "another-chat"));
+    expect((staged.approval_preview as { summary: string }).summary).toContain(
+      "each on its own layout: Title Slide, Title and Content, Section Header, Closing (master Fictive Nordwind)",
+    );
   });
 
   it("lists the layouts an insert added to the master", async () => {

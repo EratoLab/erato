@@ -4180,7 +4180,85 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.agenda_grid": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.big_title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.body": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.chart_or_table": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.field_under_title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.free_area": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.order": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.picture": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.two_bodies": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.type": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "integrations.ms_office.addin.default_settings.powerpoint_limits.changes_per_call": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.characters_per_footer": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.footer_evidence_slides": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.footer_majority_percent": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
@@ -4217,6 +4295,12 @@
     "stability": "unreviewed"
   },
   "integrations.ms_office.addin.default_settings.powerpoint_limits.slides_per_inserted_file": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_limits.template_copies_per_pane": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
