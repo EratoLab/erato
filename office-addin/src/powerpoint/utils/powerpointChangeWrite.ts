@@ -13,6 +13,7 @@ import {
 } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
+import { fitWrites } from "./powerpointPlanFit";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
 import {
@@ -736,6 +737,16 @@ export async function writePowerPointChange(
               if (!shape || fill.text === "") continue;
               shape.proxy.textFrame.textRange.text = fill.text;
               queued += 1;
+              const { size, box } = fitWrites(fill.fit);
+              if (size !== undefined)
+                shape.proxy.textFrame.textRange.font.size = size;
+              if (box)
+                Object.assign(shape.proxy, {
+                  left: box.left,
+                  top: box.top,
+                  width: box.width,
+                  height: box.height,
+                });
             }
           }
           queued += queueShapeWrites(draft, recheck.targets);

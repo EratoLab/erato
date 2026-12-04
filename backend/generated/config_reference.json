@@ -4186,6 +4186,36 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_size_share_permille": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_small_text_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_text_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_title_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.slack_lines": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.agenda_grid": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.11.0",

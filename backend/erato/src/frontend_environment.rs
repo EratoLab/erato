@@ -1074,6 +1074,7 @@ fn build_frontend_environment_with(
         let comment_writes = &default_settings.comment_writes;
         let powerpoint_limits = &default_settings.powerpoint_limits;
         let role_weights = &default_settings.powerpoint_layout_roles.weights;
+        let powerpoint_fit = &default_settings.powerpoint_fit;
         let word_apply_host = |policy: MsOfficeAddinWordApplyPolicy| {
             serde_json::json!({
                 "in_place": policy.in_place,
@@ -1120,6 +1121,13 @@ fn build_frontend_environment_with(
                     "footer_evidence_slides": powerpoint_limits.footer_evidence_slides,
                     "footer_majority_percent": powerpoint_limits.footer_majority_percent,
                     "characters_per_footer": powerpoint_limits.characters_per_footer,
+                },
+                "powerpoint_fit": {
+                    "min_title_pt": powerpoint_fit.min_title_pt,
+                    "min_text_pt": powerpoint_fit.min_text_pt,
+                    "min_small_text_pt": powerpoint_fit.min_small_text_pt,
+                    "min_size_share_permille": powerpoint_fit.min_size_share_permille,
+                    "slack_lines": powerpoint_fit.slack_lines,
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2788,6 +2796,13 @@ mod tests {
                     "footer_majority_percent": null,
                     "characters_per_footer": null,
                 },
+                "powerpoint_fit": {
+                    "min_title_pt": null,
+                    "min_text_pt": null,
+                    "min_small_text_pt": null,
+                    "min_size_share_permille": null,
+                    "slack_lines": null,
+                },
                 "powerpoint_layout_roles": {
                     "weights": {
                         "type": null,
@@ -2826,6 +2841,8 @@ mod tests {
         default_settings.powerpoint_limits.kb_per_inserted_file = Some(8192);
         default_settings.powerpoint_limits.footer_evidence_slides = Some(5);
         default_settings.powerpoint_layout_roles.weights.layout_type = Some(4);
+        default_settings.powerpoint_fit.min_title_pt = Some(18);
+        default_settings.powerpoint_fit.slack_lines = Some(0);
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
@@ -2863,6 +2880,13 @@ mod tests {
                     "footer_evidence_slides": 5,
                     "footer_majority_percent": null,
                     "characters_per_footer": null,
+                },
+                "powerpoint_fit": {
+                    "min_title_pt": 18,
+                    "min_text_pt": null,
+                    "min_small_text_pt": null,
+                    "min_size_share_permille": null,
+                    "slack_lines": 0,
                 },
                 "powerpoint_layout_roles": {
                     "weights": {

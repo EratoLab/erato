@@ -1376,6 +1376,11 @@ msgstr "将第 {position} 张幻灯片移至开头"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.fitted"
+msgstr "{count, plural, other {超出文本框的文字将获得更大的文本框或更小的字号（# 个占位符）。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.footer"
 msgstr "新幻灯片使用演示文稿幻灯片所带的页脚。"
 

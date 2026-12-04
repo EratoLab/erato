@@ -735,6 +735,22 @@ const CONTENT_FRAME = {
 };
 
 describe("layout frames and placeholder keys", () => {
+  it("gives each text placeholder its size and about what it holds there", async () => {
+    const { layouts } = await detail(aurelisDeck(), [CONTENT_LAYOUT_ID]);
+    const title = (
+      layouts[0] as unknown as {
+        placeholders: {
+          key: string;
+          textPt?: number;
+          capacity?: { lines: number; chars: number };
+        }[];
+      }
+    ).placeholders.find((placeholder) => placeholder.key === "title");
+    expect(title?.textPt).toBe(18);
+    expect(title?.capacity?.lines).toBeGreaterThanOrEqual(1);
+    expect(title?.capacity?.chars).toBeGreaterThan(40);
+  });
+
   it("puts the footer the deck's slides carry into the frame's footer zone, never the layout's own text", async () => {
     const footer = (sldId: number, text: string) => ({
       sldId,

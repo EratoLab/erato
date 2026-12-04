@@ -889,6 +889,36 @@ function placeholderKey(type: string, idx: number): string {
   return idx > 0 ? `idx:${idx}` : type;
 }
 
+/**
+ * The text style a slide's placeholder inherits at its first paragraph level, resolved along
+ * PowerPoint's chain: the layout placeholder's list style, its master placeholder's, the master's
+ * title, body or other style, the presentation's default text style. Points throughout.
+ */
+export interface PptxTextStyle {
+  size: number;
+  bold: boolean;
+  /** All capitals (cap="all"). */
+  caps: boolean;
+  /** The latin typeface with theme fonts resolved; null where the chain names none. */
+  face: string | null;
+  lineSpacing: { share: number } | { points: number };
+  /** Space before a paragraph after the first. */
+  spaceBefore: { share: number } | { points: number } | null;
+  /** The paragraphs' left margin (marL). */
+  marginLeft: number;
+  insets: { left: number; top: number; right: number; bottom: number };
+  anchor: "t" | "ctr" | "b";
+  wrap: boolean;
+  /**
+   * "shrink" (normAutofit) scales only by a fontScale the template wrote, since an add-in write
+   * does not make PowerPoint recompute it; "grow" (spAutoFit) lets the box take the text's height.
+   */
+  autofit:
+    | { kind: "none" }
+    | { kind: "shrink"; fontScale: number | null; lineReduction: number | null }
+    | { kind: "grow" };
+}
+
 export interface PptxLayoutShape {
   id: string;
   name: string;
@@ -897,7 +927,8 @@ export interface PptxLayoutShape {
   /**
    * `idx` is <p:ph idx>, 0 where absent as OOXML defaults it; `xmlType` is <p:ph type>, "obj" where
    * absent. `text`: the placeholder's own text where it holds no field: a footer's or date's in
-   * full, any other's prompt cut to MAX_OWN_TEXT_CHARACTERS.
+   * full, any other's prompt cut to MAX_OWN_TEXT_CHARACTERS. `style`: text placeholders' inherited
+   * text style, where the layout was read with its master.
    */
   placeholder?: {
     type: string;
@@ -905,6 +936,7 @@ export interface PptxLayoutShape {
     idx: number;
     xmlType: string;
     text?: string;
+    style?: PptxTextStyle;
   };
   /** Points; a placeholder without its own position has its master placeholder's. */
   box?: { left: number; top: number; width: number; height: number };
@@ -956,9 +988,163 @@ const masterFamily = (type: string) =>
       ? type
       : "Body";
 
+const EMU_PER_PT = 12700;
+const DEFAULT_INSETS = { left: 7.2, top: 3.6, right: 7.2, bottom: 3.6 };
+/** Placeholders that hold no text of their own: pictures, charts, tables, media, diagrams. */
+const NO_TEXT_XML_TYPES = new Set([
+  "pic",
+  "chart",
+  "tbl",
+  "clipArt",
+  "dgm",
+  "media",
+  "sldImg",
+]);
+/** What a master contributes to its layouts' text styles. */
+interface MasterContext {
+  root: Element;
+  theme: PptxTheme | null;
+  defaultTextStyle: Element | null;
+}
+
+const spacing = (
+  el: Element | null,
+): { share: number } | { points: number } | undefined => {
+  const pct = numberAttribute(child(el, A, "spcPct"), "val");
+  if (pct !== null) return { share: pct / 100000 };
+  const pts = numberAttribute(child(el, A, "spcPts"), "val");
+  return pts !== null ? { points: pts / 100 } : undefined;
+};
+
+const isTrue = (value: string | null) => value === "1" || value === "true";
+
+/** The first defined value along the chain. */
+function first<T>(
+  chain: readonly (Element | null)[],
+  read: (el: Element) => T | undefined | null,
+): T | undefined {
+  for (const el of chain) {
+    if (!el) continue;
+    const value = read(el);
+    if (value !== undefined && value !== null) return value;
+  }
+  return undefined;
+}
+
+/** A layout placeholder's master placeholder: same kind, the same idx first. */
+function masterPlaceholder(
+  masterRoot: Element,
+  type: string,
+  idx: number,
+): Element | null {
+  const family = masterFamily(type);
+  const candidates = children(
+    path(masterRoot, [P, "cSld"], [P, "spTree"]),
+    P,
+    "sp",
+  ).filter((sp) => {
+    const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
+    const own = PLACEHOLDER_TYPES[ph?.getAttribute("type") ?? "obj"];
+    return !!ph && !!own && masterFamily(own) === family;
+  });
+  return (
+    candidates.find(
+      (sp) =>
+        (numberAttribute(
+          path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]),
+          "idx",
+        ) ?? 0) === idx,
+    ) ??
+    candidates[0] ??
+    null
+  );
+}
+
+function textStyleOf(
+  layoutPlaceholder: Element,
+  type: string,
+  idx: number,
+  master: MasterContext,
+): PptxTextStyle {
+  const masterSp = masterPlaceholder(master.root, type, idx);
+  const family = masterFamily(type);
+  const txStyle = child(
+    child(master.root, P, "txStyles"),
+    P,
+    family === "Title"
+      ? "titleStyle"
+      : family === "Body"
+        ? "bodyStyle"
+        : "otherStyle",
+  );
+  const level = (list: Element | null) => child(list, A, "lvl1pPr");
+  const levels = [
+    level(path(layoutPlaceholder, [P, "txBody"], [A, "lstStyle"])),
+    level(path(masterSp, [P, "txBody"], [A, "lstStyle"])),
+    level(txStyle),
+    level(master.defaultTextStyle),
+  ];
+  const runs = levels.map((el) => child(el, A, "defRPr"));
+  const bodies = [
+    path(layoutPlaceholder, [P, "txBody"], [A, "bodyPr"]),
+    path(masterSp, [P, "txBody"], [A, "bodyPr"]),
+  ];
+  const typeface = first(runs, (el) =>
+    child(el, A, "latin")?.getAttribute("typeface"),
+  );
+  const fonts = master.theme?.fonts;
+  const face = !typeface
+    ? (fonts?.minor ?? null)
+    : typeface.startsWith("+mj")
+      ? (fonts?.major ?? null)
+      : typeface.startsWith("+mn")
+        ? (fonts?.minor ?? null)
+        : typeface;
+  const inset = (name: string, fallback: number) =>
+    first(bodies, (el) => numberAttribute(el, name)) !== undefined
+      ? first(bodies, (el) => numberAttribute(el, name))! / EMU_PER_PT
+      : fallback;
+  const anchor = first(bodies, (el) => el.getAttribute("anchor"));
+  const autofit = first(bodies, (el): PptxTextStyle["autofit"] | undefined => {
+    if (child(el, A, "spAutoFit")) return { kind: "grow" };
+    if (child(el, A, "noAutofit")) return { kind: "none" };
+    const norm = child(el, A, "normAutofit");
+    if (!norm) return undefined;
+    const scale = numberAttribute(norm, "fontScale");
+    const reduction = numberAttribute(norm, "lnSpcReduction");
+    return {
+      kind: "shrink",
+      fontScale: scale === null ? null : scale / 100000,
+      lineReduction: reduction === null ? null : reduction / 100000,
+    };
+  });
+  return {
+    size: (first(runs, (el) => numberAttribute(el, "sz")) ?? 1800) / 100,
+    bold: isTrue(first(runs, (el) => el.getAttribute("b")) ?? null),
+    caps: first(runs, (el) => el.getAttribute("cap")) === "all",
+    face,
+    lineSpacing: first(levels, (el) => spacing(child(el, A, "lnSpc"))) ?? {
+      share: 1,
+    },
+    spaceBefore: first(levels, (el) => spacing(child(el, A, "spcBef"))) ?? null,
+    marginLeft:
+      (first(levels, (el) => numberAttribute(el, "marL")) ?? 0) / EMU_PER_PT,
+    insets: {
+      left: inset("lIns", DEFAULT_INSETS.left),
+      top: inset("tIns", DEFAULT_INSETS.top),
+      right: inset("rIns", DEFAULT_INSETS.right),
+      bottom: inset("bIns", DEFAULT_INSETS.bottom),
+    },
+    anchor: anchor === "ctr" || anchor === "b" ? anchor : "t",
+    wrap: first(bodies, (el) => el.getAttribute("wrap")) !== "none",
+    autofit: autofit ?? { kind: "none" },
+  };
+}
+
 function layoutTreeShapes(
   root: Element,
   master: readonly PptxLayoutShape[],
+  styles?: MasterContext,
 ): PptxLayoutShape[] {
   const tree = path(root, [P, "cSld"], [P, "spTree"]);
   const shapes: PptxLayoutShape[] = [];
@@ -1016,6 +1202,9 @@ function layoutTreeShapes(
                 idx,
                 xmlType,
                 ...(ownText ? { text: ownText } : {}),
+                ...(styles && !NO_TEXT_XML_TYPES.has(xmlType)
+                  ? { style: textStyleOf(el, type, idx, styles) }
+                  : {}),
               },
             }
           : {}),
@@ -1059,6 +1248,18 @@ export async function readPptxLayouts(
     if (asked.length === 0) continue;
     const masterRels = await readRelationships(zip, rel.target);
     const masterShapes = layoutTreeShapes(masterRoot, []);
+    const themePart = relOfType(masterRels, "theme");
+    const theme =
+      themePart && zip.has(themePart.target)
+        ? await readXml(zip, themePart.target)
+            .then(readTheme)
+            .catch(() => null)
+        : null;
+    const context: MasterContext = {
+      root: masterRoot,
+      theme,
+      defaultTextStyle: child(root, P, "defaultTextStyle"),
+    };
     for (const layoutEntry of asked) {
       const layoutRel = masterRels.get(
         layoutEntry.getAttributeNS(R, "id") ?? "",
@@ -1076,7 +1277,7 @@ export async function readPptxLayouts(
               (type) => !isFalse(hf.getAttribute(type)),
             ).map((type) => PLACEHOLDER_TYPES[type])
           : [],
-        shapes: layoutTreeShapes(layoutRoot, masterShapes),
+        shapes: layoutTreeShapes(layoutRoot, masterShapes, context),
         masterShapes,
       });
     }

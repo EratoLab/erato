@@ -4620,6 +4620,45 @@ changes_per_call = 80
 slide_pictures_per_answer = 10
 ```
 
+##### `integrations.ms_office.addin.default_settings.powerpoint_fit`
+
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_title_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_text_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_small_text_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_size_share_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.slack_lines */}
+
+How the PowerPoint pane fits the text a change writes into the slides it
+creates, before the user approves it. The pane measures text with Arial's widths (from Arimo, which is
+metric-compatible) times a width factor per typeface, and the size, spacing,
+margins, anchor and autofit each placeholder inherits from its layout and
+master. In this order, text that would run past its box is taken as the
+template designed it where it runs into free space by at most `slack_lines`
+lines; else its box grows against its anchor into free space; else its size
+steps down, never below its floor; else the change is refused with about the
+characters that fit. The card says what was fitted. Users cannot change these.
+
+- `min_title_pt`: the smallest size written for a title, 1 to 400. Default 20.
+- `min_text_pt`: the smallest size written for other text, 1 to 400. Default 14.
+- `min_small_text_pt`: the smallest size for text the layout already sets below
+  `min_text_pt` (captions, small fields), 1 to 400. Default 12.
+- `min_size_share_permille`: a floor relative to the layout's own size, 1 to
+  1000. Default 600: a 44 pt title steps down to 26.4 pt at most. A floor is
+  never above the layout's size.
+- `slack_lines`: lines text may run past its box into free space without a
+  change, 0 to 20. Default 1.
+**Default value:** `{}`
+
+**Type:** `object`
+
+**Example:**
+
+```toml
+[integrations.ms_office.addin.default_settings.powerpoint_fit]
+min_title_pt = 18
+min_text_pt = 9
+```
+
 ##### `integrations.ms_office.addin.default_settings.powerpoint_layout_roles`
 
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights.type */}

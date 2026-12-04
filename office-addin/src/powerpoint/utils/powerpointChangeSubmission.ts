@@ -160,6 +160,24 @@ function cardNotes(plans: readonly CreatedSlidePlan[]): CardNote[] {
 }
 
 /**
+ * What the card says about fitting text: placeholders of new slides that get a larger box or a
+ * smaller size.
+ */
+function fitNotes(ops: readonly DraftOp[]): CardNote[] {
+  const fitted = ops.reduce(
+    (n, op) =>
+      op.op === "add_slide"
+        ? n +
+          op.fill.filter(
+            ({ fit }) => fit?.kind === "grown" || fit?.kind === "shrunk",
+          ).length
+        : n,
+    0,
+  );
+  return fitted > 0 ? [{ kind: "fitted", count: fitted }] : [];
+}
+
+/**
  * The live footers of the masters slides are created on, where the file says the slides' footer
  * holds a field: that one is kept, as plain text would replace the field.
  */
@@ -378,7 +396,10 @@ export function createPowerPointSubmissionExecutor({
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
-      notes: cardNotes(createdSlidePlans(ops, before, analyses, footers)),
+      notes: [
+        ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
+        ...fitNotes(ops),
+      ],
     });
     // Only an overlap the card named counts as approved knowingly.
     for (const op of ops)

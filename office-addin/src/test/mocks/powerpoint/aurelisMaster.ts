@@ -234,10 +234,13 @@ export function aurelisFile({
   master = 'hdr="0" dt="0"',
   layouts = {},
   slides = [],
+  txStyles,
 }: {
   master?: string | null;
   layouts?: Record<string, Partial<Pick<FixtureLayout, "name" | "hf">>>;
   slides?: FixtureSlide[];
+  /** The master's text styles; absent, every placeholder takes 18 pt. */
+  txStyles?: string;
 } = {}): Uint8Array {
   return buildPptx(slides, {
     slideSize: { width: 960, height: 540 },
@@ -246,6 +249,7 @@ export function aurelisFile({
         sldMasterId: Number(MASTER_ID.split("#")[0]),
         shapes: MASTER.map(fileShape),
         hf: master ?? undefined,
+        txStyles,
         layouts: LAYOUTS.map((layout) => ({
           sldLayoutId: Number(layout.id.split("#")[0]),
           name: layout.name,

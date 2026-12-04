@@ -11,7 +11,7 @@ import {
   MAX_ZONES,
 } from "./powerpointLayoutFrame";
 import { layoutRoles } from "./powerpointLayoutRoles";
-import { powerpointLimit } from "./powerpointLimits";
+import { powerpointFitSetting, powerpointLimit } from "./powerpointLimits";
 import {
   layoutTwin,
   readPptxLayouts,
@@ -32,6 +32,7 @@ import {
   readingOrder,
 } from "./powerpointShapeRead";
 import { readDeclaredFooters } from "./powerpointTemplateFile";
+import { placeholderCapacity } from "./powerpointTextFit";
 
 import type { FooterDecision } from "./powerpointFooterRule";
 import type { Box, LayoutFrame, Size, Zone } from "./powerpointLayoutFrame";
@@ -41,6 +42,7 @@ import type {
   PptxLayoutShape,
   PptxLayoutTwin,
   PptxMasterTheme,
+  PptxTextStyle,
   PptxTheme,
 } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
@@ -80,12 +82,15 @@ const TYPE_ABBREVIATIONS: Record<string, string> = {
   SlideNumber: "num",
 };
 const NOT_SUMMARISED = new Set(["Header", "Date", "Footer", "SlideNumber"]);
+const FOOTER_TYPES = NOT_SUMMARISED;
 const TYPE_KEY =
   "ctrTitle centred title, sub subtitle, content text or any object, pic picture, v… vertical, other a type PowerPoint does not name. Footer, date and slide-number placeholders are left out here.";
 const ROLE_KEY =
   "role: what a layout is for, from its type and placeholders in the presentation file: title, agenda, section, content (title only), bullets (title and text), two_column, picture, closing, blank; null where the file does not tell.";
 const FRAME_NOTE =
   "Inches. Pass a layout's frame unchanged to the design tools as frame, and its master's theme from the compact list as theme with source \"deck\". subtitle is the small text placeholder right under the title (null: the layout has none).";
+const CAPACITY_NOTE =
+  "textPt: the size a text placeholder's text takes; capacity: about the lines and characters it holds at that size. Write text that fits: longer text is made smaller or refused.";
 
 export interface ShapeRead {
   proxy: PowerPoint.Shape;
@@ -416,6 +421,8 @@ export interface LayoutPlaceholder {
   idx?: number;
   /** The placeholder's own text in the layout (a footer's, a prompt), known only from the file. */
   text?: string;
+  /** The text style a slide's placeholder inherits, known only from the file. */
+  style?: PptxTextStyle;
 }
 
 export interface LayoutAnalysis {
@@ -609,6 +616,9 @@ function placeholdersWithKeys(
                   ...(shape.placeholder.text
                     ? { text: shape.placeholder.text }
                     : {}),
+                  ...(shape.placeholder.style
+                    ? { style: shape.placeholder.style }
+                    : {}),
                 },
               ]
             : [],
@@ -635,6 +645,7 @@ function placeholdersWithKeys(
       box,
       ...(file ? { idx: file.idx } : {}),
       ...(file?.text ? { text: file.text } : {}),
+      ...(file?.style ? { style: file.style } : {}),
     };
   });
 }
@@ -693,7 +704,7 @@ function analyse(
   // A frame's footer carries the deck's declared footer, never the layout's sample text, and its
   // date no literal text.
   const declared = packageFooter(masterFooter ?? undefined);
-  const framed = placeholders.map(({ text, ...placeholder }) =>
+  const framed = placeholders.map(({ text, style: _style, ...placeholder }) =>
     placeholder.type === "Footer"
       ? { ...placeholder, ...(declared ? { text: declared } : {}) }
       : placeholder.type === "Date"
@@ -725,8 +736,12 @@ function analyse(
     );
   return {
     ...base,
-    frame:
-      computed.frame && layout ? { ...computed.frame, layout } : computed.frame,
+    frame: computed.frame
+      ? {
+          ...computed.frame,
+          ...(layout ? { layout } : {}),
+        }
+      : null,
     zones: computed.zones,
     notes,
   };
@@ -735,12 +750,24 @@ function analyse(
 /** Lower placeholders are left out where one layout would take more than its share of the page. */
 function layoutOut(analysis: LayoutAnalysis): Record<string, unknown> {
   const placeholders = analysis.placeholders
-    ? readingOrder(analysis.placeholders).map(({ key, name, type, box }) => ({
-        key,
-        name: capName(name),
-        type: type ?? "unknown",
-        boxPt: box,
-      }))
+    ? readingOrder(analysis.placeholders).map(
+        ({ key, name, type, box, style }) => ({
+          key,
+          name: capName(name),
+          type: type ?? "unknown",
+          boxPt: box,
+          ...(style && !(type && FOOTER_TYPES.has(type))
+            ? {
+                textPt: style.size,
+                capacity: placeholderCapacity(
+                  style,
+                  box,
+                  powerpointFitSetting("slack_lines"),
+                ),
+              }
+            : {}),
+        }),
+      )
     : null;
   const out = {
     id: analysis.id,
@@ -856,6 +883,11 @@ async function layoutDetail(
         }
       : {}),
     frames: FRAME_NOTE,
+    ...(analyses.some((analysis) =>
+      analysis.placeholders?.some((placeholder) => placeholder.style),
+    )
+      ? { capacity: CAPACITY_NOTE }
+      : {}),
     layouts: [],
     ...(notes.length > 0 ? { notes } : {}),
     ...(notFound.length > 0

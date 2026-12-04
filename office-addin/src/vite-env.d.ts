@@ -51,6 +51,15 @@ interface OfficeAddinPowerPointLimits {
   characters_per_footer?: number;
 }
 
+/** Fit and evening-out of slide text; see powerpointFitSetting. */
+interface OfficeAddinPowerPointFit {
+  min_title_pt?: number;
+  min_text_pt?: number;
+  min_small_text_pt?: number;
+  min_size_share_permille?: number;
+  slack_lines?: number;
+}
+
 /** Weights of the structure features that give a layout its role; see powerpointLayoutRoles. */
 interface OfficeAddinPowerPointLayoutRoleWeights {
   type?: number;
@@ -83,6 +92,7 @@ interface OfficeAddinDefaultSettings {
   comment_writes?: OfficeAddinCommentWriteSettings;
   /** Unset keys keep the pane's defaults; see powerpointLimits. */
   powerpoint_limits?: OfficeAddinPowerPointLimits;
+  powerpoint_fit?: OfficeAddinPowerPointFit;
   powerpoint_layout_roles?: {
     weights?: OfficeAddinPowerPointLayoutRoleWeights;
   };

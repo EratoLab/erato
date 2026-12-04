@@ -283,6 +283,15 @@ chat_provider_ids = ["test-token-limit"]
 # footer_majority_percent = 50    # a footer, or none, is decided by more than this share of them (1-99)
 # characters_per_footer = 200     # the longest decided footer the design tools get (1-2000)
 #
+# # How the PowerPoint pane fits text into the slides a change creates; the
+# # values shown are the defaults.
+# [integrations.ms_office.addin.default_settings.powerpoint_fit]
+# min_title_pt = 20               # smallest size written for a title (1-400)
+# min_text_pt = 14                # smallest size written for other text (1-400)
+# min_small_text_pt = 12          # for text the layout sets below min_text_pt (1-400)
+# min_size_share_permille = 600   # floor relative to the layout's size (1-1000)
+# slack_lines = 1                 # lines text may run into free space unchanged (0-20)
+#
 # # Weights (0-100) of the structure features that give each layout its role
 # # in powerpoint_read_layouts; set the design tools' own so the roles agree.
 # [integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights]

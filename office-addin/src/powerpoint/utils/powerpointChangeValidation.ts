@@ -16,6 +16,7 @@ import {
   sameLayoutTwin,
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
+import { fitCreatedSlide, tooLongMessage } from "./powerpointPlanFit";
 import { runPowerPoint } from "./powerpointRun";
 import {
   isShapeChange,
@@ -48,6 +49,7 @@ import type {
 } from "./powerpointShapeChanges";
 import type { SlidePlacement } from "./powerpointSlideOrder";
 import type { TemplateCopy } from "./powerpointTemplateTool";
+import type { FitOutcome } from "./powerpointTextFit";
 
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
@@ -265,6 +267,8 @@ export interface DraftFill {
   key: string;
   text: string;
   placeholder: LayoutPlaceholder;
+  /** The fit policy's outcome where the layout's style was read. */
+  fit?: FitOutcome;
 }
 
 /** An accepted operation with what its write and its card need. */
@@ -693,6 +697,7 @@ export function validatePowerPointChanges({
         }
         const keyed = keyedPlaceholders(analysis?.placeholders ?? []);
         const fill: DraftFill[] = [];
+        const entries: number[] = [];
         const used = new Set<LayoutPlaceholder>();
         change.fill.forEach((entry, j) => {
           const keyPath = `${path}/fill/${j}/key`;
@@ -719,12 +724,38 @@ export function validatePowerPointChanges({
             return;
           }
           used.add(placeholder);
+          entries.push(j);
           fill.push({
             key: entry.key,
             text: entry.paragraphs.join("\n"),
             placeholder,
           });
         });
+        const slideSize = deck.slideSize ?? analysis?.slideSize ?? null;
+        if (analysis?.placeholders && slideSize) {
+          const outcomes = fitCreatedSlide(
+            fill.flatMap(({ placeholder, text }) =>
+              text ? [{ placeholder, paragraphs: text.split("\n") }] : [],
+            ),
+            analysis.placeholders,
+            analysis.zones,
+            slideSize,
+          );
+          fill.forEach((entry, i) => {
+            const outcome = outcomes.get(entry.placeholder);
+            if (outcome?.kind === "too_long" && entry.placeholder.style)
+              add(
+                `${path}/fill/${entries[i]}/paragraphs`,
+                "text_too_long",
+                tooLongMessage(
+                  entry.placeholder,
+                  entry.placeholder.style,
+                  outcome,
+                ),
+              );
+            else if (outcome) entry.fit = outcome;
+          });
+        }
         const title = fill.find(
           ({ placeholder }) =>
             placeholder.type && TITLE_PLACEHOLDER_TYPES.has(placeholder.type),

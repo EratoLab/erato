@@ -820,6 +820,54 @@ fn test_config_with_powerpoint_layout_role_weight_out_of_range_is_invalid() {
     }
 }
 
+const POWERPOINT_FIT: &str = "[integrations.ms_office.addin.default_settings.powerpoint_fit]";
+
+#[test]
+fn test_config_with_powerpoint_fit() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_FIT}\nmin_title_pt = 18\nmin_text_pt = 9\nslack_lines = 0\n"
+    ));
+    let fit = &config
+        .integrations
+        .ms_office
+        .addin
+        .default_settings
+        .powerpoint_fit;
+    assert_eq!(fit.min_title_pt, Some(18));
+    assert_eq!(fit.min_text_pt, Some(9));
+    assert_eq!(fit.slack_lines, Some(0));
+    assert_eq!(fit.min_size_share_permille, None);
+}
+
+#[test]
+fn test_config_with_powerpoint_fit_out_of_range_is_invalid() {
+    for (line, error) in [
+        (
+            "min_title_pt = 0",
+            "`powerpoint_fit.min_title_pt` must be between 1 and 400",
+        ),
+        (
+            "min_size_share_permille = 1001",
+            "`powerpoint_fit.min_size_share_permille` must be between 1 and 1000",
+        ),
+        (
+            "slack_lines = 21",
+            "`powerpoint_fit.slack_lines` must be between 0 and 20",
+        ),
+        ("min_title = 20", "unknown field `min_title`"),
+    ] {
+        let config = format!("{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_FIT}\n{line}\n");
+        let panic =
+            std::panic::catch_unwind(|| ms_office_addin_config_from_toml(&config)).expect_err(line);
+        let message = panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()))
+            .unwrap_or_default();
+        assert!(message.contains(error), "{line}: {message}");
+    }
+}
+
 #[test]
 fn test_config_with_powerpoint_limits_out_of_range_is_invalid() {
     for (line, error) in [

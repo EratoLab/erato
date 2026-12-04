@@ -19,6 +19,34 @@ const LIMITS = {
 
 export type PowerPointLimit = keyof typeof LIMITS;
 
+/**
+ * Defaults and ranges of `integrations.ms_office.addin.default_settings.powerpoint_fit`: floors
+ * in points, shares in per mille.
+ */
+const FIT = {
+  min_title_pt: { fallback: 20, min: 1, max: 400 },
+  min_text_pt: { fallback: 14, min: 1, max: 400 },
+  min_small_text_pt: { fallback: 12, min: 1, max: 400 },
+  min_size_share_permille: { fallback: 600, min: 1, max: 1000 },
+  slack_lines: { fallback: 1, min: 0, max: 20 },
+} as const;
+
+export type PowerPointFitSetting = keyof typeof FIT;
+
+export function powerpointFitSetting(key: PowerPointFitSetting): number {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS?.powerpoint_fit?.[key];
+  const { fallback, min, max } = FIT[key];
+  return typeof configured === "number" &&
+    Number.isSafeInteger(configured) &&
+    configured >= min &&
+    configured <= max
+    ? configured
+    : fallback;
+}
+
 /** The deployment's value, read when a call runs, else the pane's default. */
 export function powerpointLimit(key: PowerPointLimit): number {
   const configured =

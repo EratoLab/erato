@@ -9,9 +9,25 @@ import type {
 } from "./powerpointChangeValidation";
 
 /** What a change does to the slides it creates beyond their phrases. */
-export type CardNote = "footer" | "noFooter" | "tidy";
+export type CardNote =
+  | "footer"
+  | "noFooter"
+  | "tidy"
+  /** Placeholders of new slides that get a larger box or a smaller size for their text. */
+  | { kind: "fitted"; count: number };
 
 function noteText(note: CardNote): string {
+  if (typeof note === "object") {
+    const count = note.count;
+    return t({
+      id: "officeAddin.powerpoint.changes.note.fitted",
+      message: plural(count, {
+        one: "Text that would run past its box gets a larger box or a smaller size (# placeholder).",
+        other:
+          "Text that would run past its box gets a larger box or a smaller size (# placeholders).",
+      }),
+    });
+  }
   switch (note) {
     case "footer":
       return t({

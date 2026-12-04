@@ -12446,6 +12446,11 @@ pub struct MsOfficeAddinDefaultSettings {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
     pub powerpoint_layout_roles: MsOfficeAddinPowerPointLayoutRoles,
+    /// How the PowerPoint pane fits the text it writes, and evens out titles with a change.
+    /// Users cannot change these.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub powerpoint_fit: MsOfficeAddinPowerPointFit,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Default, Facet, HeapSize)]
@@ -12571,6 +12576,42 @@ impl MsOfficeAddinPowerPointLimits {
     }
 }
 
+/// Unset keys keep the add-in's defaults: floors of 20 pt for titles, 14 pt for text and 12 pt for
+/// text the layout sets smaller, never below 600 per mille of the layout's size; one line of slack
+/// into free space.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointFit {
+    /// The smallest size, in points, the pane writes for a title.
+    pub min_title_pt: Option<u32>,
+    /// The smallest size, in points, the pane writes for other text.
+    pub min_text_pt: Option<u32>,
+    /// The smallest size, in points, for text the layout already sets below `min_text_pt`.
+    pub min_small_text_pt: Option<u32>,
+    /// The floor relative to the layout's own size, in per mille.
+    pub min_size_share_permille: Option<u32>,
+    /// Lines a text may run past its box into free space as the template designed it.
+    pub slack_lines: Option<u32>,
+}
+
+impl MsOfficeAddinPowerPointFit {
+    /// Each key with its smallest and largest allowed value.
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32, u32); 5] {
+        [
+            ("min_title_pt", self.min_title_pt, 1, 400),
+            ("min_text_pt", self.min_text_pt, 1, 400),
+            ("min_small_text_pt", self.min_small_text_pt, 1, 400),
+            (
+                "min_size_share_permille",
+                self.min_size_share_permille,
+                1,
+                1000,
+            ),
+            ("slack_lines", self.slack_lines, 0, 20),
+        ]
+    }
+}
+
 /// How the PowerPoint pane gives each layout its role from its type and placeholder structure.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
 #[serde(deny_unknown_fields)]
@@ -12672,6 +12713,13 @@ impl MsOfficeAddinDefaultSettings {
                 ));
             }
         }
+        for (key, value, min, max) in self.powerpoint_fit.ranges() {
+            if value.is_some_and(|value| value < min || value > max) {
+                return Err(eyre!(
+                    "Microsoft Office add-in default setting `powerpoint_fit.{key}` must be between {min} and {max}."
+                ));
+            }
+        }
         for (key, value) in self.powerpoint_layout_roles.weights.values() {
             if value.is_some_and(|value| value > MS_OFFICE_ADDIN_LAYOUT_ROLE_WEIGHT_MAX) {
                 return Err(eyre!(
@@ -12708,6 +12756,7 @@ impl Default for MsOfficeAddinDefaultSettings {
             comment_writes: MsOfficeAddinCommentWriteSettings::default(),
             powerpoint_limits: MsOfficeAddinPowerPointLimits::default(),
             powerpoint_layout_roles: MsOfficeAddinPowerPointLayoutRoles::default(),
+            powerpoint_fit: MsOfficeAddinPowerPointFit::default(),
         }
     }
 }

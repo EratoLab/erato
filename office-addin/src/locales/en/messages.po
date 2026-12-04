@@ -1650,6 +1650,11 @@ msgstr "move slide {position} to the start"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.fitted"
+msgstr "{count, plural, one {Text that would run past its box gets a larger box or a smaller size (# placeholder).} other {Text that would run past its box gets a larger box or a smaller size (# placeholders).}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.footer"
 msgstr "New slides get the footer the deck's slides carry."
 

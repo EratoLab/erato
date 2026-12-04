@@ -43,6 +43,8 @@ export interface FakeShape {
   merged?: string[];
   /** getSubstring counts positions this many characters off, as an emoji before it might. */
   rangeDrift?: number;
+  /** The text's font size; 18 where not given. */
+  fontSize?: number;
 }
 
 export interface FakeLayout {
@@ -136,7 +138,8 @@ export type FakeWriteKind =
   | "shapeDelete"
   | "box"
   | "cell"
-  | "autosize";
+  | "autosize"
+  | "font";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -180,6 +183,7 @@ export interface FakePowerPointHost {
   autoSizeSets: { shapeId: string; value: string }[];
   boxWrites: { shapeId: string; side: string; value: number }[];
   cellWrites: { shapeId: string; row: number; column: number; text: string }[];
+  fontSizeWrites: { shapeId: string; size: number }[];
   /** The kinds of write each sync applied, a failed one's included: one entry per undo step. */
   writeSyncs: FakeWriteKind[][];
   /** Lets a hung sync go on as if PowerPoint had answered late. */
@@ -311,6 +315,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     autoSizeSets: [],
     boxWrites: [],
     cellWrites: [],
+    fontSizeWrites: [],
     writeSyncs: [],
     releaseHang: () => {},
   };
@@ -382,14 +387,29 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           },
         },
         {
-          font: fake(state, {
-            bold: plain(false),
-            italic: plain(false),
-            underline: plain("None"),
-            name: plain("Aptos"),
-            size: plain(18),
-            color: plain("#1F2A44"),
-          }),
+          font: fake(
+            state,
+            {
+              bold: plain(false),
+              italic: plain(false),
+              underline: plain("None"),
+              name: plain("Aptos"),
+              size: () => (mixed ? null : (spec.fontSize ?? 18)),
+              color: plain("#1F2A44"),
+            },
+            {},
+            {
+              size: (value) => {
+                host.fontSizeWrites.push({
+                  shapeId: spec.id,
+                  size: Number(value),
+                });
+                queueWrite("font", () => {
+                  spec.fontSize = Number(value);
+                });
+              },
+            },
+          ),
           hyperlinks: {
             getCount: () =>
               clientResult(

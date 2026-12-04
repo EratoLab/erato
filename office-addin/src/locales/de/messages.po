@@ -1650,6 +1650,11 @@ msgstr "Folie {position} an den Anfang verschieben"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.fitted"
+msgstr "{count, plural, one {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).} other {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.footer"
 msgstr "Neue Folien erhalten die Fußzeile, die die Folien der Präsentation tragen."
 
