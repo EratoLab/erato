@@ -69,6 +69,8 @@ export interface PptxShape {
   placeholderIdx?: number;
   /** The first run's own size in points, where the file sets one. */
   size?: number;
+  /** Its runs set different sizes, or some set one and others inherit. */
+  mixedSize?: boolean;
   box?: { left: number; top: number; width: number; height: number };
   text?: string;
   /** Holds a field (slide number, date) whose saved text may differ from the screen. */
@@ -473,6 +475,12 @@ async function readShape(
       "sz",
     );
     if (text && size !== null) base.size = size / 100;
+    const runSizes = new Set(
+      [...descendants(body, A, "r"), ...descendants(body, A, "fld")].map(
+        (run) => child(run, A, "rPr")?.getAttribute("sz") ?? "",
+      ),
+    );
+    if (text && runSizes.size > 1) base.mixedSize = true;
   };
   switch (el.localName) {
     case "sp":

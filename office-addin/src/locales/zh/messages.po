@@ -1376,8 +1376,18 @@ msgstr "将第 {position} 张幻灯片移至开头"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.note.evenExisting"
-msgstr "{count, plural, other {这也会统一幻灯片 {slides}。}}"
+msgid "officeAddin.powerpoint.changes.note.evenDeckSublines"
+msgstr "{count, plural, other {幻灯片 {slides} 的副标题将随之调整。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenDeckTitles"
+msgstr "{count, plural, other {幻灯片 {slides} 的标题将随之调整。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenGrown"
+msgstr "{grownCount, plural, other {幻灯片 {grown} 上的文本框也会加高，以容纳其文字。}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1386,8 +1396,28 @@ msgstr "新幻灯片的副标题将采用演示文稿中相同版式副标题的
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublinesNew"
+msgstr "相同版式上的新幻灯片使用统一的副标题字号（{sizes}）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublinesSmaller"
+msgstr "新幻灯片的副标题需要比演示文稿中相同版式的副标题更小的字号（{sizes}）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenTitles"
 msgstr "新幻灯片的标题将采用演示文稿中相同版式标题的大小和位置（{sizes}）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitlesNew"
+msgstr "相同版式上的新幻灯片使用统一的标题字号（{sizes}）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitlesSmaller"
+msgstr "新幻灯片的标题需要比演示文稿中相同版式的标题更小的字号（{sizes}）。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

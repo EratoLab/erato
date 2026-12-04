@@ -164,7 +164,8 @@ function cardNotes(plans: readonly CreatedSlidePlan[]): CardNote[] {
 
 /**
  * What the card says about fitting text: placeholders of new slides that get a larger box or a
- * smaller size, and per role the size the evening-out gives and the deck's slides it touches.
+ * smaller size, and per role the size the evening-out gives and the deck's slides it touches. A
+ * group of one new slide alone says nothing beyond the fit, nor does a new text's own size.
  */
 function fitNotes(
   ops: readonly DraftOp[],
@@ -183,29 +184,40 @@ function fitNotes(
   );
   const notes: CardNote[] =
     fitted > 0 ? [{ kind: "fitted", count: fitted }] : [];
+  const writes = (member: EvenGroup["members"][number]) =>
+    !member.outlier && (member.writeSize !== null || member.writeBox !== null);
   for (const role of ["title", "subline"] as const) {
-    const groups = evenOut.filter((group) => group.role === role);
+    const groups = evenOut.filter(
+      (group) =>
+        group.role === role &&
+        (group.deck || group.members.length > 1) &&
+        group.members.some(writes),
+    );
     if (groups.length === 0) continue;
-    const touched = groups.flatMap((group) =>
-      group.members.flatMap(({ sample, writeSize, writeBox }) =>
-        !sample.created && (writeSize !== null || writeBox !== null)
-          ? [positions.get(sample.slide) ?? 0]
-          : [],
-      ),
-    );
-    const changes = groups.some((group) =>
-      group.members.some(
-        ({ writeSize, writeBox }) => writeSize !== null || writeBox !== null,
-      ),
-    );
-    if (!changes) continue;
+    const deckSlides = (
+      pick: (member: EvenGroup["members"][number]) => boolean,
+    ) =>
+      [
+        ...new Set(
+          groups.flatMap((group) =>
+            group.members.flatMap((member) =>
+              !member.sample.created && pick(member)
+                ? [positions.get(member.sample.slide) ?? 0]
+                : [],
+            ),
+          ),
+        ),
+      ].sort((a, b) => a - b);
     notes.push({
       kind: "evened",
       role,
       sizes: [...new Set(groups.map((group) => group.size))].sort(
         (a, b) => b - a,
       ),
-      slides: [...new Set(touched)].sort((a, b) => a - b),
+      deck: groups.some((group) => group.deck),
+      smaller: groups.some((group) => group.deck && group.size < group.start),
+      slides: deckSlides((member) => member.writeSize !== null),
+      grown: deckSlides((member) => member.writeBox !== null),
     });
   }
   return notes;

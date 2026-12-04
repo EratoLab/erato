@@ -1650,8 +1650,18 @@ msgstr "move slide {position} to the start"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.note.evenExisting"
-msgstr "{count, plural, one {This also evens out slide {slides}.} other {This also evens out slides {slides}.}}"
+msgid "officeAddin.powerpoint.changes.note.evenDeckSublines"
+msgstr "{count, plural, one {The subline of slide {slides} changes to match.} other {The sublines of slides {slides} change to match.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenDeckTitles"
+msgstr "{count, plural, one {The title of slide {slides} changes to match.} other {The titles of slides {slides} change to match.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenGrown"
+msgstr "{grownCount, plural, one {On slide {grown}, a box also gets taller to hold its text.} other {On slides {grown}, boxes also get taller to hold their text.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1660,8 +1670,28 @@ msgstr "Sublines of the new slides take the size and place of the deck's subline
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublinesNew"
+msgstr "New slides on the same layouts share one subline size ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublinesSmaller"
+msgstr "Sublines of the new slides need a smaller size than the deck's sublines on the same layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenTitles"
 msgstr "Titles of the new slides take the size and place of the deck's titles on the same layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitlesNew"
+msgstr "New slides on the same layouts share one title size ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitlesSmaller"
+msgstr "Titles of the new slides need a smaller size than the deck's titles on the same layouts ({sizes})."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

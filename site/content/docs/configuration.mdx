@@ -4685,8 +4685,12 @@ characters that fit. The card says what was fitted. Users cannot change these.
 - `even_out`: when a change creates slides, their titles and sublines take one
   size and place with the deck's slides on layouts whose title (or subline) box
   and style are the same, inside the same approved change; the card names the
-  deck's slides this touches. Default `true`. The size is the layout's where
-  every title of the group fits, else the size the longest one needs.
+  deck's slides this touches. Default `true`. The size starts at the one most
+  of the deck's titles there have, at most the layout's, and steps down until
+  every new title fits. The deck's titles follow it only down, never to a
+  larger size, and keep a place the user moved them to. Slides the same change
+  edits or re-lays, titles whose runs mix sizes, and titles in a typeface the
+  pane has no measures for are left as they are.
 - `title_group_min_share_permille`: how far a group follows its longest title
   down, 1 to 1000. Default 800. A title that needs less keeps a size of its own
   and is reported as an outlier.

@@ -8,6 +8,7 @@ import { powerpointFitSetting } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { createdObstacles, fitFloor } from "./powerpointPlanFit";
 import { runPowerPoint } from "./powerpointRun";
+import { isShapeDraftOp } from "./powerpointShapeChanges";
 import {
   failed,
   normalizePowerPointText,
@@ -15,7 +16,7 @@ import {
 } from "./powerpointShapeRead";
 import { newSlideKey } from "./powerpointSlideOrder";
 import { fitText } from "./powerpointTextFit";
-import { unmeasurable } from "./powerpointTextMetrics";
+import { unknownFace, unmeasurable } from "./powerpointTextMetrics";
 
 import type {
   DeckSlide,
@@ -29,6 +30,7 @@ import type {
   LayoutPlaceholder,
   ShapeRead,
 } from "./powerpointLayouts";
+import type { PptxTextStyle } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 
 const SIZE_STEP_PT = 0.5;
@@ -46,21 +48,30 @@ export interface EvenSample {
   paragraphs: string[];
   /** Its size now; null where it inherits the layout's (a slide the change adds). */
   size: number | null;
+  /** Its runs carry more than one size: it has no one size to compare or write. */
+  mixed?: boolean;
   /** Its box now; null where it is the layout's. */
   box: Box | null;
   /** What its text may not grow into, where not every placeholder of its layout stays. */
   obstacles?: Box[];
+  /** The boxes of its slide's other shapes. */
+  others?: Box[];
 }
 
 export interface EvenMember {
   sample: EvenSample;
   size: number;
-  /** The box its text takes at that size: the layout's, or one grown against its anchor. */
+  /** The box its text takes at that size: the layout's, its own, or one grown against its anchor. */
   box: Box;
   /** It keeps a size of its own, as the group's does not hold its text. */
   outlier: boolean;
   unchecked: boolean;
-  /** Whether the evening-out writes it at all: not where it fits at no size, nor a deck outlier. */
+  /**
+   * It keeps the box it has: a deck title moved off the layout's place, or a new one whose
+   * layout box would cover its slide's own shapes.
+   */
+  keepsBox: boolean;
+  /** Whether the evening-out writes it at all: not where it fits at no size, nor a deck slide left as is. */
   writable: boolean;
   /** What the evening-out writes; nothing where it already reads so. */
   writeSize: number | null;
@@ -73,6 +84,10 @@ export interface EvenGroup {
   layoutName: string;
   size: number;
   inherited: number;
+  /** Where the group's size started: the deck's most common size there, at most the layout's. */
+  start: number;
+  /** The group has slides of the deck, not only ones the change creates. */
+  deck: boolean;
   members: EvenMember[];
 }
 
@@ -126,33 +141,39 @@ const obstaclesOf = (analysis: LayoutAnalysis, own: LayoutPlaceholder) => [
     .map((other) => other.box),
 ];
 
-/** The box the text takes at exactly `size`, or null where it does not fit at that size. */
+/** The box the text takes at exactly `size` in `home`, or null where it does not fit at that size. */
 function boxAt(
   sample: EvenSample,
-  analysis: LayoutAnalysis,
-  placeholder: LayoutPlaceholder,
+  style: PptxTextStyle,
+  home: Box,
+  obstacles: readonly Box[],
   slide: Size,
   size: number,
+  growable: boolean,
 ): Box | null {
   const outcome = fitText({
     paragraphs: sample.paragraphs,
-    style: placeholder.style!,
+    style,
     size,
-    box: placeholder.box,
-    obstacles: sample.obstacles ?? obstaclesOf(analysis, placeholder),
+    box: home,
+    obstacles,
     slide,
     floor: size,
     slackLines: powerpointFitSetting("slack_lines"),
   });
   return outcome.kind === "fits"
-    ? placeholder.box
-    : outcome.kind === "grown"
+    ? home
+    : outcome.kind === "grown" && growable
       ? outcome.box
       : null;
 }
 
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
+
+const overlaps = (a: Box, b: Box) =>
+  Math.min(right(a), right(b)) - Math.max(a.left, b.left) > SAME_BOX_PT &&
+  Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top) > SAME_BOX_PT;
 
 /** Boxes agree at the edge their text is anchored to, at the left and in width. */
 function samePlace(
@@ -174,12 +195,31 @@ function samePlace(
   );
 }
 
+/** The size most of `sizes` have, the larger on a tie; null where there are none. */
+function mostCommon(sizes: readonly number[]): number | null {
+  const counts = new Map<number, number>();
+  for (const size of sizes) {
+    const key = Math.round(size * 10) / 10;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let best: number | null = null;
+  let most = 0;
+  for (const [size, count] of counts)
+    if (count > most || (count === most && best !== null && size > best)) {
+      best = size;
+      most = count;
+    }
+  return best;
+}
+
 /**
- * One size and place per group: the layout's size where every text of the group fits it, with
- * slack and growth; else the largest size at which all fit, not below the group floor (the
- * configured share of the layout's size, and each text's own floor). A text that needs less than
- * the group floor keeps the largest size it fits at and is an outlier. Only groups with a slide the
- * change creates are evened out.
+ * One size per group, driven by the text the change creates: from the deck's most common size
+ * there (at most the layout's), stepped down until every new text fits, with slack and growth,
+ * not below the group floor (the configured share of the layout's size, and each text's own
+ * floor). A new text that needs less than the group floor keeps the largest size it fits at and is
+ * an outlier. The deck's slides follow only where the group goes below where it started, never to
+ * a larger size, and keep a box the user moved. Only groups with a slide the change creates are
+ * evened out.
  */
 export function planEvenOut(
   samples: readonly EvenSample[],
@@ -202,27 +242,65 @@ export function planEvenOut(
     if (!members.some((sample) => sample.created)) continue;
     const contexts = members.map((sample) => {
       const analysis = analyses.get(sample.layoutId)!;
+      const placeholder = rolePlaceholder(analysis, sample.role)!;
+      const style = placeholder.style!;
+      const others = sample.others ?? [];
+      const away =
+        !!sample.box &&
+        !sameBox(sample.box, placeholder.box) &&
+        !samePlace(sample.box, placeholder.box, style.anchor, tolerance);
+      const keepsBox =
+        away &&
+        (!sample.created ||
+          others.some((other) => overlaps(other, placeholder.box)));
       return {
         sample,
         analysis,
-        placeholder: rolePlaceholder(analysis, sample.role)!,
+        placeholder,
+        style,
+        keepsBox,
+        home: keepsBox ? sample.box! : placeholder.box,
+        obstacles: [
+          ...(sample.obstacles ?? obstaclesOf(analysis, placeholder)),
+          ...others,
+        ],
+        // The deck's own text is judged only where the measure is the face's, not an estimate.
+        unchecked:
+          !!sample.mixed ||
+          sample.paragraphs.some(unmeasurable) ||
+          (!sample.created && unknownFace(style.face) !== null),
       };
     });
     const { placeholder: first, analysis: firstAnalysis } = contexts[0];
     const inherited = first.style!.size;
     const fits = (entry: (typeof contexts)[number], size: number) =>
-      boxAt(entry.sample, entry.analysis, entry.placeholder, slide, size);
+      boxAt(
+        entry.sample,
+        entry.style,
+        entry.home,
+        entry.obstacles,
+        slide,
+        size,
+        !entry.keepsBox,
+      );
+    const deck = contexts.filter(({ sample }) => !sample.created);
+    const start = Math.min(
+      inherited,
+      mostCommon(
+        deck.flatMap(({ sample }) =>
+          sample.size !== null && !sample.mixed ? [sample.size] : [],
+        ),
+      ) ?? inherited,
+    );
+    const floor = Math.min(
+      start,
+      Math.max(fitFloor(first.type, inherited), groupShare * inherited),
+    );
     const measured = contexts.filter(
-      ({ sample }) => !sample.paragraphs.some(unmeasurable),
+      ({ sample, unchecked }) => sample.created && !unchecked,
     );
-    const floor = Math.max(
-      fitFloor(first.type, inherited),
-      groupShare * inherited,
-    );
-    const outliers = new Set(
-      measured.filter((entry) => !fits(entry, Math.min(floor, inherited))),
-    );
-    let size = inherited;
+    const outliers = new Set(measured.filter((entry) => !fits(entry, floor)));
+    let size = start;
     while (
       size - SIZE_STEP_PT >= floor - 1e-9 &&
       measured.some((entry) => !outliers.has(entry) && !fits(entry, size))
@@ -230,20 +308,23 @@ export function planEvenOut(
       size -= SIZE_STEP_PT;
     if (measured.some((entry) => !outliers.has(entry) && !fits(entry, size)))
       size = floor;
+    const stepped = size < start - 1e-9;
     const group: EvenGroup = {
       key,
       role: members[0].role,
       layoutName: firstAnalysis.name,
       size,
       inherited,
+      start,
+      deck: deck.length > 0,
       members: [],
     };
     for (const entry of contexts) {
-      const { sample, placeholder } = entry;
-      const unchecked = sample.paragraphs.some(unmeasurable);
-      let own = unchecked ? (sample.size ?? inherited) : size;
+      const { sample, placeholder, unchecked } = entry;
+      const now = sample.size ?? inherited;
+      let own = unchecked ? now : size;
       if (outliers.has(entry)) {
-        own = fitFloor(placeholder.type, inherited);
+        own = Math.min(fitFloor(placeholder.type, inherited), floor);
         const below = Math.ceil(floor / SIZE_STEP_PT) * SIZE_STEP_PT;
         for (let pt = below - SIZE_STEP_PT; pt > own; pt -= SIZE_STEP_PT)
           if (pt < floor && fits(entry, pt)) {
@@ -252,22 +333,26 @@ export function planEvenOut(
           }
       }
       const fitted = unchecked ? null : fits(entry, own);
-      const box = fitted ?? placeholder.box;
-      const now = sample.size ?? inherited;
+      const box = fitted ?? entry.home;
       const current = sample.box ?? placeholder.box;
-      // The deck's own outliers, and text that fits at no size, are reported, never rewritten.
+      // Text that fits at no size is reported, never rewritten; the deck's only follows the group
+      // down, never up.
       const writes =
-        !unchecked && fitted && (sample.created || !outliers.has(entry));
+        !unchecked &&
+        !!fitted &&
+        (sample.created || (stepped && own < now - spread));
       group.members.push({
         sample,
         size: own,
         box,
         outlier: outliers.has(entry),
         unchecked,
-        writable: !!writes,
+        keepsBox: entry.keepsBox,
+        writable: writes,
         writeSize: writes && Math.abs(now - own) > spread ? own : null,
         writeBox:
           writes &&
+          !entry.keepsBox &&
           !sameBox(current, box) &&
           !samePlace(current, box, placeholder.style!.anchor, tolerance)
             ? box
@@ -312,7 +397,10 @@ export function roleShapes(
 export interface RoleRead {
   shape: ShapeRead;
   text: string;
+  /** Null where its runs mix sizes, as Office.js reads them. */
   size: number | null;
+  /** The boxes of the slide's other shapes, footers left out. */
+  others: Box[];
 }
 
 /** Each slide's title and subline with their text and size; null where PowerPoint refused the slide. */
@@ -336,7 +424,7 @@ export async function readRoleTexts(
     range.font.load("size");
     return () => ({ text: range.text, size: range.font.size });
   });
-  return found.map((roles) => {
+  return found.map((roles, i) => {
     if (!roles) return null;
     const out: Partial<Record<TextRole, RoleRead>> = {};
     for (const [role, shape] of Object.entries(roles) as [
@@ -349,6 +437,11 @@ export async function readRoleTexts(
         shape,
         text: normalizePowerPointText(read.text ?? ""),
         size: typeof read.size === "number" ? read.size : null,
+        others: (lists[i] ?? []).flatMap((other) =>
+          other.id === shape.id || (other.type && FOOTER_KINDS[other.type])
+            ? []
+            : [other.box],
+        ),
       };
     }
     return out;
@@ -418,7 +511,9 @@ export function createdSamples(
             layoutId: layout.id,
             paragraphs: text.paragraphs,
             size: text.size,
+            ...(text.mixed ? { mixed: true } : {}),
             box: text.box,
+            others: text.others ?? [],
           });
       }
     });
@@ -451,7 +546,9 @@ async function existingSamples(
                 layoutId,
                 paragraphs: read.text.split("\n"),
                 size: read.size,
+                ...(read.size === null ? { mixed: true } : {}),
                 box: read.shape.box,
+                others: read.others,
               },
             ]
           : [],
@@ -492,9 +589,15 @@ export async function planDeckEvenOut({
   const masters = new Set(
     created.map((sample) => all.get(sample.layoutId)!.master.id),
   );
+  // Slides the change deletes, replaces, re-lays or edits are compared as they will not stand.
   const leaving = new Set(
     ops.flatMap((op) =>
-      op.op === "delete_slide" || op.op === "replace_slide" ? [op.slideId] : [],
+      op.op === "delete_slide" ||
+      op.op === "replace_slide" ||
+      op.op === "change_layout" ||
+      isShapeDraftOp(op)
+        ? [op.slideId]
+        : [],
     ),
   );
   const candidates = deck.slides
@@ -520,7 +623,11 @@ export async function planDeckEvenOut({
   };
 }
 
-/** What a member needs written, given where its text stands now on the slide. */
+/**
+ * What a member needs written, given where its text stands now on the slide: never a size over
+ * runs of mixed sizes, nor a deck title's larger than it has, nor a box a deck title keeps. A new
+ * slide that keeps its own box gets it back where applying the layout moved it.
+ */
 export function liveWrites(
   member: EvenMember,
   analysis: LayoutAnalysis,
@@ -530,12 +637,15 @@ export function liveWrites(
   if (!placeholder?.style || member.unchecked) return { size: null, box: null };
   const spread = powerpointFitSetting("title_size_spread_tenth_pt") / 10;
   const tolerance = powerpointFitSetting("title_position_tenth_pt") / 10;
+  const resize =
+    live.size !== null &&
+    (member.sample.created
+      ? Math.abs(live.size - member.size) > spread
+      : live.size - member.size > spread);
   return {
-    size:
-      live.size === null || Math.abs(live.size - member.size) > spread
-        ? member.size
-        : null,
+    size: resize ? member.size : null,
     box:
+      (member.keepsBox && !member.sample.created) ||
       sameBox(live.box, member.box) ||
       samePlace(live.box, member.box, placeholder.style.anchor, tolerance)
         ? null
@@ -612,8 +722,14 @@ export function queueEvenOut(
     const analysis = analyses.get(member.sample.layoutId);
     if (!read || !analysis) continue;
     const { sample } = member;
-    if (member.unchecked && sample.role === "title") flag(slideId, "unchecked");
-    if (member.outlier && sample.role === "title") flag(slideId, "outlier");
+    const title = sample.role === "title";
+    const face = unknownFace(
+      rolePlaceholder(analysis, sample.role)?.style?.face,
+    );
+    if (title && member.unchecked) flag(slideId, "unchecked");
+    if (title && member.outlier) flag(slideId, "outlier");
+    if (title && sample.created && !member.unchecked && face)
+      flag(slideId, `unknown_face:${face}`);
     let writes: { size: number | null; box: Box | null };
     if (!member.writable) writes = { size: null, box: null };
     else if (sample.created && read.text === "")
@@ -649,14 +765,29 @@ export function queueEvenOut(
         height: writes.box.height,
       });
       queued += 1;
+      const anchor = rolePlaceholder(analysis, sample.role)?.style?.anchor;
+      const placed =
+        !!anchor &&
+        samePlace(
+          read.shape.box,
+          writes.box,
+          anchor,
+          powerpointFitSetting("title_position_tenth_pt") / 10,
+        );
+      if (title)
+        flag(
+          slideId,
+          !placed
+            ? "moved"
+            : writes.box.height > read.shape.box.height
+              ? "grown"
+              : "resized",
+        );
     }
     if (writes.size !== null || writes.box) {
       touched.add(slideId);
-      if (sample.role === "title") flag(slideId, "evened");
+      if (title) flag(slideId, "evened");
     }
-    const layoutBox = rolePlaceholder(analysis, "title")?.box;
-    if (sample.role === "title" && layoutBox && !sameBox(member.box, layoutBox))
-      flag(slideId, "grown");
   }
   return { queued, touched, flags, leftOut };
 }

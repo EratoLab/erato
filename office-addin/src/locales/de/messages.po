@@ -1650,8 +1650,18 @@ msgstr "Folie {position} an den Anfang verschieben"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.note.evenExisting"
-msgstr "{count, plural, one {Das gleicht auch Folie {slides} an.} other {Das gleicht auch die Folien {slides} an.}}"
+msgid "officeAddin.powerpoint.changes.note.evenDeckSublines"
+msgstr "{count, plural, one {Die Unterzeile von Folie {slides} wird angeglichen.} other {Die Unterzeilen der Folien {slides} werden angeglichen.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenDeckTitles"
+msgstr "{count, plural, one {Der Titel von Folie {slides} wird angeglichen.} other {Die Titel der Folien {slides} werden angeglichen.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenGrown"
+msgstr "{grownCount, plural, one {Auf Folie {grown} wird außerdem ein Feld höher, damit sein Text hineinpasst.} other {Auf den Folien {grown} werden außerdem Felder höher, damit ihr Text hineinpasst.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1660,8 +1670,28 @@ msgstr "Unterzeilen der neuen Folien übernehmen Größe und Position der Unterz
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublinesNew"
+msgstr "Neue Folien auf denselben Layouts erhalten eine gemeinsame Unterzeilengröße ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenSublinesSmaller"
+msgstr "Unterzeilen der neuen Folien brauchen eine kleinere Größe als die Unterzeilen des Foliensatzes auf denselben Layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenTitles"
 msgstr "Titel der neuen Folien übernehmen Größe und Position der Titel des Foliensatzes auf denselben Layouts ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitlesNew"
+msgstr "Neue Folien auf denselben Layouts erhalten eine gemeinsame Titelgröße ({sizes})."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.evenTitlesSmaller"
+msgstr "Titel der neuen Folien brauchen eine kleinere Größe als die Titel des Foliensatzes auf denselben Layouts ({sizes})."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

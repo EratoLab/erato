@@ -184,9 +184,15 @@ export interface FileText {
   paragraphs: string[];
   /** Its own size; null where it inherits its layout's. */
   size: number | null;
+  /** Its runs carry more than one size. */
+  mixed?: boolean;
   /** Its own box; null where it takes its layout's. */
   box: Box | null;
+  /** The boxes of the slide's other shapes that have their own, footers left out. */
+  others?: Box[];
 }
+
+const FOOTER_XML_TYPES = new Set(["ftr", "dt", "sldNum"]);
 
 const TEXT_XML_TYPES = new Set([
   "title",
@@ -245,6 +251,11 @@ export async function checkGeneratedFile(
           shape.placeholder === "title" || shape.placeholder === "ctrTitle",
       )?.text;
       titles.push(title ? firstLine(title) : "");
+      const boxed = (slide?.shapes ?? []).filter(
+        (shape) =>
+          shape.box &&
+          !(shape.placeholder && FOOTER_XML_TYPES.has(shape.placeholder)),
+      );
       texts.push(
         slide
           ? slide.shapes.flatMap((shape) =>
@@ -259,7 +270,11 @@ export async function checkGeneratedFile(
                         "\n",
                       ),
                       size: shape.size ?? null,
+                      ...(shape.mixedSize ? { mixed: true } : {}),
                       box: shape.box ?? null,
+                      others: boxed.flatMap((other) =>
+                        other === shape ? [] : [other.box!],
+                      ),
                     },
                   ]
                 : [],
