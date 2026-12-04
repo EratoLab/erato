@@ -36,6 +36,7 @@ import {
   placedOrder,
   slideMoves,
 } from "./powerpointSlideOrder";
+import { unknownFace } from "./powerpointTextMetrics";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
@@ -818,10 +819,17 @@ export async function writePowerPointChange(
                   height: box.height,
                 });
               const slideId = ids.get(newSlideKey(op.index));
-              if (slideId && fill.fit && fill.fit.kind !== "fits")
+              const face =
+                fill.fit && fill.fit.kind !== "unchecked"
+                  ? unknownFace(fill.placeholder.style?.face)
+                  : null;
+              if (slideId && fill.fit && (fill.fit.kind !== "fits" || face))
                 fitFlags.set(slideId, [
                   ...(fitFlags.get(slideId) ?? []),
-                  `${fill.key}:${fill.fit.kind}`,
+                  ...(fill.fit.kind !== "fits"
+                    ? [`${fill.key}:${fill.fit.kind}`]
+                    : []),
+                  ...(face ? [`unknown_face:${face}`] : []),
                 ]);
             }
           }
@@ -1257,8 +1265,10 @@ async function verify(
   );
   titled.forEach((report, i) => {
     const flags = [
-      ...(fitFlags.get(report.id) ?? []),
-      ...(evened?.flags.get(report.id) ?? []),
+      ...new Set([
+        ...(fitFlags.get(report.id) ?? []),
+        ...(evened?.flags.get(report.id) ?? []),
+      ]),
     ];
     report.title = {
       pt: titleSizes[i],

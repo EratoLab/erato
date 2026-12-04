@@ -791,6 +791,23 @@ describe("layout frames and placeholder keys", () => {
     expect(title?.textPt).toBe(18);
     expect(title?.capacity?.lines).toBeGreaterThanOrEqual(1);
     expect(title?.capacity?.chars).toBeGreaterThan(40);
+    expect(title?.capacity).not.toHaveProperty("unknownFace");
+  });
+
+  it("names a face it has no measures for in the capacity, as a cautious estimate", async () => {
+    const bytes = aurelisFile({
+      txStyles:
+        '<p:titleStyle><a:lvl1pPr><a:defRPr sz="3200"><a:latin typeface="Fictive Grotesk"/></a:defRPr></a:lvl1pPr></p:titleStyle>',
+    });
+    const { layouts } = await detail(aurelisDeck({ file: { bytes } }), [
+      CONTENT_LAYOUT_ID,
+    ]);
+    const title = (
+      layouts[0] as unknown as {
+        placeholders: { key: string; capacity?: { unknownFace?: string } }[];
+      }
+    ).placeholders.find((placeholder) => placeholder.key === "title");
+    expect(title?.capacity?.unknownFace).toBe("Fictive Grotesk");
   });
 
   it("puts the footer the deck's slides carry into the frame's footer zone, never the layout's own text", async () => {

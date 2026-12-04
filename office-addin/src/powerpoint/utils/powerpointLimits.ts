@@ -51,6 +51,56 @@ export function powerpointFitSetting(key: PowerPointFitSetting): number {
     : fallback;
 }
 
+/** A typeface's measures a deployment declares, as factors. */
+export interface DeclaredFace {
+  regular?: number;
+  bold?: number;
+  line?: number;
+}
+
+const FACE_PERMILLE = {
+  width_permille: { min: 500, max: 2000 },
+  bold_width_permille: { min: 500, max: 2000 },
+  line_height_permille: { min: 800, max: 2500 },
+} as const;
+
+let declaredFaces: {
+  source: unknown;
+  faces: ReadonlyMap<string, DeclaredFace>;
+} | null = null;
+
+/** `powerpoint_fit.face_factors` by lower-case face name; values out of range are left out. */
+export function powerpointFaceFactors(): ReadonlyMap<string, DeclaredFace> {
+  const source =
+    typeof window === "undefined"
+      ? undefined
+      : window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS?.powerpoint_fit?.face_factors;
+  if (declaredFaces && declaredFaces.source === source)
+    return declaredFaces.faces;
+  const faces = new Map<string, DeclaredFace>();
+  for (const [name, entry] of Object.entries(source ?? {})) {
+    const value = (key: keyof typeof FACE_PERMILLE) => {
+      const permille = entry?.[key];
+      const { min, max } = FACE_PERMILLE[key];
+      return typeof permille === "number" &&
+        Number.isSafeInteger(permille) &&
+        permille >= min &&
+        permille <= max
+        ? permille / 1000
+        : undefined;
+    };
+    const face: DeclaredFace = {
+      regular: value("width_permille"),
+      bold: value("bold_width_permille"),
+      line: value("line_height_permille"),
+    };
+    if (name.trim() && Object.values(face).some((v) => v !== undefined))
+      faces.set(name.trim().toLowerCase(), face);
+  }
+  declaredFaces = { source, faces };
+  return faces;
+}
+
 /** Created and existing slides' titles and sublines are evened out with the change. */
 export function powerpointEvenOut(): boolean {
   const configured =

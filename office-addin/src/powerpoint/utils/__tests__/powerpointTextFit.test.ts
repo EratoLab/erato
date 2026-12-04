@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
+import { setPowerPointFit } from "../../../test/mocks/powerpoint/limits";
 import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { writeOfficeZip } from "../../../utils/officeZipWriter";
 import { readPptxLayouts } from "../powerpointPackage";
@@ -77,9 +78,64 @@ describe("text metrics", () => {
     expect(faceFactor("Segoe UI Semibold").factor).toBe(1.06);
     expect(faceFactor("Fictive Grotesk")).toEqual({
       factor: 1.26,
+      line: 1.54,
       known: false,
     });
     expect(faceFactor("Fictive Mono").factor).toBe(1.4);
+  });
+
+  it("spaces lines by each face's own height", () => {
+    expect(faceFactor("Arial").line).toBe(1.15);
+    expect(faceFactor("Calibri").line).toBe(1.23);
+    expect(faceFactor("Segoe UI").line).toBe(1.34);
+    const at = (face: string) =>
+      textBlock(["x"], style({ face }), 20, 600).pitch;
+    expect(at("Arial")).toBeCloseTo(23, 5);
+    expect(at("Segoe UI")).toBeGreaterThan(at("Calibri"));
+  });
+
+  it("takes the faces a deployment declares before the table's, and leaves out values out of range", () => {
+    onTestFinished(
+      setPowerPointFit({
+        face_factors: {
+          "Fictive Grotesk": {
+            width_permille: 1050,
+            line_height_permille: 1200,
+          },
+          Calibri: { line_height_permille: 1300 },
+          "Fictive Serif": { width_permille: 9000 },
+        },
+      }),
+    );
+    expect(faceFactor("Fictive Grotesk")).toEqual({
+      factor: 1.05,
+      line: 1.2,
+      known: true,
+    });
+    expect(faceFactor("fictive grotesk bold", false).factor).toBe(1.05);
+    expect(faceFactor("Calibri")).toEqual({
+      factor: 0.94,
+      line: 1.3,
+      known: true,
+    });
+    expect(faceFactor("Fictive Serif").known).toBe(false);
+  });
+
+  it("measures Hebrew, Vietnamese and combining marks, and no-break spaces hold words together", () => {
+    const font = { size: 20, bold: false, face: "Arial" };
+    const missing = widthOf("\u{e000}", font);
+    expect(widthOf("ש", font)).toBeLessThan(missing);
+    expect(widthOf("ệ", font)).toBeLessThan(missing);
+    expect(widthOf("e\u0302\u0323", font)).toBeCloseTo(widthOf("e", font), 5);
+    const width = widthOf("12 000", font) + 1;
+    expect(
+      paragraphLines("12\u00a0000 €", width, font).map((line) => line.text),
+    ).toEqual(["12\u00a0000", "€"]);
+    expect(
+      paragraphLines("12 000 €", widthOf("000", font) + 1, font).map(
+        (line) => line.text,
+      ),
+    ).toEqual(["12", "000", "€"]);
   });
 
   it("wraps at spaces and breaks a word wider than the line", () => {
@@ -101,7 +157,9 @@ describe("text metrics", () => {
 
   it("leaves scripts Arial lacks unmeasured", () => {
     expect(unmeasurable("次の段階へ")).toBe(true);
+    expect(unmeasurable("المرحلة التالية")).toBe(true);
     expect(unmeasurable("Nächste Phase – „jetzt“")).toBe(false);
+    expect(unmeasurable("השלב הבא")).toBe(false);
   });
 });
 

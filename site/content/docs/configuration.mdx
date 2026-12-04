@@ -4656,13 +4656,18 @@ slide_pictures_per_answer = 10
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.title_size_spread_tenth_pt */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.title_position_tenth_pt */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.slides_compared */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.width_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.bold_width_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.line_height_permille */}
 
 How the PowerPoint pane fits the text a change writes into the slides it
 creates, before the user approves it, and evens out titles and sublines with
 the change. The pane measures text with Arial's widths (from Arimo, which is
-metric-compatible) times a width factor per typeface, and the size, spacing,
-margins, anchor and autofit each placeholder inherits from its layout and
-master. In this order, text that would run past its box is taken as the
+metric-compatible) times a width factor per typeface, lines at the typeface's
+own height, and the size, spacing, margins, anchor and autofit each
+placeholder inherits from its layout and master. A typeface the pane has no
+measures for is measured as the widest one it knows; `powerpoint_read_layouts`
+and a refusal name it, so the model can tell an estimate from a fit. In this order, text that would run past its box is taken as the
 template designed it where it runs into free space by at most `slack_lines`
 lines; else its box grows against its anchor into free space; else its size
 steps down, never below its floor; else the change is refused with about the
@@ -4692,6 +4697,13 @@ characters that fit. The card says what was fitted. Users cannot change these.
   0 to 7200. Default 22.
 - `slides_compared`: the deck's slides the evening-out reads at most, 1 to
   5000. Default 300.
+- `face_factors`: typefaces by name that the pane's own table does not know,
+  such as a brand font, or whose measures it overrides, each in per mille:
+  `width_permille` (how wide it sets regular text against Arial, 500 to 2000),
+  `bold_width_permille` (bold text; unset, the table's value, else
+  `width_permille`) and `line_height_permille` (a single-spaced line's height
+  per point of size, 800 to 2500). Names match case-insensitively, with weight
+  words such as "Semibold" taken off.
 
 **Default value:** `{}`
 
@@ -4703,6 +4715,11 @@ characters that fit. The card says what was fitted. Users cannot change these.
 [integrations.ms_office.addin.default_settings.powerpoint_fit]
 min_title_pt = 18
 min_text_pt = 9
+
+[integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors."Fictive Sans"]
+width_permille = 1040
+bold_width_permille = 1080
+line_height_permille = 1200
 ```
 
 ##### `integrations.ms_office.addin.default_settings.powerpoint_layout_roles`

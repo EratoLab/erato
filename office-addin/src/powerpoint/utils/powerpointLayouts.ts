@@ -33,6 +33,7 @@ import {
 } from "./powerpointShapeRead";
 import { readDeclaredFooters } from "./powerpointTemplateFile";
 import { placeholderCapacity } from "./powerpointTextFit";
+import { unknownFace } from "./powerpointTextMetrics";
 
 import type { FooterDecision } from "./powerpointFooterRule";
 import type { Box, LayoutFrame, Size, Zone } from "./powerpointLayoutFrame";
@@ -90,7 +91,7 @@ const ROLE_KEY =
 const FRAME_NOTE =
   "Inches. Pass a layout's frame unchanged to the design tools as frame, and its master's theme from the compact list as theme with source \"deck\". subtitle is the small text placeholder right under the title (null: the layout has none). background and colorMap, where present, are the layout's.";
 const CAPACITY_NOTE =
-  "textPt: the size a text placeholder's text takes; capacity: about the lines and characters it holds at that size. Write text that fits: longer text is made smaller or refused.";
+  "textPt: the size a text placeholder's text takes; capacity: about the lines and characters it holds at that size, a cautious estimate where it names an unknownFace the pane has no measures for. Write text that fits: longer text is made smaller or refused.";
 
 export interface ShapeRead {
   proxy: PowerPoint.Shape;
@@ -761,11 +762,16 @@ function layoutOut(analysis: LayoutAnalysis): Record<string, unknown> {
           ...(style && !(type && FOOTER_TYPES.has(type))
             ? {
                 textPt: style.size,
-                capacity: placeholderCapacity(
-                  style,
-                  box,
-                  powerpointFitSetting("slack_lines"),
-                ),
+                capacity: {
+                  ...placeholderCapacity(
+                    style,
+                    box,
+                    powerpointFitSetting("slack_lines"),
+                  ),
+                  ...(unknownFace(style.face)
+                    ? { unknownFace: style.face }
+                    : {}),
+                },
               }
             : {}),
         }),

@@ -300,6 +300,12 @@ chat_provider_ids = ["test-token-limit"]
 # title_size_spread_tenth_pt = 5  # sizes this close count as the same (0-1000)
 # title_position_tenth_pt = 22    # boxes this close count as the same place (0-7200)
 # slides_compared = 300           # deck slides the evening-out reads (1-5000)
+# # Typefaces the pane does not know, in per mille against Arial; unknown ones
+# # are measured as the widest face it knows.
+# [integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors."Fictive Sans"]
+# width_permille = 1040           # regular text's width (500-2000)
+# bold_width_permille = 1080      # bold text's width (500-2000)
+# line_height_permille = 1200     # a single line's height per point of size (800-2500)
 #
 # # Weights (0-100) of the structure features that give each layout its role
 # # in powerpoint_read_layouts; set the design tools' own so the roles agree.

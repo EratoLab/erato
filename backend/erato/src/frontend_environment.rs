@@ -1134,6 +1134,20 @@ fn build_frontend_environment_with(
                     "title_size_spread_tenth_pt": powerpoint_fit.title_size_spread_tenth_pt,
                     "title_position_tenth_pt": powerpoint_fit.title_position_tenth_pt,
                     "slides_compared": powerpoint_fit.slides_compared,
+                    "face_factors": powerpoint_fit
+                        .face_factors
+                        .iter()
+                        .map(|(face, factors)| {
+                            (
+                                face.clone(),
+                                serde_json::json!({
+                                    "width_permille": factors.width_permille,
+                                    "bold_width_permille": factors.bold_width_permille,
+                                    "line_height_permille": factors.line_height_permille,
+                                }),
+                            )
+                        })
+                        .collect::<serde_json::Map<_, _>>(),
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2814,6 +2828,7 @@ mod tests {
                     "title_size_spread_tenth_pt": null,
                     "title_position_tenth_pt": null,
                     "slides_compared": null,
+                    "face_factors": {},
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2856,6 +2871,14 @@ mod tests {
         default_settings.powerpoint_fit.min_title_pt = Some(18);
         default_settings.powerpoint_fit.slack_lines = Some(0);
         default_settings.powerpoint_fit.even_out = Some(false);
+        default_settings.powerpoint_fit.face_factors.insert(
+            "Fictive Grotesk".to_string(),
+            crate::config::MsOfficeAddinPowerPointFace {
+                width_permille: Some(1050),
+                line_height_permille: Some(1200),
+                ..Default::default()
+            },
+        );
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
@@ -2906,6 +2929,13 @@ mod tests {
                     "title_size_spread_tenth_pt": null,
                     "title_position_tenth_pt": null,
                     "slides_compared": null,
+                    "face_factors": {
+                        "Fictive Grotesk": {
+                            "width_permille": 1050,
+                            "bold_width_permille": null,
+                            "line_height_permille": 1200,
+                        },
+                    },
                 },
                 "powerpoint_layout_roles": {
                     "weights": {

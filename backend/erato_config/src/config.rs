@@ -12623,6 +12623,32 @@ pub struct MsOfficeAddinPowerPointFit {
     pub title_position_tenth_pt: Option<u32>,
     /// The deck's slides the evening-out reads at most.
     pub slides_compared: Option<u32>,
+    /// Typefaces by name that the pane's own table does not know, or whose measures it
+    /// overrides. A face neither knows is measured as the widest one the table has.
+    #[serde(default)]
+    pub face_factors: std::collections::BTreeMap<String, MsOfficeAddinPowerPointFace>,
+}
+
+/// A typeface's measures for the PowerPoint pane's text fit, in per mille.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointFace {
+    /// How wide the face sets regular text against Arial.
+    pub width_permille: Option<u32>,
+    /// How wide it sets bold text; unset, the table's value, else `width_permille`.
+    pub bold_width_permille: Option<u32>,
+    /// The height of a single-spaced line per point of size.
+    pub line_height_permille: Option<u32>,
+}
+
+impl MsOfficeAddinPowerPointFace {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32, u32); 3] {
+        [
+            ("width_permille", self.width_permille, 500, 2000),
+            ("bold_width_permille", self.bold_width_permille, 500, 2000),
+            ("line_height_permille", self.line_height_permille, 800, 2500),
+        ]
+    }
 }
 
 impl MsOfficeAddinPowerPointFit {
@@ -12768,6 +12794,20 @@ impl MsOfficeAddinDefaultSettings {
                 return Err(eyre!(
                     "Microsoft Office add-in default setting `powerpoint_fit.{key}` must be between {min} and {max}."
                 ));
+            }
+        }
+        for (face, factors) in &self.powerpoint_fit.face_factors {
+            if face.trim().is_empty() {
+                return Err(eyre!(
+                    "Microsoft Office add-in default setting `powerpoint_fit.face_factors` needs a typeface name for each entry."
+                ));
+            }
+            for (key, value, min, max) in factors.ranges() {
+                if value.is_some_and(|value| value < min || value > max) {
+                    return Err(eyre!(
+                        "Microsoft Office add-in default setting `powerpoint_fit.face_factors.\"{face}\".{key}` must be between {min} and {max}."
+                    ));
+                }
             }
         }
         for (key, value) in self.powerpoint_layout_roles.weights.values() {

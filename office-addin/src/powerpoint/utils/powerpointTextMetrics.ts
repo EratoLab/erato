@@ -3,19 +3,22 @@ import {
   ARIMO_REGULAR,
   ARIMO_UNITS_PER_EM,
 } from "./powerpointArimoWidths";
+import { powerpointFaceFactors } from "./powerpointLimits";
 
 /**
  * Text measurement for slide text, the design interpreter's measure.js ported: Arial's advance
  * widths (Arimo's, metric-compatible), times a width factor per face, wrapped the way PowerPoint
- * wraps. Never the browser's canvas, which measures with whatever fonts the host has. Kerning is
- * left out, so lines may differ from PowerPoint's within a few percent of the width.
+ * wraps, lines at the face's own height. Never the browser's canvas, which measures with whatever
+ * fonts the host has. Kerning is left out, so lines may differ from PowerPoint's within a few
+ * percent of the width.
  */
 
-export const LINE_SPACING = 1.2;
 /** A line takes text this much wider than its box, as the design interpreter rounds. */
 const EPSILON = 0.01;
 /** Arimo's .notdef advance, for characters the table does not hold. */
 const MISSING = 1536 / ARIMO_UNITS_PER_EM;
+/** Marks set on the character before them, and format characters: no advance of their own. */
+const NO_ADVANCE = /[\p{Mn}\p{Me}\p{Cf}]/u;
 
 const lookup = (table: typeof ARIMO_REGULAR) => {
   const map = new Map<number, number>();
@@ -28,50 +31,53 @@ const lookup = (table: typeof ARIMO_REGULAR) => {
 const ADVANCES = { r: lookup(ARIMO_REGULAR), b: lookup(ARIMO_BOLD) };
 
 /**
- * Width factors against Arial, [regular, bold], by lower-case family name: the design
- * interpreter's measure.js FACTORS (measured there from the installed fonts; numbers only).
+ * Per face, by lower-case family name: width factors against Arial, regular and bold (the design
+ * interpreter's measure.js FACTORS, measured there from the installed fonts), and the single
+ * line's height per point of size (ascent, descent and line gap as Windows sets the face, from the
+ * fonts installed with macOS and Office for Mac, rounded up). Numbers only.
  */
-const METRIC_ARIAL = [1, 1] as const;
-const FACTORS: Record<string, readonly [number, number]> = {
+type FaceRow = readonly [regular: number, bold: number, line: number];
+const METRIC_ARIAL: FaceRow = [1, 1, 1.15];
+const FACTORS: Record<string, FaceRow> = {
   arial: METRIC_ARIAL,
   helvetica: METRIC_ARIAL,
   "liberation sans": METRIC_ARIAL,
   arimo: METRIC_ARIAL,
-  "helvetica neue": [1.04, 1.05],
-  "arial narrow": [0.83, 0.83],
-  "arial black": [1.25, 1.2],
-  verdana: [1.23, 1.35],
-  tahoma: [1.08, 1.23],
-  georgia: [1.03, 1.18],
-  "trebuchet ms": [1.04, 1.11],
-  "times new roman": [0.98, 1.02],
-  "comic sans ms": [1.11, 1.32],
-  calibri: [0.94, 0.93],
-  "calibri light": [0.93, 0.92],
-  cambria: [1, 1.07],
-  aptos: [0.99, 1],
-  "aptos narrow": [0.92, 0.93],
-  "segoe ui": [1.02, 1.06],
-  "century gothic": [1.12, 1.06],
-  candara: [0.97, 0.93],
-  corbel: [0.95, 0.98],
-  constantia: [1.02, 1.02],
-  "franklin gothic book": [1.05, 1.06],
-  "franklin gothic medium": [1.06, 1.06],
-  "gill sans mt": [0.94, 1.05],
-  garamond: [0.99, 1.02],
-  "book antiqua": [1.05, 1.04],
-  "palatino linotype": [1.05, 1.04],
-  "bookman old style": [1.14, 1.2],
-  "century schoolbook": [1.09, 1.15],
-  "lucida sans unicode": [1.26, 1.15],
-  "tw cen mt": [1, 1.02],
-  rockwell: [1.08, 1.07],
+  "helvetica neue": [1.04, 1.05, 1.21],
+  "arial narrow": [0.83, 0.83, 1.15],
+  "arial black": [1.25, 1.2, 1.42],
+  verdana: [1.23, 1.35, 1.22],
+  tahoma: [1.08, 1.23, 1.21],
+  georgia: [1.03, 1.18, 1.14],
+  "trebuchet ms": [1.04, 1.11, 1.17],
+  "times new roman": [0.98, 1.02, 1.15],
+  "comic sans ms": [1.11, 1.32, 1.4],
+  calibri: [0.94, 0.93, 1.23],
+  "calibri light": [0.93, 0.92, 1.23],
+  cambria: [1, 1.07, 1.18],
+  aptos: [0.99, 1, 1.29],
+  "aptos narrow": [0.92, 0.93, 1.29],
+  "segoe ui": [1.02, 1.06, 1.34],
+  "century gothic": [1.12, 1.06, 1.23],
+  candara: [0.97, 0.93, 1.23],
+  corbel: [0.95, 0.98, 1.23],
+  constantia: [1.02, 1.02, 1.23],
+  "franklin gothic book": [1.05, 1.06, 1.14],
+  "franklin gothic medium": [1.06, 1.06, 1.14],
+  "gill sans mt": [0.94, 1.05, 1.16],
+  garamond: [0.99, 1.02, 1.13],
+  "book antiqua": [1.05, 1.04, 1.25],
+  "palatino linotype": [1.05, 1.04, 1.35],
+  "bookman old style": [1.14, 1.2, 1.18],
+  "century schoolbook": [1.09, 1.15, 1.21],
+  "lucida sans unicode": [1.26, 1.15, 1.54],
+  "tw cen mt": [1, 1.02, 1.09],
+  rockwell: [1.08, 1.07, 1.18],
 };
-const MONOSPACED: Record<string, readonly [number, number]> = {
-  "courier new": [1.4, 1.4],
-  consolas: [1.28, 1.28],
-  "lucida console": [1.4, 1.4],
+const MONOSPACED: Record<string, FaceRow> = {
+  "courier new": [1.4, 1.4, 1.14],
+  consolas: [1.28, 1.28, 1.18],
+  "lucida console": [1.4, 1.4, 1],
 };
 const ALIASES: Record<string, string> = {
   carlito: "calibri",
@@ -88,46 +94,86 @@ const ALIASES: Record<string, string> = {
   "lucida sans": "lucida sans unicode",
   courier: "courier new",
 };
-const widest = (table: Record<string, readonly [number, number]>) =>
-  [0, 1].map((style) =>
-    Math.max(...Object.values(table).map((pair) => pair[style])),
-  );
+const widest = (table: Record<string, FaceRow>) =>
+  [0, 1, 2].map((k) =>
+    Math.max(...Object.values(table).map((row) => row[k])),
+  ) as unknown as FaceRow;
 const UNKNOWN = widest(FACTORS);
 const UNKNOWN_MONOSPACED = widest(MONOSPACED);
 const MONOSPACED_NAME = /mono|courier|consol|code|typewriter/;
 const WEIGHT =
   /\s+(?:(semibold|demibold|demi|medium|bold|extrabold|black|heavy)|light|semilight|extralight|thin|regular|book|normal)$/;
 
-/** A face the table does not know measures as the widest one it knows, so fit is never guessed too narrow. */
+export interface FaceMeasure {
+  /** The width factor against Arial. */
+  factor: number;
+  /** The single line's height per point of size. */
+  line: number;
+  /** Whether the width is the face's own, declared or in the table, not the widest one's. */
+  known: boolean;
+}
+
+const measures = new Map<string, FaceMeasure>();
+let measuresOf: unknown = null;
+
+/**
+ * A face the deployment declares (powerpoint_fit.face_factors) takes its values first, then the
+ * table's; one neither knows measures as the widest face the table knows, so fit is never guessed
+ * too narrow.
+ */
 export function faceFactor(
   face: string | null | undefined,
   bold = false,
-): { factor: number; known: boolean } {
+): FaceMeasure {
+  const declared = powerpointFaceFactors();
+  if (measuresOf !== declared) {
+    measures.clear();
+    measuresOf = declared;
+  }
+  const key = `${bold ? "b" : "r"}${face ?? ""}`;
+  const cached = measures.get(key);
+  if (cached) return cached;
   const name = String(face ?? "Arial")
     .trim()
     .replace(/^["']|["']$/g, "")
     .toLowerCase();
-  const style = bold ? 1 : 0;
-  let family = ALIASES[name] ?? name;
+  const knows = (family: string) =>
+    declared.has(family) || !!FACTORS[family] || !!MONOSPACED[family];
+  const resolve = (family: string) =>
+    declared.has(family) ? family : (ALIASES[family] ?? family);
+  let family = resolve(name);
   let heavier = false;
-  if (!FACTORS[family] && !MONOSPACED[family]) {
+  if (!knows(family)) {
     const weight = WEIGHT.exec(family);
     if (weight) {
-      const base = family.slice(0, weight.index);
-      family = ALIASES[base] ?? base;
+      family = resolve(family.slice(0, weight.index));
       heavier = weight[1] !== undefined;
     }
   }
-  const pair = FACTORS[family] ?? MONOSPACED[family];
-  if (pair) return { factor: pair[heavier ? 1 : style], known: true };
-  return {
-    factor: (MONOSPACED_NAME.test(name) ? UNKNOWN_MONOSPACED : UNKNOWN)[style],
-    known: false,
+  const style = heavier || bold ? 1 : 0;
+  const own = declared.get(family);
+  const row = FACTORS[family] ?? MONOSPACED[family];
+  const width = style
+    ? (own?.bold ?? row?.[1] ?? own?.regular)
+    : (own?.regular ?? row?.[0]);
+  const fallback = MONOSPACED_NAME.test(name) ? UNKNOWN_MONOSPACED : UNKNOWN;
+  const measure = {
+    factor: width ?? fallback[bold ? 1 : 0],
+    line: own?.line ?? row?.[2] ?? fallback[2],
+    known: width !== undefined,
   };
+  measures.set(key, measure);
+  return measure;
 }
 
-/** Scripts Arial lacks (CJK, Hangul, Indic, Thai and more): their text is not judged for fit. */
-const UNMEASURED = /[ऀ-෿฀-࿿ᄀ-ᇿ⺀-鿿가-힯豈-﫿＀-￯]/;
+/** The face's name where neither the deployment nor the table knows it, so its text is an estimate. */
+export function unknownFace(face: string | null | undefined): string | null {
+  return face && !faceFactor(face).known ? face : null;
+}
+
+/** Scripts Arial lacks (Arabic, CJK, Hangul, Indic, Thai and more): their text is not judged for fit. */
+const UNMEASURED =
+  /[\u0600-\u08ff\u0900-\u0dff\u0e00-\u0fff\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufb50-\ufdff\ufe70-\ufefe\uff00-\uffef]/;
 export const unmeasurable = (text: string) => UNMEASURED.test(text);
 
 export interface TextFont {
@@ -140,7 +186,10 @@ export interface TextFont {
 export function widthOf(text: string, { size, bold, face }: TextFont): number {
   const advances = bold ? ADVANCES.b : ADVANCES.r;
   let ems = 0;
-  for (const char of text) ems += advances.get(char.codePointAt(0)!) ?? MISSING;
+  for (const char of text)
+    ems +=
+      advances.get(char.codePointAt(0)!) ??
+      (NO_ADVANCE.test(char) ? 0 : MISSING);
   return ems * size * faceFactor(face, bold).factor;
 }
 
@@ -158,19 +207,23 @@ function brokenWord(word: string, max: number, font: TextFont): string[] {
   return pieces;
 }
 
+/** Spaces a line breaks at: not the no-break, figure and narrow no-break spaces. */
+const BREAKING_SPACE = /[^\S\u00a0\u2007\u202f]/;
+const BREAKING_SPACES = /([^\S\u00a0\u2007\u202f]+)/;
+
 /** PowerPoint's wrap of one paragraph across `width` points: words at spaces, a word wider than the line between characters. */
 export function paragraphLines(
   text: string,
   width: number,
   font: TextFont,
 ): { text: string; width: number }[] {
-  const parts = text.split(/(\s+)/).filter((part) => part !== "");
+  const parts = text.split(BREAKING_SPACES).filter((part) => part !== "");
   const lines: { text: string; width: number }[] = [];
   let line: { text: string; width: number } | null = null;
   let gap = "";
   for (const part of parts) {
-    if (/^\s+$/.test(part)) {
-      gap += part.replace(/\s/g, " ");
+    if (BREAKING_SPACE.test(part[0])) {
+      gap += " ".repeat([...part].length);
       continue;
     }
     const wordWidth = widthOf(part, font);

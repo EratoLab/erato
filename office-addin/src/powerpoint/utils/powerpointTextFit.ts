@@ -1,5 +1,5 @@
 import {
-  LINE_SPACING,
+  faceFactor,
   paragraphLines,
   unmeasurable,
 } from "./powerpointTextMetrics";
@@ -26,7 +26,7 @@ export function drawnSize(style: PptxTextStyle, size: number): number {
     : size;
 }
 
-/** The design interpreter's textLayout: lines at the style's spacing across the box's inner width. */
+/** The design interpreter's textLayout: lines at the face's height and the style's spacing across the box's inner width. */
 export function textBlock(
   paragraphs: readonly string[],
   style: PptxTextStyle,
@@ -42,15 +42,16 @@ export function textBlock(
         boxWidth - style.insets.left - style.insets.right - style.marginLeft,
       )
     : Infinity;
+  const { line } = faceFactor(style.face, style.bold);
   const pitch =
     "points" in style.lineSpacing
       ? style.lineSpacing.points
-      : drawn * LINE_SPACING * style.lineSpacing.share * (1 - reduction);
+      : drawn * line * style.lineSpacing.share * (1 - reduction);
   const before = !style.spaceBefore
     ? 0
     : "points" in style.spaceBefore
       ? style.spaceBefore.points
-      : style.spaceBefore.share * drawn * LINE_SPACING;
+      : style.spaceBefore.share * drawn * line;
   const font = { size: drawn, bold: style.bold, face: style.face };
   let lines = 0;
   let height = 0;

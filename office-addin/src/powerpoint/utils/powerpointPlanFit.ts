@@ -3,6 +3,7 @@ import { FOOTER_KINDS } from "./powerpointLayoutFrame";
 import { powerpointFitSetting } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { fitText } from "./powerpointTextFit";
+import { unknownFace } from "./powerpointTextMetrics";
 
 import type { Box, Size, Zone } from "./powerpointLayoutFrame";
 import type { LayoutPlaceholder } from "./powerpointLayouts";
@@ -121,7 +122,8 @@ export function tooLongMessage(
   style: PptxTextStyle,
   outcome: Extract<FitOutcome, { kind: "too_long" }>,
 ): string {
-  return `${placeholderWord(placeholder)} needs ${outcome.lines} lines (${inches(outcome.neededPt)}) at ${points(outcome.floor)}, the smallest size allowed (${floorKeys(placeholder.type, style.size)}), and its box with the free space around it holds ${inches(outcome.roomPt)}: shorten it to about ${outcome.chars} characters.`;
+  const face = unknownFace(style.face);
+  return `${placeholderWord(placeholder)} needs ${outcome.lines} lines (${inches(outcome.neededPt)}) at ${points(outcome.floor)}, the smallest size allowed (${floorKeys(placeholder.type, style.size)}), and its box with the free space around it holds ${inches(outcome.roomPt)}: shorten it to about ${outcome.chars} characters.${face ? ` Its typeface ${face} is not one the pane has measures for, so this is a cautious estimate (powerpoint_fit.face_factors can declare it).` : ""}`;
 }
 
 /** What a fit writes: a size where it shrank, a box where it grew. */

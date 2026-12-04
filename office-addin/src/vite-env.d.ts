@@ -63,6 +63,15 @@ interface OfficeAddinPowerPointFit {
   slack_lines?: number;
   slides_compared?: number;
   even_out?: boolean;
+  /** Typefaces the pane's table does not know, or measures to override, by name. */
+  face_factors?: Record<
+    string,
+    {
+      width_permille?: number;
+      bold_width_permille?: number;
+      line_height_permille?: number;
+    }
+  >;
 }
 
 /** Weights of the structure features that give a layout its role; see powerpointLayoutRoles. */
