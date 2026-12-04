@@ -25,6 +25,8 @@ const MAX_CHART_POINTS = 200;
 const MAX_SMART_ART_NODES = 200;
 const MAX_LABEL_CHARACTERS = 100;
 const MAX_NAME_CHARACTERS = 200;
+/** A layout placeholder's own text is kept to compare slides with, not to show. */
+const MAX_OWN_TEXT_CHARACTERS = 300;
 
 export interface PowerPointChartSeriesOut {
   name?: string;
@@ -894,7 +896,8 @@ export interface PptxLayoutShape {
   type: string;
   /**
    * `idx` is <p:ph idx>, 0 where absent as OOXML defaults it; `xmlType` is <p:ph type>, "obj" where
-   * absent. `text`: a footer's or date's own text, where it holds no field.
+   * absent. `text`: the placeholder's own text where it holds no field: a footer's or date's in
+   * full, any other's prompt cut to MAX_OWN_TEXT_CHARACTERS.
    */
   placeholder?: {
     type: string;
@@ -975,9 +978,12 @@ function layoutTreeShapes(
       const idx = numberAttribute(ph, "idx") ?? 0;
       const xmlType = ph?.getAttribute("type") ?? "obj";
       const base = PLACEHOLDER_TYPES[xmlType];
-      const own =
-        xmlType === "ftr" || xmlType === "dt"
-          ? textBody(child(el, P, "txBody"))
+      const own = ph ? textBody(child(el, P, "txBody")) : null;
+      const ownText =
+        own?.text && !own.hasField
+          ? xmlType === "ftr" || xmlType === "dt"
+            ? own.text
+            : capText(own.text, MAX_OWN_TEXT_CHARACTERS)
           : null;
       const type = ph
         ? ph.getAttribute("orient") === "vert"
@@ -1007,7 +1013,7 @@ function layoutTreeShapes(
                 key: placeholderKey(type, idx),
                 idx,
                 xmlType,
-                ...(own?.text && !own.hasField ? { text: own.text } : {}),
+                ...(ownText ? { text: ownText } : {}),
               },
             }
           : {}),

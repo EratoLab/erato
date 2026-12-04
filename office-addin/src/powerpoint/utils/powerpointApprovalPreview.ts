@@ -8,6 +8,29 @@ import type {
   ValidationWarning,
 } from "./powerpointChangeValidation";
 
+/** What a change does to the slides it creates beyond their phrases. */
+export type CardNote = "footer" | "noFooter" | "tidy";
+
+function noteText(note: CardNote): string {
+  switch (note) {
+    case "footer":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.footer",
+        message: "New slides get the footer the deck's slides carry.",
+      });
+    case "noFooter":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.noFooter",
+        message: "New slides get no footer, as the deck's slides carry none.",
+      });
+    case "tidy":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.tidy",
+        message: "Placeholders the new slides leave empty are left off.",
+      });
+  }
+}
+
 /** What the decision place shows for a change, and the kinds of operation it uses. */
 export interface PowerPointApprovalPreview {
   title: string;
@@ -406,6 +429,7 @@ export function powerpointApprovalPreview({
   actions,
   presentationName,
   mac,
+  notes = [],
 }: {
   intent: string;
   ops: readonly DraftOp[];
@@ -415,6 +439,7 @@ export function powerpointApprovalPreview({
   actions: string[];
   presentationName: string;
   mac: boolean;
+  notes?: readonly CardNote[];
 }): { preview: PowerPointApprovalPreview; shown: ValidationWarning[] } {
   const positions = new Map(deck.slides.map((slide, i) => [slide.id, i + 1]));
   const titles = new Map(deck.slides.map((slide) => [slide.id, slide.title]));
@@ -433,7 +458,10 @@ export function powerpointApprovalPreview({
   const warningTexts = ranked.map((warning) =>
     powerpointWarningText(warning, positions.get(warning.slideId) ?? 0),
   );
-  const undo = powerpointUndoText(undoSteps, mac);
+  const undo = [
+    ...notes.map(noteText),
+    powerpointUndoText(undoSteps, mac),
+  ].join(" ");
   const full = ops.map((op) => phrase(op, positions, titles));
   const short = ops.map((op) => phrase(op, positions, titles, true));
   const compose = (

@@ -172,6 +172,11 @@ const apply = () =>
     { toolCallId: "call-1.apply", messageId: "m1", chatId: "c1" },
   );
 
+const applied = (answer: ClientToolExecutionResult) => {
+  expect(answer).toMatchObject({ ok: true });
+  return (answer as { result: PowerPointApplyResult }).result;
+};
+
 const receipt = (answer: ClientToolExecutionResult) => {
   expect(answer).toMatchObject({ ok: true });
   return (answer as { result: Record<string, unknown> }).result;
@@ -189,7 +194,7 @@ describe("insert_slides with applyLayoutId null", () => {
       "insert 4 slides (“Fictive revenue plan 2027 1”, …) after slide 1, each on its own layout: Title Slide, Title and Content, Section Header, Closing",
     );
 
-    const done = receipt(await apply()) as PowerPointApplyResult;
+    const done = applied(await apply());
     expect(host.layoutApplies).toEqual([]);
     expect(done).toMatchObject({ status: "applied", undo_steps: 1 });
     expect(done.slides?.map((slide) => slide.layout)).toEqual([
@@ -207,7 +212,7 @@ describe("insert_slides with applyLayoutId null", () => {
     const host = installFakePowerPoint(deck);
     await makeTemplate();
     receipt(await submit(download));
-    const done = receipt(await apply()) as PowerPointApplyResult;
+    const done = applied(await apply());
     expect(host.layoutApplies).toEqual([
       { slideId: deck.slides[3].id, layoutId: live(SECTION) },
     ]);
@@ -220,7 +225,7 @@ describe("insert_slides with applyLayoutId null", () => {
     installFakePowerPoint(deck);
     const staged = receipt(await submit(download, "another-chat"));
     expect(staged.undo_steps).toBe(1);
-    const done = receipt(await apply()) as PowerPointApplyResult;
+    const done = applied(await apply());
     expect(done.slides?.map((slide) => slide.layout)).toEqual([
       "Title Slide",
       "Title and Content",
@@ -258,7 +263,7 @@ describe("insert_slides with applyLayoutId null", () => {
     expect(host.inserts).toEqual([]);
   });
 
-  it("maps a slide whose layout has a twin through the copy, and predicts the layout step", async () => {
+  it("maps a slide whose layout has a twin through the copy, and predicts the layout step and its tidy-up", async () => {
     const twin: TemplateDeckLayout = {
       ...DEFAULT_LAYOUTS[2],
       sldLayoutId: 2147483659,
@@ -269,7 +274,7 @@ describe("insert_slides with applyLayoutId null", () => {
     installFakePowerPoint(deck);
     await makeTemplate();
     const staged = receipt(await submit(download));
-    expect(staged.undo_steps).toBe(2);
+    expect(staged.undo_steps).toBe(3);
   });
 
   it("refuses a slide whose copied layout the deck no longer has", async () => {
@@ -321,7 +326,7 @@ describe("insert_slides with applyLayoutId null", () => {
     installFakePowerPoint(deck);
     await makeTemplate();
     receipt(await submit(download));
-    const done = receipt(await apply()) as PowerPointApplyResult;
+    const done = applied(await apply());
     expect(done.layoutsAdded).toEqual([
       { master: "Fictive Nordwind", layout: "Closing 1" },
     ]);

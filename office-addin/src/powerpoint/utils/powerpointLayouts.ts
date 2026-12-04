@@ -362,7 +362,7 @@ export interface LayoutPlaceholder {
   box: Box;
   /** <p:ph idx>, known only from the file. */
   idx?: number;
-  /** A footer's or date's own text, known only from the file. */
+  /** The placeholder's own text in the layout (a footer's, a prompt), known only from the file. */
   text?: string;
 }
 
@@ -378,6 +378,8 @@ export interface LayoutAnalysis {
   twin: PptxLayoutTwin | null;
   /** The keep-out zones behind the frame, in points. */
   zones: Zone[];
+  /** The footer, date and slide-number types a slide added from it shows; [] where the file was not read. */
+  shownFooters: string[];
   notes: string[];
 }
 
@@ -609,6 +611,7 @@ function analyse(
     placeholders,
     slideSize,
     twin,
+    shownFooters: saved?.shownFooters ?? [],
   };
   if (!slideSize || !placeholders) {
     notes.push(

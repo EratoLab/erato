@@ -1645,6 +1645,21 @@ msgstr "move slide {position} to the start"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.footer"
+msgstr "New slides get the footer the deck's slides carry."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.noFooter"
+msgstr "New slides get no footer, as the deck's slides carry none."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.tidy"
+msgstr "Placeholders the new slides leave empty are left off."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "on slide {position} remove “{from}”"
 

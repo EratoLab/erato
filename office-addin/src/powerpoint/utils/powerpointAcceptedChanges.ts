@@ -1,4 +1,5 @@
 import type { DraftOp } from "./powerpointChangeValidation";
+import type { DeckFooters } from "./powerpointDeckFooters";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { EditedSlide } from "./powerpointShapeChanges";
 
@@ -25,6 +26,8 @@ export interface PowerPointAcceptedChange {
   undoSteps: number;
   /** Bytes of the files it inserts. */
   fileBytes: number;
+  /** By master id, for the slides it creates: the deck's footer and the footer kinds its slides carry. */
+  footers: Map<string, DeckFooters>;
 }
 
 const MAX_ACCEPTED = 32;

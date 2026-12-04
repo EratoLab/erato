@@ -113,6 +113,11 @@ export interface FakeDeck {
   /** Several slides.add in one sync put the new slides at the end in reverse order. */
   addsReversed?: boolean;
   /**
+   * slides.add also brings the layout's footer, date and slide-number placeholders with their
+   * layout text, as PowerPoint for Mac did in the run of 2026-12-04.
+   */
+  addKeepsFooters?: boolean;
+  /**
    * A sync that carries a write of this kind fails there: as in Office.js, which does not roll a
    * batch back, the writes queued before it stay applied.
    */
@@ -128,6 +133,7 @@ export type FakeWriteKind =
   | "text"
   | "moveTo"
   | "delete"
+  | "shapeDelete"
   | "box"
   | "cell"
   | "autosize";
@@ -169,6 +175,8 @@ export interface FakePowerPointHost {
   deletes: string[];
   textWrites: { shapeId: string; text: string }[];
   layoutApplies: { slideId: string; layoutId: string }[];
+  /** Shapes deleted, by id. */
+  shapeDeletes: string[];
   autoSizeSets: { shapeId: string; value: string }[];
   boxWrites: { shapeId: string; side: string; value: number }[];
   cellWrites: { shapeId: string; row: number; column: number; text: string }[];
@@ -299,6 +307,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     deletes: [],
     textWrites: [],
     layoutApplies: [],
+    shapeDeletes: [],
     autoSizeSets: [],
     boxWrites: [],
     cellWrites: [],
@@ -338,7 +347,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
   };
   const GROW = "AutoSizeShapeToFitText";
 
-  const shapeProxy = (spec: FakeShape): Fake => {
+  const shapeProxy = (
+    spec: FakeShape,
+    owner?: { shapes: FakeShape[]; proxies: Fake[] },
+  ): Fake => {
     const hasTextFrame =
       TEXT_TYPES.has(spec.type) && !(spec.holds && !TEXT_TYPES.has(spec.holds));
     const current = () => spec.text ?? "";
@@ -536,8 +548,21 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         get group() {
           if (spec.type !== "Group") fail("not a group");
           return {
-            shapes: collection(state, (spec.children ?? []).map(shapeProxy)),
+            shapes: collection(
+              state,
+              (spec.children ?? []).map((child) => shapeProxy(child)),
+            ),
           };
+        },
+        delete: () => {
+          host.shapeDeletes.push(spec.id);
+          if (!owner) fail("fake: shape delete outside a slide");
+          queueWrite("shapeDelete", () => {
+            const at = owner!.shapes.indexOf(spec);
+            if (at < 0) return;
+            owner!.shapes.splice(at, 1);
+            owner!.proxies.splice(at, 1);
+          });
         },
       },
       {
@@ -587,7 +612,9 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
   });
 
   const slideProxy = (slide: FakeSlide): Fake => {
-    const shapeProxies = slide.shapes.map(shapeProxy);
+    const shapeProxies: Fake[] = [];
+    const owner = { shapes: slide.shapes, proxies: shapeProxies };
+    shapeProxies.push(...slide.shapes.map((shape) => shapeProxy(shape, owner)));
     const shapes = Object.assign(collection(state, shapeProxies), {
       getItemOrNullObject: (id: string) => {
         const at = slide.shapes.findIndex((shape) => shape.id === id);
@@ -661,7 +688,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
                 if (onSlide < seen) {
                   const added = emptyCopy(shape);
                   slide.shapes.push(added);
-                  shapeProxies.push(shapeProxy(added));
+                  shapeProxies.push(shapeProxy(added, owner));
                 }
               }
           });
@@ -754,9 +781,14 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       shapes: layout.shapes
         .filter(
           (shape) =>
-            shape.type === "Placeholder" && !FOOTER_ROLES.has(shape.role ?? ""),
+            shape.type === "Placeholder" &&
+            (deck.addKeepsFooters || !FOOTER_ROLES.has(shape.role ?? "")),
         )
-        .map(emptyCopy),
+        .map((shape) =>
+          FOOTER_ROLES.has(shape.role ?? "")
+            ? { ...shape, id: String(nextShapeId++) }
+            : emptyCopy(shape),
+        ),
     };
     return slide;
   };
@@ -793,7 +825,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
   };
 
   const layoutShapes = (layout: FakeLayout): Fake => {
-    const shapes = collection(state, layout.shapes.map(shapeProxy));
+    const shapes = collection(
+      state,
+      layout.shapes.map((shape) => shapeProxy(shape)),
+    );
     if (layout.shapesRefused)
       shapes.load = () => {
         fail("layout shapes refused");
@@ -818,7 +853,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       state,
       { id: () => master.id, name: () => master.name },
       {
-        shapes: collection(state, (master.shapes ?? []).map(shapeProxy)),
+        shapes: collection(
+          state,
+          (master.shapes ?? []).map((shape) => shapeProxy(shape)),
+        ),
         layouts: Object.assign(collection(state, layouts), {
           getItem: (id: string) =>
             byIdOrFail(

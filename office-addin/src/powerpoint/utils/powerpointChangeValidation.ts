@@ -39,24 +39,16 @@ import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
 import type { PptxLayoutTwin, PptxSlideLayoutRef } from "./powerpointPackage";
-import type { TemplateCopy } from "./powerpointTemplateTool";
 import type {
   EditedSlide,
   EditTargets,
   ShapeDraftOp,
 } from "./powerpointShapeChanges";
 import type { SlidePlacement } from "./powerpointSlideOrder";
+import type { TemplateCopy } from "./powerpointTemplateTool";
 
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
-
-/** Placeholder types PowerPoint leaves off a new slide. */
-export const NOT_ON_NEW_SLIDES = new Set([
-  "Footer",
-  "Date",
-  "SlideNumber",
-  "Header",
-]);
 
 export interface DeckSlide {
   id: string;
@@ -659,14 +651,6 @@ export function validatePowerPointChanges({
           const { placeholder } = found;
           if (used.has(placeholder)) {
             add(keyPath, "invalid", "Each placeholder is filled once.");
-            return;
-          }
-          if (placeholder.type && NOT_ON_NEW_SLIDES.has(placeholder.type)) {
-            add(
-              keyPath,
-              "takes_no_text",
-              "PowerPoint does not put footer, date and slide-number placeholders on a new slide: leave this key out.",
-            );
             return;
           }
           if (placeholder.type && NO_TEXT_TYPES.has(placeholder.type)) {

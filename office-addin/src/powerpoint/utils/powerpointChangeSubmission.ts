@@ -15,6 +15,7 @@ import {
   powerpointChangeActions,
   powerpointRecovery,
 } from "./powerpointChanges";
+import { LEFT_OFF_WHEN_EMPTY, readDeckFooters } from "./powerpointDeckFooters";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
@@ -28,8 +29,10 @@ import {
 import { jsonBytes } from "./powerpointShapeRead";
 import { templateCopiesOf } from "./powerpointTemplateTool";
 
+import type { CardNote } from "./powerpointApprovalPreview";
 import type {
   DeckState,
+  DraftOp,
   FileCheck,
   ValidationWarning,
 } from "./powerpointChangeValidation";
@@ -37,6 +40,7 @@ import type {
   PowerPointChangeCode,
   PowerPointChangeIssue,
 } from "./powerpointChanges";
+import type { DeckFooters } from "./powerpointDeckFooters";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PptxLayoutTwin } from "./powerpointPackage";
@@ -125,6 +129,44 @@ async function readLayoutTwins(
   } catch {
     return new Map();
   }
+}
+
+/** What the card says about created slides beyond their phrases: footers and the tidy-up. */
+function cardNotes(
+  ops: readonly DraftOp[],
+  analyses: ReadonlyMap<string, LayoutAnalysis>,
+  footers: ReadonlyMap<string, DeckFooters>,
+): CardNote[] {
+  const created = ops.flatMap((op) =>
+    op.op === "add_slide" ||
+    op.op === "insert_slides" ||
+    op.op === "replace_slide"
+      ? opLayouts(op).map((layout) => ({ op, layout }))
+      : [],
+  );
+  if (created.length === 0) return [];
+  const notes: CardNote[] = [];
+  const declared = created.some(
+    ({ layout }) => !!footers.get(layout.masterId)?.declared,
+  );
+  const showsFooter = created.some(({ layout }) =>
+    analyses.get(layout.id)?.shownFooters.includes("Footer"),
+  );
+  if (declared) notes.push("footer");
+  else if (showsFooter && footers.size > 0) notes.push("noFooter");
+  const tidy = created.some(({ op, layout }) => {
+    if (op.op !== "add_slide") return !("twinned" in op && op.twinned);
+    if (op.fill.length === 0) return false;
+    const filled = new Set(op.fill.map((fill) => fill.placeholder));
+    return (analyses.get(layout.id)?.placeholders ?? []).some(
+      (placeholder) =>
+        !filled.has(placeholder) &&
+        !!placeholder.type &&
+        LEFT_OFF_WHEN_EMPTY.has(placeholder.type),
+    );
+  });
+  if (tidy) notes.push("tidy");
+  return notes;
 }
 
 export interface PowerPointSubmissionDeps {
@@ -287,6 +329,21 @@ export function createPowerPointSubmissionExecutor({
       } catch {
         // The checks after the write go without frames for those layouts.
       }
+    const createdOn = new Set(
+      ops.flatMap((op) =>
+        op.op === "add_slide" ||
+        op.op === "insert_slides" ||
+        op.op === "replace_slide"
+          ? opLayouts(op).map((layout) => layout.masterId)
+          : [],
+      ),
+    );
+    let footers = new Map<string, DeckFooters>();
+    try {
+      footers = await readDeckFooters(createdOn);
+    } catch {
+      // Created slides keep their footers as PowerPoint made them.
+    }
     const before = deck.slides.map((slide) => slide.id);
     const undoSteps = predictedUndoSteps(ops, before);
     const positions = new Map(before.map((id, i) => [id, i + 1]));
@@ -308,6 +365,7 @@ export function createPowerPointSubmissionExecutor({
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
+      notes: cardNotes(ops, analyses, footers),
     });
     // Only an overlap the card named counts as approved knowingly.
     for (const op of ops)
@@ -350,6 +408,7 @@ export function createPowerPointSubmissionExecutor({
         (sum, op) => sum + ("file" in op ? op.file.bytes : 0),
         0,
       ),
+      footers,
     });
     return {
       ok: true,

@@ -1371,6 +1371,21 @@ msgstr "将第 {position} 张幻灯片移至开头"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.footer"
+msgstr "新幻灯片使用演示文稿幻灯片所带的页脚。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.noFooter"
+msgstr "新幻灯片不带页脚，因为演示文稿的幻灯片都没有页脚。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.tidy"
+msgstr "新幻灯片中留空的占位符将被省略。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "删除第 {position} 张幻灯片上的“{from}”"
 

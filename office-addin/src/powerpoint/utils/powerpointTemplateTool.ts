@@ -7,9 +7,9 @@ import { capText } from "./powerpointShapeRead";
 import { buildTemplateFile, TemplateFileError } from "./powerpointTemplateFile";
 import { uploadChatFile, uploadErrorText } from "./powerpointViewSlide";
 
+import type { PptxLayoutTwin } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { TemplateFileBuild } from "./powerpointTemplateFile";
-import type { PptxLayoutTwin } from "./powerpointPackage";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -75,7 +75,7 @@ const fileId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
 const quoted = (name: string) => `"${capText(name, MAX_NAME_CHARACTERS)}"`;
 
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest(
+  const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
     bytes as Uint8Array<ArrayBuffer>,
   );

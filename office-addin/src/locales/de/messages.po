@@ -1645,6 +1645,21 @@ msgstr "Folie {position} an den Anfang verschieben"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.footer"
+msgstr "Neue Folien erhalten die Fußzeile, die die Folien der Präsentation tragen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.noFooter"
+msgstr "Neue Folien erhalten keine Fußzeile, da die Folien der Präsentation keine tragen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.tidy"
+msgstr "Platzhalter, die die neuen Folien leer lassen, entfallen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "auf Folie {position} „{from}“ entfernen"
 

@@ -170,7 +170,7 @@ describe("powerpoint_submit_changes", () => {
       },
     });
     expect(result.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. To undo: click on the slide, then press ⌘Z 4 times.",
+      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. New slides get no footer, as the deck's slides carry none. Placeholders the new slides leave empty are left off. To undo: click on the slide, then press ⌘Z 4 times.",
     );
     expect(files.calls).toEqual(["file-1"]);
     expect(host.writeSyncs).toEqual([]);
@@ -322,9 +322,9 @@ describe("powerpoint_submit_changes", () => {
       ]),
       context("call-2"),
     );
+    // A footer key is taken: where PowerPoint makes no footer on the new slide, the receipt says so.
     expect(codes(refused)).toEqual([
       ["/changes/0/fill/0/key", "placeholder_not_found"],
-      ["/changes/0/fill/1/key", "takes_no_text"],
       ["/changes/0/fill/3/key", "invalid"],
     ]);
   });
@@ -473,7 +473,7 @@ describe("powerpoint_submit_changes", () => {
     expect(accepted.approval_preview.summary).toContain(
       "insert 3 slides (“Order intake”, …) after slide 2",
     );
-    expect(accepted.undo_steps).toBe(2);
+    expect(accepted.undo_steps).toBe(3);
   });
 
   it("replaces a slide from a one-slide file, keeping the old slide's layout when none is given", async () => {
@@ -656,7 +656,7 @@ describe("powerpoint_submit_changes", () => {
     const { summary } = answer.approval_preview;
     expect(summary.length).toBeLessThanOrEqual(500);
     expect(summary).toMatch(
-      /; and \d+ more\. To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
+      /; and \d+ more\. .*To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
     );
   });
 
