@@ -251,17 +251,17 @@ export function useComposerBar({
 
   const placeCaret = useCallback(
     (text: string, caret: number) => {
-      if (!shell || !drawn) return;
-      const selection = { start: caret, end: caret };
+      if (!shell) return;
       // Text the field already holds starts no commit to send it with.
-      if (field.current?.text === text) {
+      if (drawn && field.current?.text === text) {
         void requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
           text,
           draftId: latestDraft.current,
-          selection,
+          selection: { start: caret, end: caret },
         }).catch(() => {});
         return;
       }
+      // Kept while the bar is aside too: drawn again, it starts from this.
       pendingCaret.current = { text, caret };
     },
     [shell, drawn],

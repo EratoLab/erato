@@ -16,6 +16,8 @@ import type {
   RefObject,
 } from "react";
 
+const MENU_CONTENT_SELECTOR = '[data-ui="chat-input-mention-menu-content"]';
+
 export interface AssistantMentionPopoverHandle {
   /**
    * True when the open picker consumed the key, in which case the composer
@@ -47,9 +49,10 @@ export interface AssistantMentionPopoverProps {
 }
 
 /**
- * A touch on the page takes the caret, and the keyboard with it, from a field
- * outside the page. While `enabled` the panel's touches are cancelled: a tap
- * clicks its row and a drag scrolls the panel, so the keyboard stays up.
+ * A tap on the page takes the caret, and the keyboard with it, from a field
+ * outside the page. While `enabled` the panel's one-finger touches are
+ * cancelled: a tap clicks its row and a drag scrolls the rows, so the
+ * keyboard stays up.
  */
 function useTapsLeaveCaretOutside(
   panelRef: RefObject<HTMLDivElement | null>,
@@ -57,45 +60,46 @@ function useTapsLeaveCaretOutside(
 ) {
   useEffect(() => {
     const panel = panelRef.current;
-    if (!enabled || !panel) return;
-    let start: {
+    const rows = panel?.querySelector<HTMLElement>(MENU_CONTENT_SELECTOR);
+    if (!enabled || !panel || !rows) return;
+    let touch: {
       x: number;
       y: number;
       lastY: number;
+      dragged: boolean;
       row: HTMLElement | null;
     } | null = null;
     const onStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        touch = null;
+        return;
+      }
       event.preventDefault();
+      const { clientX, clientY } = event.touches[0];
       const target = event.target instanceof Element ? event.target : null;
-      start =
-        event.touches.length === 1
-          ? {
-              x: event.touches[0].clientX,
-              y: event.touches[0].clientY,
-              lastY: event.touches[0].clientY,
-              row: target?.closest<HTMLElement>(ADD_MENU_ITEM_SELECTOR) ?? null,
-            }
-          : null;
+      touch = {
+        x: clientX,
+        y: clientY,
+        lastY: clientY,
+        dragged: false,
+        row: target?.closest<HTMLElement>(ADD_MENU_ITEM_SELECTOR) ?? null,
+      };
     };
     const onMove = (event: TouchEvent) => {
-      if (!start || event.touches.length !== 1) return;
-      const y = event.touches[0].clientY;
-      panel.scrollTop += start.lastY - y;
-      start.lastY = y;
+      if (!touch || event.touches.length !== 1) return;
+      const { clientX, clientY } = event.touches[0];
+      touch.dragged ||=
+        dragDirection(clientX - touch.x, clientY - touch.y) !== null;
+      rows.scrollTop += touch.lastY - clientY;
+      touch.lastY = clientY;
     };
-    const onEnd = (event: TouchEvent) => {
-      const tap = start;
-      start = null;
-      if (!tap?.row || event.changedTouches.length === 0) return;
-      const touch = event.changedTouches[0];
-      if (
-        dragDirection(touch.clientX - tap.x, touch.clientY - tap.y) === null
-      ) {
-        tap.row.click();
-      }
+    const onEnd = () => {
+      const tap = touch;
+      touch = null;
+      if (tap?.row && !tap.dragged) tap.row.click();
     };
     const onCancel = () => {
-      start = null;
+      touch = null;
     };
     panel.addEventListener("touchstart", onStart, { passive: false });
     panel.addEventListener("touchmove", onMove);

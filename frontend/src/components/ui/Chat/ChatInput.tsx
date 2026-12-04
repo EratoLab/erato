@@ -192,6 +192,7 @@ import {
   selectedMention,
   moveSelectedMentions,
   detectMentionTrigger,
+  mentionToken,
   pruneTrackedMentions,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
@@ -1211,9 +1212,18 @@ export const ChatInput = ({
   const [mentionedAssistants, setMentionedAssistants] = useState<
     AssistantMention[]
   >([]);
-  const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(
-    null,
-  );
+  const [trackedMentionTrigger, setMentionTrigger] =
+    useState<MentionTrigger | null>(null);
+  // The text can change with no caret event to re-detect it (a send from the
+  // app's bar), so a trigger counts only while the text still holds it.
+  const mentionTrigger =
+    trackedMentionTrigger &&
+    message.startsWith(
+      mentionToken(trackedMentionTrigger.query),
+      trackedMentionTrigger.startIndex,
+    )
+      ? trackedMentionTrigger
+      : null;
   const dismissedMentionRef = useRef<{
     startIndex: number;
     text: string;
@@ -1634,10 +1644,10 @@ export const ChatInput = ({
     [],
   );
 
-  /** Set only while the app's bar draws the composer. */
+  /** The app's bar where the app offers one; `active` while it draws. */
   const barRef = useRef<ComposerBar | null>(null);
   const focusInput = useCallback(() => {
-    if (barRef.current) {
+    if (barRef.current?.active) {
       void barRef.current.focus();
       return;
     }
@@ -2299,8 +2309,9 @@ export const ChatInput = ({
   const placeCaret = useCallback(
     (text: string, caret: number) => {
       const bar = barRef.current;
-      if (!bar) {
+      if (!bar?.active) {
         placeTextareaCaret(text, caret);
+        bar?.placeCaret(text, caret);
         return;
       }
       bar.placeCaret(text, caret);
@@ -2667,7 +2678,7 @@ export const ChatInput = ({
       // A trigger ends at the caret it was found at, in the page's field or
       // the app's bar, which may have stepped aside since (the browse dialog).
       const caret = mentionTrigger
-        ? mentionTrigger.startIndex + 1 + mentionTrigger.query.length
+        ? mentionTrigger.startIndex + mentionToken(mentionTrigger.query).length
         : text.length;
       const trigger = mentionTrigger ?? { query: "", startIndex: text.length };
       // Quote a real assistant named Any to distinguish it from discovery in saved text.
@@ -4445,7 +4456,7 @@ export const ChatInput = ({
     handlers: barHandlers,
   });
   useLayoutEffect(() => {
-    barRef.current = composerBar.active ? composerBar : null;
+    barRef.current = composerBar;
   });
   useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
@@ -4687,8 +4698,7 @@ export const ChatInput = ({
         >
           {/* Out of flow on purpose: the shell is a gapped flex column, so an
               in-flow anchor would add a row of spacing to every composer.
-              Flex keeps the anchor on the shell's top edge; as an inline
-              block it sat on a text baseline below it, under the list. */}
+              Flex, so the anchor sits on the shell's top edge, not a baseline. */}
           {canMentionAssistants && (
             <div className="pointer-events-none absolute inset-x-0 top-0 flex h-0">
               <AssistantMentionPopover
@@ -4705,23 +4715,6 @@ export const ChatInput = ({
                 onRestoreFocus={focusInput}
                 caretOutsidePage={composerBar.active}
               />
-            </div>
-          )}
-
-          {/* The picker leaves the caret in the textarea, so nothing else tells
-              a screen reader it opened or that Enter now inserts instead of
-              sending. Mounted unconditionally because a live region only
-              announces content that changes after it exists, and deliberately
-              countless so filtering does not re-announce on every keystroke. */}
-          {canMentionAssistants && (
-            <div className="sr-only" role="status" aria-live="polite">
-              {isMentionPickerOpen
-                ? t({
-                    id: "chatInput.mentions.pickerAnnouncement",
-                    message:
-                      "Assistant suggestions available. Press the down arrow to browse them, or Enter to mention the first.",
-                  })
-                : ""}
             </div>
           )}
 
@@ -5305,6 +5298,29 @@ export const ChatInput = ({
           )}
         </div>
       </form>
+      {/* The picker leaves the caret in the field, so nothing else tells a
+          screen reader it opened. Outside the form, which is hidden while the
+          app's bar draws the composer. Mounted unconditionally because a live
+          region only announces content that changes after it exists, and
+          deliberately countless so filtering does not re-announce on every
+          keystroke. */}
+      {canMentionAssistants && (
+        <div className="sr-only" role="status" aria-live="polite">
+          {!isMentionPickerOpen
+            ? ""
+            : composerBar.active
+              ? t({
+                  id: "chatInput.mentions.pickerAnnouncementAbove",
+                  message:
+                    "Assistant suggestions available above the message field.",
+                })
+              : t({
+                  id: "chatInput.mentions.pickerAnnouncement",
+                  message:
+                    "Assistant suggestions available. Press the down arrow to browse them, or Enter to mention the first.",
+                })}
+        </div>
+      )}
       {showAudioStatusLive && (
         <div
           className="sr-only"
