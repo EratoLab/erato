@@ -87,6 +87,29 @@ export function footerDecision(
   return winners[0].decision;
 }
 
+/** What is never the deck's footer: the layouts' and master's own texts, and those only hidden slides carry. */
+export interface FooterSources {
+  samples: readonly string[];
+  hiddenOnly: readonly string[];
+}
+
+/**
+ * Rule 1's exception: why a footer given for a slide is not the deck's, a sample text ("sample") or
+ * one only hidden slides carry ("hidden"); null where it may be the deck's.
+ */
+export function notTheDecks(
+  text: string,
+  sources: FooterSources | undefined,
+): "sample" | "hidden" | null {
+  const key = footerKey(text);
+  if (!key || !sources) return null;
+  if (sources.samples.some((sample) => footerKey(sample) === key))
+    return "sample";
+  if (sources.hiddenOnly.some((hidden) => footerKey(hidden) === key))
+    return "hidden";
+  return null;
+}
+
 /** The footer texts hidden slides carry and no visible one does, white space collapsed. */
 export function hiddenOnlyFooters(slides: readonly SlideFooter[]): string[] {
   const shown = new Set(

@@ -584,6 +584,60 @@ describe("slides a change creates", () => {
     ).toBe("Fictive programme");
   });
 
+  it.each([
+    [
+      "a sample text",
+      ["presentation", "Title"],
+      [],
+      "the layouts' own sample text",
+    ],
+    [
+      "a text only hidden slides carry",
+      ["Notes"],
+      [0],
+      "only the deck's hidden slides carry it",
+    ],
+  ])(
+    "gives an added slide the deck's footer where its Footer fill is %s, and tells the model",
+    async (_, given, hidden, why) => {
+      const live = ["Notes", "Fictive board", "Fictive board", "Fictive board"];
+      const deck = await openDeck(live, { addKeepsFooters: true });
+      await savedAs(deck, live, hidden);
+      installFakePowerPoint(deck);
+      const staged = await submit([
+        addTitleSlide([
+          { key: "title", paragraphs: ["Outlook"] },
+          { key: "idx:11", paragraphs: given },
+        ]),
+      ]);
+      expect(staged).toMatchObject({
+        ok: true,
+        result: { warnings: [expect.stringContaining(why)] },
+      });
+      await apply();
+      expect(
+        deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")
+          ?.text,
+      ).toBe("Fictive board");
+    },
+  );
+
+  it("gives an inserted slide the deck's footer where it carries the layouts' sample text", async () => {
+    const live = ["Fictive board", "Fictive board", "Fictive board"];
+    const deck = await openDeck(live, { addKeepsFooters: true });
+    await savedAs(deck, live, []);
+    installFakePowerPoint(deck);
+    const download = await generatedFile(deck, ["Presentation Title"]);
+    expect(await submit([insertGenerated], download)).toMatchObject({
+      ok: true,
+      result: { warnings: [expect.stringContaining("sample text")] },
+    });
+    await apply();
+    expect(
+      deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")?.text,
+    ).toBe("Fictive board");
+  });
+
   it("keeps a footer the deck's slides hold as a field, which plain text would replace", async () => {
     const deck = await openDeck(["12/5/2026", "12/5/2026", "12/5/2026"], {
       addKeepsFooters: true,

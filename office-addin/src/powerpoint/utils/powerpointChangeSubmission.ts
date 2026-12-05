@@ -19,10 +19,15 @@ import {
   powerpointChangeActions,
   powerpointRecovery,
 } from "./powerpointChanges";
-import { noDeckFooters, readDeckFooters } from "./powerpointDeckFooters";
+import {
+  footerPlan,
+  noDeckFooters,
+  readDeckFooters,
+} from "./powerpointDeckFooters";
 import { planDeckEvenOut } from "./powerpointEvenOut";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
+import { notTheDecks } from "./powerpointFooterRule";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
 import { powerpointEvenOut } from "./powerpointLimits";
@@ -65,6 +70,7 @@ export const POWERPOINT_NOTHING_CHANGED_YET =
 /** The receipt's warnings stay well inside the 512 bytes the replayed receipt keeps. */
 const MAX_WARNING_BYTES = 300;
 const MAX_ANSWERS = 32;
+const MAX_QUOTED_FOOTER = 30;
 
 /** The open presentation's URL; null for a deck never saved. */
 export function currentPowerPointIdentity(): string | null {
@@ -146,6 +152,56 @@ async function readDeckFileLayouts(
   } catch {
     return new Map();
   }
+}
+
+const NOT_THE_DECKS = {
+  sample: "it is the layouts' own sample text",
+  hidden: "only the deck's hidden slides carry it",
+};
+
+/**
+ * Rule 1's exception on created slides: an add_slide's Footer fill, or an inserted slide's footer,
+ * that is a sample text or one only hidden slides carry is not the deck's. The fill is dropped and
+ * the slide follows the deck's footer (`footerPlan`); one line per text tells the model.
+ */
+function dropFootersNotTheDecks(
+  ops: readonly DraftOp[],
+  before: readonly string[],
+  footers: DeckFooters,
+): string[] {
+  const dropped = new Map<string, "sample" | "hidden">();
+  for (const op of ops) {
+    if (op.op === "add_slide") {
+      const { sources } = footers.masters.get(op.layout.masterId) ?? {};
+      for (const fill of op.fill) {
+        const why =
+          fill.placeholder.type === "Footer" && notTheDecks(fill.text, sources);
+        if (!why) continue;
+        dropped.set(fill.text, why);
+        fill.text = "";
+        delete fill.fit;
+      }
+    } else if (op.op === "insert_slides" || op.op === "replace_slide")
+      opLayouts(op).forEach((layout, k) => {
+        const text = op.file.footers?.[k];
+        const why =
+          text &&
+          notTheDecks(text, footers.masters.get(layout.masterId)?.sources);
+        if (
+          why &&
+          footerPlan(footers, layout.masterId, anchorSlideOf(op, before), text)
+        )
+          dropped.set(text, why);
+      });
+  }
+  return [...dropped].map(([text, why]) => {
+    const line = text.replace(/\s+/g, " ").trim();
+    const shown =
+      line.length > MAX_QUOTED_FOOTER
+        ? `${line.slice(0, MAX_QUOTED_FOOTER - 1)}…`
+        : line;
+    return `New slides: footer "${shown}" left out, as ${NOT_THE_DECKS[why]}; they follow the deck's footer. Give the deck's own footer line to change it.`;
+  });
 }
 
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
@@ -436,6 +492,7 @@ export function createPowerPointSubmissionExecutor({
     } catch {
       // Created slides keep their footers as PowerPoint made them.
     }
+    const footerLines = dropFootersNotTheDecks(ops, before, footers);
     let evenOut: EvenGroup[] = [];
     if (powerpointEvenOut())
       try {
@@ -461,11 +518,12 @@ export function createPowerPointSubmissionExecutor({
     );
     const positions = new Map(before.map((id, i) => [id, i + 1]));
     const modelWarnings: string[] = [];
-    for (const warning of warnings) {
-      const text = powerpointModelWarning(
-        warning,
-        positions.get(warning.slideId) ?? 0,
-      );
+    for (const text of [
+      ...warnings.map((warning) =>
+        powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
+      ),
+      ...footerLines,
+    ]) {
       if (jsonBytes([...modelWarnings, text]) > MAX_WARNING_BYTES) break;
       modelWarnings.push(text);
     }

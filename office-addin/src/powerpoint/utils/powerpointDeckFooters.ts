@@ -2,6 +2,7 @@ import {
   deckFooter,
   footerDecision,
   footerKey,
+  notTheDecks,
   tellingFooters,
 } from "./powerpointFooterRule";
 import { FOOTER_KINDS } from "./powerpointLayoutFrame";
@@ -19,6 +20,7 @@ import { MAX_FOOTER_SLIDES } from "./powerpointTemplateFile";
 import type {
   DeckFooter,
   FooterDecision,
+  FooterSources,
   SlideFooter,
 } from "./powerpointFooterRule";
 import type { MasterFooter } from "./powerpointTemplateFile";
@@ -36,6 +38,8 @@ export interface MasterFooters {
   told: number;
   /** The deck's footer by the footer source rule; absent where the file was not read. */
   footer?: DeckFooter;
+  /** Texts that are never the deck's footer; absent where the file was not read. */
+  sources?: FooterSources;
   /** The footer, date and slide-number types (Office.js wording) the master's slides carry with text. */
   carried: string[];
 }
@@ -57,7 +61,7 @@ export interface DeckFooterFacts {
   /** By Office.js master id. */
   masters: ReadonlyMap<
     string,
-    Pick<MasterFooter, "samples" | "title" | "contentFooter">
+    Pick<MasterFooter, "samples" | "hiddenOnly" | "title" | "contentFooter">
   >;
 }
 
@@ -161,7 +165,10 @@ export async function readDeckFooters(
         decision,
         told: tellingFooters(told, file?.samples).length,
         ...(file
-          ? { footer: deckFooter(decision, file.title, file.contentFooter) }
+          ? {
+              footer: deckFooter(decision, file.title, file.contentFooter),
+              sources: { samples: file.samples, hiddenOnly: file.hiddenOnly },
+            }
           : {}),
         carried,
       });
@@ -191,10 +198,11 @@ export type FooterPlan =
 /**
  * A created slide's footer by the footer source rule: the text the master's visible slides carry.
  * An inserted slide (`carried` its own footer text) keeps a footer it carries and otherwise stays
- * as it is. An added slide is left off where most visible slides carry an empty footer; where they
- * do not tell, it takes the footer of the slide it follows, else the title slide's line, else is
- * left off. Where fewer than `footer_evidence_slides` footers tell, the slide it follows comes
- * first. A footer with a field, or a deck whose file was not read, keeps PowerPoint's (null).
+ * as it is. An added slide, and an inserted one whose footer is not the deck's (`notTheDecks`), is
+ * left off where most visible slides carry an empty footer; where they do not tell, it takes the
+ * footer of the slide it follows, else the title slide's line, else is left off. Where fewer than
+ * `footer_evidence_slides` footers tell, the slide it follows comes first. A footer with a field,
+ * or a deck whose file was not read, keeps PowerPoint's (null).
  */
 export function footerPlan(
   footers: DeckFooters,
@@ -203,17 +211,17 @@ export function footerPlan(
   carried?: string | null,
 ): FooterPlan {
   const master = footers.masters.get(masterId);
-  if (!master?.footer || master.footer.field || carried?.trim()) return null;
+  if (!master?.footer || master.footer.field) return null;
+  const replaced = !!carried && !!notTheDecks(carried, master.sources);
+  if (carried?.trim() && !replaced) return null;
+  const added = carried === undefined || replaced;
   const { decision, footer } = master;
   const anchor = anchorSlideId ? footers.anchors.get(anchorSlideId) : undefined;
-  const follows =
-    carried === undefined && anchor?.masterId === masterId
-      ? anchor.footer
-      : null;
+  const follows = added && anchor?.masterId === masterId ? anchor.footer : null;
   if (follows && master.told < powerpointLimit("footer_evidence_slides"))
     return { write: follows };
   if (footer.source === "slides" && footer.text) return { write: footer.text };
-  if (carried !== undefined) return null;
+  if (!added) return null;
   if (decision.kind === "none") return { leaveOff: true };
   if (follows) return { write: follows };
   return footer.text

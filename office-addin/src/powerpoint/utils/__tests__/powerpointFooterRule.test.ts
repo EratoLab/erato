@@ -8,6 +8,7 @@ import {
   deckFooter,
   footerDecision,
   hiddenOnlyFooters,
+  notTheDecks,
   packageFooter,
 } from "../powerpointFooterRule";
 
@@ -192,15 +193,12 @@ describe("the footer source rule the design interpreter shares", () => {
     }
   });
 
-  it("gives the deck's footer by rules 2 to 4 as the design interpreter does", () => {
+  it("gives the deck's footer by rules 1 to 4 as the design interpreter does", () => {
     const source = { slides: "slides", "title slide": "title", none: "none" };
-    const cases = shared.rule.filter(
-      (item) =>
-        item.request === undefined &&
-        item.property === undefined &&
-        !item.hiddenTexts?.length,
-    );
-    expect(cases.length).toBeGreaterThan(0);
+    // The pane reads no deck.footer property: the open deck's slides are its own.
+    const cases = shared.rule.filter((item) => item.property === undefined);
+    expect(cases.some((item) => item.request !== undefined)).toBe(true);
+    expect(cases.some((item) => item.hiddenTexts?.length)).toBe(true);
     for (const item of cases) {
       const slides = (item.slides ?? []).flatMap(({ hidden, texts }) =>
         texts.map((text) => ({ text, hidden })),
@@ -210,10 +208,40 @@ describe("the footer source rule the design interpreter shares", () => {
         item.titleLine ?? null,
         item.contentShowsFooter,
       );
+      const why =
+        item.request === undefined
+          ? null
+          : notTheDecks(item.request, {
+              samples: item.samples ?? [],
+              hiddenOnly: hiddenOnlyFooters([
+                ...slides,
+                ...(item.hiddenTexts ?? []).map((text) => ({
+                  text,
+                  hidden: true,
+                })),
+              ]),
+            });
       expect(
-        { text: footer.text, source: source[footer.source] },
+        item.request !== undefined && !why
+          ? { text: item.request, source: "given" }
+          : {
+              text: footer.text,
+              source: source[footer.source],
+              ...(why ? { replaced: { text: item.request, why } } : {}),
+            },
         item.name,
       ).toEqual(item.expected);
     }
+  });
+});
+
+describe("notTheDecks", () => {
+  it("tells a sample text and a text only hidden slides carry from the deck's own, case and white space aside", () => {
+    const sources = { samples: ["Presentation title"], hiddenOnly: ["Notes"] };
+    expect(notTheDecks("presentation\n  TITLE", sources)).toBe("sample");
+    expect(notTheDecks(" notes ", sources)).toBe("hidden");
+    expect(notTheDecks("Fictive board", sources)).toBeNull();
+    expect(notTheDecks("", sources)).toBeNull();
+    expect(notTheDecks("Notes", undefined)).toBeNull();
   });
 });
