@@ -1,16 +1,23 @@
 import { numbersSaid } from "@/lib/toolCallGist/spokenNumbers";
 
 import { foldSpokenWords } from "./spokenWords";
+import { stopWordsOf } from "./stopWords";
 import { resolveOverVoiceMinSpeechMs } from "./talkOverVoice";
 
 import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
 
 /**
  * What a turn said over a reply's voice is: nothing (a cough, a noise), the
- * voice's own echo that got past echo cancellation, a backchannel, or the
- * user's next message, whatever its words.
+ * voice's own echo that got past echo cancellation, a backchannel, a word
+ * too short to be a turn that does not say stop (`burst`), or the user's
+ * next message, whatever its words.
  */
-export type OverVoiceTurn = "empty" | "echo" | "backchannel" | "message";
+export type OverVoiceTurn =
+  | "empty"
+  | "echo"
+  | "backchannel"
+  | "burst"
+  | "message";
 
 /**
  * A word or two said briefly over the voice ("ja", "genau", "mhm, okay")
@@ -110,6 +117,18 @@ const sameWord = (a: string, b: string): boolean => {
 };
 
 /**
+ * The words of `text` the voice was not saying: what a short turn said of
+ * its own, the echo of the voice before it ("Montag. Stopp.") left out. A
+ * stop the voice said itself is left out too: that was its echo.
+ */
+const notSaidByVoice = (text: string, voiceText: string): string => {
+  const voice = stopWordsOf(voiceText);
+  return stopWordsOf(text)
+    .filter((word) => !voice.some((spoken) => sameWord(word, spoken)))
+    .join(" ");
+};
+
+/**
  * How much of `said` is made of stretches of `minRun` words or more that
  * also stand in `voice` word for word, a slightly misheard word still
  * counting.
@@ -177,7 +196,10 @@ export function repeatsWaitLine(
  * `speechMs`: all the user said from the speech that paused the voice on;
  * `minSpeechMs`: the deployment's `talk_over_voice_min_speech_ms`;
  * `language`: the turn's; `isListening`: whether words are only listening
- * words in that language, none without it.
+ * words in that language, none without it. `burst`: the speech paused the
+ * voice and ended before it was confirmed, a word as short as "Stopp" or
+ * an echo burst; it stops the voice only where what it says beyond the
+ * voice's own words is nothing but stop (`isStop`).
  */
 export function classifyOverVoiceTurn(
   text: string,
@@ -191,6 +213,8 @@ export function classifyOverVoiceTurn(
     waitLines = [],
     overWaitLine = false,
     isListening,
+    burst = false,
+    isStop,
   }: {
     voiceText: string;
     spokeOn: boolean;
@@ -201,6 +225,8 @@ export function classifyOverVoiceTurn(
     waitLines?: readonly string[];
     overWaitLine?: boolean;
     isListening?: (text: string) => boolean;
+    burst?: boolean;
+    isStop?: (text: string) => boolean;
   },
 ): OverVoiceTurn {
   if (foldSpokenWords(text).length === 0) return "empty";
@@ -214,6 +240,10 @@ export function classifyOverVoiceTurn(
     ) >= ECHO_COVERAGE
   )
     return "echo";
+  if (burst)
+    return isStop?.(notSaidByVoice(text, voiceText)) === true
+      ? "message"
+      : "burst";
   if (
     speechMs === undefined ||
     speechMs >

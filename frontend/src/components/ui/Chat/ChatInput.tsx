@@ -67,6 +67,7 @@ import {
   useSpokenLanguage,
 } from "@/hooks/audio/spokenLanguage";
 import { deploymentNumberWords } from "@/hooks/audio/spokenStyle";
+import { stopMatcher } from "@/hooks/audio/stopWords";
 import { useApprovalCardListening } from "@/hooks/audio/useApprovalCardListening";
 import { useApprovalChangeOutcome } from "@/hooks/audio/useApprovalChangeOutcome";
 import {
@@ -783,6 +784,7 @@ export const ChatInput = ({
     hesitationWords,
     hesitationsByLanguage,
     listeningWordsByLanguage,
+    stopWordsByLanguage,
     talkOverVoice,
     talkOverVoiceMinSpeechMs,
     voiceMediaStreamOutput,
@@ -810,6 +812,25 @@ export const ChatInput = ({
         isHesitationOnly,
       ),
     [hesitationLanguage, isHesitationOnly, listeningWordsByLanguage],
+  );
+  // A word too short to be a turn over the voice stops it when it says only
+  // this: the voice commands' stop words, with fillers and listening words.
+  // A language without its own takes the German and English ones, as the
+  // voice commands do.
+  const isStopOnly = useMemo(
+    () =>
+      stopMatcher(
+        byLanguageTag(stopWordsByLanguage, hesitationLanguage) ??
+          stopWordsByLanguage?.en,
+        byLanguageTag(listeningWordsByLanguage, hesitationLanguage),
+        isHesitationOnly,
+      ),
+    [
+      hesitationLanguage,
+      isHesitationOnly,
+      listeningWordsByLanguage,
+      stopWordsByLanguage,
+    ],
   );
   useEffect(() => {
     configureVoiceStart({
@@ -1146,6 +1167,7 @@ export const ChatInput = ({
     readRecordingSignals,
     spokeOnAfterVoice,
     speechOverVoiceMs,
+    burstOverVoice,
   } = useAudioDictationRecorder({
     enabled: audioDictationEnabled || audioConversationalEnabled,
     mode: isAudioMode ? "conversational" : "dictation",
@@ -1345,6 +1367,9 @@ export const ChatInput = ({
         ),
         // The card's own rules answer a lone "äh" as listening.
         keepHesitations: true,
+        // Its answer is never a word too short to confirm over a voice:
+        // that may be the voice's own echo.
+        burstsOverVoice: false,
       });
     },
     [
@@ -3548,6 +3573,9 @@ export const ChatInput = ({
   //   goes on from the start of the phrase it was cut in;
   // - a word or two said briefly, all listening words ("ja", "genau"):
   //   dropped, the voice goes on; "Stopp" or "Nein" is a message;
+  // - a word too short to confirm ("Stopp" on the phone's loudspeaker, or
+  //   an echo burst) is a message only when it says only stop, and the
+  //   voice was not saying it: otherwise dropped, the voice goes on;
   // - no words (a cough, a noise): the voice goes on.
   // A hesitation alone ("äh") ends no turn: the voice waits for what follows.
   // Words over a reply that has since stopped on a card are left to the
@@ -3575,6 +3603,8 @@ export const ChatInput = ({
       language: hesitationLanguage,
       numberWords: deploymentNumberWords(hesitationLanguage),
       isListening: isListeningOnly,
+      burst: burstOverVoice(),
+      isStop: isStopOnly,
       waitLines: turnWaitLinesRef.current,
       overWaitLine: overWaitLineRef.current,
     });
@@ -3590,6 +3620,7 @@ export const ChatInput = ({
     if (turn !== "empty") dropTurnAndListenAgain();
     resumeSpeechPlayback();
   }, [
+    burstOverVoice,
     cardSpeaking,
     decisionWaiting,
     dropTurnAndListenAgain,
@@ -3599,6 +3630,7 @@ export const ChatInput = ({
     isDictationCompleting,
     isDictationStarting,
     isListeningOnly,
+    isStopOnly,
     message,
     speechOverVoiceMs,
     spokeOnAfterVoice,
