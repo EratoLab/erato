@@ -1922,3 +1922,297 @@ async fn file_block_reference_reaches_a_marked_input_of_a_later_call(pool: Pool<
     assert_eq!(arguments[1], json!({"files": [{"data_base64": PNG}]}));
     handle.abort();
 }
+
+/// Where the upload an `erato-file://` argument names lives, seen from the
+/// chat the call runs in.
+#[derive(Clone, Copy)]
+enum UploadPlace {
+    ThisChat,
+    OtherChatOfTheUser,
+    OtherUsersChat,
+    SharedAssistant,
+    Nowhere,
+}
+
+async fn create_chat(server: &TestServer, token: &str) -> String {
+    let response = server
+        .post("/api/v1beta/me/chats")
+        .with_bearer_token(token)
+        .json(&json!({}))
+        .await;
+    response.assert_status_ok();
+    response.json::<Value>()["chat_id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Uploaded into a chat without being attached to a message, as the
+/// PowerPoint pane's template file is.
+async fn upload_template(server: &TestServer, token: &str, chat_id: Option<&str>) -> String {
+    let form = axum_test::multipart::MultipartForm::new().add_part(
+        "file",
+        axum_test::multipart::Part::bytes(read_integration_test_file_bytes(
+            "Acme_Inc_Company_Overview.pptx",
+        ))
+        .file_name("presentation-template.pptx")
+        .mime_type("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    );
+    let path = match chat_id {
+        Some(chat_id) => format!("/api/v1beta/me/files?chat_id={chat_id}"),
+        None => "/api/v1beta/me/files".to_string(),
+    };
+    let response = server
+        .post(&path)
+        .with_bearer_token(token)
+        .multipart(form)
+        .await;
+    response.assert_status_ok();
+    response.json::<Value>()["files"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// The model names an upload in a marked input of a call that runs at once
+/// or after the user approves it. Returns the arguments the server received,
+/// the tool row, the tool response the model got and the named id.
+async fn upload_in_mcp_argument(
+    pool: Pool<Postgres>,
+    place: UploadPlace,
+    approved: bool,
+) -> (Vec<Value>, Value, String, String) {
+    const REQUEST: &str = "BUILD-FROM-TEMPLATE";
+    const CALL_ID: &str = "call_template";
+    let fixture = Fixture {
+        output: json!({"stdout": MARKER}),
+        protocol: erato::config::McpProtocolMode::Legacy,
+        structured: false,
+        details: false,
+        extras: Extras::default(),
+        puts: Arc::default(),
+        is_error: false,
+        storage_failure: false,
+        calls: Arc::default(),
+        reads: Arc::default(),
+        files: Arc::default(),
+        mime_types: Arc::default(),
+        arguments: Arc::default(),
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new()
+        .route("/mcp", post(mcp))
+        .fallback(storage)
+        .with_state(fixture.clone());
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let recorder = RequestBodyRecorder::new();
+    let mut mocks = MockSet::new();
+    let continuation = recorder.clone();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[CALL_ID], &[]))
+            .matcher(continuation);
+        mock_llm_sse_response(then, build_openai_text_streaming_response(&["Done."]));
+    });
+    let (mut config, mut llm) = setup_mock_llm_server_with_mocks(mocks).await;
+    config.mcp_servers.clear();
+    config.mcp_servers.insert(
+        "files".into(),
+        mcp_server_config(&url, "/mcp", McpServerAuthenticationConfig::None),
+    );
+    config.mcp_server_permissions.rules.insert(
+        "files".into(),
+        erato::config::McpServerPermissionRule::AllowAll {
+            mcp_server_ids: vec!["files".into()],
+        },
+    );
+    config.mcp_servers_global.approval = erato::config::McpToolApprovalConfig {
+        enabled: approved,
+        preset: erato::config::McpToolApprovalPreset::Restrictive,
+        allow_always: false,
+    };
+    config.file_storage_providers.insert(
+        "seaweedfs".into(),
+        serde_json::from_value(json!({
+            "provider_kind": "s3", "config": {
+                "endpoint": url, "bucket": "files", "region": "us-east-1",
+                "access_key_id": "fixture", "secret_access_key": "fixture"
+            }
+        }))
+        .unwrap(),
+    );
+    config.assistants.enabled = true;
+    let state = test_app_state(config, pool).await;
+    let user = get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    get_or_create_user(&state.db, TEST_USER_ISSUER, "template-other-user", None)
+        .await
+        .unwrap();
+    let other_user = JwtTokenBuilder::new()
+        .issuer(TEST_USER_ISSUER)
+        .subject("template-other-user")
+        .build();
+    let server = app_server(state.clone());
+
+    let chat_id = create_chat(&server, TEST_JWT_TOKEN).await;
+    let file_id = match place {
+        UploadPlace::ThisChat => upload_template(&server, TEST_JWT_TOKEN, Some(&chat_id)).await,
+        UploadPlace::OtherChatOfTheUser => {
+            let other_chat = create_chat(&server, TEST_JWT_TOKEN).await;
+            upload_template(&server, TEST_JWT_TOKEN, Some(&other_chat)).await
+        }
+        UploadPlace::OtherUsersChat => {
+            let other_chat = create_chat(&server, &other_user).await;
+            upload_template(&server, &other_user, Some(&other_chat)).await
+        }
+        UploadPlace::SharedAssistant => {
+            let file_id = upload_template(&server, &other_user, None).await;
+            let response = server
+                .post("/api/v1beta/assistants")
+                .with_bearer_token(&other_user)
+                .json(&json!({"name": "Decks", "prompt": "Build decks.", "file_ids": [file_id]}))
+                .await;
+            response.assert_status(http::StatusCode::CREATED);
+            let assistant_id = response.json::<Value>()["id"].as_str().unwrap().to_string();
+            server
+                .post("/api/v1beta/share-grants")
+                .with_bearer_token(&other_user)
+                .json(&json!({
+                    "resource_type": "assistant", "resource_id": assistant_id,
+                    "subject_type": "user", "subject_id_type": "id",
+                    "subject_id": user.id, "role": "viewer"
+                }))
+                .await
+                .assert_status(http::StatusCode::CREATED);
+            file_id
+        }
+        UploadPlace::Nowhere => Uuid::new_v4().to_string(),
+    };
+    let reference = format!("erato-file://{file_id}");
+    llm.mock_with_options(1, None, move |when, then| {
+        when.post()
+            .path("/v1/chat/completions")
+            .matcher(BodyContainsMatcher::new(&[REQUEST], &[CALL_ID]));
+        mock_llm_sse_response(
+            then,
+            build_openai_tool_calls_streaming_response(&[(
+                CALL_ID,
+                "generate_files",
+                json!({"files": [{"data_base64": reference}]}),
+            )]),
+        );
+    });
+
+    let initial = server
+        .post("/api/v1beta/me/messages/submitstream")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&json!({"existing_chat_id": chat_id, "user_message": REQUEST}))
+        .await;
+    initial.assert_status_ok();
+    let message_id = Uuid::parse_str(&assistant_message_id_from_events(&parse_sse_events(
+        &initial,
+    )))
+    .unwrap();
+    if approved {
+        assert_eq!(fixture.calls.load(Ordering::SeqCst), 0);
+        server
+            .post("/api/v1beta/me/messages/continuestream")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .json(&json!({"message_id": message_id, "decision": "approve"}))
+            .await
+            .assert_status_ok();
+    }
+
+    let row = Messages::find_by_id(message_id)
+        .one(&state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    let tool = row.raw_message["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["content_type"] == "tool_use")
+        .unwrap()
+        .clone();
+    let requests = recorder.bodies();
+    assert_eq!(requests.len(), 1, "the model must get the call's result");
+    let request: Value = serde_json::from_str(&requests[0]).unwrap();
+    let response = request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["role"] == "tool")
+        .expect("the continuation carries the tool response")["content"]
+        .to_string();
+    let arguments = fixture.arguments.lock().unwrap().clone();
+    handle.abort();
+    (arguments, tool, response, file_id)
+}
+
+fn template_base64() -> String {
+    STANDARD.encode(read_integration_test_file_bytes(
+        "Acme_Inc_Company_Overview.pptx",
+    ))
+}
+
+fn assert_resolved((arguments, tool, response, _): (Vec<Value>, Value, String, String)) {
+    assert_eq!(
+        arguments,
+        vec![json!({"files": [{"data_base64": template_base64()}]})]
+    );
+    assert_eq!(tool["status"], "success", "{tool}");
+    assert!(response.contains(MARKER), "{response}");
+}
+
+fn assert_refused((arguments, tool, response, file_id): (Vec<Value>, Value, String, String)) {
+    let refusal = format!(
+        "Failed to call MCP tool: Refused MCP file argument at '/files/0/data_base64': erato-file://{file_id} is not a file the user can read. Use a file reference from this chat: an uploaded file or one a tool result listed."
+    );
+    assert!(arguments.is_empty(), "the server must not be called");
+    assert_eq!(tool["status"], "error", "{tool}");
+    assert_eq!(tool["output"]["error"], refusal.as_str(), "{tool}");
+    assert!(response.contains(&refusal), "{response}");
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn mcp_file_argument_resolves_an_upload_of_this_chat(pool: Pool<Postgres>) {
+    assert_resolved(upload_in_mcp_argument(pool, UploadPlace::ThisChat, false).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn approved_mcp_file_argument_resolves_an_upload_of_this_chat(pool: Pool<Postgres>) {
+    assert_resolved(upload_in_mcp_argument(pool, UploadPlace::ThisChat, true).await);
+}
+
+/// The same rule as attaching a file to a message: the user's own upload
+/// may be used in any of their chats.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn mcp_file_argument_resolves_the_users_upload_of_another_chat(pool: Pool<Postgres>) {
+    assert_resolved(upload_in_mcp_argument(pool, UploadPlace::OtherChatOfTheUser, false).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn mcp_file_argument_resolves_a_shared_assistants_file(pool: Pool<Postgres>) {
+    assert_resolved(upload_in_mcp_argument(pool, UploadPlace::SharedAssistant, false).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn mcp_file_argument_refuses_another_users_upload(pool: Pool<Postgres>) {
+    assert_refused(upload_in_mcp_argument(pool, UploadPlace::OtherUsersChat, false).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn approved_mcp_file_argument_refuses_another_users_upload(pool: Pool<Postgres>) {
+    assert_refused(upload_in_mcp_argument(pool, UploadPlace::OtherUsersChat, true).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn mcp_file_argument_refuses_an_unknown_upload_alike(pool: Pool<Postgres>) {
+    assert_refused(upload_in_mcp_argument(pool, UploadPlace::Nowhere, false).await);
+}

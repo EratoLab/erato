@@ -137,6 +137,7 @@ export type PowerPointChangeCode =
   | "too_many_slides"
   | "slide_size_differs"
   | "unsupported_text"
+  | "text_too_long"
   | "slide_not_found"
   | "shape_not_found"
   | "layout_not_found"

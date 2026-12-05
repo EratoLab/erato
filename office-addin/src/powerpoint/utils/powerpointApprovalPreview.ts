@@ -9,9 +9,118 @@ import type {
 } from "./powerpointChangeValidation";
 
 /** What a change does to the slides it creates beyond their phrases. */
-export type CardNote = "footer" | "noFooter" | "tidy";
+export type CardNote =
+  | "footer"
+  | "noFooter"
+  | "tidy"
+  /** Placeholders of new slides that get a larger box or a smaller size for their text. */
+  | { kind: "fitted"; count: number }
+  /**
+   * Titles or sublines evened out at these sizes. `deck`: the deck has slides on the same layouts;
+   * `smaller`: the new ones need less than the deck's; `slides`: the deck's slides that change to
+   * match; `grown`: the deck's slides whose box gets taller.
+   */
+  | {
+      kind: "evened";
+      role: "title" | "subline";
+      sizes: number[];
+      deck: boolean;
+      smaller: boolean;
+      slides: number[];
+      grown: number[];
+    };
+
+const MAX_LISTED_SLIDES = 12;
+
+function slideList(slides: readonly number[]): string {
+  const shown = slides.slice(0, MAX_LISTED_SLIDES).join(", ");
+  return slides.length > MAX_LISTED_SLIDES ? `${shown}, …` : shown;
+}
+
+function evenedHead(note: Extract<CardNote, { kind: "evened" }>): string {
+  const sizes = note.sizes.map((size) => `${size} pt`).join(", ");
+  const title = note.role === "title";
+  if (!note.deck)
+    return title
+      ? t({
+          id: "officeAddin.powerpoint.changes.note.evenTitlesNew",
+          message: `New slides on the same layouts share one title size (${sizes}).`,
+        })
+      : t({
+          id: "officeAddin.powerpoint.changes.note.evenSublinesNew",
+          message: `New slides on the same layouts share one subline size (${sizes}).`,
+        });
+  if (note.smaller)
+    return title
+      ? t({
+          id: "officeAddin.powerpoint.changes.note.evenTitlesSmaller",
+          message: `Titles of the new slides need a smaller size than the deck's titles on the same layouts (${sizes}).`,
+        })
+      : t({
+          id: "officeAddin.powerpoint.changes.note.evenSublinesSmaller",
+          message: `Sublines of the new slides need a smaller size than the deck's sublines on the same layouts (${sizes}).`,
+        });
+  return title
+    ? t({
+        id: "officeAddin.powerpoint.changes.note.evenTitles",
+        message: `Titles of the new slides take the size and place of the deck's titles on the same layouts (${sizes}).`,
+      })
+    : t({
+        id: "officeAddin.powerpoint.changes.note.evenSublines",
+        message: `Sublines of the new slides take the size and place of the deck's sublines on the same layouts (${sizes}).`,
+      });
+}
+
+function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
+  const parts = [evenedHead(note)];
+  const count = note.slides.length;
+  const slides = slideList(note.slides);
+  if (count > 0)
+    parts.push(
+      note.role === "title"
+        ? t({
+            id: "officeAddin.powerpoint.changes.note.evenDeckTitles",
+            message: plural(count, {
+              one: `The title of slide ${slides} changes to match.`,
+              other: `The titles of slides ${slides} change to match.`,
+            }),
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.note.evenDeckSublines",
+            message: plural(count, {
+              one: `The subline of slide ${slides} changes to match.`,
+              other: `The sublines of slides ${slides} change to match.`,
+            }),
+          }),
+    );
+  const grownCount = note.grown.length;
+  const grown = slideList(note.grown);
+  if (grownCount > 0)
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.note.evenGrown",
+        message: plural(grownCount, {
+          one: `On slide ${grown}, a box also gets taller to hold its text.`,
+          other: `On slides ${grown}, boxes also get taller to hold their text.`,
+        }),
+      }),
+    );
+  return parts.join(" ");
+}
 
 function noteText(note: CardNote): string {
+  if (typeof note === "object") {
+    if (note.kind === "evened") return evenedText(note);
+    const count = note.count;
+    return t({
+      id: "officeAddin.powerpoint.changes.note.fitted",
+      message: plural(count, {
+        one: "Text that would run past its box gets a larger box or a smaller size (# placeholder).",
+        other:
+          "Text that would run past its box gets a larger box or a smaller size (# placeholders).",
+      }),
+    });
+  }
   switch (note) {
     case "footer":
       return t({

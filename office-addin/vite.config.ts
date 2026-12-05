@@ -902,6 +902,8 @@ export default defineConfig(({ mode }) => {
         // Shared expose entries: chunks are shared with the app entry, so
         // the import map hands kits the add-in's own module instances.
         preserveEntrySignatures: "allow-extension" as const,
+        // Vite drops license notices when it minifies; bundled data under a notice keeps it.
+        output: { comments: { legal: true } },
         input: {
           main: path.resolve(__dirname, "index.html"),
           ...Object.fromEntries(

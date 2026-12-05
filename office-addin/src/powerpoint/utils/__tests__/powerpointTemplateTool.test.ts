@@ -466,11 +466,31 @@ describe("registration", () => {
     expect(tool?.isAvailable()).toBe(false);
   });
 
-  it("leaves it out on PowerPoint for the web, where the pane does not write", () => {
-    register("OfficeOnline");
-    expect(mocks.registered.map((item) => item.name)).not.toContain(
-      POWERPOINT_TEMPLATE_FILE_TOOL,
-    );
+  it("registers it on PowerPoint for Windows and Mac only, with the whole file to read", () => {
+    for (const [set, platform, fileApi, expected] of [
+      ["1.10", "PC", true, true],
+      ["1.10", "Mac", true, true],
+      ["1.10", "OfficeOnline", true, false],
+      ["1.10", "iOS", true, false],
+      ["1.10", "PC", false, false],
+      ["1.5", "PC", true, false],
+    ] as const) {
+      mocks.registered.length = 0;
+      registerPowerPointClientTools({
+        support: powerpointReadSupport(requirementsUpTo(set), {
+          fileApi,
+          platform,
+        }),
+        readEnabled: () => true,
+        listed: () => true,
+        template: { listed: () => true, limits: () => LIMITS },
+      });
+      expect(
+        mocks.registered.some(
+          (item) => item.name === POWERPOINT_TEMPLATE_FILE_TOOL,
+        ),
+      ).toBe(expected);
+    }
   });
 
   it("answers that inclusion is off once the user turned it off", async () => {

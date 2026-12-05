@@ -3857,6 +3857,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "generation.pictures_per_message": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "generation_status.heartbeat_interval_secs": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
@@ -4183,6 +4189,84 @@
   "integrations.ms_office.addin.default_settings.mode": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.even_out": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.bold_width_permille": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.line_height_permille": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.width_permille": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_size_share_permille": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_small_text_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_text_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.min_title_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.slack_lines": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.slides_compared": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.title_group_min_share_permille": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.title_position_tenth_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "integrations.ms_office.addin.default_settings.powerpoint_fit.title_size_spread_tenth_pt": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },

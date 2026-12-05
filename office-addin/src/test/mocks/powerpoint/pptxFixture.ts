@@ -323,6 +323,8 @@ export interface FixtureMaster {
   /** p:spTree members. */
   shapes?: string[];
   layouts?: FixtureLayout[];
+  /** The inside of <p:txStyles>. */
+  txStyles?: string;
 }
 
 /** `mediaBytes` adds an incompressible picture before the slides, as a deck's media would be. */
@@ -428,7 +430,9 @@ export function buildPptx(
           (layout, k) =>
             `<p:sldLayoutId id="${layout.sldLayoutId}" r:id="rIdL${k + 1}"/>`,
         )
-        .join("")}</p:sldLayoutIdLst>${hf(master.hf)}</p:sldMaster>`,
+        .join(
+          "",
+        )}</p:sldLayoutIdLst>${hf(master.hf)}${master.txStyles ? `<p:txStyles>${master.txStyles}</p:txStyles>` : ""}</p:sldMaster>`,
     );
     add(
       `ppt/slideMasters/_rels/slideMaster${n}.xml.rels`,

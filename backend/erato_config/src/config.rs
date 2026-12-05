@@ -4212,15 +4212,27 @@ pub struct GenerationConfig {
     // Defaults to 15.
     #[serde(default = "default_max_tool_calls_per_message")]
     pub max_tool_calls_per_message: u32,
+    // Pictures tool results may show the model while it generates one assistant message, from
+    // every tool together: design-tool previews, the PowerPoint pane's slide pictures, charts and
+    // generated images; the user's own attachments do not count. Pictures past it reach the model
+    // as a line naming this setting.
+    //
+    // Defaults to 6.
+    #[serde(default = "default_pictures_per_message")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub pictures_per_message: u32,
 }
 
 impl Default for GenerationConfig {
     fn default() -> Self {
         Self {
             max_tool_calls_per_message: default_max_tool_calls_per_message(),
+            pictures_per_message: default_pictures_per_message(),
         }
     }
 }
+
+const MAX_PICTURES_PER_MESSAGE: u32 = 50;
 
 impl GenerationConfig {
     pub fn validate(&self) -> Result<(), Report> {
@@ -4229,9 +4241,18 @@ impl GenerationConfig {
                 "generation.max_tool_calls_per_message must be greater than 0"
             ));
         }
+        if !(1..=MAX_PICTURES_PER_MESSAGE).contains(&self.pictures_per_message) {
+            return Err(eyre!(
+                "generation.pictures_per_message must be between 1 and {MAX_PICTURES_PER_MESSAGE}"
+            ));
+        }
 
         Ok(())
     }
+}
+
+fn default_pictures_per_message() -> u32 {
+    6
 }
 
 fn default_max_tool_calls_per_message() -> u32 {
@@ -12446,6 +12467,11 @@ pub struct MsOfficeAddinDefaultSettings {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
     pub powerpoint_layout_roles: MsOfficeAddinPowerPointLayoutRoles,
+    /// How the PowerPoint pane fits the text it writes, and evens out titles with a change.
+    /// Users cannot change these.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub powerpoint_fit: MsOfficeAddinPowerPointFit,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Default, Facet, HeapSize)]
@@ -12492,7 +12518,7 @@ pub struct MsOfficeAddinCommentRowCaps {
 }
 
 /// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
-/// 6 slide pictures per answer, 8 layouts per detail read, template pictures up to 256 KB each and
+/// slide pictures up to `generation.pictures_per_message`, 8 layouts per detail read, template pictures up to 256 KB each and
 /// 4096 KB together, inserted files up to 5120 KB, 45 s for a template file, 32 template copies
 /// per pane, a footer decided by more than 50 % of at least 3 slides, and design-tool footers of up
 /// to 200 characters.
@@ -12503,8 +12529,8 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub changes_per_call: Option<u32>,
     /// Slides in the file of one `insert_slides` operation.
     pub slides_per_inserted_file: Option<u32>,
-    /// Slide pictures `powerpoint_view_slide` makes in one answer; the message's file limit
-    /// still applies.
+    /// Slide pictures `powerpoint_view_slide` makes in one answer; unset, the pane takes
+    /// `generation.pictures_per_message`. The message's file limit still applies.
     pub slide_pictures_per_answer: Option<u32>,
     /// Layout ids one `powerpoint_read_layouts` call reads in detail.
     pub layouts_per_read: Option<u32>,
@@ -12567,6 +12593,100 @@ impl MsOfficeAddinPowerPointLimits {
             ("footer_evidence_slides", self.footer_evidence_slides, 200),
             ("footer_majority_percent", self.footer_majority_percent, 99),
             ("characters_per_footer", self.characters_per_footer, 2000),
+        ]
+    }
+}
+
+/// Unset keys keep the add-in's defaults: floors of 20 pt for titles, 14 pt for text and 12 pt for
+/// text the layout sets smaller, never below 600 per mille of the layout's size; one line of slack
+/// into free space; titles evened out with a change down to 800 per mille of the layout's size,
+/// over up to 300 of the deck's slides.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointFit {
+    /// The smallest size, in points, the pane writes for a title.
+    pub min_title_pt: Option<u32>,
+    /// The smallest size, in points, the pane writes for other text.
+    pub min_text_pt: Option<u32>,
+    /// The smallest size, in points, for text the layout already sets below `min_text_pt`.
+    pub min_small_text_pt: Option<u32>,
+    /// The floor relative to the layout's own size, in per mille.
+    pub min_size_share_permille: Option<u32>,
+    /// Lines a text may run past its box into free space as the template designed it.
+    pub slack_lines: Option<u32>,
+    /// False turns the evening-out off: new slides keep their own fit, and the deck's titles and
+    /// sublines stay as they are.
+    pub even_out: Option<bool>,
+    /// How far a group of titles follows its longest one down, in per mille of the layout's size.
+    pub title_group_min_share_permille: Option<u32>,
+    /// Titles of a group whose sizes differ by more than this, in tenths of a point, are evened out.
+    pub title_size_spread_tenth_pt: Option<u32>,
+    /// Titles of a group whose boxes differ by more than this, in tenths of a point, are evened out.
+    pub title_position_tenth_pt: Option<u32>,
+    /// The deck's slides the evening-out reads at most.
+    pub slides_compared: Option<u32>,
+    /// Typefaces by name that the pane's own table does not know, or whose measures it
+    /// overrides. A face neither knows is measured at the table's widest width and a 1.2 line
+    /// height, as the design tools measure it.
+    #[serde(default)]
+    pub face_factors: std::collections::BTreeMap<String, MsOfficeAddinPowerPointFace>,
+}
+
+/// A typeface's measures for the PowerPoint pane's text fit, in per mille.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct MsOfficeAddinPowerPointFace {
+    /// How wide the face sets regular text against Arial.
+    pub width_permille: Option<u32>,
+    /// How wide it sets bold text; unset, the table's value, else `width_permille`.
+    pub bold_width_permille: Option<u32>,
+    /// The height of a single-spaced line per point of size.
+    pub line_height_permille: Option<u32>,
+}
+
+impl MsOfficeAddinPowerPointFace {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32, u32); 3] {
+        [
+            ("width_permille", self.width_permille, 500, 2000),
+            ("bold_width_permille", self.bold_width_permille, 500, 2000),
+            ("line_height_permille", self.line_height_permille, 800, 2500),
+        ]
+    }
+}
+
+impl MsOfficeAddinPowerPointFit {
+    /// Each key with its smallest and largest allowed value.
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32, u32); 9] {
+        [
+            ("min_title_pt", self.min_title_pt, 1, 400),
+            ("min_text_pt", self.min_text_pt, 1, 400),
+            ("min_small_text_pt", self.min_small_text_pt, 1, 400),
+            (
+                "min_size_share_permille",
+                self.min_size_share_permille,
+                1,
+                1000,
+            ),
+            ("slack_lines", self.slack_lines, 0, 20),
+            (
+                "title_group_min_share_permille",
+                self.title_group_min_share_permille,
+                1,
+                1000,
+            ),
+            (
+                "title_size_spread_tenth_pt",
+                self.title_size_spread_tenth_pt,
+                0,
+                1000,
+            ),
+            (
+                "title_position_tenth_pt",
+                self.title_position_tenth_pt,
+                0,
+                7200,
+            ),
+            ("slides_compared", self.slides_compared, 1, 5000),
         ]
     }
 }
@@ -12672,6 +12792,27 @@ impl MsOfficeAddinDefaultSettings {
                 ));
             }
         }
+        for (key, value, min, max) in self.powerpoint_fit.ranges() {
+            if value.is_some_and(|value| value < min || value > max) {
+                return Err(eyre!(
+                    "Microsoft Office add-in default setting `powerpoint_fit.{key}` must be between {min} and {max}."
+                ));
+            }
+        }
+        for (face, factors) in &self.powerpoint_fit.face_factors {
+            if face.trim().is_empty() {
+                return Err(eyre!(
+                    "Microsoft Office add-in default setting `powerpoint_fit.face_factors` needs a typeface name for each entry."
+                ));
+            }
+            for (key, value, min, max) in factors.ranges() {
+                if value.is_some_and(|value| value < min || value > max) {
+                    return Err(eyre!(
+                        "Microsoft Office add-in default setting `powerpoint_fit.face_factors.\"{face}\".{key}` must be between {min} and {max}."
+                    ));
+                }
+            }
+        }
         for (key, value) in self.powerpoint_layout_roles.weights.values() {
             if value.is_some_and(|value| value > MS_OFFICE_ADDIN_LAYOUT_ROLE_WEIGHT_MAX) {
                 return Err(eyre!(
@@ -12708,6 +12849,7 @@ impl Default for MsOfficeAddinDefaultSettings {
             comment_writes: MsOfficeAddinCommentWriteSettings::default(),
             powerpoint_limits: MsOfficeAddinPowerPointLimits::default(),
             powerpoint_layout_roles: MsOfficeAddinPowerPointLayoutRoles::default(),
+            powerpoint_fit: MsOfficeAddinPowerPointFit::default(),
         }
     }
 }
