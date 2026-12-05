@@ -12518,7 +12518,7 @@ pub struct MsOfficeAddinCommentRowCaps {
 }
 
 /// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
-/// 6 slide pictures per answer, 8 layouts per detail read, template pictures up to 256 KB each and
+/// slide pictures up to `generation.pictures_per_message`, 8 layouts per detail read, template pictures up to 256 KB each and
 /// 4096 KB together, inserted files up to 5120 KB, 45 s for a template file, 32 template copies
 /// per pane, a footer decided by more than 50 % of at least 3 slides, and design-tool footers of up
 /// to 200 characters.
@@ -12614,7 +12614,8 @@ pub struct MsOfficeAddinPowerPointFit {
     pub min_size_share_permille: Option<u32>,
     /// Lines a text may run past its box into free space as the template designed it.
     pub slack_lines: Option<u32>,
-    /// False leaves the deck's titles and sublines as they are when a change creates slides.
+    /// False turns the evening-out off: new slides keep their own fit, and the deck's titles and
+    /// sublines stay as they are.
     pub even_out: Option<bool>,
     /// How far a group of titles follows its longest one down, in per mille of the layout's size.
     pub title_group_min_share_permille: Option<u32>,
