@@ -12624,7 +12624,8 @@ pub struct MsOfficeAddinPowerPointFit {
     /// The deck's slides the evening-out reads at most.
     pub slides_compared: Option<u32>,
     /// Typefaces by name that the pane's own table does not know, or whose measures it
-    /// overrides. A face neither knows is measured as the widest one the table has.
+    /// overrides. A face neither knows is measured at the table's widest width and a 1.2 line
+    /// height, as the design tools measure it.
     #[serde(default)]
     pub face_factors: std::collections::BTreeMap<String, MsOfficeAddinPowerPointFace>,
 }

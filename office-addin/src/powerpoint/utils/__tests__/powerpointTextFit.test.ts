@@ -72,16 +72,20 @@ describe("text metrics", () => {
     );
   });
 
-  it("scales other faces by their width factor, and an unknown one as the widest", () => {
+  it("scales other faces by their width factor, and an unknown one as the widest at the design tools' line height", () => {
     expect(faceFactor("Calibri").factor).toBe(0.94);
     expect(faceFactor("Aptos Display").factor).toBe(0.99);
     expect(faceFactor("Segoe UI Semibold").factor).toBe(1.06);
     expect(faceFactor("Fictive Grotesk")).toEqual({
       factor: 1.26,
-      line: 1.54,
+      line: 1.2,
       known: false,
     });
-    expect(faceFactor("Fictive Mono").factor).toBe(1.4);
+    expect(faceFactor("Fictive Mono")).toEqual({
+      factor: 1.4,
+      line: 1.2,
+      known: false,
+    });
   });
 
   it("spaces lines by each face's own height", () => {

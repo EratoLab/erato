@@ -328,7 +328,7 @@ describe("evening-out with the apply", () => {
     ).toEqual([]);
   });
 
-  it("leaves deck titles in a face it has no measures for as they are, and names the face", async () => {
+  it("measures a face it has no measures for at the design tools' line height, leaves the deck's titles in it as they are, and names it", async () => {
     const deck = deck32({
       file: {
         bytes: aurelisFile({
@@ -345,14 +345,13 @@ describe("evening-out with the apply", () => {
         addWide("Fictive priorities for the coming year: growth in services"),
       ]),
     );
-    expect(receipt.approval_preview.summary).toMatch(
-      /Titles of the new slides need a smaller size than the deck's titles on the same layouts \([\d.]+ pt\)\./,
+    expect(receipt.approval_preview.summary).not.toMatch(
+      /smaller size than the deck's titles|change to match/,
     );
-    expect(receipt.approval_preview.summary).not.toMatch(/change to match/);
     const done = await apply();
     expect(
-      deck.slides.slice(0, 4).map((slide) => titleOf(slide).fontSize),
-    ).toEqual([32, 32, 32, 32]);
+      deck.slides.slice(0, 5).map((slide) => titleOf(slide).fontSize),
+    ).toEqual([32, 32, 32, 32, 32]);
     expect(
       done.slides?.find((slide) => slide.change === "added")?.title?.flags,
     ).toContain("unknown_face:Fictive Grotesk");

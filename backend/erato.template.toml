@@ -301,7 +301,7 @@ chat_provider_ids = ["test-token-limit"]
 # title_position_tenth_pt = 22    # boxes this close count as the same place (0-7200)
 # slides_compared = 300           # deck slides the evening-out reads (1-5000)
 # # Typefaces the pane does not know, in per mille against Arial; unknown ones
-# # are measured as the widest face it knows.
+# # are measured at the widest width it knows and a 1.2 line height.
 # [integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors."Fictive Sans"]
 # width_permille = 1040           # regular text's width (500-2000)
 # bold_width_permille = 1080      # bold text's width (500-2000)

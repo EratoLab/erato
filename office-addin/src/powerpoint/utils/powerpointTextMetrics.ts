@@ -8,9 +8,10 @@ import { powerpointFaceFactors } from "./powerpointLimits";
 /**
  * Text measurement for slide text, the design interpreter's measure.js ported: Arial's advance
  * widths (Arimo's, metric-compatible), times a width factor per face, wrapped the way PowerPoint
- * wraps, lines at the face's own height. Never the browser's canvas, which measures with whatever
- * fonts the host has. Kerning is left out, so lines may differ from PowerPoint's within a few
- * percent of the width.
+ * wraps. measure.js sets every line at 1.2 times the size; here a face's lines take its own height,
+ * and a face neither knows takes 1.2, so text the design tools fitted is judged alike. Never the
+ * browser's canvas, which measures with whatever fonts the host has. Kerning is left out, so lines
+ * may differ from PowerPoint's within a few percent of the width.
  */
 
 /** A line takes text this much wider than its box, as the design interpreter rounds. */
@@ -94,10 +95,13 @@ const ALIASES: Record<string, string> = {
   "lucida sans": "lucida sans unicode",
   courier: "courier new",
 };
-const widest = (table: Record<string, FaceRow>) =>
-  [0, 1, 2].map((k) =>
-    Math.max(...Object.values(table).map((row) => row[k])),
-  ) as unknown as FaceRow;
+/** measure.js's line height, which it uses for every face. */
+const DESIGN_TOOLS_LINE = 1.2;
+const widest = (table: Record<string, FaceRow>): FaceRow => {
+  const most = (k: 0 | 1) =>
+    Math.max(...Object.values(table).map((row) => row[k]));
+  return [most(0), most(1), DESIGN_TOOLS_LINE];
+};
 const UNKNOWN = widest(FACTORS);
 const UNKNOWN_MONOSPACED = widest(MONOSPACED);
 const MONOSPACED_NAME = /mono|courier|consol|code|typewriter/;
@@ -118,8 +122,8 @@ let measuresOf: unknown = null;
 
 /**
  * A face the deployment declares (powerpoint_fit.face_factors) takes its values first, then the
- * table's; one neither knows measures as the widest face the table knows, so fit is never guessed
- * too narrow.
+ * table's; one neither knows takes the table's widest width, so fit is never guessed too narrow,
+ * at the design tools' line height.
  */
 export function faceFactor(
   face: string | null | undefined,

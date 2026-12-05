@@ -4667,12 +4667,14 @@ the change. The pane measures text with Arial's widths (from Arimo, which is
 metric-compatible) times a width factor per typeface, lines at the typeface's
 own height, and the size, spacing, margins, anchor and autofit each
 placeholder inherits from its layout and master. A typeface the pane has no
-measures for is measured as the widest one it knows; `powerpoint_read_layouts`
-and a refusal name it, so the model can tell an estimate from a fit. In this order, text that would run past its box is taken as the
-template designed it where it runs into free space by at most `slack_lines`
-lines; else its box grows against its anchor into free space; else its size
-steps down, never below its floor; else the change is refused with about the
-characters that fit. The card says what was fitted. Users cannot change these.
+measures for is measured at the widest width it knows and lines of 1.2 times
+the size, as the design tools measure it; `powerpoint_read_layouts` and a
+refusal name it, so the model can tell an estimate from a fit. In this order,
+text that would run past its box is taken as the template designed it where it
+runs into free space by at most `slack_lines` lines; else its box grows against
+its anchor into free space; else its size steps down, never below its floor;
+else the change is refused with about the characters that fit. The card says
+what was fitted. Users cannot change these.
 
 - `min_title_pt`: the smallest size written for a title, 1 to 400. Default 20.
 - `min_text_pt`: the smallest size written for other text, 1 to 400. Default 14.
@@ -4690,8 +4692,8 @@ characters that fit. The card says what was fitted. Users cannot change these.
   of the deck's titles there have, at most the layout's, and steps down until
   every new title fits. The deck's titles follow it only down, never to a
   larger size, and keep a place the user moved them to. Slides the same change
-  edits or re-lays, titles whose runs mix sizes, and titles in a typeface the
-  pane has no measures for are left as they are.
+  edits or re-lays, titles whose runs mix sizes, and the deck's titles in a
+  typeface the pane has no measures for are left as they are.
 - `title_group_min_share_permille`: how far a group follows its longest title
   down, 1 to 1000. Default 800. A title that needs less keeps a size of its own
   and is reported as an outlier.
@@ -4708,7 +4710,10 @@ characters that fit. The card says what was fitted. Users cannot change these.
   `bold_width_permille` (bold text; unset, the table's value, else
   `width_permille`) and `line_height_permille` (a single-spaced line's height
   per point of size, 800 to 2500). Names match case-insensitively, with weight
-  words such as "Semibold" taken off.
+  words such as "Semibold" taken off. The design tools have no such setting:
+  they measure a typeface they do not know at their widest width and lines of
+  1.2 times the size, so text they fitted in an undeclared typeface is judged
+  the same way here.
 
 **Default value:** `{}`
 
