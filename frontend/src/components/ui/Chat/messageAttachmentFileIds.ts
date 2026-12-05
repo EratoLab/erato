@@ -179,8 +179,7 @@ export const messageAttachmentFileIds = (
 
   const superseded = new Set<string>();
   for (const { toolName, files } of groups.values()) {
-    const since =
-      firstLinkedCall.get(toolName) ?? files[files.length - 1].call;
+    const since = firstLinkedCall.get(toolName) ?? files[files.length - 1].call;
     for (const { call, fileId } of files) {
       if (call < since) superseded.add(fileId);
     }
