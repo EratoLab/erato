@@ -10514,6 +10514,11 @@ msgid "toolArguments.truncated"
 msgstr "Niektóre argumenty nie są tu pokazane. Wszystkie są w szczegółach technicznych."
 
 #. js-lingui-explicit-id
+#: src/components/ui/ToolCall/ToolCallFiles.tsx
+msgid "toolcall.files.title"
+msgstr "Pliki"
+
+#. js-lingui-explicit-id
 #: src/components/ui/ToolCall/ToolCallInput.tsx
 msgid "toolcall.input.title"
 msgstr "Parametry wejściowe"

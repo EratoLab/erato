@@ -14,6 +14,7 @@ import { ReminderConfirmationCard } from "@/components/ui/Scheduled/ReminderConf
 import { reminderConfirmationOf } from "@/components/ui/Scheduled/reminderConfirmation";
 import { McpAppView } from "@/components/ui/ToolCall/McpAppView";
 import { McpAppViewFiles } from "@/components/ui/ToolCall/McpAppViewFiles";
+import { ToolCallFilesContext } from "@/components/ui/ToolCall/ToolCallFiles";
 import {
   Trace,
   durationFromTraceParts,
@@ -72,6 +73,13 @@ import {
 } from "@/utils/chat/conversationFollow";
 import { isDelegatedRun } from "@/utils/chat/recentChatSession";
 import { isEmailDraftHtml } from "@/utils/emailClipboard";
+import {
+  ERATO_FILE_URL_REGEX,
+  eratoFileIdOf,
+  eratoFileIdsIn,
+  eratoFileIdsInText,
+  fileIdsNamedIn,
+} from "@/utils/file/eratoFileLinks";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
 import { APPROVAL_CARD_SHELL_CLASS } from "./ApprovalDecisionActions";
@@ -106,6 +114,7 @@ import { toolNameOfCall, waitingCallOf } from "./waitingCall";
 import type { RenderExplainAnswer } from "./MessageExplainCard";
 import type { ApprovalStopState } from "./approvalItems";
 import type { ToolDecision } from "../Trace/Trace";
+import type { ToolCallFilesValue } from "@/components/ui/ToolCall/ToolCallFiles";
 import type { WordHistoryMessage } from "@/components/ui/WordReview/useWordHistoryMessage";
 import type { HostCardCodeBlockProps } from "@/config/componentRegistry";
 import type { SidecarReviewLink } from "@/lib/desktopSidecar/sidecarReviewLinks";
@@ -654,8 +663,6 @@ const getPreviewUrl = (
 ): string | undefined =>
   typeof file.preview_url === "string" ? file.preview_url : undefined;
 
-const ERATO_FILE_URL_REGEX = /erato-file:\/\/[^\s)]+/g;
-
 const isImageFile = (file: FileUploadItem): boolean =>
   // eslint-disable-next-line lingui/no-unlocalized-strings
   file.file_capability.operations.includes("analyze_image") ||
@@ -892,51 +899,6 @@ const getAnchorParam = (urlObj: URL, name: string): string | null => {
   return hashMatch ? hashMatch[1] : null;
 };
 
-const getEratoFileIdFromUrl = (url: string): string | null => {
-  // eslint-disable-next-line lingui/no-unlocalized-strings
-  if (!url.startsWith("erato-file://")) {
-    return null;
-  }
-
-  try {
-    const urlObj = new URL(url);
-    return urlObj.hostname || urlObj.pathname.replace(/^\/\//, "");
-  } catch {
-    return null;
-  }
-};
-
-const extractReferencedEratoFileIds = (text: string): Set<string> => {
-  const fileIds = new Set<string>();
-
-  for (const match of text.matchAll(ERATO_FILE_URL_REGEX)) {
-    const fileId = getEratoFileIdFromUrl(match[0]);
-    if (fileId) {
-      fileIds.add(fileId);
-    }
-  }
-
-  return fileIds;
-};
-
-/**
- * The files a tool call returned: its stored output names each one with an
- * `erato-file://` link where the server's result carried the bytes.
- */
-const eratoFileIdsIn = (value: unknown): string[] => {
-  if (typeof value === "string") {
-    const fileId = getEratoFileIdFromUrl(value);
-    return fileId ? [fileId] : [];
-  }
-  if (Array.isArray(value)) {
-    return value.flatMap(eratoFileIdsIn);
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).flatMap(eratoFileIdsIn);
-  }
-  return [];
-};
-
 /**
  * Every id a decision part can be found by. The generated schema loses the type
  * of the optional ones, so they are read through a narrowing accessor.
@@ -1035,7 +997,7 @@ const holdsChippedImage = (
       };
       const fileId =
         typeof properties?.src === "string"
-          ? getEratoFileIdFromUrl(properties.src)
+          ? eratoFileIdOf(properties.src)
           : null;
       return tagName === "img" && !!fileId && chippedFileIds.has(fileId);
     },
@@ -1135,7 +1097,7 @@ function MarkdownImage({
   } = React.useContext(MarkdownMessageContext);
   const isInsideLink = React.useContext(MarkdownLinkContext);
   const imageId = React.useId();
-  const fileId = src ? getEratoFileIdFromUrl(src) : null;
+  const fileId = src ? eratoFileIdOf(src) : null;
   if (fileId && chippedFileIds.has(fileId)) {
     // The call's view already shows what the image holds: the same chip as
     // under the view instead of a second full image.
@@ -1840,9 +1802,42 @@ export const MessageContent = memo(function MessageContent({
     [generatedImageFileIdsKey],
   );
 
+  // The documents each call returned; its images show in the message. Keyed
+  // by value, as above: the trace reads it through a context.
+  const toolCallFileIdsKey = React.useMemo(() => {
+    const fileIds = new Set(
+      content.flatMap((part) =>
+        part.content_type === "text_file_pointer" ? [part.file_upload_id] : [],
+      ),
+    );
+    if (fileIds.size === 0) {
+      return "[]";
+    }
+    const byCall: [string, string[]][] = [];
+    content.forEach((part) => {
+      if (part.content_type !== "tool_use" || !part.tool_call_id) {
+        return;
+      }
+      const named = [...new Set(fileIdsNamedIn(part.output, fileIds))];
+      if (named.length > 0) {
+        byCall.push([part.tool_call_id, named]);
+      }
+    });
+    return JSON.stringify(byCall);
+  }, [content]);
+  const toolCallFiles = React.useMemo<ToolCallFilesValue>(
+    () => ({
+      byCall: new Map(JSON.parse(toolCallFileIdsKey) as [string, string[]][]),
+      filesById,
+      onFilePreview: onFileLinkPreview,
+    }),
+    [toolCallFileIdsKey, filesById, onFileLinkPreview],
+  );
+
   // Calls whose view shows: their images, which the stored output names as
   // links, show as chips under the view instead of as full images. Their
-  // other files stay in the message's attachments.
+  // other files are in the call's details, and the message offers those of
+  // its answer.
   const [shownViews, setShownViews] = React.useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -1897,7 +1892,7 @@ export const MessageContent = memo(function MessageContent({
         return;
       }
 
-      extractReferencedEratoFileIds(part.text).forEach((fileId) => {
+      eratoFileIdsInText(part.text).forEach((fileId) => {
         fileIds.add(fileId);
       });
     });
@@ -1907,7 +1902,7 @@ export const MessageContent = memo(function MessageContent({
 
   const resolveEratoFileLink = React.useCallback(
     (url: string): ResolvedEratoFileLink | null => {
-      const fileId = getEratoFileIdFromUrl(url);
+      const fileId = eratoFileIdOf(url);
       if (!fileId) {
         return null;
       }
@@ -2231,19 +2226,21 @@ export const MessageContent = memo(function MessageContent({
           return (
             <React.Fragment key={`trace-${cluster.startIndex}`}>
               <WaitingHostsContext.Provider value={waitingHosts}>
-                <Trace
-                  parts={cluster.parts}
-                  isStreaming={!!isStreaming}
-                  hasLaterContent={hasLaterContent}
-                  renderMarkdown={renderMarkdown}
-                  durationMs={
-                    durationFromTraceParts(cluster.parts) ??
-                    (traceClusterCount === 1 ? traceDurationMs : null)
-                  }
-                  hasError={hasError}
-                  toolDecisions={toolDecisions}
-                  waitingCall={traceWaitingCall}
-                />
+                <ToolCallFilesContext.Provider value={toolCallFiles}>
+                  <Trace
+                    parts={cluster.parts}
+                    isStreaming={!!isStreaming}
+                    hasLaterContent={hasLaterContent}
+                    renderMarkdown={renderMarkdown}
+                    durationMs={
+                      durationFromTraceParts(cluster.parts) ??
+                      (traceClusterCount === 1 ? traceDurationMs : null)
+                    }
+                    hasError={hasError}
+                    toolDecisions={toolDecisions}
+                    waitingCall={traceWaitingCall}
+                  />
+                </ToolCallFilesContext.Provider>
               </WaitingHostsContext.Provider>
               {/* Outside the trace, which folds away once the turn ends. */}
               {cluster.parts.map((tracePart) => {

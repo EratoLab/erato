@@ -126,7 +126,7 @@ export interface ChatMessageRendererState {
    * then draws no body, since a theme would tint it into an empty bubble.
    */
   isAttachmentOnly: boolean;
-  /** Uploads plus, on the assistant side, the documents it generated. */
+  /** Uploads plus, on the assistant side, the generated documents it offers. */
   attachmentIds: string[];
   /** Every file the conversation knows about, keyed by id. */
   filesById: Record<string, FileUploadItem>;
@@ -203,7 +203,7 @@ export const useChatMessageRenderer = ({
     () => Object.values(allFilesById),
     [allFilesById],
   );
-  const attachmentIds = messageAttachmentFileIds(message);
+  const attachmentIds = messageAttachmentFileIds(message, allFilesById);
   const hasOnlyBlankText = message.content.every(
     (part) => part.content_type === "text" && part.text.trim() === "",
   );
