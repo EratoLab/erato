@@ -310,6 +310,10 @@ describe("Word session controller", () => {
       await act(async () => {
         vi.advanceTimersByTime(UNSAVED_RECHECK_MS);
       });
+      const key = await keyOf(REPORT_URL);
+      await waitFor(() =>
+        expect(wordDocumentChats.read(key)).toBe("chat-draft"),
+      );
       const reads = word.document.getFilePropertiesAsync.mock.calls.length;
 
       await act(async () => {
