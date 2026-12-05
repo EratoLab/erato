@@ -378,6 +378,19 @@ describe("removeMentionText", () => {
     ]);
   });
 
+  it("keeps what follows two mentions with one space between them", () => {
+    expect(
+      removeMentionText(
+        "Ask @Researcher @Researcher, please",
+        [researcher],
+        "a1",
+      )?.text,
+    ).toBe("Ask, please");
+    expect(
+      removeMentionText("a @Researcher @Researcher", [researcher], "a1")?.text,
+    ).toBe("a");
+  });
+
   it("is null when the text holds no mention of it", () => {
     expect(removeMentionText("@Researcher", [researcher], "a2")).toBeNull();
   });

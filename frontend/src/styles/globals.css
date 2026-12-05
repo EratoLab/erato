@@ -1750,9 +1750,9 @@ body:has(.app-viewport) {
    that starts where the text does, a checkmark on one the draft already
    mentions, and the theme's hover fill under the finger in place of a box.
    The components set `data-pick-row` and `data-pick-list` only there
-   (useIsNarrowTouchScreen); the scope sits in :where(), so each rule weighs
-   one hook, beats the rows' own classes by coming after the utilities, and
-   loses to a theme.css rule on the same hook. */
+   (useIsNarrowTouchScreen); the scope sits in :where(), so no rule weighs
+   more than one hook: each beats the rows' own classes by coming after the
+   utilities and loses to a theme.css rule on the same hook. */
 [data-pick-row] {
   --pick-row-pad: var(--theme-spacing-dropdown-padding-x);
   --pick-row-leading: 36px;
@@ -1816,8 +1816,10 @@ body:has(.app-viewport) {
 }
 
 /* The sheet's list is one inset group: a fill a step off the sheet's, the
-   rows edge to edge inside it, no border and no gaps. */
+   rows edge to edge inside it, no border and no gaps; its corner clips a
+   pressed row's fill. */
 [data-pick-list] {
+  overflow: hidden;
   --card-inset: 0px;
   --card-radius: var(--settings-group-radius, var(--theme-radius-card));
   --card-bg: color-mix(
