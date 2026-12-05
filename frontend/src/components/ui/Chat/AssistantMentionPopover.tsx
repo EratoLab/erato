@@ -2,12 +2,15 @@ import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
 
 import { useRovingMenuFocus } from "@/hooks/ui/useRovingMenuFocus";
+import { useIsNarrowTouchScreen } from "@/hooks/useResponsive";
 
+import { assistantPickRowProps } from "./AssistantPickRowParts";
 import { ADD_MENU_ITEM_SELECTOR } from "./ChatInputAddMenu";
 import { dragDirection } from "./useSidebarDrawerSwipe";
 import { AnchoredPopover } from "../Controls/AnchoredPopover";
 import { PopoverChrome, PopoverSeparator } from "../Controls/PopoverPanel";
 import { Row } from "../Controls/Row";
+import { SearchIcon } from "../icons";
 
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
 import type {
@@ -32,6 +35,8 @@ export interface AssistantMentionPopoverProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   assistants: MentionableAssistant[];
+  /** Ids the draft already hands to; their rows carry a checkmark on a phone. */
+  chosenIds?: ReadonlySet<string>;
   onSelect: (assistant: MentionableAssistant) => void;
   onBrowse: () => void;
   /**
@@ -70,7 +75,13 @@ function useTapsLeaveCaretOutside(
       dragged: boolean;
       row: HTMLElement | null;
     } | null = null;
+    // A touch whose start is cancelled may never make its row `:active`, so
+    // the row under the finger is marked by hand for the pressed look.
+    const release = () => {
+      delete touch?.row?.dataset.pressed;
+    };
     const onStart = (event: TouchEvent) => {
+      release();
       if (event.touches.length !== 1) {
         touch = null;
         return;
@@ -85,21 +96,25 @@ function useTapsLeaveCaretOutside(
         dragged: false,
         row: target?.closest<HTMLElement>(ADD_MENU_ITEM_SELECTOR) ?? null,
       };
+      if (touch.row) touch.row.dataset.pressed = "";
     };
     const onMove = (event: TouchEvent) => {
       if (!touch || event.touches.length !== 1) return;
       const { clientX, clientY } = event.touches[0];
       touch.dragged ||=
         dragDirection(clientX - touch.x, clientY - touch.y) !== null;
+      if (touch.dragged) release();
       rows.scrollTop += touch.lastY - clientY;
       touch.lastY = clientY;
     };
     const onEnd = () => {
+      release();
       const tap = touch;
       touch = null;
       if (tap?.row && !tap.dragged) tap.row.click();
     };
     const onCancel = () => {
+      release();
       touch = null;
     };
     panel.addEventListener("touchstart", onStart, { passive: false });
@@ -111,6 +126,7 @@ function useTapsLeaveCaretOutside(
       panel.removeEventListener("touchmove", onMove);
       panel.removeEventListener("touchend", onEnd);
       panel.removeEventListener("touchcancel", onCancel);
+      release();
     };
   }, [enabled, panelRef]);
 }
@@ -128,12 +144,16 @@ export function AssistantMentionPopover({
   isOpen,
   onOpenChange,
   assistants,
+  chosenIds,
   onSelect,
   onBrowse,
   onRestoreFocus,
   caretOutsidePage = false,
   ref,
 }: AssistantMentionPopoverProps) {
+  // On a phone the rows are a list of the system's: initials, a checkmark,
+  // hairlines between them (`data-pick-row` in globals.css).
+  const phoneRows = useIsNarrowTouchScreen();
   const panelRef = useRef<HTMLDivElement>(null);
   const panelHasFocusRef = useRef(false);
   const wasOpenRef = useRef(false);
@@ -256,6 +276,7 @@ export function AssistantMentionPopover({
             role="menuitem"
             tabIndex={-1}
             data-testid={`chat-input-mention-option-${assistant.id}`}
+            {...assistantPickRowProps(assistant, phoneRows, chosenIds)}
             onClick={() => onSelect(assistant)}
           >
             {/* The body is written out rather than handed to Row's
@@ -263,21 +284,38 @@ export function AssistantMentionPopover({
                 assistant has a description, and Row drops the wrapper when
                 there is none. */}
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{assistant.name}</span>
+              <span className="block truncate" data-ui="assistant-pick-title">
+                {assistant.name}
+              </span>
               {assistant.description && (
-                <span className="block truncate text-xs text-theme-fg-muted">
+                <span
+                  className="block truncate text-xs text-theme-fg-muted"
+                  data-ui="assistant-pick-subtitle"
+                >
                   {assistant.description}
                 </span>
               )}
             </span>
           </Row>
         ))}
-        <PopoverSeparator />
+        {!phoneRows && <PopoverSeparator />}
         <Row
           variant="menu"
           role="menuitem"
           tabIndex={-1}
           data-testid="chat-input-mention-browse"
+          data-pick-row={phoneRows ? "" : undefined}
+          leading={
+            phoneRows ? (
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center justify-center text-theme-fg-accent"
+                data-ui="assistant-pick-icon"
+              >
+                <SearchIcon className="size-5" />
+              </span>
+            ) : null
+          }
           onClick={onBrowse}
         >
           <span className="min-w-0 flex-1">

@@ -3668,6 +3668,11 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "等待回复"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/AssistantPickRowParts.tsx
+msgid "chatInput.mentions.alreadyMentioned"
+msgstr "已提及"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantMentionPopover.tsx
 msgid "chatInput.mentions.browse"
 msgstr "浏览助手…"

@@ -4,7 +4,9 @@ import { useCallback, useMemo, useState } from "react";
 
 import { Input } from "@/components/ui/Input/Input";
 import { useFuzzySearch } from "@/hooks/search/useFuzzySearch";
+import { useIsNarrowTouchScreen } from "@/hooks/useResponsive";
 
+import { assistantPickRowProps } from "./AssistantPickRowParts";
 import { Card } from "../Container/Card";
 import { Row } from "../Controls/Row";
 import { ModalBase } from "../Modal/ModalBase";
@@ -37,6 +39,8 @@ export interface AssistantBrowserModalProps {
   suggested?: MentionableAssistant[];
   /** How much of each description shows, as in the composer's menus. */
   descriptionDisplay?: AssistantToolsMenuDescriptionDisplay;
+  /** Ids the draft already hands to; their rows carry a checkmark on a phone. */
+  chosenIds?: ReadonlySet<string>;
   onSelect: (assistant: MentionableAssistant) => void;
 }
 
@@ -53,8 +57,12 @@ export function AssistantBrowserModal({
   assistants,
   suggested = [],
   descriptionDisplay = "truncated",
+  chosenIds,
   onSelect,
 }: AssistantBrowserModalProps) {
+  // On a phone the sheet lists them as the system does: one inset group,
+  // initials, a checkmark, hairlines (`data-pick-row` in globals.css).
+  const phoneRows = useIsNarrowTouchScreen();
   const [searchQuery, setSearchQuery] = useState("");
   // Without a query the search hands the list back as it is, so this order
   // is what an empty search shows.
@@ -126,8 +134,10 @@ export function AssistantBrowserModal({
 
       <Card
         variant="surface"
-        className="max-h-64 overflow-y-auto"
-        style={WELL_CARD_STYLE}
+        // A phone's sheet scrolls as a whole, as a system sheet's list does.
+        className={phoneRows ? undefined : "max-h-64 overflow-y-auto"}
+        style={phoneRows ? undefined : WELL_CARD_STYLE}
+        data-pick-list={phoneRows ? "" : undefined}
       >
         {matches.length === 0 ? (
           <div className="py-8 text-center">
@@ -139,39 +149,64 @@ export function AssistantBrowserModal({
             </p>
           </div>
         ) : (
-          // Inset by the row corner rather than divided by hairlines: once a
-          // row paints a rounded hover fill, a full-bleed rule between two of
-          // them cuts across the corner it just drew.
-          <div className="flex flex-col gap-0.5">
-            {matches.map((assistant) => (
-              <Row
-                key={assistant.id}
-                variant="list"
-                onClick={() => handleSelect(assistant)}
-                data-testid={`chat-input-mention-browse-option-${assistant.id}`}
-                className="w-full flex-col items-start gap-1 px-3 py-2"
-              >
-                <span className="w-full truncate font-medium text-theme-fg-primary">
-                  {assistant.name}
-                </span>
-                {assistant.description && descriptionDisplay !== "none" && (
+          // On a desktop inset by the row corner rather than divided by
+          // hairlines: once a row paints a rounded hover fill, a full-bleed
+          // rule between two of them cuts across the corner it just drew. A
+          // phone's rows are square and take inset hairlines instead.
+          <div className={clsx("flex flex-col", !phoneRows && "gap-0.5")}>
+            {matches.map((assistant) => {
+              const lines = (
+                <>
                   <span
-                    className={clsx(
-                      "w-full text-sm text-theme-fg-secondary",
-                      descriptionDisplay === "truncated" &&
-                        "line-clamp-2 whitespace-normal break-words",
-                    )}
+                    className="w-full truncate font-medium text-theme-fg-primary"
+                    data-ui="assistant-pick-title"
                   >
-                    {assistant.description}
+                    {assistant.name}
                   </span>
-                )}
-                {assistant.ownerEmail && (
-                  <span className="w-full truncate text-xs text-theme-fg-muted">
-                    {assistant.ownerEmail}
-                  </span>
-                )}
-              </Row>
-            ))}
+                  {assistant.description && descriptionDisplay !== "none" && (
+                    <span
+                      data-ui="assistant-pick-subtitle"
+                      className={clsx(
+                        "w-full text-sm text-theme-fg-secondary",
+                        descriptionDisplay === "truncated" &&
+                          "line-clamp-2 whitespace-normal break-words",
+                      )}
+                    >
+                      {assistant.description}
+                    </span>
+                  )}
+                  {/* A phone row leaves out the owner, the least telling
+                      line, to stay near the system's title and subtitle. */}
+                  {assistant.ownerEmail && !phoneRows && (
+                    <span className="w-full truncate text-xs text-theme-fg-muted">
+                      {assistant.ownerEmail}
+                    </span>
+                  )}
+                </>
+              );
+              return (
+                <Row
+                  key={assistant.id}
+                  variant="list"
+                  onClick={() => handleSelect(assistant)}
+                  data-testid={`chat-input-mention-browse-option-${assistant.id}`}
+                  {...assistantPickRowProps(assistant, phoneRows, chosenIds)}
+                  className={
+                    phoneRows
+                      ? "w-full items-center"
+                      : "w-full flex-col items-start gap-1 px-3 py-2"
+                  }
+                >
+                  {phoneRows ? (
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      {lines}
+                    </span>
+                  ) : (
+                    lines
+                  )}
+                </Row>
+              );
+            })}
           </div>
         )}
       </Card>

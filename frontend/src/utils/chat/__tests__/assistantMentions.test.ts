@@ -9,6 +9,7 @@ import {
   findMentionRanges,
   mentionToken,
   pruneTrackedMentions,
+  removeMentionText,
   resolveMentionedAssistantIds,
   resolveMentionedAssistants,
 } from "../assistantMentions";
@@ -336,4 +337,61 @@ it("removing the selected @Any does not transfer discovery to a pasted copy", ()
   expect(
     findMentionRanges(prefix + original, shifted).map((range) => range.start),
   ).toEqual([prefix.length + original.lastIndexOf("@Any")]);
+});
+
+describe("removeMentionText", () => {
+  it("takes every occurrence out with the space after it, caret where the first stood", () => {
+    expect(
+      removeMentionText(
+        "Ask @Researcher to check, then @Researcher again",
+        [researcher],
+        "a1",
+      ),
+    ).toEqual({ text: "Ask to check, then again", caret: 4, tracked: [] });
+  });
+
+  it("takes the space before a mention that ends the text", () => {
+    expect(removeMentionText("Ask @Researcher", [researcher], "a1")).toEqual({
+      text: "Ask",
+      caret: 3,
+      tracked: [],
+    });
+  });
+
+  it("leaves a longer name that shares the start", () => {
+    expect(
+      removeMentionText(
+        "@Data Analyst and @Data",
+        [dataAssistant, dataAnalyst],
+        "a2",
+      ),
+    ).toEqual({ text: "@Data Analyst and", caret: 17, tracked: [dataAnalyst] });
+  });
+
+  it("keeps a mention pinned to an occurrence on the same token", () => {
+    const anya: AssistantMention = { id: "a5", name: "Anya" };
+    const any: AssistantMention = { ...discoveryMention, occurrence: 1 };
+    const next = removeMentionText("@Anya and @Any", [anya, any], "a5");
+    expect(next?.text).toBe("and @Any");
+    expect(resolveMentionedAssistants(next!.text, next!.tracked)).toEqual([
+      { ...discoveryMention, occurrence: 0 },
+    ]);
+  });
+
+  it("keeps what follows two mentions with one space between them", () => {
+    expect(
+      removeMentionText(
+        "Ask @Researcher @Researcher, please",
+        [researcher],
+        "a1",
+      )?.text,
+    ).toBe("Ask, please");
+    expect(
+      removeMentionText("a @Researcher @Researcher", [researcher], "a1")?.text,
+    ).toBe("a");
+  });
+
+  it("is null when the text holds no mention of it", () => {
+    expect(removeMentionText("@Researcher", [researcher], "a2")).toBeNull();
+  });
 });

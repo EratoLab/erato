@@ -244,7 +244,7 @@
         },
         "add": { "$ref": "#/$defs/Add" },
         "chips": {
-          "description": "What goes with the next message, above the field: files, and the modes it runs in. Each id once.",
+          "description": "What goes with the next message, above the field: the assistants it is handed to, files, and the modes it runs in. Each id once.",
           "type": "array",
           "minItems": 1,
           "maxItems": 50,
