@@ -7,7 +7,7 @@ import type { AttachmentTileItem } from "@/components/ui/FileUpload/AttachmentTi
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 export interface McpAppViewFilesProps {
-  /** The images the call returned, as its output names them. */
+  /** Files a call returned, as its output names them. */
   fileIds: readonly string[];
   /** Everything the conversation already knows, keyed by id. */
   filesById: Record<string, FileUploadItem>;
@@ -16,9 +16,9 @@ export interface McpAppViewFilesProps {
 }
 
 /**
- * The images of a call whose view shows, as small chips under the view: the
- * view already shows what they hold, so each is its name, opened in the file
- * preview, rather than a second full image.
+ * Files a call returned, as small chips that open in the file preview: the
+ * images under a call's view, which already shows what they hold, and every
+ * file in the call's details.
  */
 export const McpAppViewFiles = ({
   fileIds,

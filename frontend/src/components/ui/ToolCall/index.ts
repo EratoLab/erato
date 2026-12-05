@@ -1,6 +1,7 @@
 export { ToolCallItem } from "./ToolCallItem";
 export { ToolCallInput } from "./ToolCallInput";
 export { ToolCallOutput } from "./ToolCallOutput";
+export { ToolCallFiles, ToolCallFilesContext } from "./ToolCallFiles";
 export { JsonDisplay } from "./JsonDisplay";
 export { McpToolDescription } from "./McpToolDescription";
 export { ToolArgumentView } from "./ToolArgumentView";
@@ -22,4 +23,5 @@ export {
 export type { ToolCallItemProps } from "./ToolCallItem";
 export type { ToolCallInputProps } from "./ToolCallInput";
 export type { ToolCallOutputProps } from "./ToolCallOutput";
+export type { ToolCallFilesValue } from "./ToolCallFiles";
 export type { JsonDisplayProps } from "./JsonDisplay";

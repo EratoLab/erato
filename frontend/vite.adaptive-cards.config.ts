@@ -55,6 +55,8 @@ const STUBS: Record<string, string> = {
   "src/hooks/audio/approvalSpeech.ts":
     "src/adaptiveCards/stubs/approvalSpeech.ts",
   "src/hooks/ui/useThemedIcon.ts": "src/adaptiveCards/stubs/useThemedIcon.ts",
+  "src/components/ui/ToolCall/ToolCallFiles.tsx":
+    "src/adaptiveCards/stubs/ToolCallFiles.tsx",
 };
 
 /**

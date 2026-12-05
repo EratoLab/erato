@@ -71,6 +71,8 @@ export { McpDisabledToolsNotice } from "@/components/ui/Chat/McpDisabledToolsNot
 export { McpNeedsAuthNotice } from "@/components/ui/Chat/McpNeedsAuthNotice";
 export { McpNotices } from "@/components/ui/Chat/McpNotices";
 export { messageAttachmentFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
+export { messageFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
+export { toolCallFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
 export { MessageAttachments } from "@/components/ui/Chat/MessageAttachments";
 export { useMessageAttachmentFiles } from "@/components/ui/Chat/MessageAttachments";
 export type { MessageAttachmentFiles } from "@/components/ui/Chat/MessageAttachments";
@@ -537,6 +539,9 @@ export { ToolCallChangeCard } from "@/components/ui/ToolCall/ToolCallChange";
 export { ToolCallChangeFootnote } from "@/components/ui/ToolCall/ToolCallChange";
 export { ToolCallChangeRowDetails } from "@/components/ui/ToolCall/ToolCallChange";
 export { changeRowHasDetails } from "@/components/ui/ToolCall/ToolCallChange";
+export { ToolCallFiles } from "@/components/ui/ToolCall/ToolCallFiles";
+export { ToolCallFilesContext } from "@/components/ui/ToolCall/ToolCallFiles";
+export type { ToolCallFilesValue } from "@/components/ui/ToolCall/ToolCallFiles";
 export { GistValueText } from "@/components/ui/ToolCall/ToolCallGist";
 export { ToolCallGist } from "@/components/ui/ToolCall/ToolCallGist";
 export { ToolCallGistLine } from "@/components/ui/ToolCall/ToolCallGist";

@@ -9734,6 +9734,11 @@ msgid "toolArguments.truncated"
 msgstr "此处未显示部分参数。技术详情包含所有参数。"
 
 #. js-lingui-explicit-id
+#: src/components/ui/ToolCall/ToolCallFiles.tsx
+msgid "toolcall.files.title"
+msgstr "文件"
+
+#. js-lingui-explicit-id
 #: src/components/ui/ToolCall/ToolCallInput.tsx
 msgid "toolcall.input.title"
 msgstr "输入参数"

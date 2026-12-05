@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -136,7 +136,7 @@ describe("MessageContent with a tool call's view", () => {
     );
   });
 
-  it("chips only the call's images: another file it returned stays in the message's attachments alone", () => {
+  it("chips only the call's images: another file it returned stays in the message's attachments and the call's details", () => {
     const call = callWithView() as ContentPart & {
       output: { files: unknown[] };
     };
@@ -156,7 +156,10 @@ describe("MessageContent with a tool call's view", () => {
 
     expect(fullImage()).toBeNull();
     expect(screen.getByText("chart.png")).toBeInTheDocument();
-    expect(screen.queryByText("rows.csv")).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("tool-call-files")).getByText("rows.csv"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("rows.csv")).toHaveLength(1);
     expect(
       messageAttachmentFileIds({
         role: "assistant",

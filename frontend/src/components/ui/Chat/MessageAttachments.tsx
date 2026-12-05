@@ -134,7 +134,8 @@ const useAttachmentTiles = (
  * the message itself.
  *
  * The id union is the part a renderer gets wrong on its own: an assistant's
- * generated documents arrive as content parts, not as upload ids. The sibling
+ * generated documents arrive as content parts, not as upload ids, and only
+ * the ones it offers are drawn (`messageAttachmentFileIds`). The sibling
  * list is the other: without it the preview opens on an island and offers no
  * navigation. Both are derived here so a `ChatMessageRenderer` override keeps
  * only its markup.
@@ -143,7 +144,10 @@ export const useMessageAttachmentFiles = (
   message: UiChatMessage,
   filesById: Record<string, FileUploadItem>,
 ): MessageAttachmentFiles => {
-  const fileIds = useMemo(() => messageAttachmentFileIds(message), [message]);
+  const fileIds = useMemo(
+    () => messageAttachmentFileIds(message, filesById),
+    [message, filesById],
+  );
   // Every file the chat knows about, so a viewer can resolve one its own
   // artifact only names — the transcript's uploads are the case in point.
   const relatedFiles = useMemo(() => Object.values(filesById), [filesById]);

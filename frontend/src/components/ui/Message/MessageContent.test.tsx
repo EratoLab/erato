@@ -30,6 +30,10 @@ import {
 } from "@/hooks/audio/shellVoiceAudio";
 import { useClientToolFileApprovalStore } from "@/hooks/chat/store/clientToolFileApprovalStore";
 import {
+  clearSidecarLocalTrace,
+  recordSidecarLocalTrace,
+} from "@/lib/desktopSidecar/localTraceStore";
+import {
   askForReviewAgain,
   markReviewEnded,
   markTaskReviewEnded,
@@ -3753,5 +3757,92 @@ describe("reminders scheduled from the chat", () => {
     expect(
       screen.queryByTestId("reminder-confirmation"),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("the documents a tool call returned", () => {
+  const draft: FileUploadItem = {
+    id: "8a1f0c2e-5b7d-4e19-9c3a-6d2e4f1b7a90",
+    filename: "draft.pptx",
+    download_url: "https://files.example.com/downloads/draft.pptx",
+    file_contents_unavailable_missing_permissions: false,
+    is_sharepoint_file: false,
+    file_capability: FileTypeUtil.createMockFileCapability("draft.pptx"),
+  };
+  const final: FileUploadItem = {
+    ...draft,
+    id: "3c9e7b1d-2f4a-4d68-8e0b-5a7c9d1e3f24",
+    filename: "final.pptx",
+  };
+  const renderCall = (id: string, file: FileUploadItem): ContentPart[] => [
+    {
+      content_type: "tool_use",
+      tool_call_id: id,
+      tool_name: "render",
+      status: "success",
+      input: {},
+      output: { files: [{ fileReference: `erato-file://${file.id}` }] },
+    } as unknown as ContentPart,
+    { content_type: "text_file_pointer", file_upload_id: file.id },
+  ];
+
+  it("lists them in the call's details, where an earlier version opens in the preview", () => {
+    const onFileLinkPreview = vi.fn();
+    renderWithQueryClient(
+      <MessageContent
+        messageId="message-1"
+        content={[
+          ...renderCall("first", draft),
+          ...renderCall("second", final),
+          ...textContent("Here is the deck."),
+        ]}
+        filesById={{ [draft.id]: draft, [final.id]: final }}
+        onFileLinkPreview={onFileLinkPreview}
+      />,
+    );
+
+    const [first, second] = screen.getAllByTestId("tool-call-files");
+    expect(first).toHaveTextContent("draft.pptx");
+    expect(first).not.toHaveTextContent("final.pptx");
+    expect(second).toHaveTextContent("final.pptx");
+
+    fireEvent.click(screen.getByRole("button", { name: /draft\.pptx/ }));
+    expect(onFileLinkPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ id: draft.id }),
+    );
+  });
+
+  it("lists a client tool's fetched files above its on-device steps", () => {
+    const toolCallId = "sidecar-call";
+    recordSidecarLocalTrace(toolCallId, {
+      steps: [{ sequence: 0, id: "buildIndex", status: "ok" }],
+    });
+    try {
+      renderWithQueryClient(
+        <MessageContent
+          messageId="message-1"
+          content={[
+            {
+              content_type: "tool_use",
+              tool_call_id: toolCallId,
+              tool_name: "search_sidecar_mailbox",
+              status: "success",
+              input: {},
+              output: { files: [{ fileId: draft.id }] },
+            } as unknown as ContentPart,
+            { content_type: "text_file_pointer", file_upload_id: draft.id },
+            ...textContent("Found it."),
+          ]}
+          filesById={{ [draft.id]: draft }}
+        />,
+      );
+
+      expect(screen.getByTestId("sidecar-trace")).toBeInTheDocument();
+      expect(screen.getByTestId("tool-call-files")).toHaveTextContent(
+        "draft.pptx",
+      );
+    } finally {
+      clearSidecarLocalTrace(toolCallId);
+    }
   });
 });

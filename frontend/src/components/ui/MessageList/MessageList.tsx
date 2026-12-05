@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 
-import { messageAttachmentFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
+import { messageFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
 import { useSpeechPlayback } from "@/hooks/audio/speechPlayback";
 import { useFileUploadStore } from "@/hooks/files/useFileUploadStore";
 import { useResolvedFiles } from "@/hooks/files/useResolvedFiles";
@@ -643,15 +643,15 @@ export const MessageList = memo<MessageListProps>(
       return fileMap;
     }, [assistantFiles, messageOrder, messages, uploadedFiles]);
 
-    const attachmentIds = useMemo(
+    const messageFileIdList = useMemo(
       () =>
         messageOrder.flatMap((id) =>
-          messageAttachmentFileIds(messages[id] as UiChatMessage),
+          messageFileIds(messages[id] as UiChatMessage),
         ),
       [messageOrder, messages],
     );
     const allFilesById = useStableValue(
-      useResolvedFiles(attachmentIds, knownFilesById),
+      useResolvedFiles(messageFileIdList, knownFilesById),
     );
 
     // Check if there are no messages to display

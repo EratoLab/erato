@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { NEUTRAL_CURRENT_CHAT_KEY } from "../../core/AddinChatProviderCore";
-import { EXCEL_CURRENT_CHAT_KEY } from "../../excel/excelSession";
+import {
+  EXCEL_CURRENT_CHAT_KEY,
+  EXCEL_DOCUMENT_CHATS_KEY,
+} from "../../excel/excelSession";
 import { OUTLOOK_SESSION_KEY } from "../../outlook/sessionPolicy";
-import { POWERPOINT_CURRENT_CHAT_KEY } from "../../powerpoint/powerpointSession";
+import {
+  POWERPOINT_CURRENT_CHAT_KEY,
+  POWERPOINT_DOCUMENT_CHATS_KEY,
+} from "../../powerpoint/powerpointSession";
 import { TEAMS_CURRENT_CHAT_KEY } from "../../teams/teamsSession";
+import { WORD_DOCUMENT_CHATS_KEY } from "../../word/wordDocumentChatMap";
 
 describe("add-in session storage separation", () => {
   it("uses different keys for neutral and Outlook chat selection", () => {
@@ -23,6 +30,9 @@ describe("add-in session storage separation", () => {
       TEAMS_CURRENT_CHAT_KEY,
       EXCEL_CURRENT_CHAT_KEY,
       POWERPOINT_CURRENT_CHAT_KEY,
+      WORD_DOCUMENT_CHATS_KEY,
+      EXCEL_DOCUMENT_CHATS_KEY,
+      POWERPOINT_DOCUMENT_CHATS_KEY,
     ];
     expect(new Set(keys).size).toBe(keys.length);
   });

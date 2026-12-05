@@ -7,6 +7,7 @@ import { DisclosureButton } from "@/components/ui/Controls/Disclosure";
 import {
   changeRowHasDetails,
   ToolCallChangeRowDetails,
+  ToolCallFiles,
   ToolCallGistLine,
   ToolCallGistValues,
   ToolCallIdentity,
@@ -448,13 +449,17 @@ const PlainToolUseStep = ({
 
   const payload =
     toolCallId && hasTrace ? (
-      <SidecarLocalTraceSubtree
-        toolCallId={toolCallId}
-        toolName={toolName}
-        output={part.output}
-      />
+      <>
+        <ToolCallFiles toolCallId={toolCallId} className="pt-2" />
+        <SidecarLocalTraceSubtree
+          toolCallId={toolCallId}
+          toolName={toolName}
+          output={part.output}
+        />
+      </>
     ) : part.input != null || part.output != null ? (
       <div className="space-y-3 py-2">
+        <ToolCallFiles toolCallId={toolCallId} />
         {part.input != null && <ToolCallInput input={part.input} />}
         {part.output != null && (
           <ToolCallOutput output={part.output} isError={status === "error"} />
