@@ -8,6 +8,7 @@ import {
 import {
   FOOTER_XML_TYPES,
   missingSlideParts,
+  officeFileId,
   pptxShapesById,
   readPptxSlide,
   readPptxSlideList,
@@ -158,7 +159,7 @@ export async function readFileSlide(
     const slide = await withPresentationFile(deadline, async (zip) => {
       const list = await readPptxSlideList(zip);
       const entry = list[ref.position - 1];
-      const sldId = /^(\d+)(?:#|$)/.exec(ref.id)?.[1];
+      const sldId = officeFileId(ref.id);
       if (
         list.length !== ref.slideCount ||
         !entry ||

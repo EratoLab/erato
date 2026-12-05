@@ -181,6 +181,10 @@ async function readPresentationPart(zip: OfficeZip) {
   return { root, rels: await readRelationships(zip, main) };
 }
 
+/** The number before "#" in an Office.js slide, master or layout id: its id in the file. */
+export const officeFileId = (id: string): string | undefined =>
+  /^(\d+)(?:#|$)/.exec(id)?.[1];
+
 /** The slides in presentation order. */
 export async function readPptxSlideList(
   zip: OfficeZip,

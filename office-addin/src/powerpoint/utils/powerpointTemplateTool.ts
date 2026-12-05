@@ -7,6 +7,7 @@ import {
   readShapes,
 } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
+import { officeFileId } from "./powerpointPackage";
 import { invalid } from "./powerpointReads";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import { capText } from "./powerpointShapeRead";
@@ -78,9 +79,6 @@ export const templateCopiesOf = (chatId: string | null | undefined) =>
 export function forgetTemplateCopiesForTests() {
   copies.length = 0;
 }
-
-/** The number before "#" in an Office.js master or layout id is its id in the file. */
-const fileId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
 
 const quoted = (name: string) => `"${capText(name, MAX_NAME_CHARACTERS)}"`;
 
@@ -227,7 +225,7 @@ function staleLayouts(
   );
   const inDeck = new Map(
     live.layouts.flatMap((layout) => {
-      const id = fileId(layout.id);
+      const id = officeFileId(layout.id);
       return id ? [[id, layout.name] as const] : [];
     }),
   );
@@ -236,7 +234,7 @@ function staleLayouts(
   for (const [id, name] of inFile) if (!inDeck.has(id)) names.add(name);
   for (const layout of live.layouts) {
     const saved = build.layouts.find(
-      (item) => item.sldLayoutId === fileId(layout.id),
+      (item) => item.sldLayoutId === officeFileId(layout.id),
     );
     const shown = placeholders.get(layout.id);
     if (saved && shown && geometryDiffers(saved, shown)) names.add(layout.name);
@@ -325,7 +323,7 @@ export function templateFileTool({
             "/masterId",
             "No slide master has this id. Call powerpoint_read_layouts for the current master ids, or pass null.",
           );
-    const sldMasterId = fileId(master.id);
+    const sldMasterId = officeFileId(master.id);
     if (!sldMasterId)
       return fail(
         "this PowerPoint does not tell which master of the presentation file is the open one.",
@@ -434,7 +432,7 @@ export function templateFileTool({
     }
     const liveIds = new Map(
       master.layouts.flatMap((layout) => {
-        const id = fileId(layout.id);
+        const id = officeFileId(layout.id);
         return id ? [[id, layout.id] as const] : [];
       }),
     );

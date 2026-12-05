@@ -12,6 +12,7 @@ import {
   withFileContent,
 } from "./powerpointFileContent";
 import { deckDateOut, deckFooterOut } from "./powerpointFooterRule";
+import { officeFileId } from "./powerpointPackage";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
   capShape,
@@ -136,8 +137,6 @@ async function readDeckFile(support: PowerPointReadSupport): Promise<DeckFile> {
   }
 }
 
-const sldIdOf = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1] ?? "";
-
 /** The deck's footer and date: those of the master most visible slides use. */
 function deckFooterFields(
   file: DeckFile,
@@ -146,8 +145,8 @@ function deckFooterFields(
   if ("unknown" in file) return { deckFooter: { unknown: file.unknown } };
   const counts = new Map<string, { name: string; count: number }>();
   for (const slide of slides) {
-    if (file.hidden.has(sldIdOf(slide.id))) continue;
-    const id = sldIdOf(slide.slideMaster.id);
+    if (file.hidden.has(officeFileId(slide.id) ?? "")) continue;
+    const id = officeFileId(slide.slideMaster.id) ?? "";
     const entry = counts.get(id) ?? { name: slide.slideMaster.name, count: 0 };
     entry.count += 1;
     counts.set(id, entry);
@@ -289,7 +288,7 @@ export function readPowerPointPresentation(
         position: order.get(slide.id) ?? start + i + 1,
         layout: slide.layout.name,
         master: slide.slideMaster.name,
-        ...(hidden?.has(sldIdOf(slide.id)) ? { hidden: true } : {}),
+        ...(hidden?.has(officeFileId(slide.id) ?? "") ? { hidden: true } : {}),
         ...(headings[i] ? { heading: headings[i] } : {}),
       }));
 

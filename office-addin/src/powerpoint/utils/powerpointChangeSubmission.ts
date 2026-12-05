@@ -26,7 +26,7 @@ import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
 import { powerpointEvenOut } from "./powerpointLimits";
-import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
+import { layoutTwin, officeFileId, readPptxLayouts } from "./powerpointPackage";
 import {
   GROW_TO_FIT,
   isShapeChange,
@@ -108,9 +108,6 @@ const reject = (
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
 
-/** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
-const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
-
 /** Every deck layout as the presentation file has it; empty where the file is not read. */
 async function readDeckFileLayouts(
   support: PowerPointReadSupport,
@@ -120,7 +117,7 @@ async function readDeckFileLayouts(
   if (!support.presentationFile) return new Map();
   const ids = new Map(
     [...deck.layouts.keys()].flatMap((id) => {
-      const own = fileLayoutId(id);
+      const own = officeFileId(id);
       return own ? [[own, id] as const] : [];
     }),
   );

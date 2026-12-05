@@ -1,6 +1,7 @@
 import { deckFooter, footerDecision, footerKey } from "./powerpointFooterRule";
 import { FOOTER_KINDS } from "./powerpointLayoutFrame";
 import { placeholdersOf, readShapes } from "./powerpointLayouts";
+import { officeFileId } from "./powerpointPackage";
 import { runPowerPoint } from "./powerpointRun";
 import {
   failed,
@@ -54,8 +55,6 @@ export interface DeckFooterFacts {
   >;
 }
 
-const sldIdOf = (slideId: string) => /^(\d+)(?:#|$)/.exec(slideId)?.[1] ?? "";
-
 export const noDeckFooters = (): DeckFooters => ({
   masters: new Map(),
   anchors: new Map(),
@@ -79,7 +78,7 @@ export async function readDeckFooters(
     );
     await context.sync();
     const hidden = (slide: PowerPoint.Slide) =>
-      !facts || facts.hidden.has(sldIdOf(slide.id));
+      !facts || facts.hidden.has(officeFileId(slide.id) ?? "");
     const counted = new Map<string, number>();
     const evidence = slides.items.filter((slide) => {
       const master = slide.slideMaster.id;

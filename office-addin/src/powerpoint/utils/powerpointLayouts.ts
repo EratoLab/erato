@@ -15,6 +15,7 @@ import { layoutRoles } from "./powerpointLayoutRoles";
 import { powerpointFitSetting, powerpointLimit } from "./powerpointLimits";
 import {
   layoutTwin,
+  officeFileId,
   readPptxLayouts,
   readPptxMasterThemes,
   TITLE_PLACEHOLDER_TYPES,
@@ -217,7 +218,7 @@ async function readMasterThemes(
   deadline: number,
 ): Promise<MasterThemes> {
   if (!support.presentationFile) return { reason: NO_FILE };
-  const ids = layoutIds.flatMap((id) => fileId(id) ?? []);
+  const ids = layoutIds.flatMap((id) => officeFileId(id) ?? []);
   try {
     return await withPresentationFile(deadline, async (zip) => ({
       themes: await readPptxMasterThemes(zip),
@@ -227,9 +228,6 @@ async function readMasterThemes(
     return { reason: powerpointFileFailure(error) };
   }
 }
-
-/** The number before "#" in an Office.js master or layout id is the file's sldMasterId or sldLayoutId. */
-const fileId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
 
 /** By position only where the id does not have the file's form. */
 function themeFields(
@@ -243,7 +241,7 @@ function themeFields(
       theme: null,
       themeUnread: capText(read.reason, MAX_REASON_CHARACTERS),
     };
-  const sldMasterId = fileId(masterId);
+  const sldMasterId = officeFileId(masterId);
   const found = sldMasterId
     ? read.themes.find((entry) => entry.sldMasterId === sldMasterId)
     : read.themes.length === masterCount
@@ -310,7 +308,7 @@ function withRoles(masters: ListedMaster[], read: MasterThemes) {
   const { layouts, slideSize } = read.layouts;
   for (const master of masters) {
     const saved = master.rows.map((row) =>
-      layouts.get(fileId(row[0] ?? "") ?? ""),
+      layouts.get(officeFileId(row[0] ?? "") ?? ""),
     );
     const roles = layoutRoles(
       saved.map((layout) => ({
@@ -514,8 +512,8 @@ async function readFileLayouts(
   deadline: number,
 ): Promise<FileLayouts> {
   if (!support.presentationFile) return { reason: NO_FILE };
-  const ids = layoutIds.flatMap((id) => fileId(id) ?? []);
-  const masters = masterIds.flatMap((id) => fileId(id) ?? []);
+  const ids = layoutIds.flatMap((id) => officeFileId(id) ?? []);
+  const masters = masterIds.flatMap((id) => officeFileId(id) ?? []);
   try {
     return await withPresentationFile(deadline, async (zip) => ({
       read: await readPptxLayouts(zip, ids),
@@ -661,7 +659,7 @@ function analyse(
   file: FileLayouts,
 ): LayoutAnalysis {
   const notes: string[] = [];
-  const sldLayoutId = fileId(live.id);
+  const sldLayoutId = officeFileId(live.id);
   const saved =
     "read" in file && sldLayoutId
       ? file.read.layouts.get(sldLayoutId)
@@ -682,7 +680,7 @@ function analyse(
   const twin = saved ? layoutTwin(saved) : null;
   const masterFooter =
     "footers" in file
-      ? (file.footers.get(fileId(live.master.id) ?? "") ?? null)
+      ? (file.footers.get(officeFileId(live.master.id) ?? "") ?? null)
       : null;
   const base = {
     id: live.id,
