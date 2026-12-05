@@ -429,6 +429,7 @@ pub async fn get_chat_file_uploads(
     Ok(file_uploads)
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum FileUploadAccess {
     Readable(file_uploads::Model),
     NotFound,
