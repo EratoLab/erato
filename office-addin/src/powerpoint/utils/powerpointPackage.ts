@@ -892,7 +892,7 @@ export const PLACEHOLDER_TYPES: Record<string, string> = {
  * Footer placeholder types, each also a <p:hf> flag. Without <p:hf> on the layout or the master a
  * new slide shows none of them; with it, a flag left out is on.
  */
-const FOOTER_XML_TYPES = ["ftr", "dt", "sldNum"];
+export const FOOTER_XML_TYPES = ["ftr", "dt", "sldNum"];
 const VERTICAL_TYPES: Record<string, string> = {
   Title: "VerticalTitle",
   Body: "VerticalBody",

@@ -8,6 +8,7 @@ import {
 } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
 import {
+  FOOTER_XML_TYPES,
   readPptxLayouts,
   readPptxSlide,
   readPptxSlideLayouts,
@@ -192,8 +193,6 @@ export interface FileText {
   others?: Box[];
 }
 
-const FOOTER_XML_TYPES = new Set(["ftr", "dt", "sldNum"]);
-
 const TEXT_XML_TYPES = new Set([
   "title",
   "ctrTitle",
@@ -254,7 +253,7 @@ export async function checkGeneratedFile(
       const boxed = (slide?.shapes ?? []).filter(
         (shape) =>
           shape.box &&
-          !(shape.placeholder && FOOTER_XML_TYPES.has(shape.placeholder)),
+          !(shape.placeholder && FOOTER_XML_TYPES.includes(shape.placeholder)),
       );
       texts.push(
         slide

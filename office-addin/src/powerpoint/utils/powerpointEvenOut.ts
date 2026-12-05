@@ -1,4 +1,9 @@
-import { FOOTER_KINDS } from "./powerpointLayoutFrame";
+import {
+  FOOTER_KINDS,
+  heightOverlap,
+  sameBox,
+  widthOverlap,
+} from "./powerpointLayoutFrame";
 import {
   layoutAnalyses,
   placeholdersOf,
@@ -174,8 +179,7 @@ const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
 
 const overlaps = (a: Box, b: Box) =>
-  Math.min(right(a), right(b)) - Math.max(a.left, b.left) > SAME_BOX_PT &&
-  Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top) > SAME_BOX_PT;
+  widthOverlap(a, b) > SAME_BOX_PT && heightOverlap(a, b) > SAME_BOX_PT;
 
 /** A box grown against its anchor keeps its place, so it is written where it is the taller; never shrunk. */
 const taller = (box: Box, than: Box) => box.height > than.height + SAME_BOX_PT;
@@ -368,11 +372,6 @@ export function planEvenOut(
   }
   return groups;
 }
-
-const sameBox = (a: Box, b: Box) =>
-  (["left", "top", "width", "height"] as const).every(
-    (side) => Math.abs(a[side] - b[side]) <= SAME_BOX_PT,
-  );
 
 /** A slide's title and subline shapes, found by type and by the layout's subline idx or place. */
 export function roleShapes(

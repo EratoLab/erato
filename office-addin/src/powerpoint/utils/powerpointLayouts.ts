@@ -5,6 +5,7 @@ import {
 } from "./powerpointFile";
 import { packageFooter } from "./powerpointFooterRule";
 import {
+  FOOTER_KINDS,
   fitsDesignTools,
   layoutFrame,
   MAX_ZONE_TEXT,
@@ -83,7 +84,6 @@ const TYPE_ABBREVIATIONS: Record<string, string> = {
   SlideNumber: "num",
 };
 const NOT_SUMMARISED = new Set(["Header", "Date", "Footer", "SlideNumber"]);
-const FOOTER_TYPES = NOT_SUMMARISED;
 const TYPE_KEY =
   "ctrTitle centred title, sub subtitle, content text or any object, pic picture, v… vertical, other a type PowerPoint does not name. Footer, date and slide-number placeholders are left out here.";
 const ROLE_KEY =
@@ -759,7 +759,7 @@ function layoutOut(analysis: LayoutAnalysis): Record<string, unknown> {
           name: capName(name),
           type: type ?? "unknown",
           boxPt: box,
-          ...(style && !(type && FOOTER_TYPES.has(type))
+          ...(style && !(type && FOOTER_KINDS[type])
             ? {
                 textPt: style.size,
                 capacity: {

@@ -155,9 +155,9 @@ export const fitsDesignTools = (layout: PptxLayoutTwin) =>
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
 const area = (box: Box) => box.width * box.height;
-const widthOverlap = (a: Box, b: Box) =>
+export const widthOverlap = (a: Box, b: Box) =>
   Math.min(right(a), right(b)) - Math.max(a.left, b.left);
-const heightOverlap = (a: Box, b: Box) =>
+export const heightOverlap = (a: Box, b: Box) =>
   Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top);
 const taller = (a: Box, b: Box) => (b.height > a.height ? b : a);
 
@@ -196,7 +196,7 @@ function union(boxes: Box[]): Box {
   };
 }
 
-const sameBox = (a: Box, b: Box) =>
+export const sameBox = (a: Box, b: Box) =>
   Math.abs(a.left - b.left) <= SAME_BOX_PT &&
   Math.abs(a.top - b.top) <= SAME_BOX_PT &&
   Math.abs(a.width - b.width) <= SAME_BOX_PT &&

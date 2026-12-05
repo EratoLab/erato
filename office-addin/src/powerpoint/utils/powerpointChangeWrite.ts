@@ -6,7 +6,7 @@ import {
   noDeckFooters,
 } from "./powerpointDeckFooters";
 import { queueEvenOut, readEvenTargets } from "./powerpointEvenOut";
-import { FOOTER_KINDS, slideChecks } from "./powerpointLayoutFrame";
+import { FOOTER_KINDS, sameBox, slideChecks } from "./powerpointLayoutFrame";
 import {
   placeholdersOf,
   readAllLayouts,
@@ -42,7 +42,7 @@ import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters } from "./powerpointDeckFooters";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
-import type { Box, Size } from "./powerpointLayoutFrame";
+import type { Size } from "./powerpointLayoutFrame";
 import type {
   LayoutAnalysis,
   LayoutPlaceholder,
@@ -136,7 +136,6 @@ const normalized = (text: string) =>
 const listed = <T>(items: readonly T[]) =>
   items.slice(0, powerpointLimit("changes_per_call"));
 const MAX_CHECKS = 10;
-const SAME_BOX_PT = 1;
 
 const isNew = (op: DraftOp) =>
   op.op === "insert_slides" ||
@@ -291,11 +290,6 @@ export function predictedUndoSteps(
     );
   return inserts + adds + (finalBatch ? 1 : 0);
 }
-
-const sameBox = (a: Box, b: Box) =>
-  (["left", "top", "width", "height"] as const).every(
-    (side) => Math.abs(a[side] - b[side]) <= SAME_BOX_PT,
-  );
 
 /** A new slide's placeholder sits where its layout placeholder does; else the same rank among its type. */
 function onSlide(
