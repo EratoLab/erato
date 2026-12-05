@@ -27,6 +27,7 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
 import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
+import type { CSSProperties } from "react";
 
 /**
  * The "+" as a host app's composer bar takes it: its menu's state, and what
@@ -103,6 +104,23 @@ export interface ChatInputAddControlsProps {
     onAddMenu: (add: ChatInputAddMenuForBar | null) => void;
   };
 }
+
+/**
+ * The file input lies on the "+", unseen and untouchable. Newer WebKit (main
+ * since 2026-09) opens its photo, camera and files menu from the input's own
+ * box when that is on screen, so the menu grows from the "+" rather than
+ * from the dropzone's pixel at its edge; iOS 27.2 uses the page's last touch.
+ * Replaces the dropzone's whole hiding style.
+ */
+const OVER_THE_TRIGGER: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  // An input keeps its own size between `left` and `right`.
+  width: "100%",
+  height: "100%",
+  opacity: 0,
+  pointerEvents: "none",
+};
 
 /**
  * Mobile composer control: a single "+" menu that merges file sources and
@@ -249,19 +267,22 @@ export function ChatInputAddControls({
 
   return (
     <>
-      {canUpload && (
-        <div {...dropzoneRootProps({ className: "contents" })}>
-          <input
-            {...dropzoneInputProps()}
-            aria-label={t({
-              id: "fileUpload.disk.ariaLabel",
-              message: "Upload files from disk",
-            })}
-          />
-        </div>
-      )}
-
       <ChatInputAddMenu
+        triggerOverlay={
+          canUpload && (
+            <div {...dropzoneRootProps({ className: "contents" })}>
+              <input
+                {...dropzoneInputProps({ style: OVER_THE_TRIGGER })}
+                // The menu's own row uploads; the "+" keeps its own label.
+                aria-hidden="true"
+                aria-label={t({
+                  id: "fileUpload.disk.ariaLabel",
+                  message: "Upload files from disk",
+                })}
+              />
+            </div>
+          )
+        }
         fileSources={sourceRows}
         tools={tools}
         extraSections={extraSections.length > 0 ? extraSections : undefined}
