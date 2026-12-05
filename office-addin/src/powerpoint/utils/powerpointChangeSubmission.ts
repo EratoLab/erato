@@ -215,7 +215,9 @@ function fitNotes(
         (a, b) => b - a,
       ),
       deck: groups.some((group) => group.deck),
-      smaller: groups.some((group) => group.deck && group.size < group.start),
+      smaller: groups.some(
+        (group) => group.deck && group.size < (group.deckSize ?? group.start),
+      ),
       slides: deckSlides((member) => member.writeSize !== null),
       grown: deckSlides((member) => member.writeBox !== null),
     });

@@ -86,6 +86,8 @@ export interface EvenGroup {
   inherited: number;
   /** Where the group's size started: the deck's most common size there, at most the layout's. */
   start: number;
+  /** The size most of the deck's titles (or sublines) there have; null where none has one size. */
+  deckSize: number | null;
   /** The group has slides of the deck, not only ones the change creates. */
   deck: boolean;
   members: EvenMember[];
@@ -287,14 +289,12 @@ export function planEvenOut(
         !entry.keepsBox,
       );
     const deck = contexts.filter(({ sample }) => !sample.created);
-    const start = Math.min(
-      inherited,
-      mostCommon(
-        deck.flatMap(({ sample }) =>
-          sample.size !== null && !sample.mixed ? [sample.size] : [],
-        ),
-      ) ?? inherited,
+    const deckSize = mostCommon(
+      deck.flatMap(({ sample }) =>
+        sample.size !== null && !sample.mixed ? [sample.size] : [],
+      ),
     );
+    const start = Math.min(inherited, deckSize ?? inherited);
     const floor = Math.min(
       start,
       Math.max(fitFloor(first.type, inherited), groupShare * inherited),
@@ -319,6 +319,7 @@ export function planEvenOut(
       size,
       inherited,
       start,
+      deckSize,
       deck: deck.length > 0,
       members: [],
     };

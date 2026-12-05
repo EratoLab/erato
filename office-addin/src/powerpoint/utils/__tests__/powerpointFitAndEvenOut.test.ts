@@ -574,6 +574,39 @@ describe("evening-out with the apply", () => {
     expect(done.undo_steps).toBe(receipt.undo_steps);
   });
 
+  it("says new titles need a smaller size where the deck's titles are larger than their layout's", async () => {
+    const files = fileSlide(
+      { left: 60, top: 30, width: 780, height: 44 },
+      '<a:r><a:rPr sz="2350"/><a:t>Order intake by region</a:t></a:r>',
+    );
+    const deck = deck32({
+      insertedSlides: (base64) =>
+        files.insertedSlides(base64).map((slide) => ({
+          ...slide,
+          shapes: slide.shapes.map((shape) =>
+            shape.role === "Title" ? { ...shape, fontSize: 23.5 } : shape,
+          ),
+        })),
+    });
+    deck.slides.forEach((slide) => {
+      titleOf(slide).fontSize = 40;
+    });
+    installFakePowerPoint(deck);
+    const receipt = summaryOf(
+      await submit([insertFile], { download: files.download }),
+    );
+    expect(receipt.approval_preview.summary).toContain(
+      "Titles of the new slides need a smaller size than the deck's titles on the same layouts (32 pt).",
+    );
+    expect(receipt.approval_preview.summary).not.toMatch(
+      /take the size and place|change to match/,
+    );
+    await apply();
+    expect(deck.slides.map((slide) => titleOf(slide).fontSize)).toEqual([
+      40, 40, 32, 40, 40,
+    ]);
+  });
+
   it("grows an inserted title's box where its text needs more room at the deck's size", async () => {
     onTestFinished(setPowerPointFit({ slack_lines: 0 }));
     const text =
