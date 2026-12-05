@@ -5,7 +5,8 @@ import {
   LEFT_OFF_WHEN_EMPTY,
   noDeckFooters,
 } from "./powerpointDeckFooters";
-import { FOOTER_KINDS, slideChecks } from "./powerpointLayoutFrame";
+import { queueEvenOut, readEvenTargets } from "./powerpointEvenOut";
+import { FOOTER_KINDS, sameBox, slideChecks } from "./powerpointLayoutFrame";
 import {
   placeholdersOf,
   readAllLayouts,
@@ -13,6 +14,7 @@ import {
 } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
+import { fitWrites } from "./powerpointPlanFit";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
 import {
@@ -34,11 +36,13 @@ import {
   placedOrder,
   slideMoves,
 } from "./powerpointSlideOrder";
+import { unknownFace } from "./powerpointTextMetrics";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters } from "./powerpointDeckFooters";
-import type { Box, Size } from "./powerpointLayoutFrame";
+import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
+import type { Size } from "./powerpointLayoutFrame";
 import type {
   LayoutAnalysis,
   LayoutPlaceholder,
@@ -81,9 +85,18 @@ export interface PowerPointSlideChecks {
 export interface PowerPointSlideReport {
   id: string;
   position: number;
-  change: "inserted" | "added" | "replaced" | "moved" | "layout" | "edited";
+  change:
+    | "inserted"
+    | "added"
+    | "replaced"
+    | "moved"
+    | "layout"
+    | "edited"
+    | "evened";
   layout: string;
   checks?: PowerPointSlideChecks;
+  /** Created and evened-out slides: the title's size after the change, and what fitted it. */
+  title?: TitleReport;
 }
 
 /** What an apply tells the server and the model. */
@@ -123,7 +136,6 @@ const normalized = (text: string) =>
 const listed = <T>(items: readonly T[]) =>
   items.slice(0, powerpointLimit("changes_per_call"));
 const MAX_CHECKS = 10;
-const SAME_BOX_PT = 1;
 
 const isNew = (op: DraftOp) =>
   op.op === "insert_slides" ||
@@ -241,6 +253,7 @@ export function predictedUndoSteps(
   before: readonly string[],
   analyses: ReadonlyMap<string, LayoutAnalysis> = new Map(),
   footers: DeckFooters = noDeckFooters(),
+  evenOut: readonly EvenGroup[] = [],
 ): number {
   const placements = placementsOf(ops);
   const inserts = ops.reduce(
@@ -269,14 +282,14 @@ export function predictedUndoSteps(
     ) ||
     createdSlidePlans(ops, before, analyses, footers).some(
       (plan) => plan.footer !== null || plan.leftOff,
+    ) ||
+    evenOut.some((group) =>
+      group.members.some(
+        (member) => member.writeSize !== null || member.writeBox !== null,
+      ),
     );
   return inserts + adds + (finalBatch ? 1 : 0);
 }
-
-const sameBox = (a: Box, b: Box) =>
-  (["left", "top", "width", "height"] as const).every(
-    (side) => Math.abs(a[side] - b[side]) <= SAME_BOX_PT,
-  );
 
 /** A new slide's placeholder sits where its layout placeholder does; else the same rank among its type. */
 function onSlide(
@@ -367,6 +380,41 @@ async function readSlides(
         }
       : null,
   );
+}
+
+/** Each slide's title size as PowerPoint reports it; null where it has none or mixes sizes. */
+async function readTitleSizes(
+  context: PowerPoint.RequestContext,
+  slideIds: readonly string[],
+): Promise<(number | null)[]> {
+  if (slideIds.length === 0) return [];
+  const lists = await readShapes(
+    context,
+    slideIds.map(
+      (slideId) => context.presentation.slides.getItem(slideId).shapes,
+    ),
+    true,
+    false,
+  );
+  const titles = lists.map(
+    (list) =>
+      list &&
+      placeholdersOf(list).find(
+        (shape) => !!shape.type && TITLE_PLACEHOLDER_TYPES.has(shape.type),
+      ),
+  );
+  const present = titles.flatMap((shape) => (shape ? [shape] : []));
+  const sizes = await readEach(context, present, (shape) => {
+    const font = shape.proxy
+      .getTextFrameOrNullObject()
+      .textRange.font.load("size");
+    return () => font.size;
+  });
+  return titles.map((shape) => {
+    if (!shape) return null;
+    const size = sizes[present.indexOf(shape)];
+    return typeof size === "number" ? size : null;
+  });
 }
 
 function checksOf(
@@ -585,6 +633,9 @@ export async function writePowerPointChange(
         /** Each new slide's shapes before its layout was applied, by slide id. */
         const shapesBefore = new Map<string, Set<string>>();
         let tidy: Tidy = { leftOff: [], written: new Set() };
+        /** Fills the plan-time fit grew or shrank, by slide id. */
+        const fitFlags = new Map<string, string[]>();
+        let evenedOut: ReturnType<typeof queueEvenOut> | null = null;
         let current = live;
         /** The slides not in `current`, which it brings up to date. */
         const freshSlides = async () => {
@@ -714,8 +765,23 @@ export async function writePowerPointChange(
           }
 
           // The final batch: fills, footers and tidy-up of created slides, text, boxes, cells,
-          // layouts, moves, deletes, autofit, in one sync.
+          // layouts, moves, deletes, autofit, in one sync. What it reads, it reads first.
           let queued = 0;
+          const present = new Set(current);
+          const evenTargets =
+            draft.evenOut && draft.evenOut.length > 0
+              ? await readEvenTargets(
+                  context,
+                  draft.evenOut,
+                  draft.analyses,
+                  (sample) => {
+                    const slideId = sample.created
+                      ? ids.get(sample.slide)
+                      : sample.slide;
+                    return slideId && present.has(slideId) ? slideId : null;
+                  },
+                )
+              : [];
           if (created.length > 0) {
             const done = await tidyCreatedSlides(
               context,
@@ -736,8 +802,38 @@ export async function writePowerPointChange(
               if (!shape || fill.text === "") continue;
               shape.proxy.textFrame.textRange.text = fill.text;
               queued += 1;
+              const { size, box } = fitWrites(fill.fit);
+              if (size !== undefined)
+                shape.proxy.textFrame.textRange.font.size = size;
+              if (box)
+                Object.assign(shape.proxy, {
+                  left: box.left,
+                  top: box.top,
+                  width: box.width,
+                  height: box.height,
+                });
+              const slideId = ids.get(newSlideKey(op.index));
+              const face =
+                fill.fit && fill.fit.kind !== "unchecked"
+                  ? unknownFace(fill.placeholder.style?.face)
+                  : null;
+              if (slideId && fill.fit && (fill.fit.kind !== "fits" || face))
+                fitFlags.set(slideId, [
+                  ...(fitFlags.get(slideId) ?? []),
+                  ...(fill.fit.kind !== "fits"
+                    ? [`${fill.key}:${fill.fit.kind}`]
+                    : []),
+                  ...(face ? [`unknown_face:${face}`] : []),
+                ]);
             }
           }
+          const evened = queueEvenOut(
+            evenTargets,
+            draft.analyses,
+            (slideId) => current.indexOf(slideId) + 1,
+          );
+          queued += evened.queued;
+          evenedOut = evened;
           queued += queueShapeWrites(draft, recheck.targets);
           for (const op of ops)
             if (op.op === "change_layout") {
@@ -793,6 +889,8 @@ export async function writePowerPointChange(
           writeError: failure.error,
           layoutInFlight,
           shapeTargets: recheck.targets,
+          fitFlags,
+          evened: evenedOut,
         });
       },
     );
@@ -841,6 +939,8 @@ async function verify(
     writeError,
     layoutInFlight,
     shapeTargets,
+    fitFlags,
+    evened,
   }: {
     live: string[];
     ids: Map<string, string>;
@@ -853,6 +953,8 @@ async function verify(
     /** The new slides and their layouts of a layout sync that failed. */
     layoutInFlight: { slideId: string; layoutId: string }[];
     shapeTargets: ShapeTargets;
+    fitFlags: ReadonlyMap<string, string[]>;
+    evened: ReturnType<typeof queueEvenOut> | null;
   },
 ): Promise<PowerPointApplyResult> {
   const { ops } = draft;
@@ -884,6 +986,7 @@ async function verify(
   const strangers = order.filter((slideId) => !known.has(slideId));
   let unsure = false;
   let finalLanded = false;
+  let layoutMissed = false;
   const intended = intendedOrder(
     live,
     placementsOf(ops),
@@ -957,10 +1060,12 @@ async function verify(
               : "replaced";
         for (const { slideId, layout } of made) {
           const layoutOk = byId.get(slideId)?.layout.id === layout.id;
-          if (!layoutOk)
+          if (!layoutOk) {
+            layoutMissed = true;
             leftOut.push(
               `slide ${position(slideId)}: layout ${layout.name} not applied`,
             );
+          }
           changed.push(
             change === "replaced"
               ? `slide ${position(slideId)}: replaced, layout ${layoutName(slideId)}`
@@ -1129,6 +1234,64 @@ async function verify(
     }
     if (footersMissing) checks.footers = "missing";
   });
+  if (evened) {
+    leftOut.push(...evened.leftOut);
+    const deckSlides = [...evened.touched].filter(
+      ([slideId]) =>
+        byId.has(slideId) && !reports.some((item) => item.id === slideId),
+    );
+    // After a failed final sync, only a title size read back as queued shows the write landed.
+    const readBack =
+      writeError?.phase === "final"
+        ? await readTitleSizes(
+            context,
+            deckSlides.map(([slideId]) => slideId),
+          )
+        : null;
+    for (const [i, [slideId, size]] of deckSlides.entries()) {
+      const read = readBack?.[i];
+      if (
+        readBack &&
+        (size === null || read == null || Math.abs(read - size) > 0.05)
+      ) {
+        leftOut.push(
+          `slide ${position(slideId)}: title or subline not confirmed as evened out`,
+        );
+        continue;
+      }
+      finalLanded = true;
+      changed.push(`slide ${position(slideId)}: title or subline evened out`);
+      reports.push({
+        id: slideId,
+        position: position(slideId),
+        change: "evened",
+        layout: layoutName(slideId),
+      });
+    }
+  }
+  const titled = reports.filter(
+    (report) =>
+      report.change === "inserted" ||
+      report.change === "added" ||
+      report.change === "replaced" ||
+      report.change === "evened",
+  );
+  const titleSizes = await readTitleSizes(
+    context,
+    titled.map((report) => report.id),
+  );
+  titled.forEach((report, i) => {
+    const flags = [
+      ...new Set([
+        ...(fitFlags.get(report.id) ?? []),
+        ...(evened?.flags.get(report.id) ?? []),
+      ]),
+    ];
+    report.title = {
+      pt: titleSizes[i],
+      ...(flags.length > 0 ? { flags } : {}),
+    } as TitleReport;
+  });
   const leftOff = tidy.leftOff.flatMap(({ slideId, name, type }) =>
     byId.has(slideId) ? [{ slide: position(slideId), name, type }] : [],
   );
@@ -1145,10 +1308,16 @@ async function verify(
     if (grown > 0) {
       const name =
         layouts.find(({ master }) => master.id === masterId)?.master.name ?? "";
-      warnings.push(
-        `The inserted file added ${plural(grown, "layout")} to the master ${name}; Office.js cannot remove layouts.`,
-      );
-      followUp = true;
+      // With every new slide on its deck layout, the copies are unused and nothing is left to follow up.
+      if (layoutMissed) {
+        warnings.push(
+          `The inserted file added ${plural(grown, "layout")} to the master ${name}; Office.js cannot remove layouts.`,
+        );
+        followUp = true;
+      } else
+        warnings.push(
+          `The inserted file added ${plural(grown, "layout")} to the master ${name} that the new slides do not use; Office.js cannot remove layouts, but the user can delete unused ones in View > Slide Master.`,
+        );
     }
   }
 

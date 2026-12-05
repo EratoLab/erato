@@ -51,6 +51,29 @@ interface OfficeAddinPowerPointLimits {
   characters_per_footer?: number;
 }
 
+/** Fit and evening-out of slide text; see powerpointFitSetting. */
+interface OfficeAddinPowerPointFit {
+  min_title_pt?: number;
+  min_text_pt?: number;
+  min_small_text_pt?: number;
+  min_size_share_permille?: number;
+  title_group_min_share_permille?: number;
+  title_size_spread_tenth_pt?: number;
+  title_position_tenth_pt?: number;
+  slack_lines?: number;
+  slides_compared?: number;
+  even_out?: boolean;
+  /** Typefaces the pane's table does not know, or measures to override, by name. */
+  face_factors?: Record<
+    string,
+    {
+      width_permille?: number;
+      bold_width_permille?: number;
+      line_height_permille?: number;
+    }
+  >;
+}
+
 /** Weights of the structure features that give a layout its role; see powerpointLayoutRoles. */
 interface OfficeAddinPowerPointLayoutRoleWeights {
   type?: number;
@@ -67,6 +90,8 @@ interface OfficeAddinPowerPointLayoutRoleWeights {
 
 interface OfficeAddinDefaultSettings {
   mode?: "resume" | "ask" | "new";
+  /** generation.pictures_per_message: the pictures tools may show the model in one answer. */
+  pictures_per_answer?: number;
   compose_inherits_from_read?: boolean;
   word_include_document?: boolean;
   /** Deployment switches per Word host; see wordApplyPolicy. */
@@ -83,6 +108,7 @@ interface OfficeAddinDefaultSettings {
   comment_writes?: OfficeAddinCommentWriteSettings;
   /** Unset keys keep the pane's defaults; see powerpointLimits. */
   powerpoint_limits?: OfficeAddinPowerPointLimits;
+  powerpoint_fit?: OfficeAddinPowerPointFit;
   powerpoint_layout_roles?: {
     weights?: OfficeAddinPowerPointLayoutRoleWeights;
   };

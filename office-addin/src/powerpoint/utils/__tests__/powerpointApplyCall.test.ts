@@ -28,7 +28,10 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
-import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
+import {
+  setPowerPointFit,
+  setPowerPointLimits,
+} from "../../../test/mocks/powerpoint/limits";
 import { buildPptx, sp } from "../../../test/mocks/powerpoint/pptxFixture";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import {
@@ -354,6 +357,8 @@ describe("powerpoint_apply_changes", () => {
   };
 
   it("applies no layout to slides a file with the layout's twin put on it: one undo step, as the card says", async () => {
+    // The files' own title sizes and boxes would be evened out; these count layout steps.
+    onTestFinished(setPowerPointFit({ even_out: false }));
     const files = twinFiles(["Order intake by region"]);
     const deck = boardDeck({
       insertedSlides: (base64) => files.insertedSlides(base64).map(onContent),
@@ -373,6 +378,8 @@ describe("powerpoint_apply_changes", () => {
   });
 
   it("applies the layout to the slides PowerPoint put elsewhere, and counts that step", async () => {
+    // The files' own title sizes and boxes would be evened out; these count layout steps.
+    onTestFinished(setPowerPointFit({ even_out: false }));
     const files = twinFiles(["Intake A", "Intake B"]);
     const deck = boardDeck({
       insertedSlides: (base64) =>
@@ -416,6 +423,8 @@ describe("powerpoint_apply_changes", () => {
   });
 
   it("counts no final batch where the layout brings no placeholder the slide lacks, as the write finds", async () => {
+    // The files' own title sizes and boxes would be evened out; these count layout steps.
+    onTestFinished(setPowerPointFit({ even_out: false }));
     const subline: FakeShape = {
       id: "4",
       name: "Subline",
@@ -779,7 +788,7 @@ describe("powerpoint_apply_changes", () => {
       status: "applied",
       needs_follow_up: true,
       warnings: [
-        "The inserted file added 1 layout to the master Aurelis; Office.js cannot remove layouts.",
+        "The inserted file added 1 layout to the master Aurelis that the new slides do not use; Office.js cannot remove layouts, but the user can delete unused ones in View > Slide Master.",
       ],
       layoutsAdded: [{ master: "Aurelis", layout: "DEFAULT" }],
       leftOff: [{ slide: 2, name: "Subline 2", type: "Body" }],

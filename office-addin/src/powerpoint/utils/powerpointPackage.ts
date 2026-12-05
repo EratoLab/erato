@@ -65,6 +65,12 @@ export interface PptxShape {
   type: string;
   /** Placeholder type from the file ("title", "body"…); absent for other shapes. */
   placeholder?: string;
+  /** <p:ph idx>, where the file gives one. */
+  placeholderIdx?: number;
+  /** The first run's own size in points, where the file sets one. */
+  size?: number;
+  /** Its runs set different sizes, or some set one and others inherit. */
+  mixedSize?: boolean;
   box?: { left: number; top: number; width: number; height: number };
   text?: string;
   /** Holds a field (slide number, date) whose saved text may differ from the screen. */
@@ -431,6 +437,7 @@ function nonVisual(el: Element) {
     id: cNvPr?.getAttribute("id") ?? "",
     name: cNvPr?.getAttribute("name") ?? "",
     placeholder: ph ? (ph.getAttribute("type") ?? "body") : undefined,
+    placeholderIdx: numberAttribute(ph, "idx") ?? undefined,
     textBox:
       path(nv, [P, "cNvSpPr"])?.getAttribute("txBox") === "1" ||
       path(nv, [P, "cNvSpPr"])?.getAttribute("txBox") === "true",
@@ -450,6 +457,9 @@ async function readShape(
     name: nv.name,
     type: "Unsupported",
     ...(nv.placeholder ? { placeholder: nv.placeholder } : {}),
+    ...(nv.placeholderIdx !== undefined
+      ? { placeholderIdx: nv.placeholderIdx }
+      : {}),
   };
   const withBox = (xfrm: Element | null) => {
     const box = xfrmBox(xfrm, transform);
@@ -460,6 +470,17 @@ async function readShape(
     const { text, hasField } = textBody(body);
     if (text) base.text = text;
     if (hasField) base.hasField = true;
+    const size = numberAttribute(
+      descendants(body, A, "rPr").find((rPr) => rPr.hasAttribute("sz")) ?? null,
+      "sz",
+    );
+    if (text && size !== null) base.size = size / 100;
+    const runSizes = new Set(
+      [...descendants(body, A, "r"), ...descendants(body, A, "fld")].map(
+        (run) => child(run, A, "rPr")?.getAttribute("sz") ?? "",
+      ),
+    );
+    if (text && runSizes.size > 1) base.mixedSize = true;
   };
   switch (el.localName) {
     case "sp":
@@ -871,7 +892,7 @@ export const PLACEHOLDER_TYPES: Record<string, string> = {
  * Footer placeholder types, each also a <p:hf> flag. Without <p:hf> on the layout or the master a
  * new slide shows none of them; with it, a flag left out is on.
  */
-const FOOTER_XML_TYPES = ["ftr", "dt", "sldNum"];
+export const FOOTER_XML_TYPES = ["ftr", "dt", "sldNum"];
 const VERTICAL_TYPES: Record<string, string> = {
   Title: "VerticalTitle",
   Body: "VerticalBody",
@@ -889,6 +910,42 @@ function placeholderKey(type: string, idx: number): string {
   return idx > 0 ? `idx:${idx}` : type;
 }
 
+/**
+ * The text style a slide's placeholder inherits at its first paragraph level, resolved along
+ * PowerPoint's chain: the layout placeholder's list style, its master placeholder's, the master's
+ * title, body or other style, the presentation's default text style. Points throughout.
+ */
+export interface PptxTextStyle {
+  size: number;
+  bold: boolean;
+  /** All capitals (cap="all"). */
+  caps: boolean;
+  /** The latin typeface with theme fonts resolved; null where the chain names none. */
+  face: string | null;
+  lineSpacing: { share: number } | { points: number };
+  /** Space before a paragraph after the first. */
+  spaceBefore: { share: number } | { points: number } | null;
+  /** The paragraphs' left margin (marL). */
+  marginLeft: number;
+  insets: { left: number; top: number; right: number; bottom: number };
+  anchor: "t" | "ctr" | "b";
+  wrap: boolean;
+  /**
+   * "shrink" (normAutofit) scales only by a fontScale the template wrote, since an add-in write
+   * does not make PowerPoint recompute it; "grow" (spAutoFit) lets the box take the text's height.
+   */
+  autofit:
+    | { kind: "none" }
+    | { kind: "shrink"; fontScale: number | null; lineReduction: number | null }
+    | { kind: "grow" };
+}
+
+/** A layout's background: its colour where it is one, else whether it is dark. */
+export interface PptxBackground {
+  fill?: string;
+  dark: boolean;
+}
+
 export interface PptxLayoutShape {
   id: string;
   name: string;
@@ -897,7 +954,8 @@ export interface PptxLayoutShape {
   /**
    * `idx` is <p:ph idx>, 0 where absent as OOXML defaults it; `xmlType` is <p:ph type>, "obj" where
    * absent. `text`: the placeholder's own text where it holds no field: a footer's or date's in
-   * full, any other's prompt cut to MAX_OWN_TEXT_CHARACTERS.
+   * full, any other's prompt cut to MAX_OWN_TEXT_CHARACTERS. `style`: text placeholders' inherited
+   * text style, where the layout was read with its master.
    */
   placeholder?: {
     type: string;
@@ -905,6 +963,7 @@ export interface PptxLayoutShape {
     idx: number;
     xmlType: string;
     text?: string;
+    style?: PptxTextStyle;
   };
   /** Points; a placeholder without its own position has its master placeholder's. */
   box?: { left: number; top: number; width: number; height: number };
@@ -925,6 +984,10 @@ export interface PptxLayout {
   shownFooters: string[];
   shapes: PptxLayoutShape[];
   masterShapes: PptxLayoutShape[];
+  /** The layout's background, else its master's; null where it is a picture or not read. */
+  background: PptxBackground | null;
+  /** The colour map its slides resolve scheme colours through, where it is not the usual one. */
+  colorMap: Record<string, string> | null;
 }
 
 /** A layout as PowerPoint compares an inserted slide's layout with the deck's: OOXML values. */
@@ -956,9 +1019,316 @@ const masterFamily = (type: string) =>
       ? type
       : "Body";
 
+const EMU_PER_PT = 12700;
+const DEFAULT_INSETS = { left: 7.2, top: 3.6, right: 7.2, bottom: 3.6 };
+/** Placeholders that hold no text of their own: pictures, charts, tables, media, diagrams. */
+const NO_TEXT_XML_TYPES = new Set([
+  "pic",
+  "chart",
+  "tbl",
+  "clipArt",
+  "dgm",
+  "media",
+  "sldImg",
+]);
+const DEFAULT_COLOR_MAP: Record<string, string> = {
+  bg1: "lt1",
+  tx1: "dk1",
+  bg2: "lt2",
+  tx2: "dk2",
+  accent1: "accent1",
+  accent2: "accent2",
+  accent3: "accent3",
+  accent4: "accent4",
+  accent5: "accent5",
+  accent6: "accent6",
+  hlink: "hlink",
+  folHlink: "folHlink",
+};
+/** Below this luminance a background is dark (the design interpreter's DARK_LUMINANCE). */
+const DARK_LUMINANCE = 0.18;
+
+/** What a master contributes to its layouts' styles and colours. */
+interface MasterContext {
+  root: Element;
+  theme: PptxTheme | null;
+  defaultTextStyle: Element | null;
+}
+
+type Rgb = [number, number, number];
+const hexRgb = (hex: string): Rgb =>
+  [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as Rgb;
+const rgbHex = (rgb: Rgb) =>
+  `#${rgb
+    .map((v) =>
+      Math.round(Math.min(1, Math.max(0, v)) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")
+    .toUpperCase()}`;
+
+function toHsl([r, g, b]: Rgb): Rgb {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h =
+    max === r
+      ? (g - b) / d + (g < b ? 6 : 0)
+      : max === g
+        ? (b - r) / d + 2
+        : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function fromHsl([h, s, l]: Rgb): Rgb {
+  if (s === 0) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t: number) => {
+    const u = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    if (u < 1 / 6) return p + (q - p) * 6 * u;
+    if (u < 1 / 2) return q;
+    if (u < 2 / 3) return p + (q - p) * (2 / 3 - u) * 6;
+    return p;
+  };
+  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3)];
+}
+
+/** lumMod, lumOff, tint and shade, as PowerPoint applies them; other modifiers are ignored. */
+function modified(hex: string, color: Element): string {
+  let rgb = hexRgb(hex);
+  for (const mod of Array.from(color.children)) {
+    const value = (numberAttribute(mod, "val") ?? 100000) / 100000;
+    if (mod.localName === "lumMod" || mod.localName === "lumOff") {
+      const [h, s, l] = toHsl(rgb);
+      rgb = fromHsl([
+        h,
+        s,
+        Math.min(
+          1,
+          Math.max(0, mod.localName === "lumMod" ? l * value : l + value),
+        ),
+      ]);
+    } else if (mod.localName === "shade")
+      rgb = rgb.map((v) => v * value) as Rgb;
+    else if (mod.localName === "tint")
+      rgb = rgb.map((v) => v + (1 - v) * (1 - value)) as Rgb;
+  }
+  return rgbHex(rgb);
+}
+
+/** The colour a fill or colour holder names, scheme colours through the map and theme. */
+function colorOf(
+  holder: Element | null,
+  theme: PptxTheme | null,
+  map: Record<string, string>,
+): string | null {
+  const color = Array.from(holder?.children ?? []).find(
+    (el) => el.namespaceURI === A && el.localName.endsWith("Clr"),
+  );
+  if (!color) return null;
+  let hex: string | null = null;
+  if (color.localName === "schemeClr") {
+    const name = color.getAttribute("val") ?? "";
+    const slot = map[name] ?? name;
+    hex = (theme?.colors as Record<string, string | null>)?.[slot] ?? null;
+  } else hex = hexColor(holder);
+  return hex ? modified(hex, color) : null;
+}
+
+const luminance = (hex: string) =>
+  hexRgb(hex)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, k) => sum + v * [0.2126, 0.7152, 0.0722][k], 0);
+
+/** undefined where the part has no background of its own; null for one this reader cannot judge. */
+function backgroundOf(
+  root: Element,
+  theme: PptxTheme | null,
+  map: Record<string, string>,
+): PptxBackground | null | undefined {
+  const bg = path(root, [P, "cSld"], [P, "bg"]);
+  if (!bg) return undefined;
+  const ref = child(bg, P, "bgRef");
+  const properties = child(bg, P, "bgPr");
+  const solid = ref ?? child(properties, A, "solidFill");
+  if (solid) {
+    const fill = colorOf(solid, theme, map);
+    return fill ? { fill, dark: luminance(fill) < DARK_LUMINANCE } : null;
+  }
+  const stops = children(
+    path(properties, [A, "gradFill"], [A, "gsLst"]),
+    A,
+    "gs",
+  ).flatMap((stop) => colorOf(stop, theme, map) ?? []);
+  if (stops.length === 0) return null;
+  const mean =
+    stops.reduce((sum, stop) => sum + luminance(stop), 0) / stops.length;
+  return { dark: mean < DARK_LUMINANCE };
+}
+
+function colorMapOf(el: Element | null): Record<string, string> | null {
+  if (!el) return null;
+  const map: Record<string, string> = {};
+  for (const key of Object.keys(DEFAULT_COLOR_MAP))
+    map[key] = el.getAttribute(key) ?? DEFAULT_COLOR_MAP[key];
+  return map;
+}
+
+const sameMap = (a: Record<string, string>, b: Record<string, string>) =>
+  Object.keys(DEFAULT_COLOR_MAP).every((key) => a[key] === b[key]);
+
+/** The master's colour map, with the layout's override where it has one. */
+function layoutColorMap(layoutRoot: Element, masterRoot: Element) {
+  return (
+    colorMapOf(path(layoutRoot, [P, "clrMapOvr"], [A, "overrideClrMapping"])) ??
+    colorMapOf(child(masterRoot, P, "clrMap")) ??
+    DEFAULT_COLOR_MAP
+  );
+}
+
+const spacing = (
+  el: Element | null,
+): { share: number } | { points: number } | undefined => {
+  const pct = numberAttribute(child(el, A, "spcPct"), "val");
+  if (pct !== null) return { share: pct / 100000 };
+  const pts = numberAttribute(child(el, A, "spcPts"), "val");
+  return pts !== null ? { points: pts / 100 } : undefined;
+};
+
+const isTrue = (value: string | null) => value === "1" || value === "true";
+
+/** The first defined value along the chain. */
+function first<T>(
+  chain: readonly (Element | null)[],
+  read: (el: Element) => T | undefined | null,
+): T | undefined {
+  for (const el of chain) {
+    if (!el) continue;
+    const value = read(el);
+    if (value !== undefined && value !== null) return value;
+  }
+  return undefined;
+}
+
+/** A layout placeholder's master placeholder: same kind, the same idx first. */
+function masterPlaceholder(
+  masterRoot: Element,
+  type: string,
+  idx: number,
+): Element | null {
+  const family = masterFamily(type);
+  const candidates = children(
+    path(masterRoot, [P, "cSld"], [P, "spTree"]),
+    P,
+    "sp",
+  ).filter((sp) => {
+    const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
+    const own = PLACEHOLDER_TYPES[ph?.getAttribute("type") ?? "obj"];
+    return !!ph && !!own && masterFamily(own) === family;
+  });
+  return (
+    candidates.find(
+      (sp) =>
+        (numberAttribute(
+          path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]),
+          "idx",
+        ) ?? 0) === idx,
+    ) ??
+    candidates[0] ??
+    null
+  );
+}
+
+function textStyleOf(
+  layoutPlaceholder: Element,
+  type: string,
+  idx: number,
+  master: MasterContext,
+): PptxTextStyle {
+  const masterSp = masterPlaceholder(master.root, type, idx);
+  const family = masterFamily(type);
+  const txStyle = child(
+    child(master.root, P, "txStyles"),
+    P,
+    family === "Title"
+      ? "titleStyle"
+      : family === "Body"
+        ? "bodyStyle"
+        : "otherStyle",
+  );
+  const level = (list: Element | null) => child(list, A, "lvl1pPr");
+  const levels = [
+    level(path(layoutPlaceholder, [P, "txBody"], [A, "lstStyle"])),
+    level(path(masterSp, [P, "txBody"], [A, "lstStyle"])),
+    level(txStyle),
+    level(master.defaultTextStyle),
+  ];
+  const runs = levels.map((el) => child(el, A, "defRPr"));
+  const bodies = [
+    path(layoutPlaceholder, [P, "txBody"], [A, "bodyPr"]),
+    path(masterSp, [P, "txBody"], [A, "bodyPr"]),
+  ];
+  const typeface = first(runs, (el) =>
+    child(el, A, "latin")?.getAttribute("typeface"),
+  );
+  const fonts = master.theme?.fonts;
+  const face = !typeface
+    ? (fonts?.minor ?? null)
+    : typeface.startsWith("+mj")
+      ? (fonts?.major ?? null)
+      : typeface.startsWith("+mn")
+        ? (fonts?.minor ?? null)
+        : typeface;
+  const inset = (name: string, fallback: number) =>
+    first(bodies, (el) => numberAttribute(el, name)) !== undefined
+      ? first(bodies, (el) => numberAttribute(el, name))! / EMU_PER_PT
+      : fallback;
+  const anchor = first(bodies, (el) => el.getAttribute("anchor"));
+  const autofit = first(bodies, (el): PptxTextStyle["autofit"] | undefined => {
+    if (child(el, A, "spAutoFit")) return { kind: "grow" };
+    if (child(el, A, "noAutofit")) return { kind: "none" };
+    const norm = child(el, A, "normAutofit");
+    if (!norm) return undefined;
+    const scale = numberAttribute(norm, "fontScale");
+    const reduction = numberAttribute(norm, "lnSpcReduction");
+    return {
+      kind: "shrink",
+      fontScale: scale === null ? null : scale / 100000,
+      lineReduction: reduction === null ? null : reduction / 100000,
+    };
+  });
+  return {
+    size: (first(runs, (el) => numberAttribute(el, "sz")) ?? 1800) / 100,
+    bold: isTrue(first(runs, (el) => el.getAttribute("b")) ?? null),
+    caps: first(runs, (el) => el.getAttribute("cap")) === "all",
+    face,
+    lineSpacing: first(levels, (el) => spacing(child(el, A, "lnSpc"))) ?? {
+      share: 1,
+    },
+    spaceBefore: first(levels, (el) => spacing(child(el, A, "spcBef"))) ?? null,
+    marginLeft:
+      (first(levels, (el) => numberAttribute(el, "marL")) ?? 0) / EMU_PER_PT,
+    insets: {
+      left: inset("lIns", DEFAULT_INSETS.left),
+      top: inset("tIns", DEFAULT_INSETS.top),
+      right: inset("rIns", DEFAULT_INSETS.right),
+      bottom: inset("bIns", DEFAULT_INSETS.bottom),
+    },
+    anchor: anchor === "ctr" || anchor === "b" ? anchor : "t",
+    wrap: first(bodies, (el) => el.getAttribute("wrap")) !== "none",
+    autofit: autofit ?? { kind: "none" },
+  };
+}
+
 function layoutTreeShapes(
   root: Element,
   master: readonly PptxLayoutShape[],
+  styles?: MasterContext,
 ): PptxLayoutShape[] {
   const tree = path(root, [P, "cSld"], [P, "spTree"]);
   const shapes: PptxLayoutShape[] = [];
@@ -1016,6 +1386,9 @@ function layoutTreeShapes(
                 idx,
                 xmlType,
                 ...(ownText ? { text: ownText } : {}),
+                ...(styles && !NO_TEXT_XML_TYPES.has(xmlType)
+                  ? { style: textStyleOf(el, type, idx, styles) }
+                  : {}),
               },
             }
           : {}),
@@ -1059,6 +1432,18 @@ export async function readPptxLayouts(
     if (asked.length === 0) continue;
     const masterRels = await readRelationships(zip, rel.target);
     const masterShapes = layoutTreeShapes(masterRoot, []);
+    const themePart = relOfType(masterRels, "theme");
+    const theme =
+      themePart && zip.has(themePart.target)
+        ? await readXml(zip, themePart.target)
+            .then(readTheme)
+            .catch(() => null)
+        : null;
+    const context: MasterContext = {
+      root: masterRoot,
+      theme,
+      defaultTextStyle: child(root, P, "defaultTextStyle"),
+    };
     for (const layoutEntry of asked) {
       const layoutRel = masterRels.get(
         layoutEntry.getAttributeNS(R, "id") ?? "",
@@ -1067,6 +1452,11 @@ export async function readPptxLayouts(
         continue;
       const layoutRoot = (await readXml(zip, layoutRel.target)).documentElement;
       const hf = child(layoutRoot, P, "hf") ?? child(masterRoot, P, "hf");
+      const map = layoutColorMap(layoutRoot, masterRoot);
+      const background =
+        backgroundOf(layoutRoot, theme, map) ??
+        backgroundOf(masterRoot, theme, map) ??
+        null;
       layouts.set(layoutEntry.getAttribute("id")!, {
         part: layoutRel.target,
         ...layoutHead(layoutRoot),
@@ -1076,8 +1466,10 @@ export async function readPptxLayouts(
               (type) => !isFalse(hf.getAttribute(type)),
             ).map((type) => PLACEHOLDER_TYPES[type])
           : [],
-        shapes: layoutTreeShapes(layoutRoot, masterShapes),
+        shapes: layoutTreeShapes(layoutRoot, masterShapes, context),
         masterShapes,
+        background,
+        colorMap: sameMap(map, DEFAULT_COLOR_MAP) ? null : map,
       });
     }
   }

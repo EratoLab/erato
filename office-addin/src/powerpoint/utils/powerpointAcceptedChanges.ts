@@ -1,5 +1,6 @@
 import type { DraftOp } from "./powerpointChangeValidation";
 import type { DeckFooters } from "./powerpointDeckFooters";
+import type { EvenGroup } from "./powerpointEvenOut";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { EditedSlide } from "./powerpointShapeChanges";
 
@@ -28,6 +29,8 @@ export interface PowerPointAcceptedChange {
   fileBytes: number;
   /** For the slides it creates: their masters' footer decisions and the anchors' footers. */
   footers: DeckFooters;
+  /** Titles and sublines evened out with the change; the card named the deck's slides it touches. */
+  evenOut?: EvenGroup[];
 }
 
 const MAX_ACCEPTED = 32;

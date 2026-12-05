@@ -71,6 +71,11 @@ export interface PowerPointReadSupport {
    * their undo steps were measured. PowerPoint for the web and the basic tier get none yet.
    */
   writes: boolean;
+  /**
+   * powerpoint_template_file: PowerPoint for Windows and Mac, where the pane writes and reads the
+   * whole file. Not on the web, where a user would insert the slides by hand after a slow file read.
+   */
+  templateFile: boolean;
 }
 
 const has = (
@@ -121,6 +126,7 @@ export function powerpointReadSupport(
     slideSize: full,
     slidePicture: full,
     writes: full && (platform === "PC" || platform === "Mac"),
+    templateFile: full && fileApi && (platform === "PC" || platform === "Mac"),
   };
 }
 

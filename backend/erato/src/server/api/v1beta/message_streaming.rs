@@ -8200,6 +8200,17 @@ async fn stream_generate_chat_completion<'a>(
     let mut current_message_content = initial_message_content;
     let mut attachment_slots =
         super::file_resolution::attachment_slots(&chat_request, &attachment_plans);
+    let pictures_per_message = app_state.config.generation.pictures_per_message;
+    let mut tool_pictures = super::file_resolution::ToolPictures::new(
+        pictures_per_message,
+        super::file_resolution::picture_budget(
+            pictures_per_message,
+            app_state.config.generation.max_tool_calls_per_message,
+            max_tool_calls_per_message,
+        ),
+        consumption.tool_pictures,
+        consumption.tool_pictures_withheld,
+    );
     let mut planned_output_pointer_positions: HashSet<usize> = current_message_content
         .iter()
         .enumerate()
@@ -8227,6 +8238,26 @@ async fn stream_generate_chat_completion<'a>(
     } else {
         None
     };
+    // The resumed answer's history replays every picture pointer with its image.
+    if tool_pictures.hold_back(&mut attachment_slots) {
+        super::file_resolution::replan_tool_attachments(
+            app_state,
+            policy,
+            subject,
+            &mut current_turn_chat_request,
+            &mut attachment_slots,
+            &mut retrieval_context,
+            &[],
+            mcp_auth_context.access_token,
+            app_state.config.get_chat_provider(
+                chat_provider_id
+                    .or(fallback_chat_provider_id)
+                    .unwrap_or("default"),
+            ),
+            &mut tool_pictures,
+        )
+        .await?;
+    }
     let gemini_model = chat_provider_id
         .or(fallback_chat_provider_id)
         .map(|id| app_state.config.get_chat_provider(id))
@@ -8320,6 +8351,8 @@ async fn stream_generate_chat_completion<'a>(
                 chained_applies: chained_applies.clone(),
                 chained_applies_run,
                 ask_next_chained_apply,
+                tool_pictures: tool_pictures.shown(),
+                tool_pictures_withheld: tool_pictures.withheld(),
             }
         };
     }
@@ -12557,6 +12590,7 @@ async fn stream_generate_chat_completion<'a>(
                         .or(fallback_chat_provider_id)
                         .unwrap_or("default"),
                 ),
+                &mut tool_pictures,
             )
             .await?;
         }

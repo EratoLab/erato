@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   fakePngBase64,
@@ -160,6 +168,56 @@ describe("powerpoint_view_slide", () => {
     expect(host.runs).toBe(0);
   });
 
+  it("takes the answer's picture budget where the pane's own limit is not set", async () => {
+    setPowerPointLimits({ slide_pictures_per_answer: undefined });
+    const previous = window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+    window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = {
+      ...previous,
+      pictures_per_answer: 2,
+    };
+    onTestFinished(() => {
+      window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = previous;
+    });
+    installFakePowerPoint(deck());
+    const tool = slidePictureTool(uploads().upload);
+    for (const slideId of ["256#", "257#"])
+      await expect(tool({ slideId }, context(), LIMITS)).resolves.toMatchObject(
+        { ok: true },
+      );
+    await expect(tool({ slideId: "258#" }, context(), LIMITS)).resolves.toEqual(
+      {
+        ok: false,
+        error:
+          "No picture was made: this answer already asked for 2 slide pictures, the most generation.pictures_per_message = 2 allows; work from the pictures you have.",
+      },
+    );
+  });
+
+  it("keeps the pane's own limit within the answer's picture budget", async () => {
+    setPowerPointLimits({ slide_pictures_per_answer: 10 });
+    const previous = window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+    window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = {
+      ...previous,
+      pictures_per_answer: 2,
+    };
+    onTestFinished(() => {
+      window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = previous;
+    });
+    installFakePowerPoint(deck());
+    const tool = slidePictureTool(uploads().upload);
+    for (const slideId of ["256#", "257#"])
+      await expect(tool({ slideId }, context(), LIMITS)).resolves.toMatchObject(
+        { ok: true },
+      );
+    await expect(tool({ slideId: "258#" }, context(), LIMITS)).resolves.toEqual(
+      {
+        ok: false,
+        error:
+          "No picture was made: this answer already asked for 2 slide pictures, the most generation.pictures_per_message = 2 allows; work from the pictures you have.",
+      },
+    );
+  });
+
   it("makes six pictures in one turn where the deployment sets no limit, and names the limit when it refuses", async () => {
     setPowerPointLimits({ slide_pictures_per_answer: undefined });
     installFakePowerPoint(deck());
@@ -173,7 +231,7 @@ describe("powerpoint_view_slide", () => {
       {
         ok: false,
         error:
-          "No picture was made: this turn already asked for 6 slide pictures, the most one turn may ask for.",
+          "No picture was made: this answer already asked for 6 slide pictures, the most generation.pictures_per_message = 6 allows; work from the pictures you have.",
       },
     );
   });
@@ -190,7 +248,7 @@ describe("powerpoint_view_slide", () => {
       {
         ok: false,
         error:
-          "No picture was made: this turn already asked for 3 slide pictures, the most one turn may ask for.",
+          "No picture was made: this answer already asked for 3 slide pictures, the most powerpoint_limits.slide_pictures_per_answer = 3 allows; work from the pictures you have.",
       },
     );
     expect(upload).toHaveBeenCalledTimes(3);
@@ -260,7 +318,7 @@ describe("powerpoint_view_slide", () => {
       {
         ok: false,
         error:
-          "No picture was made: this turn already asked for 1 slide picture, the most one turn may ask for.",
+          "No picture was made: this answer already asked for 1 slide picture, the most one message's file limit of 1 allows; work from the pictures you have.",
       },
     );
   });

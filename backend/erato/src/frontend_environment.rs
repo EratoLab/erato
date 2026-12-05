@@ -1074,6 +1074,7 @@ fn build_frontend_environment_with(
         let comment_writes = &default_settings.comment_writes;
         let powerpoint_limits = &default_settings.powerpoint_limits;
         let role_weights = &default_settings.powerpoint_layout_roles.weights;
+        let powerpoint_fit = &default_settings.powerpoint_fit;
         let word_apply_host = |policy: MsOfficeAddinWordApplyPolicy| {
             serde_json::json!({
                 "in_place": policy.in_place,
@@ -1085,6 +1086,7 @@ fn build_frontend_environment_with(
             FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS.to_string(),
             serde_json::json!({
                 "mode": default_settings.mode,
+                "pictures_per_answer": config.generation.pictures_per_message,
                 "compose_inherits_from_read": default_settings.compose_inherits_from_read,
                 "word_include_document": default_settings.word_include_document,
                 "word_apply": {
@@ -1120,6 +1122,32 @@ fn build_frontend_environment_with(
                     "footer_evidence_slides": powerpoint_limits.footer_evidence_slides,
                     "footer_majority_percent": powerpoint_limits.footer_majority_percent,
                     "characters_per_footer": powerpoint_limits.characters_per_footer,
+                },
+                "powerpoint_fit": {
+                    "min_title_pt": powerpoint_fit.min_title_pt,
+                    "min_text_pt": powerpoint_fit.min_text_pt,
+                    "min_small_text_pt": powerpoint_fit.min_small_text_pt,
+                    "min_size_share_permille": powerpoint_fit.min_size_share_permille,
+                    "slack_lines": powerpoint_fit.slack_lines,
+                    "even_out": powerpoint_fit.even_out,
+                    "title_group_min_share_permille": powerpoint_fit.title_group_min_share_permille,
+                    "title_size_spread_tenth_pt": powerpoint_fit.title_size_spread_tenth_pt,
+                    "title_position_tenth_pt": powerpoint_fit.title_position_tenth_pt,
+                    "slides_compared": powerpoint_fit.slides_compared,
+                    "face_factors": powerpoint_fit
+                        .face_factors
+                        .iter()
+                        .map(|(face, factors)| {
+                            (
+                                face.clone(),
+                                serde_json::json!({
+                                    "width_permille": factors.width_permille,
+                                    "bold_width_permille": factors.bold_width_permille,
+                                    "line_height_permille": factors.line_height_permille,
+                                }),
+                            )
+                        })
+                        .collect::<serde_json::Map<_, _>>(),
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2756,6 +2784,7 @@ mod tests {
                 .get(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS),
             Some(&serde_json::json!({
                 "mode": "ask",
+                "pictures_per_answer": 6,
                 "compose_inherits_from_read": true,
                 "word_include_document": true,
                 "word_apply": {
@@ -2787,6 +2816,19 @@ mod tests {
                     "footer_evidence_slides": null,
                     "footer_majority_percent": null,
                     "characters_per_footer": null,
+                },
+                "powerpoint_fit": {
+                    "min_title_pt": null,
+                    "min_text_pt": null,
+                    "min_small_text_pt": null,
+                    "min_size_share_permille": null,
+                    "slack_lines": null,
+                    "even_out": null,
+                    "title_group_min_share_permille": null,
+                    "title_size_spread_tenth_pt": null,
+                    "title_position_tenth_pt": null,
+                    "slides_compared": null,
+                    "face_factors": {},
                 },
                 "powerpoint_layout_roles": {
                     "weights": {
@@ -2826,12 +2868,24 @@ mod tests {
         default_settings.powerpoint_limits.kb_per_inserted_file = Some(8192);
         default_settings.powerpoint_limits.footer_evidence_slides = Some(5);
         default_settings.powerpoint_layout_roles.weights.layout_type = Some(4);
+        default_settings.powerpoint_fit.min_title_pt = Some(18);
+        default_settings.powerpoint_fit.slack_lines = Some(0);
+        default_settings.powerpoint_fit.even_out = Some(false);
+        default_settings.powerpoint_fit.face_factors.insert(
+            "Fictive Grotesk".to_string(),
+            crate::config::MsOfficeAddinPowerPointFace {
+                width_permille: Some(1050),
+                line_height_permille: Some(1200),
+                ..Default::default()
+            },
+        );
         assert_eq!(
             build_frontend_environment(&config, FrontendKind::OfficeAddin)
                 .additional_environment
                 .get(FRONTEND_ENV_KEY_MS_OFFICE_ADDIN_DEFAULT_SETTINGS),
             Some(&serde_json::json!({
                 "mode": "resume",
+                "pictures_per_answer": 6,
                 "compose_inherits_from_read": false,
                 "word_include_document": false,
                 "word_apply": {
@@ -2863,6 +2917,25 @@ mod tests {
                     "footer_evidence_slides": 5,
                     "footer_majority_percent": null,
                     "characters_per_footer": null,
+                },
+                "powerpoint_fit": {
+                    "min_title_pt": 18,
+                    "min_text_pt": null,
+                    "min_small_text_pt": null,
+                    "min_size_share_permille": null,
+                    "slack_lines": 0,
+                    "even_out": false,
+                    "title_group_min_share_permille": null,
+                    "title_size_spread_tenth_pt": null,
+                    "title_position_tenth_pt": null,
+                    "slides_compared": null,
+                    "face_factors": {
+                        "Fictive Grotesk": {
+                            "width_permille": 1050,
+                            "bold_width_permille": null,
+                            "line_height_permille": 1200,
+                        },
+                    },
                 },
                 "powerpoint_layout_roles": {
                     "weights": {

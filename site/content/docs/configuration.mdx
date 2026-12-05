@@ -168,6 +168,32 @@ When another tool call would exceed the budget, the chat pauses for your decisio
 max_tool_calls_per_message = 30
 ```
 
+#### `generation.pictures_per_message`
+
+{/* erato_toml_config_key: generation.pictures_per_message */}
+
+Pictures tool results may show the model while it generates one assistant
+message. Pictures from every tool count against the same budget: design-tool
+previews, the PowerPoint pane's slide pictures, charts and generated images.
+The user's own attachments do not count. A picture past it reaches the model
+as a line that names this setting and its value, so a tool description needs no
+number. An answer that resumes after an approval counts the pictures its tools
+showed before, and the pictures it held back stay held back. Where the user
+lets an answer go on past `max_tool_calls_per_message`, its picture budget
+grows in the same proportion. Keep the design tools' own
+`corrections.pictures_per_answer` at or below this value.
+
+**Default value:** `6`
+
+**Type:** `integer` (1 to 50)
+
+**Example**
+
+```toml
+[generation]
+pictures_per_message = 10
+```
+
 ### `frontend`
 
 {/* erato_toml_config_key: frontend */}
@@ -4571,8 +4597,11 @@ description needs no number.
 - `slides_per_inserted_file`: slides in the file of one `insert_slides`
   operation, 1 to 100. Default 40.
 - `slide_pictures_per_answer`: pictures `powerpoint_view_slide` makes in one
-  answer, failed renders included, 1 to 20. Default 6, about 3,000 to 5,000
-  tokens of pictures. The message's file limit applies when it is lower.
+  answer, failed renders included, 1 to 20. The pane takes
+  `generation.pictures_per_message` (6), the budget every tool's pictures in an
+  answer count against, design-tool previews included; set this lower to keep
+  the pane's own pictures lower. A value above that budget has no effect. The
+  message's file limit applies when it is lower.
 - `layouts_per_read`: layout ids one `powerpoint_read_layouts` call reads in
   detail, 1 to 50. Default 8. Layouts past the 20 KB result go to
   `nextLayoutIds` either way.
@@ -4617,7 +4646,94 @@ How many changes one answer applies is the apply tool's
 ```toml
 [integrations.ms_office.addin.default_settings.powerpoint_limits]
 changes_per_call = 80
-slide_pictures_per_answer = 10
+slide_pictures_per_answer = 4
+```
+
+##### `integrations.ms_office.addin.default_settings.powerpoint_fit`
+
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_title_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_text_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_small_text_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.min_size_share_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.slack_lines */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.even_out */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.title_group_min_share_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.title_size_spread_tenth_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.title_position_tenth_pt */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.slides_compared */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.width_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.bold_width_permille */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors.<face>.line_height_permille */}
+
+How the PowerPoint pane fits the text a change writes into the slides it
+creates, before the user approves it, and evens out titles and sublines with
+the change. The pane measures text with Arial's widths (from Arimo, which is
+metric-compatible) times a width factor per typeface, lines at the typeface's
+own height, and the size, spacing, margins, anchor and autofit each
+placeholder inherits from its layout and master. A typeface the pane has no
+measures for is measured at the widest width it knows and lines of 1.2 times
+the size, as the design tools measure it; `powerpoint_read_layouts` and a
+refusal name it, so the model can tell an estimate from a fit. In this order,
+text that would run past its box is taken as the template designed it where it
+runs into free space by at most `slack_lines` lines; else its box grows against
+its anchor into free space; else its size steps down, never below its floor;
+else the change is refused with about the characters that fit. The card says
+what was fitted. Users cannot change these.
+
+- `min_title_pt`: the smallest size written for a title, 1 to 400. Default 20.
+- `min_text_pt`: the smallest size written for other text, 1 to 400. Default 14.
+- `min_small_text_pt`: the smallest size for text the layout already sets below
+  `min_text_pt` (captions, small fields), 1 to 400. Default 12.
+- `min_size_share_permille`: a floor relative to the layout's own size, 1 to
+  1000. Default 600: a 44 pt title steps down to 26.4 pt at most. A floor is
+  never above the layout's size.
+- `slack_lines`: lines text may run past its box into free space without a
+  change, 0 to 20. Default 1.
+- `even_out`: when a change creates slides, their titles and sublines take one
+  size and place with the deck's slides on layouts whose title (or subline) box
+  and style are the same, inside the same approved change; the card names the
+  deck's slides this touches. Default `true`. The size starts at the one most
+  of the deck's titles there have, at most the layout's, and steps down until
+  every new title fits. The deck's titles follow it only down, never to a
+  larger size, and keep a place the user moved them to. Slides the same change
+  edits or re-lays, titles whose runs mix sizes, and the deck's titles in a
+  typeface the pane has no measures for are left as they are.
+- `title_group_min_share_permille`: how far a group follows its longest title
+  down, 1 to 1000. Default 800. A title that needs less keeps a size of its own
+  and is reported as an outlier.
+- `title_size_spread_tenth_pt`: sizes that differ by at most this many tenths
+  of a point count as the same, 0 to 1000. Default 5.
+- `title_position_tenth_pt`: boxes that differ by at most this many tenths of a
+  point at their anchored edge, left edge and width count as the same place,
+  0 to 7200. Default 22.
+- `slides_compared`: the deck's slides the evening-out reads at most, 1 to
+  5000. Default 300.
+- `face_factors`: typefaces by name that the pane's own table does not know,
+  such as a brand font, or whose measures it overrides, each in per mille:
+  `width_permille` (how wide it sets regular text against Arial, 500 to 2000),
+  `bold_width_permille` (bold text; unset, the table's value, else
+  `width_permille`) and `line_height_permille` (a single-spaced line's height
+  per point of size, 800 to 2500). Names match case-insensitively, with weight
+  words such as "Semibold" taken off. The design tools have no such setting:
+  they measure a typeface they do not know at their widest width and lines of
+  1.2 times the size, so text they fitted in an undeclared typeface is judged
+  the same way here.
+
+**Default value:** `{}`
+
+**Type:** `object`
+
+**Example:**
+
+```toml
+[integrations.ms_office.addin.default_settings.powerpoint_fit]
+min_title_pt = 18
+min_text_pt = 9
+
+[integrations.ms_office.addin.default_settings.powerpoint_fit.face_factors."Fictive Sans"]
+width_permille = 1040
+bold_width_permille = 1080
+line_height_permille = 1200
 ```
 
 ##### `integrations.ms_office.addin.default_settings.powerpoint_layout_roles`

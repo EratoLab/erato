@@ -820,6 +820,60 @@ fn test_config_with_powerpoint_layout_role_weight_out_of_range_is_invalid() {
     }
 }
 
+const POWERPOINT_FIT: &str = "[integrations.ms_office.addin.default_settings.powerpoint_fit]";
+
+#[test]
+fn test_config_with_powerpoint_fit() {
+    let config = ms_office_addin_config_from_toml(&format!(
+        "{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_FIT}\nmin_title_pt = 18\nmin_text_pt = 9\nslack_lines = 0\neven_out = false\nslides_compared = 5000\n"
+    ));
+    let fit = &config
+        .integrations
+        .ms_office
+        .addin
+        .default_settings
+        .powerpoint_fit;
+    assert_eq!(fit.min_title_pt, Some(18));
+    assert_eq!(fit.min_text_pt, Some(9));
+    assert_eq!(fit.slack_lines, Some(0));
+    assert_eq!(fit.min_size_share_permille, None);
+    assert_eq!(fit.even_out, Some(false));
+    assert_eq!(fit.slides_compared, Some(5000));
+}
+
+#[test]
+fn test_config_with_powerpoint_fit_out_of_range_is_invalid() {
+    for (line, error) in [
+        (
+            "min_title_pt = 0",
+            "`powerpoint_fit.min_title_pt` must be between 1 and 400",
+        ),
+        (
+            "min_size_share_permille = 1001",
+            "`powerpoint_fit.min_size_share_permille` must be between 1 and 1000",
+        ),
+        (
+            "slack_lines = 21",
+            "`powerpoint_fit.slack_lines` must be between 0 and 20",
+        ),
+        (
+            "title_group_min_share_permille = 0",
+            "`powerpoint_fit.title_group_min_share_permille` must be between 1 and 1000",
+        ),
+        ("min_title = 20", "unknown field `min_title`"),
+    ] {
+        let config = format!("{MS_OFFICE_ADDIN_BASE}\n{POWERPOINT_FIT}\n{line}\n");
+        let panic =
+            std::panic::catch_unwind(|| ms_office_addin_config_from_toml(&config)).expect_err(line);
+        let message = panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()))
+            .unwrap_or_default();
+        assert!(message.contains(error), "{line}: {message}");
+    }
+}
+
 #[test]
 fn test_config_with_powerpoint_limits_out_of_range_is_invalid() {
     for (line, error) in [
@@ -5682,6 +5736,7 @@ fn test_runtime_configuration_captures_source_files_verbatim_in_order() {
 fn test_config_generation_rejects_zero_max_tool_calls_per_message() {
     let config = GenerationConfig {
         max_tool_calls_per_message: 0,
+        ..GenerationConfig::default()
     };
 
     let error = config
@@ -5692,6 +5747,23 @@ fn test_config_generation_rejects_zero_max_tool_calls_per_message() {
         error.to_string(),
         "generation.max_tool_calls_per_message must be greater than 0"
     );
+}
+
+#[test]
+fn test_config_generation_pictures_per_message() {
+    assert_eq!(GenerationConfig::default().pictures_per_message, 6);
+    for pictures_per_message in [0, 51] {
+        let error = GenerationConfig {
+            pictures_per_message,
+            ..GenerationConfig::default()
+        }
+        .validate()
+        .expect_err("pictures_per_message out of range should be rejected");
+        assert_eq!(
+            error.to_string(),
+            "generation.pictures_per_message must be between 1 and 50"
+        );
+    }
 }
 
 #[test]

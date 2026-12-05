@@ -429,7 +429,7 @@ describe("insert_slides with applyLayoutId null", () => {
     );
   });
 
-  it("lists the layouts an insert added to the master", async () => {
+  it("lists the layouts an insert added to the master as unused copies, with nothing to follow up", async () => {
     const { deck, download } = await openDeck();
     deck.insertAddsLayout = {
       id: "2147483690#7",
@@ -443,6 +443,9 @@ describe("insert_slides with applyLayoutId null", () => {
     expect(done.layoutsAdded).toEqual([
       { master: "Fictive Nordwind", layout: "Closing 1" },
     ]);
-    expect(done.needs_follow_up).toBe(true);
+    expect(done.warnings).toEqual([
+      "The inserted file added 1 layout to the master Fictive Nordwind that the new slides do not use; Office.js cannot remove layouts, but the user can delete unused ones in View > Slide Master.",
+    ]);
+    expect(done.needs_follow_up).toBe(false);
   });
 });

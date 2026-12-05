@@ -3,7 +3,7 @@ import {
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
 
-import type { PptxLayoutTwin } from "./powerpointPackage";
+import type { PptxBackground, PptxLayoutTwin } from "./powerpointPackage";
 
 /** Points, as Office.js and the file reader give boxes. */
 export interface Box {
@@ -47,6 +47,10 @@ export interface LayoutFrame {
   keepOut: (InchBox & { kind: string; idx?: number; text?: string })[];
   /** The target layout in OOXML values, so the design tools write its twin. */
   layout?: PptxLayoutTwin;
+  /** The layout's background, so the design tools judge contrast and pick inks against it. */
+  background?: PptxBackground;
+  /** The colour map scheme colours resolve through on the layout, where it is not the usual one. */
+  colorMap?: Record<string, string>;
 }
 
 export interface FramePlaceholder {
@@ -151,9 +155,9 @@ export const fitsDesignTools = (layout: PptxLayoutTwin) =>
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
 const area = (box: Box) => box.width * box.height;
-const widthOverlap = (a: Box, b: Box) =>
+export const widthOverlap = (a: Box, b: Box) =>
   Math.min(right(a), right(b)) - Math.max(a.left, b.left);
-const heightOverlap = (a: Box, b: Box) =>
+export const heightOverlap = (a: Box, b: Box) =>
   Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top);
 const taller = (a: Box, b: Box) => (b.height > a.height ? b : a);
 
@@ -192,7 +196,7 @@ function union(boxes: Box[]): Box {
   };
 }
 
-const sameBox = (a: Box, b: Box) =>
+export const sameBox = (a: Box, b: Box) =>
   Math.abs(a.left - b.left) <= SAME_BOX_PT &&
   Math.abs(a.top - b.top) <= SAME_BOX_PT &&
   Math.abs(a.width - b.width) <= SAME_BOX_PT &&
