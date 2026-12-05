@@ -236,3 +236,45 @@ export function pruneTrackedMentions(
   });
   return next.length === tracked.length ? tracked : next;
 }
+
+/**
+ * The text without every `@Name` that stands for `id`, each with one space
+ * beside it, the caret where the first one stood, and the tracked list for
+ * the new text: that id gone, and a mention pinned to an occurrence of its
+ * token still pinned to the same one. Null when the text holds none of them.
+ */
+export function removeMentionText(
+  text: string,
+  tracked: AssistantMention[],
+  id: string,
+): { text: string; caret: number; tracked: AssistantMention[] } | null {
+  const ranges = findMentionRanges(text, tracked);
+  const removed = ranges
+    .filter((range) => range.id === id)
+    .map(({ start, end }) =>
+      text[end] === " "
+        ? { start, end: end + 1 }
+        : start > 0 && text[start - 1] === " "
+          ? { start: start - 1, end }
+          : { start, end },
+    );
+  if (removed.length === 0) return null;
+  let next = text;
+  for (const cut of [...removed].reverse()) {
+    next = next.slice(0, cut.start) + next.slice(cut.end);
+  }
+  const shift = (position: number) =>
+    removed
+      .filter((cut) => cut.end <= position)
+      .reduce((total, cut) => total + cut.end - cut.start, 0);
+  const kept = tracked.flatMap((mention) => {
+    if (mention.id === id) return [];
+    if (mention.occurrence === undefined) return [mention];
+    const range = ranges.find((r) => r.id === mention.id);
+    if (!range) return [mention];
+    const token = text.slice(range.start, range.end);
+    const start = range.start - shift(range.start);
+    return [{ ...mention, occurrence: tokenOccurrence(next, token, start) }];
+  });
+  return { text: next, caret: removed[0].start, tracked: kept };
+}

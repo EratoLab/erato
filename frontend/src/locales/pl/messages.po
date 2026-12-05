@@ -3893,6 +3893,11 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "Czekaj na odpowiedź"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/AssistantPickRowParts.tsx
+msgid "chatInput.mentions.alreadyMentioned"
+msgstr "Już wspomniany"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantMentionPopover.tsx
 msgid "chatInput.mentions.browse"
 msgstr "Przeglądaj asystentów…"
@@ -4338,6 +4343,7 @@ msgstr ""
 #: src/components/ui/Chat/ComposerContext/composerContextStrings.ts
 #: src/components/ui/FileUpload/FilePreviewButton.tsx
 #: src/components/ui/Teams/TeamsTranscriptDetail.tsx
+#: src/lib/shell/composer/composerTexts.ts
 #: src/utils/attachmentLabels.ts
 msgid "common.remove"
 msgstr "Usuń"
