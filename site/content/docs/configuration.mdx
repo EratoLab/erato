@@ -234,7 +234,7 @@ Optional browser URLs for the light/dark application logos and assistant avatar,
 
 {/* erato_toml_config_key: frontend.favicon_path */}
 
-Local source for the browser favicon. Point this at a served PNG, ICO, or SVG. Erato serves the ICO, SVG, and 192 px touch PNG at separate stable URLs and uses the SVG for chat activity badges. A PNG source produces ICO frames at 16, 32, and 48 px.
+Local source for the browser favicon. Point this at a served PNG, ICO, or SVG. Erato serves the ICO, SVG, and 192 px touch PNG at separate stable URLs and uses the SVG for chat activity badges. A PNG source produces ICO frames at 16, 32, and 48 px. An ICO source is served unchanged. When a favicon file cannot be converted into another format, Erato uses the theme's other favicon file for that format (`favicon.svg` beside `favicon.ico`); without one, that format answers 404 and is not linked from the page.
 
 **Default value:** `/favicon.svg` (uses the theme favicon or the bundled default, with the existing ICO fallback)
 
