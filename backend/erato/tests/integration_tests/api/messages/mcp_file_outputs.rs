@@ -1933,8 +1933,6 @@ enum UploadPlace {
     Nowhere,
 }
 
-const REFUSED: &str = "Refused MCP file argument at '/files/0/data_base64'";
-
 async fn create_chat(server: &TestServer, token: &str) -> String {
     let response = server
         .post("/api/v1beta/me/chats")
@@ -1973,12 +1971,12 @@ async fn upload_template(server: &TestServer, token: &str, chat_id: &str) -> Str
 
 /// The model names an upload in a marked input of a call that runs at once
 /// or after the user approves it. Returns the arguments the server received,
-/// the tool row and the tool response the model got.
+/// the tool row, the tool response the model got and the named id.
 async fn upload_in_mcp_argument(
     pool: Pool<Postgres>,
     place: UploadPlace,
     approved: bool,
-) -> (Vec<Value>, Value, String) {
+) -> (Vec<Value>, Value, String, String) {
     const REQUEST: &str = "BUILD-FROM-TEMPLATE";
     const CALL_ID: &str = "call_template";
     let fixture = Fixture {
@@ -2127,7 +2125,7 @@ async fn upload_in_mcp_argument(
         .to_string();
     let arguments = fixture.arguments.lock().unwrap().clone();
     handle.abort();
-    (arguments, tool, response)
+    (arguments, tool, response, file_id)
 }
 
 fn template_base64() -> String {
@@ -2136,7 +2134,7 @@ fn template_base64() -> String {
     ))
 }
 
-fn assert_resolved((arguments, tool, response): (Vec<Value>, Value, String)) {
+fn assert_resolved((arguments, tool, response, _): (Vec<Value>, Value, String, String)) {
     assert_eq!(
         arguments,
         vec![json!({"files": [{"data_base64": template_base64()}]})]
@@ -2145,14 +2143,14 @@ fn assert_resolved((arguments, tool, response): (Vec<Value>, Value, String)) {
     assert!(response.contains(MARKER), "{response}");
 }
 
-fn assert_refused((arguments, tool, response): (Vec<Value>, Value, String)) {
+fn assert_refused((arguments, tool, response, file_id): (Vec<Value>, Value, String, String)) {
+    let refusal = format!(
+        "Failed to call MCP tool: Refused MCP file argument at '/files/0/data_base64': erato-file://{file_id} is not a file the user can read. Use a file reference from this chat: an uploaded file or one a tool result listed."
+    );
     assert!(arguments.is_empty(), "the server must not be called");
     assert_eq!(tool["status"], "error", "{tool}");
-    assert!(
-        tool["output"]["error"].as_str().unwrap().contains(REFUSED),
-        "{tool}"
-    );
-    assert!(response.contains(REFUSED), "{response}");
+    assert_eq!(tool["output"]["error"], refusal.as_str(), "{tool}");
+    assert!(response.contains(&refusal), "{response}");
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
