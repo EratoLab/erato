@@ -141,7 +141,7 @@ export interface ChatInputAddMenuProps {
   className?: string;
   /** The host app's system menu for the same rows; see AnchoredPopover. */
   nativeMenu?: NativeMenu;
-  /** Drawn in the trigger's box, under the same positioned wrapper. */
+  /** Drawn in the trigger's box: the two share a positioned wrapper. */
   triggerOverlay?: React.ReactNode;
 }
 
@@ -637,7 +637,7 @@ export function ChatInputAddMenu({
       // Size, radius, hover and disabled states all come from
       // `variant="icon-only"`; the selected tools show as chips beside it.
       trigger={(triggerProps) => (
-        <>
+        <span className="relative inline-flex">
           {triggerOverlay}
           <Button
             {...triggerProps}
@@ -667,7 +667,7 @@ export function ChatInputAddMenu({
               )
             }
           />
-        </>
+        </span>
       )}
     >
       <PopoverChrome dataUi="chat-input-add-menu-content">

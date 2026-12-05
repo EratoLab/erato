@@ -106,20 +106,14 @@ export interface ChatInputAddControlsProps {
 }
 
 /**
- * The file input lies on the "+", unseen and untouchable: WebKit on iOS opens
- * its photo, camera and files menu from the input's own box when that is on
- * screen, and from the page's last touch otherwise. A pick from the app's
- * system menu touches no page at all, so a hidden input left that menu at
- * some earlier tap.
+ * The file input lies on the "+", unseen and untouchable. Newer WebKit (main
+ * since 2026-09) opens its photo, camera and files menu from the input's own
+ * box when that is on screen; iOS 27.2 and the dropzone's clipped pixel use
+ * the page's last touch instead. Replaces the dropzone's whole hiding style.
  */
 const OVER_THE_TRIGGER: CSSProperties = {
   position: "absolute",
   inset: 0,
-  width: "100%",
-  height: "100%",
-  margin: 0,
-  padding: 0,
-  border: 0,
   opacity: 0,
   pointerEvents: "none",
 };
@@ -275,6 +269,8 @@ export function ChatInputAddControls({
             <div {...dropzoneRootProps({ className: "contents" })}>
               <input
                 {...dropzoneInputProps({ style: OVER_THE_TRIGGER })}
+                // The menu's own row uploads; the "+" keeps its own label.
+                aria-hidden="true"
                 aria-label={t({
                   id: "fileUpload.disk.ariaLabel",
                   message: "Upload files from disk",

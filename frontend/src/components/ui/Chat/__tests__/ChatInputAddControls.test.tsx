@@ -106,10 +106,11 @@ describe("ChatInputAddControls", () => {
     const input = screen.getByLabelText("Upload files from disk");
     const trigger = screen.getByTestId("chat-input-add-menu-trigger");
     expect(input.parentElement?.parentElement).toBe(trigger.parentElement);
+    expect(trigger.parentElement).toHaveClass("relative");
+    expect(input).toHaveAttribute("aria-hidden", "true");
     expect(input).toHaveStyle({
       position: "absolute",
-      width: "100%",
-      height: "100%",
+      inset: "0",
       opacity: "0",
       pointerEvents: "none",
     });
