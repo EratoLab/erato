@@ -788,7 +788,7 @@ describe("powerpoint_apply_changes", () => {
       status: "applied",
       needs_follow_up: true,
       warnings: [
-        "The inserted file added 1 layout to the master Aurelis; Office.js cannot remove layouts.",
+        "The inserted file added 1 layout to the master Aurelis that the new slides do not use; Office.js cannot remove layouts, but the user can delete unused ones in View > Slide Master.",
       ],
       layoutsAdded: [{ master: "Aurelis", layout: "DEFAULT" }],
       leftOff: [{ slide: 2, name: "Subline 2", type: "Body" }],

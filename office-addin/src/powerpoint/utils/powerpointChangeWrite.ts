@@ -986,6 +986,7 @@ async function verify(
   const strangers = order.filter((slideId) => !known.has(slideId));
   let unsure = false;
   let finalLanded = false;
+  let layoutMissed = false;
   const intended = intendedOrder(
     live,
     placementsOf(ops),
@@ -1059,10 +1060,12 @@ async function verify(
               : "replaced";
         for (const { slideId, layout } of made) {
           const layoutOk = byId.get(slideId)?.layout.id === layout.id;
-          if (!layoutOk)
+          if (!layoutOk) {
+            layoutMissed = true;
             leftOut.push(
               `slide ${position(slideId)}: layout ${layout.name} not applied`,
             );
+          }
           changed.push(
             change === "replaced"
               ? `slide ${position(slideId)}: replaced, layout ${layoutName(slideId)}`
@@ -1305,10 +1308,16 @@ async function verify(
     if (grown > 0) {
       const name =
         layouts.find(({ master }) => master.id === masterId)?.master.name ?? "";
-      warnings.push(
-        `The inserted file added ${plural(grown, "layout")} to the master ${name}; Office.js cannot remove layouts.`,
-      );
-      followUp = true;
+      // With every new slide on its deck layout, the copies are unused and nothing is left to follow up.
+      if (layoutMissed) {
+        warnings.push(
+          `The inserted file added ${plural(grown, "layout")} to the master ${name}; Office.js cannot remove layouts.`,
+        );
+        followUp = true;
+      } else
+        warnings.push(
+          `The inserted file added ${plural(grown, "layout")} to the master ${name} that the new slides do not use; Office.js cannot remove layouts, but the user can delete unused ones in View > Slide Master.`,
+        );
     }
   }
 
