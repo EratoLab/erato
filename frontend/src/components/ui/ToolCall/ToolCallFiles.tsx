@@ -17,10 +17,16 @@ export const ToolCallFilesContext = createContext<ToolCallFilesValue | null>(
 );
 
 /**
- * The files a call returned, in its details. A message offers only the
- * documents of its answer, so an earlier version is reached here.
+ * The files a call returned, in its details. A message offers only the last
+ * version of a document, so an earlier one is reached here.
  */
-export const ToolCallFiles = ({ toolCallId }: { toolCallId?: string }) => {
+export const ToolCallFiles = ({
+  toolCallId,
+  className,
+}: {
+  toolCallId?: string;
+  className?: string;
+}) => {
   const value = useContext(ToolCallFilesContext);
   const fileIds = toolCallId ? value?.byCall.get(toolCallId) : undefined;
   if (!value || !fileIds || fileIds.length === 0) {
@@ -28,7 +34,7 @@ export const ToolCallFiles = ({ toolCallId }: { toolCallId?: string }) => {
   }
 
   return (
-    <div data-testid="tool-call-files">
+    <div data-testid="tool-call-files" className={className}>
       <div className="mb-2 text-xs font-medium text-theme-fg-secondary">
         {t({ id: "toolcall.files.title", message: "Files" })}
       </div>

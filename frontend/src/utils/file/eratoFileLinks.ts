@@ -44,17 +44,26 @@ export const eratoFileIdsIn = (value: unknown): string[] => {
   return [];
 };
 
+export interface NamedFile {
+  fileId: string;
+  /** Named by the bare id, as a client tool lists the files it uploaded. */
+  bare: boolean;
+}
+
 /**
- * Which of `fileIds` a tool call's output names, as an `erato-file://` link
- * or, as a client tool's file list does, by the bare id.
+ * Which of `fileIds` a tool call's output names, in order: as an
+ * `erato-file://` link or, as a client tool's file list does, by the bare id.
  */
 export const fileIdsNamedIn = (
   value: unknown,
   fileIds: ReadonlySet<string>,
-): string[] => {
+): NamedFile[] => {
   if (typeof value === "string") {
-    const fileId = eratoFileIdOf(value) ?? value;
-    return fileIds.has(fileId) ? [fileId] : [];
+    const linked = eratoFileIdOf(value);
+    if (linked !== null) {
+      return fileIds.has(linked) ? [{ fileId: linked, bare: false }] : [];
+    }
+    return fileIds.has(value) ? [{ fileId: value, bare: true }] : [];
   }
   if (Array.isArray(value)) {
     return value.flatMap((item) => fileIdsNamedIn(item, fileIds));

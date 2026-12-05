@@ -30,6 +30,10 @@ import {
 } from "@/hooks/audio/shellVoiceAudio";
 import { useClientToolFileApprovalStore } from "@/hooks/chat/store/clientToolFileApprovalStore";
 import {
+  clearSidecarLocalTrace,
+  recordSidecarLocalTrace,
+} from "@/lib/desktopSidecar/localTraceStore";
+import {
   askForReviewAgain,
   markReviewEnded,
   markTaskReviewEnded,
@@ -3774,7 +3778,7 @@ describe("the documents a tool call returned", () => {
     {
       content_type: "tool_use",
       tool_call_id: id,
-      tool_name: "render_deck",
+      tool_name: "render",
       status: "success",
       input: {},
       output: { files: [{ fileReference: `erato-file://${file.id}` }] },
@@ -3806,5 +3810,39 @@ describe("the documents a tool call returned", () => {
     expect(onFileLinkPreview).toHaveBeenCalledWith(
       expect.objectContaining({ id: draft.id }),
     );
+  });
+
+  it("lists a client tool's fetched files above its on-device steps", () => {
+    const toolCallId = "sidecar-call";
+    recordSidecarLocalTrace(toolCallId, {
+      steps: [{ sequence: 0, id: "buildIndex", status: "ok" }],
+    });
+    try {
+      renderWithQueryClient(
+        <MessageContent
+          messageId="message-1"
+          content={[
+            {
+              content_type: "tool_use",
+              tool_call_id: toolCallId,
+              tool_name: "search_sidecar_mailbox",
+              status: "success",
+              input: {},
+              output: { files: [{ fileId: draft.id }] },
+            } as unknown as ContentPart,
+            { content_type: "text_file_pointer", file_upload_id: draft.id },
+            ...textContent("Found it."),
+          ]}
+          filesById={{ [draft.id]: draft }}
+        />,
+      );
+
+      expect(screen.getByTestId("sidecar-trace")).toBeInTheDocument();
+      expect(screen.getByTestId("tool-call-files")).toHaveTextContent(
+        "draft.pptx",
+      );
+    } finally {
+      clearSidecarLocalTrace(toolCallId);
+    }
   });
 });

@@ -449,11 +449,14 @@ const PlainToolUseStep = ({
 
   const payload =
     toolCallId && hasTrace ? (
-      <SidecarLocalTraceSubtree
-        toolCallId={toolCallId}
-        toolName={toolName}
-        output={part.output}
-      />
+      <>
+        <ToolCallFiles toolCallId={toolCallId} className="pt-2" />
+        <SidecarLocalTraceSubtree
+          toolCallId={toolCallId}
+          toolName={toolName}
+          output={part.output}
+        />
+      </>
     ) : part.input != null || part.output != null ? (
       <div className="space-y-3 py-2">
         <ToolCallFiles toolCallId={toolCallId} />

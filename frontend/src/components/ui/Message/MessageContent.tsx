@@ -9,6 +9,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 
+import { toolCallFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import { ReminderConfirmationCard } from "@/components/ui/Scheduled/ReminderConfirmationCard";
 import { reminderConfirmationOf } from "@/components/ui/Scheduled/reminderConfirmation";
@@ -78,7 +79,6 @@ import {
   eratoFileIdOf,
   eratoFileIdsIn,
   eratoFileIdsInText,
-  fileIdsNamedIn,
 } from "@/utils/file/eratoFileLinks";
 import { FileTypeUtil } from "@/utils/fileTypes";
 
@@ -1804,27 +1804,10 @@ export const MessageContent = memo(function MessageContent({
 
   // The documents each call returned; its images show in the message. Keyed
   // by value, as above: the trace reads it through a context.
-  const toolCallFileIdsKey = React.useMemo(() => {
-    const fileIds = new Set(
-      content.flatMap((part) =>
-        part.content_type === "text_file_pointer" ? [part.file_upload_id] : [],
-      ),
-    );
-    if (fileIds.size === 0) {
-      return "[]";
-    }
-    const byCall: [string, string[]][] = [];
-    content.forEach((part) => {
-      if (part.content_type !== "tool_use" || !part.tool_call_id) {
-        return;
-      }
-      const named = [...new Set(fileIdsNamedIn(part.output, fileIds))];
-      if (named.length > 0) {
-        byCall.push([part.tool_call_id, named]);
-      }
-    });
-    return JSON.stringify(byCall);
-  }, [content]);
+  const toolCallFileIdsKey = React.useMemo(
+    () => JSON.stringify([...toolCallFileIds(content)]),
+    [content],
+  );
   const toolCallFiles = React.useMemo<ToolCallFilesValue>(
     () => ({
       byCall: new Map(JSON.parse(toolCallFileIdsKey) as [string, string[]][]),
