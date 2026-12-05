@@ -4212,9 +4212,10 @@ pub struct GenerationConfig {
     // Defaults to 15.
     #[serde(default = "default_max_tool_calls_per_message")]
     pub max_tool_calls_per_message: u32,
-    // Pictures tool results may show the model while it generates one assistant message:
-    // design-tool previews and the PowerPoint pane's slide pictures share it. Pictures past it
-    // reach the model as a line naming this setting.
+    // Pictures tool results may show the model while it generates one assistant message, from
+    // every tool together: design-tool previews, the PowerPoint pane's slide pictures, charts and
+    // generated images; the user's own attachments do not count. Pictures past it reach the model
+    // as a line naming this setting.
     //
     // Defaults to 6.
     #[serde(default = "default_pictures_per_message")]

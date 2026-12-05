@@ -439,6 +439,9 @@ pub struct TurnConsumption {
     /// `generation.pictures_per_message`; a resumed answer counts on from it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tool_pictures: u32,
+    /// Tool pictures held back past that budget, which a resumed answer keeps held back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_pictures_withheld: Vec<Uuid>,
     /// The user asked for a change on a chained apply's card: the next one
     /// asks even under a standing Always.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

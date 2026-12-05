@@ -723,9 +723,11 @@ pub(crate) fn resolve_directive_markers_with_config(
 
 #[cfg(test)]
 mod tool_picture_tests {
-    use super::{Attachment, ToolPictures};
+    use super::{Attachment, AttachmentSlot, ToolPictures, picture_budget};
     use crate::models::message::{ContentPart, ContentPartText};
+    use crate::services::client_operations::TurnConsumption;
     use crate::services::file_context::Coverage;
+    use sea_orm::prelude::Uuid;
 
     fn picture(id: &str) -> Attachment {
         Attachment {
@@ -745,27 +747,71 @@ mod tool_picture_tests {
         }
     }
 
+    fn slot(id: Uuid) -> AttachmentSlot {
+        AttachmentSlot {
+            requested_in_full: false,
+            id,
+            start: 0,
+            len: 1,
+            withheld: false,
+        }
+    }
+
+    fn parked_and_resumed(parked: TurnConsumption) -> TurnConsumption {
+        serde_json::from_value(serde_json::to_value(&parked).unwrap()).unwrap()
+    }
+
     #[test]
     fn a_resumed_answer_counts_only_the_pictures_it_showed() {
-        let mut pictures = ToolPictures::new(6, 0);
+        let mut pictures = ToolPictures::new(6, 6, 0, Vec::new());
         let mut png = picture("chart");
         let mut svg = picture("diagram");
         svg.filename = "diagram.svg".into();
         svg.image = None;
         pictures.admit(&mut svg);
         pictures.admit(&mut png);
-        let parked = crate::services::client_operations::TurnConsumption {
+        let resumed = parked_and_resumed(TurnConsumption {
             tool_pictures: pictures.shown(),
             ..Default::default()
-        };
-        let resumed: crate::services::client_operations::TurnConsumption =
-            serde_json::from_value(serde_json::to_value(&parked).unwrap()).unwrap();
-        assert_eq!(ToolPictures::new(6, resumed.tool_pictures).shown(), 1);
+        });
+        assert_eq!(
+            ToolPictures::new(6, 6, resumed.tool_pictures, Vec::new()).shown(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_picture_held_back_before_a_park_stays_held_back_after_the_resume() {
+        let (shown, held) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut pictures = ToolPictures::new(1, 1, 0, Vec::new());
+        assert!(!pictures.plan(shown, None, &mut picture("a")));
+        assert!(pictures.plan(held, None, &mut picture("b")));
+        let resumed = parked_and_resumed(TurnConsumption {
+            tool_pictures: pictures.shown(),
+            tool_pictures_withheld: pictures.withheld(),
+            ..Default::default()
+        });
+        let mut pictures =
+            ToolPictures::new(1, 1, resumed.tool_pictures, resumed.tool_pictures_withheld);
+        let mut slots = vec![slot(shown), slot(held)];
+        assert!(pictures.hold_back(&mut slots));
+        assert!(!pictures.hold_back(&mut slots));
+        let mut replayed = [picture("a"), picture("b")];
+        let verdicts: Vec<_> = slots
+            .iter()
+            .zip(&mut replayed)
+            .map(|(slot, file)| pictures.plan(slot.id, Some(slot.withheld), file))
+            .collect();
+        assert_eq!(verdicts, [false, true]);
+        assert!(replayed[0].image.is_some());
+        assert!(replayed[1].image.is_none());
+        assert_eq!(pictures.shown(), 1);
+        assert!(pictures.plan(Uuid::new_v4(), None, &mut picture("c")));
     }
 
     #[test]
     fn pictures_past_the_answers_budget_are_left_out_with_the_setting_named() {
-        let mut pictures = ToolPictures::new(2, 1);
+        let mut pictures = ToolPictures::new(2, 2, 1, Vec::new());
         let mut first = picture("a");
         let mut second = picture("b");
         let mut text = picture("c");
@@ -779,8 +825,16 @@ mod tool_picture_tests {
         assert!(
             second
                 .reason
-                .contains("the most generation.pictures_per_message = 2 allows")
+                .contains("the most it may show under generation.pictures_per_message = 2")
         );
+    }
+
+    #[test]
+    fn the_picture_budget_grows_with_the_tool_call_budget_the_user_let_go_on() {
+        assert_eq!(picture_budget(6, 15, 15), 6);
+        assert_eq!(picture_budget(6, 15, 30), 12);
+        assert_eq!(picture_budget(5, 15, 16), 6);
+        assert_eq!(picture_budget(6, 15, 10), 6);
     }
 }
 
@@ -880,24 +934,75 @@ pub(crate) struct AttachmentSlot {
     withheld: bool,
 }
 
-/// Pictures tool results put in front of the model during one answer, design-tool previews and
-/// the PowerPoint pane's slide pictures alike, against `generation.pictures_per_message`.
+/// Pictures tool results put in front of the model during one answer, from every tool, against
+/// `generation.pictures_per_message`.
 pub(crate) struct ToolPictures {
+    setting: u32,
     limit: usize,
     shown: usize,
+    withheld: Vec<Uuid>,
+}
+
+/// The answer's picture budget grows with its tool-call budget where the user let it go on.
+pub(crate) fn picture_budget(per_message: u32, configured_calls: u32, effective_calls: u32) -> u32 {
+    if configured_calls == 0 || effective_calls <= configured_calls {
+        return per_message;
+    }
+    let grown =
+        (u64::from(per_message) * u64::from(effective_calls)).div_ceil(u64::from(configured_calls));
+    u32::try_from(grown).unwrap_or(u32::MAX).max(per_message)
 }
 
 impl ToolPictures {
-    pub(crate) fn new(limit: u32, shown: u32) -> Self {
+    pub(crate) fn new(setting: u32, limit: u32, shown: u32, withheld: Vec<Uuid>) -> Self {
         Self {
+            setting,
             limit: limit as usize,
             shown: shown as usize,
+            withheld,
         }
     }
 
     /// The pictures shown so far, which a parked answer keeps for its resume.
     pub(crate) fn shown(&self) -> u32 {
         u32::try_from(self.shown).unwrap_or(u32::MAX)
+    }
+
+    /// The pictures held back so far, which a parked answer keeps for its resume.
+    pub(crate) fn withheld(&self) -> Vec<Uuid> {
+        self.withheld.clone()
+    }
+
+    /// Marks the slots of pictures held back before a park, which a resume plans with their
+    /// images again; true where a slot needs replanning.
+    pub(crate) fn hold_back(&self, slots: &mut [AttachmentSlot]) -> bool {
+        let mut changed = false;
+        for slot in slots {
+            if !slot.withheld && self.withheld.contains(&slot.id) {
+                slot.withheld = true;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Whether the file goes in without its image: a slot's earlier verdict holds, a new picture
+    /// is counted.
+    fn plan(&mut self, id: Uuid, held: Option<bool>, file: &mut Attachment) -> bool {
+        match held {
+            Some(true) if file.image.is_some() => {
+                self.withhold(file);
+                true
+            }
+            Some(held) => held,
+            None => {
+                let held = self.admit(file);
+                if held {
+                    self.withheld.push(id);
+                }
+                held
+            }
+        }
     }
 
     /// Counts a new picture; past the budget it is left out and the file says why.
@@ -909,17 +1014,18 @@ impl ToolPictures {
             self.shown += 1;
             return false;
         }
-        withhold(file, self.limit);
+        self.withhold(file);
         true
     }
-}
 
-fn withhold(file: &mut Attachment, limit: usize) {
-    file.image = None;
-    file.coverage = Coverage::Unavailable;
-    file.reason = format!(
-        "Picture not shown: this answer already showed {limit} pictures from tools, the most generation.pictures_per_message = {limit} allows. Describe what you need from it in words, or look at it in a later answer."
-    );
+    fn withhold(&self, file: &mut Attachment) {
+        let (limit, setting) = (self.limit, self.setting);
+        file.image = None;
+        file.coverage = Coverage::Unavailable;
+        file.reason = format!(
+            "Picture not shown: this answer already showed {limit} pictures from tools, the most it may show under generation.pictures_per_message = {setting}. Describe what you need from it in words, or look at it in a later answer."
+        );
+    }
 }
 
 pub(crate) fn attachment_slots(
@@ -1008,15 +1114,7 @@ pub(crate) async fn replan_tool_attachments(
             load_attachment(app_state, id, ctx.as_ref()).await
         };
         file.requested_in_full = requested;
-        let held = match held {
-            Some(true) if file.image.is_some() => {
-                withhold(&mut file, pictures.limit);
-                true
-            }
-            Some(held) => held,
-            None => pictures.admit(&mut file),
-        };
-        withheld.push(held);
+        withheld.push(pictures.plan(id, held, &mut file));
         retrieval.observe(&file);
         file.retrieval_indicator = retrieval.indicator(&file);
         files.push(file);

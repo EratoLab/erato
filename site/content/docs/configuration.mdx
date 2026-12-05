@@ -173,11 +173,15 @@ max_tool_calls_per_message = 30
 {/* erato_toml_config_key: generation.pictures_per_message */}
 
 Pictures tool results may show the model while it generates one assistant
-message: design-tool previews and the PowerPoint pane's slide pictures count
-against the same budget. A picture past it reaches the model as a line that
-names this setting and its value, so a tool description needs no number. The
-user's own attachments do not count. An answer that resumes after an approval
-counts the pictures its tools showed before.
+message. Pictures from every tool count against the same budget: design-tool
+previews, the PowerPoint pane's slide pictures, charts and generated images.
+The user's own attachments do not count. A picture past it reaches the model
+as a line that names this setting and its value, so a tool description needs no
+number. An answer that resumes after an approval counts the pictures its tools
+showed before, and the pictures it held back stay held back. Where the user
+lets an answer go on past `max_tool_calls_per_message`, its picture budget
+grows in the same proportion. Keep the design tools' own
+`corrections.pictures_per_answer` at or below this value.
 
 **Default value:** `6`
 

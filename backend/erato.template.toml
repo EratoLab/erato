@@ -17,8 +17,9 @@ default_file_storage_provider = "seaweedfs"
 # [generation]
 # Maximum number of tool calls that may be executed while generating one assistant message (default: 15).
 # max_tool_calls_per_message = 15
-# Pictures tool results may show the model in one assistant message, design-tool previews and
-# PowerPoint slide pictures together (default: 6, 1-50).
+# Pictures tool results may show the model in one assistant message, from every tool together:
+# design-tool previews, PowerPoint slide pictures, charts, generated images. The user's own
+# attachments do not count (default: 6, 1-50).
 # pictures_per_message = 6
 
 [file_storage_providers.seaweedfs]
