@@ -8,6 +8,7 @@ import { powerpointLimit } from "./powerpointLimits";
 import {
   layoutTwin,
   readPptxFooterPart,
+  readPptxHiddenSlides,
   readPptxLayouts,
   readPptxSlideSummary,
 } from "./powerpointPackage";
@@ -47,8 +48,8 @@ const HDPHOTO =
   "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 
 const MAX_XML_PART_BYTES = 16 * 1024 * 1024;
-/** Slides whose footer is read for the declared footer, from the start of the deck. */
-const MAX_FOOTER_SLIDES = 200;
+/** Slides per master whose footers are read, hidden ones too, from the start of the deck. */
+export const MAX_FOOTER_SLIDES = 200;
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
 
 const TYPES = {
@@ -283,7 +284,7 @@ export interface MasterFooter {
   samples: string[];
   /** The footer texts only hidden slides carry. */
   hiddenOnly: string[];
-  /** The master's slides PowerPoint hides, by sldId. */
+  /** The slides PowerPoint hides, by sldId: the whole deck's, past the slides read for the footer. */
   hidden: string[];
   /** The line of the first visible slide with a title-slide title; null without one. */
   title: string | null;
@@ -326,6 +327,7 @@ async function readMasterFooter(
   presentation: PresentationParts,
   masterPart: string,
   layoutParts: readonly string[],
+  hidden: readonly string[],
 ): Promise<MasterFooter> {
   const parts = new Map<string, PptxFooterPart | null>();
   for (const part of [masterPart, ...layoutParts])
@@ -349,7 +351,6 @@ async function readMasterFooter(
   });
   const footers: SlideFooter[] = [];
   const dates: SlideFooter[] = [];
-  const hidden: string[] = [];
   let title: string | null = null;
   let read = 0;
   for (const entry of children(
@@ -369,7 +370,6 @@ async function readMasterFooter(
     read += 1;
     const slide = await readPptxSlideSummary(zip, rel.target).catch(() => null);
     if (!slide) continue;
-    if (slide.hidden) hidden.push(entry.getAttribute("id") ?? "");
     const find = (type: string) =>
       slide.placeholders.find((placeholder) => placeholder.type === type);
     for (const placeholder of slide.placeholders)
@@ -387,7 +387,7 @@ async function readMasterFooter(
     date: footerDecision(dates, dateSamples),
     samples,
     hiddenOnly: hiddenOnlyFooters(footers),
-    hidden,
+    hidden: [...hidden],
     title,
     contentFooter,
   };
@@ -401,6 +401,7 @@ export async function readDeclaredFooters(
   const presentation = await presentationParts(zip);
   const wanted = sldMasterIds && new Set(sldMasterIds);
   const footers = new Map<string, MasterFooter>();
+  const hidden = [...(await readPptxHiddenSlides(zip))];
   for (const entry of children(
     child(presentation.root, P, "sldMasterIdLst"),
     P,
@@ -431,6 +432,7 @@ export async function readDeclaredFooters(
         presentation,
         rel.target,
         layouts.map((layout) => layout.part),
+        hidden,
       ),
     );
   }
@@ -613,9 +615,13 @@ export async function buildTemplateFile(
     }
   }
   const layoutParts = new Set(layouts.map((layout) => layout.part));
-  const masterFooter = await readMasterFooter(zip, presentation, masterPart, [
-    ...layoutParts,
-  ]);
+  const masterFooter = await readMasterFooter(
+    zip,
+    presentation,
+    masterPart,
+    [...layoutParts],
+    [...(await readPptxHiddenSlides(zip))],
+  );
   const footer = packageFooter(masterFooter.footer);
   const hiddenFooters = masterFooter.hiddenOnly
     .filter((text) => text.length <= powerpointLimit("characters_per_footer"))

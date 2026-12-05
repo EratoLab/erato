@@ -14,6 +14,7 @@ import {
   normalizePowerPointText,
   readEach,
 } from "./powerpointShapeRead";
+import { MAX_FOOTER_SLIDES } from "./powerpointTemplateFile";
 
 import type {
   DeckFooter,
@@ -28,9 +29,6 @@ export const LEFT_OFF_WHEN_EMPTY = new Set([
   "VerticalBody",
   "Subtitle",
 ]);
-
-/** Slides per master whose footers are read, from the start of the deck. */
-const MAX_FOOTER_SLIDES = 200;
 
 export interface MasterFooters {
   decision: FooterDecision;
@@ -63,6 +61,25 @@ export interface DeckFooterFacts {
   >;
 }
 
+/**
+ * The slides whose footers tell their master's: its first `MAX_FOOTER_SLIDES` slides in deck order,
+ * hidden ones too, as the presentation file is read, less the hidden ones.
+ */
+export function footerEvidence<T extends { slideMaster: { id: string } }>(
+  slides: readonly T[],
+  masterIds: ReadonlySet<string>,
+  hidden: (slide: T) => boolean,
+): T[] {
+  const counted = new Map<string, number>();
+  return slides.filter((slide) => {
+    const master = slide.slideMaster.id;
+    const seen = counted.get(master) ?? 0;
+    if (!masterIds.has(master) || seen >= MAX_FOOTER_SLIDES) return false;
+    counted.set(master, seen + 1);
+    return !hidden(slide);
+  });
+}
+
 export const noDeckFooters = (): DeckFooters => ({
   masters: new Map(),
   anchors: new Map(),
@@ -87,15 +104,7 @@ export async function readDeckFooters(
     await context.sync();
     const hidden = (slide: PowerPoint.Slide) =>
       !facts || facts.hidden.has(officeFileId(slide.id) ?? "");
-    const counted = new Map<string, number>();
-    const evidence = slides.items.filter((slide) => {
-      const master = slide.slideMaster.id;
-      const seen = counted.get(master) ?? 0;
-      if (!masterIds.has(master) || seen >= MAX_FOOTER_SLIDES || hidden(slide))
-        return false;
-      counted.set(master, seen + 1);
-      return true;
-    });
+    const evidence = footerEvidence(slides.items, masterIds, hidden);
     const read = [
       ...new Set([
         ...evidence,

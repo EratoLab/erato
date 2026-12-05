@@ -1585,6 +1585,26 @@ export async function readPptxSlideLayouts(
 
 const isHiddenSlide = (root: Element) => isFalse(root.getAttribute("show"));
 
+/**
+ * The sldIds of every slide PowerPoint hides, from each slide's root tag: a scan of the whole deck
+ * that parses no slide.
+ */
+export async function readPptxHiddenSlides(
+  zip: OfficeZip,
+): Promise<Set<string>> {
+  const hidden = new Set<string>();
+  for (const { sldId, part } of await readPptxSlideList(zip)) {
+    if (!zip.has(part)) continue;
+    const text = await zip
+      .read(part, MAX_XML_PART_BYTES)
+      .then(officeXmlText, () => "");
+    const root = /<(?:[\w.-]+:)?sld\b[^>]*>/.exec(text)?.[0] ?? "";
+    if (isFalse(/\sshow\s*=\s*["']([^"']*)["']/.exec(root)?.[1] ?? null))
+      hidden.add(sldId);
+  }
+  return hidden;
+}
+
 export async function readPptxSlide(
   zip: OfficeZip,
   part: string,

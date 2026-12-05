@@ -38,6 +38,7 @@ import {
   readPowerPointSelection,
   readPowerPointSlide,
 } from "../powerpointReads";
+import { MAX_FOOTER_SLIDES } from "../powerpointTemplateFile";
 
 import type {
   FakeDeck,
@@ -296,6 +297,26 @@ describe("the deck's footer", () => {
       "whether a slide is hidden",
     );
     expect(overview.deckFile).toContain("last saved");
+  });
+
+  it("marks a hidden slide past the slides read for the deck's footer", async () => {
+    const footers = Array.from(
+      { length: MAX_FOOTER_SLIDES + 3 },
+      () => "Fictive board",
+    );
+    host = installFakePowerPoint(
+      await exampleDeck(footers, [MAX_FOOTER_SLIDES + 1]),
+    );
+    const overview = ok(
+      await readPowerPointPresentation(on("Mac"), {
+        startSlide: MAX_FOOTER_SLIDES,
+      }),
+    );
+    expect(
+      (overview.slides as { position: number; hidden?: boolean }[])
+        .filter((row) => row.hidden)
+        .map((row) => row.position),
+    ).toEqual([MAX_FOOTER_SLIDES + 2]);
   });
 
   it("reports no deck footer where only hidden example slides carry one", async () => {
