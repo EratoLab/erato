@@ -40,6 +40,20 @@ async function build(
   return { result, zip, xml };
 }
 
+/** The copy's custom properties by name. */
+async function properties(zip: Awaited<ReturnType<typeof build>>["zip"]) {
+  if (!zip.has("docProps/custom.xml")) return {};
+  const root = parseOfficeXml(
+    new TextDecoder().decode(await zip.read("docProps/custom.xml", 1e6)),
+  ).documentElement;
+  return Object.fromEntries(
+    Array.from(root.getElementsByTagName("property")).map((property) => [
+      property.getAttribute("name"),
+      property.textContent,
+    ]),
+  );
+}
+
 describe("relativeTarget", () => {
   it("writes targets as PowerPoint does", () => {
     expect(
@@ -159,21 +173,20 @@ describe("buildTemplateFile", () => {
     });
   });
 
-  it("declares the footer most slides on the master carry, and writes it into the copy's footers", async () => {
-    const { result, xml } = await build(await templateDeck());
+  it("declares the footer most slides on the master carry, and leaves the copy's footers their own text", async () => {
+    const { result, zip, xml } = await build(await templateDeck());
     expect(result.footer).toBe("Fictive board · Q3");
-    const custom = (await xml("docProps/custom.xml")).documentElement;
-    const property = custom.getElementsByTagName("property")[0];
-    expect(property.getAttribute("name")).toBe("deck.footer");
-    expect(property.textContent).toBe("Fictive board · Q3");
+    expect(await properties(zip)).toEqual({
+      "deck.footer": "Fictive board · Q3",
+    });
+    // The design tools take a layout's own footer text for a sample, never for the deck's footer.
     for (const part of [
       "ppt/slideMasters/slideMaster1.xml",
-      "ppt/slideLayouts/slideLayout1.xml",
       "ppt/slideLayouts/slideLayout2.xml",
     ]) {
       const text = new XMLSerializer().serializeToString(await xml(part));
-      expect(text).toContain("Fictive board · Q3");
-      expect(text).not.toContain("Presentation title");
+      expect(text).toContain("Presentation title");
+      expect(text).not.toContain("Fictive board · Q3");
     }
   });
 
@@ -197,40 +210,22 @@ describe("buildTemplateFile", () => {
     }
   });
 
-  it("empties the copy's footers and declares none where the master's slides carry none", async () => {
-    const { result, zip, xml } = await build(
-      await templateDeck({ footers: [null, " ", null] }),
-    );
-    expect(result.footer).toBeNull();
-    expect(zip.has("docProps/custom.xml")).toBe(false);
-    const master = new XMLSerializer().serializeToString(
-      await xml("ppt/slideMasters/slideMaster1.xml"),
-    );
-    expect(master).not.toContain("Presentation title");
-    const rels = new TextDecoder().decode(await zip.read("_rels/.rels", 1e6));
-    expect(rels).not.toContain("custom-properties");
-  });
-
-  it("keeps the copy's footers where too few slides tell, the most common holds a field, or it is too long", async () => {
-    const keeps = async (deck: Uint8Array) => {
-      const { result, zip, xml } = await build(deck);
+  it("declares no footer where the slides carry none, too few tell, the most common holds a field, or it is too long", async () => {
+    const declaresNone = async (deck: Uint8Array) => {
+      const { result, zip } = await build(deck);
       expect(result.footer).toBeNull();
       expect(zip.has("docProps/custom.xml")).toBe(false);
-      expect(
-        new XMLSerializer().serializeToString(
-          await xml("ppt/slideLayouts/slideLayout1.xml"),
-        ),
-      ).toContain("Presentation title");
     };
-    await keeps(await templateDeck({ footers: [null] }));
-    await keeps(
+    await declaresNone(await templateDeck({ footers: [null, " ", null] }));
+    await declaresNone(await templateDeck({ footers: [null] }));
+    await declaresNone(
       await templateDeck({
         footers: ["12/4/2026", "12/4/2026", "12/4/2026"],
         fieldFooters: [0, 1, 2],
       }),
     );
     onTestFinished(setPowerPointLimits({ characters_per_footer: 10 }));
-    await keeps(await templateDeck());
+    await declaresNone(await templateDeck());
   });
 
   it("replaces pictures above the size limit with a plain fill of the same format and name", async () => {
@@ -313,6 +308,65 @@ describe("buildTemplateFile", () => {
           .map((a) => a.value),
     ))
       expect(rels).toContain(`Id="${id}"`);
+  });
+
+  it("counts no hidden example slide or sample text, and names those texts for the design tools", async () => {
+    const { result, zip, xml } = await build(
+      await templateDeck({
+        footers: [
+          "Presentation title",
+          "Notes",
+          "Presentation\ntitle",
+          "Notes",
+          "",
+        ],
+        hiddenSlides: [0, 1, 2, 3],
+        slideLayouts: [
+          2147483650, 2147483650, 2147483650, 2147483650, 2147483649,
+        ],
+        subtitles: [null, null, null, null, ""],
+        titles: ["", "", "", "", ""],
+      }),
+    );
+    expect(result.masterFooter).toMatchObject({
+      decision: { kind: "keep" },
+      footer: { text: null, source: "none" },
+      hidden: ["256", "257", "258", "259"],
+    });
+    expect(result.footer).toBeNull();
+    expect(await properties(zip)).toEqual({
+      "deck.footer.hidden": "Presentation title\nNotes",
+    });
+    expect(
+      new XMLSerializer().serializeToString(
+        await xml("ppt/slideLayouts/slideLayout2.xml"),
+      ),
+    ).not.toContain("Notes");
+  });
+
+  it("takes the footer from the title slide's subtitle where the visible slides do not tell", async () => {
+    const { result, zip, xml } = await build(
+      await templateDeck({
+        footers: ["", "Notes"],
+        hiddenSlides: [1],
+        slideLayouts: [2147483649, 2147483650],
+        subtitles: ["  Fictive fleet review\nQ3 board", null],
+      }),
+    );
+    expect(result.masterFooter.footer).toEqual({
+      text: "Fictive fleet review",
+      source: "title slide",
+    });
+    expect(result.footer).toBe("Fictive fleet review");
+    expect(await properties(zip)).toEqual({
+      "deck.footer": "Fictive fleet review",
+      "deck.footer.hidden": "Notes",
+    });
+    expect(
+      new XMLSerializer().serializeToString(
+        await xml("ppt/slideLayouts/slideLayout2.xml"),
+      ),
+    ).toContain("Presentation title");
   });
 
   it("builds the second master alone when asked", async () => {

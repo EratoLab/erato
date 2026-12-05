@@ -1,4 +1,4 @@
-import { footerDecision } from "./powerpointFooterRule";
+import { deckFooter, footerDecision, footerKey } from "./powerpointFooterRule";
 import { FOOTER_KINDS } from "./powerpointLayoutFrame";
 import { placeholdersOf, readShapes } from "./powerpointLayouts";
 import { runPowerPoint } from "./powerpointRun";
@@ -8,7 +8,12 @@ import {
   readEach,
 } from "./powerpointShapeRead";
 
-import type { FooterDecision, SlideFooter } from "./powerpointFooterRule";
+import type {
+  DeckFooter,
+  FooterDecision,
+  SlideFooter,
+} from "./powerpointFooterRule";
+import type { MasterFooter } from "./powerpointTemplateFile";
 
 /** Placeholder types a created slide leaves off where nothing fills them. */
 export const LEFT_OFF_WHEN_EMPTY = new Set([
@@ -22,6 +27,8 @@ const MAX_FOOTER_SLIDES = 200;
 
 export interface MasterFooters {
   decision: FooterDecision;
+  /** The deck's footer by the footer source rule; absent where the file was not read. */
+  footer?: DeckFooter;
   /** The footer, date and slide-number types (Office.js wording) the master's slides carry with text. */
   carried: string[];
 }
@@ -29,9 +36,25 @@ export interface MasterFooters {
 export interface DeckFooters {
   /** By master id. */
   masters: Map<string, MasterFooters>;
-  /** By slide id, for the slides new ones follow: its master and footer, null where it carries none. */
+  /**
+   * By slide id, for the slides new ones follow: its master and footer, null where it carries none,
+   * is hidden, or shows a sample text.
+   */
   anchors: Map<string, { masterId: string; footer: string | null }>;
 }
+
+/** What only the presentation file tells: Office.js does not say which slides are hidden. */
+export interface DeckFooterFacts {
+  /** Hidden slides by sldId, the number before "#" in an Office.js slide id. */
+  hidden: ReadonlySet<string>;
+  /** By Office.js master id. */
+  masters: ReadonlyMap<
+    string,
+    Pick<MasterFooter, "samples" | "title" | "contentFooter">
+  >;
+}
+
+const sldIdOf = (slideId: string) => /^(\d+)(?:#|$)/.exec(slideId)?.[1] ?? "";
 
 export const noDeckFooters = (): DeckFooters => ({
   masters: new Map(),
@@ -39,12 +62,14 @@ export const noDeckFooters = (): DeckFooters => ({
 });
 
 /**
- * Each master's footer decision from its live slides on layouts with a footer placeholder, the
- * footer kinds they carry, and the footers of the slides new ones follow.
+ * Each master's footer decision from its live visible slides on layouts with a footer placeholder,
+ * the footer kinds they carry, and the footers of the slides new ones follow. Without `facts` no
+ * slide tells, as hidden ones cannot be told apart.
  */
 export async function readDeckFooters(
   masterIds: ReadonlySet<string>,
   anchorIds: ReadonlySet<string>,
+  facts: DeckFooterFacts | null,
   timeoutMs?: number,
 ): Promise<DeckFooters> {
   if (masterIds.size === 0) return noDeckFooters();
@@ -53,11 +78,14 @@ export async function readDeckFooters(
       "items/id,items/slideMaster/id,items/layout/id",
     );
     await context.sync();
+    const hidden = (slide: PowerPoint.Slide) =>
+      !facts || facts.hidden.has(sldIdOf(slide.id));
     const counted = new Map<string, number>();
     const evidence = slides.items.filter((slide) => {
       const master = slide.slideMaster.id;
       const seen = counted.get(master) ?? 0;
-      if (!masterIds.has(master) || seen >= MAX_FOOTER_SLIDES) return false;
+      if (!masterIds.has(master) || seen >= MAX_FOOTER_SLIDES || hidden(slide))
+        return false;
       counted.set(master, seen + 1);
       return true;
     });
@@ -137,36 +165,63 @@ export async function readDeckFooters(
       const carried = Object.keys(FOOTER_KINDS).filter((type) =>
         own.some((slide) => !!kinds.get(slide.id)?.get(type)),
       );
-      footers.masters.set(id, { decision: footerDecision(told), carried });
+      const file = facts?.masters.get(id);
+      const decision = footerDecision(told, file?.samples);
+      footers.masters.set(id, {
+        decision,
+        ...(file
+          ? { footer: deckFooter(decision, file.title, file.contentFooter) }
+          : {}),
+        carried,
+      });
     }
-    for (const slide of read)
-      if (anchorIds.has(slide.id))
-        footers.anchors.set(slide.id, {
-          masterId: slide.slideMaster.id,
-          footer: kinds.get(slide.id)?.get("Footer") || null,
-        });
+    for (const slide of read) {
+      if (!anchorIds.has(slide.id)) continue;
+      const footer = kinds.get(slide.id)?.get("Footer");
+      const sample = facts?.masters
+        .get(slide.slideMaster.id)
+        ?.samples.some(
+          (text) => footer && footerKey(text) === footerKey(footer),
+        );
+      footers.anchors.set(slide.id, {
+        masterId: slide.slideMaster.id,
+        footer: !hidden(slide) && !sample ? footer || null : null,
+      });
+    }
     return footers;
   }, timeoutMs);
 }
 
+export type FooterPlan =
+  | { write: string; titleSlide?: true }
+  | { leaveOff: true }
+  | null;
+
 /**
- * A created slide's footer: the master's decided text, left off where its slides carry none, else
- * the footer of the slide it follows; null keeps PowerPoint's. A decision on a footer with a field
- * keeps PowerPoint's, as plain text would replace the field.
+ * A created slide's footer by the footer source rule: the text the master's visible slides carry.
+ * An inserted slide (`carried` its own footer text) keeps a footer it carries and otherwise stays
+ * as it is. An added slide where the slides do not tell takes the footer of the slide it follows,
+ * else the title slide's line, else is left off. A footer with a field, or a deck whose file was
+ * not read, keeps PowerPoint's (null).
  */
 export function footerPlan(
   footers: DeckFooters,
   masterId: string,
   anchorSlideId: string | null,
-): { write: string } | { leaveOff: true } | null {
+  carried?: string | null,
+): FooterPlan {
   const master = footers.masters.get(masterId);
-  if (!master) return null;
-  const { decision } = master;
-  if (decision.kind === "text") return { write: decision.text };
-  if (decision.kind === "none") return { leaveOff: true };
-  if (decision.field) return null;
-  const anchor = anchorSlideId ? footers.anchors.get(anchorSlideId) : undefined;
-  return anchor?.masterId === masterId && anchor.footer
-    ? { write: anchor.footer }
-    : null;
+  if (!master?.footer || master.footer.field || carried?.trim()) return null;
+  const { decision, footer } = master;
+  if (footer.source === "slides" && footer.text) return { write: footer.text };
+  if (carried !== undefined) return null;
+  const anchor =
+    decision.kind === "keep" && anchorSlideId
+      ? footers.anchors.get(anchorSlideId)
+      : undefined;
+  if (anchor?.masterId === masterId && anchor.footer)
+    return { write: anchor.footer };
+  return footer.text
+    ? { write: footer.text, titleSlide: true }
+    : { leaveOff: true };
 }

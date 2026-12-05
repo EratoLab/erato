@@ -5,16 +5,30 @@ export interface SlideFooter {
   text: string | null;
   /** The footer holds a field (a date, a slide number), so its text is not the footer's own. */
   field?: boolean;
+  /** A hidden slide, such as an example slide of a template: it never tells the deck's footer. */
+  hidden?: boolean;
 }
 
 /**
- * What a master's slides say a new slide's footer is: `text`, none, or nothing to go by ("keep":
- * too few slides, no majority, or a footer with a field), where PowerPoint's own footer stays.
+ * What a master's visible slides say a new slide's footer is: `text`, none (most carry an empty
+ * one), or nothing to go by ("keep": too few slides, no majority, or a footer with a field).
  */
 export type FooterDecision =
   | { kind: "text"; text: string }
   | { kind: "none" }
   | { kind: "keep"; field?: boolean };
+
+/**
+ * The deck's footer by the footer source rule, as the design interpreter applies it too (its
+ * footer-rule.js): the text most visible slides carry ("slides"), else the first line of the title
+ * slide's subtitle or title where a content layout shows a footer ("title slide"), else none.
+ */
+export interface DeckFooter {
+  text: string | null;
+  source: "slides" | "title slide" | "none";
+  /** The footer most visible slides carry holds a field, which stays as PowerPoint shows it. */
+  field?: true;
+}
 
 const collapse = (text: string) =>
   text
@@ -23,41 +37,135 @@ const collapse = (text: string) =>
     .join("\n")
     .trim();
 
+/** Footers compare on this: white space and line breaks collapsed, case ignored. */
+export const footerKey = (text: string) =>
+  text.replace(/\s+/g, " ").trim().toLowerCase();
+
 /**
- * The footer more than `footer_majority_percent` of the slides carry, slides without one counted,
- * once at least `footer_evidence_slides` slides tell; "none" where that share carries none.
+ * The footer more than `footer_majority_percent` of the visible slides carry, slides without one
+ * counted, once at least `footer_evidence_slides` slides tell; "none" where that share carries none.
+ * Hidden slides and footers that read as one of `samples` (the layouts' and master's own footer
+ * text) do not tell.
  */
-export function footerDecision(slides: readonly SlideFooter[]): FooterDecision {
+export function footerDecision(
+  slides: readonly SlideFooter[],
+  samples: readonly string[] = [],
+): FooterDecision {
+  const sample = new Set(samples.map(footerKey).filter(Boolean));
+  const told = slides.filter(
+    (slide) =>
+      !slide.hidden &&
+      (slide.field ||
+        slide.text === null ||
+        !sample.has(footerKey(slide.text))),
+  );
   if (
-    slides.length === 0 ||
-    slides.length < powerpointLimit("footer_evidence_slides")
+    told.length === 0 ||
+    told.length < powerpointLimit("footer_evidence_slides")
   )
     return { kind: "keep" };
   const groups = new Map<string, { count: number; decision: FooterDecision }>();
-  for (const slide of slides) {
+  for (const slide of told) {
     const text = slide.text === null ? "" : collapse(slide.text);
     const decision: FooterDecision = slide.field
       ? { kind: "keep", field: true }
       : text
         ? { kind: "text", text }
         : { kind: "none" };
-    const key = slide.field ? `field:${text}` : text ? `text:${text}` : "none";
+    const line = text.replace(/\s+/g, " ");
+    const key = slide.field ? `field:${line}` : text ? `text:${line}` : "none";
     const group = groups.get(key) ?? { count: 0, decision };
     group.count += 1;
     groups.set(key, group);
   }
   const share = powerpointLimit("footer_majority_percent");
   const winners = [...groups.values()]
-    .filter(({ count }) => count * 100 > share * slides.length)
+    .filter(({ count }) => count * 100 > share * told.length)
     .sort((a, b) => b.count - a.count);
   if (winners.length === 0 || winners[1]?.count === winners[0].count)
     return { kind: "keep" };
   return winners[0].decision;
 }
 
-/** The footer the design tools get: the decided text up to `characters_per_footer`, else none. */
-export const packageFooter = (decision: FooterDecision | undefined) =>
-  decision?.kind === "text" &&
-  decision.text.length <= powerpointLimit("characters_per_footer")
-    ? decision.text
+/** The footer texts hidden slides carry and no visible one does, white space collapsed. */
+export function hiddenOnlyFooters(slides: readonly SlideFooter[]): string[] {
+  const shown = new Set(
+    slides.flatMap((slide) =>
+      !slide.hidden && slide.text ? [footerKey(slide.text)] : [],
+    ),
+  );
+  const texts = new Map<string, string>();
+  for (const slide of slides) {
+    const key = slide.hidden && slide.text ? footerKey(slide.text) : "";
+    if (key && !shown.has(key) && !texts.has(key))
+      texts.set(key, slide.text!.replace(/\s+/g, " ").trim());
+  }
+  return [...texts.values()];
+}
+
+/**
+ * Rules 2 to 4 of the footer source rule: the text the visible slides decide; else `titleLine`
+ * (the title slide's subtitle or title) where `contentFooter` (a content layout shows a footer
+ * placeholder); else none.
+ */
+export function deckFooter(
+  decision: FooterDecision,
+  titleLine: string | null,
+  contentFooter: boolean,
+): DeckFooter {
+  if (decision.kind === "text")
+    return { text: decision.text, source: "slides" };
+  if (decision.kind === "keep" && decision.field)
+    return { text: null, source: "slides", field: true };
+  return titleLine && contentFooter
+    ? { text: titleLine, source: "title slide" }
+    : { text: null, source: "none" };
+}
+
+/** The deck's footer as the read tools and the template file report it. */
+export function deckFooterOut(footer: DeckFooter): {
+  text: string | null;
+  from: string;
+} {
+  const from =
+    footer.source === "title slide"
+      ? "the first line of the title slide's subtitle, else its title, as the visible slides carry no footer of their own; give a footer to change it"
+      : footer.source === "none"
+        ? "nothing: the visible slides carry no footer of their own and no title slide gives one; give a footer where slides need one"
+        : footer.field
+          ? "most of the visible slides carry a footer with a field, which stays as PowerPoint shows it"
+          : "the footer most of the visible slides carry";
+  return { text: footer.text, from };
+}
+
+/** The deck's date as the presentation read reports it. */
+export function deckDateOut(decision: FooterDecision): {
+  text: string | null;
+  field?: true;
+  from: string;
+} {
+  if (decision.kind === "text")
+    return {
+      text: decision.text,
+      from: "the date most of the visible slides show",
+    };
+  if (decision.kind === "keep" && decision.field)
+    return {
+      text: null,
+      field: true,
+      from: "most of the visible slides show the date field, which PowerPoint keeps current",
+    };
+  return {
+    text: null,
+    from:
+      decision.kind === "none"
+        ? "most of the visible slides show no date"
+        : "nothing: the visible slides do not tell",
+  };
+}
+
+/** The footer the design tools get: the deck's footer text up to `characters_per_footer`, else none. */
+export const packageFooter = (footer: DeckFooter | null | undefined) =>
+  footer?.text && footer.text.length <= powerpointLimit("characters_per_footer")
+    ? footer.text
     : null;

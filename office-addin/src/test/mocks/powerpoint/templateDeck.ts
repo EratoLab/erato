@@ -104,6 +104,12 @@ export interface TemplateDeckOptions {
   layouts?: TemplateDeckLayout[];
   /** Layout of each slide by sldLayoutId; the content layout where absent. */
   slideLayouts?: number[];
+  /** Slides (0-based) PowerPoint hides (show="0"), such as a template's example slides. */
+  hiddenSlides?: number[];
+  /** Subtitle text per slide; null or absent: no subtitle placeholder. */
+  subtitles?: (string | null)[];
+  /** Title text per slide in place of the default one. */
+  titles?: string[];
 }
 
 export const MASTER_1 = 2147483648;
@@ -441,17 +447,22 @@ export function templateDeckParts(
       0,
       layouts.findIndex((l) => l.sldLayoutId === layoutId),
     );
+    const subtitle = options.subtitles?.[i];
+    const show = options.hiddenSlides?.includes(i) ? ' show="0"' : "";
     text(
       `ppt/slides/slide${n}.xml`,
-      `<p:sld ${ROOT}><p:cSld>${tree([
+      `<p:sld ${ROOT}${show}><p:cSld>${tree([
         placeholder(
           2,
           "Title 1",
-          "title",
+          layouts[layoutIndex]?.type === "title" ? "ctrTitle" : "title",
           null,
           null,
-          `${SECRET_TEXTS[0]} ${n}`,
+          options.titles?.[i] ?? `${SECRET_TEXTS[0]} ${n}`,
         ),
+        ...(typeof subtitle === "string"
+          ? [placeholder(3, "Subtitle 2", "subTitle", 1, null, subtitle)]
+          : []),
         ...(footer === null
           ? []
           : options.fieldFooters?.includes(i)

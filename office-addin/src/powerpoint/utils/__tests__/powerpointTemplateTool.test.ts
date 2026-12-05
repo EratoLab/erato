@@ -135,7 +135,10 @@ describe("powerpoint_template_file", () => {
         master: { id: MASTER_1_ID, name: "Fictive Nordwind" },
         layouts: 5,
         mediaReplaced: [{ part: "ppt/media/image2.jpeg", bytes: 600 * 1024 }],
-        footerDeclared: true,
+        footer: {
+          text: "Fictive board · Q3",
+          from: "the footer most of the visible slides carry",
+        },
       },
     });
     expect(result).not.toHaveProperty("fileUploadIds");

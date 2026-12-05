@@ -21,9 +21,16 @@ import {
   sp,
   table,
 } from "../../../test/mocks/powerpoint/pptxFixture";
+import {
+  MASTER_1,
+  templateDeck,
+} from "../../../test/mocks/powerpoint/templateDeck";
 import { powerpointTierText } from "../powerpointFacet";
 import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
-import { SAVED_FILE_NOTE } from "../powerpointFileContent";
+import {
+  HIDDEN_SLIDE_FOOTERS,
+  SAVED_FILE_NOTE,
+} from "../powerpointFileContent";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import {
   POWERPOINT_READ_MAX_BYTES,
@@ -233,6 +240,99 @@ const byId = (shapes: PowerPointShapeOut[], id: string) =>
   shapes.find((shape) => shape.id === id)!;
 const bytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value)).length;
+
+describe("the deck's footer", () => {
+  /** A template's hidden example slides with sample footers, then the deck's own slides. */
+  async function exampleDeck(footers: string[], hiddenSlides: number[]) {
+    const master = `${MASTER_1}#4101`;
+    return {
+      slides: footers.map((footer, i) => ({
+        id: `${256 + i}#${i + 1}`,
+        layout: "Title and Content",
+        masterId: master,
+        master: "Fictive Nordwind",
+        shapes: [
+          {
+            id: "4",
+            type: "Placeholder",
+            role: "Footer",
+            top: 500,
+            left: 300,
+            text: footer,
+          },
+        ],
+      })),
+      file: {
+        bytes: await templateDeck({ photoBytes: 1000, footers, hiddenSlides }),
+      },
+    } satisfies FakeDeck;
+  }
+
+  it("marks hidden slides in the overview and reports one deck footer, which hidden slides and sample texts do not make", async () => {
+    host = installFakePowerPoint(
+      await exampleDeck(
+        [
+          "Presentation title",
+          "Notes",
+          "Presentation\ntitle",
+          "Notes",
+          "Fictive board",
+          "Fictive board",
+          "Fictive board",
+        ],
+        [0, 1, 2, 3],
+      ),
+    );
+    const overview = ok(await readPowerPointPresentation(on("Mac"), {}));
+    expect(
+      (overview.slides as { hidden?: boolean }[]).map((row) => !!row.hidden),
+    ).toEqual([true, true, true, true, false, false, false]);
+    expect(overview.deckFooter).toEqual({
+      text: "Fictive board",
+      from: "the footer most of the visible slides carry",
+    });
+    expect(overview.deckDate).toMatchObject({ text: null });
+    expect(overview.onlyInSlideReads).not.toContain(
+      "whether a slide is hidden",
+    );
+    expect(overview.deckFile).toContain("last saved");
+  });
+
+  it("reports no deck footer where only hidden example slides carry one", async () => {
+    host = installFakePowerPoint(
+      await exampleDeck(["Notes", "Notes", "Notes", ""], [0, 1, 2]),
+    );
+    const overview = ok(await readPowerPointPresentation(on("PC"), {}));
+    expect(overview.deckFooter).toEqual({
+      text: null,
+      from: expect.stringContaining("give a footer"),
+    });
+    expect(overview).not.toHaveProperty("deckFile");
+  });
+
+  it("says the deck footer is unknown where the overview gets no file", async () => {
+    host = installFakePowerPoint(deck());
+    const overview = ok(await readPowerPointPresentation(FULL, {}));
+    expect(overview.deckFooter).toEqual({ unknown: expect.any(String) });
+    expect(overview.onlyInSlideReads).toContain("whether a slide is hidden");
+    expect(host.fileOpens).toBe(0);
+  });
+
+  it("says a hidden slide's footer is not the deck's", async () => {
+    host = installFakePowerPoint(
+      await exampleDeck(["Notes", "Fictive board"], [0]),
+    );
+    const hidden = ok(
+      await readPowerPointSlide(on("PC"), { slideId: "256#1" }),
+    );
+    expect(hidden.slide).toMatchObject({
+      hidden: true,
+      footers: HIDDEN_SLIDE_FOOTERS,
+    });
+    const shown = ok(await readPowerPointSlide(on("PC"), { slideId: "257#2" }));
+    expect(shown.slide).not.toHaveProperty("footers");
+  });
+});
 
 describe("full tier: the one-slide export", () => {
   it("adds notes, the hidden flag, chart data and SmartArt text", async () => {

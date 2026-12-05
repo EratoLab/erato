@@ -36,7 +36,6 @@ import { readDeclaredFooters } from "./powerpointTemplateFile";
 import { placeholderCapacity } from "./powerpointTextFit";
 import { unknownFace } from "./powerpointTextMetrics";
 
-import type { FooterDecision } from "./powerpointFooterRule";
 import type { Box, LayoutFrame, Size, Zone } from "./powerpointLayoutFrame";
 import type {
   PptxLayout,
@@ -48,6 +47,7 @@ import type {
   PptxTheme,
 } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { MasterFooter } from "./powerpointTemplateFile";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -440,8 +440,8 @@ export interface LayoutAnalysis {
   zones: Zone[];
   /** The footer, date and slide-number types a slide added from it shows; [] where the file was not read. */
   shownFooters: string[];
-  /** What its master's slides in the file decide about a new slide's footer; null where not read. */
-  masterFooter: FooterDecision | null;
+  /** What its master's slides and layouts in the file say about the footer; null where not read. */
+  masterFooter: MasterFooter | null;
   notes: string[];
 }
 
@@ -502,8 +502,8 @@ async function readLiveLayouts(
 type FileLayouts =
   | {
       read: PptxLayouts;
-      /** By sldMasterId: what the master's slides in the file decide about a new slide's footer. */
-      footers: Map<string, FooterDecision>;
+      /** By sldMasterId: what the master's slides and layouts in the file say about the footer. */
+      footers: Map<string, MasterFooter>;
     }
   | { reason: string };
 
@@ -522,7 +522,7 @@ async function readFileLayouts(
       footers:
         masters.length > 0
           ? await readDeclaredFooters(zip, masters)
-          : new Map<string, FooterDecision>(),
+          : new Map<string, MasterFooter>(),
     }));
   } catch (error) {
     return { reason: powerpointFileFailure(error) };
@@ -704,7 +704,7 @@ function analyse(
   }
   // A frame's footer carries the deck's declared footer, never the layout's sample text, and its
   // date no literal text.
-  const declared = packageFooter(masterFooter ?? undefined);
+  const declared = packageFooter(masterFooter?.footer);
   const framed = placeholders.map(({ text, style: _style, ...placeholder }) =>
     placeholder.type === "Footer"
       ? { ...placeholder, ...(declared ? { text: declared } : {}) }

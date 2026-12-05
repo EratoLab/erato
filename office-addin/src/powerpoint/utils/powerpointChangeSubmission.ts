@@ -154,8 +154,11 @@ async function readDeckFileLayouts(
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
 function cardNotes(plans: readonly CreatedSlidePlan[]): CardNote[] {
   const notes: CardNote[] = [];
-  if (plans.some(({ footer }) => footer && "write" in footer))
-    notes.push("footer");
+  const written = plans.flatMap(({ footer }) =>
+    footer && "write" in footer ? [footer] : [],
+  );
+  if (written.some((footer) => !footer.titleSlide)) notes.push("footer");
+  else if (written.length > 0) notes.push("titleFooter");
   else if (plans.some(({ footer }) => footer && "leaveOff" in footer))
     notes.push("noFooter");
   if (plans.some(({ leftOff }) => leftOff)) notes.push("tidy");
@@ -226,8 +229,9 @@ function fitNotes(
 }
 
 /**
- * The live footers of the masters slides are created on, where the file says the slides' footer
- * holds a field: that one is kept, as plain text would replace the field.
+ * The live footers of the masters slides are created on, told apart from hidden slides and sample
+ * texts by the file; where the file says the slides' footer holds a field, that one is kept, as
+ * plain text would replace the field.
  */
 async function readCreatedFooters(
   ops: readonly DraftOp[],
@@ -241,18 +245,29 @@ async function readCreatedFooters(
       ? [op]
       : [],
   );
+  const read = new Map(
+    [...analyses.values()].flatMap((analysis) =>
+      analysis.masterFooter
+        ? [[analysis.master.id, analysis.masterFooter] as const]
+        : [],
+    ),
+  );
   const footers = await readDeckFooters(
     new Set(created.flatMap((op) => opLayouts(op).map((l) => l.masterId))),
     new Set(created.flatMap((op) => anchorSlideOf(op, before) ?? [])),
+    read.size > 0
+      ? {
+          hidden: new Set([...read.values()].flatMap(({ hidden }) => hidden)),
+          masters: read,
+        }
+      : null,
   );
-  for (const analysis of analyses.values()) {
-    const master = footers.masters.get(analysis.master.id);
-    if (
-      master &&
-      analysis.masterFooter?.kind === "keep" &&
-      analysis.masterFooter.field
-    )
-      master.decision = analysis.masterFooter;
+  for (const [id, file] of read) {
+    const master = footers.masters.get(id);
+    if (master && file.decision.kind === "keep" && file.decision.field) {
+      master.decision = file.decision;
+      master.footer = file.footer;
+    }
   }
   return footers;
 }

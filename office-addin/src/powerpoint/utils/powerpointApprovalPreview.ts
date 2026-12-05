@@ -11,6 +11,7 @@ import type {
 /** What a change does to the slides it creates beyond their phrases. */
 export type CardNote =
   | "footer"
+  | "titleFooter"
   | "noFooter"
   | "tidy"
   /** Placeholders of new slides that get a larger box or a smaller size for their text. */
@@ -126,6 +127,11 @@ function noteText(note: CardNote): string {
       return t({
         id: "officeAddin.powerpoint.changes.note.footer",
         message: "New slides get the footer the deck's slides carry.",
+      });
+    case "titleFooter":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.titleFooter",
+        message: "New slides get a footer from the title slide.",
       });
     case "noFooter":
       return t({

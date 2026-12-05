@@ -1579,6 +1579,8 @@ export async function readPptxSlideLayouts(
   return refs;
 }
 
+const isHiddenSlide = (root: Element) => isFalse(root.getAttribute("show"));
+
 export async function readPptxSlide(
   zip: OfficeZip,
   part: string,
@@ -1592,9 +1594,7 @@ export async function readPptxSlide(
   const shapes = tree ? await readTree(tree, context, IDENTITY) : [];
   const notesPage = relOfType(rels, "notesSlide");
   return {
-    hidden:
-      root.getAttribute("show") === "0" ||
-      root.getAttribute("show") === "false",
+    hidden: isHiddenSlide(root),
     notes: await readNotes(zip, rels),
     hasNotesPage: !!notesPage && zip.has(notesPage.target),
     unmodeled: context.unmodeled,
@@ -1609,14 +1609,14 @@ export interface PptxSlidePlaceholder {
   hasField: boolean;
 }
 
-/** A slide's top-level placeholders in tree order. */
-export async function readPptxSlidePlaceholders(
+/** A slide's top-level placeholders in tree order, and whether PowerPoint hides the slide. */
+export async function readPptxSlideSummary(
   zip: OfficeZip,
   part: string,
-): Promise<PptxSlidePlaceholder[]> {
+): Promise<{ hidden: boolean; placeholders: PptxSlidePlaceholder[] }> {
   const root = (await readXml(zip, part)).documentElement;
   const tree = path(root, [P, "cSld"], [P, "spTree"]);
-  return children(tree, P, "sp").flatMap((sp) => {
+  const placeholders = children(tree, P, "sp").flatMap((sp) => {
     const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
     if (!ph) return [];
     const base = PLACEHOLDER_TYPES[ph.getAttribute("type") ?? "obj"];
@@ -1628,6 +1628,60 @@ export async function readPptxSlidePlaceholders(
       { type: type ?? "Unsupported", ...textBody(child(sp, P, "txBody")) },
     ];
   });
+  return { hidden: isHiddenSlide(root), placeholders };
+}
+
+export const readPptxSlidePlaceholders = async (zip: OfficeZip, part: string) =>
+  (await readPptxSlideSummary(zip, part)).placeholders;
+
+/** What a master or layout part says about the footers of slides on it. */
+export interface PptxFooterPart {
+  /** <p:sldLayout type>, "cust" where absent; "master" for a master. */
+  type: string;
+  /** Its placeholders' OOXML types ("obj" where absent). */
+  placeholders: string[];
+  /** Its <p:hf> footer flag; null without <p:hf>. */
+  hfFooter: boolean | null;
+  /** The footer's and the date's own text, where they hold text and no field. */
+  footer: string | null;
+  date: string | null;
+}
+
+export async function readPptxFooterPart(
+  zip: OfficeZip,
+  part: string,
+): Promise<PptxFooterPart> {
+  const root = (await readXml(zip, part)).documentElement;
+  const placeholders = children(
+    path(root, [P, "cSld"], [P, "spTree"]),
+    P,
+    "sp",
+  ).flatMap((sp) => {
+    const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
+    return ph
+      ? [
+          {
+            xmlType: ph.getAttribute("type") ?? "obj",
+            ...textBody(child(sp, P, "txBody")),
+          },
+        ]
+      : [];
+  });
+  const text = (xmlType: string) =>
+    placeholders.find(
+      (p) => p.xmlType === xmlType && p.text.trim() && !p.hasField,
+    )?.text ?? null;
+  const hf = child(root, P, "hf");
+  return {
+    type:
+      root.localName === "sldMaster"
+        ? "master"
+        : (root.getAttribute("type") ?? "cust"),
+    placeholders: placeholders.map(({ xmlType }) => xmlType),
+    hfFooter: hf ? !isFalse(hf.getAttribute("ftr")) : null,
+    footer: text("ftr"),
+    date: text("dt"),
+  };
 }
 
 async function readNotes(

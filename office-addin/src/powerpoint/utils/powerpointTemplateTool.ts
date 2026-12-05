@@ -1,5 +1,6 @@
 import { readDeckFooters } from "./powerpointDeckFooters";
 import { powerpointFileFailure, withPresentationFile } from "./powerpointFile";
+import { deckFooterOut, footerKey } from "./powerpointFooterRule";
 import {
   placeholdersOf,
   readAllLayouts,
@@ -244,7 +245,7 @@ function staleLayouts(
 }
 
 const decisionKey = (decision: FooterDecision) =>
-  decision.kind === "text" ? `text:${decision.text}` : decision.kind;
+  decision.kind === "text" ? `text:${footerKey(decision.text)}` : decision.kind;
 
 const fail = (why: string): ClientToolExecutionResult => ({
   ok: false,
@@ -361,6 +362,10 @@ export function templateFileTool({
         footers = await readDeckFooters(
           new Set([master.id]),
           new Set(),
+          {
+            hidden: new Set(build.masterFooter.hidden),
+            masters: new Map([[master.id, build.masterFooter]]),
+          },
           left(),
         );
       } catch {
@@ -368,12 +373,13 @@ export function templateFileTool({
       }
       const stale = staleLayouts(build, master, shown);
       const liveFooter = footers?.masters.get(master.id)?.decision;
+      const savedFooter = build.masterFooter.decision;
       if (
         stale.length === 0 &&
         liveFooter &&
         liveFooter.kind !== "keep" &&
-        build.footerDecision.kind !== "keep" &&
-        decisionKey(liveFooter) !== decisionKey(build.footerDecision)
+        savedFooter.kind !== "keep" &&
+        decisionKey(liveFooter) !== decisionKey(savedFooter)
       )
         return staleLine("the slides' footer differs");
       if (stale.length > 0) {
@@ -463,7 +469,12 @@ export function templateFileTool({
       ...(build.mediaReplaced.length > MAX_LISTED_MEDIA
         ? { mediaReplacedCount: build.mediaReplaced.length }
         : {}),
-      footerDeclared: build.footer !== null,
+      footer: {
+        ...deckFooterOut(build.masterFooter.footer),
+        ...(build.masterFooter.footer.text && !build.footer
+          ? { declared: false }
+          : {}),
+      },
     };
     rememberCopy({
       chatId,

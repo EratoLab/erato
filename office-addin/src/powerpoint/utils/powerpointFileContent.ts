@@ -6,6 +6,7 @@ import {
   withPresentationFile,
 } from "./powerpointFile";
 import {
+  FOOTER_XML_TYPES,
   missingSlideParts,
   pptxShapesById,
   readPptxSlide,
@@ -90,6 +91,10 @@ const UNMODELED =
 /** How the model should take content that came from the whole file. */
 export const SAVED_FILE_NOTE =
   "Speaker notes, chart data, SmartArt text, the hidden flag, and tables and shapes inside groups that only the file supplied, come from the presentation file as PowerPoint handed it over. That may be the last saved version, so unsaved changes to them can be missing: call them the version last saved.";
+
+/** Why a hidden slide's footers are no guide to the deck's. */
+export const HIDDEN_SLIDE_FOOTERS =
+  "This slide is hidden, so its footer and date are not the deck's: powerpoint_read_presentation reports those as deckFooter and deckDate.";
 
 class FileMismatchError extends Error {}
 
@@ -439,6 +444,13 @@ export function slideFileFields(outcome: FileSlideOutcome, firstPage: boolean) {
   const { slide, current, notesKnown } = outcome;
   return {
     hidden: slide.hidden,
+    ...(slide.hidden &&
+    slide.shapes.some(
+      (shape) =>
+        shape.placeholder && FOOTER_XML_TYPES.includes(shape.placeholder),
+    )
+      ? { footers: HIDDEN_SLIDE_FOOTERS }
+      : {}),
     ...(!firstPage
       ? { notesOnFirstPage: true }
       : notesKnown
