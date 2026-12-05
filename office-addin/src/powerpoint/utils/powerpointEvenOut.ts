@@ -714,12 +714,13 @@ export function queueEvenOut(
   positionOf: (slideId: string) => number,
 ): {
   queued: number;
-  touched: Set<string>;
+  /** The slides it writes, each with the title size it queued; null where it queued none. */
+  touched: Map<string, number | null>;
   flags: Map<string, string[]>;
   leftOut: string[];
 } {
   let queued = 0;
-  const touched = new Set<string>();
+  const touched = new Map<string, number | null>();
   const flags = new Map<string, string[]>();
   const leftOut: string[] = [];
   const flag = (slideId: string, value: string) =>
@@ -791,7 +792,12 @@ export function queueEvenOut(
         );
     }
     if (writes.size !== null || writes.box) {
-      touched.add(slideId);
+      touched.set(
+        slideId,
+        title && writes.size !== null
+          ? writes.size
+          : (touched.get(slideId) ?? null),
+      );
       if (title) flag(slideId, "evened");
     }
   }

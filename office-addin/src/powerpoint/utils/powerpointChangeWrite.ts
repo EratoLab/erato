@@ -1239,9 +1239,29 @@ async function verify(
   });
   if (evened) {
     leftOut.push(...evened.leftOut);
-    for (const slideId of evened.touched) {
-      if (!byId.has(slideId) || reports.some((item) => item.id === slideId))
+    const deckSlides = [...evened.touched].filter(
+      ([slideId]) =>
+        byId.has(slideId) && !reports.some((item) => item.id === slideId),
+    );
+    // After a failed final sync, only a title size read back as queued shows the write landed.
+    const readBack =
+      writeError?.phase === "final"
+        ? await readTitleSizes(
+            context,
+            deckSlides.map(([slideId]) => slideId),
+          )
+        : null;
+    for (const [i, [slideId, size]] of deckSlides.entries()) {
+      const read = readBack?.[i];
+      if (
+        readBack &&
+        (size === null || read == null || Math.abs(read - size) > 0.05)
+      ) {
+        leftOut.push(
+          `slide ${position(slideId)}: title or subline not confirmed as evened out`,
+        );
         continue;
+      }
       finalLanded = true;
       changed.push(`slide ${position(slideId)}: title or subline evened out`);
       reports.push({

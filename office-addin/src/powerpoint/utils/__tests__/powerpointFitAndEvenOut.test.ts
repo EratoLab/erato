@@ -501,6 +501,45 @@ describe("evening-out with the apply", () => {
     expect(done.undo_steps).toBe(receipt.undo_steps);
   });
 
+  it("claims no deck title evened out, nor an undo step for it, where the final batch failed before it", async () => {
+    const files = fileSlide(
+      { left: 60, top: 30, width: 780, height: 44 },
+      `<a:r><a:rPr sz="3200"/><a:t>${LONG_TITLE}</a:t></a:r>`,
+    );
+    const deck = deck32({
+      insertedSlides: (base64) =>
+        files.insertedSlides(base64).map((slide) => ({
+          ...slide,
+          shapes: slide.shapes.map((shape) =>
+            shape.role === "Title"
+              ? { ...shape, text: LONG_TITLE, fontSize: 32 }
+              : shape,
+          ),
+        })),
+    });
+    installFakePowerPoint(deck);
+    const receipt = summaryOf(
+      await submit([{ ...insertFile, applyLayoutId: WIDE_LAYOUT_ID }], {
+        download: files.download,
+      }),
+    );
+    expect(receipt.approval_preview.summary).toMatch(/change to match/);
+    deck.failWrite = "font";
+    const done = await apply();
+    expect(done.changed ?? []).not.toContainEqual(
+      expect.stringContaining("evened out"),
+    );
+    expect(done.left_out).toEqual(
+      expect.arrayContaining([
+        "slide 1: title or subline not confirmed as evened out",
+      ]),
+    );
+    expect(deck.slides.map((slide) => titleOf(slide).fontSize)).toEqual([
+      32, 32, 32, 32, 32,
+    ]);
+    expect(done.undo_steps).toBe(receipt.undo_steps - 1);
+  });
+
   it("leaves a deck slide whose title changed since the check, and says so", async () => {
     const deck = deck32();
     installFakePowerPoint(deck);
