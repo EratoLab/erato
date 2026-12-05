@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -14,6 +15,7 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
   MASTER_1,
   placeholder,
@@ -25,6 +27,7 @@ import {
   resetPowerPointApplyForTests,
 } from "../powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import { bytesToBase64 } from "../powerpointGeneratedFile";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 
@@ -36,6 +39,7 @@ import type {
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { TemplateDeckLayout } from "../../../test/mocks/powerpoint/templateDeck";
 import type { PowerPointApplyResult } from "../powerpointChangeWrite";
+import type { FileDownloader } from "../powerpointGeneratedFile";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
 vi.mock("@erato/frontend/library", async () => {
@@ -206,10 +210,81 @@ async function openDeck(
   };
 }
 
-const submit = (changes: unknown[]) =>
+/** The deck's file as saved: `footers` per slide on the content layout, `hidden` the example slides. */
+async function savedAs(
+  deck: FakeDeck,
+  footers: (string | null)[],
+  hiddenSlides: number[],
+) {
+  deck.file = {
+    bytes: await templateDeck({
+      photoBytes: 1000,
+      layouts: LAYOUTS.map((item) => item.file),
+      footers,
+      hiddenSlides,
+      slideLayouts: footers.map(() => CONTENT.file.sldLayoutId),
+    }),
+  };
+}
+
+const footerShape = (text: string): FakeShape => ({
+  id: "4",
+  name: "Footer Placeholder 3",
+  type: "Placeholder",
+  role: "Footer",
+  text,
+});
+
+/** A generated file of slides on the content layout whose footers carry `footers`. */
+async function generatedFile(
+  deck: FakeDeck,
+  footers: string[],
+): Promise<FileDownloader> {
+  const bytes = await templateDeck({
+    photoBytes: 1000,
+    layouts: LAYOUTS.map((item) => item.file),
+    footers,
+    slideLayouts: footers.map(() => CONTENT.file.sldLayoutId),
+  });
+  deck.insertedSlides = (base64) =>
+    base64 === bytesToBase64(bytes)
+      ? footers.map(
+          (footer, i): FakeSlide => ({
+            id: `file-${i}`,
+            layout: "Title and Content",
+            layoutId: CONTENT.live.id,
+            masterId: MASTER_ID,
+            shapes: [
+              {
+                id: "2",
+                name: "Title 1",
+                type: "Placeholder",
+                role: "Title",
+                text: `Generated ${i + 1}`,
+              },
+              footerShape(footer),
+            ],
+          }),
+        )
+      : [];
+  return async (fileId) =>
+    fileId === "generated"
+      ? { ok: true, file: { name: "deck.pptx", bytes } }
+      : { ok: false, notFound: true, reason: "HTTP 404, not accepted" };
+}
+
+const insertGenerated = {
+  op: "insert_slides",
+  fileId: "erato-file://generated",
+  afterSlideId: "end",
+  applyLayoutId: CONTENT.live.id,
+};
+
+const submit = (changes: unknown[], download?: FileDownloader) =>
   createPowerPointSubmissionExecutor({
     support: MAC,
     readEnabled: () => true,
+    ...(download ? { download } : {}),
     presentationName: () => "Fictive board",
     identity: () => "https://files.example/fictive.pptx",
     mac: () => true,
@@ -323,16 +398,74 @@ describe("slides a change creates", () => {
     expect(done.slides?.[0].checks?.footers).toBeUndefined();
   });
 
-  it("keeps PowerPoint's footer where too few of the master's slides tell", async () => {
+  it("leaves the layout's sample footer off where no slide carries a footer and no title slide gives one", async () => {
     const deck = await openDeck([null], { addKeepsFooters: true });
     installFakePowerPoint(deck);
-    expect(summary(await submit([addTitleSlide([])]))).not.toContain("footer");
+    expect(summary(await submit([addTitleSlide([])]))).toContain(
+      "New slides get no footer",
+    );
     const done = await apply();
-    const footer = deck.slides
-      .at(-1)!
-      .shapes.find((shape) => shape.role === "Footer");
-    expect(footer?.text).toBe("Presentation title");
-    expect(done).toMatchObject({ status: "applied", undo_steps: 1 });
+    expect(
+      deck.slides.at(-1)!.shapes.some((shape) => shape.role === "Footer"),
+    ).toBe(false);
+    expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
+  });
+
+  it("gives a new slide the title slide's subtitle as footer where the slides do not tell", async () => {
+    const deck = await openDeck([null, null], { addKeepsFooters: true });
+    deck.file = {
+      bytes: await templateDeck({
+        photoBytes: 1000,
+        layouts: LAYOUTS.map((item) => item.file),
+        footers: [null, null],
+        slideLayouts: [TITLE_SLIDE.file.sldLayoutId, CONTENT.file.sldLayoutId],
+        subtitles: ["Fictive fleet review\nQ3", null],
+      }),
+    };
+    installFakePowerPoint(deck);
+    expect(
+      summary(
+        await submit([
+          addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+        ]),
+      ),
+    ).toContain("New slides get a footer from the title slide.");
+    await apply();
+    expect(
+      deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")?.text,
+    ).toBe("Fictive fleet review");
+  });
+
+  it("leaves a new slide's footer off where the visible slides carry an empty one, though a title slide gives a line", async () => {
+    const deck = await openDeck(["", "", ""], { addKeepsFooters: true });
+    deck.file = {
+      bytes: await templateDeck({
+        photoBytes: 1000,
+        layouts: LAYOUTS.map((item) => item.file),
+        footers: [null, "", ""],
+        slideLayouts: [
+          TITLE_SLIDE.file.sldLayoutId,
+          CONTENT.file.sldLayoutId,
+          CONTENT.file.sldLayoutId,
+        ],
+        subtitles: ["Fictive fleet review", null, null],
+      }),
+    };
+    installFakePowerPoint(deck);
+    expect(
+      summary(
+        await submit([
+          {
+            ...addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+            afterSlideId: deck.slides[0].id,
+          },
+        ]),
+      ),
+    ).toContain("New slides get no footer");
+    await apply();
+    expect(deck.slides[1].shapes.some((shape) => shape.role === "Footer")).toBe(
+      false,
+    );
   });
 
   it("takes the footer of the slide the new one follows where the deck's slides agree on none", async () => {
@@ -350,6 +483,159 @@ describe("slides a change creates", () => {
     expect(
       deck.slides[2].shapes.find((shape) => shape.role === "Footer")?.text,
     ).toBe("Fictive B");
+  });
+
+  it.each([
+    [undefined, "Fictive A"],
+    [4, "Fictive B"],
+  ])(
+    "with footer_evidence_slides %s, gives a slide added after another the footer %s",
+    async (floor, expected) => {
+      if (floor)
+        onTestFinished(setPowerPointLimits({ footer_evidence_slides: floor }));
+      const deck = await openDeck(["Fictive A", "Fictive A", "Fictive B"], {
+        addKeepsFooters: true,
+      });
+      installFakePowerPoint(deck);
+      await submit([
+        {
+          ...addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+          afterSlideId: deck.slides[2].id,
+        },
+      ]);
+      await apply();
+      expect(
+        deck.slides[3].shapes.find((shape) => shape.role === "Footer")?.text,
+      ).toBe(expected);
+    },
+  );
+
+  it("counts no hidden example slide toward a new slide's footer", async () => {
+    const deck = await openDeck(["Notes", "Notes", "Notes", ""], {
+      addKeepsFooters: true,
+    });
+    await savedAs(deck, ["Notes", "Notes", "Notes", ""], [0, 1, 2]);
+    installFakePowerPoint(deck);
+    expect(
+      summary(
+        await submit([
+          addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+        ]),
+      ),
+    ).toContain("New slides get no footer");
+    await apply();
+    expect(
+      deck.slides.at(-1)!.shapes.some((shape) => shape.role === "Footer"),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["a hidden slide", ["Fictive A", "Fictive B", "Fictive C"], [1]],
+    ["a sample text", ["Fictive A", "Presentation  title", "Fictive C"], []],
+  ])(
+    "takes no footer from %s on the slide the new one follows",
+    async (_, footers, hidden) => {
+      const deck = await openDeck(footers, { addKeepsFooters: true });
+      await savedAs(deck, footers, hidden);
+      installFakePowerPoint(deck);
+      await submit([
+        {
+          ...addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+          afterSlideId: deck.slides[1].id,
+        },
+      ]);
+      await apply();
+      expect(deck.slides[2].shapes.map((shape) => shape.role)).toEqual([
+        "CenterTitle",
+      ]);
+    },
+  );
+
+  it("keeps the footer inserted slides carry, and gives the deck's only to an empty one", async () => {
+    const live = ["Fictive board", "Fictive board", "Fictive board"];
+    const deck = await openDeck(live, { addKeepsFooters: true });
+    await savedAs(deck, live, []);
+    installFakePowerPoint(deck);
+    const download = await generatedFile(deck, ["Fictive programme", ""]);
+    await submit([insertGenerated], download);
+    const done = await apply();
+    expect(done.status).toBe("applied");
+    expect(
+      deck.slides
+        .slice(3)
+        .map((slide) => slide.shapes.find((s) => s.role === "Footer")?.text),
+    ).toEqual(["Fictive programme", "Fictive board"]);
+  });
+
+  it("leaves the footer inserted slides carry where the deck's visible slides carry none", async () => {
+    const deck = await openDeck(["Notes", "Notes", "", "", ""], {
+      addKeepsFooters: true,
+    });
+    await savedAs(deck, ["Notes", "Notes", "", "", ""], [0, 1]);
+    installFakePowerPoint(deck);
+    const download = await generatedFile(deck, ["Fictive programme"]);
+    expect(summary(await submit([insertGenerated], download))).not.toContain(
+      "footer",
+    );
+    const done = await apply();
+    expect(done.leftOff ?? []).toEqual([]);
+    expect(
+      deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")?.text,
+    ).toBe("Fictive programme");
+  });
+
+  it.each([
+    [
+      "a sample text",
+      ["presentation", "Title"],
+      [],
+      "the layouts' own sample text",
+    ],
+    [
+      "a text only hidden slides carry",
+      ["Notes"],
+      [0],
+      "only the deck's hidden slides carry it",
+    ],
+  ])(
+    "gives an added slide the deck's footer where its Footer fill is %s, and tells the model",
+    async (_, given, hidden, why) => {
+      const live = ["Notes", "Fictive board", "Fictive board", "Fictive board"];
+      const deck = await openDeck(live, { addKeepsFooters: true });
+      await savedAs(deck, live, hidden);
+      installFakePowerPoint(deck);
+      const staged = await submit([
+        addTitleSlide([
+          { key: "title", paragraphs: ["Outlook"] },
+          { key: "idx:11", paragraphs: given },
+        ]),
+      ]);
+      expect(staged).toMatchObject({
+        ok: true,
+        result: { warnings: [expect.stringContaining(why)] },
+      });
+      await apply();
+      expect(
+        deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")
+          ?.text,
+      ).toBe("Fictive board");
+    },
+  );
+
+  it("gives an inserted slide the deck's footer where it carries the layouts' sample text", async () => {
+    const live = ["Fictive board", "Fictive board", "Fictive board"];
+    const deck = await openDeck(live, { addKeepsFooters: true });
+    await savedAs(deck, live, []);
+    installFakePowerPoint(deck);
+    const download = await generatedFile(deck, ["Presentation Title"]);
+    expect(await submit([insertGenerated], download)).toMatchObject({
+      ok: true,
+      result: { warnings: [expect.stringContaining("sample text")] },
+    });
+    await apply();
+    expect(
+      deck.slides.at(-1)!.shapes.find((shape) => shape.role === "Footer")?.text,
+    ).toBe("Fictive board");
   });
 
   it("keeps a footer the deck's slides hold as a field, which plain text would replace", async () => {

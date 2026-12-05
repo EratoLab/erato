@@ -1715,6 +1715,11 @@ msgstr "Platzhalter, die die neuen Folien leer lassen, entfallen."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.titleFooter"
+msgstr "Neue Folien erhalten eine Fußzeile von der Titelfolie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "auf Folie {position} „{from}“ entfernen"
 

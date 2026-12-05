@@ -4622,14 +4622,14 @@ description needs no number.
   so an unchanged master is uploaded once per chat, 1 to 200. Default 32.
   Inserting slides built on a template file does not need it: the pane maps
   them by the open deck's own file.
-- `footer_evidence_slides`: slides of a master, on layouts with a footer
-  placeholder, the pane needs before their footers decide the footer of the
-  slides a change creates, 1 to 200. Default 3. With fewer, a new slide keeps
-  the footer PowerPoint gives it, or takes the footer of the slide it follows.
+- `footer_evidence_slides`: footers on a master's visible slides below which
+  a slide a change adds after another one takes that slide's footer before the
+  one most of them carry, 1 to 200. Default 3. The deck's footer itself is
+  decided from any number of slides, as the design tools decide it.
 - `footer_majority_percent`: a footer text, or no footer, is decided when more
-  than this share of those slides carry it, slides without one counted, 1 to
-  99. Default 50. A footer that holds a field (a date, a slide number) is never
-  written as plain text.
+  than this share of the footer placeholders on a master's visible slides
+  carry it, empty ones counted, 1 to 99. Default 50. A footer that holds a
+  field (a date, a slide number) is never written as plain text.
 - `characters_per_footer`: the longest decided footer the design tools get as
   the template file's `deck.footer` and in frames, 1 to 2000. Default 200.
   Created slides get a longer decided footer all the same.

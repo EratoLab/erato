@@ -40,7 +40,7 @@ import { unknownFace } from "./powerpointTextMetrics";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
-import type { DeckFooters } from "./powerpointDeckFooters";
+import type { DeckFooters, FooterPlan } from "./powerpointDeckFooters";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
 import type { Size } from "./powerpointLayoutFrame";
 import type {
@@ -171,7 +171,7 @@ export function anchorSlideOf(
 /** What the final batch will do to one created slide, as far as the change and the deck tell. */
 export interface CreatedSlidePlan {
   /** Its footer placeholder gets this text, or is left off; null where none is touched. */
-  footer: { write: string } | { leaveOff: true } | null;
+  footer: FooterPlan;
   /** Empty text placeholders are left off. */
   leftOff: boolean;
 }
@@ -204,8 +204,8 @@ export function createdSlidePlans(
       const layoutTypes = (analysis?.placeholders ?? []).map(
         (placeholder) => placeholder.type,
       );
-      const plan = footerPlan(footers, layout.masterId, anchor);
       if (op.op === "add_slide") {
+        const plan = footerPlan(footers, layout.masterId, anchor);
         const filled = new Set(
           op.fill.flatMap((fill) => (fill.text ? [fill.placeholder] : [])),
         );
@@ -229,7 +229,14 @@ export function createdSlidePlans(
       }
       const own = op.file.placeholders[k] ?? null;
       return {
-        footer: own?.includes("Footer") ? plan : null,
+        footer: own?.includes("Footer")
+          ? footerPlan(
+              footers,
+              layout.masterId,
+              anchor,
+              op.file.footers?.[k] ?? null,
+            )
+          : null,
         leftOff:
           !op.twinned &&
           [...LEFT_OFF_WHEN_EMPTY].some(
@@ -519,11 +526,13 @@ async function tidyCreatedSlides(
       }),
     );
     for (const shape of filled) result.written.add(`${slideId}|${shape.id}`);
-    const footer = footerPlan(
-      draft.footers,
-      layout.masterId,
-      anchorSlideOf(op, draft.before),
-    );
+    const footerOf = (carried?: string | null) =>
+      footerPlan(
+        draft.footers,
+        layout.masterId,
+        anchorSlideOf(op, draft.before),
+        carried,
+      );
     const before = shapesBefore.get(slideId);
     const leaveOff = (shape: ShapeRead) => {
       shape.proxy.delete();
@@ -537,6 +546,8 @@ async function tidyCreatedSlides(
       if (filled.has(shape)) continue;
       const text = read.texts.get(shape);
       if (shape.type === "Footer") {
+        if (op.op !== "add_slide" && text === null) continue;
+        const footer = footerOf(op.op === "add_slide" ? undefined : text);
         if (footer && "leaveOff" in footer) leaveOff(shape);
         else if (footer) {
           result.written.add(`${slideId}|${shape.id}`);

@@ -1,4 +1,8 @@
-import { POWERPOINT_FILE_LIMITS } from "./powerpointFile";
+import {
+  POWERPOINT_FILE_LIMITS,
+  powerpointFileFailure,
+  withPresentationFile,
+} from "./powerpointFile";
 import {
   POWERPOINT_FILE_CONTENT,
   SAVED_FILE_NOTE,
@@ -7,6 +11,8 @@ import {
   slideFileFields,
   withFileContent,
 } from "./powerpointFileContent";
+import { deckDateOut, deckFooterOut } from "./powerpointFooterRule";
+import { officeFileId } from "./powerpointPackage";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
   capShape,
@@ -21,9 +27,11 @@ import {
   readShapeContent,
   shapeLoadPaths,
 } from "./powerpointShapeRead";
+import { readDeclaredFooters } from "./powerpointTemplateFile";
 
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { PowerPointShapeOut } from "./powerpointShapeRead";
+import type { MasterFooter } from "./powerpointTemplateFile";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
 /** Each result's JSON stays under this, like a Word read page. */
@@ -69,7 +77,13 @@ export function powerpointHostLimits(support: PowerPointReadSupport): string[] {
     .map(([, what]) => what);
 }
 
-function envelope(support: PowerPointReadSupport, overview = false) {
+const HIDDEN_FLAG = "whether a slide is hidden";
+
+function envelope(
+  support: PowerPointReadSupport,
+  overview = false,
+  hiddenRead = false,
+) {
   const hostLimits = powerpointHostLimits(support);
   const fileRoute = hasFileRoute(support);
   return {
@@ -81,8 +95,72 @@ function envelope(support: PowerPointReadSupport, overview = false) {
       ? POWERPOINT_NEVER_READABLE_WITH_FILE
       : POWERPOINT_NEVER_READABLE,
     ...(fileRoute && overview
-      ? { onlyInSlideReads: POWERPOINT_FILE_CONTENT }
+      ? {
+          onlyInSlideReads: POWERPOINT_FILE_CONTENT.filter(
+            (what) => !hiddenRead || what !== HIDDEN_FLAG,
+          ),
+        }
       : undefined),
+  };
+}
+
+const DECK_FILE_NOTE =
+  "The hidden flags, deckFooter and deckDate come from the presentation file as PowerPoint handed it over. That may be the last saved version: call them the version last saved.";
+
+type DeckFile =
+  | { masters: Map<string, MasterFooter>; hidden: Set<string> }
+  | { unknown: string };
+
+/**
+ * Which slides are hidden and each master's footer and date, from the presentation file; only
+ * where the pane reads the whole file (Windows and Mac), as the web takes too long for an overview.
+ */
+async function readDeckFile(support: PowerPointReadSupport): Promise<DeckFile> {
+  if (!support.templateFile)
+    return {
+      unknown:
+        "this PowerPoint does not hand the presentation file to an overview, so hidden slides cannot be told apart; read the slides",
+    };
+  try {
+    const masters = await withPresentationFile(
+      Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
+      (zip) => readDeclaredFooters(zip, null),
+    );
+    return {
+      masters,
+      hidden: new Set([...masters.values()].flatMap(({ hidden }) => hidden)),
+    };
+  } catch (error) {
+    return {
+      unknown: `the presentation file was not read (${powerpointFileFailure(error)})`,
+    };
+  }
+}
+
+/** The deck's footer and date: those of the master most visible slides use. */
+function deckFooterFields(
+  file: DeckFile,
+  slides: readonly PowerPoint.Slide[],
+): Record<string, unknown> {
+  if ("unknown" in file) return { deckFooter: { unknown: file.unknown } };
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const slide of slides) {
+    if (file.hidden.has(officeFileId(slide.id) ?? "")) continue;
+    const id = officeFileId(slide.slideMaster.id) ?? "";
+    const entry = counts.get(id) ?? { name: slide.slideMaster.name, count: 0 };
+    entry.count += 1;
+    counts.set(id, entry);
+  }
+  const [main] = [...counts].sort(([, a], [, b]) => b.count - a.count);
+  const footer = main && file.masters.get(main[0]);
+  if (!footer)
+    return {
+      deckFooter: { unknown: "no visible slide is on a master the file has" },
+    };
+  const master = counts.size > 1 ? { master: main[1].name } : {};
+  return {
+    deckFooter: { ...deckFooterOut(footer.footer), ...master },
+    deckDate: { ...deckDateOut(footer.date), ...master },
   };
 }
 
@@ -170,13 +248,15 @@ export function readPowerPointPresentation(
 ): Promise<ClientToolExecutionResult> {
   const startSlide = optionalInteger(asInput(rawInput), "startSlide", 1);
   if (typeof startSlide !== "number") return Promise.resolve(startSlide);
-  return guarded(() =>
-    runPowerPoint(async (context) => {
+  return guarded(async () => {
+    const file = await readDeckFile(support);
+    return runPowerPoint(async (context) => {
       const { presentation } = context;
       const slides = presentation.slides.load(
-        "items/id,items/layout/name,items/slideMaster/name",
+        "items/id,items/layout/name,items/slideMaster/id,items/slideMaster/name",
       );
       await context.sync();
+      const hidden = "hidden" in file ? file.hidden : null;
 
       const unread: string[] = [];
       const [selected] = support.selection
@@ -208,14 +288,19 @@ export function readPowerPointPresentation(
         position: order.get(slide.id) ?? start + i + 1,
         layout: slide.layout.name,
         master: slide.slideMaster.name,
+        ...(hidden?.has(officeFileId(slide.id) ?? "") ? { hidden: true } : {}),
         ...(headings[i] ? { heading: headings[i] } : {}),
       }));
 
       const selection =
         selected && !failed(selected) ? selectedSlideList(selected) : null;
       const result: Record<string, unknown> = {
-        ...envelope(support, true),
+        ...envelope(support, true, !!hidden),
         slideCount: slides.items.length,
+        ...deckFooterFields(file, slides.items),
+        ...(hidden && !support.fileIsCurrent
+          ? { deckFile: DECK_FILE_NOTE }
+          : {}),
         headingSource: support.placeholderRole
           ? "the slide's title placeholder"
           : "the topmost placeholder with text: this host cannot tell which shape is the title, so it may be something else",
@@ -234,8 +319,8 @@ export function readPowerPointPresentation(
       const next = start + taken;
       if (next < slides.items.length) result.nextStartSlide = next + 1;
       return { ok: true, result };
-    }),
-  );
+    });
+  });
 }
 
 /** Full tier: the title placeholder's text. Basic tier: the topmost placeholder that has text. */

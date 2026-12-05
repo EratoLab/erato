@@ -2,3 +2,5 @@ pnpm-lock.yaml
 .pnpm-store
 dist
 manifests/manifest-funnel.xml
+# Byte-identical copies of the design interpreter's generated fixtures.
+src/powerpoint/utils/__tests__/fixtures/shared/

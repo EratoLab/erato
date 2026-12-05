@@ -12544,10 +12544,10 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub template_file_timeout_ms: Option<u32>,
     /// Template copies one pane remembers across chats, to upload an unchanged master once.
     pub template_copies_per_pane: Option<u32>,
-    /// Slides of a master, on layouts with a footer placeholder, before their footers decide a new
-    /// slide's footer.
+    /// Footers on a master's visible slides below which an added slide takes the footer of the
+    /// slide it follows before the one most of them carry.
     pub footer_evidence_slides: Option<u32>,
-    /// Percent of those slides that must carry a footer, or none, for it to be decided.
+    /// Percent of those footers that must carry a text, or none, for it to be decided.
     pub footer_majority_percent: Option<u32>,
     /// Characters of a decided footer the design tools get as `deck.footer`.
     pub characters_per_footer: Option<u32>,
