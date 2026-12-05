@@ -2,7 +2,7 @@ use crate::db::entity::prelude::*;
 use crate::db::entity::{chat_file_uploads, file_uploads};
 use crate::policy::prelude::*;
 use crate::services::file_storage::{FileStorage, SHAREPOINT_PROVIDER_ID, SharepointContext};
-use eyre::{ContextCompat, OptionExt, Report, WrapErr};
+use eyre::{ContextCompat, OptionExt, Report, WrapErr, eyre};
 use sea_orm::prelude::*;
 use sea_orm::{ActiveValue, DatabaseConnection, JoinType, QuerySelect, TransactionTrait};
 use serde::{Deserialize, Serialize};
@@ -429,6 +429,46 @@ pub async fn get_chat_file_uploads(
     Ok(file_uploads)
 }
 
+#[allow(clippy::large_enum_variant)]
+pub enum FileUploadAccess {
+    Readable(file_uploads::Model),
+    NotFound,
+    Denied,
+}
+
+/// Whether the subject may read an upload. `Err` means only that the
+/// database or the policy failed.
+#[instrument(skip_all)]
+pub async fn file_upload_access(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    file_upload_id: &Uuid,
+) -> Result<FileUploadAccess, Report> {
+    policy
+        .rebuild_data_if_needed(conn, &crate::config::AppConfig::default())
+        .await?;
+
+    let Some(file_upload) = policy.load_file_model(conn, *file_upload_id).await? else {
+        return Ok(FileUploadAccess::NotFound);
+    };
+
+    let readable = policy
+        .filter_authorized_ids(
+            subject,
+            ResourceKind::FileUpload,
+            &[file_upload.id],
+            Action::Read,
+        )
+        .await?;
+
+    Ok(if readable.contains(&file_upload.id) {
+        FileUploadAccess::Readable(file_upload)
+    } else {
+        FileUploadAccess::Denied
+    })
+}
+
 /// Get a specific file upload by ID
 #[instrument(skip_all)]
 pub async fn get_file_upload_by_id(
@@ -437,24 +477,11 @@ pub async fn get_file_upload_by_id(
     subject: &Subject,
     file_upload_id: &Uuid,
 ) -> Result<file_uploads::Model, Report> {
-    policy
-        .rebuild_data_if_needed(conn, &crate::config::AppConfig::default())
-        .await?;
-
-    let file_upload = policy
-        .load_file_model(conn, *file_upload_id)
-        .await?
-        .wrap_err("File upload not found")?;
-
-    authorize!(
-        policy,
-        subject,
-        &Resource::FileUpload(file_upload.id.to_string()),
-        Action::Read
-    )
-    .wrap_err("File upload access denied")?;
-
-    Ok(file_upload)
+    match file_upload_access(conn, policy, subject, file_upload_id).await? {
+        FileUploadAccess::Readable(file_upload) => Ok(file_upload),
+        FileUploadAccess::NotFound => Err(eyre!("File upload not found")),
+        FileUploadAccess::Denied => Err(eyre!("File upload access denied")),
+    }
 }
 
 /// Information about a file upload, including its download URL
