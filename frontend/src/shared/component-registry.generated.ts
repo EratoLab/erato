@@ -72,6 +72,7 @@ export { McpNeedsAuthNotice } from "@/components/ui/Chat/McpNeedsAuthNotice";
 export { McpNotices } from "@/components/ui/Chat/McpNotices";
 export { messageAttachmentFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
 export { messageFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
+export { toolCallFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
 export { MessageAttachments } from "@/components/ui/Chat/MessageAttachments";
 export { useMessageAttachmentFiles } from "@/components/ui/Chat/MessageAttachments";
 export type { MessageAttachmentFiles } from "@/components/ui/Chat/MessageAttachments";
