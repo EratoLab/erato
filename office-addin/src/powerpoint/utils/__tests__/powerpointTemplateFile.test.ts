@@ -344,7 +344,7 @@ describe("buildTemplateFile", () => {
     ).not.toContain("Notes");
   });
 
-  it("takes the footer from the title slide's subtitle where the visible slides do not tell", async () => {
+  it("takes the title slide's subtitle for the deck's footer where the visible slides do not tell, and leaves it undeclared", async () => {
     const { result, zip, xml } = await build(
       await templateDeck({
         footers: ["", "Notes"],
@@ -357,11 +357,8 @@ describe("buildTemplateFile", () => {
       text: "Fictive fleet review",
       source: "title slide",
     });
-    expect(result.footer).toBe("Fictive fleet review");
-    expect(await properties(zip)).toEqual({
-      "deck.footer": "Fictive fleet review",
-      "deck.footer.hidden": "Notes",
-    });
+    expect(result.footer).toBeNull();
+    expect(await properties(zip)).toEqual({ "deck.footer.hidden": "Notes" });
     expect(
       new XMLSerializer().serializeToString(
         await xml("ppt/slideLayouts/slideLayout2.xml"),

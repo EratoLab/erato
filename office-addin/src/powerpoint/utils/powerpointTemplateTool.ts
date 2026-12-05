@@ -1,6 +1,6 @@
 import { readDeckFooters } from "./powerpointDeckFooters";
 import { powerpointFileFailure, withPresentationFile } from "./powerpointFile";
-import { deckFooterOut, footerKey } from "./powerpointFooterRule";
+import { footerKey, templateFooterOut } from "./powerpointFooterRule";
 import {
   placeholdersOf,
   readAllLayouts,
@@ -467,12 +467,7 @@ export function templateFileTool({
       ...(build.mediaReplaced.length > MAX_LISTED_MEDIA
         ? { mediaReplacedCount: build.mediaReplaced.length }
         : {}),
-      footer: {
-        ...deckFooterOut(build.masterFooter.footer),
-        ...(build.masterFooter.footer.text && !build.footer
-          ? { declared: false }
-          : {}),
-      },
+      footer: templateFooterOut(build.masterFooter.footer, build.footer),
     };
     rememberCopy({
       chatId,

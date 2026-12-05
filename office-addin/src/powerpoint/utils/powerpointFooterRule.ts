@@ -164,8 +164,31 @@ export function deckDateOut(decision: FooterDecision): {
   };
 }
 
-/** The footer the design tools get: the deck's footer text up to `characters_per_footer`, else none. */
+/**
+ * The footer the design tools get as the deck's own (`deck.footer`, a frame's footer): the text the
+ * visible slides carry, up to `characters_per_footer`. Never a title slide's line: the design tools
+ * take that from the call's own title slide.
+ */
 export const packageFooter = (footer: DeckFooter | null | undefined) =>
-  footer?.text && footer.text.length <= powerpointLimit("characters_per_footer")
+  footer?.source === "slides" &&
+  footer.text &&
+  footer.text.length <= powerpointLimit("characters_per_footer")
     ? footer.text
     : null;
+
+/** The deck's footer as the template file's result reports it. */
+export function templateFooterOut(
+  footer: DeckFooter,
+  declared: string | null,
+): { text: string | null; from: string; declared?: false } {
+  if (footer.source === "title slide")
+    return {
+      text: footer.text,
+      from: "the first line of the open deck's title slide subtitle, else its title, as its visible slides carry no footer of their own. The file does not declare it, so render_deck takes the line of the call's own title slide; give footer to change it",
+      declared: false,
+    };
+  return {
+    ...deckFooterOut(footer),
+    ...(footer.text && !declared ? { declared: false as const } : {}),
+  };
+}

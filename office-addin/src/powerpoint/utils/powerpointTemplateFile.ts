@@ -564,7 +564,8 @@ const extensionOf = (part: string) =>
  * A package of the chosen master's design only: presentation settings, the master with its layouts
  * (part names and sldLayoutIdLst unchanged), their theme, table styles and pictures. No slides,
  * notes, comments, authors, other masters, custom XML, labels, fonts or macros. `deck.footer`
- * declares the deck's footer (`readMasterFooter`) and `deck.footer.hidden` lists, one per line,
+ * declares the footer the visible slides carry (`readMasterFooter`, `packageFooter`), never a
+ * title slide's line, and `deck.footer.hidden` lists, one per line,
  * the footer texts only hidden slides carry, which the copy has no slides to tell. The copy's
  * footer placeholders keep their own text, which the design tools take for a sample.
  */

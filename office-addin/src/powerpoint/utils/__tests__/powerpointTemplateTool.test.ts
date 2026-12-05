@@ -155,6 +155,36 @@ describe("powerpoint_template_file", () => {
     expect(zip.has("ppt/slides/slide1.xml")).toBe(false);
   });
 
+  it("reports a title slide's line as the deck's footer without declaring it", async () => {
+    installFakePowerPoint(
+      await fictiveDeck({
+        file: {
+          bytes: await templateDeck({
+            footers: ["", ""],
+            slideLayouts: [2147483649, 2147483650],
+            subtitles: ["Fictive fleet review", null],
+          }),
+        },
+      }),
+    );
+    const result = await templateFileTool({
+      support: support(),
+      upload: vi.fn().mockResolvedValue("file-7"),
+    })({ masterId: null }, context(), LIMITS);
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        footer: {
+          text: "Fictive fleet review",
+          from: expect.stringContaining(
+            "render_deck takes the line of the call's own title slide",
+          ),
+          declared: false,
+        },
+      },
+    });
+  });
+
   it("maps each layout part of the copy to the open deck's layout", async () => {
     installFakePowerPoint(await fictiveDeck());
     const tool = templateFileTool({

@@ -141,12 +141,13 @@ describe("deckFooter", () => {
 });
 
 describe("packageFooter", () => {
-  it("hands the design tools the deck's footer up to characters_per_footer", () => {
+  it("hands the design tools the visible slides' footer up to characters_per_footer, never a title slide's line", () => {
     const footer = (text: string | null) =>
       ({ text, source: "slides" }) as const;
     expect(packageFooter(footer("x".repeat(200)))).toBe("x".repeat(200));
     expect(packageFooter(footer("x".repeat(201)))).toBeNull();
     expect(packageFooter(footer(null))).toBeNull();
+    expect(packageFooter({ text: "Review", source: "title slide" })).toBeNull();
     onTestFinished(setPowerPointLimits({ characters_per_footer: 400 }));
     expect(packageFooter(footer("x".repeat(201)))).toBe("x".repeat(201));
   });
