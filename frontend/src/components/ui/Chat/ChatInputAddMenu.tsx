@@ -637,7 +637,7 @@ export function ChatInputAddMenu({
       // Size, radius, hover and disabled states all come from
       // `variant="icon-only"`; the selected tools show as chips beside it.
       trigger={(triggerProps) => (
-        <span className="relative inline-flex">
+        <span className="relative flex">
           {triggerOverlay}
           <Button
             {...triggerProps}

@@ -98,8 +98,8 @@ describe("ChatInputAddControls", () => {
     removeHostShell();
   });
 
-  // iOS opens its photo and files menu from the file input's box, so the
-  // input has to be where the "+" is, not a clipped pixel elsewhere.
+  // Newer WebKit opens its photo and files menu from the file input's box,
+  // so the input lies where the "+" is.
   it("lays the file input over the + without hiding or blocking it", () => {
     renderControls();
 
@@ -110,7 +110,8 @@ describe("ChatInputAddControls", () => {
     expect(input).toHaveAttribute("aria-hidden", "true");
     expect(input).toHaveStyle({
       position: "absolute",
-      inset: "0",
+      width: "100%",
+      height: "100%",
       opacity: "0",
       pointerEvents: "none",
     });

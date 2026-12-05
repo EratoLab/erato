@@ -108,12 +108,16 @@ export interface ChatInputAddControlsProps {
 /**
  * The file input lies on the "+", unseen and untouchable. Newer WebKit (main
  * since 2026-09) opens its photo, camera and files menu from the input's own
- * box when that is on screen; iOS 27.2 and the dropzone's clipped pixel use
- * the page's last touch instead. Replaces the dropzone's whole hiding style.
+ * box when that is on screen, so the menu grows from the "+" rather than
+ * from the dropzone's pixel at its edge; iOS 27.2 uses the page's last touch.
+ * Replaces the dropzone's whole hiding style.
  */
 const OVER_THE_TRIGGER: CSSProperties = {
   position: "absolute",
   inset: 0,
+  // An input keeps its own size between `left` and `right`.
+  width: "100%",
+  height: "100%",
   opacity: 0,
   pointerEvents: "none",
 };
