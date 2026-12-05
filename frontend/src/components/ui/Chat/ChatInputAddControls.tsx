@@ -27,6 +27,7 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
 import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
+import type { CSSProperties } from "react";
 
 /**
  * The "+" as a host app's composer bar takes it: its menu's state, and what
@@ -103,6 +104,25 @@ export interface ChatInputAddControlsProps {
     onAddMenu: (add: ChatInputAddMenuForBar | null) => void;
   };
 }
+
+/**
+ * The file input lies on the "+", unseen and untouchable: WebKit on iOS opens
+ * its photo, camera and files menu from the input's own box when that is on
+ * screen, and from the page's last touch otherwise. A pick from the app's
+ * system menu touches no page at all, so a hidden input left that menu at
+ * some earlier tap.
+ */
+const OVER_THE_TRIGGER: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  margin: 0,
+  padding: 0,
+  border: 0,
+  opacity: 0,
+  pointerEvents: "none",
+};
 
 /**
  * Mobile composer control: a single "+" menu that merges file sources and
@@ -249,19 +269,20 @@ export function ChatInputAddControls({
 
   return (
     <>
-      {canUpload && (
-        <div {...dropzoneRootProps({ className: "contents" })}>
-          <input
-            {...dropzoneInputProps()}
-            aria-label={t({
-              id: "fileUpload.disk.ariaLabel",
-              message: "Upload files from disk",
-            })}
-          />
-        </div>
-      )}
-
       <ChatInputAddMenu
+        triggerOverlay={
+          canUpload && (
+            <div {...dropzoneRootProps({ className: "contents" })}>
+              <input
+                {...dropzoneInputProps({ style: OVER_THE_TRIGGER })}
+                aria-label={t({
+                  id: "fileUpload.disk.ariaLabel",
+                  message: "Upload files from disk",
+                })}
+              />
+            </div>
+          )
+        }
         fileSources={sourceRows}
         tools={tools}
         extraSections={extraSections.length > 0 ? extraSections : undefined}

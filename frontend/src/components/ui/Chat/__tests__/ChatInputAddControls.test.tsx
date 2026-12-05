@@ -98,6 +98,23 @@ describe("ChatInputAddControls", () => {
     removeHostShell();
   });
 
+  // iOS opens its photo and files menu from the file input's box, so the
+  // input has to be where the "+" is, not a clipped pixel elsewhere.
+  it("lays the file input over the + without hiding or blocking it", () => {
+    renderControls();
+
+    const input = screen.getByLabelText("Upload files from disk");
+    const trigger = screen.getByTestId("chat-input-add-menu-trigger");
+    expect(input.parentElement?.parentElement).toBe(trigger.parentElement);
+    expect(input).toHaveStyle({
+      position: "absolute",
+      width: "100%",
+      height: "100%",
+      opacity: "0",
+      pointerEvents: "none",
+    });
+  });
+
   // Host rows add files through onSelectFiles, so they must see the
   // attachment-limit state — overflow past the limit is silently discarded
   // by the composer merge, not rejected.
