@@ -137,6 +137,7 @@ vi.mock("@erato/frontend/library", async () => {
     }),
     useMessagingStore: Object.assign(() => spies.messagingStore, {
       getState: () => spies.messagingStore,
+      subscribe: () => () => {},
     }),
     useUnarchiveChat: () => vi.fn(async () => undefined),
     useUpdateChatTitle: () => vi.fn(async () => undefined),

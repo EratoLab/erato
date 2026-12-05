@@ -142,6 +142,7 @@ vi.mock("@erato/frontend/library", async () => {
     }),
     useMessagingStore: Object.assign(() => spies.messagingStore, {
       getState: () => spies.messagingStore,
+      subscribe: () => () => {},
     }),
     usePersistedState: <T,>(key: string, initialValue: T) => {
       spies.usePersistedState(key);

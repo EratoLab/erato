@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { documentChatKey } from "../../core/documentChats/documentChatMap";
+import { UNSAVED_RECHECK_MS } from "../../core/documentChats/documentSession";
 import {
   installMockWordDocument,
   uninstallMockWordDocument,
@@ -37,6 +38,8 @@ const messagingStore = vi.hoisted(() => ({
   abortActiveSSE: vi.fn(),
   clearUserMessages: vi.fn(),
   resetStreaming: vi.fn(),
+  streaming: { isStreaming: false },
+  listeners: new Set<(state: unknown) => void>(),
 }));
 
 vi.mock("@erato/frontend/library", async () => {
@@ -49,7 +52,13 @@ vi.mock("@erato/frontend/library", async () => {
     }) => ({
       queryKey: ["chat-messages", pathParams.chatId],
     }),
-    useMessagingStore: { getState: () => messagingStore },
+    useMessagingStore: {
+      getState: () => messagingStore,
+      subscribe: (listener: (state: unknown) => void) => {
+        messagingStore.listeners.add(listener);
+        return () => messagingStore.listeners.delete(listener);
+      },
+    },
   });
 });
 
@@ -102,6 +111,20 @@ async function renderOpenedPane(testId = "pane", queryClient?: QueryClient) {
 
 const flushLiveReads = () => act(async () => {});
 
+const streamTurn = (isStreaming: boolean) =>
+  act(() => {
+    messagingStore.streaming = { isStreaming };
+    messagingStore.listeners.forEach((listener) => listener(messagingStore));
+  });
+
+const saveTo = (word: MockWordHost, url: string) =>
+  word.document.getFilePropertiesAsync.mockImplementation((callback) =>
+    callback({
+      status: Office.AsyncResultStatus.Succeeded,
+      value: { url },
+    } as Office.AsyncResult<Office.FileProperties>),
+  );
+
 describe("Word session controller", () => {
   let word: MockWordHost;
 
@@ -115,6 +138,7 @@ describe("Word session controller", () => {
     uninstallMockWordDocument();
     localStorage.clear();
     vi.clearAllMocks();
+    messagingStore.streaming = { isStreaming: false };
   });
 
   it("renders nothing until the document's chat is known", async () => {
@@ -251,6 +275,81 @@ describe("Word session controller", () => {
     const key = await keyOf(REPORT_URL);
     await waitFor(() => expect(wordDocumentChats.read(key)).toBe("chat-draft"));
     expect(getWordDocumentIdentity()).toBe(identity);
+  });
+
+  describe("a save the pane does not see by focus", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("records the chat once an unsaved document has a URL, on the next recheck", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      word.document.url = null;
+      const pane = await renderOpenedPane();
+      act(() => pane.session().adoptNewChatId("chat-draft"));
+      await flushLiveReads();
+
+      saveTo(word, REPORT_URL);
+      await act(async () => {
+        vi.advanceTimersByTime(UNSAVED_RECHECK_MS);
+      });
+
+      const key = await keyOf(REPORT_URL);
+      await waitFor(() =>
+        expect(wordDocumentChats.read(key)).toBe("chat-draft"),
+      );
+    });
+
+    it("stops rechecking once the document has a URL", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      word.document.url = null;
+      const pane = await renderOpenedPane();
+      act(() => pane.session().adoptNewChatId("chat-draft"));
+      await flushLiveReads();
+      saveTo(word, REPORT_URL);
+      await act(async () => {
+        vi.advanceTimersByTime(UNSAVED_RECHECK_MS);
+      });
+      const reads = word.document.getFilePropertiesAsync.mock.calls.length;
+
+      await act(async () => {
+        vi.advanceTimersByTime(UNSAVED_RECHECK_MS * 3);
+      });
+
+      expect(word.document.getFilePropertiesAsync).toHaveBeenCalledTimes(reads);
+    });
+
+    it("records the chat when the pane loses focus after the save", async () => {
+      word.document.url = null;
+      const pane = await renderOpenedPane();
+      act(() => pane.session().adoptNewChatId("chat-draft"));
+      await flushLiveReads();
+
+      saveTo(word, REPORT_URL);
+      act(() => {
+        globalThis.dispatchEvent(new Event("blur"));
+      });
+
+      const key = await keyOf(REPORT_URL);
+      await waitFor(() =>
+        expect(wordDocumentChats.read(key)).toBe("chat-draft"),
+      );
+    });
+
+    it("records the chat under the Save As file when a turn ends", async () => {
+      const reportKey = await keyOf(REPORT_URL);
+      wordDocumentChats.record(reportKey, "chat-report");
+      await renderOpenedPane();
+      streamTurn(true);
+
+      saveTo(word, BUDGET_URL);
+      streamTurn(false);
+
+      const budgetKey = await keyOf(BUDGET_URL);
+      await waitFor(() =>
+        expect(wordDocumentChats.read(budgetKey)).toBe("chat-report"),
+      );
+    });
   });
 
   it("records a chat adopted after the save under the saved URL", async () => {

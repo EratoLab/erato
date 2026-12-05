@@ -28,7 +28,11 @@ export interface DocumentSessionOptions {
   legacyCurrentChatKey?: string;
   /** Told the shown chat after every change, before effects run. */
   onShownChat?: (chatId: string | null) => void;
+  /** How often an unsaved document's URL is read again while a chat is shown. */
+  unsavedRecheckMs?: number;
 }
+
+export const UNSAVED_RECHECK_MS = 10_000;
 
 interface DocumentOpening {
   documentKey: string | null;
@@ -63,8 +67,14 @@ function removeStoredKey(key: string | undefined): void {
 export function createDocumentSessionController(
   options: DocumentSessionOptions,
 ): ComponentType<AddinSessionControllerProps> {
-  const { chats, identity, readLiveUrl, legacyCurrentChatKey, onShownChat } =
-    options;
+  const {
+    chats,
+    identity,
+    readLiveUrl,
+    legacyCurrentChatKey,
+    onShownChat,
+    unsavedRecheckMs = UNSAVED_RECHECK_MS,
+  } = options;
 
   async function openDocument(): Promise<DocumentOpening> {
     const documentKey = await documentChatKey(identity());
@@ -92,14 +102,16 @@ export function createDocumentSessionController(
     // An unsaved document gets its URL on first save, and after Save As the pane edits the new
     // file, so chats are recorded under the URL the host reports now, not the one at pane load.
     const currentKeyRef = useRef(documentKey);
-    const rememberChat = useCallback(() => {
-      void liveDocumentKey().then((liveKey) => {
-        if (liveKey !== null) currentKeyRef.current = liveKey;
-        const key = currentKeyRef.current;
-        const latest = currentChatIdRef.current;
-        if (key !== null && latest !== null) chats.record(key, latest);
-      });
-    }, []);
+    const rememberChat = useCallback(
+      () =>
+        liveDocumentKey().then((liveKey) => {
+          if (liveKey !== null) currentKeyRef.current = liveKey;
+          const key = currentKeyRef.current;
+          const latest = currentChatIdRef.current;
+          if (key !== null && latest !== null) chats.record(key, latest);
+        }),
+      [],
+    );
 
     const beginNewChat = useCallback(() => {
       currentChatIdRef.current = null;
@@ -110,7 +122,7 @@ export function createDocumentSessionController(
       (chatId: string) => {
         currentChatIdRef.current = chatId;
         setCurrentChatId(chatId);
-        rememberChat();
+        void rememberChat();
       },
       [rememberChat],
     );
@@ -121,10 +133,46 @@ export function createDocumentSessionController(
 
     useLayoutEffect(() => {
       const onFocus = () => {
-        if (currentChatIdRef.current !== null) rememberChat();
+        if (currentChatIdRef.current !== null) void rememberChat();
       };
       globalThis.addEventListener("focus", onFocus);
       return () => globalThis.removeEventListener("focus", onFocus);
+    }, [rememberChat]);
+
+    // A save made outside the pane (click into the document, save, close) never refocuses it.
+    useEffect(() => {
+      if (currentChatId === null || currentKeyRef.current !== null) return;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      const stop = () => {
+        clearInterval(timer);
+        globalThis.removeEventListener("blur", recheck);
+        globalThis.document.removeEventListener("visibilitychange", recheck);
+      };
+      function recheck() {
+        if (currentKeyRef.current !== null) {
+          stop();
+          return;
+        }
+        void rememberChat().then(() => {
+          if (currentKeyRef.current !== null) stop();
+        });
+      }
+      timer = setInterval(recheck, unsavedRecheckMs);
+      globalThis.addEventListener("blur", recheck);
+      globalThis.document.addEventListener("visibilitychange", recheck);
+      return stop;
+    }, [currentChatId, rememberChat]);
+
+    // Save As during a turn is seen when the turn ends, without the pane regaining focus.
+    useEffect(() => {
+      let wasStreaming = false;
+      return useMessagingStore.subscribe((state) => {
+        const { isStreaming } = state.streaming;
+        if (wasStreaming && !isStreaming && currentChatIdRef.current !== null) {
+          void rememberChat();
+        }
+        wasStreaming = isStreaming;
+      });
     }, [rememberChat]);
 
     useEffect(() => {
