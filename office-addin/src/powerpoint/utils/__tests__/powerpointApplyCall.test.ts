@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -27,6 +28,8 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
+import { buildPptx, sp } from "../../../test/mocks/powerpoint/pptxFixture";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import {
   createPowerPointApplyExecutor,
@@ -156,11 +159,12 @@ describe("powerpoint_apply_changes", () => {
       { download: files.download },
     );
     const done = result(await apply(applyInput(), applyContext()));
+    // The final batch also leaves off the empty placeholders the layout brought to the inserted slide.
     expect(host.writeSyncs).toEqual([
       ["insert"],
       ["applyLayout"],
       ["add"],
-      ["text", "delete"],
+      ["shapeDelete", "shapeDelete", "text", "delete"],
     ]);
     expect(host.inserts[0].options).toEqual({
       formatting: "UseDestinationTheme",
@@ -314,7 +318,11 @@ describe("powerpoint_apply_changes", () => {
       "Outlook",
     ]);
     expect(deck.slides[2].layoutId).toBe(CONTENT_LAYOUT_ID);
-    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"], ["delete"]]);
+    expect(host.writeSyncs).toEqual([
+      ["insert"],
+      ["applyLayout"],
+      ["shapeDelete", "delete"],
+    ]);
     expect(done).toMatchObject({
       status: "applied",
       undo_steps: receipt.undo_steps,
@@ -379,8 +387,12 @@ describe("powerpoint_apply_changes", () => {
     expect(host.layoutApplies).toEqual([
       { slideId: deck.slides[2].id, layoutId: CONTENT_LAYOUT_ID },
     ]);
-    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
-    expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
+    expect(host.writeSyncs).toEqual([
+      ["insert"],
+      ["applyLayout"],
+      ["shapeDelete"],
+    ]);
+    expect(done).toMatchObject({ status: "applied", undo_steps: 3 });
   });
 
   it("applies the layout to a file without the twin even where its slides land on it, as the card counts", async () => {
@@ -390,13 +402,72 @@ describe("powerpoint_apply_changes", () => {
     });
     const { host, apply } = setup(deck);
     const receipt = await stage(deck, [insertF], { download: files.download });
-    expect(receipt.undo_steps).toBe(2);
+    expect(receipt.undo_steps).toBe(3);
     const done = result(await apply(applyInput(), applyContext()));
     expect(host.layoutApplies).toEqual([
       { slideId: deck.slides[1].id, layoutId: CONTENT_LAYOUT_ID },
     ]);
-    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
-    expect(done).toMatchObject({ status: "applied", undo_steps: 2 });
+    expect(host.writeSyncs).toEqual([
+      ["insert"],
+      ["applyLayout"],
+      ["shapeDelete"],
+    ]);
+    expect(done).toMatchObject({ status: "applied", undo_steps: 3 });
+  });
+
+  it("counts no final batch where the layout brings no placeholder the slide lacks, as the write finds", async () => {
+    const subline: FakeShape = {
+      id: "4",
+      name: "Subline",
+      type: "Placeholder",
+      role: "Body",
+      text: "Fictive subline",
+    };
+    const bytes = buildPptx([
+      {
+        sldId: 256,
+        shapes: [
+          sp(
+            "2",
+            "Backlog",
+            { left: 50, top: 20, width: 800, height: 60 },
+            {
+              placeholder: "title",
+            },
+          ),
+          sp(
+            "4",
+            "Fictive subline",
+            { left: 60, top: 80, width: 600, height: 24 },
+            { placeholder: "body" },
+          ),
+        ],
+      },
+    ]);
+    const files = chatFiles({
+      f: { titles: ["Backlog"], bytes, extra: [subline] },
+    });
+    for (const addsNothing of [false, true]) {
+      const deck = boardDeck({
+        applyLayoutAddsNothing: addsNothing,
+        insertedSlides: files.insertedSlides,
+      });
+      const { host, apply } = setup(deck);
+      const receipt = await stage(deck, [insertF], {
+        download: files.download,
+        callId: `subline-${addsNothing}`,
+      });
+      expect(receipt.undo_steps).toBe(2);
+      const done = result(
+        await apply(
+          applyInput(`subline-${addsNothing}`),
+          applyContext(`subline-${addsNothing}`),
+        ),
+      );
+      expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
+      expect(done.undo_steps).toBe(receipt.undo_steps);
+      removeFakePowerPoint();
+    }
   });
 
   it("changes a layout and moves a slide in one final batch", async () => {
@@ -420,6 +491,32 @@ describe("powerpoint_apply_changes", () => {
       changed: ["slide 3: layout Title and wide text", "slide 2: moved from 4"],
     });
     expect(receipt.undo_steps).toBe(1);
+  });
+
+  it("lists as many changes as one call may hold", async () => {
+    onTestFinished(setPowerPointLimits({ changes_per_call: 2 }));
+    const files = chatFiles({ f: { titles: ["Intake A", "Intake B", "C"] } });
+    const deck = boardDeck({ insertedSlides: files.insertedSlides });
+    const { apply } = setup(deck);
+    await stage(
+      deck,
+      [
+        {
+          op: "insert_slides",
+          fileId: "f",
+          afterSlideId: S2,
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ],
+      { download: files.download },
+    );
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(deck.slides).toHaveLength(7);
+    expect(done.changed).toEqual([
+      "slide 3 (new): inserted, layout Title, subline and content",
+      "slide 4 (new): inserted, layout Title, subline and content",
+    ]);
+    expect(done.slides).toHaveLength(2);
   });
 
   it("writes nothing when a slide the change names went since the check", async () => {
@@ -678,22 +775,21 @@ describe("powerpoint_apply_changes", () => {
       },
     );
     const done = result(await apply(applyInput(), applyContext()));
-    const subline = deck.slides[1].shapes.find(
-      (shape) => shape.name === "Subline 2",
-    )!;
     expect(done).toMatchObject({
       status: "applied",
       needs_follow_up: true,
       warnings: [
         "The inserted file added 1 layout to the master Aurelis; Office.js cannot remove layouts.",
       ],
+      layoutsAdded: [{ master: "Aurelis", layout: "DEFAULT" }],
+      leftOff: [{ slide: 2, name: "Subline 2", type: "Body" }],
     });
+    // The layout's empty subline is left off; a content placeholder waits for the user's content.
     expect(done.slides?.[0].checks).toEqual({
       titlePlaceholder: true,
       collisions: [{ shape: "Badge", kind: "picture", areaPt2: 968 }],
       offSlide: [{ shape: "Margin note", byPt: { right: 40 } }],
       emptyPlaceholders: [
-        { id: subline.id, key: "idx:12", name: "Subline 2", type: "Body" },
         {
           id: expect.any(String),
           key: "idx:1",

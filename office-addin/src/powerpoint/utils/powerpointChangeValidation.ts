@@ -1,4 +1,4 @@
-import { END, START } from "./powerpointChanges";
+import { END, MAX_POWERPOINT_ISSUES, START } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import {
   placeholdersOf,
@@ -6,11 +6,13 @@ import {
   readAllLayouts,
   readShapes,
 } from "./powerpointLayouts";
+import { powerpointLimit } from "./powerpointLimits";
 import {
   readPptxLayouts,
   readPptxSlide,
   readPptxSlideLayouts,
   readPptxSlideList,
+  readPptxSlidePlaceholders,
   sameLayoutTwin,
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
@@ -22,6 +24,7 @@ import {
   validateShapeChange,
 } from "./powerpointShapeChanges";
 import {
+  capText,
   failed,
   normalizePowerPointText,
   readEach,
@@ -37,29 +40,18 @@ import type {
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
-import type { PptxLayoutTwin } from "./powerpointPackage";
+import type { PptxLayoutTwin, PptxSlideLayoutRef } from "./powerpointPackage";
 import type {
   EditedSlide,
   EditTargets,
   ShapeDraftOp,
 } from "./powerpointShapeChanges";
 import type { SlidePlacement } from "./powerpointSlideOrder";
+import type { TemplateCopy } from "./powerpointTemplateTool";
 
-/** Pane limits for an inserted file; 5 MB of PPTX is about 6.7 MB of base64 in one request. */
-export const POWERPOINT_INSERT_LIMITS = {
-  maxFileBytes: 5 * 1024 * 1024,
-  maxSlides: 20,
-};
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
-
-/** Placeholder types PowerPoint leaves off a new slide. */
-export const NOT_ON_NEW_SLIDES = new Set([
-  "Footer",
-  "Date",
-  "SlideNumber",
-  "Header",
-]);
+const MAX_NAME_CHARACTERS = 60;
 
 export interface DeckSlide {
   id: string;
@@ -78,6 +70,8 @@ export interface DeckLayout {
 export interface DeckState {
   slides: DeckSlide[];
   layouts: Map<string, DeckLayout>;
+  /** Master names by id. */
+  masters: Map<string, string>;
   /** Layouts per master id. */
   layoutCounts: Map<string, number>;
   slideSize: Size | null;
@@ -132,7 +126,7 @@ export async function readDeckState(
       "items/id,items/layout/id,items/slideMaster/id",
     );
     await context.sync();
-    const { layouts } = await readAllLayouts(context);
+    const { masters, layouts } = await readAllLayouts(context);
     const [size] = await readEach(context, [presentation], (p) => {
       const setup = p.pageSetup.load("slideWidth,slideHeight");
       return () => ({
@@ -158,6 +152,7 @@ export async function readDeckState(
           { id: layout.id, name: layout.name, masterId: master.id },
         ]),
       ),
+      masters: new Map(masters.map((master) => [master.id, master.name])),
       layoutCounts,
       slideSize: size && !failed(size) ? size : null,
     };
@@ -173,7 +168,9 @@ export interface DraftFile {
   titles: string[];
   slideSize: Size | null;
   /** Each slide's layout as the file names it; empty where it could not be read. */
-  layouts: (PptxLayoutTwin | null)[];
+  layouts: (PptxSlideLayoutRef | null)[];
+  /** Each slide's placeholder types (Office.js wording); null where the slide could not be read. */
+  placeholders: (string[] | null)[];
 }
 
 export type FileCheck =
@@ -186,14 +183,14 @@ export async function checkGeneratedFile(
   download: FileDownloader,
   signal?: AbortSignal,
 ): Promise<FileCheck> {
-  const { maxFileBytes } = POWERPOINT_INSERT_LIMITS;
-  const got = await download(fileId, maxFileBytes, signal);
+  const maxKb = powerpointLimit("kb_per_inserted_file");
+  const got = await download(fileId, maxKb * 1024, signal);
   if (!got.ok)
     return got.tooLarge
       ? {
           ok: false,
           code: "file_too_large",
-          message: `The file is over ${maxFileBytes / 1024 / 1024} MB: make fewer slides per file, or fewer pictures.`,
+          message: `The file is over powerpoint_limits.kb_per_inserted_file = ${maxKb} KB: make fewer slides per file, or fewer pictures.`,
         }
       : {
           ok: false,
@@ -212,10 +209,11 @@ export async function checkGeneratedFile(
     if (list.length === 0) return notPptx;
     const { slideSize } = await readPptxLayouts(zip, []);
     const parts = list
-      .slice(0, POWERPOINT_INSERT_LIMITS.maxSlides)
+      .slice(0, powerpointLimit("slides_per_inserted_file"))
       .map(({ part }) => part);
     const layouts = await readPptxSlideLayouts(zip, parts).catch(() => []);
     const titles: string[] = [];
+    const placeholders: (string[] | null)[] = [];
     for (const part of parts) {
       const slide = await readPptxSlide(zip, part).catch(() => null);
       const title = slide?.shapes.find(
@@ -223,6 +221,12 @@ export async function checkGeneratedFile(
           shape.placeholder === "title" || shape.placeholder === "ctrTitle",
       )?.text;
       titles.push(title ? firstLine(title) : "");
+      placeholders.push(
+        await readPptxSlidePlaceholders(zip, part).then(
+          (list) => list.map(({ type }) => type),
+          () => null,
+        ),
+      );
     }
     return {
       ok: true,
@@ -235,6 +239,7 @@ export async function checkGeneratedFile(
         titles,
         slideSize,
         layouts,
+        placeholders,
       },
     };
   } catch {
@@ -246,6 +251,14 @@ export interface LayoutRef {
   id: string;
   name: string;
   masterId: string;
+}
+
+/** A deck layout as the presentation file has it. */
+export interface DeckFileLayout {
+  part: string;
+  sldLayoutId: string;
+  name: string;
+  twin: PptxLayoutTwin;
 }
 
 export interface DraftFill {
@@ -268,9 +281,12 @@ export type DraftOp =
       op: "insert_slides";
       index: number;
       anchor: string;
-      layout: LayoutRef;
+      /** The layout of each slide of the file, in file order. */
+      layouts: LayoutRef[];
+      /** Each slide keeps its own layout (applyLayoutId null). */
+      ownLayouts: boolean;
       file: DraftFile;
-      /** Every slide of the file brings the layout's twin, so the receipt counts no layout step. */
+      /** Every slide of the file brings its layout's twin, so the receipt counts no layout step. */
       twinned: boolean;
     }
   | {
@@ -285,6 +301,10 @@ export type DraftOp =
   | { op: "move_slide"; index: number; slideId: string; anchor: string }
   | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef }
   | ShapeDraftOp;
+
+/** The deck layouts an operation puts slides on. */
+export const opLayouts = (op: DraftOp): LayoutRef[] =>
+  op.op === "insert_slides" ? op.layouts : "layout" in op ? [op.layout] : [];
 
 export function placementOf(op: DraftOp): SlidePlacement | null {
   switch (op.op) {
@@ -378,7 +398,8 @@ function keyedPlaceholders(placeholders: readonly LayoutPlaceholder[]) {
 
 /**
  * Checks the parsed operations against the live deck, its layouts and the downloaded files, and
- * reports every error it finds (at most 16). Every slide reference means the deck before the change.
+ * reports every error it finds, up to MAX_POWERPOINT_ISSUES. Every slide reference means the deck
+ * before the change.
  */
 export function validatePowerPointChanges({
   changes,
@@ -386,16 +407,23 @@ export function validatePowerPointChanges({
   analyses,
   files,
   targets = { slides: new Map(), ranges: new Map() },
+  templates = [],
+  deckFile = new Map(),
 }: {
   changes: readonly PowerPointChange[];
   deck: DeckState;
   analyses: ReadonlyMap<string, LayoutAnalysis>;
   files: ReadonlyMap<string, FileCheck>;
   targets?: EditTargets;
+  /** The template copies this pane made, the latest first. */
+  templates?: readonly TemplateCopy[];
+  /** Each deck layout as the presentation file has it, by layout id. */
+  deckFile?: ReadonlyMap<string, DeckFileLayout>;
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
-    if (issues.length < 16) issues.push({ path, code, message });
+    if (issues.length < MAX_POWERPOINT_ISSUES)
+      issues.push({ path, code, message });
   };
   const slides = new Map(
     deck.slides.map((slide, i) => [slide.id, { slide, position: i + 1 }]),
@@ -467,7 +495,7 @@ export function validatePowerPointChanges({
       return undefined;
     }
     const { file } = check;
-    const { maxSlides } = POWERPOINT_INSERT_LIMITS;
+    const maxSlides = powerpointLimit("slides_per_inserted_file");
     if (oneSlide ? file.slideCount !== 1 : file.slideCount > maxSlides) {
       add(
         path,
@@ -499,8 +527,120 @@ export function validatePowerPointChanges({
     return (
       !!twin &&
       file.layouts.length === file.slideCount &&
-      file.layouts.every((own) => !!own && sameLayoutTwin(own, twin))
+      file.layouts.every((own) => !!own && sameLayoutTwin(own.twin, twin))
     );
+  };
+  const masterName = (id: string | undefined) =>
+    `"${capText(deck.masters.get(id ?? "") ?? "", MAX_NAME_CHARACTERS)}"`;
+  /** Deck layouts by what a file slide names: layout part, sldLayoutId and name, as a copy keeps them. */
+  const sameLayout = new Map<string, string>();
+  const refKey = (part: string, sldLayoutId: string | null, name: string) =>
+    `${part}|${sldLayoutId ?? ""}|${name}`;
+  for (const [id, own] of deckFile)
+    sameLayout.set(refKey(own.part, own.sldLayoutId, own.name), id);
+  for (const copy of templates)
+    for (const [part, own] of copy.layouts) {
+      const key = refKey(part, own.sldLayoutId, own.name);
+      if (!sameLayout.has(key)) sameLayout.set(key, own.liveId);
+    }
+  const twinOf = new Map(
+    [...deckFile].map(([id, own]) => [id, own.twin] as const),
+  );
+  for (const copy of templates)
+    for (const own of copy.layouts.values())
+      if (!twinOf.has(own.liveId)) twinOf.set(own.liveId, own.twin);
+  /**
+   * Each file slide's deck layout: the one it was built on, found by the layout part, id and name
+   * the open deck's file or this pane's template copy keeps, whichever master it is on; else its
+   * single twin among the anchor's master's layouts. Refused where that is not one layout of the
+   * anchor's master.
+   */
+  const ownLayoutsOf = (
+    file: DraftFile,
+    masterId: string | undefined,
+    path: string,
+  ): { layouts: LayoutRef[]; twinned: boolean } | undefined => {
+    const refs = file.layouts;
+    const masterLayouts = [...deck.layouts.values()].filter(
+      (layout) => layout.masterId === masterId,
+    );
+    const twinsOf = (twin: PptxLayoutTwin, among = masterLayouts) =>
+      among.filter((layout) => {
+        const own = twinOf.get(layout.id);
+        return !!own && sameLayoutTwin(twin, own);
+      });
+    if (twinOf.size === 0) {
+      add(
+        path,
+        "invalid",
+        templates.length === 0 && refs.some((ref) => ref?.sldLayoutId)
+          ? "The presentation file was not read, and this pane does not know the template file the slides were built on (made before the pane reloaded?): call powerpoint_template_file again, which needs no rebuild of the slides, or give applyLayoutId."
+          : "The presentation file was not read, so the file's slides cannot be matched to this master's layouts: give applyLayoutId.",
+      );
+      return undefined;
+    }
+    const layouts: LayoutRef[] = [];
+    let allTwinned = refs.length === file.slideCount;
+    for (let k = 0; k < file.slideCount; k++) {
+      const ref = refs[k] ?? null;
+      const slide = `Slide ${k + 1} of the file`;
+      if (!ref) {
+        add(
+          path,
+          "invalid",
+          `${slide} names no layout: build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
+        );
+        return undefined;
+      }
+      const name = `"${capText(ref.twin.name, MAX_NAME_CHARACTERS)}"`;
+      const builtOnId = sameLayout.get(
+        refKey(ref.part, ref.sldLayoutId, ref.twin.name),
+      );
+      const builtOn = builtOnId ? deck.layouts.get(builtOnId) : undefined;
+      const elsewhere = builtOn
+        ? builtOn.masterId !== masterId
+          ? builtOn.masterId
+          : null
+        : (() => {
+            const others = twinsOf(ref.twin, [...deck.layouts.values()]);
+            return others.length > 0 &&
+              others.every((layout) => layout.masterId !== masterId)
+              ? others[0].masterId
+              : null;
+          })();
+      if (elsewhere) {
+        add(
+          path,
+          "other_master",
+          `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, and the slide the new slides follow is on the master ${masterName(masterId)}: place them after a slide on ${masterName(elsewhere)}, or build them on powerpoint_template_file's file for ${masterName(masterId)}.`,
+        );
+        return undefined;
+      }
+      if (builtOnId && !builtOn) {
+        add(
+          path,
+          "layout_not_found",
+          `${slide} is on layout ${name}, which this master no longer has: call powerpoint_template_file again and build the slides on its file, or give applyLayoutId.`,
+        );
+        return undefined;
+      }
+      const twins = twinsOf(ref.twin);
+      if (builtOn) {
+        layouts.push(builtOn);
+        if (twins.length !== 1 || twins[0] !== builtOn) allTwinned = false;
+        continue;
+      }
+      if (twins.length !== 1) {
+        add(
+          path,
+          "invalid",
+          `${slide} is on layout ${name}, which matches ${twins.length} layouts of this master; build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
+        );
+        return undefined;
+      }
+      layouts.push(twins[0]);
+    }
+    return { layouts, twinned: allTwinned };
   };
 
   // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved twice.
@@ -570,14 +710,6 @@ export function validatePowerPointChanges({
             add(keyPath, "invalid", "Each placeholder is filled once.");
             return;
           }
-          if (placeholder.type && NOT_ON_NEW_SLIDES.has(placeholder.type)) {
-            add(
-              keyPath,
-              "takes_no_text",
-              "PowerPoint does not put footer, date and slide-number placeholders on a new slide: leave this key out.",
-            );
-            return;
-          }
           if (placeholder.type && NO_TEXT_TYPES.has(placeholder.type)) {
             add(
               keyPath,
@@ -609,12 +741,33 @@ export function validatePowerPointChanges({
       }
       case "insert_slides": {
         const anchored = anchorOk(change.afterSlideId, `${path}/afterSlideId`);
+        const masterId = anchored
+          ? anchorMaster(change.afterSlideId)
+          : undefined;
+        if (change.applyLayoutId === null) {
+          const file = fileOf(change.fileId, `${path}/fileId`, false);
+          const own =
+            anchored && file
+              ? ownLayoutsOf(file, masterId, `${path}/fileId`)
+              : undefined;
+          if (file && own)
+            ops.push({
+              op: "insert_slides",
+              index,
+              anchor: change.afterSlideId,
+              layouts: own.layouts,
+              ownLayouts: true,
+              file,
+              twinned: own.twinned,
+            });
+          return;
+        }
         const layout = layoutOf(change.applyLayoutId, `${path}/applyLayoutId`);
         const masterOk =
           anchored &&
           sameMaster(
             layout,
-            anchorMaster(change.afterSlideId),
+            masterId,
             `${path}/applyLayoutId`,
             "the slide the new slides follow",
           );
@@ -624,7 +777,8 @@ export function validatePowerPointChanges({
             op: "insert_slides",
             index,
             anchor: change.afterSlideId,
-            layout,
+            layouts: Array.from({ length: file.slideCount }, () => layout),
+            ownLayouts: false,
             file,
             twinned: twinned(file, layout),
           });

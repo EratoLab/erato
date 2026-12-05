@@ -1,8 +1,8 @@
 import { fetchUploadFile } from "@erato/frontend/library";
 
+import { powerpointLimit } from "./powerpointLimits";
 import { invalid, slideNotFound } from "./powerpointReads";
 import {
-  MAX_SLIDE_PICTURES,
   renderSlidePicture,
   SLIDE_PICTURE_TIMEOUT_MS,
 } from "./powerpointSlidePicture";
@@ -23,7 +23,7 @@ export interface SlidePictureLimits {
 }
 
 /** Uploads into the chat like any attachment; resolves to the file's id. */
-export async function uploadSlidePicture(
+export async function uploadChatFile(
   file: File,
   chatId: string,
   signal?: AbortSignal,
@@ -97,7 +97,7 @@ function remember<V>(map: Map<string, V>, key: string, value: V) {
  * so a slide that keeps failing cannot be retried without end; an unknown id does not count. A
  * replayed call (its result POST failed) gets its first answer back instead of a second upload.
  */
-export function slidePictureTool(upload = uploadSlidePicture) {
+export function slidePictureTool(upload = uploadChatFile) {
   const attempts = new Map<string, number>();
   const calls = new Map<string, Promise<ClientToolExecutionResult>>();
 
@@ -117,7 +117,10 @@ export function slidePictureTool(upload = uploadSlidePicture) {
       );
     if (!chatId) return notMade("this turn has no chat to add it to.");
     if (signal?.aborted) return notMade("the turn was stopped.");
-    const max = Math.min(MAX_SLIDE_PICTURES, limits.maxFiles);
+    const max = Math.min(
+      powerpointLimit("slide_pictures_per_answer"),
+      limits.maxFiles,
+    );
     const used = attempts.get(turn) ?? 0;
     if (used >= max)
       return notMade(

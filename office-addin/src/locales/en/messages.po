@@ -1577,6 +1577,17 @@ msgid "officeAddin.powerpoint.changes.insertMany"
 msgstr "insert {count} slides (“{0}”, …) {place}"
 
 #. js-lingui-explicit-id
+#. placeholder {0}: quote(title)
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+msgstr "insert {count} slides (“{0}”, …) {place}, each on its own layout: {layouts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+msgstr "insert {count} slides {place}, each on its own layout: {layouts}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertManyUntitled"
 msgstr "insert {count} slides {place}"
@@ -1596,6 +1607,11 @@ msgstr "insert a slide {place} (layout {layout})"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.layout"
 msgstr "give slide {position} the layout {layout}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.layoutsOfMaster"
+msgstr "{layouts} (master {master})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1631,6 +1647,21 @@ msgstr "move slide {position} to the end"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
 msgstr "move slide {position} to the start"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.footer"
+msgstr "New slides get the footer the deck's slides carry."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.noFooter"
+msgstr "New slides get no footer, as the deck's slides carry none."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.tidy"
+msgstr "Placeholders the new slides leave empty are left off."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

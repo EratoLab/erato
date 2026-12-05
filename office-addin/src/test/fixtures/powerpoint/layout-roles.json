@@ -1,0 +1,999 @@
+{
+  "description": "Layout roles shared with the design tools: each fictive layout's role from its type and placeholder structure alone (`roleWithoutName`), as the pane gives it. Boxes in points on a 960 × 540 pt slide.",
+  "slide": {
+    "width": 960,
+    "height": 540
+  },
+  "layouts": [
+    {
+      "name": "Title Slide",
+      "type": "title",
+      "placeholders": [
+        {
+          "type": "CenterTitle",
+          "box": {
+            "left": 120,
+            "top": 88,
+            "width": 720,
+            "height": 188
+          }
+        },
+        {
+          "type": "Subtitle",
+          "box": {
+            "left": 120,
+            "top": 284,
+            "width": 720,
+            "height": 130
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "title"
+    },
+    {
+      "name": "Title and Content",
+      "type": "obj",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 66,
+            "top": 144,
+            "width": 828,
+            "height": 343
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "bullets"
+    },
+    {
+      "name": "Titel und Inhalt",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 66,
+            "top": 144,
+            "width": 828,
+            "height": 343
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "bullets"
+    },
+    {
+      "name": "Section Header",
+      "type": "secHead",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 135,
+            "width": 828,
+            "height": 225
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 66,
+            "top": 361,
+            "width": 828,
+            "height": 118
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "section"
+    },
+    {
+      "name": "Title Only",
+      "type": "titleOnly",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "content"
+    },
+    {
+      "name": "Two Content",
+      "type": "twoObj",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 66,
+            "top": 144,
+            "width": 408,
+            "height": 343
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 486,
+            "top": 144,
+            "width": 408,
+            "height": 343
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "two_column"
+    },
+    {
+      "name": "Picture with Caption",
+      "type": "picTx",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 36,
+            "width": 310,
+            "height": 126
+          }
+        },
+        {
+          "type": "Picture",
+          "box": {
+            "left": 408,
+            "top": 78,
+            "width": 486,
+            "height": 384
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 66,
+            "top": 162,
+            "width": 310,
+            "height": 300
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "picture"
+    },
+    {
+      "name": "Blank",
+      "type": "blank",
+      "placeholders": [
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "blank"
+    },
+    {
+      "name": "Agenda",
+      "type": "titleOnly",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 60,
+            "top": 130,
+            "width": 600,
+            "height": 330
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "bullets"
+    },
+    {
+      "name": "Inhaltsverzeichnis",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 60,
+            "top": 130,
+            "width": 600,
+            "height": 330
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "bullets"
+    },
+    {
+      "name": "Agenda nummeriert",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 60,
+            "top": 30,
+            "width": 840,
+            "height": 70
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 65,
+            "top": 119,
+            "width": 58,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 133,
+            "top": 119,
+            "width": 691,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 65,
+            "top": 175,
+            "width": 58,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 133,
+            "top": 175,
+            "width": 691,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 65,
+            "top": 231,
+            "width": 58,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 133,
+            "top": 231,
+            "width": 691,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 65,
+            "top": 287,
+            "width": 58,
+            "height": 43
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 133,
+            "top": 287,
+            "width": 691,
+            "height": 43
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "agenda"
+    },
+    {
+      "name": "Closing",
+      "type": "title",
+      "placeholders": [
+        {
+          "type": "CenterTitle",
+          "box": {
+            "left": 120,
+            "top": 150,
+            "width": 720,
+            "height": 150
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "title"
+    },
+    {
+      "name": "Vorlo",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "CenterTitle",
+          "box": {
+            "left": 120,
+            "top": 88,
+            "width": 720,
+            "height": 188
+          }
+        },
+        {
+          "type": "Subtitle",
+          "box": {
+            "left": 120,
+            "top": 284,
+            "width": 720,
+            "height": 130
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "title"
+    },
+    {
+      "name": "Kesto",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 66,
+            "top": 144,
+            "width": 828,
+            "height": 343
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "bullets"
+    },
+    {
+      "name": "Merin",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 135,
+            "width": 828,
+            "height": 225
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 66,
+            "top": 361,
+            "width": 828,
+            "height": 118
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "section"
+    },
+    {
+      "name": "Quenor",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "content"
+    },
+    {
+      "name": "Oskel",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 29,
+            "width": 828,
+            "height": 104
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 66,
+            "top": 144,
+            "width": 408,
+            "height": 343
+          }
+        },
+        {
+          "type": "Content",
+          "box": {
+            "left": 486,
+            "top": 144,
+            "width": 408,
+            "height": 343
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "two_column"
+    },
+    {
+      "name": "Tuvi",
+      "type": "cust",
+      "placeholders": [
+        {
+          "type": "Title",
+          "box": {
+            "left": 66,
+            "top": 36,
+            "width": 310,
+            "height": 126
+          }
+        },
+        {
+          "type": "Picture",
+          "box": {
+            "left": 408,
+            "top": 78,
+            "width": 486,
+            "height": 384
+          }
+        },
+        {
+          "type": "Body",
+          "box": {
+            "left": 66,
+            "top": 162,
+            "width": 310,
+            "height": 300
+          }
+        },
+        {
+          "type": "Date",
+          "box": {
+            "left": 66,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        },
+        {
+          "type": "Footer",
+          "box": {
+            "left": 318,
+            "top": 501,
+            "width": 324,
+            "height": 29
+          }
+        },
+        {
+          "type": "SlideNumber",
+          "box": {
+            "left": 678,
+            "top": 501,
+            "width": 216,
+            "height": 29
+          }
+        }
+      ],
+      "roleWithoutName": "picture"
+    }
+  ]
+}

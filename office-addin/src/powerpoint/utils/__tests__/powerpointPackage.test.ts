@@ -204,19 +204,23 @@ describe("layouts as a slide added from them shows them", () => {
     expect(layouts.get(String(TITLE_ONLY))!.shownFooters).toEqual([]);
   });
 
-  it("reads the layout a slide names as its twin", async () => {
+  it("reads the layout a slide names: its part, its id in the master and its twin", async () => {
     const z = await zip();
     expect(
       await readPptxSlideLayouts(z, ["ppt/slides/slide1.xml", "nope.xml"]),
     ).toEqual([
       {
-        name: "Section",
-        type: "cust",
-        placeholders: [
-          { type: "title", idx: 0 },
-          { type: "obj", idx: 1 },
-          { type: "dt", idx: 10 },
-        ],
+        part: "ppt/slideLayouts/slideLayout2.xml",
+        sldLayoutId: String(SECTION),
+        twin: {
+          name: "Section",
+          type: "cust",
+          placeholders: [
+            { type: "title", idx: 0 },
+            { type: "obj", idx: 1 },
+            { type: "dt", idx: 10 },
+          ],
+        },
       },
       null,
     ]);

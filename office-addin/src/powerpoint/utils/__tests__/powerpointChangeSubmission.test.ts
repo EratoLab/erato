@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -26,6 +27,7 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
   powerpointAcceptedChange,
   forgetPowerPointChangesForTests,
@@ -168,7 +170,7 @@ describe("powerpoint_submit_changes", () => {
       },
     });
     expect(result.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. To undo: click on the slide, then press ⌘Z 4 times.",
+      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. New slides get no footer, as the deck's slides carry none. Placeholders the new slides leave empty are left off. To undo: click on the slide, then press ⌘Z 4 times.",
     );
     expect(files.calls).toEqual(["file-1"]);
     expect(host.writeSyncs).toEqual([]);
@@ -210,14 +212,19 @@ describe("powerpoint_submit_changes", () => {
     });
   });
 
-  it("refuses 31 changes, new text with a line break and an empty intent", async () => {
+  it("refuses 51 changes, new text with a line break and an empty intent", async () => {
     const { submit } = setup();
-    const many = Array.from({ length: 31 }, () => ({
+    const many = Array.from({ length: 51 }, () => ({
       op: "delete_slide",
       slideId: S1,
     }));
-    expect(codes(await submit(call(many), context()))).toEqual([
-      ["/changes", "too_many_changes"],
+    expect(issues(await submit(call(many), context()))).toEqual([
+      {
+        path: "/changes",
+        code: "too_many_changes",
+        message:
+          "At most 50 operations per call: send the rest in a later change with more_changes set.",
+      },
     ]);
     const broken = await submit(
       call(
@@ -315,11 +322,67 @@ describe("powerpoint_submit_changes", () => {
       ]),
       context("call-2"),
     );
+    // A footer key is taken: where PowerPoint makes no footer on the new slide, the receipt says so.
     expect(codes(refused)).toEqual([
       ["/changes/0/fill/0/key", "placeholder_not_found"],
-      ["/changes/0/fill/1/key", "takes_no_text"],
       ["/changes/0/fill/3/key", "invalid"],
     ]);
+  });
+
+  it("takes as many operations and slides per file as the deployment sets, and names them when it refuses", async () => {
+    onTestFinished(
+      setPowerPointLimits({ changes_per_call: 2, slides_per_inserted_file: 2 }),
+    );
+    const files = chatFiles({
+      two: { titles: ["Order intake", "Backlog"] },
+      three: { titles: ["Order intake", "Backlog", "Margins"] },
+    });
+    const { submit } = setup(boardDeck({}, { plain: true }), {
+      download: files.download,
+    });
+    const insert = (fileId: string) => ({
+      op: "insert_slides",
+      fileId,
+      afterSlideId: S1,
+      applyLayoutId: CONTENT_LAYOUT_ID,
+    });
+    expect(
+      issues(
+        await submit(
+          call([
+            { op: "delete_slide", slideId: S2 },
+            { op: "delete_slide", slideId: S3 },
+            { op: "delete_slide", slideId: S4 },
+          ]),
+          context(),
+        ),
+      ),
+    ).toEqual([
+      {
+        path: "/changes",
+        code: "too_many_changes",
+        message:
+          "At most 2 operations per call: send the rest in a later change with more_changes set.",
+      },
+    ]);
+    expect(
+      issues(await submit(call([insert("three")]), context("call-2"))),
+    ).toEqual([
+      {
+        path: "/changes/0/fileId",
+        code: "too_many_slides",
+        message:
+          "A file holds at most 2 slides; this one holds 3. Split it into several insert_slides.",
+      },
+    ]);
+    expect(
+      receipt(
+        await submit(
+          call([insert("two"), { op: "delete_slide", slideId: S3 }]),
+          context("call-3"),
+        ),
+      ).changes,
+    ).toBe(2);
   });
 
   it("downloads each inserted file once and refuses files it cannot insert", async () => {
@@ -328,7 +391,7 @@ describe("powerpoint_submit_changes", () => {
       ok: { titles: ["Order intake", "Backlog", "Margins"] },
       doc: { titles: [], bytes: new TextEncoder().encode("not a zip") },
       big: { titles: [], bytes: big },
-      many: { titles: Array.from({ length: 21 }, (_, i) => `Slide ${i + 1}`) },
+      many: { titles: Array.from({ length: 41 }, (_, i) => `Slide ${i + 1}`) },
       wide: {
         titles: ["Wide"],
         bytes: generatedFile(["Wide"], { width: 720, height: 540 }),
@@ -410,7 +473,7 @@ describe("powerpoint_submit_changes", () => {
     expect(accepted.approval_preview.summary).toContain(
       "insert 3 slides (“Order intake”, …) after slide 2",
     );
-    expect(accepted.undo_steps).toBe(2);
+    expect(accepted.undo_steps).toBe(3);
   });
 
   it("replaces a slide from a one-slide file, keeping the old slide's layout when none is given", async () => {
@@ -593,7 +656,7 @@ describe("powerpoint_submit_changes", () => {
     const { summary } = answer.approval_preview;
     expect(summary.length).toBeLessThanOrEqual(500);
     expect(summary).toMatch(
-      /; and \d+ more\. To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
+      /; and \d+ more\. .*To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
     );
   });
 

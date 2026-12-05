@@ -266,6 +266,37 @@ chat_provider_ids = ["test-token-limit"]
 # display_name = "Erato for PowerPoint"
 # description = "Erato AI assistant for PowerPoint presentations"
 #
+# # Limits of the PowerPoint pane, which users cannot change; the values shown
+# # are the defaults. The pane names the active value in its refusals and hints,
+# # so raising one needs no change to a tool description.
+# [integrations.ms_office.addin.default_settings.powerpoint_limits]
+# changes_per_call = 50           # operations in one powerpoint_submit_changes call (1-200)
+# slides_per_inserted_file = 40   # slides in the file of one insert_slides operation (1-100)
+# slide_pictures_per_answer = 6   # pictures powerpoint_view_slide makes in one answer (1-20), at most the message's file limit
+# layouts_per_read = 8            # layout ids one powerpoint_read_layouts call reads in detail (1-50)
+# kb_per_template_picture = 256   # template file pictures above this become plain fills (1-10240)
+# kb_template_pictures_total = 4096 # template file pictures together; the largest go first (1-10240)
+# kb_per_inserted_file = 5120     # the PPTX file of one insert_slides or replace_slide (1-51200)
+# template_file_timeout_ms = 45000 # powerpoint_template_file's own deadline, reading and upload (1-600000)
+# template_copies_per_pane = 32   # template copies one pane remembers to upload an unchanged master once (1-200)
+# footer_evidence_slides = 3      # slides on footer layouts a master needs before they decide new slides' footer (1-200)
+# footer_majority_percent = 50    # a footer, or none, is decided by more than this share of them (1-99)
+# characters_per_footer = 200     # the longest decided footer the design tools get (1-2000)
+#
+# # Weights (0-100) of the structure features that give each layout its role
+# # in powerpoint_read_layouts; set the design tools' own so the roles agree.
+# [integrations.ms_office.addin.default_settings.powerpoint_layout_roles.weights]
+# type = 1
+# body = 2
+# agenda_grid = 3
+# two_bodies = 3
+# big_title = 1
+# field_under_title = 2
+# picture = 3
+# chart_or_table = 2
+# free_area = 1
+# order = 1
+#
 # # Runtime hosting the Outlook launch event handlers. Required as soon as at
 # # least one launch event is configured, rejected when none are. Both paths are
 # # resolved against the deployment base URL, so they must start with "/" and
@@ -1000,7 +1031,7 @@ chat_provider_ids = ["test-token-limit"]
 # # operation is never offered to the model. The submission's `more_steps_key`
 # # names a top-level boolean argument the server removes before the client
 # # sees the call; when true the answer goes on after the operation. At most
-# # `max_calls_per_message` operations per answer (1-20, default 5).
+# # `max_calls_per_message` operations per answer (1-50, default 5).
 # # [client_tools.tools.editor_apply_draft]
 # # name = "apply_draft"
 # # namespace = "editor"

@@ -3943,6 +3943,11 @@ msgid "chatInput.mentions.pickerAnnouncement"
 msgstr "Assistentenvorschläge verfügbar. Drücken Sie die Pfeiltaste nach unten, um sie zu durchsuchen, oder die Eingabetaste, um den ersten zu erwähnen."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chatInput.mentions.pickerAnnouncementAbove"
+msgstr "Assistentenvorschläge über dem Nachrichtenfeld verfügbar."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantMentionPopover.tsx
 msgid "chatInput.mentions.pickerLabel"
 msgstr "Assistentenvorschläge"

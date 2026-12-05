@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   AGENDA_LAYOUT_ID,
@@ -13,8 +13,10 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
   buildPptx,
+  sp,
   themeXml,
 } from "../../../test/mocks/powerpoint/pptxFixture";
 import {
@@ -22,6 +24,10 @@ import {
   registerPowerPointClientTools,
 } from "../powerpointClientTools";
 import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
+import {
+  forgetLayoutAnalysesForTests,
+  layoutAnalysesForRequest,
+} from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import { POWERPOINT_READ_MAX_BYTES } from "../powerpointReads";
 import { jsonBytes } from "../powerpointShapeRead";
@@ -55,6 +61,7 @@ vi.mock("@erato/frontend/library", async () => {
 });
 
 afterEach(() => {
+  forgetLayoutAnalysesForTests();
   mocks.registered.length = 0;
   removeFakePowerPoint();
   vi.restoreAllMocks();
@@ -199,7 +206,7 @@ describe("powerpoint_read_layouts", () => {
       ok: true,
       result: expect.objectContaining({
         layoutCount: 2,
-        layoutFields: ["id", "name", "placeholders"],
+        layoutFields: ["id", "name", "placeholders", "role"],
         masters: [
           {
             id: MASTER_ID,
@@ -207,8 +214,8 @@ describe("powerpoint_read_layouts", () => {
             theme: null,
             themeUnread: expect.any(String),
             layouts: [
-              [TWO_TEXTS_ID, "Title and two texts", "title, body×2, pic"],
-              [CHAPTER_ID, "Chapter", "ctrTitle"],
+              [TWO_TEXTS_ID, "Title and two texts", "title, body×2, pic", null],
+              [CHAPTER_ID, "Chapter", "ctrTitle", null],
             ],
           },
         ],
@@ -216,18 +223,19 @@ describe("powerpoint_read_layouts", () => {
     });
   });
 
-  it("keeps a master of 100 layouts under 8200 characters", async () => {
+  it("keeps a master of 100 layouts under 8800 characters", async () => {
     installFakePowerPoint(bigMaster(100));
     const result = await register()!.executor({ layoutIds: null });
     const masters = (
       result as { result: { masters: { layouts: unknown[] }[] } }
     ).result.masters;
     expect(masters[0].layouts).toHaveLength(100);
-    expect(JSON.stringify(result).length).toBeLessThan(8200);
+    expect(JSON.stringify(result).length).toBeLessThan(8800);
     expect(masters[0].layouts[6]).toEqual([
       "2147483655#1499952486",
       "Content layout variant 07",
       "title, body×8, pic×4",
+      null,
     ]);
   });
 
@@ -298,9 +306,36 @@ describe("powerpoint_read_layouts", () => {
     });
     expect(result).toMatchObject({
       ok: false,
+      error: "At most 8 layoutIds per call; ask for the rest in another call.",
       validationErrors: [{ path: "/layoutIds" }],
     });
     expect(host.runs).toBe(0);
+  });
+
+  it("takes as many layouts per call as the deployment sets, and the list says how many", async () => {
+    onTestFinished(setPowerPointLimits({ layouts_per_read: 12 }));
+    installFakePowerPoint(deck());
+    const read = register()!;
+    const list = (await read.executor({ layoutIds: null })) as {
+      result: { next: string };
+    };
+    expect(list.result.next).toContain("call again with up to 12 layoutIds");
+    expect(
+      await read.executor({
+        layoutIds: Array.from({ length: 13 }, (_, i) => `${i}#`),
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: "At most 12 layoutIds per call; ask for the rest in another call.",
+    });
+    expect(
+      await read.executor({
+        layoutIds: [
+          TWO_TEXTS_ID,
+          ...Array.from({ length: 11 }, (_, i) => `${i}#`),
+        ],
+      }),
+    ).toMatchObject({ ok: true });
   });
 
   it("counts placeholders without types on the basic tier", async () => {
@@ -313,8 +348,8 @@ describe("powerpoint_read_layouts", () => {
         masters: [
           {
             layouts: [
-              [TWO_TEXTS_ID, "Title and two texts", "placeholder×6"],
-              [CHAPTER_ID, "Chapter", "placeholder×3"],
+              [TWO_TEXTS_ID, "Title and two texts", "placeholder×6", null],
+              [CHAPTER_ID, "Chapter", "placeholder×3", null],
             ],
           },
         ],
@@ -682,15 +717,7 @@ const CONTENT_FRAME = {
   content: { x: 0.833, y: 1.806, w: 11.667, h: 4.444 },
   keepOut: [
     { x: 0.833, y: 7.028, w: 0.556, h: 0.25, kind: "slideNumber", idx: 14 },
-    {
-      x: 1.806,
-      y: 7.028,
-      w: 4.167,
-      h: 0.25,
-      kind: "footer",
-      idx: 15,
-      text: "Aurelis · fictive figures",
-    },
+    { x: 1.806, y: 7.028, w: 4.167, h: 0.25, kind: "footer", idx: 15 },
     { x: 11.611, y: 6.917, w: 1.278, h: 0.417, kind: "picture" },
     { x: 0.833, y: 6.917, w: 0.667, h: 0.014, kind: "line" },
   ],
@@ -708,6 +735,60 @@ const CONTENT_FRAME = {
 };
 
 describe("layout frames and placeholder keys", () => {
+  it("puts the footer the deck's slides carry into the frame's footer zone, never the layout's own text", async () => {
+    const footer = (sldId: number, text: string) => ({
+      sldId,
+      layout: Number(CONTENT_LAYOUT_ID.split("#")[0]),
+      shapes: [
+        sp(
+          "2",
+          text,
+          { left: 130, top: 506, width: 300, height: 18 },
+          {
+            placeholder: "ftr",
+          },
+        ),
+      ],
+    });
+    const deck = aurelisDeck({
+      file: {
+        bytes: aurelisFile({
+          slides: [
+            footer(256, "Fictive board · Q3"),
+            footer(257, "Fictive board · Q3"),
+            footer(258, "Draft"),
+          ],
+        }),
+      },
+    });
+    const { layouts } = await detail(deck, [CONTENT_LAYOUT_ID]);
+    expect(
+      layouts[0].frame.keepOut.find((zone) => zone.kind === "footer"),
+    ).toEqual({
+      x: 1.806,
+      y: 7.028,
+      w: 4.167,
+      h: 0.25,
+      kind: "footer",
+      idx: 15,
+      text: "Fictive board · Q3",
+    });
+  });
+
+  it("checks a change against the zones of the frame the same request handed out", async () => {
+    installFakePowerPoint(aurelisDeck());
+    const read = register({ fileApi: true })!;
+    await read.executor(
+      { layoutIds: [CONTENT_LAYOUT_ID] },
+      { toolCallId: "t1", messageId: "m-zones", chatId: "c1" },
+    );
+    const cached = layoutAnalysesForRequest("m-zones").get(CONTENT_LAYOUT_ID);
+    expect(cached?.frame?.keepOut.map((zone) => zone.kind)).toEqual(
+      cached?.zones.map((zone) => zone.kind),
+    );
+    expect(cached?.zones.map((zone) => zone.kind)).toContain("picture");
+  });
+
   it("frames a layout in inches: title, subtitle, content, footer placeholders and the master's logo and rule", async () => {
     const { layouts, notes } = await detail(aurelisDeck(), [CONTENT_LAYOUT_ID]);
     expect(layouts[0].frame).toEqual(CONTENT_FRAME);

@@ -369,7 +369,11 @@ describe("powerpoint_apply_changes: text and shape operations", () => {
       () => {},
       files.download,
     );
-    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"], ["text"]]);
+    expect(host.writeSyncs).toEqual([
+      ["insert"],
+      ["applyLayout"],
+      ["shapeDelete", "text"],
+    ]);
     expect(receipt.undo_steps).toBe(3);
     expect(result).toMatchObject({
       status: "partial",

@@ -1,3 +1,5 @@
+import { powerpointLimit } from "./powerpointLimits";
+
 /**
  * The operations of `powerpoint_submit_changes`, frozen once released: the configuration
  * package's schema lists the same `op` values.
@@ -24,7 +26,7 @@ export const POWERPOINT_CHANGE_ACTIONS = {
   replace: "powerpoint.replace_slides",
 } as const;
 
-export const MAX_POWERPOINT_CHANGES = 30;
+/** The backend keeps no more validation issues of one call (MAX_VALIDATION_ISSUES). */
 export const MAX_POWERPOINT_ISSUES = 16;
 const MAX_INTENT_CHARACTERS = 300;
 
@@ -98,7 +100,8 @@ export type PowerPointChange =
       op: "insert_slides";
       fileId: string;
       afterSlideId: string;
-      applyLayoutId: string;
+      /** null: each slide keeps its own layout, mapped onto the deck's. */
+      applyLayoutId: string | null;
     }
   | {
       op: "replace_slide";
@@ -256,7 +259,11 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
   },
   edit_table: { slideId: "id", shapeId: "id", cells: "cells" },
   add_slide: { layoutId: "id", afterSlideId: "id", fill: "fill" },
-  insert_slides: { fileId: "id", afterSlideId: "id", applyLayoutId: "id" },
+  insert_slides: {
+    fileId: "id",
+    afterSlideId: "id",
+    applyLayoutId: "idOrNull",
+  },
   replace_slide: { slideId: "id", fileId: "id", applyLayoutId: "idOrNull" },
   delete_slide: { slideId: "id" },
   move_slide: { slideId: "id", afterSlideId: "id" },
@@ -471,9 +478,9 @@ function parseChange(
 }
 
 /**
- * The arguments as the schema gives them, with what the schema cannot say: at most 30 changes,
- * integer ranges, a non-empty `find`, no line breaks in new text, and no fields it does not know.
- * The backend removes `more_changes`; it is accepted here as well.
+ * The arguments as the schema gives them, with what the schema cannot say: the deployment's
+ * operations per call, integer ranges, a non-empty `find`, no line breaks in new text, and no
+ * fields it does not know. The backend removes `more_changes`; it is accepted here as well.
  */
 export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
   const issues = new Issues();
@@ -495,13 +502,14 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
     );
   const raw = input.changes;
   const changes: PowerPointChange[] = [];
+  const maxChanges = powerpointLimit("changes_per_call");
   if (!Array.isArray(raw) || raw.length === 0)
     issues.add("/changes", "invalid", "changes lists at least one operation.");
-  else if (raw.length > MAX_POWERPOINT_CHANGES)
+  else if (raw.length > maxChanges)
     issues.add(
       "/changes",
       "too_many_changes",
-      `At most ${MAX_POWERPOINT_CHANGES} operations per call: send the rest in a later change with more_changes set.`,
+      `At most ${maxChanges} operations per call: send the rest in a later change with more_changes set.`,
     );
   else
     raw.forEach((item, i) => {

@@ -1,11 +1,17 @@
-import { placementsOf } from "./powerpointChangeValidation";
+import { opLayouts, placementsOf } from "./powerpointChangeValidation";
 import { END, START } from "./powerpointChanges";
+import {
+  footerPlan,
+  LEFT_OFF_WHEN_EMPTY,
+  noDeckFooters,
+} from "./powerpointDeckFooters";
 import { FOOTER_KINDS, slideChecks } from "./powerpointLayoutFrame";
 import {
   placeholdersOf,
   readAllLayouts,
   readShapes,
 } from "./powerpointLayouts";
+import { powerpointLimit } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
@@ -30,7 +36,8 @@ import {
 } from "./powerpointSlideOrder";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
-import type { DraftOp } from "./powerpointChangeValidation";
+import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
+import type { DeckFooters } from "./powerpointDeckFooters";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type {
   LayoutAnalysis,
@@ -49,6 +56,15 @@ export type PowerPointApplyStatus =
 
 export interface PowerPointSlideChecks {
   titlePlaceholder: boolean | null;
+  /** Created slides: placeholders that show their layout's own text, which the change did not write. */
+  templateText?: {
+    id: string;
+    key: string | null;
+    name: string;
+    type: string;
+  }[];
+  /** Created slides: the layout shows a footer, date or slide number the deck carries, the slide lacks it. */
+  footers?: "missing";
   collisions: { shape: string; kind: string; areaPt2: number }[];
   offSlide: { shape: string; byPt: Record<string, number> }[];
   emptyPlaceholders: {
@@ -81,9 +97,31 @@ export interface PowerPointApplyResult {
   needs_follow_up?: boolean;
   reason?: string | null;
   slides?: PowerPointSlideReport[];
+  /** Layouts the inserted files added to the deck's masters. */
+  layoutsAdded?: { master: string; layout: string }[];
+  /** Placeholders of created slides the change left off: unfilled, or a footer the deck does not carry. */
+  leftOff?: { slide: number; name: string; type: string }[];
 }
 
-const MAX_LISTED = 30;
+interface CreatedSlide {
+  slideId: string;
+  op: DraftOp;
+  layout: LayoutRef;
+}
+
+/** What tidying the created slides did, for the checks after the write. */
+interface Tidy {
+  leftOff: { slideId: string; name: string; type: string }[];
+  /** "<slideId>|<shapeId>" of placeholders the change wrote text into. */
+  written: Set<string>;
+}
+
+const normalized = (text: string) =>
+  text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** A call at its limit gets one entry per operation. */
+const listed = <T>(items: readonly T[]) =>
+  items.slice(0, powerpointLimit("changes_per_call"));
 const MAX_CHECKS = 10;
 const SAME_BOX_PT = 1;
 
@@ -104,6 +142,94 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
 }
 
 /**
+ * The deck slide a created slide follows, whose footer it takes where its master's slides do not
+ * decide one.
+ */
+export function anchorSlideOf(
+  op: DraftOp,
+  before: readonly string[],
+): string | null {
+  if (op.op === "replace_slide") return op.slideId;
+  if (op.op !== "insert_slides" && op.op !== "add_slide") return null;
+  if (op.anchor === START) return before[0] ?? null;
+  if (op.anchor === END) return before.at(-1) ?? null;
+  return op.anchor;
+}
+
+/** What the final batch will do to one created slide, as far as the change and the deck tell. */
+export interface CreatedSlidePlan {
+  /** Its footer placeholder gets this text, or is left off; null where none is touched. */
+  footer: { write: string } | { leaveOff: true } | null;
+  /** Empty text placeholders are left off. */
+  leftOff: boolean;
+}
+
+const countOf = (types: readonly (string | null)[], type: string) =>
+  types.filter((item) => item === type).length;
+
+/**
+ * Per created slide: whether it will have a footer placeholder (a file slide that has one, or a
+ * layout that shows one for slides.add) and what the deck's footers make of it, and whether empty
+ * text placeholders will be left off (unfilled ones of an add_slide with fills, and those a layout
+ * applied to an inserted slide brings beyond the slide's own).
+ */
+export function createdSlidePlans(
+  ops: readonly DraftOp[],
+  before: readonly string[],
+  analyses: ReadonlyMap<string, LayoutAnalysis>,
+  footers: DeckFooters,
+): CreatedSlidePlan[] {
+  return ops.flatMap((op) => {
+    if (
+      op.op !== "add_slide" &&
+      op.op !== "insert_slides" &&
+      op.op !== "replace_slide"
+    )
+      return [];
+    const anchor = anchorSlideOf(op, before);
+    return opLayouts(op).map((layout, k): CreatedSlidePlan => {
+      const analysis = analyses.get(layout.id);
+      const layoutTypes = (analysis?.placeholders ?? []).map(
+        (placeholder) => placeholder.type,
+      );
+      const plan = footerPlan(footers, layout.masterId, anchor);
+      if (op.op === "add_slide") {
+        const filled = new Set(
+          op.fill.flatMap((fill) => (fill.text ? [fill.placeholder] : [])),
+        );
+        const footerFilled = [...filled].some(
+          (placeholder) => placeholder.type === "Footer",
+        );
+        return {
+          footer:
+            !footerFilled && analysis?.shownFooters.includes("Footer")
+              ? plan
+              : null,
+          leftOff:
+            op.fill.length > 0 &&
+            (analysis?.placeholders ?? []).some(
+              (placeholder) =>
+                !filled.has(placeholder) &&
+                !!placeholder.type &&
+                LEFT_OFF_WHEN_EMPTY.has(placeholder.type),
+            ),
+        };
+      }
+      const own = op.file.placeholders[k] ?? null;
+      return {
+        footer: own?.includes("Footer") ? plan : null,
+        leftOff:
+          !op.twinned &&
+          [...LEFT_OFF_WHEN_EMPTY].some(
+            (type) =>
+              countOf(layoutTypes, type) > (own ? countOf(own, type) : 0),
+          ),
+      };
+    });
+  });
+}
+
+/**
  * Committed write syncs, one undo step each as measured on Windows (and on Mac for insert and
  * layout): one per insert, one per layout applied to inserted slides, one for all adds, and one for
  * the final batch when it writes anything. The receipt predicts with the same rule, taking a file
@@ -113,6 +239,8 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
 export function predictedUndoSteps(
   ops: readonly DraftOp[],
   before: readonly string[],
+  analyses: ReadonlyMap<string, LayoutAnalysis> = new Map(),
+  footers: DeckFooters = noDeckFooters(),
 ): number {
   const placements = placementsOf(ops);
   const inserts = ops.reduce(
@@ -138,6 +266,9 @@ export function predictedUndoSteps(
         op.op === "replace_slide" ||
         op.op === "change_layout" ||
         (op.op === "add_slide" && op.fill.some((fill) => fill.text !== "")),
+    ) ||
+    createdSlidePlans(ops, before, analyses, footers).some(
+      (plan) => plan.footer !== null || plan.leftOff,
     );
   return inserts + adds + (finalBatch ? 1 : 0);
 }
@@ -303,6 +434,83 @@ function checksOf(
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
+ * Queues, for the slides the change created: the footer `footerPlan` gives into their footer
+ * placeholders (or the placeholder left off), and, left off, the text placeholders an add_slide
+ * with fills did not fill or that applying a layout added and nothing filled. The title and
+ * placeholders for pictures, charts, tables, media and objects stay. A footer is written even where
+ * it already reads the same, so the final batch is the one the receipt counted.
+ */
+async function tidyCreatedSlides(
+  context: PowerPoint.RequestContext,
+  draft: PowerPointAcceptedChange,
+  created: readonly CreatedSlide[],
+  shapesBefore: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<Tidy & { queued: number }> {
+  const reads = await readSlides(
+    context,
+    created.map(({ slideId }) => context.presentation.slides.getItem(slideId)),
+  );
+  const result: Tidy & { queued: number } = {
+    leftOff: [],
+    written: new Set(),
+    queued: 0,
+  };
+  created.forEach(({ slideId, op, layout }, i) => {
+    const read = reads[i];
+    if (!read) return;
+    const placeholders = placeholdersOf(read.shapes);
+    const fills = op.op === "add_slide" ? op.fill : [];
+    const map = onSlide(
+      draft.analyses.get(layout.id)?.placeholders ?? [],
+      placeholders,
+    );
+    const filled = new Set(
+      fills.flatMap((fill) => {
+        const shape = map.get(fill.placeholder);
+        return shape && fill.text !== "" ? [shape] : [];
+      }),
+    );
+    for (const shape of filled) result.written.add(`${slideId}|${shape.id}`);
+    const footer = footerPlan(
+      draft.footers,
+      layout.masterId,
+      anchorSlideOf(op, draft.before),
+    );
+    const before = shapesBefore.get(slideId);
+    const leaveOff = (shape: ShapeRead) => {
+      shape.proxy.delete();
+      result.leftOff.push({
+        slideId,
+        name: shape.name,
+        type: shape.type ?? "unknown",
+      });
+    };
+    for (const shape of placeholders) {
+      if (filled.has(shape)) continue;
+      const text = read.texts.get(shape);
+      if (shape.type === "Footer") {
+        if (footer && "leaveOff" in footer) leaveOff(shape);
+        else if (footer) {
+          result.written.add(`${slideId}|${shape.id}`);
+          shape.proxy.textFrame.textRange.text = footer.write;
+          result.queued += 1;
+        }
+        continue;
+      }
+      if (!shape.type || !LEFT_OFF_WHEN_EMPTY.has(shape.type) || text !== "")
+        continue;
+      if (
+        op.op === "add_slide"
+          ? fills.length > 0
+          : !!before && !before.has(shape.id)
+      )
+        leaveOff(shape);
+    }
+  });
+  return result;
+}
+
+/**
  * Writes an accepted change: re-checks what it names, inserts (each with its layout), adds, then
  * one final batch, and reads everything back. A sync that fails ends the writes; what committed
  * is reported, never retried.
@@ -345,11 +553,7 @@ export async function writePowerPointChange(
               (id) =>
                 `slide ${draft.before.indexOf(id) + 1}: deleted since the check`,
             ),
-          ...[
-            ...new Set(
-              ops.flatMap((op) => ("layout" in op ? [op.layout] : [])),
-            ),
-          ]
+          ...[...new Set(ops.flatMap(opLayouts))]
             .filter((layout) => !layoutIds.has(layout.id))
             .map(
               (layout) =>
@@ -368,7 +572,7 @@ export async function writePowerPointChange(
           return {
             status: "stale",
             reason: "deck_changed",
-            left_out: leftOut.slice(0, MAX_LISTED),
+            left_out: listed(leftOut),
           };
         if (signal?.aborted) return { status: "failed", reason: "stopped" };
 
@@ -376,8 +580,11 @@ export async function writePowerPointChange(
         const ids = new Map<string, string>();
         const id = (key: string) => ids.get(key) ?? key;
         const ran = new Set<number>();
-        let layoutInFlight: { slideIds: string[]; layoutId: string } | null =
-          null;
+        let layoutInFlight: { slideId: string; layoutId: string }[] = [];
+        const created: CreatedSlide[] = [];
+        /** Each new slide's shapes before its layout was applied, by slide id. */
+        const shapesBefore = new Map<string, Set<string>>();
+        let tidy: Tidy = { leftOff: [], written: new Set() };
         let current = live;
         /** The slides not in `current`, which it brings up to date. */
         const freshSlides = async () => {
@@ -387,12 +594,10 @@ export async function writePowerPointChange(
           current = slides.items.map((slide) => slide.id);
           return slides.items.filter((slide) => !known.has(slide.id));
         };
-        const layoutProxy = (op: {
-          layout: { id: string; masterId: string };
-        }) =>
+        const layoutProxy = (layout: { id: string; masterId: string }) =>
           presentation.slideMasters
-            .getItem(op.layout.masterId)
-            .layouts.getItem(op.layout.id);
+            .getItem(layout.masterId)
+            .layouts.getItem(layout.id);
         try {
           // Inserts, each followed by its layout, in list order.
           const chainEnd = new Map<string, string>();
@@ -418,18 +623,51 @@ export async function writePowerPointChange(
               ids.set(newSlideKey(op.index, k), slideId),
             );
             if (added.length > 0) chainEnd.set(anchor, added.at(-1)!);
-            // Only a twin's slides already on the layout skip it, as the receipt counted.
-            const elsewhere = (
-              op.twinned
-                ? fresh.filter((slide) => slide.layout.id !== op.layout.id)
-                : fresh
-            ).map((slide) => slide.id);
-            const layout = layoutProxy(op);
-            for (const slideId of elsewhere)
-              presentation.slides.getItem(slideId).applyLayout(layout);
-            layoutInFlight = { slideIds: elsewhere, layoutId: op.layout.id };
+            // Slides already on their layout skip it where the file brings twins or keeps its own
+            // layouts, as the receipt counted.
+            const targets =
+              op.op === "insert_slides" ? op.layouts : [op.layout];
+            const skip =
+              op.twinned || (op.op === "insert_slides" && op.ownLayouts);
+            fresh.forEach((slide, k) =>
+              created.push({
+                slideId: slide.id,
+                op,
+                layout: targets[Math.min(k, targets.length - 1)],
+              }),
+            );
+            const elsewhere = fresh.flatMap((slide, k) => {
+              const layout = targets[Math.min(k, targets.length - 1)];
+              return skip && slide.layout.id === layout.id
+                ? []
+                : [{ slideId: slide.id, layout }];
+            });
+            if (elsewhere.length > 0) {
+              const lists = await readShapes(
+                context,
+                elsewhere.map(
+                  ({ slideId }) => presentation.slides.getItem(slideId).shapes,
+                ),
+                false,
+                false,
+              );
+              elsewhere.forEach(({ slideId }, i) =>
+                shapesBefore.set(
+                  slideId,
+                  new Set((lists[i] ?? []).map((shape) => shape.id)),
+                ),
+              );
+            }
+            for (const { slideId, layout } of elsewhere)
+              presentation.slides
+                .getItem(slideId)
+                .applyLayout(layoutProxy(layout));
+            layoutInFlight = elsewhere.map(({ slideId, layout }) => ({
+              slideId,
+              layoutId: layout.id,
+            }));
             if (elsewhere.length > 0) await writeSync("layout");
-            layoutInFlight = null;
+            layoutInFlight = [];
             // A replacement whose insert added no slide keeps its old slide.
             if (added.length === op.file.slideCount) ran.add(op.index);
           }
@@ -467,6 +705,7 @@ export async function writePowerPointChange(
               if (!slide) return;
               ids.set(newSlideKey(op.index), slide.id);
               ran.add(op.index);
+              created.push({ slideId: slide.id, op, layout: op.layout });
               fillTargets.push({
                 op,
                 shapes: placeholdersOf(lists[next++] ?? []),
@@ -474,8 +713,19 @@ export async function writePowerPointChange(
             });
           }
 
-          // The final batch: fills, text, boxes, cells, layouts, moves, deletes, autofit, in one sync.
+          // The final batch: fills, footers and tidy-up of created slides, text, boxes, cells,
+          // layouts, moves, deletes, autofit, in one sync.
           let queued = 0;
+          if (created.length > 0) {
+            const done = await tidyCreatedSlides(
+              context,
+              draft,
+              created,
+              shapesBefore,
+            );
+            tidy = done;
+            queued += done.leftOff.length + done.queued;
+          }
           for (const { op, shapes } of fillTargets) {
             const map = onSlide(
               draft.analyses.get(op.layout.id)?.placeholders ?? [],
@@ -493,7 +743,7 @@ export async function writePowerPointChange(
             if (op.op === "change_layout") {
               presentation.slides
                 .getItem(op.slideId)
-                .applyLayout(layoutProxy(op));
+                .applyLayout(layoutProxy(op.layout));
               queued += 1;
             }
           const target = intendedOrder(live, placements, id).filter((slideId) =>
@@ -537,6 +787,8 @@ export async function writePowerPointChange(
           ids,
           ran,
           countsBefore,
+          layoutIdsBefore: layoutIds,
+          tidy,
           committed,
           writeError: failure.error,
           layoutInFlight,
@@ -583,6 +835,8 @@ async function verify(
     ids,
     ran,
     countsBefore,
+    layoutIdsBefore,
+    tidy,
     committed,
     writeError,
     layoutInFlight,
@@ -592,10 +846,12 @@ async function verify(
     ids: Map<string, string>;
     ran: Set<number>;
     countsBefore: Map<string, number>;
+    layoutIdsBefore: ReadonlySet<string>;
+    tidy: Tidy;
     committed: number;
     writeError: WriteFailed | null;
-    /** The new slides and layout of a layout sync that failed. */
-    layoutInFlight: { slideIds: string[]; layoutId: string } | null;
+    /** The new slides and their layouts of a layout sync that failed. */
+    layoutInFlight: { slideId: string; layoutId: string }[];
     shapeTargets: ShapeTargets;
   },
 ): Promise<PowerPointApplyResult> {
@@ -656,9 +912,13 @@ async function verify(
           { length: op.op === "insert_slides" ? op.file.slideCount : 1 },
           (_, k) => newSlideKey(op.index, k),
         );
-        const made = keys.flatMap((key) => {
+        const targets: LayoutRef[] =
+          op.op === "insert_slides" ? op.layouts : [op.layout];
+        const made = keys.flatMap((key, k) => {
           const slideId = ids.get(key);
-          return slideId && byId.has(slideId) ? [slideId] : [];
+          return slideId && byId.has(slideId)
+            ? [{ slideId, layout: targets[Math.min(k, targets.length - 1)] }]
+            : [];
         });
         if (made.length < keys.length && strangers.length > 0) {
           unsure = true;
@@ -695,11 +955,11 @@ async function verify(
             : op.op === "add_slide"
               ? "added"
               : "replaced";
-        for (const slideId of made) {
-          const layoutOk = byId.get(slideId)?.layout.id === op.layout.id;
+        for (const { slideId, layout } of made) {
+          const layoutOk = byId.get(slideId)?.layout.id === layout.id;
           if (!layoutOk)
             leftOut.push(
-              `slide ${position(slideId)}: layout ${op.layout.name} not applied`,
+              `slide ${position(slideId)}: layout ${layout.name} not applied`,
             );
           changed.push(
             change === "replaced"
@@ -712,7 +972,7 @@ async function verify(
             change,
             layout: layoutName(slideId),
           });
-          checked.push({ slideId, layoutId: op.layout.id });
+          checked.push({ slideId, layoutId: layout.id });
           if (op.op === "add_slide") fills.push({ slideId, fill: op });
         }
         break;
@@ -803,23 +1063,82 @@ async function verify(
     );
     report.checks = checks;
     followUp ||= flag;
+    const analysis = draft.analyses.get(layoutId);
+    const placeholders = placeholdersOf(read.shapes);
+    const map = onSlide(analysis?.placeholders ?? [], placeholders);
+    const isCreated =
+      report.change === "inserted" ||
+      report.change === "added" ||
+      report.change === "replaced";
+    let footersMissing = false;
+    if (isCreated) {
+      const templateText = [...map].flatMap(([layoutPlaceholder, shape]) => {
+        const own = layoutPlaceholder.text;
+        const text = read.texts.get(shape);
+        const isTitle = !!shape.type && TITLE_PLACEHOLDER_TYPES.has(shape.type);
+        // Footer, date and slide number are the deck's own lines, checked as footers below.
+        return own &&
+          text &&
+          !(shape.type && FOOTER_KINDS[shape.type]) &&
+          normalized(own) === normalized(text) &&
+          !tidy.written.has(`${slideId}|${shape.id}`) &&
+          !(report.change !== "added" && isTitle)
+          ? [
+              {
+                id: shape.id,
+                key: layoutPlaceholder.key,
+                name: shape.name,
+                type: shape.type ?? "unknown",
+              },
+            ]
+          : [];
+      });
+      if (templateText.length > 0) {
+        checks.templateText = templateText.slice(0, MAX_CHECKS);
+        followUp = true;
+      }
+      const carried =
+        draft.footers.masters.get(analysis?.master.id ?? "")?.carried ?? [];
+      const leftOffHere = new Set(
+        tidy.leftOff.flatMap((item) =>
+          item.slideId === slideId ? [item.type] : [],
+        ),
+      );
+      footersMissing = (analysis?.shownFooters ?? []).some(
+        (type) =>
+          carried.includes(type) &&
+          !leftOffHere.has(type) &&
+          !placeholders.some((shape) => shape.type === type),
+      );
+    }
     const fill = fills.find((item) => item.slideId === slideId)?.fill;
-    if (!fill) return;
-    const map = onSlide(
-      draft.analyses.get(layoutId)?.placeholders ?? [],
-      placeholdersOf(read.shapes),
-    );
-    for (const entry of fill.fill) {
+    for (const entry of fill?.fill ?? []) {
       if (entry.text === "") continue;
       const shape = map.get(entry.placeholder);
       if (shape && read.texts.get(shape) === entry.text) finalLanded = true;
+      else if (
+        !shape &&
+        entry.placeholder.type &&
+        FOOTER_KINDS[entry.placeholder.type]
+      )
+        footersMissing = true;
       else
         leftOut.push(
           `slide ${position(slideId)} (new): placeholder ${entry.key} not filled`,
         );
     }
+    if (footersMissing) checks.footers = "missing";
   });
+  const leftOff = tidy.leftOff.flatMap(({ slideId, name, type }) =>
+    byId.has(slideId) ? [{ slide: position(slideId), name, type }] : [],
+  );
 
+  const layoutsAdded = layouts
+    .filter(({ layout }) => !layoutIdsBefore.has(layout.id))
+    .map(({ master, layout }) => ({
+      master: master.name,
+      layout: layout.name,
+    }));
   const countsAfter = layoutCounts(layouts);
   for (const [masterId, after] of countsAfter) {
     const grown = after - (countsBefore.get(masterId) ?? 0);
@@ -840,9 +1159,9 @@ async function verify(
       : writeError?.phase === "insert" || writeError?.phase === "add"
         ? strangers.length > 0
         : writeError?.phase === "layout"
-          ? !!layoutInFlight?.slideIds.some(
-              (slideId) =>
-                byId.get(slideId)?.layout.id === layoutInFlight.layoutId,
+          ? layoutInFlight.some(
+              ({ slideId, layoutId }) =>
+                byId.get(slideId)?.layout.id === layoutId,
             )
           : false;
   const undoSteps = committed + (landed ? 1 : 0);
@@ -857,8 +1176,8 @@ async function verify(
   return {
     status,
     verified,
-    changed: changed.slice(0, MAX_LISTED),
-    left_out: leftOut.slice(0, MAX_LISTED),
+    changed: listed(changed),
+    left_out: listed(leftOut),
     warnings,
     undo_steps: undoSteps,
     needs_follow_up: !verified || followUp,
@@ -867,6 +1186,8 @@ async function verify(
       : verified
         ? null
         : "not_verified",
-    slides: reports.slice(0, MAX_LISTED),
+    slides: listed(reports),
+    ...(layoutsAdded.length > 0 ? { layoutsAdded: listed(layoutsAdded) } : {}),
+    ...(leftOff.length > 0 ? { leftOff: listed(leftOff) } : {}),
   };
 }

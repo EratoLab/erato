@@ -36,7 +36,7 @@ describe("the composerBar catalogue's bars", () => {
       );
     }
     expect(fixtures.hostAddContent).toBeNull();
-    expect(fixtures["webOnly-mentionPicker"]).toBeNull();
+    expect(fixtures["webOnly-editingMessage"]).toBeNull();
     expect(fixtures.noticeTooBusy).toBeNull();
     expect(fixtures.manyFiles).toBeNull();
   });

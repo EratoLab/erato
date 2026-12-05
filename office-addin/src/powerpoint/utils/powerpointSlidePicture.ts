@@ -15,8 +15,11 @@ import type { FileCapability } from "@erato/frontend/library";
 
 /** Px; the height follows the slide's aspect ratio. */
 export const SLIDE_PICTURE_WIDTH = 960;
-/** Per add. Each picture is a file of the message and several hundred tokens for the model. */
-export const MAX_SLIDE_PICTURES = 3;
+/**
+ * Per add from the composer. Each picture is a file of the message and several hundred tokens for
+ * the model; the model's own pictures follow `slide_pictures_per_answer`.
+ */
+export const MAX_SLIDE_PICTURES_PER_ADD = 3;
 export const SLIDE_PICTURE_TIMEOUT_MS = 20_000;
 
 export interface SlidePicture {

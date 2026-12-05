@@ -1,0 +1,382 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
+import {
+  MASTER_1,
+  MASTER_2,
+  SECRET_TEXTS,
+  templateDeck,
+} from "../../../test/mocks/powerpoint/templateDeck";
+import { parseOfficeXml } from "../../../utils/officeXml";
+import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
+import {
+  readPptxLayouts,
+  readPptxMasterThemes,
+  readPptxSlideList,
+} from "../powerpointPackage";
+import { buildTemplateFile, relativeTarget } from "../powerpointTemplateFile";
+
+const LIMITS = {
+  maxPictureBytes: 256 * 1024,
+  maxPicturesBytes: 4096 * 1024,
+};
+
+async function build(
+  deck: Uint8Array,
+  master = String(MASTER_1),
+  limits = LIMITS,
+) {
+  const result = await buildTemplateFile(
+    await openOfficeZip(bytesSource(deck)),
+    master,
+    limits,
+  );
+  const zip = await openOfficeZip(bytesSource(result.bytes));
+  const xml = async (name: string) =>
+    parseOfficeXml(new TextDecoder().decode(await zip.read(name, 1 << 24)));
+  return { result, zip, xml };
+}
+
+describe("relativeTarget", () => {
+  it("writes targets as PowerPoint does", () => {
+    expect(
+      relativeTarget("ppt/slideLayouts/slideLayout1.xml", "ppt/media/a.png"),
+    ).toBe("../media/a.png");
+    expect(relativeTarget("ppt/presentation.xml", "ppt/presProps.xml")).toBe(
+      "presProps.xml",
+    );
+    expect(
+      relativeTarget(
+        "ppt/presentation.xml",
+        "ppt/slideMasters/slideMaster1.xml",
+      ),
+    ).toBe("slideMasters/slideMaster1.xml");
+  });
+});
+
+describe("buildTemplateFile", () => {
+  it("keeps only the chosen master's design parts", async () => {
+    const { zip } = await build(await templateDeck());
+    expect(
+      zip
+        .entries()
+        .map((entry) => entry.name)
+        .sort(),
+    ).toEqual(
+      [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "docProps/app.xml",
+        "docProps/core.xml",
+        "docProps/custom.xml",
+        "ppt/presentation.xml",
+        "ppt/_rels/presentation.xml.rels",
+        "ppt/presProps.xml",
+        "ppt/viewProps.xml",
+        "ppt/tableStyles.xml",
+        "ppt/slideMasters/slideMaster1.xml",
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+        ...[1, 2, 3, 4, 5].flatMap((n) => [
+          `ppt/slideLayouts/slideLayout${n}.xml`,
+          `ppt/slideLayouts/_rels/slideLayout${n}.xml.rels`,
+        ]),
+        "ppt/theme/theme1.xml",
+        "ppt/media/image1.png",
+        "ppt/media/image2.jpeg",
+        "ppt/media/image3.emf",
+        "ppt/media/image4.emf",
+      ].sort(),
+    );
+  });
+
+  it("carries no slide text, notes, comments, authors, labels, tags or custom XML", async () => {
+    const { zip } = await build(await templateDeck());
+    for (const { name } of zip.entries()) {
+      const text = new TextDecoder().decode(await zip.read(name, 1 << 24));
+      for (const secret of SECRET_TEXTS) expect(text).not.toContain(secret);
+      expect(text).not.toMatch(/notesMaster|commentAuthors|customXml|tags\//);
+    }
+  });
+
+  it("leaves no slide list, fonts, shows or sections in the presentation part, and one master", async () => {
+    const { xml } = await build(await templateDeck());
+    const root = (await xml("ppt/presentation.xml")).documentElement;
+    expect(Array.from(root.children).map((el) => el.localName)).toEqual([
+      "sldMasterIdLst",
+      "sldSz",
+      "notesSz",
+      "defaultTextStyle",
+      "extLst",
+    ]);
+    expect(
+      Array.from(root.getElementsByTagName("p:sldMasterId")).map((el) =>
+        el.getAttribute("id"),
+      ),
+    ).toEqual([String(MASTER_1)]);
+    expect(root.getElementsByTagName("p:ext")).toHaveLength(1);
+    expect(root.getElementsByTagName("p:ext")[0].getAttribute("uri")).toBe(
+      "{EFAFB233-063F-42B5-8137-9DF3F51BA10A}",
+    );
+    expect(root.hasAttribute("embedTrueTypeFonts")).toBe(false);
+  });
+
+  it("keeps the layouts' part names and sldLayoutIds, so the pane's reader reads the copy like the deck", async () => {
+    const deck = await templateDeck();
+    const { result, zip } = await build(deck);
+    const ids = result.layouts.map((layout) => layout.sldLayoutId);
+    expect(result.layouts.map((layout) => layout.part)).toEqual(
+      [1, 2, 3, 4, 5].map((n) => `ppt/slideLayouts/slideLayout${n}.xml`),
+    );
+    const before = await readPptxLayouts(
+      await openOfficeZip(bytesSource(deck)),
+      ids,
+    );
+    const after = await readPptxLayouts(zip, ids);
+    expect([...after.layouts.keys()]).toEqual([...before.layouts.keys()]);
+    expect([...after.layouts.values()].map((layout) => layout.name)).toEqual([
+      "Title Slide",
+      "Title and Content",
+      "Section Header",
+      "Two Content",
+      "Closing",
+    ]);
+    expect(after.slideSize).toEqual(before.slideSize);
+    expect(await readPptxSlideList(zip)).toEqual([]);
+    const [theme] = await readPptxMasterThemes(zip);
+    expect(theme.theme?.name).toBe("Fictive Nordwind");
+    expect(result.layouts[1].twin).toEqual({
+      name: "Title and Content",
+      type: "obj",
+      placeholders: [
+        { type: "title", idx: 0 },
+        { type: "obj", idx: 1 },
+        { type: "ftr", idx: 11 },
+        { type: "sldNum", idx: 12 },
+      ],
+    });
+  });
+
+  it("declares the footer most slides on the master carry, and writes it into the copy's footers", async () => {
+    const { result, xml } = await build(await templateDeck());
+    expect(result.footer).toBe("Fictive board · Q3");
+    const custom = (await xml("docProps/custom.xml")).documentElement;
+    const property = custom.getElementsByTagName("property")[0];
+    expect(property.getAttribute("name")).toBe("deck.footer");
+    expect(property.textContent).toBe("Fictive board · Q3");
+    for (const part of [
+      "ppt/slideMasters/slideMaster1.xml",
+      "ppt/slideLayouts/slideLayout1.xml",
+      "ppt/slideLayouts/slideLayout2.xml",
+    ]) {
+      const text = new XMLSerializer().serializeToString(await xml(part));
+      expect(text).toContain("Fictive board · Q3");
+      expect(text).not.toContain("Presentation title");
+    }
+  });
+
+  it("writes every XML part with one declaration, as hosts that serialize a document's own do", async () => {
+    const serializer = XMLSerializer.prototype.serializeToString;
+    const spy = vi
+      .spyOn(XMLSerializer.prototype, "serializeToString")
+      .mockImplementation(function (this: XMLSerializer, node: Node) {
+        const out = serializer.call(this, node);
+        return node.nodeType === Node.DOCUMENT_NODE
+          ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${out}`
+          : out;
+      });
+    onTestFinished(() => spy.mockRestore());
+    const { zip } = await build(await templateDeck());
+    for (const { name } of zip.entries()) {
+      if (!/\.(xml|rels)$/.test(name)) continue;
+      const text = new TextDecoder().decode(await zip.read(name, 1 << 24));
+      expect(text.match(/<\?xml/g), name).toHaveLength(1);
+      expect(() => parseOfficeXml(text), name).not.toThrow();
+    }
+  });
+
+  it("empties the copy's footers and declares none where the master's slides carry none", async () => {
+    const { result, zip, xml } = await build(
+      await templateDeck({ footers: [null, " ", null] }),
+    );
+    expect(result.footer).toBeNull();
+    expect(zip.has("docProps/custom.xml")).toBe(false);
+    const master = new XMLSerializer().serializeToString(
+      await xml("ppt/slideMasters/slideMaster1.xml"),
+    );
+    expect(master).not.toContain("Presentation title");
+    const rels = new TextDecoder().decode(await zip.read("_rels/.rels", 1e6));
+    expect(rels).not.toContain("custom-properties");
+  });
+
+  it("keeps the copy's footers where too few slides tell, the most common holds a field, or it is too long", async () => {
+    const keeps = async (deck: Uint8Array) => {
+      const { result, zip, xml } = await build(deck);
+      expect(result.footer).toBeNull();
+      expect(zip.has("docProps/custom.xml")).toBe(false);
+      expect(
+        new XMLSerializer().serializeToString(
+          await xml("ppt/slideLayouts/slideLayout1.xml"),
+        ),
+      ).toContain("Presentation title");
+    };
+    await keeps(await templateDeck({ footers: [null] }));
+    await keeps(
+      await templateDeck({
+        footers: ["12/4/2026", "12/4/2026", "12/4/2026"],
+        fieldFooters: [0, 1, 2],
+      }),
+    );
+    onTestFinished(setPowerPointLimits({ characters_per_footer: 10 }));
+    await keeps(await templateDeck());
+  });
+
+  it("replaces pictures above the size limit with a plain fill of the same format and name", async () => {
+    const { result, zip } = await build(await templateDeck());
+    expect(result.mediaReplaced).toEqual([
+      { part: "ppt/media/image2.jpeg", bytes: 600 * 1024 },
+    ]);
+    const photo = await zip.read("ppt/media/image2.jpeg", 1e6);
+    expect(photo.length).toBeLessThan(1024);
+    expect([...photo.slice(0, 2)]).toEqual([0xff, 0xd8]);
+    expect((await zip.read("ppt/media/image1.png", 1e6)).length).toBe(
+      8 * 1024 + 8,
+    );
+  });
+
+  it("renames a large picture without a plain-fill constant to PNG and rewrites its relationships", async () => {
+    const { result, zip } = await build(
+      await templateDeck({ emfBytes: 300 * 1024 }),
+    );
+    expect(result.mediaReplaced.map((item) => item.part)).toEqual([
+      "ppt/media/image2.jpeg",
+      "ppt/media/image3.emf",
+    ]);
+    expect(zip.has("ppt/media/image3.emf")).toBe(false);
+    expect(zip.has("ppt/media/image3.png")).toBe(true);
+    const rels = new TextDecoder().decode(
+      await zip.read("ppt/slideLayouts/_rels/slideLayout2.xml.rels", 1e6),
+    );
+    expect(rels).toContain('Target="../media/image3.png"');
+    const types = new TextDecoder().decode(
+      await zip.read("[Content_Types].xml", 1e6),
+    );
+    expect(types).toContain('Extension="png"');
+  });
+
+  it("replaces the largest pictures first while the kept ones exceed the total", async () => {
+    const { result } = await build(await templateDeck(), String(MASTER_1), {
+      maxPictureBytes: 1024 * 1024,
+      maxPicturesBytes: 60 * 1024,
+    });
+    expect(result.mediaReplaced.map((item) => item.part)).toEqual([
+      "ppt/media/image2.jpeg",
+    ]);
+    const tighter = await build(await templateDeck(), String(MASTER_1), {
+      maxPictureBytes: 1024 * 1024,
+      maxPicturesBytes: 20 * 1024,
+    });
+    expect(tighter.result.mediaReplaced.map((item) => item.part)).toEqual([
+      "ppt/media/image2.jpeg",
+      "ppt/media/image3.emf",
+    ]);
+  });
+
+  it("turns an embedded object into its picture and drops tags, links to slides and the object's parts", async () => {
+    const { zip, xml } = await build(await templateDeck());
+    const master = (await xml("ppt/slideMasters/slideMaster1.xml"))
+      .documentElement;
+    expect(master.getElementsByTagName("p:oleObj")).toHaveLength(0);
+    expect(master.getElementsByTagName("mc:AlternateContent")).toHaveLength(0);
+    expect(master.getElementsByTagName("p:custDataLst")).toHaveLength(0);
+    const object = Array.from(master.getElementsByTagName("p:pic")).find(
+      (pic) =>
+        pic.getElementsByTagName("p:cNvPr")[0].getAttribute("name") ===
+        "Object 8",
+    );
+    expect(object?.getElementsByTagName("a:off")[0].getAttribute("x")).toBe(
+      String(20 * 12700),
+    );
+    const links = Array.from(master.getElementsByTagName("a:hlinkClick"));
+    expect(links).toHaveLength(1);
+    const rels = new TextDecoder().decode(
+      await zip.read("ppt/slideMasters/_rels/slideMaster1.xml.rels", 1e6),
+    );
+    expect(rels).toContain("https://example.org/");
+    expect(rels).not.toMatch(/oleObject|vmlDrawing|tags|slides\//);
+    for (const id of Array.from(master.getElementsByTagName("*")).flatMap(
+      (el) =>
+        Array.from(el.attributes)
+          .filter((a) => a.prefix === "r")
+          .map((a) => a.value),
+    ))
+      expect(rels).toContain(`Id="${id}"`);
+  });
+
+  it("builds the second master alone when asked", async () => {
+    const { result, zip } = await build(await templateDeck(), String(MASTER_2));
+    expect(result.master.part).toBe("ppt/slideMasters/slideMaster2.xml");
+    expect(result.layouts.map((layout) => layout.name)).toEqual([
+      "Aurora Title",
+      "Aurora Content",
+    ]);
+    expect(zip.has("ppt/slideMasters/slideMaster1.xml")).toBe(false);
+    expect(zip.has("ppt/theme/theme2.xml")).toBe(true);
+    expect(zip.has("ppt/theme/theme1.xml")).toBe(false);
+    expect(result.footer).toBeNull();
+  });
+
+  it("gives the same bytes for the same deck", async () => {
+    const deck = await templateDeck();
+    const a = await build(deck);
+    const b = await build(deck);
+    expect([...a.result.bytes]).toEqual([...b.result.bytes]);
+  });
+
+  it("refuses a master the file does not have", async () => {
+    await expect(build(await templateDeck(), "999")).rejects.toThrow(
+      /not in the presentation file/,
+    );
+  });
+
+  it("builds from a template PowerPoint saved, with its layouts and no slides", async () => {
+    const potx = new Uint8Array(
+      readFileSync(
+        path.join(
+          __dirname,
+          "../../../test/fixtures/powerpoint/nordwind-master.potx",
+        ),
+      ),
+    );
+    const source = await openOfficeZip(bytesSource(potx));
+    const presentation = new TextDecoder().decode(
+      await source.read("ppt/presentation.xml", 1e6),
+    );
+    const masterId = /<p:sldMasterId id="(\d+)"/.exec(presentation)![1];
+    const { result, zip, xml } = await build(potx, masterId);
+    expect(result.layouts.length).toBeGreaterThan(5);
+    expect(await readPptxSlideList(zip)).toEqual([]);
+    const types = new TextDecoder().decode(
+      await zip.read("[Content_Types].xml", 1e6),
+    );
+    expect(types).toContain("presentationml.presentation.main+xml");
+    expect(types).not.toContain("template.main+xml");
+    expect(zip.has("docProps/thumbnail.jpeg")).toBe(false);
+    const core = new XMLSerializer().serializeToString(
+      await xml("docProps/core.xml"),
+    );
+    expect(core).not.toContain("Fictive Design");
+    // The design interpreter's tests take this file as `template-file.pptx`.
+    const out = process.env.ERATO_TEMPLATE_FILE_OUT;
+    if (out) {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(path.join(out, "template-file.pptx"), result.bytes);
+      writeFileSync(
+        path.join(out, "template-deck-copy.pptx"),
+        (await build(await templateDeck())).result.bytes,
+      );
+    }
+  });
+});
