@@ -175,6 +175,9 @@ const overlaps = (a: Box, b: Box) =>
   Math.min(right(a), right(b)) - Math.max(a.left, b.left) > SAME_BOX_PT &&
   Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top) > SAME_BOX_PT;
 
+/** A box grown against its anchor keeps its place, so it is written where it is the taller; never shrunk. */
+const taller = (box: Box, than: Box) => box.height > than.height + SAME_BOX_PT;
+
 /** Boxes agree at the edge their text is anchored to, at the left and in width. */
 function samePlace(
   a: Box,
@@ -354,7 +357,8 @@ export function planEvenOut(
           writes &&
           !entry.keepsBox &&
           !sameBox(current, box) &&
-          !samePlace(current, box, placeholder.style!.anchor, tolerance)
+          (!samePlace(current, box, placeholder.style!.anchor, tolerance) ||
+            taller(box, current))
             ? box
             : null,
       });
@@ -647,7 +651,8 @@ export function liveWrites(
     box:
       (member.keepsBox && !member.sample.created) ||
       sameBox(live.box, member.box) ||
-      samePlace(live.box, member.box, placeholder.style.anchor, tolerance)
+      (samePlace(live.box, member.box, placeholder.style.anchor, tolerance) &&
+        !taller(member.box, live.box))
         ? null
         : member.box,
   };

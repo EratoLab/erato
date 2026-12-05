@@ -574,6 +574,42 @@ describe("evening-out with the apply", () => {
     expect(done.undo_steps).toBe(receipt.undo_steps);
   });
 
+  it("grows an inserted title's box where its text needs more room at the deck's size", async () => {
+    onTestFinished(setPowerPointFit({ slack_lines: 0 }));
+    const text =
+      "Order intake by region, by fictive product line and by quarter against plan";
+    const files = fileSlide(
+      { left: 60, top: 30, width: 780, height: 44 },
+      `<a:r><a:rPr sz="3200"/><a:t>${text}</a:t></a:r>`,
+    );
+    const deck = deck32({
+      insertedSlides: (base64) =>
+        files.insertedSlides(base64).map((slide) => ({
+          ...slide,
+          shapes: slide.shapes.map((shape) =>
+            shape.role === "Title" ? { ...shape, text, fontSize: 32 } : shape,
+          ),
+        })),
+    });
+    const host = installFakePowerPoint(deck);
+    summaryOf(
+      await submit([{ ...insertFile, applyLayoutId: WIDE_LAYOUT_ID }], {
+        download: files.download,
+      }),
+    );
+    const done = await apply();
+    const title = titleOf(deck.slides[2]);
+    expect(title).toMatchObject({ left: 60, width: 780, fontSize: 32 });
+    expect(title.height).toBeGreaterThan(44);
+    expect(host.fontSizeWrites).toEqual([]);
+    expect(
+      done.slides?.find((slide) => slide.change === "inserted")?.title,
+    ).toEqual({ pt: 32, flags: ["grown", "evened"] });
+    expect(
+      deck.slides.slice(0, 2).map((slide) => titleOf(slide).height),
+    ).toEqual([44, 44]);
+  });
+
   it("evens nothing out where the deployment turned it off", async () => {
     onTestFinished(setPowerPointFit({ even_out: false }));
     const deck = deck32();
