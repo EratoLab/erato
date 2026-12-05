@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -14,6 +15,7 @@ import {
   removeFakePowerPoint,
   requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
   MASTER_1,
   placeholder,
@@ -396,7 +398,7 @@ describe("slides a change creates", () => {
     expect(done.slides?.[0].checks?.footers).toBeUndefined();
   });
 
-  it("leaves the layout's sample footer off where too few slides tell and no title slide gives one", async () => {
+  it("leaves the layout's sample footer off where no slide carries a footer and no title slide gives one", async () => {
     const deck = await openDeck([null], { addKeepsFooters: true });
     installFakePowerPoint(deck);
     expect(summary(await submit([addTitleSlide([])]))).toContain(
@@ -450,6 +452,31 @@ describe("slides a change creates", () => {
       deck.slides[2].shapes.find((shape) => shape.role === "Footer")?.text,
     ).toBe("Fictive B");
   });
+
+  it.each([
+    [undefined, "Fictive A"],
+    [4, "Fictive B"],
+  ])(
+    "with footer_evidence_slides %s, gives a slide added after another the footer %s",
+    async (floor, expected) => {
+      if (floor)
+        onTestFinished(setPowerPointLimits({ footer_evidence_slides: floor }));
+      const deck = await openDeck(["Fictive A", "Fictive A", "Fictive B"], {
+        addKeepsFooters: true,
+      });
+      installFakePowerPoint(deck);
+      await submit([
+        {
+          ...addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+          afterSlideId: deck.slides[2].id,
+        },
+      ]);
+      await apply();
+      expect(
+        deck.slides[3].shapes.find((shape) => shape.role === "Footer")?.text,
+      ).toBe(expected);
+    },
+  );
 
   it("counts no hidden example slide toward a new slide's footer", async () => {
     const deck = await openDeck(["Notes", "Notes", "Notes", ""], {

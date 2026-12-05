@@ -210,7 +210,7 @@ describe("buildTemplateFile", () => {
     }
   });
 
-  it("declares no footer where the slides carry none, too few tell, the most common holds a field, or it is too long", async () => {
+  it("declares no footer where the slides carry none or no footer placeholder, the most common holds a field, or it is too long", async () => {
     const declaresNone = async (deck: Uint8Array) => {
       const { result, zip } = await build(deck);
       expect(result.footer).toBeNull();
@@ -329,7 +329,7 @@ describe("buildTemplateFile", () => {
       }),
     );
     expect(result.masterFooter).toMatchObject({
-      decision: { kind: "keep" },
+      decision: { kind: "none" },
       footer: { text: null, source: "none" },
       hidden: ["256", "257", "258", "259"],
     });

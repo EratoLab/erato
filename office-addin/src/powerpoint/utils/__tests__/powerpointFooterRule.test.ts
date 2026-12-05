@@ -11,15 +11,15 @@ import {
   packageFooter,
 } from "../powerpointFooterRule";
 
-const slides = (...texts: (string | null)[]) => texts.map((text) => ({ text }));
+const slides = (...texts: string[]) => texts.map((text) => ({ text }));
 
 describe("footerDecision", () => {
-  it("takes the footer more than half the slides carry, slides without one counted", () => {
+  it("takes the footer more than half the slides' footers carry, empty ones counted", () => {
     expect(footerDecision(slides("A", "A", "B"))).toEqual({
       kind: "text",
       text: "A",
     });
-    expect(footerDecision(slides("A", "A", null, null))).toEqual({
+    expect(footerDecision(slides("A", "A", "", " "))).toEqual({
       kind: "keep",
     });
     expect(footerDecision(slides("A", "B", "C"))).toEqual({ kind: "keep" });
@@ -28,18 +28,18 @@ describe("footerDecision", () => {
     ).toEqual({ kind: "text", text: "Fleet programme" });
   });
 
-  it("decides none where that share carries none or an empty footer", () => {
-    expect(footerDecision(slides(null, " ", null))).toEqual({ kind: "none" });
+  it("decides none where that share is empty", () => {
+    expect(footerDecision(slides("", " ", "A"))).toEqual({ kind: "none" });
   });
 
-  it("keeps PowerPoint's footer where too few slides tell", () => {
-    expect(footerDecision(slides("A", "A"))).toEqual({ kind: "keep" });
-    expect(footerDecision([])).toEqual({ kind: "keep" });
-    onTestFinished(setPowerPointLimits({ footer_evidence_slides: 2 }));
+  it("decides from any number of slides, and nothing where none tells", () => {
+    expect(footerDecision(slides("A"))).toEqual({ kind: "text", text: "A" });
+    onTestFinished(setPowerPointLimits({ footer_evidence_slides: 200 }));
     expect(footerDecision(slides("A", "A"))).toEqual({
       kind: "text",
       text: "A",
     });
+    expect(footerDecision([])).toEqual({ kind: "keep" });
   });
 
   it("keeps a footer that holds a field, which plain text would replace", () => {
@@ -65,7 +65,7 @@ describe("footerDecision", () => {
         ],
         ["Presentation title"],
       ),
-    ).toEqual({ kind: "keep" });
+    ).toEqual({ kind: "none" });
     expect(
       footerDecision(
         [
@@ -180,11 +180,7 @@ const shared = JSON.parse(
 };
 
 describe("the footer source rule the design interpreter shares", () => {
-  const evidenceFromOne = () =>
-    onTestFinished(setPowerPointLimits({ footer_evidence_slides: 1 }));
-
   it("decides the visible slides' footer as the design interpreter does", () => {
-    evidenceFromOne();
     expect(shared.version).toBe(2);
     for (const { texts, samples, expected } of shared.majority) {
       const decision = footerDecision(
@@ -196,7 +192,6 @@ describe("the footer source rule the design interpreter shares", () => {
   });
 
   it("gives the deck's footer by rules 2 to 4 as the design interpreter does", () => {
-    evidenceFromOne();
     const source = { slides: "slides", "title slide": "title", none: "none" };
     const cases = shared.rule.filter(
       (item) =>

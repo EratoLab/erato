@@ -1,8 +1,8 @@
 import { powerpointLimit } from "./powerpointLimits";
 
-/** One slide on a layout that has a footer placeholder: its footer, null where it carries none. */
+/** One footer placeholder a slide carries, and its text. */
 export interface SlideFooter {
-  text: string | null;
+  text: string;
   /** The footer holds a field (a date, a slide number), so its text is not the footer's own. */
   field?: boolean;
   /** A hidden slide, such as an example slide of a template: it never tells the deck's footer. */
@@ -11,7 +11,7 @@ export interface SlideFooter {
 
 /**
  * What a master's visible slides say a new slide's footer is: `text`, none (most carry an empty
- * one), or nothing to go by ("keep": too few slides, no majority, or a footer with a field).
+ * one), or nothing to go by ("keep": no slide tells, no majority, or a footer with a field).
  */
 export type FooterDecision =
   | { kind: "text"; text: string }
@@ -41,32 +41,32 @@ const collapse = (text: string) =>
 export const footerKey = (text: string) =>
   text.replace(/\s+/g, " ").trim().toLowerCase();
 
+/** The footers that tell the deck's: visible slides', none that reads as one of `samples`. */
+export const tellingFooters = (
+  slides: readonly SlideFooter[],
+  samples: readonly string[] = [],
+) => {
+  const sample = new Set(samples.map(footerKey).filter(Boolean));
+  return slides.filter(
+    (slide) =>
+      !slide.hidden && (slide.field || !sample.has(footerKey(slide.text))),
+  );
+};
+
 /**
- * The footer more than `footer_majority_percent` of the visible slides carry, slides without one
- * counted, once at least `footer_evidence_slides` slides tell; "none" where that share carries none.
- * Hidden slides and footers that read as one of `samples` (the layouts' and master's own footer
- * text) do not tell.
+ * The footer more than `footer_majority_percent` of the visible slides' footer placeholders carry,
+ * empty ones counted; "none" where that share is empty. Hidden slides and footers that read as one
+ * of `samples` (the layouts' and master's own footer text) do not tell.
  */
 export function footerDecision(
   slides: readonly SlideFooter[],
   samples: readonly string[] = [],
 ): FooterDecision {
-  const sample = new Set(samples.map(footerKey).filter(Boolean));
-  const told = slides.filter(
-    (slide) =>
-      !slide.hidden &&
-      (slide.field ||
-        slide.text === null ||
-        !sample.has(footerKey(slide.text))),
-  );
-  if (
-    told.length === 0 ||
-    told.length < powerpointLimit("footer_evidence_slides")
-  )
-    return { kind: "keep" };
+  const told = tellingFooters(slides, samples);
+  if (told.length === 0) return { kind: "keep" };
   const groups = new Map<string, { count: number; decision: FooterDecision }>();
   for (const slide of told) {
-    const text = slide.text === null ? "" : collapse(slide.text);
+    const text = collapse(slide.text);
     const decision: FooterDecision = slide.field
       ? { kind: "keep", field: true }
       : text
@@ -98,7 +98,7 @@ export function hiddenOnlyFooters(slides: readonly SlideFooter[]): string[] {
   for (const slide of slides) {
     const key = slide.hidden && slide.text ? footerKey(slide.text) : "";
     if (key && !shown.has(key) && !texts.has(key))
-      texts.set(key, slide.text!.replace(/\s+/g, " ").trim());
+      texts.set(key, slide.text.replace(/\s+/g, " ").trim());
   }
   return [...texts.values()];
 }

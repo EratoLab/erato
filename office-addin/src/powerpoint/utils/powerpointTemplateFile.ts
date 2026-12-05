@@ -307,18 +307,19 @@ function titleLine(placeholders: readonly PptxSlidePlaceholder[]): string {
 }
 
 const slideFooter = (
-  placeholder: PptxSlidePlaceholder | undefined,
+  placeholder: PptxSlidePlaceholder,
   hidden: boolean,
 ): SlideFooter => ({
-  text: placeholder ? placeholder.text : null,
-  ...(placeholder?.hasField ? { field: true } : {}),
+  text: placeholder.text,
+  ...(placeholder.hasField ? { field: true } : {}),
   ...(hidden ? { hidden: true } : {}),
 });
 
 /**
- * The master's footer from its first slides in deck order: hidden ones and the layouts' and
- * master's own footer texts never count; where the visible slides do not tell, the line of the
- * first visible slide with a title-slide title, where a content layout shows a footer.
+ * The master's footer from the footer placeholders of its first slides in deck order: hidden ones
+ * and the layouts' and master's own footer texts never count; where the visible slides do not tell,
+ * the line of the first visible slide with a title-slide title, where a content layout shows a
+ * footer.
  */
 async function readMasterFooter(
   zip: OfficeZip,
@@ -369,13 +370,13 @@ async function readMasterFooter(
     const slide = await readPptxSlideSummary(zip, rel.target).catch(() => null);
     if (!slide) continue;
     if (slide.hidden) hidden.push(entry.getAttribute("id") ?? "");
-    const shows = parts.get(layout)?.placeholders ?? [];
     const find = (type: string) =>
       slide.placeholders.find((placeholder) => placeholder.type === type);
-    if (shows.includes("ftr"))
-      footers.push(slideFooter(find("Footer"), slide.hidden));
-    if (shows.includes("dt"))
-      dates.push(slideFooter(find("Date"), slide.hidden));
+    for (const placeholder of slide.placeholders)
+      if (placeholder.type === "Footer")
+        footers.push(slideFooter(placeholder, slide.hidden));
+      else if (placeholder.type === "Date")
+        dates.push(slideFooter(placeholder, slide.hidden));
     if (title === null && !slide.hidden && firstLine(find("CenterTitle")?.text))
       title = titleLine(slide.placeholders);
   }
