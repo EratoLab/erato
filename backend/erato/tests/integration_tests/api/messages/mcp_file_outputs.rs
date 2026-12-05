@@ -1930,6 +1930,7 @@ enum UploadPlace {
     ThisChat,
     OtherChatOfTheUser,
     OtherUsersChat,
+    SharedAssistant,
     Nowhere,
 }
 
@@ -1948,7 +1949,7 @@ async fn create_chat(server: &TestServer, token: &str) -> String {
 
 /// Uploaded into a chat without being attached to a message, as the
 /// PowerPoint pane's template file is.
-async fn upload_template(server: &TestServer, token: &str, chat_id: &str) -> String {
+async fn upload_template(server: &TestServer, token: &str, chat_id: Option<&str>) -> String {
     let form = axum_test::multipart::MultipartForm::new().add_part(
         "file",
         axum_test::multipart::Part::bytes(read_integration_test_file_bytes(
@@ -1957,8 +1958,12 @@ async fn upload_template(server: &TestServer, token: &str, chat_id: &str) -> Str
         .file_name("presentation-template.pptx")
         .mime_type("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
     );
+    let path = match chat_id {
+        Some(chat_id) => format!("/api/v1beta/me/files?chat_id={chat_id}"),
+        None => "/api/v1beta/me/files".to_string(),
+    };
     let response = server
-        .post(&format!("/api/v1beta/me/files?chat_id={chat_id}"))
+        .post(&path)
         .with_bearer_token(token)
         .multipart(form)
         .await;
@@ -2040,8 +2045,9 @@ async fn upload_in_mcp_argument(
         }))
         .unwrap(),
     );
+    config.assistants.enabled = true;
     let state = test_app_state(config, pool).await;
-    get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+    let user = get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
         .await
         .unwrap();
     get_or_create_user(&state.db, TEST_USER_ISSUER, "template-other-user", None)
@@ -2055,14 +2061,35 @@ async fn upload_in_mcp_argument(
 
     let chat_id = create_chat(&server, TEST_JWT_TOKEN).await;
     let file_id = match place {
-        UploadPlace::ThisChat => upload_template(&server, TEST_JWT_TOKEN, &chat_id).await,
+        UploadPlace::ThisChat => upload_template(&server, TEST_JWT_TOKEN, Some(&chat_id)).await,
         UploadPlace::OtherChatOfTheUser => {
             let other_chat = create_chat(&server, TEST_JWT_TOKEN).await;
-            upload_template(&server, TEST_JWT_TOKEN, &other_chat).await
+            upload_template(&server, TEST_JWT_TOKEN, Some(&other_chat)).await
         }
         UploadPlace::OtherUsersChat => {
             let other_chat = create_chat(&server, &other_user).await;
-            upload_template(&server, &other_user, &other_chat).await
+            upload_template(&server, &other_user, Some(&other_chat)).await
+        }
+        UploadPlace::SharedAssistant => {
+            let file_id = upload_template(&server, &other_user, None).await;
+            let response = server
+                .post("/api/v1beta/assistants")
+                .with_bearer_token(&other_user)
+                .json(&json!({"name": "Decks", "prompt": "Build decks.", "file_ids": [file_id]}))
+                .await;
+            response.assert_status(http::StatusCode::CREATED);
+            let assistant_id = response.json::<Value>()["id"].as_str().unwrap().to_string();
+            server
+                .post("/api/v1beta/share-grants")
+                .with_bearer_token(&other_user)
+                .json(&json!({
+                    "resource_type": "assistant", "resource_id": assistant_id,
+                    "subject_type": "user", "subject_id_type": "id",
+                    "subject_id": user.id, "role": "viewer"
+                }))
+                .await
+                .assert_status(http::StatusCode::CREATED);
+            file_id
         }
         UploadPlace::Nowhere => Uuid::new_v4().to_string(),
     };
@@ -2168,6 +2195,11 @@ async fn approved_mcp_file_argument_resolves_an_upload_of_this_chat(pool: Pool<P
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn mcp_file_argument_resolves_the_users_upload_of_another_chat(pool: Pool<Postgres>) {
     assert_resolved(upload_in_mcp_argument(pool, UploadPlace::OtherChatOfTheUser, false).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn mcp_file_argument_resolves_a_shared_assistants_file(pool: Pool<Postgres>) {
+    assert_resolved(upload_in_mcp_argument(pool, UploadPlace::SharedAssistant, false).await);
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
