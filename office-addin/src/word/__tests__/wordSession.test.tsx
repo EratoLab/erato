@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { documentChatKey } from "../../core/documentChats/documentChatMap";
 import {
   installMockWordDocument,
   uninstallMockWordDocument,
@@ -22,10 +23,7 @@ import {
 } from "../utils/wordDocumentIdentity";
 import {
   WORD_DOCUMENT_CHATS_KEY,
-  forgetWordDocumentChat,
-  readWordDocumentChat,
-  recordWordDocumentChat,
-  wordDocumentChatKey,
+  wordDocumentChats,
 } from "../wordDocumentChatMap";
 import {
   LEGACY_WORD_CURRENT_CHAT_KEY,
@@ -60,7 +58,7 @@ const REPORT_URL =
 const BUDGET_URL =
   "https://contoso.sharepoint.com/Shared%20Documents/budget.docx";
 
-const keyOf = async (url: string) => (await wordDocumentChatKey(url))!;
+const keyOf = async (url: string) => (await documentChatKey(url))!;
 
 // A mounted child can start listening to Office events as soon as its effects run.
 function OnPaneOpen({ run }: { run: () => void }) {
@@ -134,7 +132,7 @@ describe("Word session controller", () => {
   });
 
   it("resumes the chat recorded for the document", async () => {
-    recordWordDocumentChat(await keyOf(REPORT_URL), "chat-report");
+    wordDocumentChats.record(await keyOf(REPORT_URL), "chat-report");
 
     const pane = await renderOpenedPane();
 
@@ -143,7 +141,7 @@ describe("Word session controller", () => {
   });
 
   it("does not resume another document's chat", async () => {
-    recordWordDocumentChat(await keyOf(BUDGET_URL), "chat-budget");
+    wordDocumentChats.record(await keyOf(BUDGET_URL), "chat-budget");
 
     const pane = await renderOpenedPane();
 
@@ -165,17 +163,19 @@ describe("Word session controller", () => {
 
     act(() => pane.session().adoptNewChatId("chat-new"));
     expect(pane.session().currentChatId).toBe("chat-new");
-    await waitFor(() => expect(readWordDocumentChat(key)).toBe("chat-new"));
+    await waitFor(() => expect(wordDocumentChats.read(key)).toBe("chat-new"));
 
     act(() => pane.session().selectChat("chat-picked"));
     expect(pane.session().currentChatId).toBe("chat-picked");
-    await waitFor(() => expect(readWordDocumentChat(key)).toBe("chat-picked"));
+    await waitFor(() =>
+      expect(wordDocumentChats.read(key)).toBe("chat-picked"),
+    );
   });
 
   it("records the pane's writes as the shown chat's own", async () => {
     resetWordChangeJournalForTests();
     noteWordChangeEventsActive();
-    recordWordDocumentChat(await keyOf(REPORT_URL), "chat-report");
+    wordDocumentChats.record(await keyOf(REPORT_URL), "chat-report");
     let paragraph = 0;
     const writer = () => {
       const position = wordChangePosition();
@@ -205,14 +205,14 @@ describe("Word session controller", () => {
 
   it("begins a new chat without forgetting the document's last one", async () => {
     const key = await keyOf(REPORT_URL);
-    recordWordDocumentChat(key, "chat-report");
+    wordDocumentChats.record(key, "chat-report");
     const pane = await renderOpenedPane();
 
     act(() => pane.session().beginNewChat());
 
     expect(pane.session().currentChatId).toBeNull();
     expect(pane.session().newChatCounter).toBe(1);
-    expect(readWordDocumentChat(key)).toBe("chat-report");
+    expect(wordDocumentChats.read(key)).toBe("chat-report");
   });
 
   it("never stores a chat for an unsaved document", async () => {
@@ -249,7 +249,7 @@ describe("Word session controller", () => {
     });
 
     const key = await keyOf(REPORT_URL);
-    await waitFor(() => expect(readWordDocumentChat(key)).toBe("chat-draft"));
+    await waitFor(() => expect(wordDocumentChats.read(key)).toBe("chat-draft"));
     expect(getWordDocumentIdentity()).toBe(identity);
   });
 
@@ -267,7 +267,7 @@ describe("Word session controller", () => {
 
     const key = await keyOf(REPORT_URL);
     await waitFor(() =>
-      expect(readWordDocumentChat(key)).toBe("chat-after-save"),
+      expect(wordDocumentChats.read(key)).toBe("chat-after-save"),
     );
   });
 
@@ -282,7 +282,7 @@ describe("Word session controller", () => {
 
     it("carries the open chat over to the new file and leaves the original's", async () => {
       const reportKey = await keyOf(REPORT_URL);
-      recordWordDocumentChat(reportKey, "chat-report");
+      wordDocumentChats.record(reportKey, "chat-report");
       renderPane("pane", undefined, () => {
         saveAs(BUDGET_URL);
         globalThis.dispatchEvent(new Event("focus"));
@@ -290,15 +290,15 @@ describe("Word session controller", () => {
 
       const budgetKey = await keyOf(BUDGET_URL);
       await waitFor(() =>
-        expect(readWordDocumentChat(budgetKey)).toBe("chat-report"),
+        expect(wordDocumentChats.read(budgetKey)).toBe("chat-report"),
       );
-      expect(readWordDocumentChat(reportKey)).toBe("chat-report");
+      expect(wordDocumentChats.read(reportKey)).toBe("chat-report");
     });
 
     it("records a chat started afterwards only under the new file", async () => {
       const reportKey = await keyOf(REPORT_URL);
       const budgetKey = await keyOf(BUDGET_URL);
-      recordWordDocumentChat(reportKey, "chat-report");
+      wordDocumentChats.record(reportKey, "chat-report");
       const pane = await renderOpenedPane();
 
       saveAs(BUDGET_URL);
@@ -306,33 +306,33 @@ describe("Word session controller", () => {
       act(() => pane.session().adoptNewChatId("chat-budget"));
 
       await waitFor(() =>
-        expect(readWordDocumentChat(budgetKey)).toBe("chat-budget"),
+        expect(wordDocumentChats.read(budgetKey)).toBe("chat-budget"),
       );
-      expect(readWordDocumentChat(reportKey)).toBe("chat-report");
+      expect(wordDocumentChats.read(reportKey)).toBe("chat-report");
     });
 
     it("stops writing the original's key on later returns to the pane", async () => {
       const reportKey = await keyOf(REPORT_URL);
       const budgetKey = await keyOf(BUDGET_URL);
-      recordWordDocumentChat(reportKey, "chat-report");
+      wordDocumentChats.record(reportKey, "chat-report");
       const pane = await renderOpenedPane();
       saveAs(BUDGET_URL);
       act(() => pane.session().beginNewChat());
       act(() => pane.session().adoptNewChatId("chat-budget"));
       await waitFor(() =>
-        expect(readWordDocumentChat(budgetKey)).toBe("chat-budget"),
+        expect(wordDocumentChats.read(budgetKey)).toBe("chat-budget"),
       );
 
       // Observe the focus-triggered write before this test clears storage.
-      forgetWordDocumentChat(budgetKey, "chat-budget");
+      wordDocumentChats.forget(budgetKey, "chat-budget");
       act(() => {
         globalThis.dispatchEvent(new Event("focus"));
       });
       await waitFor(() =>
-        expect(readWordDocumentChat(budgetKey)).toBe("chat-budget"),
+        expect(wordDocumentChats.read(budgetKey)).toBe("chat-budget"),
       );
 
-      expect(readWordDocumentChat(reportKey)).toBe("chat-report");
+      expect(wordDocumentChats.read(reportKey)).toBe("chat-report");
     });
   });
 
@@ -342,7 +342,7 @@ describe("Word session controller", () => {
     const reportPane = await renderOpenedPane("report-pane");
     act(() => reportPane.session().adoptNewChatId("chat-report"));
     await waitFor(() =>
-      expect(readWordDocumentChat(reportKey)).toBe("chat-report"),
+      expect(wordDocumentChats.read(reportKey)).toBe("chat-report"),
     );
 
     resetWordDocumentIdentityForTests();
@@ -351,13 +351,13 @@ describe("Word session controller", () => {
     expect(budgetPane.session().currentChatId).toBeNull();
     act(() => budgetPane.session().adoptNewChatId("chat-budget"));
     await waitFor(() =>
-      expect(readWordDocumentChat(budgetKey)).toBe("chat-budget"),
+      expect(wordDocumentChats.read(budgetKey)).toBe("chat-budget"),
     );
 
     expect(screen.getByTestId("report-pane")).toHaveTextContent("chat-report");
     expect(screen.getByTestId("budget-pane")).toHaveTextContent("chat-budget");
-    expect(readWordDocumentChat(reportKey)).toBe("chat-report");
-    expect(readWordDocumentChat(budgetKey)).toBe("chat-budget");
+    expect(wordDocumentChats.read(reportKey)).toBe("chat-report");
+    expect(wordDocumentChats.read(budgetKey)).toBe("chat-budget");
   });
 
   describe("a recorded chat that no longer exists", () => {
@@ -376,7 +376,7 @@ describe("Word session controller", () => {
 
     it("forgets it and begins a new chat when its history is not found", async () => {
       const key = await keyOf(REPORT_URL);
-      recordWordDocumentChat(key, "chat-gone");
+      wordDocumentChats.record(key, "chat-gone");
       const pane = await renderOpenedPane();
       const clearNewlyCreatedChatId = vi.fn();
       pane.session().clearNewlyCreatedChatIdRef.current =
@@ -386,7 +386,7 @@ describe("Word session controller", () => {
 
       expect(pane.session().currentChatId).toBeNull();
       expect(pane.session().newChatCounter).toBe(1);
-      expect(readWordDocumentChat(key)).toBeNull();
+      expect(wordDocumentChats.read(key)).toBeNull();
       expect(messagingStore.abortActiveSSE).toHaveBeenCalled();
       expect(messagingStore.clearUserMessages).toHaveBeenCalled();
       expect(messagingStore.resetStreaming).toHaveBeenCalled();
@@ -395,25 +395,25 @@ describe("Word session controller", () => {
 
     it("begins a new chat when the history already failed before the pane opened", async () => {
       const key = await keyOf(REPORT_URL);
-      recordWordDocumentChat(key, "chat-gone");
+      wordDocumentChats.record(key, "chat-gone");
       const queryClient = new QueryClient();
       await failChatMessages(queryClient, "chat-gone", 404);
 
       const pane = await renderOpenedPane("pane", queryClient);
 
       await waitFor(() => expect(pane.session().currentChatId).toBeNull());
-      expect(readWordDocumentChat(key)).toBeNull();
+      expect(wordDocumentChats.read(key)).toBeNull();
     });
 
     it("keeps the chat on any other failure", async () => {
       const key = await keyOf(REPORT_URL);
-      recordWordDocumentChat(key, "chat-report");
+      wordDocumentChats.record(key, "chat-report");
       const pane = await renderOpenedPane();
 
       await failChatMessages(pane.queryClient, "chat-report", 500);
 
       expect(pane.session().currentChatId).toBe("chat-report");
-      expect(readWordDocumentChat(key)).toBe("chat-report");
+      expect(wordDocumentChats.read(key)).toBe("chat-report");
       expect(messagingStore.abortActiveSSE).not.toHaveBeenCalled();
     });
   });

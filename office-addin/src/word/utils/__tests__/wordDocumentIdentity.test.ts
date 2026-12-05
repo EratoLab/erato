@@ -4,9 +4,9 @@ import {
   installMockWordDocument,
   uninstallMockWordDocument,
 } from "../../../test/mocks/word/document";
+import { readLiveOfficeDocumentUrl } from "../../../utils/officeDocumentUrl";
 import {
   getWordDocumentIdentity,
-  readLiveWordDocumentUrl,
   resetWordDocumentIdentityForTests,
   resolveWordDocumentIdentity,
   resolveWordDocumentName,
@@ -106,7 +106,7 @@ describe("word document identity", () => {
         } as Office.AsyncResult<Office.FileProperties>),
       );
 
-      await expect(readLiveWordDocumentUrl()).resolves.toBe(
+      await expect(readLiveOfficeDocumentUrl()).resolves.toBe(
         "https://contoso.sharepoint.com/saved.docx",
       );
     });
@@ -119,7 +119,7 @@ describe("word document identity", () => {
         } as Office.AsyncResult<Office.FileProperties>),
       );
 
-      await expect(readLiveWordDocumentUrl()).resolves.toBe(
+      await expect(readLiveOfficeDocumentUrl()).resolves.toBe(
         "https://contoso.sharepoint.com/Shared%20Documents/report.docx",
       );
     });
@@ -128,7 +128,7 @@ describe("word document identity", () => {
       delete (word.document as Partial<typeof word.document>)
         .getFilePropertiesAsync;
 
-      await expect(readLiveWordDocumentUrl()).resolves.toBe(
+      await expect(readLiveOfficeDocumentUrl()).resolves.toBe(
         "https://contoso.sharepoint.com/Shared%20Documents/report.docx",
       );
     });
@@ -136,7 +136,7 @@ describe("word document identity", () => {
     it("resolves null for an unsaved document", async () => {
       word.document.url = null;
 
-      await expect(readLiveWordDocumentUrl()).resolves.toBeNull();
+      await expect(readLiveOfficeDocumentUrl()).resolves.toBeNull();
     });
 
     it("gives up on a host that never answers", async () => {
@@ -144,7 +144,7 @@ describe("word document identity", () => {
       word.document.url = null;
       word.document.getFilePropertiesAsync.mockImplementation(() => {});
 
-      const read = readLiveWordDocumentUrl();
+      const read = readLiveOfficeDocumentUrl();
       await vi.advanceTimersByTimeAsync(2000);
 
       await expect(read).resolves.toBeNull();

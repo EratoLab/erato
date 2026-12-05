@@ -1,7 +1,4 @@
-import {
-  officeDocumentUrl,
-  readLiveOfficeDocumentUrl,
-} from "../../utils/officeDocumentUrl";
+import { officeDocumentUrl } from "../../utils/officeDocumentUrl";
 
 /** Document identity stays in pane memory; do not persist tracking IDs into the DOCX. */
 
@@ -23,8 +20,6 @@ export function getWordDocumentIdentity(): string {
 export function resetWordDocumentIdentityForTests(): void {
   paneIdentity = null;
 }
-
-export const readLiveWordDocumentUrl = readLiveOfficeDocumentUrl;
 
 /** Use the URL filename: properties.title is optional metadata. Local paths may use either separator. */
 export function resolveWordDocumentName(): string {
