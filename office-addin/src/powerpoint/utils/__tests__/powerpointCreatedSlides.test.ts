@@ -436,6 +436,38 @@ describe("slides a change creates", () => {
     ).toBe("Fictive fleet review");
   });
 
+  it("leaves a new slide's footer off where the visible slides carry an empty one, though a title slide gives a line", async () => {
+    const deck = await openDeck(["", "", ""], { addKeepsFooters: true });
+    deck.file = {
+      bytes: await templateDeck({
+        photoBytes: 1000,
+        layouts: LAYOUTS.map((item) => item.file),
+        footers: [null, "", ""],
+        slideLayouts: [
+          TITLE_SLIDE.file.sldLayoutId,
+          CONTENT.file.sldLayoutId,
+          CONTENT.file.sldLayoutId,
+        ],
+        subtitles: ["Fictive fleet review", null, null],
+      }),
+    };
+    installFakePowerPoint(deck);
+    expect(
+      summary(
+        await submit([
+          {
+            ...addTitleSlide([{ key: "title", paragraphs: ["Outlook"] }]),
+            afterSlideId: deck.slides[0].id,
+          },
+        ]),
+      ),
+    ).toContain("New slides get no footer");
+    await apply();
+    expect(deck.slides[1].shapes.some((shape) => shape.role === "Footer")).toBe(
+      false,
+    );
+  });
+
   it("takes the footer of the slide the new one follows where the deck's slides agree on none", async () => {
     const deck = await openDeck(["Fictive A", "Fictive B", "Fictive C"], {
       addKeepsFooters: true,

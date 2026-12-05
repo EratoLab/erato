@@ -182,10 +182,10 @@ export type FooterPlan =
 /**
  * A created slide's footer by the footer source rule: the text the master's visible slides carry.
  * An inserted slide (`carried` its own footer text) keeps a footer it carries and otherwise stays
- * as it is. An added slide where the slides do not tell takes the footer of the slide it follows,
- * else the title slide's line, else is left off; where fewer than `footer_evidence_slides` footers
- * tell, the slide it follows comes first. A footer with a field, or a deck whose file was not read,
- * keeps PowerPoint's (null).
+ * as it is. An added slide is left off where most visible slides carry an empty footer; where they
+ * do not tell, it takes the footer of the slide it follows, else the title slide's line, else is
+ * left off. Where fewer than `footer_evidence_slides` footers tell, the slide it follows comes
+ * first. A footer with a field, or a deck whose file was not read, keeps PowerPoint's (null).
  */
 export function footerPlan(
   footers: DeckFooters,
@@ -205,7 +205,8 @@ export function footerPlan(
     return { write: follows };
   if (footer.source === "slides" && footer.text) return { write: footer.text };
   if (carried !== undefined) return null;
-  if (follows && decision.kind === "keep") return { write: follows };
+  if (decision.kind === "none") return { leaveOff: true };
+  if (follows) return { write: follows };
   return footer.text
     ? { write: footer.text, titleSlide: true }
     : { leaveOff: true };
