@@ -4,12 +4,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NEUTRAL_CURRENT_CHAT_KEY } from "../../core/AddinChatProviderCore";
+import { documentChatKey } from "../../core/documentChats/documentChatMap";
 import ExcelApp from "../../excel/ExcelApp";
-import { EXCEL_CURRENT_CHAT_KEY } from "../../excel/excelSession";
+import {
+  EXCEL_CURRENT_CHAT_KEY,
+  excelDocumentChats,
+} from "../../excel/excelSession";
 import PowerPointApp from "../../powerpoint/PowerPointApp";
 import { installPowerPointComponentRegistrations } from "../../powerpoint/installPowerPointComponentRegistrations";
-import { POWERPOINT_CURRENT_CHAT_KEY } from "../../powerpoint/powerpointSession";
+import {
+  POWERPOINT_CURRENT_CHAT_KEY,
+  powerpointDocumentChats,
+} from "../../powerpoint/powerpointSession";
 
 import type { LoginHintResolver } from "../../core/auth/AuthSource";
 import type { ChatContextValue } from "@erato/frontend/library";
@@ -20,7 +26,6 @@ const spies = vi.hoisted(() => ({
   createEntraNaaAuthSource: vi.fn(),
   sessionAuthSource: vi.fn(),
   proxyLogin: vi.fn(),
-  usePersistedState: vi.fn(),
   messagingStore: {
     abortActiveSSE: vi.fn(),
     clearUserMessages: vi.fn(),
@@ -104,7 +109,7 @@ vi.mock("../../core/AddinHistoryDrawerCore", () => ({
 }));
 
 vi.mock("@erato/frontend/library", async () => {
-  const { createContext, useContext, useState } = await import("react");
+  const { createContext, useContext } = await import("react");
   const mock = await import("../helpers/eratoLibraryMock");
   const ChatContext = createContext<ChatContextValue | null>(null);
 
@@ -133,10 +138,6 @@ vi.mock("@erato/frontend/library", async () => {
     useMessagingStore: Object.assign(() => spies.messagingStore, {
       getState: () => spies.messagingStore,
     }),
-    usePersistedState: <T,>(key: string, initialValue: T) => {
-      spies.usePersistedState(key);
-      return useState(initialValue);
-    },
     useUnarchiveChat: () => vi.fn(async () => undefined),
     useUpdateChatTitle: () => vi.fn(async () => undefined),
 
@@ -149,8 +150,11 @@ describe.each([
     host: "Excel",
     platform: "excel",
     App: ExcelApp,
-    storageKey: EXCEL_CURRENT_CHAT_KEY,
-    otherKey: POWERPOINT_CURRENT_CHAT_KEY,
+    legacyKey: EXCEL_CURRENT_CHAT_KEY,
+    chats: excelDocumentChats,
+    otherChats: powerpointDocumentChats,
+    fileUrl: "https://files.example.com/Shared%20Documents/plan.xlsx",
+    copyUrl: "https://files.example.com/Shared%20Documents/plan%20(copy).xlsx",
     install: () => {},
     registryKeys: [],
   },
@@ -158,15 +162,29 @@ describe.each([
     host: "PowerPoint",
     platform: "powerpoint",
     App: PowerPointApp,
-    storageKey: POWERPOINT_CURRENT_CHAT_KEY,
-    otherKey: EXCEL_CURRENT_CHAT_KEY,
+    legacyKey: POWERPOINT_CURRENT_CHAT_KEY,
+    chats: powerpointDocumentChats,
+    otherChats: excelDocumentChats,
+    fileUrl: "/Users/someone/Documents/review.pptx",
+    copyUrl: "/Users/someone/Documents/review copy.pptx",
     install: installPowerPointComponentRegistrations,
     // The "+" menu's slide picture row.
     registryKeys: ["ChatAddMenuExtraContent"],
   },
 ])(
   "$host task pane composition",
-  ({ host, platform, App, storageKey, otherKey, install, registryKeys }) => {
+  ({
+    host,
+    platform,
+    App,
+    legacyKey,
+    chats,
+    otherChats,
+    fileUrl,
+    copyUrl,
+    install,
+    registryKeys,
+  }) => {
     beforeEach(() => {
       i18n.activate("en");
       spies.callLog.length = 0;
@@ -185,7 +203,9 @@ describe.each([
       const office = Office as unknown as Record<string, unknown>;
       const context = Office.context as unknown as Record<string, unknown>;
       delete context.requirements;
+      delete context.document;
       delete office.onReady;
+      localStorage.clear();
       vi.clearAllMocks();
     });
 
@@ -241,13 +261,55 @@ describe.each([
       }
     });
 
-    it("keeps its chat selection under its own key", async () => {
-      await renderPane();
+    describe("the chat it opens", () => {
+      const openFile = (url: string | null) => {
+        (Office.context as unknown as Record<string, unknown>).document = {
+          url,
+        };
+      };
+      const openedChatId = () =>
+        (
+          spies.useChatMessaging.mock.calls.at(-1) as unknown as [
+            { chatId: string | null },
+          ]
+        )[0].chatId;
 
-      const keys = spies.usePersistedState.mock.calls.map(([key]) => key);
-      expect(keys).toContain(storageKey);
-      expect(keys).not.toContain(otherKey);
-      expect(keys).not.toContain(NEUTRAL_CURRENT_CHAT_KEY);
+      it("resumes the chat last used with the same file", async () => {
+        chats.record((await documentChatKey(fileUrl))!, "chat-file");
+        openFile(fileUrl);
+
+        await renderPane();
+
+        expect(openedChatId()).toBe("chat-file");
+      });
+
+      it("starts a new chat in a copy of that file", async () => {
+        chats.record((await documentChatKey(fileUrl))!, "chat-file");
+        openFile(copyUrl);
+
+        await renderPane();
+
+        expect(openedChatId()).toBeNull();
+      });
+
+      it("starts a new chat in an unsaved file, whatever was open before", async () => {
+        localStorage.setItem(legacyKey, '"chat-elsewhere"');
+        openFile(null);
+
+        await renderPane();
+
+        expect(openedChatId()).toBeNull();
+        expect(localStorage.getItem(legacyKey)).toBeNull();
+      });
+
+      it("does not resume a chat another host used with a file at the same path", async () => {
+        otherChats.record((await documentChatKey(fileUrl))!, "chat-other");
+        openFile(fileUrl);
+
+        await renderPane();
+
+        expect(openedChatId()).toBeNull();
+      });
     });
 
     it("signs in through NAA once office.js is ready", async () => {

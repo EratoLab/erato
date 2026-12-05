@@ -76,6 +76,18 @@ describe("word document chat map", () => {
         wordDocumentChatKey(`pane-session:${globalThis.crypto.randomUUID()}`),
       ).resolves.toBeNull();
       await expect(wordDocumentChatKey("")).resolves.toBeNull();
+      await expect(wordDocumentChatKey("Document1")).resolves.toBeNull();
+    });
+
+    it("keys a local file by its path, on either separator", async () => {
+      await expect(
+        wordDocumentChatKey("C:\\Users\\someone\\report.docx"),
+      ).resolves.toBe(
+        await wordDocumentChatKey("c:/users/someone/report.docx"),
+      );
+      await expect(
+        wordDocumentChatKey("/Users/someone/report.docx"),
+      ).resolves.toMatch(/^[0-9a-f]{64}$/);
     });
 
     it("gives no key when hashing is unavailable", async () => {
