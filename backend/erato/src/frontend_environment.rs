@@ -171,6 +171,8 @@ const WORD_OFFICE_FRAME_ANCESTORS: &[&str] =
 /// The values provided by users are not guaranteed to be in the order provided in the config file.
 pub struct FrontedEnvironment {
     pub additional_environment: ListOrderedMultimap<String, Value>,
+    /// Generated icon files no source can supply; the page does not link them.
+    pub missing_icons: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,6 +224,21 @@ impl FrontendRegistry {
         self.frontends
             .iter()
             .find(|frontend| frontend.mount_path == "/" && frontend.enabled)
+    }
+
+    fn missing_icons(&self, base: &str, now: tokio::time::Instant) -> Vec<&'static str> {
+        ["favicon.ico", "favicon.svg", "apple-touch-icon.png"]
+            .into_iter()
+            .filter(|name| {
+                let url = format!("{base}/{name}");
+                let variant = crate::favicon::Variant::from_filename(name);
+                let asset = self.assets.load(&url, variant, now, || {
+                    let candidates = self.branding.served_candidates(&url).transpose()?;
+                    Ok((candidates.unwrap_or_default(), true))
+                });
+                !matches!(asset, Ok(Some(_)))
+            })
+            .collect()
     }
 }
 
@@ -1321,6 +1338,10 @@ pub fn inject_environment_script_tag(
                                 } else {
                                     "favicon.svg"
                                 };
+                            if frontend_env.missing_icons.contains(&name) {
+                                el.remove();
+                                return Ok(());
+                            }
                             el.set_attribute("href", &format!("{base}/{name}"))?;
                         }
                         Ok(())
@@ -1872,6 +1893,20 @@ pub mod axum {
                 ),
             );
             drop(reloadable);
+            if let Some(base) = frontend_environment
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_FAVICON_PATH)
+                .and_then(Value::as_str)
+                .filter(|url| !external_icon_url(url))
+                .and_then(|url| url.strip_suffix("/favicon.svg"))
+            {
+                let (registry, base) = (frontend_registry.clone(), base.to_owned());
+                let now = tokio::time::Instant::now();
+                frontend_environment.missing_icons =
+                    tokio::task::spawn_blocking(move || registry.missing_icons(&base, now))
+                        .await
+                        .unwrap_or_default();
+            }
             // HTML files: inject environment variables and prevent caching (for auth)
             let mut res = res.map(move |body| {
                 let body_bytes = body.map_err(Into::into).boxed_unsync();
@@ -3891,6 +3926,59 @@ mod tests {
                 tokio::time::advance(Duration::from_secs(30)).await;
                 assert_ne!(fixture.get("/favicon.ico", &[]).await.1, good);
             }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn icons_the_converter_cannot_read_fall_back_and_never_fail() {
+        const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#;
+        const PAGE: &str = r#"<html><head><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple.png"></head></html>"#;
+        let ico = crate::favicon::ico_with_rgb_png_entries();
+        for (with_svg, seconds) in [(true, 0), (false, 0), (false, 30)] {
+            let fixture = FileServingFixture::with_settings(
+                serde_json::json!({ "asset_revalidation_interval_seconds": seconds }),
+            );
+            let theme = fixture.web.join("custom-theme/acme");
+            std::fs::write(fixture.web.join("index.html"), PAGE).unwrap();
+            // The bundled default must not stand in for a themed icon.
+            std::fs::write(fixture.web.join("favicon.svg"), SVG.replace("red", "lime")).unwrap();
+            std::fs::write(theme.join("favicon.ico"), &ico).unwrap();
+            if with_svg {
+                std::fs::write(theme.join("favicon.svg"), SVG).unwrap();
+            }
+
+            for _ in 0..3 {
+                let (response, bytes) = fixture.get("/favicon.ico", &[]).await;
+                assert_eq!(response.status(), 200);
+                assert_eq!(header(&response, "content-type"), Some("image/x-icon"));
+                assert_eq!(bytes, ico);
+
+                let (touch, bytes) = fixture.get("/apple-touch-icon.png", &[]).await;
+                let (svg, _) = fixture.get("/favicon.svg", &[]).await;
+                let (_, page) = fixture.get("/", &[]).await;
+                let page = String::from_utf8(page).unwrap();
+                assert!(page.contains(r#"href="/favicon.ico""#));
+                if with_svg {
+                    assert_eq!(touch.status(), 200);
+                    let touch = image::load_from_memory(&bytes).unwrap().into_rgba8();
+                    assert_eq!((touch.width(), touch.height()), (192, 192));
+                    assert_eq!(touch.get_pixel(96, 96).0, [255, 0, 0, 255]);
+                    assert_eq!(svg.status(), 200);
+                    assert!(page.contains(r#"href="/apple-touch-icon.png""#));
+                    assert!(page.contains(r#"href="/favicon.svg""#));
+                } else {
+                    assert_eq!(touch.status(), 404);
+                    assert_eq!(svg.status(), 404);
+                    assert!(!page.contains("apple-touch-icon"));
+                    assert!(!page.contains(r#"href="/favicon.svg""#));
+                }
+                tokio::time::advance(std::time::Duration::from_secs(30)).await;
+            }
+            // One attempt per format on the ICO, so one warning each.
+            assert_eq!(
+                fixture.registry.assets.counts("/favicon.ico").1,
+                if with_svg { 2 } else { 3 }
+            );
         }
     }
 
