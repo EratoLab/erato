@@ -169,12 +169,16 @@ export function chipChoice(
   return null;
 }
 
-// The schema's limits; past them the page keeps its web composer.
-const LIMITS = {
+/**
+ * The schema's limits; past them the page keeps its web composer, except
+ * highlights, past which the rest go unmarked.
+ */
+export const COMPOSER_BAR_LIMITS = {
   chips: 50,
   notices: 6,
   noticeActions: 2,
   count: 99,
+  highlights: 50,
 };
 /** A queued message shows as one short line. */
 const PREVIEW_LENGTH = 120;
@@ -372,9 +376,11 @@ export function describeComposerBar(
   ];
   const chips = [...state.files.map(fileChip), ...state.modes.map(modeChip)];
   if (
-    notices.length > LIMITS.notices ||
-    chips.length > LIMITS.chips ||
-    notices.some((n) => (n.actions?.length ?? 0) > LIMITS.noticeActions)
+    notices.length > COMPOSER_BAR_LIMITS.notices ||
+    chips.length > COMPOSER_BAR_LIMITS.chips ||
+    notices.some(
+      (n) => (n.actions?.length ?? 0) > COMPOSER_BAR_LIMITS.noticeActions,
+    )
   ) {
     return null;
   }
@@ -389,7 +395,7 @@ export function describeComposerBar(
         : shellText(heldHesitationText(audioMode.status.heldHesitation))
       : undefined;
   const toolCount = state.add
-    ? Math.min(selectedToolCount(state.add.menu), LIMITS.count)
+    ? Math.min(selectedToolCount(state.add.menu), COMPOSER_BAR_LIMITS.count)
     : 0;
 
   return {

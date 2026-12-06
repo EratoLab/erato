@@ -31,8 +31,10 @@ import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
 import { readAccentColors, useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
+import { useStableValue } from "@/utils/chat/stableValues";
 
 import { isAudioModeChoice } from "./composerTexts";
+import { COMPOSER_BAR_LIMITS } from "./describeComposerBar";
 
 import type { AudioModeChoice } from "./composerTexts";
 import type {
@@ -79,8 +81,8 @@ export interface ComposerBarOptions {
   /** The draft it belongs to, such as the chat. */
   draftId: string;
   /**
-   * The parts of `text` the field marks, such as picked assistants' `@Name`;
-   * only for an app that draws them (`drawsComposerBarHighlights`).
+   * The parts of `text` the field highlights, such as picked assistants'
+   * `@Name`; only for an app that draws them (`drawsComposerBarHighlights`).
    */
   highlights?: ShellComposerHighlights;
   handlers: ComposerBarHandlers;
@@ -99,9 +101,6 @@ export interface ComposerBar {
    */
   placeCaret: (text: string, caret: number) => void;
 }
-
-/** The schema's `Highlights` limit. */
-const HIGHLIGHT_LIMIT = 50;
 
 /** Whether the host app offers the bar; it is worth describing only then. */
 export const offersComposerBar = (): boolean =>
@@ -122,7 +121,7 @@ export const drawsComposerBarAudioMenu = (): boolean =>
     COMPOSER_BAR_AUDIO_MENU_VERSION,
   ) !== null;
 
-/** The app's bar marks parts of its field's text, as the page's composer does. */
+/** The app's bar highlights parts of its field's text, as the page's composer does. */
 export const drawsComposerBarHighlights = (): boolean =>
   hostShellWithCapability(
     COMPOSER_BAR_CAPABILITY,
@@ -150,6 +149,23 @@ function readHighlightBarColors(): ShellComposerColors | null {
   if (!accent || !highlight || !highlightLine) return accent;
   return { ...accent, highlight, highlightLine };
 }
+
+interface Marked {
+  text: string;
+  draftId: string;
+  marks: ShellComposerHighlights;
+}
+
+const sameHighlights = (
+  a: ShellComposerHighlights | undefined,
+  b: ShellComposerHighlights | undefined,
+): boolean =>
+  a === b ||
+  (a !== undefined &&
+    a.length === b?.length &&
+    a.every(
+      (mark, at) => mark.start === b[at]?.start && mark.end === b[at]?.end,
+    ));
 
 /**
  * The host app's own bar for the composer, where it offers `composerBar`;
@@ -179,33 +195,25 @@ export function useComposerBar({
   const pendingCaret = useRef<{ text: string; caret: number } | null>(null);
   // The same marks while none changed; past the schema's limit the rest go
   // unmarked.
-  const highlightsJson = highlights
-    ? JSON.stringify(highlights.slice(0, HIGHLIGHT_LIMIT))
-    : null;
-  const marks = useMemo(
-    () =>
-      highlightsJson
-        ? (JSON.parse(highlightsJson) as ShellComposerHighlights)
-        : undefined,
-    [highlightsJson],
+  const marks = useStableValue(
+    highlights?.slice(0, COMPOSER_BAR_LIMITS.highlights),
+    sameHighlights,
   );
-  // The marks as the page last sent them, for the text they were sent with.
-  const marked = useRef<{
-    text: string;
-    draftId: string;
-    marks: string;
-  } | null>(null);
-  const latestDraft = useRef(draftId);
-  const latestMarks = useRef({ text, highlights: marks });
+  // The marks as the page last sent them, for the text they were sent with,
+  // and whether the app may hold any: it keeps marks on typed text until an
+  // empty set reaches it for the text it holds.
+  const marked = useRef<Marked | null>(null);
+  const appMayMark = useRef(false);
+  const markSends = useRef(0);
+  const latest = useRef({ draftId, text, marks });
   useLayoutEffect(() => {
-    latestDraft.current = draftId;
-    latestMarks.current = { text, highlights: marks };
+    latest.current = { draftId, text, marks };
   });
 
   /** The current draft's: a change typed under another chat is dropped. */
   const ours = (payload: unknown) => {
     const id = payloadText(payload, "draftId");
-    return id === undefined || id === latestDraft.current;
+    return id === undefined || id === latest.current.draftId;
   };
   const toggle =
     (event: "audio" | "dictation" | "mute") => (payload: unknown) => {
@@ -229,7 +237,10 @@ export function useComposerBar({
         const selection = payloadField(payload, "selection");
         const start = payloadNumber(selection, "start") ?? typed.length;
         const end = payloadNumber(selection, "end") ?? start;
-        field.current = { text: typed, draftId: latestDraft.current };
+        field.current = { text: typed, draftId: latest.current.draftId };
+        // The app moved or dropped its highlights for the typed text: what it
+        // holds now is its own reading until the page sends one.
+        marked.current = null;
         handlers.text(typed, { start, end });
       },
       [COMPOSER_BAR_EVENT.send]: (payload) => {
@@ -283,49 +294,80 @@ export function useComposerBar({
     if (drawn) return;
     field.current = null;
     marked.current = null;
+    appMayMark.current = false;
   }, [drawn]);
+
+  /** Sends text or marks for it; an empty set the app took clears its marks. */
+  const sendMarked = useCallback(
+    (request: () => Promise<unknown>, sent: Marked | null): void => {
+      if (!sent) {
+        void request().catch(() => {});
+        return;
+      }
+      marked.current = sent;
+      const send = ++markSends.current;
+      if (sent.marks.length > 0) appMayMark.current = true;
+      void request()
+        .then((answer) => {
+          if (
+            send === markSends.current &&
+            sent.marks.length === 0 &&
+            payloadFlag(answer, "set") === true
+          ) {
+            appMayMark.current = false;
+          }
+        })
+        .catch(() => {});
+    },
+    [],
+  );
 
   // The page's own changes to the draft, and another chat's draft, with their
   // marks. During the commit, so a text heard after it is never taken for the
   // page's.
   useLayoutEffect(() => {
     if (!shell || !drawn) return;
-    const sent = { text, draftId, marks: highlightsJson ?? "" };
+    const sent = marks ? { text, draftId, marks } : null;
     if (field.current?.text === text && field.current.draftId === draftId) {
       // Typed text: the app moved its marks along, and the page's reading of
-      // the new text has the last word. Text without marks then or now needs
-      // none.
+      // the new text has the last word. None needed while the app holds none.
       const last = marked.current;
-      if (!marks || !highlightsJson) return;
+      if (!sent) return;
       if (
         last?.text === text &&
         last.draftId === draftId &&
-        last.marks === highlightsJson
+        last.marks === sent.marks
       ) {
         return;
       }
-      if (marks.length === 0 && (!last || last.marks === "[]")) return;
-      marked.current = sent;
-      void requestComposerBar(shell, COMPOSER_BAR_METHOD.setHighlights, {
-        text,
-        draftId,
-        highlights: marks,
-      }).catch(() => {});
+      if (sent.marks.length === 0 && !appMayMark.current) return;
+      sendMarked(
+        () =>
+          requestComposerBar(shell, COMPOSER_BAR_METHOD.setHighlights, {
+            text,
+            draftId,
+            highlights: sent.marks,
+          }),
+        sent,
+      );
       return;
     }
     field.current = { text, draftId };
-    if (marks) marked.current = sent;
     const pending = pendingCaret.current;
     pendingCaret.current = null;
-    void requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
-      text,
-      draftId,
-      ...(pending?.text === text
-        ? { selection: { start: pending.caret, end: pending.caret } }
-        : {}),
-      ...(marks ? { highlights: marks } : {}),
-    }).catch(() => {});
-  }, [shell, drawn, text, draftId, marks, highlightsJson]);
+    sendMarked(
+      () =>
+        requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
+          text,
+          draftId,
+          ...(pending?.text === text
+            ? { selection: { start: pending.caret, end: pending.caret } }
+            : {}),
+          ...(sent ? { highlights: sent.marks } : {}),
+        }),
+      sent,
+    );
+  }, [shell, drawn, text, draftId, marks, sendMarked]);
 
   const focus = async () => {
     if (!shell || !drawn) return false;
@@ -342,27 +384,30 @@ export function useComposerBar({
       if (!shell) return;
       // Text the field already holds starts no commit to send it with.
       if (drawn && field.current?.text === text) {
-        const latest = latestMarks.current;
-        const highlights = latest.text === text ? latest.highlights : undefined;
-        if (highlights) {
-          marked.current = {
-            text,
-            draftId: latestDraft.current,
-            marks: JSON.stringify(highlights),
-          };
-        }
-        void requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
-          text,
-          draftId: latestDraft.current,
-          selection: { start: caret, end: caret },
-          ...(highlights ? { highlights } : {}),
-        }).catch(() => {});
+        const send = () => {
+          const { draftId, text: held, marks } = latest.current;
+          const sent = marks && held === text ? { text, draftId, marks } : null;
+          sendMarked(
+            () =>
+              requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
+                text,
+                draftId,
+                selection: { start: caret, end: caret },
+                ...(sent ? { highlights: sent.marks } : {}),
+              }),
+            sent,
+          );
+        };
+        // A pick that leaves the text as it was still changes its highlights:
+        // after the commit the pick starts, so the caret goes with them.
+        if (latest.current.marks) void Promise.resolve().then(send);
+        else send();
         return;
       }
       // Kept while the bar is aside too: drawn again, it starts from this.
       pendingCaret.current = { text, caret };
     },
-    [shell, drawn],
+    [shell, drawn, sendMarked],
   );
 
   return { active: drawn, height: drawn ? height : 0, focus, placeCaret };

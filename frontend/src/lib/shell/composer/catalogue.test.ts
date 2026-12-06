@@ -102,6 +102,13 @@ describe("the composerBar schema", () => {
         ],
       },
     ],
+    [
+      "a highlight colour without its line",
+      {
+        ...base,
+        colors: { ...base.colors, highlight: "#f3f4f6" },
+      },
+    ],
     ["a chip without a label", { ...base, chips: [{ id: "c" }] }],
     [
       "a + menu that systemMenus would refuse",
@@ -126,8 +133,8 @@ describe("the composerBar schema", () => {
   it.each([
     ["without the highlights", { text: "a", draftId: "d" }],
     [
-      "with an empty highlight",
-      { text: "a", draftId: "d", highlights: [{ start: 0, end: 0 }] },
+      "with a highlight without its end",
+      { text: "a", draftId: "d", highlights: [{ start: 0 }] },
     ],
   ])("refuses setHighlights %s", (_case, params) => {
     expect(

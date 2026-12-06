@@ -362,7 +362,7 @@ describe("useComposerBar", () => {
     });
 
     // Typed before the name: the page's reading of the new text.
-    const type = (
+    const type = async (
       text: string,
       highlights: { start: number; end: number }[],
     ) => {
@@ -380,8 +380,10 @@ describe("useComposerBar", () => {
         highlights,
         handlers: heard,
       });
+      // The app's answer.
+      await act(async () => {});
     };
-    type("XAsk @Researcher now", [{ start: 5, end: 16 }]);
+    await type("XAsk @Researcher now", [{ start: 5, end: 16 }]);
     expect(calls(request, "composerBar.setHighlights")).toEqual([
       [
         "composerBar.setHighlights",
@@ -393,16 +395,74 @@ describe("useComposerBar", () => {
       ],
     ]);
     // Into the name: the mark goes.
-    type("XAsk @Researche now", []);
+    await type("XAsk @Researche now", []);
     expect(calls(request, "composerBar.setHighlights")[1]?.[1]).toEqual({
       text: "XAsk @Researche now",
       draftId: "chat-1",
       highlights: [],
     });
     // No mark then or now: nothing to send.
-    type("XAsk @Researche no", []);
+    await type("XAsk @Researche no", []);
     expect(calls(request, "composerBar.setHighlights")).toHaveLength(2);
     expect(calls(request, "composerBar.setText")).toHaveLength(1);
+  });
+
+  it("takes highlights away again when the app held other text as they came", async () => {
+    let held = "";
+    const request = installHostShell(
+      { composerBar: 4, systemMenus: 1 },
+      vi.fn((method: string, params?: unknown) => {
+        if (method === "composerBar.set") return Promise.resolve({ set: true });
+        if (method === "composerBar.hide") return Promise.resolve(null);
+        const text = (params as { text: string }).text;
+        if (method === "composerBar.setText") held = text;
+        return Promise.resolve({ set: text === held });
+      }),
+    );
+    const heard = handlers();
+    const { result, rerender } = render({
+      bar: typed,
+      text: "Ask @Researcher",
+      draftId: "chat-1",
+      highlights: [{ start: 4, end: 15 }],
+      handlers: heard,
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(1),
+    );
+    const type = async (text: string, appHolds = text) => {
+      held = appHolds;
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text,
+          draftId: "chat-1",
+          selection: { start: text.length, end: text.length },
+        }),
+      );
+      rerender({
+        bar: typed,
+        text,
+        draftId: "chat-1",
+        highlights: [],
+        handlers: heard,
+      });
+      await act(async () => {});
+    };
+    // "s" after the name ends the mention; "t" reaches the app before the
+    // page's empty set does, so the app refuses it.
+    await type("Ask @Researchers", "Ask @Researcherst");
+    await type("Ask @Researcherst");
+    await act(async () => {});
+    expect(
+      calls(request, "composerBar.setHighlights").map(([, params]) => params),
+    ).toEqual([
+      { text: "Ask @Researchers", draftId: "chat-1", highlights: [] },
+      { text: "Ask @Researcherst", draftId: "chat-1", highlights: [] },
+    ]);
+    // Taken, the app holds none: no more sends for text without highlights.
+    await type("Ask @Researcherstx");
+    expect(calls(request, "composerBar.setHighlights")).toHaveLength(2);
   });
 
   it("sends no highlights where the page has none to send", async () => {

@@ -2021,6 +2021,11 @@ describe("ChatInput", () => {
         | undefined;
       expect(bar?.chips).toBeUndefined();
       expect(bar?.colors).not.toHaveProperty("highlight");
+      expect(
+        request.mock.calls.filter(
+          ([method]) => method === "composerBar.setHighlights",
+        ),
+      ).toEqual([]);
     });
 
     it("lists the assistants as phone rows, initials first and a checkmark on one the draft already mentions", async () => {
