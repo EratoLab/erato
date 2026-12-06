@@ -230,33 +230,109 @@ describe("ChatInputAddControls", () => {
     expect(selectModel).toHaveBeenCalledWith(second.chat_provider_id);
   });
 
-  it("opens the reasoning effort as a page of its own, as the models", () => {
-    const chooseEffort = vi.fn();
-    const [, second] = MODELS;
+  describe("models with reasoning levels", () => {
+    const [first, second] = MODELS;
     const solver = {
       ...second,
       reasoning_effort_default: "medium" as const,
       reasoning_effort_options: ["low", "high"] as ("low" | "high")[],
     };
-    renderControls({
-      menu: {
-        model: {
-          models: [MODELS[0], solver],
-          selectedId: solver.chat_provider_id,
-          ready: true,
+
+    it("opens a model's levels as a page inside the models, and back again", () => {
+      const chooseEffort = vi.fn();
+      const selectModel = vi.fn();
+      renderControls({
+        menu: {
+          model: {
+            models: [first, solver],
+            selectedId: solver.chat_provider_id,
+            ready: true,
+            effort: {
+              values: { [solver.chat_provider_id]: "high" },
+              ready: true,
+            },
+          },
         },
-        effort: { model: solver, value: "high", ready: true },
-      },
-      actions: { chooseEffort },
+        actions: { chooseEffort, selectModel },
+      });
+
+      fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+      const modelsRow = screen.getByTestId("chat-input-add-menu-page-model");
+      expect(modelsRow).toHaveTextContent(
+        `${solver.model_display_name} · High`,
+      );
+      fireEvent.click(modelsRow);
+
+      // The plain model is picked at once; the one with levels opens them.
+      expect(
+        screen.getByTestId(
+          `chat-input-add-menu-extra-model-${first.chat_provider_id}`,
+        ),
+      ).toHaveAttribute("role", "menuitemradio");
+      const solverRow = screen.getByTestId(
+        `chat-input-add-menu-page-model-${solver.chat_provider_id}`,
+      );
+      expect(solverRow).toHaveTextContent("High");
+      expect(solverRow.querySelector("svg")).not.toBeNull();
+      fireEvent.click(solverRow);
+
+      expect(
+        screen.getByTestId("chat-input-add-menu-page-back"),
+      ).toHaveTextContent(solver.model_display_name);
+      expect(
+        screen.getByTestId(
+          `chat-input-add-menu-extra-effort:high:${solver.chat_provider_id}`,
+        ),
+      ).toHaveAttribute("aria-checked", "true");
+
+      // Back goes one page up, to the models.
+      fireEvent.click(screen.getByTestId("chat-input-add-menu-page-back"));
+      expect(
+        screen.getByTestId(
+          `chat-input-add-menu-page-model-${solver.chat_provider_id}`,
+        ),
+      ).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByTestId(
+          `chat-input-add-menu-page-model-${solver.chat_provider_id}`,
+        ),
+      );
+      fireEvent.click(
+        screen.getByTestId(
+          `chat-input-add-menu-extra-effort:low:${solver.chat_provider_id}`,
+        ),
+      );
+      expect(chooseEffort).toHaveBeenCalledWith(solver.chat_provider_id, "low");
+      expect(selectModel).not.toHaveBeenCalled();
     });
 
-    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
-    const page = screen.getByTestId("chat-input-add-menu-page-effort");
-    expect(page).toHaveTextContent("Reasoning effort");
-    expect(page).toHaveTextContent("High");
-    fireEvent.click(page);
-    fireEvent.click(screen.getByTestId("chat-input-add-menu-extra-effort:low"));
-    expect(chooseEffort).toHaveBeenCalledWith("low");
+    it("opens the levels of a sole model from its row", () => {
+      const chooseEffort = vi.fn();
+      renderControls({
+        menu: {
+          model: {
+            models: [solver],
+            selectedId: solver.chat_provider_id,
+            ready: true,
+            effort: { values: {}, ready: true },
+          },
+        },
+        actions: { chooseEffort },
+      });
+
+      fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+      fireEvent.click(
+        screen.getByTestId(
+          `chat-input-add-menu-page-model-${solver.chat_provider_id}`,
+        ),
+      );
+      fireEvent.click(
+        screen.getByTestId(
+          `chat-input-add-menu-extra-effort:default:${solver.chat_provider_id}`,
+        ),
+      );
+      expect(chooseEffort).toHaveBeenCalledWith(solver.chat_provider_id, null);
+    });
   });
 
   describe("in an app with system menus", () => {

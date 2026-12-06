@@ -21,13 +21,17 @@ const solver: ChatModel = {
   reasoning_effort_default: "medium",
   reasoning_effort_options: ["low", "medium", "high"],
 };
+const thinker: ChatModel = {
+  chat_provider_id: "c",
+  model_display_name: "Thinker",
+  reasoning_effort_options: ["none", "high"],
+};
 
-const effortFor = (
-  model: ChatModel,
-  value: ModelReasoningEffort | null,
+const effortWith = (
+  values: Record<string, ModelReasoningEffort>,
   choose = vi.fn(),
 ): ChatReasoningEffort => ({
-  menu: { model, value, ready: true },
+  levels: { values, ready: true },
   choose,
 });
 
@@ -35,13 +39,14 @@ function renderSelector(
   models: ChatModel[],
   selected: ChatModel,
   reasoningEffort?: ChatReasoningEffort,
+  onModelChange = vi.fn(),
 ) {
   return render(
     <I18nProvider i18n={i18n}>
       <ModelSelector
         availableModels={models}
         selectedModel={selected}
-        onModelChange={vi.fn()}
+        onModelChange={onModelChange}
         reasoningEffort={reasoningEffort}
       />
     </I18nProvider>,
@@ -57,23 +62,29 @@ describe("ModelSelector reasoning effort", () => {
     i18n.activate("en");
   });
 
-  it("opens the selected model's levels from a row below the models", () => {
+  it("opens a model's levels from its own row, without a row of their own", () => {
     const choose = vi.fn();
-    renderSelector([plain, solver], solver, effortFor(solver, null, choose));
+    const onModelChange = vi.fn();
+    renderSelector(
+      [plain, solver, thinker],
+      plain,
+      effortWith({ c: "high" }, choose),
+      onModelChange,
+    );
     open();
 
-    // The models, then one row naming the current choice, as the sidebar
-    // filter's rows do.
-    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
-    const row = screen.getByTestId("model-selector-effort-menu");
-    expect(row).toHaveAttribute("aria-haspopup", "menu");
-    expect(row).toHaveTextContent("Reasoning effort");
-    expect(row).toHaveTextContent("Default");
+    // One row per model: no "Reasoning effort" row below them.
+    expect(screen.queryByText("Reasoning effort")).toBeNull();
+    const solverRow = screen.getByTestId("model-selector-levels-b");
+    expect(solverRow).toHaveAttribute("aria-haspopup", "menu");
+    expect(solverRow).toHaveTextContent("Default");
+    expect(screen.getByTestId("model-selector-levels-c")).toHaveTextContent(
+      "High",
+    );
 
-    fireEvent.click(row);
-    const flyout = screen.getByRole("menu", { name: "Reasoning effort" });
+    fireEvent.click(solverRow);
+    const flyout = screen.getByRole("menu", { name: "Solver" });
     expect(flyout).toHaveAttribute("data-ui", "model-selector-menu-submenu");
-    expect(row).toHaveAttribute("aria-expanded", "true");
     const options = within(flyout).getAllByRole("menuitemradio");
     expect(options.map((option) => option.textContent)).toEqual([
       "DefaultMedium",
@@ -83,16 +94,33 @@ describe("ModelSelector reasoning effort", () => {
     ]);
     expect(options[0]).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.click(
-      within(flyout).getByRole("menuitemradio", { name: "High" }),
+    // A level picks the model with it.
+    fireEvent.click(within(flyout).getByRole("menuitemradio", { name: "Low" }));
+    expect(choose).toHaveBeenCalledWith(solver, "low");
+    expect(onModelChange).toHaveBeenCalledWith(solver);
+  });
+
+  it("ticks the selected model's row and picks a plain model at once", () => {
+    const onModelChange = vi.fn();
+    renderSelector(
+      [plain, solver],
+      solver,
+      effortWith({ b: "high" }),
+      onModelChange,
     );
-    expect(choose).toHaveBeenCalledWith("high");
+    open();
+
+    const solverRow = screen.getByTestId("model-selector-levels-b");
+    expect(solverRow.querySelector("svg")).not.toBeNull();
+    expect(solverRow).toHaveTextContent("High");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Basic/ }));
+    expect(onModelChange).toHaveBeenCalledWith(plain);
   });
 
   it("opens the levels with ArrowRight and goes back with ArrowLeft", () => {
-    renderSelector([plain, solver], solver, effortFor(solver, "low"));
+    renderSelector([plain, solver], solver, effortWith({ b: "low" }));
     open();
-    const row = screen.getByTestId("model-selector-effort-menu");
+    const row = screen.getByTestId("model-selector-levels-b");
     row.focus();
 
     fireEvent.keyDown(row, { key: "ArrowRight" });
@@ -100,7 +128,7 @@ describe("ModelSelector reasoning effort", () => {
     expect(picked).toHaveFocus();
 
     fireEvent.keyDown(picked, { key: "ArrowLeft" });
-    expect(screen.queryByTestId("model-selector-effort-submenu")).toBeNull();
+    expect(screen.queryByTestId("model-selector-levels-submenu")).toBeNull();
     expect(row).toHaveFocus();
   });
 
@@ -108,23 +136,21 @@ describe("ModelSelector reasoning effort", () => {
     const { unmount } = renderSelector(
       [plain, solver],
       solver,
-      effortFor(solver, "high"),
+      effortWith({ b: "high" }),
     );
     expect(screen.getByTestId("model-selector-effort")).toHaveTextContent(
       "High",
     );
     unmount();
 
-    renderSelector([plain, solver], solver, effortFor(solver, null));
+    renderSelector([plain, solver], solver, effortWith({}));
     expect(screen.queryByTestId("model-selector-effort")).toBeNull();
   });
 
   it("opens a menu for a single model that has levels", () => {
-    renderSelector([solver], solver, effortFor(solver, null));
+    renderSelector([solver], solver, effortWith({}));
     open();
-    expect(
-      screen.getByTestId("model-selector-effort-menu"),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("model-selector-levels-b")).toBeInTheDocument();
   });
 
   it("keeps a single model without levels read-only", () => {

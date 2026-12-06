@@ -1621,7 +1621,7 @@ export const ChatInput = ({
 
   const reasoningEffort = useChatReasoningEffort({
     chatId,
-    model: selectedModel,
+    models: availableModels,
     selectedFacets,
   });
 
@@ -4914,19 +4914,27 @@ export const ChatInput = ({
                               selectedId:
                                 selectedModel?.chat_provider_id ?? null,
                               ready: isSelectionReady,
+                              // A model with levels opens them in its page.
+                              ...(reasoningEffort.levels
+                                ? { effort: reasoningEffort.levels }
+                                : {}),
                             }
-                          : undefined,
-                      // Offered with the models, wherever they are drawn.
-                      effort:
-                        oneLineComposer && showModelSelector
-                          ? (reasoningEffort.menu ?? undefined)
                           : undefined,
                     }}
                     actions={{
                       openConnectors: () => setIsMcpToolsBrowserOpen(true),
                       openAssistants: () => setIsAssistantBrowserOpen(true),
                       compact: compaction.compact,
-                      chooseEffort: reasoningEffort.choose,
+                      // A level picks its model too.
+                      chooseEffort: (chatProviderId, effort) => {
+                        const model = availableModels.find(
+                          (candidate) =>
+                            candidate.chat_provider_id === chatProviderId,
+                        );
+                        if (!model) return;
+                        reasoningEffort.choose(model, effort);
+                        setSelectedModel(model);
+                      },
                       selectModel: (chatProviderId) => {
                         const model = availableModels.find(
                           (candidate) =>

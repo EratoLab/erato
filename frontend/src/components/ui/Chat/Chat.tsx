@@ -224,6 +224,7 @@ function ChatTranscriptList({
  * This is the top-level component that coordinates all chat-related components.
  */
 const NO_FACETS: readonly FacetInfo[] = [];
+const NO_MODELS: readonly ChatModel[] = [];
 
 export const Chat = ({
   messages: messagesProp,
@@ -357,7 +358,7 @@ export const Chat = ({
   // state, so its "Default" names the model's level, not a tool's.
   const reasoningEffort = useChatReasoningEffort({
     chatId: currentChatId,
-    model: TopLeftAccessory ? selectedModel : null,
+    models: TopLeftAccessory ? availableModels : NO_MODELS,
     selectedFacets: NO_FACETS,
   });
   const { emptyStateLayout, maxFiles } = useChatInputFeature();

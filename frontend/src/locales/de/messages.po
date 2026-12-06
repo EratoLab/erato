@@ -3899,11 +3899,6 @@ msgstr "Standard"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/menus/describeEffortMenu.ts
-msgid "chatInput.effort.header"
-msgstr "Denkaufwand"
-
-#. js-lingui-explicit-id
-#: src/lib/shell/menus/describeEffortMenu.ts
 msgid "chatInput.effort.high"
 msgstr "Hoch"
 
@@ -3926,6 +3921,11 @@ msgstr "Minimal"
 #: src/lib/shell/menus/describeEffortMenu.ts
 msgid "chatInput.effort.none"
 msgstr "Keiner"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.selected"
+msgstr "Ausgewählt · {level}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantPickRowParts.tsx

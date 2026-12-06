@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { isAddMenuToolItem } from "../ChatInputAddMenu";
+import { isAddMenuPageItem, isAddMenuToolItem } from "../ChatInputAddMenu";
 import {
   buildMcpToolsSection,
   MCP_TOOLS_OPEN_ITEM_ID,
@@ -53,8 +53,8 @@ describe("buildMcpToolsSection", () => {
     const [row] = section.items;
     expect(row.id).toBe(MCP_TOOLS_OPEN_ITEM_ID);
     expect(row.label).toBe("Connectors…");
-    if (isAddMenuToolItem(row)) {
-      throw new Error("the connectors row is an action, not a toggle");
+    if (isAddMenuToolItem(row) || isAddMenuPageItem(row)) {
+      throw new Error("the connectors row is an action, not a toggle or page");
     }
     expect(row.closesImmediately).toBe(true);
     row.onSelect();

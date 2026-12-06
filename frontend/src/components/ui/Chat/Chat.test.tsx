@@ -1084,9 +1084,8 @@ describe("Chat top bar", () => {
 
     renderChat({ messageOrder: ["user-1"] });
 
-    expect(seen.at(-1)?.reasoningEffort?.menu).toMatchObject({
-      model: { chat_provider_id: "solver" },
-      value: "high",
+    expect(seen.at(-1)?.reasoningEffort?.levels).toMatchObject({
+      values: { solver: "high" },
       ready: true,
     });
   });
