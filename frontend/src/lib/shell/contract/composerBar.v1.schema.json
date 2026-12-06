@@ -10,6 +10,7 @@
       "oneOf": [
         { "$ref": "#/$defs/SetRequest" },
         { "$ref": "#/$defs/SetTextRequest" },
+        { "$ref": "#/$defs/SetHighlightsRequest" },
         { "$ref": "#/$defs/FocusRequest" },
         { "$ref": "#/$defs/HideRequest" }
       ]
@@ -19,6 +20,7 @@
       "oneOf": [
         { "$ref": "#/$defs/SetResultMessage" },
         { "$ref": "#/$defs/SetTextResultMessage" },
+        { "$ref": "#/$defs/SetHighlightsResultMessage" },
         { "$ref": "#/$defs/FocusResultMessage" },
         { "$ref": "#/$defs/TextEventMessage" },
         { "$ref": "#/$defs/SendEventMessage" },
@@ -54,6 +56,16 @@
         "params": { "$ref": "#/$defs/SetTextParams" }
       }
     },
+    "SetHighlightsRequest": {
+      "description": "From version 4.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "composerBar.setHighlights" },
+        "params": { "$ref": "#/$defs/SetHighlightsParams" }
+      }
+    },
     "FocusRequest": {
       "description": "Puts the caret in the bar's field, which brings up the keyboard.",
       "type": "object",
@@ -84,6 +96,16 @@
       "additionalProperties": false,
       "properties": {
         "result": { "const": "composerBar.setText" },
+        "value": { "$ref": "#/$defs/SetTextResult" }
+      }
+    },
+    "SetHighlightsResultMessage": {
+      "description": "From version 4.",
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": { "const": "composerBar.setHighlights" },
         "value": { "$ref": "#/$defs/SetTextResult" }
       }
     },
@@ -230,6 +252,20 @@
         "end": { "type": "integer", "minimum": 0 }
       }
     },
+    "Highlights": {
+      "description": "From version 4: parts of the field's text drawn highlighted, as the page's composer shows a picked assistant's `@Name`, in UTF-16 code units as a JavaScript string counts them. Only drawn: a highlight takes no tap and sends no event. They come in text order, none empty, none overlapping another, each within the text; the schema cannot say all of that, and an app refuses a call that breaks it as malformed, text and all. While the person types, the app moves each with its text and drops one whose text or edges were typed into (a letter, digit or `_` right after it, anything but whitespace right before it), as the page's composer drops a mention; the page's next `setHighlights` has the last word. A `setText` without highlights, or `hide`, takes them all away.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["start", "end"],
+        "additionalProperties": false,
+        "properties": {
+          "start": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
 
     "Bar": {
       "description": "The whole bar. Each `set` replaces the one before; the app changes only what differs, and the text in the field stays the person's.",
@@ -244,7 +280,7 @@
         },
         "add": { "$ref": "#/$defs/Add" },
         "chips": {
-          "description": "What goes with the next message, above the field: the assistants it is handed to, files, and the modes it runs in. Each id once.",
+          "description": "What goes with the next message, above the field: files, and the modes it runs in. Each id once.",
           "type": "array",
           "minItems": 1,
           "maxItems": 50,
@@ -472,19 +508,43 @@
         "onAccent": {
           "description": "An icon on the accent colour.",
           "$ref": "shapes.v1.schema.json#/$defs/Color"
+        },
+        "highlight": {
+          "description": "From version 4: the fill behind a highlighted part of the field's text. Sent together with `highlightLine`.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
+        },
+        "highlightLine": {
+          "description": "From version 4: the thin line around a highlighted part of the field's text.",
+          "$ref": "shapes.v1.schema.json#/$defs/Color"
         }
+      },
+      "dependentRequired": {
+        "highlight": ["highlightLine"],
+        "highlightLine": ["highlight"]
       }
     },
 
     "SetTextParams": {
-      "description": "Puts text in the field, only when the page changes it itself: after it took a sent message (`\"\"`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text.",
+      "description": "Puts text in the field, only when the page changes it itself: after it took a sent message (`\"\"`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text. From version 4, `highlights` are the parts of the text to highlight; without them none is.",
       "type": "object",
       "required": ["text", "draftId"],
       "additionalProperties": false,
       "properties": {
         "text": { "$ref": "#/$defs/Typed" },
         "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
-        "selection": { "$ref": "#/$defs/Selection" }
+        "selection": { "$ref": "#/$defs/Selection" },
+        "highlights": { "$ref": "#/$defs/Highlights" }
+      }
+    },
+    "SetHighlightsParams": {
+      "description": "From version 4: highlights parts of the text the field holds, replacing the highlights before (none takes them all away). Leaves the text and the caret as they are. The app takes them only while the field holds `text` of the draft `draftId`, so highlights sent for text the person has since changed are dropped.",
+      "type": "object",
+      "required": ["text", "draftId", "highlights"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Typed" },
+        "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
+        "highlights": { "$ref": "#/$defs/Highlights" }
       }
     },
     "SetTextResult": {
@@ -493,7 +553,7 @@
       "additionalProperties": false,
       "properties": {
         "set": {
-          "description": "False while no bar is shown.",
+          "description": "False while no bar is shown; for `setHighlights`, also while the field holds other text or another draft.",
           "type": "boolean"
         }
       }

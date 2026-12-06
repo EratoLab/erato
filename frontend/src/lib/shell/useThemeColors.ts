@@ -43,7 +43,7 @@ export interface AccentColors {
   onAccent: string;
 }
 
-function readAccentColors(): AccentColors | null {
+export function readAccentColors(): AccentColors | null {
   const accent = themeColor("--theme-action-primary-bg");
   const onAccent = themeColor("--theme-action-primary-fg");
   return accent && onAccent ? { accent, onAccent } : null;

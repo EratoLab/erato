@@ -11,8 +11,8 @@ import type {
  * `composerBar`: its names here, its shapes typed from
  * `composerBar.v1.schema.json` next to this file (`pnpm shell:types`).
  * Normative is the schema; the catalogue tests check documents against it.
- * Versions 2 (the conversation's mute) and 3 (the audio button's menu) only
- * add, marked "from version N" there; the page checks each with its own
+ * Versions 2 (the conversation's mute), 3 (the audio button's menu) and 4
+ * (highlighted text in the field) only add, marked "from version N" there; the page checks each with its own
  * constant below.
  */
 export const COMPOSER_BAR_CAPABILITY = "composerBar";
@@ -25,10 +25,13 @@ export const COMPOSER_BAR_VERSION = 1;
 export const COMPOSER_BAR_MUTE_VERSION = 2;
 /** From this version the app opens a menu from the audio button. */
 export const COMPOSER_BAR_AUDIO_MENU_VERSION = 3;
+/** From this version the app highlights parts of the field's text. */
+export const COMPOSER_BAR_HIGHLIGHT_VERSION = 4;
 
 export const COMPOSER_BAR_METHOD = {
   set: "composerBar.set",
   setText: "composerBar.setText",
+  setHighlights: "composerBar.setHighlights",
   focus: "composerBar.focus",
   hide: "composerBar.hide",
 } as const satisfies Record<string, Request["method"]>;
@@ -67,6 +70,7 @@ export type {
   ButtonMenu as ShellComposerButtonMenu,
   Chip as ShellComposerChip,
   Colors as ShellComposerColors,
+  Highlights as ShellComposerHighlights,
   Notice as ShellComposerNotice,
   Selection as ComposerSelection,
   Request as ComposerBarRequest,

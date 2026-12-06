@@ -162,15 +162,16 @@ import {
 } from "@/lib/shell/composer/describeComposerBar";
 import {
   drawsComposerBarAudioMenu,
+  drawsComposerBarHighlights,
   drawsComposerBarMute,
   offersComposerBar,
   useComposerBar,
+  useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
-import { useAccentColors } from "@/lib/shell/useThemeColors";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
 import {
@@ -193,8 +194,8 @@ import {
   moveSelectedMentions,
   detectMentionTrigger,
   mentionToken,
+  findMentionRanges,
   pruneTrackedMentions,
-  removeMentionText,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
 import { appendBlockToDraft } from "@/utils/chat/markdownQuote";
@@ -2735,8 +2736,7 @@ export const ChatInput = ({
       .slice(0, MENTION_SUGGESTION_LIMIT);
   }, [mentionTrigger, mentionableAssistants, suggestedAssistants]);
 
-  // What the draft hands to now: the app's bar shows them as chips, and the
-  // lists on a phone tick them.
+  // What the draft hands to now, which the lists on a phone tick.
   const turnMentions = useMemo(
     () => resolveTurnMentions(message, mentionedAssistants),
     [resolveTurnMentions, message, mentionedAssistants],
@@ -4138,7 +4138,19 @@ export const ChatInput = ({
     oneLineComposer && !showDedicatedPicker && offersComposerBar();
   const barDrawsMute = barOffered && drawsComposerBarMute();
   const barDrawsAudioMenu = barOffered && drawsComposerBarAudioMenu();
-  const barColors = useAccentColors(barOffered);
+  const barDrawsHighlights = barOffered && drawsComposerBarHighlights();
+  const barColors = useComposerBarColors(barOffered, barDrawsHighlights);
+  // The picked `@Name`s, marked in the bar's field as the backdrop marks them
+  // behind the textarea.
+  const barHighlights = useMemo(
+    () =>
+      barDrawsHighlights
+        ? findMentionRanges(message, mentionedAssistants).map(
+            ({ start, end }) => ({ start, end }),
+          )
+        : undefined,
+    [barDrawsHighlights, message, mentionedAssistants],
+  );
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
   );
@@ -4361,7 +4373,6 @@ export const ChatInput = ({
             retrying: audioTranscriptionControls.retryingFileId === file.id,
             locked: audioTranscriptionControls.disabled,
           })),
-          mentions: turnMentions,
           modes: visibleComposerModes ?? [],
           notices: barNotices,
           queued: queuedMessage
@@ -4392,17 +4403,6 @@ export const ChatInput = ({
     barSendPending.current = false;
     sendFromBarRef.current();
   }, [message]);
-  // The (x) on a picked assistant's chip in the app's bar takes every `@Name`
-  // that stands for it out of the draft. Like a file chip's (x) it leaves the
-  // keyboard as it was: the caret goes to the bar without focusing it.
-  const removeMention = (id: string) => {
-    if (composeLocked) return;
-    const next = removeMentionText(message, mentionedAssistants, id);
-    if (!next) return;
-    setMentionedAssistants(next.tracked);
-    setMessage(next.text);
-    barRef.current?.placeCaret(next.text, next.caret);
-  };
   const barHandlers: ComposerBarHandlers = {
     text: (typed, selection) => {
       setMentionedAssistants((tracked) =>
@@ -4445,10 +4445,6 @@ export const ChatInput = ({
         handleRemoveFileById(choice.file);
         return;
       }
-      if (choice && "mention" in choice) {
-        removeMention(choice.mention);
-        return;
-      }
       const mode =
         choice && "mode" in choice
           ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
@@ -4484,6 +4480,7 @@ export const ChatInput = ({
     addEntries: barAddMenu?.entries ?? [],
     text: message,
     draftId: composeSessionId,
+    highlights: barHighlights,
     handlers: barHandlers,
   });
   useLayoutEffect(() => {

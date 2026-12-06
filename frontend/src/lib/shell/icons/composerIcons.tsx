@@ -1,7 +1,6 @@
 import { AudioModeGlyph } from "@/components/ui/Chat/Waveform";
 import {
   ArrowUpIcon,
-  AtSignIcon,
   AttachmentIcon,
   CalendarIcon,
   MicrophoneMuteIcon,
@@ -62,6 +61,4 @@ export const COMPOSER_ICONS = {
   audioMode: AudioModeGlyph,
   dictation: VoiceIcon,
   mute: MicrophoneMuteIcon,
-  /** An assistant picked from the "@" list. */
-  mention: AtSignIcon,
 } satisfies Record<string, IconDrawing>;

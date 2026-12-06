@@ -257,27 +257,6 @@ describe("describeComposerBar", () => {
     expect(chipChoice("other")).toBeNull();
   });
 
-  it("shows each picked assistant as a chip before the files, its (x) off while the draft is locked", () => {
-    const chips = describeComposerBar(COMPOSER_BAR_FIXTURES.mentioned)?.chips;
-    expect(chips?.map((chip) => chip.label)).toEqual([
-      "Research Helper",
-      "Contract Review",
-      "Quarterly report.pdf",
-    ]);
-    expect(chips?.[0]).toMatchObject({
-      icon: { name: "mention" },
-      remove: { label: "Remove @Research Helper" },
-    });
-    expect(chipChoice(chips?.[0]?.id ?? "")).toEqual({
-      mention: "assistant-research",
-    });
-    const locked = describeComposerBar({
-      ...COMPOSER_BAR_FIXTURES.mentioned,
-      locked: {},
-    });
-    expect(locked?.chips?.[0]?.remove).toMatchObject({ disabled: true });
-  });
-
   it("offers a failed recording's retry on its chip", () => {
     const failed = describeComposerBar(COMPOSER_BAR_FIXTURES.files)?.chips?.[2];
     expect(failed).toMatchObject({

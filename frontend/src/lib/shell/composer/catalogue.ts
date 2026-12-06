@@ -70,6 +70,40 @@ const calls = (): CatalogueDocument[] => [
       },
     },
   },
+  // A picked assistant's `@Name`, marked.
+  {
+    name: documentName.request(COMPOSER_BAR_METHOD.setText, "highlights"),
+    document: {
+      method: COMPOSER_BAR_METHOD.setText,
+      params: {
+        text: "Ask @Research Helper for sources",
+        draftId: DRAFT_ID,
+        selection: { start: 21, end: 21 },
+        highlights: [{ start: 4, end: 20 }],
+      },
+    },
+  },
+  {
+    name: documentName.request(COMPOSER_BAR_METHOD.setHighlights, "two"),
+    document: {
+      method: COMPOSER_BAR_METHOD.setHighlights,
+      params: {
+        text: "@Research Helper and @Contract Review, compare",
+        draftId: DRAFT_ID,
+        highlights: [
+          { start: 0, end: 16 },
+          { start: 21, end: 37 },
+        ],
+      },
+    },
+  },
+  {
+    name: documentName.request(COMPOSER_BAR_METHOD.setHighlights, "none"),
+    document: {
+      method: COMPOSER_BAR_METHOD.setHighlights,
+      params: { text: "@Research Helpe", draftId: DRAFT_ID, highlights: [] },
+    },
+  },
   ...requestDocuments(COMPOSER_BAR_METHOD.focus, COMPOSER_BAR_METHOD.hide),
 ];
 
@@ -83,6 +117,20 @@ const appMessages = (): CatalogueDocument[] => [
   {
     name: documentName.result(COMPOSER_BAR_METHOD.setText, "noBar"),
     document: { result: COMPOSER_BAR_METHOD.setText, value: { set: false } },
+  },
+  {
+    name: documentName.result(COMPOSER_BAR_METHOD.setHighlights, "set"),
+    document: {
+      result: COMPOSER_BAR_METHOD.setHighlights,
+      value: { set: true },
+    },
+  },
+  {
+    name: documentName.result(COMPOSER_BAR_METHOD.setHighlights, "stale"),
+    document: {
+      result: COMPOSER_BAR_METHOD.setHighlights,
+      value: { set: false },
+    },
   },
   {
     name: documentName.result(COMPOSER_BAR_METHOD.focus, "focused"),
