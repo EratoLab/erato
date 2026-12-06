@@ -10,6 +10,10 @@ const EFFORT_ID_PREFIX = "effort:";
 const DEFAULT_EFFORT_ID = `${EFFORT_ID_PREFIX}default`;
 export const EFFORT_SECTION_ID = "section:effort";
 
+const EFFORT_MENU_ID = "effort";
+
+const MODELS_SECTION_ID = "section:models";
+
 const EFFORTS: readonly ModelReasoningEffort[] = [
   "none",
   "minimal",
@@ -69,8 +73,10 @@ export function effortChoice(
 }
 
 /**
- * The selected model's reasoning efforts as one section: "Default" and the
- * levels the server offers for it. Null when the model offers none.
+ * The selected model's reasoning effort as one sub-menu, as the filter menu's
+ * rows are: "Reasoning effort", its current choice as the subtitle, opening
+ * "Default" and the levels the server offers for the model. Null when the
+ * model offers none.
  */
 export function describeEffortMenu({
   model,
@@ -81,6 +87,10 @@ export function describeEffortMenu({
   const options = model.reasoning_effort_options ?? [];
   if (options.length === 0) return null;
   const fallback = toolDefault ?? model.reasoning_effort_default;
+  const defaultLabel = t({
+    id: "chatInput.effort.default",
+    message: "Default",
+  });
   const entry = (
     effort: ModelReasoningEffort | null,
     label: string,
@@ -93,17 +103,29 @@ export function describeEffortMenu({
     ...(!ready ? { disabled: true } : {}),
   });
   return {
-    id: EFFORT_SECTION_ID,
-    inline: true,
+    id: EFFORT_MENU_ID,
     label: effortHeaderLabel(),
+    subtitle: value ? effortLabel(value) : defaultLabel,
     selection: "single",
     children: [
-      entry(
-        null,
-        t({ id: "chatInput.effort.default", message: "Default" }),
-        fallback ? effortLabel(fallback) : undefined,
-      ),
+      entry(null, defaultLabel, fallback ? effortLabel(fallback) : undefined),
       ...options.map((effort) => entry(effort, effortLabel(effort))),
     ],
   };
+}
+
+/**
+ * The model picker's menu: the models, then the reasoning-effort sub-menu in
+ * a section of its own, so a divider sets it apart; just the models when
+ * there is no effort to choose.
+ */
+export function withEffortMenu(
+  models: MenuEntry[],
+  effort: MenuEntry | null,
+): MenuEntry[] {
+  if (!effort) return models;
+  return [
+    { id: MODELS_SECTION_ID, inline: true, children: models },
+    { id: EFFORT_SECTION_ID, inline: true, children: [effort] },
+  ];
 }

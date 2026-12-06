@@ -26,7 +26,12 @@
 export { InteractiveContainer } from "@/components/ui/Container/InteractiveContainer";
 export { Button } from "@/components/ui/Controls/Button";
 export { DropdownMenu } from "@/components/ui/Controls/DropdownMenu";
-export type { DropdownMenuItem } from "@/components/ui/Controls/DropdownMenu";
+export type {
+  DropdownMenuActionItem,
+  DropdownMenuItem,
+  DropdownMenuSubmenuItem,
+  DropdownSubmenu,
+} from "@/components/ui/Controls/DropdownMenu";
 export {
   PopoverChrome,
   PopoverPanel,
@@ -395,7 +400,10 @@ export const ERATO_KIT_SURFACE_EXPORTS = [
   "DisclosureChevronSize",
   "DocumentIcon",
   "DropdownMenu",
+  "DropdownMenuActionItem",
   "DropdownMenuItem",
+  "DropdownMenuSubmenuItem",
+  "DropdownSubmenu",
   "ERATO_GEOMETRY_CLASS",
   "ERATO_KIT_SURFACE_EXPORTS",
   "ERATO_SHARED_SURFACE_MINOR",

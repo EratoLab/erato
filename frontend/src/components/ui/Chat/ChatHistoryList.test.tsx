@@ -28,7 +28,10 @@ import {
 import { CHAT_HISTORY_ROW_MENU_ID } from "./chatHistoryRowMenuIds";
 
 import type { ChatHistoryRowMenuOptions } from "./ChatHistoryList";
-import type { DropdownMenuItem } from "../Controls/DropdownMenu";
+import type {
+  DropdownMenuActionItem,
+  DropdownMenuItem,
+} from "../Controls/DropdownMenu";
 import type { ChatHistoryConformanceOptions } from "@/conformance/chatHistoryList";
 import type { ChatSession } from "@/types/chat";
 import type { Messages } from "@lingui/core";
@@ -581,9 +584,11 @@ describe("ChatHistoryList", () => {
 
   describe("row conformance suite", () => {
     const failuresForOverride = async (
-      asRenderedByAKit: (items: DropdownMenuItem[]) => DropdownMenuItem[] = (
-        items,
-      ) => items,
+      // A kit gets the host's row items, which are action rows, and hands
+      // its own list to `DropdownMenu`.
+      asRenderedByAKit: (
+        items: DropdownMenuActionItem[],
+      ) => DropdownMenuItem[] = (items) => items,
       options?: ChatHistoryConformanceOptions,
     ) => {
       const { i18n } = await import("@lingui/core");
@@ -597,7 +602,7 @@ describe("ChatHistoryList", () => {
           },
           openRowMenu: () =>
             asRenderedByAKit(
-              (dropdownItemsLog.at(-1) ?? []) as DropdownMenuItem[],
+              (dropdownItemsLog.at(-1) ?? []) as DropdownMenuActionItem[],
             ),
         },
         options,

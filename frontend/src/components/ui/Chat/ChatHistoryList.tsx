@@ -26,7 +26,7 @@ import { Row } from "../Controls/Row";
 import { SpinnerIcon } from "../Feedback/SpinnerIcon";
 import { ResolvedIcon, MultiplePagesIcon } from "../icons";
 
-import type { DropdownMenuItem } from "../Controls/DropdownMenu";
+import type { DropdownMenuActionItem } from "../Controls/DropdownMenu";
 import type { ChatRowFacts } from "@/lib/shell/panel/chatRowFacts";
 import type { ChatSession } from "@/types/chat";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
@@ -171,7 +171,7 @@ export const chatHistoryRowMenuOptions = (
 export const useChatHistoryRowMenuItems = ({
   session,
   ...handlers
-}: ChatHistoryRowMenuOptions): DropdownMenuItem[] => {
+}: ChatHistoryRowMenuOptions): DropdownMenuActionItem[] => {
   const status = useChatRowStatus(session.id, session);
   const waitingOnly = useChatWaitsOnly(session.id);
 
@@ -180,7 +180,8 @@ export const useChatHistoryRowMenuItems = ({
 };
 
 export interface ChatHistoryRow extends ChatHistoryRowPresentation {
-  menuItems: DropdownMenuItem[];
+  /** Action rows only: a row menu has no sub-menus, so a kit may edit any field. */
+  menuItems: DropdownMenuActionItem[];
 }
 
 /**

@@ -296,8 +296,11 @@ export { Button } from "@/components/ui/Controls/Button";
 export { RadioCard } from "@/components/ui/Controls/RadioCard";
 export {
   DropdownMenu,
+  type DropdownMenuActionItem,
   type DropdownMenuItem,
   type DropdownMenuProps,
+  type DropdownMenuSubmenuItem,
+  type DropdownSubmenu,
 } from "@/components/ui/Controls/DropdownMenu";
 export { Row, type RowProps } from "@/components/ui/Controls/Row";
 export {

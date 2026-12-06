@@ -12,7 +12,7 @@ import {
 import { CHAT_HISTORY_ROW_MENU_ID } from "./chatHistoryRowMenuIds";
 import { CHAT_HISTORY_ROW_TEST_ID } from "./chatHistoryRowTestIds";
 
-import type { DropdownMenuItem } from "../Controls/DropdownMenu";
+import type { DropdownMenuActionItem } from "../Controls/DropdownMenu";
 import type { ChatAttentionStatus } from "@/utils/chatHistoryGrouping";
 
 export const archivedChatLabel = () =>
@@ -58,7 +58,7 @@ export const buildArchiveMenuItems = ({
   waitingOnly?: boolean;
   onArchive?: () => void;
   onUnarchive?: () => void;
-}): DropdownMenuItem[] => {
+}): DropdownMenuActionItem[] => {
   // Gated on the handler like every other item: a caller that forgets to
   // forward one would otherwise ship a visible, clickable, inert action.
   const handlers = {

@@ -57,22 +57,51 @@ describe("ModelSelector reasoning effort", () => {
     i18n.activate("en");
   });
 
-  it("lists the selected model's levels as a section below the models", () => {
+  it("opens the selected model's levels from a row below the models", () => {
     const choose = vi.fn();
     renderSelector([plain, solver], solver, effortFor(solver, null, choose));
     open();
 
-    const section = screen.getByRole("group", { name: "Reasoning effort" });
-    expect(
-      within(section)
-        .getAllByRole("menuitem")
-        .map((row) => row.textContent),
-    ).toEqual(["DefaultMedium", "Low", "Medium", "High"]);
-    // The models stay their own rows above the section.
-    expect(screen.getAllByRole("menuitem")).toHaveLength(6);
+    // The models, then one row naming the current choice, as the sidebar
+    // filter's rows do.
+    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+    const row = screen.getByTestId("model-selector-effort-menu");
+    expect(row).toHaveAttribute("aria-haspopup", "menu");
+    expect(row).toHaveTextContent("Reasoning effort");
+    expect(row).toHaveTextContent("Default");
 
-    fireEvent.click(within(section).getByRole("menuitem", { name: "High" }));
+    fireEvent.click(row);
+    const flyout = screen.getByRole("menu", { name: "Reasoning effort" });
+    expect(flyout).toHaveAttribute("data-ui", "model-selector-menu-submenu");
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    const options = within(flyout).getAllByRole("menuitemradio");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "DefaultMedium",
+      "Low",
+      "Medium",
+      "High",
+    ]);
+    expect(options[0]).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(
+      within(flyout).getByRole("menuitemradio", { name: "High" }),
+    );
     expect(choose).toHaveBeenCalledWith("high");
+  });
+
+  it("opens the levels with ArrowRight and goes back with ArrowLeft", () => {
+    renderSelector([plain, solver], solver, effortFor(solver, "low"));
+    open();
+    const row = screen.getByTestId("model-selector-effort-menu");
+    row.focus();
+
+    fireEvent.keyDown(row, { key: "ArrowRight" });
+    const picked = screen.getByRole("menuitemradio", { name: "Low" });
+    expect(picked).toHaveFocus();
+
+    fireEvent.keyDown(picked, { key: "ArrowLeft" });
+    expect(screen.queryByTestId("model-selector-effort-submenu")).toBeNull();
+    expect(row).toHaveFocus();
   });
 
   it("names a picked level on the trigger, never the default", () => {
@@ -94,7 +123,7 @@ describe("ModelSelector reasoning effort", () => {
     renderSelector([solver], solver, effortFor(solver, null));
     open();
     expect(
-      screen.getByRole("group", { name: "Reasoning effort" }),
+      screen.getByTestId("model-selector-effort-menu"),
     ).toBeInTheDocument();
   });
 

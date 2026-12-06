@@ -14,7 +14,7 @@ import {
   toolsHeaderLabel,
   uploadSourceLabel,
 } from "./addMenuTexts";
-import { describeEffortMenu } from "./describeEffortMenu";
+import { EFFORT_SECTION_ID, describeEffortMenu } from "./describeEffortMenu";
 import { describeModelMenu } from "./describeModelMenu";
 
 import type { AddMenuFileSource } from "./addMenuTexts";
@@ -245,8 +245,12 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
     );
   }
 
+  // A section holding one sub-menu: the menu opens it as a page, as it opens
+  // the models.
   const effort = state.effort && describeEffortMenu(state.effort);
-  if (effort) sections.push(effort);
+  if (effort) {
+    sections.push({ id: EFFORT_SECTION_ID, inline: true, children: [effort] });
+  }
 
   return sections;
 }

@@ -109,3 +109,64 @@ export const WithDisabledItem: Story = {
     ],
   },
 };
+
+/**
+ * A row that opens a sub-menu beside it, showing its current value, as the
+ * sidebar filter and the model picker's "Reasoning effort" do. Its choices
+ * are radio rows, ticked by state; a pick closes the whole menu.
+ */
+export const WithSubmenu: Story = {
+  args: {
+    items: [
+      {
+        id: "gpt",
+        label: "GPT-6 Astra",
+        checked: true,
+        onClick: () => console.log("Model picked"),
+      },
+      {
+        id: "mistral",
+        label: "Mistral Large 4",
+        onClick: () => console.log("Model picked"),
+      },
+      {
+        id: "effort",
+        label: "Reasoning effort",
+        separatorBefore: true,
+        submenu: {
+          value: "High",
+          items: [
+            {
+              id: "default",
+              label: "Default",
+              description: "Medium",
+              checkable: "radio",
+              onClick: () => console.log("Default picked"),
+            },
+            {
+              id: "low",
+              label: "Low",
+              checkable: "radio",
+              onClick: () => console.log("Low picked"),
+            },
+            {
+              id: "high",
+              label: "High",
+              checkable: "radio",
+              checked: true,
+              onClick: () => console.log("High picked"),
+            },
+          ],
+        },
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      body.getByRole("menuitem", { name: /Reasoning effort/ }),
+    );
+  },
+};
