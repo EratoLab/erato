@@ -122,6 +122,19 @@ export const ADD_MENU_FIXTURES = {
   models: fixture({
     model: { models: MODELS, selectedId: "claude-sonnet", ready: true },
   }),
+  // The selected model offers reasoning levels; one is picked.
+  modelsWithEffort: fixture({
+    model: { models: MODELS, selectedId: "claude-sonnet", ready: true },
+    effort: {
+      model: {
+        ...MODELS[1],
+        reasoning_effort_default: "medium",
+        reasoning_effort_options: ["low", "medium", "high"],
+      },
+      value: "high",
+      ready: true,
+    },
+  }),
   // The chat's settings are still loading: the models wait.
   modelsNotReady: fixture({
     model: { models: MODELS, selectedId: "claude-sonnet", ready: false },
@@ -151,5 +164,6 @@ export const ADD_MENU_STATE_KEYS = everyValue<keyof AddMenuState>()(
   "assistants",
   "compaction",
   "model",
+  "effort",
   "hostContent",
 );

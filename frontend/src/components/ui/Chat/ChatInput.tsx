@@ -103,6 +103,7 @@ import { useChatCompaction } from "@/hooks/chat/useChatCompaction";
 import { useChatDisabledMcpServers } from "@/hooks/chat/useChatDisabledMcpServers";
 import { useChatDisabledMcpTools } from "@/hooks/chat/useChatDisabledMcpTools";
 import { useChatMcpWriteTools } from "@/hooks/chat/useChatMcpWriteTools";
+import { useChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 import {
   useComposeSession,
   type ComposeDraftState,
@@ -1617,6 +1618,12 @@ export const ChatInput = ({
     const selected = new Set(selectedFacetIds);
     return availableFacets.filter((facet) => selected.has(facet.id));
   }, [availableFacets, selectedFacetIds]);
+
+  const reasoningEffort = useChatReasoningEffort({
+    chatId,
+    model: selectedModel,
+    selectedFacets,
+  });
 
   const focusAddMenuTrigger = useCallback(() => {
     formRef.current
@@ -4909,11 +4916,17 @@ export const ChatInput = ({
                               ready: isSelectionReady,
                             }
                           : undefined,
+                      // Offered with the models, wherever they are drawn.
+                      effort:
+                        oneLineComposer && showModelSelector
+                          ? (reasoningEffort.menu ?? undefined)
+                          : undefined,
                     }}
                     actions={{
                       openConnectors: () => setIsMcpToolsBrowserOpen(true),
                       openAssistants: () => setIsAssistantBrowserOpen(true),
                       compact: compaction.compact,
+                      chooseEffort: reasoningEffort.choose,
                       selectModel: (chatProviderId) => {
                         const model = availableModels.find(
                           (candidate) =>
@@ -5060,6 +5073,7 @@ export const ChatInput = ({
                     selectedModel={selectedModel}
                     onModelChange={setSelectedModel}
                     disabled={!isSelectionReady}
+                    reasoningEffort={reasoningEffort}
                     align="left"
                     // Beside wrapped tool rows it lines up with Send, not +.
                     className="ms-[var(--theme-spacing-control-gap)] min-h-9 self-end"
@@ -5118,6 +5132,7 @@ export const ChatInput = ({
                   selectedModel={selectedModel}
                   onModelChange={setSelectedModel}
                   disabled={!isSelectionReady}
+                  reasoningEffort={reasoningEffort}
                 />
               )}
               {audioBesideStop && muteButton}

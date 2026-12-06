@@ -14,9 +14,11 @@ import {
   toolsHeaderLabel,
   uploadSourceLabel,
 } from "./addMenuTexts";
+import { describeEffortMenu } from "./describeEffortMenu";
 import { describeModelMenu } from "./describeModelMenu";
 
 import type { AddMenuFileSource } from "./addMenuTexts";
+import type { EffortMenuState } from "./describeEffortMenu";
 import type { ModelMenuState } from "./describeModelMenu";
 import type { MenuDescription, MenuEntry } from "./menuEntry";
 import type { AddMenuSection } from "@/components/ui/Chat/ChatInputAddMenu";
@@ -52,6 +54,8 @@ export interface AddMenuState {
   compaction?: { description: string; pending: boolean };
   /** Present where the composer has no model picker of its own. */
   model?: ModelMenuState;
+  /** The selected model's reasoning effort, offered below the models. */
+  effort?: EffortMenuState;
   /** A host draws its own rows into the menu (`ChatAddMenuExtraContent`). */
   hostContent: boolean;
 }
@@ -240,6 +244,9 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
           },
     );
   }
+
+  const effort = state.effort && describeEffortMenu(state.effort);
+  if (effort) sections.push(effort);
 
   return sections;
 }

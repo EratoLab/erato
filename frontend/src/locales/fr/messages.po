@@ -3893,6 +3893,41 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "Attendre la réponse"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.default"
+msgstr "Par défaut"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.header"
+msgstr "Effort de raisonnement"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.high"
+msgstr "Élevé"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.low"
+msgstr "Faible"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.medium"
+msgstr "Moyen"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.minimal"
+msgstr "Minimal"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.none"
+msgstr "Aucun"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantPickRowParts.tsx
 msgid "chatInput.mentions.alreadyMentioned"
 msgstr "Déjà mentionné"

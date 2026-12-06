@@ -10,6 +10,7 @@ import {
   toolChoice,
   uploadChoice,
 } from "@/lib/shell/menus/describeAddMenu";
+import { effortChoice } from "@/lib/shell/menus/describeEffortMenu";
 import { modelChoice } from "@/lib/shell/menus/describeModelMenu";
 import { addMenuItems } from "@/lib/shell/menus/web/addMenuItems";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
@@ -19,7 +20,10 @@ import { ModelSelectorOptionContent } from "./ModelSelector";
 import { CloudFilePickerModal } from "../FileUpload/CloudFilePickerModal";
 
 import type { UseChatFileSourcesParams } from "@/hooks/files/useChatFileSources";
-import type { FacetInfo } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type {
+  FacetInfo,
+  ModelReasoningEffort,
+} from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
 import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
 
@@ -49,12 +53,15 @@ export type ChatInputAddMenuData = Pick<
   | "assistants"
   | "compaction"
   | "model"
+  | "effort"
 >;
 
 export interface ChatInputAddMenuActions {
   openConnectors: () => void;
   openAssistants: () => void;
   compact: () => void;
+  /** Absent where the menu offers no effort section. */
+  chooseEffort?: (effort: ModelReasoningEffort | null) => void;
   selectModel: (chatProviderId: string) => void;
 }
 
@@ -158,6 +165,8 @@ export function ChatInputAddControls({
       case ADD_MENU_ID.compact:
         return actions.compact();
     }
+    const effort = effortChoice(itemId);
+    if (effort) return actions.chooseEffort?.(effort.effort);
     const chatProviderId = modelChoice(itemId);
     if (chatProviderId) actions.selectModel(chatProviderId);
   };

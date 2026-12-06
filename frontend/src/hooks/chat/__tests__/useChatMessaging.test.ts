@@ -153,6 +153,7 @@ import { useComposeSessionStore } from "../store/composeSessionStore";
 import { useGenerationStatusStore } from "../store/generationStatusStore";
 import { useMessageQueueStore } from "../store/messageQueueStore";
 import { useMessagingStore } from "../store/messagingStore";
+import { useReasoningEffortDraftStore } from "../store/reasoningEffortDraftStore";
 import { useChatHistoryStore } from "../useChatHistory";
 import { useChatMessaging } from "../useChatMessaging";
 import { resetReactAttemptsForTest } from "../useReactToTaskResult";
@@ -4918,6 +4919,38 @@ describe("useChatMessaging", () => {
       expect(bodies.length).toBe(1);
       expect(bodies[0]).toMatchObject({ existing_chat_id: "silent-1" });
       expect(bodies[0]).not.toHaveProperty("mcp_write_tools_enabled");
+    });
+
+    it("sends the efforts picked before a new chat existed, never for an existing chat", async () => {
+      useReasoningEffortDraftStore.getState().set("solver", "high");
+      try {
+        mockCreateSSEConnection.mockClear();
+        const fresh = renderHook(() => useChatMessaging(null), {
+          wrapper: TestWrapper,
+        });
+        await act(async () => {
+          await fresh.result.current.sendMessage("hello", undefined, "solver");
+        });
+        expect(getSubmitStreamBodies()).toMatchObject([
+          { reasoning_efforts: { solver: "high" } },
+        ]);
+
+        mockCreateSSEConnection.mockClear();
+        const existing = renderHook(() => useChatMessaging("chat1"), {
+          wrapper: TestWrapper,
+        });
+        await act(async () => {
+          await existing.result.current.sendMessage(
+            "hello",
+            undefined,
+            "solver",
+          );
+        });
+        const [body] = getSubmitStreamBodies();
+        expect(body).not.toHaveProperty("reasoning_efforts");
+      } finally {
+        useReasoningEffortDraftStore.getState().clear();
+      }
     });
 
     it("never seeds an existing chat", async () => {

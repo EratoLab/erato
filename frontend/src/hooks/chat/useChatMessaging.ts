@@ -141,6 +141,7 @@ import {
   NEW_CHAT_STREAM_KEY,
   useMessagingStore,
 } from "./store/messagingStore";
+import { useReasoningEffortDraftStore } from "./store/reasoningEffortDraftStore";
 import {
   clearPendingChat,
   deriveTitleHint,
@@ -2555,6 +2556,15 @@ export function useChatMessaging(
           mentionedAssistants?.some((mention) => mention.kind === "discovery")
         )
           requestBody.allow_assistant_discovery = true;
+        // A new chat takes the efforts picked before it existed (a silent
+        // chat's row gets them from the same field); an existing chat's are
+        // already in its row.
+        if (!chatId) {
+          const { efforts } = useReasoningEffortDraftStore.getState();
+          if (Object.keys(efforts).length > 0) {
+            requestBody.reasoning_efforts = efforts;
+          }
+        }
         const speech = useSpeechPlayback.getState();
         requestBody.conversational_audio_back =
           speech.conversational && speech.enabled;

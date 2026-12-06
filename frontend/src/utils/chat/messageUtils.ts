@@ -4,6 +4,7 @@ import type {
   ActionFacetRequest,
   ContentPart,
   DelegationRunMode,
+  ModelReasoningEffort,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
 import type { AssistantMention } from "@/utils/chat/assistantMentions";
@@ -142,6 +143,8 @@ export interface SubmitStreamRequestBody {
   mcp_write_tools_enabled?: boolean;
   disabled_mcp_server_ids?: string[];
   disabled_mcp_tools?: string[];
+  /** Efforts picked before a new chat existed, by chat provider id. */
+  reasoning_efforts?: Record<string, ModelReasoningEffort>;
   user_message: string;
   previous_message_id?: string;
   existing_chat_id?: string;
