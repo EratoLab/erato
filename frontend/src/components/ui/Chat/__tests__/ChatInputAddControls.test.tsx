@@ -341,7 +341,39 @@ describe("ChatInputAddControls", () => {
         id: "chat-input-add",
         itemId: "upload:computer",
       });
-      await waitFor(() => expect(onSelectDisk).toHaveBeenCalledTimes(1));
+      // The page's own "+" lies under the input: the app's file menu grows from it.
+      await waitFor(() =>
+        expect(onSelectDisk).toHaveBeenCalledWith({ fromInput: true }),
+      );
+    });
+
+    it("leaves the file menu's place to the app for its composer bar's +", async () => {
+      onSelectDisk.mockClear();
+      installHostShell({ systemMenus: 1 }, answers());
+      const onAddMenu = vi.fn();
+      render(
+        <ChatInputAddControls
+          canUpload
+          upload={{ message: "" }}
+          facets={facets}
+          selectedFacetIds={[]}
+          onToggleFacet={() => {}}
+          menu={{ onlySingleFacet: false }}
+          actions={{
+            openConnectors: () => {},
+            openAssistants: () => {},
+            compact: () => {},
+            selectModel: () => {},
+          }}
+          composerBar={{ active: true, onAddMenu }}
+        />,
+      );
+      await waitFor(() => expect(onAddMenu).toHaveBeenCalled());
+      const add = onAddMenu.mock.calls.at(-1)?.[0] as {
+        choose: (itemId: string) => void;
+      };
+      add.choose("upload:computer");
+      expect(onSelectDisk).toHaveBeenCalledWith({ fromInput: false });
     });
 
     it("keeps the web menu while a host draws rows of its own", async () => {

@@ -174,11 +174,13 @@ export function ChatInputAddControls({
     selectedFacetIds,
     hostContent: ExtraContent != null,
   };
-  const choose = (itemId: string) => {
+  /** `fromBar`: picked in the host app's composer bar, which draws its own "+". */
+  const choose = (itemId: string, fromBar = false) => {
     const effort = resolveEffortChoice(menu.model?.models ?? [], itemId);
     if (effort) return actions.selectEffort?.(effort.model, effort.choice);
     const source = uploadChoice(itemId);
-    if (source === "computer") return onSelectDisk();
+    // The input lies over the page's own "+".
+    if (source === "computer") return onSelectDisk({ fromInput: !fromBar });
     if (source) return onSelectCloud(source);
     switch (itemId) {
       case ADD_MENU_ID.connectors:
@@ -255,7 +257,7 @@ export function ChatInputAddControls({
       busy: isProcessing,
       disabled,
       dialogOpen: cloudPickerOpen,
-      choose: (itemId) => latest.current.choose(itemId),
+      choose: (itemId) => latest.current.choose(itemId, true),
       toggle: (itemId, on) => latest.current.toggle(itemId, on),
     };
     onAddMenu(add);
