@@ -97,11 +97,22 @@ pub fn validate_mcp_server_ids(
         if server
             .display_name
             .as_deref()
-            .is_some_and(|name| !is_valid_display_name(name) || has_hidden_chars(name))
+            .is_some_and(|name| !is_valid_shown_name(name))
         {
             return Err(eyre!(
                 "MCP server '{id}': display_name must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters"
             ));
+        }
+        for (tool, settings) in &server.tools {
+            if settings
+                .title
+                .as_deref()
+                .is_some_and(|title| !is_valid_shown_name(title))
+            {
+                return Err(eyre!(
+                    "MCP server '{id}' tool '{tool}': title must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters"
+                ));
+            }
         }
         if let McpServerAuthenticationConfig::Forwarded { forwarded } = &server.authentication
             && let Some(exchange) = &forwarded.custom_token_exchange
@@ -117,6 +128,12 @@ pub fn validate_mcp_server_ids(
 
 fn is_valid_display_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
+}
+
+/// A name the operator writes for the chat to show next to tool text, such as
+/// a server's `display_name` or a tool's `title`.
+fn is_valid_shown_name(name: &str) -> bool {
+    is_valid_display_name(name) && !has_hidden_chars(name)
 }
 
 /// Unicode's default-ignorable code points (as of Unicode 16): bidi controls,
@@ -2506,6 +2523,16 @@ impl AppConfig {
             let qualified = format!("{}/{}", namespace, name);
             if !seen_qualified_names.insert(qualified.clone()) {
                 panic!("Duplicate client tool '{}'.", qualified);
+            }
+            if tool
+                .title
+                .as_deref()
+                .is_some_and(|title| !is_valid_shown_name(title))
+            {
+                panic!(
+                    "Client tool '{}': title must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters",
+                    qualified
+                );
             }
             // Portable-name check is a WARNING, not an error: the pattern is
             // the OpenAI/Azure + Anthropic intersection, but Gemini accepts
@@ -5490,6 +5517,12 @@ pub struct McpToolConfig {
     pub default_tool_annotations: McpToolAnnotationsConfig,
     #[serde(default)]
     pub override_tool_annotations: McpToolAnnotationsConfig,
+    /// Name the chat shows for calls of this tool instead of the tool's own
+    /// title. Translatable through the frontend message id
+    /// `mcp_servers.<server-id>.tools.<tool-name>.title`.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, Default, HeapSize)]
@@ -8481,6 +8514,13 @@ pub struct ClientToolConfig {
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub name: String,
 
+    /// Name the chat shows for calls of this tool instead of `name`.
+    /// Translatable through the frontend message id
+    /// `client_tools.<namespace>/<name>.title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub title: Option<String>,
+
     /// Namespace used for `tool_call_allowlist` selection (e.g. `outlook` →
     /// selectable as `outlook/<name>` and in bulk via `outlook/*`). Defaults to
     /// `client`. Purely a selection identity — the model still sees `name`.
@@ -8659,6 +8699,19 @@ pub struct ClientToolConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub client_actions: Vec<String>,
+}
+
+impl ClientToolConfig {
+    /// The tools the rule above declares read-only: offered to the model,
+    /// asked about by the user's stored decision, and neither a submission,
+    /// one of Erato's own proposals (`label`) nor a client action.
+    pub fn returns_reads(&self) -> bool {
+        self.called_by.is_model()
+            && self.approval.is_user_decision()
+            && self.submission.is_none()
+            && self.label.is_none()
+            && self.client_actions.is_empty()
+    }
 }
 
 /// `client_tools.tools.<id>.called_by`.

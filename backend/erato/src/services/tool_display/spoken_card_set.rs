@@ -98,9 +98,11 @@ fn context(config: &McpRuntimeConfig, server: &str, steps: &[Step]) -> label::To
                 tool_name: step.tool_name.clone(),
                 display: Some(ToolDisplayMetadata {
                     title: step.tool_name.clone(),
+                    title_translation_id: None,
                     description: None,
                     description_truncated: false,
                     server_name: Some(config.mcp_server_display_name(server)),
+                    client_namespace: None,
                     tool_name: None,
                     label: None,
                     read_only: false,

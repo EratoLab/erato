@@ -1783,7 +1783,7 @@ fn approval_tools(
                 tool,
                 &serde_json::json!({}),
             )
-            .and_then(|display| display.label),
+            .label,
             approval: match tool.approval {
                 ClientToolApproval::EveryCall => "every_call",
                 _ => "user_decision",

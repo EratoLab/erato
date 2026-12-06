@@ -146,9 +146,11 @@ pub async fn approval_display(
     Ok(Some(ApprovalAsk {
         display: ToolDisplayMetadata {
             title: sanitize_display_text(&reminder_name, MAX_DISPLAY_NAME_CHARS).text,
+            title_translation_id: None,
             description: Some(description),
             description_truncated: false,
             server_name: None,
+            client_namespace: None,
             tool_name: None,
             label: None,
             read_only: false,

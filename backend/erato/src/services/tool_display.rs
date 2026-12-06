@@ -32,14 +32,55 @@ pub fn tool_display_metadata(tool: &rmcp::model::Tool) -> ToolDisplayMetadata {
         .filter(|value| !value.text.is_empty());
     ToolDisplayMetadata {
         title,
+        title_translation_id: None,
         description_truncated: description.as_ref().is_some_and(|value| value.truncated),
         description: description.map(|value| value.text),
         server_name: None,
+        client_namespace: None,
         tool_name: None,
         label: None,
         read_only: false,
         closed_world: false,
         plain_read: false,
+    }
+}
+
+/// The title the operator configured for an MCP tool, trimmed, and the
+/// frontend message id that translates it.
+fn configured_mcp_title(
+    config: &McpRuntimeConfig,
+    server_id: &str,
+    tool_name: &str,
+) -> Option<(String, String)> {
+    let title = config
+        .mcp_servers
+        .get(server_id)?
+        .tools
+        .get(tool_name)?
+        .title
+        .as_deref()?
+        .trim();
+    Some((
+        title.to_string(),
+        format!("mcp_servers.{server_id}.tools.{tool_name}.title"),
+    ))
+}
+
+/// The tool descriptor's display text, titled by the operator's configured
+/// title where one is set.
+fn mcp_tool_display_metadata(
+    config: &McpRuntimeConfig,
+    server_id: &str,
+    tool: &rmcp::model::Tool,
+) -> ToolDisplayMetadata {
+    let display = tool_display_metadata(tool);
+    match configured_mcp_title(config, server_id, &tool.name) {
+        Some((title, translation_id)) => ToolDisplayMetadata {
+            title,
+            title_translation_id: Some(translation_id),
+            ..display
+        },
+        None => display,
     }
 }
 
@@ -310,7 +351,7 @@ fn labelled_display(
         plain_read,
         closed_world: !crate::services::mcp_tool_approval::normalize_tool_annotations(tool)
             .open_world_hint,
-        ..tool_display_metadata(tool)
+        ..mcp_tool_display_metadata(config, server_id, tool)
     }
 }
 
@@ -329,21 +370,48 @@ fn spoken_table(label: &ToolCallLabel) -> Option<String> {
     }
 }
 
-/// What a call of one of Erato's own client tools shows: the label its
-/// `[label]` table writes by hand. `None` for a tool without one, whose calls
-/// show as before.
+/// What every call of a client tool shows before its arguments are read: the
+/// configured title, else the tool's name, and its namespace.
+pub fn client_tool_identity_display(
+    config: &erato_config::config::ClientToolConfig,
+) -> ToolDisplayMetadata {
+    let configured = config.title.as_deref().map(str::trim);
+    ToolDisplayMetadata {
+        title: configured.unwrap_or(&config.name).to_string(),
+        title_translation_id: configured
+            .map(|_| format!("client_tools.{}.title", config.qualified_name())),
+        description: None,
+        description_truncated: false,
+        server_name: None,
+        client_namespace: Some(config.namespace_or_default().to_string()),
+        tool_name: None,
+        label: None,
+        read_only: config.returns_reads(),
+        closed_world: false,
+        plain_read: false,
+    }
+}
+
+/// What a call of a client tool shows: its identity and, for one of Erato's
+/// own tools, the label its `[label]` table writes by hand. A tool without
+/// one shows no label.
 pub fn client_tool_call_display(
     config: &erato_config::config::ClientToolConfig,
     arguments: &serde_json::Value,
-) -> Option<ToolDisplayMetadata> {
-    let table = config.label.as_ref()?;
-    own_tool_display(&config.name, arguments, || {
-        label::own::own_label(
-            &config.name,
-            &label::own::client_tool_mapping(table),
-            arguments,
-        )
-    })
+) -> ToolDisplayMetadata {
+    let label = config.label.as_ref().and_then(|table| {
+        own_tool_label(arguments, || {
+            label::own::own_label(
+                &config.name,
+                &label::own::client_tool_mapping(table),
+                arguments,
+            )
+        })
+    });
+    ToolDisplayMetadata {
+        label,
+        ..client_tool_identity_display(config)
+    }
 }
 
 /// What a `propose_client_action` call shows: the label of the action it
@@ -359,20 +427,28 @@ pub fn client_action_call_display(arguments: &serde_json::Value) -> Option<ToolD
     })
 }
 
-/// A labeller bug costs the call its label: the generic one, else the row as
-/// it was before labels.
+/// A labeller bug costs the call its label: the generic one, else none.
+fn own_tool_label(
+    arguments: &serde_json::Value,
+    labeller: impl FnOnce() -> crate::models::message::ToolCallLabel,
+) -> Option<crate::models::message::ToolCallLabel> {
+    label::guarded(labeller).or_else(|| label::guarded(|| label::generic_label(arguments)))
+}
+
+/// Without a label the row shows as it was before labels.
 fn own_tool_display(
     name: &str,
     arguments: &serde_json::Value,
     labeller: impl FnOnce() -> crate::models::message::ToolCallLabel,
 ) -> Option<ToolDisplayMetadata> {
-    let label =
-        label::guarded(labeller).or_else(|| label::guarded(|| label::generic_label(arguments)))?;
+    let label = own_tool_label(arguments, labeller)?;
     Some(ToolDisplayMetadata {
         title: name.to_string(),
+        title_translation_id: None,
         description: None,
         description_truncated: false,
         server_name: None,
+        client_namespace: None,
         tool_name: None,
         label: Some(label),
         read_only: false,
@@ -447,22 +523,21 @@ pub fn own_tool_name(tool: &ManagedTool) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-/// What a call of a tool the model calls by a qualified name shows while the
-/// model still writes its arguments: the server and the tool's own name, so
-/// its row never shows the qualified one. `None` for every other tool, whose
-/// row shows the name it is called by until the call's display comes.
+/// What a call of an MCP tool shows while the model still writes its
+/// arguments: its title and server and, for a tool the model calls by a
+/// qualified name, the tool's own name, so its row never shows the qualified
+/// one.
 pub fn preparing_call_display(
     config: &McpRuntimeConfig,
     tool: &ManagedTool,
-) -> Option<ToolDisplayMetadata> {
-    let tool_name = own_tool_name(tool)?;
-    Some(ToolDisplayMetadata {
+) -> ToolDisplayMetadata {
+    ToolDisplayMetadata {
         description: None,
         description_truncated: false,
         server_name: Some(config.mcp_server_display_name(&tool.server_id)),
-        tool_name: Some(tool_name),
-        ..tool_display_metadata(&tool.tool)
-    })
+        tool_name: own_tool_name(tool),
+        ..mcp_tool_display_metadata(config, &tool.server_id, &tool.tool)
+    }
 }
 
 /// What a tool row and its live updates keep of a call's display. Only
@@ -483,7 +558,7 @@ mod tests {
 
     /// A call of a tool the model calls by a qualified name carries the
     /// tool's own name, cleaned for display, from its first update on; any
-    /// other call carries none.
+    /// other call carries none. Every call carries its title and server.
     #[test]
     fn only_a_qualified_call_carries_the_tools_own_name() {
         let mut tool = ManagedTool {
@@ -495,19 +570,90 @@ mod tests {
         };
         let config = McpRuntimeConfig::default();
         assert_eq!(own_tool_name(&tool), None);
-        assert_eq!(preparing_call_display(&config, &tool), None);
+        let preparing = preparing_call_display(&config, &tool);
+        assert_eq!(preparing.tool_name, None);
+        assert_eq!(preparing.title, "search");
+        assert_eq!(preparing.server_name.as_deref(), Some("Crm eu"));
 
         tool.offered_as = Some("crm_eu__search_0a1b2c3d".into());
         assert_eq!(own_tool_name(&tool).as_deref(), Some("search"));
-        let preparing = preparing_call_display(&config, &tool).unwrap();
+        let preparing = preparing_call_display(&config, &tool);
         assert_eq!(preparing.tool_name.as_deref(), Some("search"));
         assert_eq!(
             preparing.server_name,
             Some(config.mcp_server_display_name("crm_eu"))
         );
         assert_eq!(preparing.title, "search");
+        assert_eq!(preparing.title_translation_id, None);
         assert_eq!(preparing.description, None);
         assert_eq!(preparing.label, None);
+    }
+
+    fn config_with_tool_title(title: &str) -> McpRuntimeConfig {
+        serde_json::from_value(serde_json::json!({
+            "mcp_servers": {
+                "crm": {
+                    "display_name": "CRM",
+                    "transport_type": "streamable_http",
+                    "url": "http://localhost/mcp",
+                    "tools": {"search": {"title": title}},
+                },
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_configured_title_beats_the_tools_own_title_wherever_the_call_shows() {
+        let mut tool = Tool::new("search", "Searches.", JsonObject::new());
+        tool.title = Some("Search everything".into());
+        let arguments = serde_json::json!({});
+        let unconfigured = mcp_tool_call_display(
+            &McpRuntimeConfig::default(),
+            "crm",
+            &tool,
+            &arguments,
+            None,
+            &Default::default(),
+        );
+        assert_eq!(unconfigured.title, "Search everything");
+        assert_eq!(unconfigured.title_translation_id, None);
+
+        let config = config_with_tool_title(" Search records ");
+        let display =
+            mcp_tool_call_display(&config, "crm", &tool, &arguments, None, &Default::default());
+        assert_eq!(display.title, "Search records");
+        assert_eq!(
+            display.title_translation_id.as_deref(),
+            Some("mcp_servers.crm.tools.search.title")
+        );
+        assert_eq!(display.server_name.as_deref(), Some("CRM"));
+        let other_server = mcp_tool_call_display(
+            &config,
+            "notes",
+            &tool,
+            &arguments,
+            None,
+            &Default::default(),
+        );
+        assert_eq!(other_server.title, "Search everything");
+        assert_eq!(other_server.title_translation_id, None);
+
+        let managed = ManagedTool {
+            server_id: "crm".into(),
+            tool,
+            approval_argument: None,
+            destructive_hint_source: Default::default(),
+            offered_as: None,
+        };
+        let preparing = preparing_call_display(&config, &managed);
+        assert_eq!(preparing.title, "Search records");
+        assert_eq!(
+            preparing.title_translation_id.as_deref(),
+            Some("mcp_servers.crm.tools.search.title")
+        );
+        assert_eq!(preparing.server_name.as_deref(), Some("CRM"));
+        assert_eq!(preparing.tool_name, None);
     }
 
     #[test]
@@ -936,6 +1082,70 @@ mod tests {
         );
     }
 
+    fn client_tool(settings: serde_json::Value) -> erato_config::config::ClientToolConfig {
+        let mut config = serde_json::json!({
+            "name": "get_x",
+            "namespace": "desktop",
+            "description": "Reads x.",
+            "parameters": "{}",
+        });
+        config
+            .as_object_mut()
+            .unwrap()
+            .extend(settings.as_object().unwrap().clone());
+        serde_json::from_value(config).unwrap()
+    }
+
+    #[test]
+    fn client_tool_calls_carry_their_title_namespace_and_whether_they_only_read() {
+        let arguments = serde_json::json!({"id": "1"});
+        let plain = client_tool_call_display(&client_tool(serde_json::json!({})), &arguments);
+        assert_eq!(plain.title, "get_x");
+        assert_eq!(plain.title_translation_id, None);
+        assert_eq!(plain.client_namespace.as_deref(), Some("desktop"));
+        assert_eq!(plain.server_name, None);
+        assert!(plain.read_only);
+        assert!(!plain.closed_world && !plain.plain_read);
+        assert_eq!(plain.label, None);
+        assert_eq!(
+            plain,
+            client_tool_identity_display(&client_tool(serde_json::json!({})))
+        );
+
+        let titled = client_tool_call_display(
+            &client_tool(serde_json::json!({"title": " Get x "})),
+            &arguments,
+        );
+        assert_eq!(titled.title, "Get x");
+        assert_eq!(
+            titled.title_translation_id.as_deref(),
+            Some("client_tools.desktop/get_x.title")
+        );
+        let default_namespace = client_tool_identity_display(
+            &serde_json::from_value(
+                serde_json::json!({"name": "get_x", "description": "", "parameters": "{}"}),
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            default_namespace.client_namespace.as_deref(),
+            Some("client")
+        );
+
+        for settings in [
+            serde_json::json!({"submission": {}}),
+            serde_json::json!({"called_by": "server", "requires_client_registration": true}),
+            serde_json::json!({"approval": "every_call"}),
+            serde_json::json!({"approval": "none"}),
+            serde_json::json!({"label": {"action": "update", "object_kind": "document"}}),
+            serde_json::json!({"client_actions": ["word.apply_document_plan"]}),
+        ] {
+            let display = client_tool_call_display(&client_tool(settings.clone()), &arguments);
+            assert!(!display.read_only, "{settings}");
+            assert_eq!(display.client_namespace.as_deref(), Some("desktop"));
+        }
+    }
+
     #[test]
     fn erato_tools_show_their_hand_written_label_and_unlabelled_ones_show_as_before() {
         let mut config: erato_config::config::ClientToolConfig =
@@ -947,7 +1157,7 @@ mod tests {
             }))
             .unwrap();
         let arguments = serde_json::json!({"changes": [{"op": "resolve", "thread": "t_1"}]});
-        assert_eq!(client_tool_call_display(&config, &arguments), None);
+        assert_eq!(client_tool_call_display(&config, &arguments).label, None);
         config.label = Some(
             serde_json::from_value(serde_json::json!({
                 "action": "comment",
@@ -956,7 +1166,7 @@ mod tests {
             }))
             .unwrap(),
         );
-        let display = client_tool_call_display(&config, &arguments).unwrap();
+        let display = client_tool_call_display(&config, &arguments);
         assert_eq!(display.title, "word_submit_comment_changes");
         assert_eq!((display.server_name, display.description), (None, None));
         let label = display.label.unwrap();
@@ -1006,7 +1216,7 @@ mod tests {
             serde_json::json!({"action": {"nested": [1, 2, 3]}, "to": "x".repeat(1024 * 1024)}),
         ] {
             for display in [
-                client_tool_call_display(&config, &arguments),
+                Some(client_tool_call_display(&config, &arguments)),
                 client_action_call_display(&arguments),
             ] {
                 let display = display.expect("an own tool always keeps a display");
@@ -1461,9 +1671,11 @@ mod tests {
         assert_eq!(set, 6);
         let child = ToolDisplayMetadata {
             title: "Update record".into(),
+            title_translation_id: None,
             description: Some("Updates a record.".into()),
             description_truncated: false,
             server_name: Some("Dynamics 365".into()),
+            client_namespace: None,
             tool_name: None,
             label: Some(resolved),
             read_only: false,

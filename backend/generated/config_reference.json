@@ -2298,6 +2298,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "client_tools.tools.<key>.title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "database_url": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.0",
@@ -5342,6 +5348,12 @@
   "mcp_servers.<server-id>.tools.<tool-name>.override_tool_annotations.read_only_hint": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "mcp_servers.<server-id>.tools.<tool-name>.title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },

@@ -650,9 +650,11 @@ mod tests {
     fn display(source: ToolCallLabelSource) -> ToolDisplayMetadata {
         ToolDisplayMetadata {
             title: "Update record".into(),
+            title_translation_id: None,
             description: Some("Updates the record.".into()),
             description_truncated: false,
             server_name: Some("Records".into()),
+            client_namespace: None,
             tool_name: None,
             label: Some(ToolCallLabel {
                 source,

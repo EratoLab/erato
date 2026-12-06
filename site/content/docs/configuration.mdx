@@ -5631,7 +5631,7 @@ destructive_hint = true
 
 **Default:** `{}`
 
-Annotation settings keyed by exact, case-sensitive, original MCP tool name within that server. Wildcards are not supported for these entries. Quote TOML key segments when a name contains punctuation, for example `[mcp_servers.files.tools."Read.File".default_tool_annotations]`. Entries do not expose excluded tools or create new tools. A configured name may be absent from discovery, since tools can depend on authentication or change over time. Per-tool entries accept only `default_tool_annotations` and `override_tool_annotations`.
+Annotation settings keyed by exact, case-sensitive, original MCP tool name within that server. Wildcards are not supported for these entries. Quote TOML key segments when a name contains punctuation, for example `[mcp_servers.files.tools."Read.File".default_tool_annotations]`. Entries do not expose excluded tools or create new tools. A configured name may be absent from discovery, since tools can depend on authentication or change over time. Per-tool entries accept only `title`, `default_tool_annotations` and `override_tool_annotations`.
 
 #### `mcp_servers_global.default_tool_annotations`
 
@@ -5896,6 +5896,21 @@ Whether repeated calls with identical arguments have no additional effect. Omitt
 **Type:** `boolean | None`
 
 Whether the tool can interact with external entities beyond a closed domain. Omitted values inherit.
+
+#### `mcp_servers.<server-id>.tools.<tool-name>.title`
+
+{/* erato_toml_config_key: mcp_servers.<server-id>.tools.<tool-name>.title */}
+
+**Type:** `string | None`
+
+**Default:** none; calls show the tool's own MCP title, else its name.
+
+The name the chat shows for calls of this tool, in the work trace, on approval cards and in the live activity line, instead of the title the MCP server gives it. It must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters; startup and runtime reload reject such a title. A theme or content package translates it with the frontend message id `mcp_servers.<server-id>.tools.<tool-name>.title`, for example `mcp_servers.crm.tools.search_records.title`; without a translation the configured text is shown.
+
+```toml
+[mcp_servers.crm.tools.search_records]
+title = "Search customer records"
+```
 
 #### `mcp_servers.<server-id>.wait_tools`
 
@@ -9078,6 +9093,32 @@ before: an invalid path, more than 4 fields, any other key or value in the table
 (such as one written for a newer release), and the tables of client tools that
 share a model-facing name across namespaces but not the same `label`. Calls stored
 before a tool had a label show as before.
+
+### Names of client tools in the chat
+
+{/* erato_toml_config_key: client_tools.tools.<key>.title */}
+
+A client tool's calls show its `name` in the chat's work trace by default. Set
+`title` to show a readable name instead. It must not be blank, must be at most 128
+bytes and must not contain control, bidi or invisible formatting characters;
+startup rejects such a title. A theme or content package translates it with the
+frontend message id `client_tools.<namespace>/<name>.title`, for example
+`client_tools.desktop/get_sidecar_document.title`; without a translation the
+configured text is shown. A tool with a `label` keeps showing its label line.
+
+```toml
+[client_tools.tools.get_sidecar_document]
+name = "get_sidecar_document"
+namespace = "desktop"
+title = "Read a document"
+# description and parameters as usual
+```
+
+The work trace also names where a client tool's calls ran, by its `namespace`.
+That name has no configuration key: a theme or content package supplies it as the
+frontend message `client_tools.namespaces.<namespace>.display_name` (for example
+`client_tools.namespaces.desktop.display_name`), like `facets.<id>.display_name`.
+Without it the trace says the calls ran on this device.
 
 ### `budget`
 

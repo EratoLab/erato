@@ -17298,6 +17298,10 @@
           "description_truncated"
         ],
         "properties": {
+          "client_namespace": {
+            "type": "string",
+            "description": "The configured namespace of a client tool, as an identity the frontend\nnames. Absent on MCP calls and older rows."
+          },
           "closed_world": {
             "type": "boolean",
             "description": "Whether the tool says it reaches nothing outside its server\n(`openWorldHint: false`) by the annotations the approval policy read\nfor this call. Unknown counts as open. Set on MCP calls only."
@@ -17321,7 +17325,7 @@
           },
           "read_only": {
             "type": "boolean",
-            "description": "Whether the tool is read-only by the annotations the approval policy\nread for this call and does not also call itself destructive. Set on\nMCP calls only."
+            "description": "Whether the tool is read-only by the annotations the approval policy\nread for this call and does not also call itself destructive. Set on\nMCP calls by their annotations, and on client tools the config\ndeclares read-only (`ClientToolConfig::returns_reads`)."
           },
           "server_name": {
             "type": "string",
@@ -17329,6 +17333,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "title_translation_id": {
+            "type": "string",
+            "description": "The frontend message id that translates `title`, set only when the\noperator configured the title (`mcp_servers.<id>.tools.<tool>.title` or\n`client_tools.<namespace>/<name>.title`); `title` is its fallback."
           },
           "tool_name": {
             "type": "string",

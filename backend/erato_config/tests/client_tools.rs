@@ -68,3 +68,103 @@ fn tools_without_durable_serialize_as_before() {
     assert_eq!(value["durable"]["attempt_expiry_secs"], 3600);
     assert_eq!(value["durable"]["claim_lease_secs"], 120);
 }
+
+fn migrate_client_tool(settings: &str) -> erato_config::config::AppConfig {
+    let source = format!(
+        r#"
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[client_tools.tools.read]
+name = "get_x"
+namespace = "desktop"
+description = "Reads x."
+parameters = '{{"type":"object"}}'
+{settings}
+"#
+    );
+    let config: erato_config::config::AppConfig = config::Config::builder()
+        .add_source(config::File::from_str(&source, config::FileFormat::Toml))
+        .set_override("database_url", "postgres://localhost/test")
+        .and_then(|builder| builder.set_override("environment", "test"))
+        .and_then(|builder| builder.set_override("http_host", "127.0.0.1"))
+        .and_then(|builder| builder.set_override("http_port", 3130))
+        .and_then(|builder| builder.set_override("cleanup_enabled", false))
+        .and_then(|builder| builder.set_override("cleanup_archived_max_age_days", 30))
+        .and_then(|builder| {
+            builder.set_override(
+                "file_storage_providers",
+                std::collections::HashMap::<String, String>::new(),
+            )
+        })
+        .unwrap()
+        .build()
+        .unwrap()
+        .try_deserialize()
+        .unwrap();
+    config.migrate()
+}
+
+#[test]
+fn a_client_tool_title_is_optional() {
+    assert_eq!(
+        migrate_client_tool("").client_tools.tools["read"].title,
+        None
+    );
+    assert_eq!(
+        migrate_client_tool("title = 'Get x'").client_tools.tools["read"]
+            .title
+            .as_deref(),
+        Some("Get x")
+    );
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_blank_client_tool_title_is_rejected() {
+    migrate_client_tool("title = '   '");
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_client_tool_title_with_a_control_character_is_rejected() {
+    migrate_client_tool("title = \"Get\\nx\"");
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_client_tool_title_with_a_bidi_control_is_rejected() {
+    migrate_client_tool("title = \"Get\\u202Ex\"");
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_client_tool_title_over_128_bytes_is_rejected() {
+    migrate_client_tool(&format!("title = '{}'", "a".repeat(129)));
+}
+
+#[test]
+fn only_plain_model_called_user_decision_tools_return_reads() {
+    let tool = |settings: serde_json::Value| -> ClientToolConfig {
+        let mut config = serde_json::json!({
+            "name": "get_x", "description": "Reads x.", "parameters": "{}"
+        });
+        config
+            .as_object_mut()
+            .unwrap()
+            .extend(settings.as_object().unwrap().clone());
+        serde_json::from_value(config).unwrap()
+    };
+    assert!(tool(serde_json::json!({})).returns_reads());
+    for settings in [
+        serde_json::json!({"submission": {}}),
+        serde_json::json!({"called_by": "server"}),
+        serde_json::json!({"approval": "every_call"}),
+        serde_json::json!({"approval": "none"}),
+        serde_json::json!({"label": {"action": "update", "object_kind": "document"}}),
+        serde_json::json!({"client_actions": ["word.apply_document_plan"]}),
+    ] {
+        assert!(!tool(settings.clone()).returns_reads(), "{settings}");
+    }
+}

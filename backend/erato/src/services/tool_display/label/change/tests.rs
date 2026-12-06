@@ -36,9 +36,11 @@ fn earlier(results: Vec<(&str, Value, Value)>) -> ToolResultContext {
                     tool_name: name.into(),
                     display: Some(ToolDisplayMetadata {
                         title: "Read".into(),
+                        title_translation_id: None,
                         description: None,
                         description_truncated: false,
                         server_name: Some(SERVER.into()),
+                        client_namespace: None,
                         tool_name: None,
                         label: None,
                         read_only: false,

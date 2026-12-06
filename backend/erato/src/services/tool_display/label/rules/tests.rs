@@ -2131,9 +2131,11 @@ fn the_test_sets_records_are_named_by_the_reads_before_them() {
                 tool_name: call.tool,
                 display: Some(ToolDisplayMetadata {
                     title: "Read".into(),
+                    title_translation_id: None,
                     description: None,
                     description_truncated: false,
                     server_name: Some(SERVER.into()),
+                    client_namespace: None,
                     tool_name: None,
                     label: None,
                     read_only: true,

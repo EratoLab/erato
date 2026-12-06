@@ -1507,9 +1507,11 @@ mod tests {
         let label = resolve_label(&create_rows(), &notion_batch(), None).unwrap();
         let display = ToolDisplayMetadata {
             title: "Create pages".into(),
+            title_translation_id: None,
             description: None,
             description_truncated: false,
             server_name: Some("Notion".into()),
+            client_namespace: None,
             tool_name: None,
             label: Some(label),
             read_only: false,

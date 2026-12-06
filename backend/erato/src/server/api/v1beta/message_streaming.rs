@@ -10007,7 +10007,7 @@ async fn stream_generate_chat_completion<'a>(
                     tool_call_parent_observation_ids.remove(&call_id);
 
                 let tool_policy = offered_client_tools.get(&tool_name);
-                let display = tool_policy.and_then(|policy| {
+                let display = tool_policy.map(|policy| {
                     crate::services::tool_display::client_tool_call_display(
                         &policy.config,
                         &tool_input,
@@ -13107,11 +13107,20 @@ async fn stream_generate_chat_completion<'a>(
                             }
                             let preparing_display = available_mcp_tools_by_name
                                 .get(chunk.tool_call.fn_name.as_str())
-                                .and_then(|tool| {
+                                .map(|tool| {
                                     crate::services::tool_display::preparing_call_display(
                                         &mcp.config,
                                         tool,
                                     )
+                                })
+                                .or_else(|| {
+                                    offered_client_tools
+                                        .get(chunk.tool_call.fn_name.as_str())
+                                        .map(|tool| {
+                                            crate::services::tool_display::client_tool_identity_display(
+                                                &tool.config,
+                                            )
+                                        })
                                 });
                             let preview_call = genai::chat::ToolCall {
                                 fn_arguments: progress.preview,
@@ -16459,9 +16468,11 @@ mod tests {
         let display = || {
             Some(crate::models::message::ToolDisplayMetadata {
                 title: "Follow up on the offer".into(),
+                title_translation_id: None,
                 description: Some("Friday, 13 Nov, 10:00".into()),
                 description_truncated: false,
                 server_name: None,
+                client_namespace: None,
                 tool_name: None,
                 label: None,
                 read_only: false,
