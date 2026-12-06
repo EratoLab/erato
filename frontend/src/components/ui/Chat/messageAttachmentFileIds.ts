@@ -136,20 +136,6 @@ const fileKind = (
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 };
 
-/** Whether the call that first names `fileId` names it by the bare id. */
-const firstNamedBare = (
-  content: readonly ContentPart[],
-  fileId: string,
-): boolean => {
-  const documents = new Set([fileId]);
-  for (const part of content) {
-    if (part.content_type !== "tool_use") continue;
-    const first = fileIdsNamedIn(part.output, documents)[0];
-    if (first) return first.bare;
-  }
-  return false;
-};
-
 /**
  * The files a message offers as attachments, in the order it attached them.
  *
@@ -170,14 +156,6 @@ export const messageAttachmentFileIds = (
   if (generated.length === 0) {
     return [...new Set(uploads)];
   }
-  if (generated.length === 1) {
-    const [only] = generated;
-    const read =
-      firstNamedBare(message.content, only) &&
-      !answerLinks(message.content).has(only);
-    return [...new Set([...uploads, ...(read ? [] : generated)])];
-  }
-
   const { calls, fetched } = filesNamedByCalls(
     message.content,
     new Set(generated),
@@ -214,7 +192,8 @@ export const messageAttachmentFileIds = (
       ...uploads,
       ...generated.filter(
         (fileId) =>
-          !superseded.has(fileId) && (!fetched.has(fileId) || linked.has(fileId)),
+          !superseded.has(fileId) &&
+          (!fetched.has(fileId) || linked.has(fileId)),
       ),
     ]),
   ];

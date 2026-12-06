@@ -4,10 +4,7 @@ import { getOptionalTranslation } from "@/hooks/i18n";
 
 import { isRecord } from "./serverText";
 
-import type {
-  ToolDisplayMetadata,
-  ToolUse,
-} from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { ToolUse } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 /**
  * The tool a call ran, as its server names it. The model calls an MCP tool
@@ -27,7 +24,7 @@ export const shownToolName = (
 };
 
 /** A machine name's words: split on `_`, `-` and whitespace. */
-export const toolNameWords = (name: string): string =>
+const toolNameWords = (name: string): string =>
   name
     .split(/[_\-\s]+/)
     .filter((word) => word.length > 0)
@@ -47,12 +44,25 @@ export const tidyToolName = (name: string): string => {
 const textOf = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim().length > 0 ? value : undefined;
 
-/** A display's title, translated when the operator configured it. */
-export const displayTitleOf = (
-  display: Pick<ToolDisplayMetadata, "title" | "title_translation_id">,
-): string => {
-  const id = display.title_translation_id;
-  return (id ? getOptionalTranslation(id) : null) ?? display.title;
+type TitledDisplay = {
+  title?: string;
+  title_translation_id?: string | null;
+};
+
+/**
+ * A display's title, translated when the operator configured it; `fallback`
+ * when there is no title.
+ */
+export const displayTitleOf = <F extends string | undefined = undefined>(
+  display: TitledDisplay | null | undefined,
+  fallback?: F,
+): string | F => {
+  const id = display?.title_translation_id;
+  return (
+    (id ? getOptionalTranslation(id) : null) ??
+    display?.title ??
+    (fallback as F)
+  );
 };
 
 type NamedPart = Pick<ToolUse, "tool_name" | "display">;
@@ -60,12 +70,10 @@ type NamedPart = Pick<ToolUse, "tool_name" | "display">;
 /** The title a call's tool has of its own, when it says more than its name. */
 export const ownToolTitle = (part: NamedPart): string | undefined => {
   const display: unknown = part.display;
-  if (!isRecord(display) || textOf(display.title) === undefined) {
+  if (!isRecord(display) || typeof display.title !== "string") {
     return undefined;
   }
-  const title = textOf(
-    displayTitleOf(display as Pick<ToolDisplayMetadata, "title">),
-  );
+  const title = textOf(displayTitleOf(display));
   return title !== undefined && title !== shownToolName(part)
     ? title
     : undefined;
@@ -83,15 +91,24 @@ const clientNamespaceOf = (part: NamedPart): string | undefined => {
 };
 
 /** The name content gives a client tool's namespace, if any. */
-export const clientSourceName = (part: NamedPart): string | undefined => {
+const clientSourceName = (part: NamedPart): string | undefined => {
   const namespace = clientNamespaceOf(part);
-  return namespace === undefined
-    ? undefined
-    : (getOptionalTranslation(
-        // eslint-disable-next-line lingui/no-unlocalized-strings -- catalog id
-        `client_tools.namespaces.${namespace}.display_name`,
-      ) ?? undefined);
+  return namespace === undefined ? undefined : namespaceName(namespace);
 };
+
+const namespaceName = (namespace: string): string | undefined =>
+  getOptionalTranslation(
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- catalog id
+    `client_tools.namespaces.${namespace}.display_name`,
+  ) ?? undefined;
+
+/**
+ * Where a client tool's calls ran: the name content gives its namespace,
+ * else this device.
+ */
+export const clientNamespaceLabel = (namespace: string | undefined): string =>
+  (namespace ? namespaceName(namespace) : undefined) ??
+  t({ id: "clientToolApproval.thisDevice", message: "This device" });
 
 const serverNameOf = (part: NamedPart): string | undefined => {
   const display: unknown = part.display;
@@ -115,13 +132,9 @@ export type CounterSource =
 export const counterSourceOf = (part: NamedPart): CounterSource => {
   const server = serverNameOf(part);
   if (server !== undefined) return { kind: "mcp", name: server };
-  if (clientNamespaceOf(part) !== undefined) {
-    return {
-      kind: "client",
-      name:
-        clientSourceName(part) ??
-        t({ id: "clientToolApproval.thisDevice", message: "This device" }),
-    };
+  const namespace = clientNamespaceOf(part);
+  if (namespace !== undefined) {
+    return { kind: "client", name: clientNamespaceLabel(namespace) };
   }
   return { kind: "other" };
 };

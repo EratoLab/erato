@@ -1,6 +1,6 @@
 import clsx from "clsx";
 
-import { displayTitleOf } from "@/lib/toolCallGist/toolName";
+import { friendlyToolName } from "@/lib/toolCallGist/toolName";
 
 import type { ToolDisplayMetadata } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { ReactNode } from "react";
@@ -27,7 +27,7 @@ export const ApprovalToolHeading = ({
   titleClassName?: string;
   className?: string;
 }) => {
-  const title = display ? displayTitleOf(display) : toolName;
+  const title = friendlyToolName({ tool_name: toolName, display });
   return (
     <div className={className}>
       <div className="flex flex-wrap items-center gap-2">

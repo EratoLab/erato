@@ -6,7 +6,7 @@ import {
   thisToolLabel,
   toolDenyLabel,
 } from "@/lib/toolCallGist/decisionLabels";
-import { displayTitleOf } from "@/lib/toolCallGist/toolName";
+import { friendlyToolName } from "@/lib/toolCallGist/toolName";
 
 import { ActionConfirmationCard } from "./ActionConfirmationCard";
 import { ChainedChangeHeading } from "./ChainedChangeHeading";
@@ -49,7 +49,7 @@ export const ChainedApprovalItem = ({
   onDecide: (decision: ToolApprovalDecision) => void;
 }) => {
   const display = approvalDisplayOf(item.display, item.tool_name);
-  const title = display ? displayTitleOf(display) : item.tool_name;
+  const title = friendlyToolName({ tool_name: item.tool_name, display });
   const summary = display?.description ?? undefined;
   // A card that needs a choice on screen never offers Always: the next
   // change would need that choice too.

@@ -1,6 +1,5 @@
 import { plural, t } from "@lingui/core/macro";
 import clsx from "clsx";
-import { Fragment } from "react";
 
 import { BrainIcon, ChevronRightIcon } from "@/components/ui/icons";
 import { stepCountLabel } from "@/lib/trace/stepCount";
@@ -65,10 +64,10 @@ const sourceAria = ({
 }: TraceSummary["sources"][number]): string => {
   return name === undefined
     ? t({
-        id: "trace.summary.other.aria",
+        id: "trace.summary.tool.aria",
         message: plural(count, {
-          one: "# other step",
-          other: "# other steps",
+          one: "# tool step",
+          other: "# tool steps",
         }),
       })
     : t({
@@ -140,7 +139,10 @@ const SummaryLine = ({
       ),
     });
   }
-  items.push({ key: "steps", node: stepCountLabel(summary.steps) });
+  // With one counter the total only repeats it.
+  if (summary.sources.length > 1 || summary.thinking > 0) {
+    items.push({ key: "steps", node: stepCountLabel(summary.steps) });
+  }
   if (duration) items.push({ key: "duration", node: duration });
   if (summary.failed > 0) {
     items.push({
@@ -158,17 +160,19 @@ const SummaryLine = ({
       data-testid="trace-summary"
     >
       {items.map(({ key, node }, index) => (
-        <Fragment key={key}>
+        // The separator stays with its item, so a wrapped row never starts
+        // or ends with a lone dot.
+        <span
+          key={key}
+          className="inline-flex min-w-0 items-center gap-x-2 whitespace-nowrap"
+        >
           {index > 0 && (
-            <>
-              {" "}
-              <span aria-hidden="true" className="text-theme-fg-muted">
-                ·
-              </span>{" "}
-            </>
+            <span aria-hidden="true" className="text-theme-fg-muted">
+              ·
+            </span>
           )}
           {node}
-        </Fragment>
+        </span>
       ))}
     </span>
   );

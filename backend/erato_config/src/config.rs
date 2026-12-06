@@ -8701,19 +8701,6 @@ pub struct ClientToolConfig {
     pub client_actions: Vec<String>,
 }
 
-impl ClientToolConfig {
-    /// The tools the rule above declares read-only: offered to the model,
-    /// asked about by the user's stored decision, and neither a submission,
-    /// one of Erato's own proposals (`label`) nor a client action.
-    pub fn returns_reads(&self) -> bool {
-        self.called_by.is_model()
-            && self.approval.is_user_decision()
-            && self.submission.is_none()
-            && self.label.is_none()
-            && self.client_actions.is_empty()
-    }
-}
-
 /// `client_tools.tools.<id>.called_by`.
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone, Copy, Default, Facet, HeapSize)]
 #[facet(rename_all = "snake_case")]

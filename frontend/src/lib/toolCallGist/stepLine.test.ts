@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { messages as enMessages } from "@/locales/en/messages.json";
 
-import { liveStepLine } from "./stepLine";
+import { stepLine } from "./stepLine";
 
 import type { ToolUse } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Messages } from "@lingui/core";
@@ -37,10 +37,10 @@ const running = (overrides: Partial<ToolUse> = {}): ToolUse =>
     ...overrides,
   }) as ToolUse;
 
-describe("liveStepLine", () => {
+describe("stepLine", () => {
   it("says what Erato proposes", () => {
     expect(
-      liveStepLine(
+      stepLine(
         running({
           display: {
             title: "word_submit",
@@ -52,6 +52,7 @@ describe("liveStepLine", () => {
             },
           },
         }),
+        "ask",
       ),
     ).toMatch(/^Propose/);
   });
@@ -63,21 +64,24 @@ describe("liveStepLine", () => {
       label: pageLabel,
     } as ToolUse["display"];
 
-    expect(liveStepLine(running({ display }))).toMatch(/Northwind/);
-    expect(liveStepLine(running({ display, status: "preparing" }))).toBe(
+    expect(stepLine(running({ display }), "ask")).toMatch(/Northwind/);
+    expect(stepLine(running({ display, status: "success" }), "done")).not.toBe(
+      stepLine(running({ display, status: "success" }), "ask"),
+    );
+    expect(stepLine(running({ display, status: "preparing" }), "ask")).toBe(
       "Update page",
     );
   });
 
   it("names a delegated task by its title", () => {
-    expect(liveStepLine(running({ tool_name: "delegate_task" }))).toBe(
+    expect(stepLine(running({ tool_name: "delegate_task" }), "ask")).toBe(
       "Running a task",
     );
   });
 
   it("falls back to the tool's friendly name", () => {
-    expect(liveStepLine(running({ tool_name: "get_sidecar_document" }))).toBe(
-      "Get sidecar document",
-    );
+    expect(
+      stepLine(running({ tool_name: "get_sidecar_document" }), "ask"),
+    ).toBe("Get sidecar document");
   });
 });

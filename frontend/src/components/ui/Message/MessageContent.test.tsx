@@ -747,7 +747,7 @@ describe("MessageContent", () => {
     const summaries = screen.getAllByTestId("trace-summary");
     expect(summaries).toHaveLength(1);
     expect(summaries[0].closest("button")).toHaveAccessibleName(
-      "1 other step 2 thinking steps 3 steps 8s",
+      "1 tool step 2 thinking steps 3 steps 8s",
     );
   });
 
@@ -827,7 +827,7 @@ describe("MessageContent", () => {
         ]),
       );
       expect(header).toHaveAccessibleName(
-        "12 other steps 1 thinking step 13 steps",
+        "12 tool steps 1 thinking step 13 steps",
       );
       expect(header).toHaveAttribute("aria-expanded", "false");
       const next = screen.getByRole("button", {
@@ -848,7 +848,7 @@ describe("MessageContent", () => {
         screen.getByRole("button", {
           name: hasError
             ? "Stopped after 12s"
-            : "12 other steps 1 thinking step 13 steps 12s",
+            : "12 tool steps 1 thinking step 13 steps 12s",
           expanded: false,
         }),
       ).toBeVisible();
@@ -3709,7 +3709,7 @@ describe("reminders scheduled from the chat", () => {
       />,
     );
 
-    const pill = screen.getByRole("button", { name: /1 step 4s$/ });
+    const pill = screen.getByRole("button", { name: /^1 tool step 4s$/ });
     expect(pill).toHaveAttribute("aria-expanded", "false");
     const card = screen.getByTestId("reminder-confirmation");
     expect(card).toHaveTextContent("Follow up on the offer");
@@ -3898,7 +3898,7 @@ describe("one trace per visible boundary", () => {
 
     expect(summaries()).toHaveLength(1);
     expect(summaries()[0].closest("button")).toHaveAccessibleName(
-      /^2 other steps 2 steps/,
+      /^2 tool steps/,
     );
   });
 
@@ -3962,6 +3962,21 @@ describe("one trace per visible boundary", () => {
     expect(
       card.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("does not split the trace at an image the answer shows itself", () => {
+    renderWithTheme(
+      <MessageContent
+        content={[
+          settled("a"),
+          imagePointerContent("file_img"),
+          settled("b"),
+          ...textContent("![Chart](erato-file://file_img)"),
+        ]}
+      />,
+    );
+
+    expect(summaries()).toHaveLength(1);
   });
 
   it("does not split the trace at a later spoken part", () => {

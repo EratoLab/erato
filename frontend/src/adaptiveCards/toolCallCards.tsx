@@ -158,11 +158,7 @@ export const approvalItem = (
   const server = display?.server_name ?? serverId;
   return {
     kind: referent.errors.length > 0 ? "legacy" : card.kind,
-    summary: summaryOf(
-      card,
-      display ? displayTitleOf(display) : request.toolName,
-      server,
-    ),
+    summary: summaryOf(card, displayTitleOf(display, request.toolName), server),
     referent: referent.elements,
     question: toolQuestion(server),
     facts: toolFactsLine({

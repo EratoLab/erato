@@ -1894,6 +1894,27 @@ describe("client tool approvals", () => {
     expect(card).not.toHaveTextContent("Desktop");
   });
 
+  it("names the device by the name content gives the namespace, as the trace does", () => {
+    i18n.load("en", {
+      "client_tools.namespaces.desktop.display_name": "Desktop app",
+    });
+    try {
+      renderCard(
+        <McpToolApprovalCard
+          messageId="message-1"
+          request={clientToolRequest}
+          resolution={null}
+        />,
+      );
+
+      const card = screen.getByTestId("mcp-tool-approval");
+      expect(card).toHaveTextContent("Desktop app");
+      expect(card).not.toHaveTextContent("This device");
+    } finally {
+      i18n.load("en", { "client_tools.namespaces.desktop.display_name": "" });
+    }
+  });
+
   it("asks on the same card as an MCP tool, naming this device instead of a server", () => {
     renderCard(
       <McpToolApprovalCard
@@ -5960,11 +5981,11 @@ describe("an MCP card for a call with no line of its own", () => {
     expect(screen.getByText("Input Parameters")).toBeInTheDocument();
   });
 
-  it("names the tool by its name when it has no title of its own", () => {
+  it("names the tool by its tidied name when it has no title of its own", () => {
     renderRequest(chartRequest({ title: "render_chart" }, false));
 
     expect(screen.getByTestId("approval-call-sentence")).toHaveTextContent(
-      /^render_chart in Charts$/,
+      /^Render chart in Charts$/,
     );
   });
 

@@ -45,27 +45,6 @@ pub fn tool_display_metadata(tool: &rmcp::model::Tool) -> ToolDisplayMetadata {
     }
 }
 
-/// The title the operator configured for an MCP tool, trimmed, and the
-/// frontend message id that translates it.
-fn configured_mcp_title(
-    config: &McpRuntimeConfig,
-    server_id: &str,
-    tool_name: &str,
-) -> Option<(String, String)> {
-    let title = config
-        .mcp_servers
-        .get(server_id)?
-        .tools
-        .get(tool_name)?
-        .title
-        .as_deref()?
-        .trim();
-    Some((
-        title.to_string(),
-        format!("mcp_servers.{server_id}.tools.{tool_name}.title"),
-    ))
-}
-
 /// The tool descriptor's display text, titled by the operator's configured
 /// title where one is set.
 fn mcp_tool_display_metadata(
@@ -74,13 +53,18 @@ fn mcp_tool_display_metadata(
     tool: &rmcp::model::Tool,
 ) -> ToolDisplayMetadata {
     let display = tool_display_metadata(tool);
-    match configured_mcp_title(config, server_id, &tool.name) {
-        Some((title, translation_id)) => ToolDisplayMetadata {
-            title,
-            title_translation_id: Some(translation_id),
-            ..display
-        },
-        None => display,
+    let Some(title) = config
+        .mcp_servers
+        .get(server_id)
+        .and_then(|server| server.tools.get(&*tool.name))
+        .and_then(|settings| settings.title.as_deref())
+    else {
+        return display;
+    };
+    ToolDisplayMetadata {
+        title: title.trim().to_string(),
+        title_translation_id: Some(format!("mcp_servers.{server_id}.tools.{}.title", tool.name)),
+        ..display
     }
 }
 
@@ -386,7 +370,7 @@ pub fn client_tool_identity_display(
         client_namespace: Some(config.namespace_or_default().to_string()),
         tool_name: None,
         label: None,
-        read_only: config.returns_reads(),
+        read_only: false,
         closed_world: false,
         plain_read: false,
     }
@@ -1097,15 +1081,14 @@ mod tests {
     }
 
     #[test]
-    fn client_tool_calls_carry_their_title_namespace_and_whether_they_only_read() {
+    fn client_tool_calls_carry_their_title_and_namespace_and_never_count_as_reads() {
         let arguments = serde_json::json!({"id": "1"});
         let plain = client_tool_call_display(&client_tool(serde_json::json!({})), &arguments);
         assert_eq!(plain.title, "get_x");
         assert_eq!(plain.title_translation_id, None);
         assert_eq!(plain.client_namespace.as_deref(), Some("desktop"));
         assert_eq!(plain.server_name, None);
-        assert!(plain.read_only);
-        assert!(!plain.closed_world && !plain.plain_read);
+        assert!(!plain.read_only && !plain.closed_world && !plain.plain_read);
         assert_eq!(plain.label, None);
         assert_eq!(
             plain,
@@ -1131,19 +1114,6 @@ mod tests {
             default_namespace.client_namespace.as_deref(),
             Some("client")
         );
-
-        for settings in [
-            serde_json::json!({"submission": {}}),
-            serde_json::json!({"called_by": "server", "requires_client_registration": true}),
-            serde_json::json!({"approval": "every_call"}),
-            serde_json::json!({"approval": "none"}),
-            serde_json::json!({"label": {"action": "update", "object_kind": "document"}}),
-            serde_json::json!({"client_actions": ["word.apply_document_plan"]}),
-        ] {
-            let display = client_tool_call_display(&client_tool(settings.clone()), &arguments);
-            assert!(!display.read_only, "{settings}");
-            assert_eq!(display.client_namespace.as_deref(), Some("desktop"));
-        }
     }
 
     #[test]

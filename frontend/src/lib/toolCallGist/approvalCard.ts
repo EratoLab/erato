@@ -28,6 +28,7 @@ export const approvalDisplayOf = (
     description: text(display.description),
     description_truncated: display.description_truncated === true,
     server_name: text(display.server_name),
+    client_namespace: text(display.client_namespace),
     label: display.label as ToolCallLabel | undefined,
   };
 };

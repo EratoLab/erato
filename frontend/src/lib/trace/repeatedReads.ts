@@ -5,7 +5,7 @@ type ToolStep = Extract<LogicalStep, { kind: "tool_use" }>;
 /** Consecutive reads of one tool, shown as one row "×N". */
 export type RepeatedReads = {
   kind: "repeated";
-  /** Derived from the first read, so it stays while the run grows. */
+  /** The React key, derived from the first read's. */
   key: string;
   steps: ToolStep[];
 };

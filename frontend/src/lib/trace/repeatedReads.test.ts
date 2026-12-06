@@ -68,10 +68,10 @@ describe("groupRepeatedReads", () => {
     ).toEqual(["tool_use", "tool_use", "tool_use"]);
   });
 
-  it("keeps its key while the run grows", () => {
-    const two = groupRepeatedReads([read("a"), read("b")], byTool);
-    const three = groupRepeatedReads([read("a"), read("b"), read("c")], byTool);
+  it("derives the merged row's key from its first read", () => {
+    const [row] = groupRepeatedReads([read("a"), read("b")], byTool);
+    const [first] = groupRepeatedReads([read("a")], byTool);
 
-    expect(two[0].key).toBe(three[0].key);
+    expect(row.key).toBe(`x-${first.key}`);
   });
 });

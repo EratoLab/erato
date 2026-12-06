@@ -4009,7 +4009,6 @@ msgid "chatInput.mentions.sectionHeader"
 msgstr "Assistenten"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Message/ApprovalReferent.tsx
 #: src/lib/toolCallGist/toolName.ts
 msgid "clientToolApproval.thisDevice"
 msgstr "Dieses Gerät"
@@ -12191,11 +12190,6 @@ msgstr "{failed, plural, one {# fehlgeschlagen} other {# fehlgeschlagen}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/TraceClusterHeader.tsx
-msgid "trace.summary.other.aria"
-msgstr "{count, plural, one {# weiterer Schritt} other {# weitere Schritte}}"
-
-#. js-lingui-explicit-id
-#: src/components/ui/Trace/TraceClusterHeader.tsx
 msgid "trace.summary.source.aria"
 msgstr "{count, plural, one {{name}: # Schritt} other {{name}: # Schritte}}"
 
@@ -12203,6 +12197,11 @@ msgstr "{count, plural, one {{name}: # Schritt} other {{name}: # Schritte}}"
 #: src/components/ui/Trace/TraceClusterHeader.tsx
 msgid "trace.summary.thinking.aria"
 msgstr "{count, plural, one {# Denkschritt} other {# Denkschritte}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.tool.aria"
+msgstr "{count, plural, one {# Werkzeugschritt} other {# Werkzeugschritte}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/TaskResultStep.tsx

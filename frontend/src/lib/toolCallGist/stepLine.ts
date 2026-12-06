@@ -22,19 +22,19 @@ export const titleBeatsGist = (part: Pick<ToolUse, "tool_name" | "display">) =>
   ownToolTitle(part) !== undefined;
 
 /**
- * The one plain line a running step shows, in its row's own order: Erato's
- * proposal, the gist, a delegation's title, then the tool's friendly name.
- * A gist waits until the input is complete, so partial input does not change
- * the line with every chunk.
+ * A step's row line as plain text, in the row's own order: Erato's proposal,
+ * the gist, a delegation's title, then the tool's friendly name. A gist waits
+ * until the input is complete, so partial input does not change a live line
+ * with every chunk.
  */
-export const liveStepLine = (part: ToolUse): string => {
+export const stepLine = (part: ToolUse, phase: "ask" | "done"): string => {
   const label = part.display?.label;
   const proposal = ownProposalOf(label, part.input);
-  if (proposal) return ownProposalLine(proposal, "ask");
+  if (proposal) return ownProposalLine(proposal, phase);
   if (part.status !== "preparing" && !titleBeatsGist(part)) {
     const gist = gistOf(label, part.input);
     const lead = gist?.items[0];
-    if (gist && lead) return gistPlainLine(gist, lead, "ask");
+    if (gist && lead) return gistPlainLine(gist, lead, phase);
   }
   if (isDelegationToolName(part.tool_name)) {
     const envelope = parseDelegationEnvelope(part.output);

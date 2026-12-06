@@ -40,9 +40,7 @@ const wordingOf = (
       ? (input as Record<string, unknown>)
       : {};
   const name =
-    textOf(display ? displayTitleOf(display) : undefined) ??
-    textOf(fields.name) ??
-    toolName;
+    textOf(displayTitleOf(display)) ?? textOf(fields.name) ?? toolName;
   if (toolName === CANCEL_REMINDER_TOOL_NAME) {
     // Worded as the reminder card's own Cancel asks it in the same chat.
     return {

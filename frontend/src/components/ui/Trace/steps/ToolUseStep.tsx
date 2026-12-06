@@ -50,7 +50,7 @@ import {
 import { toolDecisionLabel } from "@/lib/trace/toolDecisionLabel";
 
 import { SidecarLocalTraceSubtree } from "../SidecarLocalTraceSubtree";
-import { TraceStep } from "../TraceStep";
+import { TraceStep, TraceStepAside } from "../TraceStep";
 import { railIconFor } from "../icons";
 import { DelegationStep } from "./DelegationStep";
 import { notRunOf, refusedWithoutDecision } from "./ToolDecisionRow";
@@ -389,12 +389,7 @@ const PlainToolUseStep = ({
   );
   // With a decision, where it ran and who allowed it close the row instead.
   const server = decisionTag === undefined && source.length > 0 && (
-    <span
-      dir="auto"
-      className="pl-2 font-normal text-theme-fg-muted [unicode-bidi:isolate]"
-    >
-      {source.join(" · ")}
-    </span>
+    <TraceStepAside>{source.join(" · ")}</TraceStepAside>
   );
   const tag = decisionTag && (
     <p
@@ -500,13 +495,7 @@ const PlainToolUseStep = ({
             )}
             {counts === undefined && server}
             {progress && (
-              <span
-                dir="auto"
-                className="pl-2 font-normal text-theme-fg-muted [unicode-bidi:isolate]"
-                title={progress}
-              >
-                {progress}
-              </span>
+              <TraceStepAside title={progress}>{progress}</TraceStepAside>
             )}
           </>
         }

@@ -147,28 +147,42 @@ const renderTrace = (
 const header = () => screen.getAllByRole("button")[0];
 
 describe("Trace — repeated reads", () => {
-  it("merges a finished run of reads into one row, each read keeping its file", () => {
-    const reads = Array.from({ length: 14 }, (_, index) =>
-      call(`r${index}`, {
-        display: { ...READ },
-        output: { files: [{ fileId: `file-${index}` }] },
-      }),
-    );
-    renderTrace(reads, {
-      byCall: new Map(
-        reads.map((_, index) => [`r${index}`, [`file-${index}`]]),
-      ),
-    });
+  it("merges a finished run of reads into one row named like its reads", () => {
+    renderTrace(Array.from({ length: 14 }, (_, index) => read(`r${index}`)));
 
     const row = screen.getByTestId("trace-repeated-step");
     expect(row).toHaveTextContent("Get note");
     expect(row).toHaveTextContent("×14");
     expect(row).toHaveTextContent("14 calls");
-    const items = within(row).getAllByTestId("tool-call-item");
-    expect(items).toHaveLength(14);
+    expect(within(row).getAllByTestId("tool-call-item")).toHaveLength(14);
+  });
+
+  it("titles a merged run of labelled reads by their shared line", () => {
+    renderTrace([labelled("a", "Alpha"), labelled("b", "Alpha")]);
+
+    const row = screen.getByTestId("trace-repeated-step");
+    const [first] = within(row).getAllByTestId("tool-call-gist-line");
+    expect(first.textContent).not.toBe("");
+    expect(row.textContent.startsWith(first.textContent)).toBe(true);
+  });
+
+  it("keeps a read that returned files in its own row, with its files", () => {
+    const reads = ["a", "b", "c"].map((id) =>
+      call(id, {
+        display: { ...READ },
+        output: { files: [{ fileId: `file-${id}` }] },
+      }),
+    );
+    renderTrace(reads, {
+      byCall: new Map(["a", "b", "c"].map((id) => [id, [`file-${id}`]])),
+    });
+
+    expect(screen.queryByTestId("trace-repeated-step")).toBeNull();
+    const items = screen.getAllByTestId("tool-call-item");
+    expect(items).toHaveLength(3);
     items.forEach((item, index) => {
       expect(within(item).getByTestId("tool-call-files")).toHaveTextContent(
-        `file-${index}.md`,
+        `file-${"abc"[index]}.md`,
       );
     });
   });
@@ -188,18 +202,6 @@ describe("Trace — repeated reads", () => {
           result_details: {
             links: [{ uri: "https://notes.example/b" }],
           },
-        }),
-        read("c"),
-      ],
-      undefined,
-    ],
-    [
-      "on-device steps",
-      [
-        read("a"),
-        call("b", {
-          tool_name: "search_sidecar_mailbox",
-          display: { ...READ },
         }),
         read("c"),
       ],
@@ -297,7 +299,7 @@ describe("Trace — summary of a finished stretch", () => {
   it("counts a call without a known source under a nameless counter", () => {
     renderTrace([call("old", { tool_name: "get_sidecar_document" })]);
 
-    expect(header()).toHaveAccessibleName(/^1 other step 1 step$/);
+    expect(header()).toHaveAccessibleName(/^1 tool step$/);
   });
 
   it("counts a failed call, but not a denied one", () => {
@@ -331,6 +333,29 @@ describe("Trace — summary of a finished stretch", () => {
 
     const shown = screen.getByTitle(name);
     expect(shown).toHaveClass("truncate", "max-w-48", "min-w-0");
+  });
+
+  it("keeps each separator with the item after it, so rows never start with a dot", () => {
+    renderTrace(
+      [reasoning("Looking"), read("a"), read("b", { server_name: "Records" })],
+      { durationMs: 6_000 },
+    );
+
+    const summary = screen.getByTestId("trace-summary");
+    const items = [...summary.children];
+    expect(items).toHaveLength(5);
+    items.forEach((item, index) => {
+      expect(item).toHaveClass("whitespace-nowrap");
+      expect(item.firstElementChild?.textContent === "·").toBe(index > 0);
+    });
+  });
+
+  it("leaves out the total when one counter already says it", () => {
+    renderTrace([read("a"), read("b", { tool_name: "list_notes" })], {
+      durationMs: 6_000,
+    });
+
+    expect(header()).toHaveAccessibleName("Notes: 2 steps 6s");
   });
 });
 

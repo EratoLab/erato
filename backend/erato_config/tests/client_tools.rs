@@ -143,28 +143,3 @@ fn a_client_tool_title_with_a_bidi_control_is_rejected() {
 fn a_client_tool_title_over_128_bytes_is_rejected() {
     migrate_client_tool(&format!("title = '{}'", "a".repeat(129)));
 }
-
-#[test]
-fn only_plain_model_called_user_decision_tools_return_reads() {
-    let tool = |settings: serde_json::Value| -> ClientToolConfig {
-        let mut config = serde_json::json!({
-            "name": "get_x", "description": "Reads x.", "parameters": "{}"
-        });
-        config
-            .as_object_mut()
-            .unwrap()
-            .extend(settings.as_object().unwrap().clone());
-        serde_json::from_value(config).unwrap()
-    };
-    assert!(tool(serde_json::json!({})).returns_reads());
-    for settings in [
-        serde_json::json!({"submission": {}}),
-        serde_json::json!({"called_by": "server"}),
-        serde_json::json!({"approval": "every_call"}),
-        serde_json::json!({"approval": "none"}),
-        serde_json::json!({"label": {"action": "update", "object_kind": "document"}}),
-        serde_json::json!({"client_actions": ["word.apply_document_plan"]}),
-    ] {
-        assert!(!tool(settings.clone()).returns_reads(), "{settings}");
-    }
-}

@@ -3779,7 +3779,6 @@ msgid "chatInput.mentions.sectionHeader"
 msgstr "助手"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Message/ApprovalReferent.tsx
 #: src/lib/toolCallGist/toolName.ts
 msgid "clientToolApproval.thisDevice"
 msgstr "此设备"
@@ -11351,11 +11350,6 @@ msgstr "{failed, plural, =1 {# 个失败} other {# 个失败}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/TraceClusterHeader.tsx
-msgid "trace.summary.other.aria"
-msgstr "{count, plural, =1 {# 个其他步骤} other {# 个其他步骤}}"
-
-#. js-lingui-explicit-id
-#: src/components/ui/Trace/TraceClusterHeader.tsx
 msgid "trace.summary.source.aria"
 msgstr "{count, plural, =1 {{name}：# 个步骤} other {{name}：# 个步骤}}"
 
@@ -11363,6 +11357,11 @@ msgstr "{count, plural, =1 {{name}：# 个步骤} other {{name}：# 个步骤}}"
 #: src/components/ui/Trace/TraceClusterHeader.tsx
 msgid "trace.summary.thinking.aria"
 msgstr "{count, plural, =1 {# 个思考步骤} other {# 个思考步骤}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.tool.aria"
+msgstr "{count, plural, =1 {# 个工具步骤} other {# 个工具步骤}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/TaskResultStep.tsx

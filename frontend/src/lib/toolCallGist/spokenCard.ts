@@ -1666,14 +1666,7 @@ export const spokenApprovalFor = (
   if (call.child == null && !DESCRIBED_KINDS.includes(approvalKind)) {
     return { type: "pointer" };
   }
-  const title = call.display?.title;
-  const toolTitle =
-    title === undefined
-      ? call.tool_name
-      : displayTitleOf({
-          title,
-          title_translation_id: call.display?.title_translation_id,
-        });
+  const toolTitle = displayTitleOf(call.display, call.tool_name);
   return {
     type: "call",
     label: call.display?.label,

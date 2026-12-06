@@ -115,7 +115,7 @@ import { toolNameOfCall, waitingCallOf } from "./waitingCall";
 import type { RenderExplainAnswer } from "./MessageExplainCard";
 import type { ApprovalStopState } from "./approvalItems";
 import type { ChainedApplyOutcome } from "./chainedApplyOutcome";
-import type { TraceCluster, ToolDecision } from "../Trace/Trace";
+import type { ToolDecision } from "../Trace/Trace";
 import type { ToolCallFilesValue } from "@/components/ui/ToolCall/ToolCallFiles";
 import type { WordHistoryMessage } from "@/components/ui/WordReview/useWordHistoryMessage";
 import type { HostCardCodeBlockProps } from "@/config/componentRegistry";
@@ -2129,25 +2129,13 @@ export const MessageContent = memo(function MessageContent({
 
   // Parts that render nothing, so they never split a trace.
   const hiddenIndices = React.useMemo(() => {
-    const budgetRequestIds = new Set(
-      content.flatMap((part) =>
-        part.content_type === "tool_approval_request" &&
-        part.kind === "tool_call_limit"
-          ? [part.tool_call_id]
-          : [],
-      ),
-    );
     const hidden = new Set<number>();
     content.forEach((part, index) => {
       switch (part.content_type) {
-        case "tool_approval":
-        case "tool_rejection":
-          if (!budgetRequestIds.has(part.tool_call_id)) hidden.add(index);
-          return;
         case "tool_approval_request":
           if (
             part.kind !== "tool_call_limit" &&
-            approvalStops.get(index)?.resolution != null
+            (!messageId || approvalStops.get(index)?.resolution != null)
           ) {
             hidden.add(index);
           }
@@ -2161,6 +2149,16 @@ export const MessageContent = memo(function MessageContent({
         case "audio_file_pointer":
           if (spoken) hidden.add(index);
           return;
+        case "image_file_pointer":
+          if (
+            textReferencedEratoFileIds.has(part.file_upload_id) ||
+            chippedFileIds.has(part.file_upload_id)
+          ) {
+            hidden.add(index);
+          }
+          return;
+        case "tool_approval":
+        case "tool_rejection":
         case "text_file_pointer":
         case "compaction_marker":
         case "action_facet_marker":
@@ -2173,7 +2171,15 @@ export const MessageContent = memo(function MessageContent({
       }
     });
     return hidden;
-  }, [content, approvalStops, waitingCall, spoken]);
+  }, [
+    content,
+    messageId,
+    approvalStops,
+    waitingCall,
+    spoken,
+    textReferencedEratoFileIds,
+    chippedFileIds,
+  ]);
 
   // What a call draws after its trace, by the call's content index. The
   // trace keeps it in place by ending where such a call's stretch ends.
@@ -2211,31 +2217,37 @@ export const MessageContent = memo(function MessageContent({
     [afterCluster, submittedCards],
   );
 
+  const freshClusters = React.useMemo(
+    () =>
+      groupIntoTraceClusters(content, {
+        hidden: hiddenIndices,
+        pinned: pinnedTraceIndices,
+      }),
+    [content, hiddenIndices, pinnedTraceIndices],
+  );
+  const freshClusterParts = React.useMemo(
+    () =>
+      Object.fromEntries(
+        freshClusters.flatMap((cluster) =>
+          cluster.kind === "trace"
+            ? [[String(cluster.startIndex), cluster.parts]]
+            : [],
+        ),
+      ),
+    [freshClusters],
+  );
   // A finished stretch keeps its `parts` array across chunks, so its trace's
   // memos hold while a later stretch streams.
-  const previousClusters = React.useRef<TraceCluster[]>([]);
-  const clusters = React.useMemo(() => {
-    const next = groupIntoTraceClusters(content, {
-      hidden: hiddenIndices,
-      pinned: pinnedTraceIndices,
-    }).map((cluster) => {
-      if (cluster.kind !== "trace") return cluster;
-      const previous = previousClusters.current.find(
-        (candidate) =>
-          candidate.kind === "trace" &&
-          candidate.startIndex === cluster.startIndex,
-      );
-      return previous?.kind === "trace" &&
-        previous.parts.length === cluster.parts.length &&
-        previous.parts.every((part, index) =>
-          Object.is(part, cluster.parts[index]),
-        )
-        ? { ...cluster, parts: previous.parts }
-        : cluster;
-    });
-    previousClusters.current = next;
-    return next;
-  }, [content, hiddenIndices, pinnedTraceIndices]);
+  const clusterParts = useStableEntries(freshClusterParts, shallowEqual);
+  const clusters = React.useMemo(
+    () =>
+      freshClusters.map((cluster) =>
+        cluster.kind === "trace"
+          ? { ...cluster, parts: clusterParts[String(cluster.startIndex)] }
+          : cluster,
+      ),
+    [freshClusters, clusterParts],
+  );
 
   const unplacedCards = submittedCards.filter(
     ({ index }) =>

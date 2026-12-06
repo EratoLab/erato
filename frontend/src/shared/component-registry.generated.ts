@@ -605,6 +605,7 @@ export { TraceConnector } from "@/components/ui/Trace/TraceConnector";
 export { TraceDoneMarker } from "@/components/ui/Trace/TraceDoneMarker";
 export { TraceRailIcon } from "@/components/ui/Trace/TraceRailIcon";
 export { TraceStep } from "@/components/ui/Trace/TraceStep";
+export { TraceStepAside } from "@/components/ui/Trace/TraceStep";
 export { TraceThinkingPlaceholder } from "@/components/ui/Trace/TraceThinkingPlaceholder";
 export { isTraceablePart } from "@/components/ui/Trace/types";
 export type { BaseStepProps } from "@/components/ui/Trace/types";

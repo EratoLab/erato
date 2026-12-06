@@ -257,10 +257,7 @@ export function chainedApplyOutcomesOf(
     const title =
       textOf(shown?.title, MAX_SERVER_TEXT_CHARS) ??
       textOf(preview?.title, MAX_SERVER_TEXT_CHARS) ??
-      textOf(
-        call.display ? displayTitleOf(call.display) : undefined,
-        MAX_SERVER_TEXT_CHARS,
-      ) ??
+      textOf(displayTitleOf(call.display), MAX_SERVER_TEXT_CHARS) ??
       call.tool_name ??
       callId;
     const summary =

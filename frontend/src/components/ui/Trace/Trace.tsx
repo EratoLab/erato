@@ -1,5 +1,5 @@
 import { plural, t } from "@lingui/core/macro";
-import { memo, useMemo, useState } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 
 import { useActivityDisplay } from "@/hooks/useActivityDisplay";
 import {
@@ -7,17 +7,10 @@ import {
   parseDelegationEnvelope,
 } from "@/lib/delegation/delegationEnvelope";
 import { waitingForHostLabel } from "@/lib/delegation/delegationLabels";
-import { isSidecarTraceResultTool } from "@/lib/desktopSidecar/localTraceStore";
-import { gistOf } from "@/lib/toolCallGist/gist";
-import { gistPlainLine } from "@/lib/toolCallGist/gistLabels";
 import { resultLinkOf } from "@/lib/toolCallGist/resultLink";
 import { progressText } from "@/lib/toolCallGist/serverText";
-import { liveStepLine, titleBeatsGist } from "@/lib/toolCallGist/stepLine";
-import {
-  counterSourceOf,
-  friendlyToolName,
-  rowSourceName,
-} from "@/lib/toolCallGist/toolName";
+import { stepLine } from "@/lib/toolCallGist/stepLine";
+import { counterSourceOf, rowSourceName } from "@/lib/toolCallGist/toolName";
 import { groupRepeatedReads } from "@/lib/trace/repeatedReads";
 import {
   groupSubmissionSteps,
@@ -31,7 +24,7 @@ import { TraceClusterHeader } from "./TraceClusterHeader";
 import { TraceCollapse } from "./TraceCollapse";
 import { TraceConnector } from "./TraceConnector";
 import { TraceDoneMarker } from "./TraceDoneMarker";
-import { TraceStep } from "./TraceStep";
+import { TraceStep, TraceStepAside } from "./TraceStep";
 import { TraceThinkingPlaceholder } from "./TraceThinkingPlaceholder";
 import { parseReasoningSegments } from "./hooks/useReasoningSegments";
 import { useThinkingGap } from "./hooks/useThinkingGap";
@@ -48,6 +41,7 @@ import {
   type TraceablePart,
 } from "./types";
 import { approvalStopState } from "../Message/approvalItems";
+import { ToolCallFilesContext } from "../ToolCall/ToolCallFiles";
 
 import type { TraceSummary } from "./TraceClusterHeader";
 import type { SidecarReviewLink } from "@/lib/desktopSidecar/sidecarReviewLinks";
@@ -190,12 +184,13 @@ function liveActivityLabel(
 /**
  * What merges a finished read with the reads of the same tool next to it:
  * the tool and the line its row shows. `undefined` for a call that keeps its
- * own row, because it writes, carries a decision, links a result or shows
- * on-device steps.
+ * own row, because it writes, carries a decision, links a result or returned
+ * files.
  */
 const readMergeKey = (
   part: ToolUse & { content_type: "tool_use" },
   decisions: Record<string, ToolDecision>,
+  filesByCall: ReadonlyMap<string, readonly string[]> | undefined,
 ): string | undefined => {
   if (part.display?.read_only !== true) return undefined;
   const decision = decisionForStep(part, decisions);
@@ -206,18 +201,11 @@ const readMergeKey = (
       refusedWithoutDecision(part, decision),
     ) !== undefined ||
     resultLinkOf(part.result_details) !== undefined ||
-    isSidecarTraceResultTool(part.tool_name ?? undefined)
+    (filesByCall?.get(part.tool_call_id ?? "")?.length ?? 0) > 0
   ) {
     return undefined;
   }
-  const gist = titleBeatsGist(part)
-    ? undefined
-    : gistOf(part.display.label, part.input);
-  const lead = gist?.items[0];
-  return JSON.stringify([
-    part.tool_name ?? "",
-    gist && lead ? gistPlainLine(gist, lead, "done") : "",
-  ]);
+  return JSON.stringify([part.tool_name ?? "", stepLine(part, "done")]);
 };
 
 /** The counters a finished stretch's header shows. */
@@ -281,6 +269,7 @@ export const Trace = ({
   waitingCall,
 }: TraceProps) => {
   const [display] = useActivityDisplay();
+  const filesByCall = useContext(ToolCallFilesContext)?.byCall;
   const logicalSteps = useMemo(() => flattenToLogicalSteps(parts), [parts]);
   // Merged only once the message is finished, where the timeline remounts
   // anyway: a live row never turns into a growing "×N" row.
@@ -289,9 +278,9 @@ export const Trace = ({
       isStreaming
         ? logicalSteps
         : groupRepeatedReads(logicalSteps, (part) =>
-            readMergeKey(part, toolDecisions),
+            readMergeKey(part, toolDecisions, filesByCall),
           ),
-    [logicalSteps, isStreaming, toolDecisions],
+    [logicalSteps, isStreaming, toolDecisions, filesByCall],
   );
   const { maskReasoningText } = useTraceFeature();
   // Hooks must run on every render path. The gap detector is internally
@@ -315,7 +304,7 @@ export const Trace = ({
     collapsible && isTraceActive ? latestRunningStep(logicalSteps) : undefined;
   const latestTool = latest?.kind === "tool_use" ? latest.part : undefined;
   const latestLine = useMemo(
-    () => (latestTool ? liveStepLine(latestTool) : undefined),
+    () => (latestTool ? stepLine(latestTool, "ask") : undefined),
     [latestTool],
   );
 
@@ -621,11 +610,7 @@ const RepeatCount = ({ step }: { step: RepeatedReads }) => {
           message: plural(count, { one: "# call", other: "# calls" }),
         })}
       </span>
-      {source && (
-        <span dir="auto" className="pl-2 [unicode-bidi:isolate]">
-          {source}
-        </span>
-      )}
+      {source && <TraceStepAside>{source}</TraceStepAside>}
     </span>
   );
 };
@@ -724,7 +709,7 @@ const renderStep = (args: RenderStepArgs): ReactNode => {
     case "repeated":
       return (
         <GroupStep
-          title={friendlyToolName(args.step.steps[0].part)}
+          title={stepLine(args.step.steps[0].part, "done")}
           titleAfter={<RepeatCount step={args.step} />}
           testId="trace-repeated-step"
           status={args.status}
@@ -811,8 +796,10 @@ export const groupIntoTraceClusters = (
   let buffer: TraceablePart[] = [];
   let bufferStart = 0;
   let bufferEnd = 0;
-  // A pin arrives with a call's result, so joining only settled stretches
-  // keeps boundaries from moving back while the message streams.
+  // A pin arrives with a call's result, so a hidden part joins only a settled
+  // stretch: a stretch already drawn never splits when a pin lands. The price
+  // is that an unsettled stretch splits at hidden parts and may merge back
+  // once its calls settle without a pin.
   let bufferPinned = false;
   let bufferSettled = true;
 
