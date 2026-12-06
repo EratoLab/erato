@@ -105,9 +105,7 @@ beforeEach(() => {
     client_tool_file_approval: "ask",
   } as UserProfile);
   vi.mocked(fetchUpdateProfilePreferences).mockReset();
-  vi.mocked(fetchUpdateProfilePreferences).mockResolvedValue(
-    {} as UserProfile,
-  );
+  vi.mocked(fetchUpdateProfilePreferences).mockResolvedValue({} as UserProfile);
 });
 it("previews local bytes and returns only selected files", async () => {
   const create = vi

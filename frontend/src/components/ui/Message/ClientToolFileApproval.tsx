@@ -130,7 +130,9 @@ function ClientToolFileApprovalCard({
     decision: Exclude<ClientToolFileApproval, "ask">,
   ) => {
     const answer = (waiting: ClientToolFileApprovalRequest) =>
-      waiting.finish(decision === "always_allow" ? waiting.selected : new Set());
+      waiting.finish(
+        decision === "always_allow" ? waiting.selected : new Set(),
+      );
     setSaving(true);
     let saved = true;
     try {
