@@ -43,6 +43,7 @@ const plain: ComposerBarState = {
   dictationDisabled: false,
   add: ADD,
   files: [],
+  mentions: [],
   modes: [],
   notices: [],
   colors: COLORS.light,
@@ -288,6 +289,14 @@ export const COMPOSER_BAR_FIXTURES = {
       },
     ],
   }),
+  // Two assistants picked from the "@" list: a chip each, before the files.
+  mentioned: fixture({
+    mentions: [
+      { id: "assistant-research", name: "Research Helper" },
+      { id: "assistant-legal", name: "Contract Review" },
+    ],
+    files: [{ id: "f-1", filename: "Quarterly report.pdf", iconId: "Page" }],
+  }),
   readOnlyMode: fixture({
     modes: [
       {
@@ -393,6 +402,7 @@ export const COMPOSER_BAR_STATE_KEYS = everyValue<keyof ComposerBarState>()(
   "dictationDisabled",
   "add",
   "files",
+  "mentions",
   "modes",
   "notices",
   "queued",

@@ -194,6 +194,7 @@ import {
   detectMentionTrigger,
   mentionToken,
   pruneTrackedMentions,
+  removeMentionText,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
 import { appendBlockToDraft } from "@/utils/chat/markdownQuote";
@@ -2735,6 +2736,17 @@ export const ChatInput = ({
       .slice(0, MENTION_SUGGESTION_LIMIT);
   }, [mentionTrigger, mentionableAssistants, suggestedAssistants]);
 
+  // What the draft hands to now: the app's bar shows them as chips, and the
+  // lists on a phone tick them.
+  const turnMentions = useMemo(
+    () => resolveTurnMentions(message, mentionedAssistants),
+    [resolveTurnMentions, message, mentionedAssistants],
+  );
+  const chosenMentionIds = useMemo(
+    () => new Set(turnMentions.map((mention) => mention.id)),
+    [turnMentions],
+  );
+
   // The browse dialog is opened from the picker and keeps the in-progress
   // trigger alive, so that a pick there still replaces the typed fragment.
   const isMentionPickerOpen =
@@ -4350,6 +4362,7 @@ export const ChatInput = ({
             retrying: audioTranscriptionControls.retryingFileId === file.id,
             locked: audioTranscriptionControls.disabled,
           })),
+          mentions: turnMentions,
           modes: visibleComposerModes ?? [],
           notices: barNotices,
           queued: queuedMessage
@@ -4380,8 +4393,22 @@ export const ChatInput = ({
     barSendPending.current = false;
     sendFromBarRef.current();
   }, [message]);
+  // The (x) on a picked assistant's chip in the app's bar takes every `@Name`
+  // that stands for it out of the draft. Like a file chip's (x) it leaves the
+  // keyboard as it was: the caret goes to the bar without focusing it.
+  const removeMention = (id: string) => {
+    if (composeLocked) return;
+    const next = removeMentionText(message, mentionedAssistants, id);
+    if (!next) return;
+    setMentionedAssistants(next.tracked);
+    setMessage(next.text);
+    barRef.current?.placeCaret(next.text, next.caret);
+  };
   const barHandlers: ComposerBarHandlers = {
     text: (typed, selection) => {
+      setMentionedAssistants((tracked) =>
+        moveSelectedMentions(message, typed, selection.start, tracked),
+      );
       setMessage(typed);
       syncMentionTriggerAt(typed, selection.start);
     },
@@ -4419,9 +4446,14 @@ export const ChatInput = ({
         handleRemoveFileById(choice.file);
         return;
       }
-      const mode = choice
-        ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
-        : undefined;
+      if (choice && "mention" in choice) {
+        removeMention(choice.mention);
+        return;
+      }
+      const mode =
+        choice && "mode" in choice
+          ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
+          : undefined;
       if (mode && !mode.locked) mode.onEnd();
     },
     chipAction: (chipId) => {
@@ -4642,6 +4674,7 @@ export const ChatInput = ({
             assistants={mentionableAssistants}
             suggested={suggestedAssistants}
             descriptionDisplay={toolsMenuDescriptionDisplay}
+            chosenIds={chosenMentionIds}
             onSelect={insertAssistantMention}
           />
         )}
@@ -4710,6 +4743,7 @@ export const ChatInput = ({
                   }
                 }}
                 assistants={mentionMatches}
+                chosenIds={chosenMentionIds}
                 onSelect={insertAssistantMention}
                 onBrowse={() => setIsAssistantBrowserOpen(true)}
                 onRestoreFocus={focusInput}

@@ -58,7 +58,7 @@ export interface Bar {
   status?: Text;
   add?: Add;
   /**
-   * What goes with the next message, above the field: files, and the modes it runs in. Each id once.
+   * What goes with the next message, above the field: the assistants it is handed to, files, and the modes it runs in. Each id once.
    */
   chips?: Chip[];
   /**

@@ -3893,6 +3893,11 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "Wait for the answer"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/AssistantPickRowParts.tsx
+msgid "chatInput.mentions.alreadyMentioned"
+msgstr "Already mentioned"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantMentionPopover.tsx
 msgid "chatInput.mentions.browse"
 msgstr "Browse assistants…"
