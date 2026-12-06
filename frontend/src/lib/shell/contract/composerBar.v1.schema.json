@@ -533,10 +533,7 @@
         "text": { "$ref": "#/$defs/Typed" },
         "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
         "selection": { "$ref": "#/$defs/Selection" },
-        "highlights": {
-          "description": "From version 4.",
-          "$ref": "#/$defs/Highlights"
-        }
+        "highlights": { "$ref": "#/$defs/Highlights" }
       }
     },
     "SetHighlightsParams": {

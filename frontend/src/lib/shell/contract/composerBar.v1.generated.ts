@@ -28,16 +28,9 @@ export type Request =
  */
 export type Typed = string;
 /**
- * From version 4.
- */
-export type Highlights = {
-  start: number;
-  end: number;
-}[];
-/**
  * From version 4: parts of the field's text drawn highlighted, as the page's composer shows a picked assistant's `@Name`, in UTF-16 code units as a JavaScript string counts them. Only drawn: a highlight takes no tap and sends no event. They come in text order, none empty, none overlapping another, each within the text; the schema cannot say all of that, and an app refuses a call that breaks it as malformed, text and all. While the person types, the app moves each with its text and drops one whose text or edges were typed into (a letter, digit or `_` right after it, anything but whitespace right before it), as the page's composer drops a mention; the page's next `setHighlights` has the last word. A `setText` without highlights, or `hide`, takes them all away.
  */
-export type Highlights1 = {
+export type Highlights = {
   start: number;
   end: number;
 }[];
@@ -270,7 +263,7 @@ export interface SetHighlightsRequest {
 export interface SetHighlightsParams {
   text: Typed;
   draftId: Id;
-  highlights: Highlights1;
+  highlights: Highlights;
 }
 /**
  * Puts the caret in the bar's field, which brings up the keyboard.

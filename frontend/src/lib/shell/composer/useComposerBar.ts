@@ -386,7 +386,10 @@ export function useComposerBar({
       if (drawn && field.current?.text === text) {
         const send = () => {
           const { draftId, text: held, marks } = latest.current;
-          const sent = marks && held === text ? { text, draftId, marks } : null;
+          // Deferred, the page may have moved on to other text; its commit
+          // has sent that.
+          if (marks && held !== text) return;
+          const sent = marks ? { text, draftId, marks } : null;
           sendMarked(
             () =>
               requestComposerBar(shell, COMPOSER_BAR_METHOD.setText, {
