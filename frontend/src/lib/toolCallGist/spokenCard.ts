@@ -13,6 +13,7 @@ import {
 } from "./spokenNames";
 import { spokenReadFactsOf, spokenReadPieces } from "./spokenRead";
 import { earValue } from "./spokenValues";
+import { displayTitleOf } from "./toolName";
 
 import type {
   ChangeEffect,
@@ -1653,6 +1654,7 @@ export const spokenApprovalFor = (
     input: unknown;
     display?: {
       title?: string;
+      title_translation_id?: string;
       description?: string | null;
       server_name?: string | null;
       label?: ToolCallLabel;
@@ -1664,7 +1666,14 @@ export const spokenApprovalFor = (
   if (call.child == null && !DESCRIBED_KINDS.includes(approvalKind)) {
     return { type: "pointer" };
   }
-  const toolTitle = call.display?.title ?? call.tool_name;
+  const title = call.display?.title;
+  const toolTitle =
+    title === undefined
+      ? call.tool_name
+      : displayTitleOf({
+          title,
+          title_translation_id: call.display?.title_translation_id,
+        });
   return {
     type: "call",
     label: call.display?.label,

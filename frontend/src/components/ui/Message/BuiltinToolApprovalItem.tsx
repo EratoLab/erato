@@ -4,6 +4,7 @@ import {
   CANCEL_REMINDER_TOOL_NAME,
   CREATE_REMINDER_TOOL_NAME,
 } from "@/components/ui/Scheduled/reminderConfirmation";
+import { displayTitleOf } from "@/lib/toolCallGist/toolName";
 
 import { ActionConfirmationCard } from "./ActionConfirmationCard";
 
@@ -38,7 +39,10 @@ const wordingOf = (
     typeof input === "object" && input !== null
       ? (input as Record<string, unknown>)
       : {};
-  const name = textOf(display?.title) ?? textOf(fields.name) ?? toolName;
+  const name =
+    textOf(display ? displayTitleOf(display) : undefined) ??
+    textOf(fields.name) ??
+    toolName;
   if (toolName === CANCEL_REMINDER_TOOL_NAME) {
     // Worded as the reminder card's own Cancel asks it in the same chat.
     return {

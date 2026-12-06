@@ -22,6 +22,7 @@ import {
   gistPlainLine,
   toolCallSentence,
 } from "@/lib/toolCallGist/gistLabels";
+import { displayTitleOf } from "@/lib/toolCallGist/toolName";
 
 import { renderTree } from "./hostTree";
 import { setNumberLanguage } from "./polyfills";
@@ -157,7 +158,11 @@ export const approvalItem = (
   const server = display?.server_name ?? serverId;
   return {
     kind: referent.errors.length > 0 ? "legacy" : card.kind,
-    summary: summaryOf(card, display?.title ?? request.toolName, server),
+    summary: summaryOf(
+      card,
+      display ? displayTitleOf(display) : request.toolName,
+      server,
+    ),
     referent: referent.elements,
     question: toolQuestion(server),
     facts: toolFactsLine({

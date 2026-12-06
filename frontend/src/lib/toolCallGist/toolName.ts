@@ -1,6 +1,13 @@
+import { t } from "@lingui/core/macro";
+
+import { getOptionalTranslation } from "@/hooks/i18n";
+
 import { isRecord } from "./serverText";
 
-import type { ToolUse } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type {
+  ToolDisplayMetadata,
+  ToolUse,
+} from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 /**
  * The tool a call ran, as its server names it. The model calls an MCP tool
@@ -17,4 +24,104 @@ export const shownToolName = (
       ? display.tool_name
       : "";
   return own.length > 0 ? own : (part.tool_name ?? "");
+};
+
+/** A machine name's words: split on `_`, `-` and whitespace. */
+export const toolNameWords = (name: string): string =>
+  name
+    .split(/[_\-\s]+/)
+    .filter((word) => word.length > 0)
+    .join(" ");
+
+/**
+ * A machine name as words with a capital first letter, the rule the backend
+ * names an MCP server by when it has no display name (`tidy_mcp_server_id`).
+ */
+export const tidyToolName = (name: string): string => {
+  const words = toolNameWords(name);
+  return words.length > 0
+    ? words.charAt(0).toUpperCase() + words.slice(1)
+    : name;
+};
+
+const textOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim().length > 0 ? value : undefined;
+
+/** A display's title, translated when the operator configured it. */
+export const displayTitleOf = (
+  display: Pick<ToolDisplayMetadata, "title" | "title_translation_id">,
+): string => {
+  const id = display.title_translation_id;
+  return (id ? getOptionalTranslation(id) : null) ?? display.title;
+};
+
+type NamedPart = Pick<ToolUse, "tool_name" | "display">;
+
+/** The title a call's tool has of its own, when it says more than its name. */
+export const ownToolTitle = (part: NamedPart): string | undefined => {
+  const display: unknown = part.display;
+  if (!isRecord(display) || textOf(display.title) === undefined) {
+    return undefined;
+  }
+  const title = textOf(
+    displayTitleOf(display as Pick<ToolDisplayMetadata, "title">),
+  );
+  return title !== undefined && title !== shownToolName(part)
+    ? title
+    : undefined;
+};
+
+/** The name a step shows for its tool; empty when the call names none. */
+export const friendlyToolName = (part: NamedPart): string => {
+  const name = shownToolName(part);
+  return ownToolTitle(part) ?? (name ? tidyToolName(name) : "");
+};
+
+const clientNamespaceOf = (part: NamedPart): string | undefined => {
+  const display: unknown = part.display;
+  return isRecord(display) ? textOf(display.client_namespace) : undefined;
+};
+
+/** The name content gives a client tool's namespace, if any. */
+export const clientSourceName = (part: NamedPart): string | undefined => {
+  const namespace = clientNamespaceOf(part);
+  return namespace === undefined
+    ? undefined
+    : (getOptionalTranslation(
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- catalog id
+        `client_tools.namespaces.${namespace}.display_name`,
+      ) ?? undefined);
+};
+
+const serverNameOf = (part: NamedPart): string | undefined => {
+  const display: unknown = part.display;
+  return isRecord(display) ? textOf(display.server_name) : undefined;
+};
+
+/** The source a step's row names: its MCP server, or its client tools' name. */
+export const rowSourceName = (part: NamedPart): string | undefined =>
+  serverNameOf(part) ?? clientSourceName(part);
+
+export type ToolSourceKind = "mcp" | "client" | "other";
+
+export type CounterSource =
+  | { kind: "mcp" | "client"; name: string }
+  | { kind: "other"; name?: undefined };
+
+/**
+ * Where a summary counts a call. Erato's own tools, delegations and client
+ * calls stored without a display have no source to name.
+ */
+export const counterSourceOf = (part: NamedPart): CounterSource => {
+  const server = serverNameOf(part);
+  if (server !== undefined) return { kind: "mcp", name: server };
+  if (clientNamespaceOf(part) !== undefined) {
+    return {
+      kind: "client",
+      name:
+        clientSourceName(part) ??
+        t({ id: "clientToolApproval.thisDevice", message: "This device" }),
+    };
+  }
+  return { kind: "other" };
 };

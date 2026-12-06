@@ -1,6 +1,8 @@
+import { i18n } from "@lingui/core";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApprovalToolHeading } from "@/components/ui/Message/ApprovalToolHeading";
 import {
   recordSidecarLocalTrace,
   useSidecarLocalTraceStore,
@@ -60,7 +62,7 @@ describe("ToolUseStep sidecar trace", () => {
     expect(screen.getByText("Preparing")).toBeInTheDocument();
     const input = screen.getByText(/Input Parameters/i);
     expect(isFolded(input)).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /submit_draft/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit draft/ }));
     expect(isFolded(input)).toBe(false);
     expect(
       screen.getByText('{"title":"Hel', { exact: false }),
@@ -103,7 +105,7 @@ describe("ToolUseStep sidecar trace", () => {
     expect(isFolded(trace)).toBe(false);
 
     const toolToggle = screen.getByRole("button", {
-      name: /search_sidecar_mailbox/,
+      name: /Search sidecar mailbox/,
     });
     fireEvent.click(toolToggle);
     expect(isFolded(trace)).toBe(true);
@@ -173,7 +175,7 @@ describe("ToolUseStep sidecar trace", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: /create_record/ }),
+      screen.getByRole("button", { name: /Create record/ }),
     ).toHaveTextContent("Dynamics 365");
   });
 
@@ -194,7 +196,7 @@ describe("ToolUseStep sidecar trace", () => {
 
     const input = screen.getByText(/Input Parameters/i);
     expect(isFolded(input)).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /some_server_tool/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Some server tool/ }));
     expect(isFolded(input)).toBe(false);
   });
 });
@@ -453,7 +455,7 @@ describe("ToolUseStep decision row", () => {
     expect(decisionRow()).toHaveClass("text-xs", "text-theme-fg-muted");
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.queryByText("Approved")).not.toBeInTheDocument();
-    const title = screen.getByRole("button", { name: /create_record/ });
+    const title = screen.getByRole("button", { name: /Create record/ });
     // The server is named once, at the end, not in the title too.
     expect(title).not.toHaveTextContent("Dynamics 365");
     expect(title.compareDocumentPosition(decisionRow() as HTMLElement)).toBe(
@@ -699,7 +701,7 @@ describe("ToolUseStep decision row", () => {
 
     expect(decisionRow()).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /create_record/ }),
+      screen.getByRole("button", { name: /Create record/ }),
     ).toBeInTheDocument();
   });
 });
@@ -1103,7 +1105,7 @@ describe("ToolUseStep gist row", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: /update_page/ }),
+      screen.getByRole("button", { name: /Update page/ }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("tool-call-gist-line")).toBeNull();
   });
@@ -1135,7 +1137,7 @@ describe("ToolUseStep gist row", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: /update_page/ }),
+      screen.getByRole("button", { name: /Update page/ }),
     ).toHaveTextContent("Records");
     expect(screen.queryByTestId("tool-call-gist-line")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
@@ -1157,7 +1159,7 @@ describe("ToolUseStep gist row", () => {
     expect(message.textContent.endsWith("…")).toBe(true);
   });
 
-  it("shows a generic label's call by its tool name, as before", () => {
+  it("shows a generic label's call by its tool's title, naming the tool in its details", () => {
     labelled({
       display: {
         title: "Update page",
@@ -1168,11 +1170,13 @@ describe("ToolUseStep gist row", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: /update_page/ }),
+      screen.getByRole("button", { name: /Update page/ }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("tool-call-gist-line")).toBeNull();
     expect(screen.queryByTestId("tool-call-gist-values")).toBeNull();
-    expect(screen.queryByTestId("tool-call-identity")).toBeNull();
+    expect(screen.getByTestId("tool-call-identity")).toHaveTextContent(
+      "update_page",
+    );
   });
 });
 
@@ -1343,16 +1347,16 @@ describe("ToolUseStep proposal row", () => {
     );
   });
 
-  it("shows an old row without a label by its tool name, as before", () => {
+  it("shows an old row without a label by its tidied tool name", () => {
     proposal({ display: undefined });
 
     expect(
-      screen.getByRole("button", {
-        name: new RegExp(WORD_SUBMIT_COMMENT_CHANGES_TOOL),
-      }),
+      screen.getByRole("button", { name: /Word submit comment changes/ }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("tool-call-proposal-line")).toBeNull();
-    expect(screen.queryByTestId("tool-call-identity")).toBeNull();
+    expect(screen.getByTestId("tool-call-identity")).toHaveTextContent(
+      WORD_SUBMIT_COMMENT_CHANGES_TOOL,
+    );
   });
 });
 
@@ -1444,18 +1448,53 @@ describe("ToolUseStep plain line", () => {
     expect(screen.queryByTestId("tool-call-gist-values")).toBeNull();
   });
 
+  it("shows a tool without a title of its own by its tidied name", () => {
+    step({ ...READ_DISPLAY, title: "render_chart" });
+
+    expect(screen.getByTestId("tool-call-plain-line")).toHaveTextContent(
+      /^Render chart$/,
+    );
+    expect(screen.getByTestId("tool-call-identity")).toHaveTextContent(
+      "render_chart",
+    );
+  });
+
   it.each([
-    ["a tool without a title of its own", { title: "render_chart" }],
     ["an open-world read", { closed_world: undefined }],
     ["a closed-world write", { read_only: undefined }],
     ["flags that are not true", { read_only: "yes", closed_world: 1 }],
-  ])("keeps the row's own line for %s", (_case, overrides) => {
+  ])("shows the tool's own title for %s", (_case, overrides) => {
     step({ ...READ_DISPLAY, ...overrides });
 
+    expect(screen.getByTestId("tool-call-plain-line")).toHaveTextContent(
+      /^Create chart$/,
+    );
+    expect(screen.getByTestId("tool-call-identity")).toHaveTextContent(
+      "render_chart",
+    );
+  });
+
+  it("lets a gist win over the title of an open-world read", () => {
+    step({
+      ...READ_DISPLAY,
+      closed_world: undefined,
+      label: {
+        action: "create",
+        object_kind: "page",
+        source: "rules",
+        items: [
+          {
+            title: {
+              pointer: "/spec",
+              values: [{ path: "/spec", text: "Revenue" }],
+            },
+          },
+        ],
+      },
+    });
+
+    expect(screen.getByTestId("tool-call-gist-line")).toBeInTheDocument();
     expect(screen.queryByTestId("tool-call-plain-line")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /render_chart/ }),
-    ).toBeInTheDocument();
   });
 
   it("keeps a decision the user took beside the plain line", () => {
@@ -1518,11 +1557,11 @@ describe("ToolUseStep with a qualified tool name", () => {
       />,
     );
 
-  it("shows an unlabelled call by the tool's own name and its server", () => {
+  it("shows an unlabelled call by its tool's title and its server", () => {
     qualified({ title: "Search records" });
 
-    const toggle = screen.getByRole("button", { name: /search/ });
-    expect(toggle).toHaveTextContent(/^search\s*CRM EU/);
+    const toggle = screen.getByRole("button", { name: /Search records/ });
+    expect(toggle).toHaveTextContent(/^Search records\s*CRM EU/);
     expect(toggle).not.toHaveTextContent("crm_eu__search");
     // The test handle keeps the name the call was made by.
     expect(screen.getByTestId("tool-call-item")).toHaveAttribute(
@@ -1531,16 +1570,15 @@ describe("ToolUseStep with a qualified tool name", () => {
     );
   });
 
-  it("keeps the row's own line for a read-only, closed-world tool without a title", () => {
+  it("shows a read-only, closed-world tool without a title by its tidied name", () => {
     qualified({ title: "search", read_only: true, closed_world: true });
 
-    expect(screen.queryByTestId("tool-call-plain-line")).toBeNull();
-    expect(screen.getByRole("button", { name: /search/ })).toHaveTextContent(
-      /^search\s*CRM EU/,
+    expect(screen.getByRole("button", { name: /Search/ })).toHaveTextContent(
+      /^Search\s*CRM EU/,
     );
   });
 
-  it("keeps the tool's own name when the label cannot be read at all", () => {
+  it("keeps the tool's title when the label cannot be read at all", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const label = { action: "read", object_kind: "record", source: "rules" };
     Object.defineProperty(label, "items", {
@@ -1550,9 +1588,86 @@ describe("ToolUseStep with a qualified tool name", () => {
     });
     qualified({ title: "Search records", label });
 
-    const toggle = screen.getByRole("button", { name: /search/ });
-    expect(toggle).toHaveTextContent(/^search\s*CRM EU/);
+    const toggle = screen.getByRole("button", { name: /Search records/ });
+    expect(toggle).toHaveTextContent(/^Search records\s*CRM EU/);
     expect(toggle).not.toHaveTextContent("crm_eu__search");
     vi.restoreAllMocks();
+  });
+});
+
+describe("ToolUseStep configured titles and client sources", () => {
+  const TITLE_ID = "client_tools.desktop/get_sidecar_document.title";
+  const SOURCE_ID = "client_tools.namespaces.desktop.display_name";
+
+  afterEach(() => {
+    // `load` merges into the catalog, so added entries are blanked again.
+    i18n.load(i18n.locale, { [TITLE_ID]: "", [SOURCE_ID]: "" });
+  });
+
+  const clientDisplay = (extra: Record<string, unknown> = {}) =>
+    ({
+      title: "get_sidecar_document",
+      description_truncated: false,
+      client_namespace: "desktop",
+      read_only: true,
+      ...extra,
+    }) as ToolUse["display"];
+  const step = (display: ToolUse["display"]) =>
+    render(
+      <ToolUseStep
+        part={{
+          ...PART,
+          tool_call_id: "call-doc",
+          tool_name: "get_sidecar_document",
+          status: "success",
+          output: { ok: true } as unknown as ToolUse["output"],
+          display,
+        }}
+        status="done"
+        isStreaming={false}
+        isCollapsed={false}
+        isLastStep
+      />,
+    );
+
+  it("shows the translation of a configured title, on the row and the approval heading", () => {
+    i18n.load(i18n.locale, { [TITLE_ID]: "Read a document" });
+    const display = clientDisplay({
+      title: "Get document",
+      title_translation_id: TITLE_ID,
+    });
+    step(display);
+
+    expect(screen.getByTestId("tool-call-plain-line")).toHaveTextContent(
+      /^Read a document$/,
+    );
+    render(
+      <ApprovalToolHeading
+        toolName="get_sidecar_document"
+        display={display}
+        icon={null}
+        source={null}
+      />,
+    );
+    expect(screen.getAllByText("Read a document")).toHaveLength(2);
+  });
+
+  it("shows a client tool without a title of its own by its tidied name and no source", () => {
+    step(clientDisplay());
+
+    const toggle = screen.getByRole("button", { name: /Get sidecar document/ });
+    expect(toggle).toHaveTextContent(/^Get sidecar document$/);
+  });
+
+  it("names a client tool's source where content names its namespace", () => {
+    i18n.load(i18n.locale, { [SOURCE_ID]: "Desktop app" });
+    step(clientDisplay());
+
+    expect(
+      screen.getByRole("button", { name: /Get sidecar document/ }),
+    ).toHaveTextContent(/^Get sidecar document\s*Desktop app$/);
+    expect(screen.getByTestId("tool-call-identity")).toHaveTextContent(
+      "Desktop app",
+    );
   });
 });

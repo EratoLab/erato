@@ -41,6 +41,13 @@ export const refusedWithoutDecision = (
   );
 };
 
+/** A denied or refused call never ran: its decision tag says so. */
+export const notRunOf = (
+  part: ToolUse,
+  decision: ToolDecision | undefined,
+): boolean =>
+  decision?.status === "denied" || refusedWithoutDecision(part, decision);
+
 const TONE_ICON: Record<ToolDecisionTone, () => ReactNode> = {
   allowed: () => <ShieldCheckIcon className={ICON_CLASS} />,
   denied: () => <ShieldXmarkIcon className={ICON_CLASS} />,
