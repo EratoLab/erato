@@ -8,6 +8,11 @@ import { ROW_MENU_FIXTURES } from "./__fixtures__/rowMenu.fixtures";
 import { describeAccountMenu } from "./describeAccountMenu";
 import { describeAddMenu, toolChoice } from "./describeAddMenu";
 import {
+  EFFORT_SECTION_ID,
+  describeEffortMenu,
+  effortChoice,
+} from "./describeEffortMenu";
+import {
   applyFilterMenuChoice,
   describeFilterMenu,
   filterMenuChoice,
@@ -242,6 +247,75 @@ describe("describeModelMenu", () => {
         descriptions: true,
       })[0].disabled,
     ).toBe(true);
+  });
+});
+
+describe("describeEffortMenu", () => {
+  const effort = MODEL_MENU_FIXTURES.withEffort.effort!;
+
+  it("offers the default and each level the model has, as one choice", () => {
+    const section = describeEffortMenu(effort)!;
+    expect(section).toMatchObject({
+      id: EFFORT_SECTION_ID,
+      inline: true,
+      label: "Reasoning effort",
+      selection: "single",
+    });
+    expect(
+      section.children?.map(({ label, subtitle, state }) => ({
+        label,
+        subtitle,
+        state,
+      })),
+    ).toEqual([
+      { label: "Default", subtitle: "Low", state: "on" },
+      { label: "None", subtitle: undefined, state: "off" },
+      { label: "Low", subtitle: undefined, state: "off" },
+      { label: "High", subtitle: undefined, state: "off" },
+    ]);
+    expect(section.children?.map((entry) => effortChoice(entry.id))).toEqual([
+      { effort: null },
+      { effort: "none" },
+      { effort: "low" },
+      { effort: "high" },
+    ]);
+  });
+
+  it("ticks the picked level and names a tool's effort as the default", () => {
+    const section = describeEffortMenu({
+      ...effort,
+      value: "high",
+      toolDefault: "none",
+    })!;
+    expect(section.children?.[0]).toMatchObject({
+      subtitle: "None",
+      state: "off",
+    });
+    expect(section.children?.find((entry) => entry.state === "on")?.label).toBe(
+      "High",
+    );
+  });
+
+  it("offers nothing for a model without levels, and waits while loading", () => {
+    expect(
+      describeEffortMenu({
+        ...effort,
+        model: { ...effort.model, reasoning_effort_options: [] },
+      }),
+    ).toBeNull();
+    expect(
+      describeEffortMenu({ ...effort, ready: false })?.children?.every(
+        (entry) => entry.disabled,
+      ),
+    ).toBe(true);
+    expect(effortChoice("model:effort:high")).toBeUndefined();
+    expect(effortChoice("effort:extreme")).toBeUndefined();
+  });
+
+  it('follows the models in the "+" menu', () => {
+    const entries = describeAddMenu(ADD_MENU_FIXTURES.modelsWithEffort)!;
+    expect(entries.at(-1)?.id).toBe(EFFORT_SECTION_ID);
+    expect(findMenuEntry(entries, "effort:high")?.state).toBe("on");
   });
 });
 

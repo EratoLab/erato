@@ -233,6 +233,7 @@ export {
   type SidebarNavigationItemProps,
 } from "@/components/ui/Chat/SidebarNavigationItem";
 export type { ChatTopLeftAccessoryProps } from "@/components/ui/Chat/ChatTopLeftAccessory";
+export type { ChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 export { AttachmentNotice } from "@/components/ui/FileUpload/AttachmentNotice";
 export type { AttachmentNoticeProps } from "@/components/ui/FileUpload/AttachmentNotice";
 export { FilePreviewButton } from "@/components/ui/FileUpload/FilePreviewButton";
@@ -803,7 +804,6 @@ export type {
   MessageReadAloudFacts,
 } from "@/types/message-controls";
 export type { ChatInputControlsHandle } from "@/components/ui/Chat/ChatInputControlsContext";
-export type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 export type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
 export type { AssistantMention } from "@/utils/chat/assistantMentions";
 export type { DelegationRunMode } from "@/lib/generated/v1betaApi/v1betaApiSchemas";

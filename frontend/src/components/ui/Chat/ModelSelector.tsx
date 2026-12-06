@@ -8,6 +8,11 @@ import { t } from "@lingui/core/macro";
 import { useId, useMemo, useState } from "react";
 
 import {
+  describeEffortMenu,
+  effortChoice,
+  effortLabel,
+} from "@/lib/shell/menus/describeEffortMenu";
+import {
   describeModelMenu,
   modelChoice,
   modelDescription,
@@ -16,16 +21,12 @@ import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
 import { DropdownMenu } from "../Controls/DropdownMenu";
 import { ChevronDownIcon, ResolvedIcon } from "../icons";
-import {
-  ReasoningModelPicker,
-  type EffortControls,
-} from "./ReasoningModelPicker";
 
 import type { DropdownMenuItem } from "../Controls/DropdownMenu";
+import type { ChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 import type { ChatModel } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 interface ModelSelectorProps {
-  effortControls?: EffortControls;
   /** Array of available models to choose from */
   availableModels: ChatModel[];
   /** Currently selected model */
@@ -47,6 +48,11 @@ interface ModelSelectorProps {
    * layout) so the menu opens flush-left instead of clipping.
    */
   align?: "left" | "right";
+  /**
+   * The selected model's reasoning effort, offered as a section below the
+   * models when that model has levels to choose from.
+   */
+  reasoningEffort?: ChatReasoningEffort;
 }
 
 const modelOfEntry = (models: readonly ChatModel[], itemId: string) =>
@@ -98,7 +104,6 @@ export function ModelSelectorOptionContent({
 
 export const ModelSelector = ({
   availableModels,
-  effortControls,
   selectedModel,
   onModelChange,
   allowNoSelection = false,
@@ -106,6 +111,7 @@ export const ModelSelector = ({
   disabled = false,
   className = "",
   align = "right",
+  reasoningEffort,
 }: ModelSelectorProps) => {
   // Keep this marker so Lingui extracts the dynamic model description keys.
   const _modelDescriptionMarker = t`chat_models.<chat-provider-id>.description`;
@@ -133,6 +139,12 @@ export const ModelSelector = ({
       ),
     [availableModels, selectedModel, disabled],
   );
+  const effortMenu = reasoningEffort?.menu;
+  const effortSection = useMemo(
+    () => (effortMenu ? describeEffortMenu(effortMenu) : null),
+    [effortMenu],
+  );
+  const chooseEffort = reasoningEffort?.choose;
   // The rows and their ticks are the description's; each draws its model as
   // the picker does, from the fields the description reads too.
   const dropdownItems: DropdownMenuItem[] = useMemo(() => {
@@ -153,6 +165,21 @@ export const ModelSelector = ({
       ];
     });
 
+    (effortSection?.children ?? []).forEach((entry, index) => {
+      const choice = effortChoice(entry.id);
+      if (!choice) return;
+      items.push({
+        id: entry.id,
+        label: entry.label,
+        description: entry.subtitle,
+        checked: entry.state === "on",
+        disabled: entry.disabled,
+        testId: `model-selector-${entry.id.replace(":", "-")}`,
+        onClick: () => chooseEffort?.(choice.effort),
+        ...(index === 0 ? { sectionHeader: effortSection?.label } : {}),
+      });
+    });
+
     if (allowNoSelection) {
       items.unshift({
         label: (
@@ -169,6 +196,8 @@ export const ModelSelector = ({
   }, [
     allowNoSelection,
     availableModels,
+    chooseEffort,
+    effortSection,
     entries,
     noneLabel,
     onClearSelection,
@@ -183,10 +212,14 @@ export const ModelSelector = ({
     mode: "attach",
     // "No default model" is a row the description does not have.
     entries:
-      effortControls || allowNoSelection || availableModels.length < 2
+      allowNoSelection || (availableModels.length < 2 && !effortSection)
         ? null
-        : entries,
+        : effortSection
+          ? [...entries, effortSection]
+          : entries,
     onChoose: (itemId) => {
+      const choice = effortChoice(itemId);
+      if (choice) return chooseEffort?.(choice.effort);
       const chosen = modelOfEntry(availableModels, itemId);
       if (chosen) onModelChange(chosen);
     },
@@ -197,21 +230,8 @@ export const ModelSelector = ({
     return null;
   }
 
-  if (effortControls)
-    return (
-      <ReasoningModelPicker
-        models={availableModels}
-        selected={selectedModel}
-        controls={effortControls}
-        select={onModelChange}
-        disabled={disabled}
-        align={align}
-        className={className}
-      />
-    );
-
   // If only one model available, show read-only display
-  if (availableModels.length === 1 && !allowNoSelection) {
+  if (availableModels.length === 1 && !allowNoSelection && !effortSection) {
     const singleModel = availableModels[0];
     return (
       <div
@@ -227,6 +247,8 @@ export const ModelSelector = ({
   const displayName =
     selectedModel?.model_display_name ??
     (allowNoSelection ? noneLabel : t`Loading...`);
+  // Only a level the person picked shows; the default stays unnamed.
+  const effortValue = effortMenu?.value;
 
   return (
     <div className={`flex items-center ${className}`}>
@@ -253,6 +275,14 @@ export const ModelSelector = ({
             >
               {displayName}
             </span>
+            {effortValue ? (
+              <span
+                className="shrink-0 text-sm text-[var(--theme-fg-muted)]"
+                data-testid="model-selector-effort"
+              >
+                {effortLabel(effortValue)}
+              </span>
+            ) : null}
             <ChevronDownIcon
               className={`size-3 shrink-0 text-[var(--theme-fg-secondary)] transition-transform duration-200 ${
                 isDropdownOpen ? "rotate-180" : ""

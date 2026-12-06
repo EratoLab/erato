@@ -3668,6 +3668,41 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "等待回复"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.default"
+msgstr "默认"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.header"
+msgstr "推理力度"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.high"
+msgstr "高"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.low"
+msgstr "低"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.medium"
+msgstr "中等"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.minimal"
+msgstr "极简"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.none"
+msgstr "无"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantPickRowParts.tsx
 msgid "chatInput.mentions.alreadyMentioned"
 msgstr "已提及"
@@ -12050,10 +12085,6 @@ msgstr "聊天记录"
 msgid "Chat messages"
 msgstr "聊天消息"
 
-#: src/components/ui/Chat/ReasoningModelPicker.tsx
-msgid "Chat model"
-msgstr "聊天模型"
-
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
 msgstr "chat_models.<chat-provider-id>.description"
@@ -12131,10 +12162,6 @@ msgstr "无法读取语音转录回复。"
 #: src/hooks/audio/transcribeClipOnce.ts
 msgid "Could not read the transcription response."
 msgstr "无法读取转录回复。"
-
-#: src/components/ui/Chat/ChatInput.tsx
-msgid "Could not save reasoning effort."
-msgstr "无法保存推理力度。"
 
 #: src/hooks/audio/useAudioDictationRecorder.ts
 msgid "Could not start audio dictation."
@@ -12341,10 +12368,6 @@ msgstr "隐藏"
 msgid "Hide details"
 msgstr "隐藏详细信息"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "High"
-msgstr "高"
-
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr "测试方法："
@@ -12403,17 +12426,9 @@ msgstr "区域设置检测测试"
 msgid "Logo"
 msgstr "标志"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Low"
-msgstr "低"
-
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "Match messages and attachments"
 msgstr "匹配消息和附件"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Medium"
-msgstr "中等"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Message exceeds token limit. Please reduce length or remove files."
@@ -12434,18 +12449,6 @@ msgstr "麦克风权限被拒绝。允许访问以测试麦克风。"
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "Microphone permission denied. Allow microphone access and try again."
 msgstr "麦克风权限被拒绝。允许麦克风访问并重试。"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Minimal"
-msgstr "极简"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Model default"
-msgstr "模型默认值"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Model default ({baseline})"
-msgstr "模型默认值 ({baseline})"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "My Assistant"
@@ -12491,10 +12494,6 @@ msgstr "未生成有效提案"
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "noise suppression: {noiseSuppression}"
 msgstr "降噪：{noiseSuppression}"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "None"
-msgstr "无"
 
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "On this device: {headline}"
@@ -12586,14 +12585,6 @@ msgstr "读取本地邮箱"
 #: src/components/ui/Message/MessageContent.tsx
 msgid "Ready for review in the Erato desktop app"
 msgstr "可在 Erato 桌面应用中审阅"
-
-#: src/components/ui/Chat/ReasoningModelPicker.tsx
-msgid "Reasoning effort"
-msgstr "推理力度"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Reasoning effort for {modelName}"
-msgstr "{modelName} 的推理力度"
 
 #: src/pages/SearchPage.tsx
 msgid "Recent Chats"

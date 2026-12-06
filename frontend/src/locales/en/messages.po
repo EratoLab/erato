@@ -3893,6 +3893,41 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "Wait for the answer"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.default"
+msgstr "Default"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.header"
+msgstr "Reasoning effort"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.high"
+msgstr "High"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.low"
+msgstr "Low"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.medium"
+msgstr "Medium"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.minimal"
+msgstr "Minimal"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.none"
+msgstr "None"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantPickRowParts.tsx
 msgid "chatInput.mentions.alreadyMentioned"
 msgstr "Already mentioned"
@@ -13065,10 +13100,6 @@ msgstr "Chat History"
 msgid "Chat messages"
 msgstr "Chat messages"
 
-#: src/components/ui/Chat/ReasoningModelPicker.tsx
-msgid "Chat model"
-msgstr "Chat model"
-
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
 msgstr "chat_models.<chat-provider-id>.description"
@@ -13211,10 +13242,6 @@ msgstr "Could not read audio transcription response."
 #: src/hooks/audio/transcribeClipOnce.ts
 msgid "Could not read the transcription response."
 msgstr "Could not read the transcription response."
-
-#: src/components/ui/Chat/ChatInput.tsx
-msgid "Could not save reasoning effort."
-msgstr "Could not save reasoning effort."
 
 #: src/hooks/audio/useAudioDictationRecorder.ts
 msgid "Could not start audio dictation."
@@ -13514,10 +13541,6 @@ msgstr "Hide"
 msgid "Hide details"
 msgstr "Hide details"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "High"
-msgstr "High"
-
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr "How to Test:"
@@ -13638,17 +13661,9 @@ msgstr "Locale Detection Test"
 msgid "Logo"
 msgstr "Logo"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Low"
-msgstr "Low"
-
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "Match messages and attachments"
 msgstr "Match messages and attachments"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Medium"
-msgstr "Medium"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Message exceeds token limit. Please reduce length or remove files."
@@ -13685,18 +13700,6 @@ msgstr "Microphone permission denied. Allow microphone access and try again."
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Microphone settings:"
 #~ msgstr "Microphone settings:"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Minimal"
-msgstr "Minimal"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Model default"
-msgstr "Model default"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Model default ({baseline})"
-msgstr "Model default ({baseline})"
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "more conversations..."
@@ -13763,9 +13766,9 @@ msgstr "No valid proposal was prepared"
 msgid "noise suppression: {noiseSuppression}"
 msgstr "noise suppression: {noiseSuppression}"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "None"
-msgstr "None"
+#: src/pages/assistantHubUtils.tsx
+#~ msgid "None"
+#~ msgstr "None"
 
 #: src/pages/assistantHubUtils.tsx
 #~ msgid "Not set"
@@ -13903,14 +13906,6 @@ msgstr "Ready for review in the Erato desktop app"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Reasoning"
 #~ msgstr "Reasoning"
-
-#: src/components/ui/Chat/ReasoningModelPicker.tsx
-msgid "Reasoning effort"
-msgstr "Reasoning effort"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Reasoning effort for {modelName}"
-msgstr "Reasoning effort for {modelName}"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 #~ msgid "Recent"
