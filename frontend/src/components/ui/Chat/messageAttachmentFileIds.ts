@@ -46,8 +46,9 @@ interface CallFiles {
 interface NamedFiles {
   calls: CallFiles[];
   /**
-   * Documents a call names by the bare id: a client tool's file list, which
-   * holds inputs it fetched, never versions of a document.
+   * Documents the call that returned them names by the bare id: a client
+   * tool's file list, which holds inputs it fetched, never versions of a
+   * document.
    */
   fetched: Set<string>;
 }
@@ -63,10 +64,11 @@ const filesNamedByCalls = (
     if (part.content_type !== "tool_use") continue;
     const returned: string[] = [];
     for (const { fileId, bare } of fileIdsNamedIn(part.output, documents)) {
-      if (bare) fetched.add(fileId);
       if (!mentioned.has(fileId)) {
         mentioned.add(fileId);
         returned.push(fileId);
+        // A file a tool made and a client tool later read back stays made.
+        if (bare) fetched.add(fileId);
       }
     }
     if (part.tool_call_id && returned.length > 0) {
@@ -134,6 +136,20 @@ const fileKind = (
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 };
 
+/** Whether the call that first names `fileId` names it by the bare id. */
+const firstNamedBare = (
+  content: readonly ContentPart[],
+  fileId: string,
+): boolean => {
+  const documents = new Set([fileId]);
+  for (const part of content) {
+    if (part.content_type !== "tool_use") continue;
+    const first = fileIdsNamedIn(part.output, documents)[0];
+    if (first) return first.bare;
+  }
+  return false;
+};
+
 /**
  * The files a message offers as attachments, in the order it attached them.
  *
@@ -141,8 +157,9 @@ const fileKind = (
  * to the answer. Of a tool's documents of one kind, the message offers those
  * of its last call. A link in the answer speaks for its tool instead: the
  * tool's documents from calls before the linked one's are dropped. Files a
- * client tool fetched are inputs, not versions, and stay. The dropped ones
- * are in the details of the call that returned them.
+ * client tool fetched are what it read, so only those the answer links are
+ * offered. The dropped ones are in the details of the call that returned
+ * them.
  */
 export const messageAttachmentFileIds = (
   message: UiChatMessage,
@@ -150,8 +167,15 @@ export const messageAttachmentFileIds = (
 ): string[] => {
   const generated = generatedDocumentIds(message);
   const uploads = message.input_files_ids ?? [];
-  if (generated.length <= 1) {
-    return [...new Set([...uploads, ...generated])];
+  if (generated.length === 0) {
+    return [...new Set(uploads)];
+  }
+  if (generated.length === 1) {
+    const [only] = generated;
+    const read =
+      firstNamedBare(message.content, only) &&
+      !answerLinks(message.content).has(only);
+    return [...new Set([...uploads, ...(read ? [] : generated)])];
   }
 
   const { calls, fetched } = filesNamedByCalls(
@@ -188,7 +212,10 @@ export const messageAttachmentFileIds = (
   return [
     ...new Set([
       ...uploads,
-      ...generated.filter((fileId) => !superseded.has(fileId)),
+      ...generated.filter(
+        (fileId) =>
+          !superseded.has(fileId) && (!fetched.has(fileId) || linked.has(fileId)),
+      ),
     ]),
   ];
 };
