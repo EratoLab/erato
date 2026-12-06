@@ -123,6 +123,18 @@ describe("the composerBar schema", () => {
     ).not.toEqual([]);
   });
 
+  it.each([
+    ["without the highlights", { text: "a", draftId: "d" }],
+    [
+      "with an empty highlight",
+      { text: "a", draftId: "d", highlights: [{ start: 0, end: 0 }] },
+    ],
+  ])("refuses setHighlights %s", (_case, params) => {
+    expect(
+      checks.errors({ method: "composerBar.setHighlights", params }),
+    ).not.toEqual([]);
+  });
+
   it("refuses a text event without its caret", () => {
     expect(
       checks.errors({ event: "composerBar.text", payload: { text: "a" } }),

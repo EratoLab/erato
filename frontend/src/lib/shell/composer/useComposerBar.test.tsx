@@ -65,6 +65,18 @@ const shellDrawing = () =>
     }),
   );
 
+const shellHighlighting = () =>
+  installHostShell(
+    { composerBar: 4, systemMenus: 1 },
+    shellAnswers({
+      "composerBar.set": { set: true },
+      "composerBar.setText": { set: true },
+      "composerBar.setHighlights": { set: true },
+      "composerBar.focus": { focused: true },
+      "composerBar.hide": null,
+    }),
+  );
+
 const calls = (request: ReturnType<typeof shellDrawing>, method: string) =>
   request.mock.calls.filter(([name]) => name === method);
 
@@ -326,5 +338,89 @@ describe("useComposerBar", () => {
         selection: { start: 16, end: 16 },
       },
     ]);
+  });
+
+  it("marks the page's highlights with its text, and again as the person types", async () => {
+    const request = shellHighlighting();
+    const heard = handlers();
+    const at = { start: 4, end: 15 };
+    const { result, rerender } = render({
+      bar: typed,
+      text: "Ask @Researcher now",
+      draftId: "chat-1",
+      highlights: [at],
+      handlers: heard,
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(1),
+    );
+    expect(calls(request, "composerBar.setText")[0]?.[1]).toEqual({
+      text: "Ask @Researcher now",
+      draftId: "chat-1",
+      highlights: [at],
+    });
+
+    // Typed before the name: the page's reading of the new text.
+    const type = (
+      text: string,
+      highlights: { start: number; end: number }[],
+    ) => {
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text,
+          draftId: "chat-1",
+          selection: { start: 1, end: 1 },
+        }),
+      );
+      rerender({
+        bar: typed,
+        text,
+        draftId: "chat-1",
+        highlights,
+        handlers: heard,
+      });
+    };
+    type("XAsk @Researcher now", [{ start: 5, end: 16 }]);
+    expect(calls(request, "composerBar.setHighlights")).toEqual([
+      [
+        "composerBar.setHighlights",
+        {
+          text: "XAsk @Researcher now",
+          draftId: "chat-1",
+          highlights: [{ start: 5, end: 16 }],
+        },
+      ],
+    ]);
+    // Into the name: the mark goes.
+    type("XAsk @Researche now", []);
+    expect(calls(request, "composerBar.setHighlights")[1]?.[1]).toEqual({
+      text: "XAsk @Researche now",
+      draftId: "chat-1",
+      highlights: [],
+    });
+    // No mark then or now: nothing to send.
+    type("XAsk @Researche no", []);
+    expect(calls(request, "composerBar.setHighlights")).toHaveLength(2);
+    expect(calls(request, "composerBar.setText")).toHaveLength(1);
+  });
+
+  it("sends no highlights where the page has none to send", async () => {
+    const request = shellDrawing();
+    const { result } = render({
+      bar: typed,
+      text: "Ask @Researcher now",
+      draftId: "chat-1",
+      handlers: handlers(),
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() =>
+      expect(calls(request, "composerBar.setText")).toHaveLength(1),
+    );
+    expect(calls(request, "composerBar.setText")[0]?.[1]).toEqual({
+      text: "Ask @Researcher now",
+      draftId: "chat-1",
+    });
+    expect(calls(request, "composerBar.setHighlights")).toEqual([]);
   });
 });

@@ -17,17 +17,30 @@ export type ComposerBar1 = Request | AppMessage;
 /**
  * A call the page makes with `request(method, params)`.
  */
-export type Request = SetRequest | SetTextRequest | FocusRequest | HideRequest;
+export type Request =
+  | SetRequest
+  | SetTextRequest
+  | SetHighlightsRequest
+  | FocusRequest
+  | HideRequest;
 /**
  * What the field holds, as the person typed it; may be empty.
  */
 export type Typed = string;
+/**
+ * From version 4: parts of the field's text drawn marked, as the page's composer marks a picked assistant's `@Name`, in UTF-16 code units as a JavaScript string counts them. In text order, none empty, none overlapping another, each within the text. While the person types, the app keeps each on its text: an edit before one moves it, an edit inside one takes it away; the page's next `setHighlights` has the last word.
+ */
+export type Highlights = {
+  start: number;
+  end: number;
+}[];
 /**
  * A result the app resolves a request with, or an event it sends.
  */
 export type AppMessage =
   | SetResultMessage
   | SetTextResultMessage
+  | SetHighlightsResultMessage
   | FocusResultMessage
   | TextEventMessage
   | SendEventMessage
@@ -58,7 +71,7 @@ export interface Bar {
   status?: Text;
   add?: Add;
   /**
-   * What goes with the next message, above the field: the assistants it is handed to, files, and the modes it runs in. Each id once.
+   * What goes with the next message, above the field: files, and the modes it runs in. Each id once.
    */
   chips?: Chip[];
   /**
@@ -208,18 +221,27 @@ export interface Colors {
    * An icon on the accent colour.
    */
   onAccent: Color;
+  /**
+   * From version 4: the fill behind a highlighted part of the field's text. Sent with `highlightLine`.
+   */
+  highlight?: Color;
+  /**
+   * From version 4: the thin line around a highlighted part of the field's text.
+   */
+  highlightLine?: Color;
 }
 export interface SetTextRequest {
   method: "composerBar.setText";
   params: SetTextParams;
 }
 /**
- * Puts text in the field, only when the page changes it itself: after it took a sent message (`""`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text.
+ * Puts text in the field, only when the page changes it itself: after it took a sent message (`""`), a quote, dictation, a shared item, another chat's draft. `draftId` names the draft it belongs to, such as the chat. The caret goes to `selection`, or after the text. From version 4, `highlights` marks parts of the text; without it none is marked.
  */
 export interface SetTextParams {
   text: Typed;
   draftId: Id;
   selection?: Selection;
+  highlights?: Highlights;
 }
 /**
  * The caret, or the marked part of the text, in UTF-16 code units as a JavaScript string counts them; `end` is not before `start`.
@@ -227,6 +249,18 @@ export interface SetTextParams {
 export interface Selection {
   start: number;
   end: number;
+}
+export interface SetHighlightsRequest {
+  method: "composerBar.setHighlights";
+  params: SetHighlightsParams;
+}
+/**
+ * From version 4: marks parts of the text the field holds, replacing the marks before (none takes them all away). Leaves the text and the caret as they are. The app marks them only while the field holds `text` of the draft `draftId`, so marks sent for text the person has since changed are dropped.
+ */
+export interface SetHighlightsParams {
+  text: Typed;
+  draftId: Id;
+  highlights: Highlights;
 }
 /**
  * Puts the caret in the bar's field, which brings up the keyboard.
@@ -251,6 +285,16 @@ export interface SetTextResultMessage {
 export interface SetTextResult {
   /**
    * False while no bar is shown.
+   */
+  set: boolean;
+}
+export interface SetHighlightsResultMessage {
+  result: "composerBar.setHighlights";
+  value: SetHighlightsResult;
+}
+export interface SetHighlightsResult {
+  /**
+   * False while no bar is shown, or while the field holds other text or another draft.
    */
   set: boolean;
 }

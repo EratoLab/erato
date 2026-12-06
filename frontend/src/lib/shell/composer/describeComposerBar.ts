@@ -6,7 +6,6 @@ import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { menuItems } from "@/lib/shell/menus/menuEntry";
 import { shellText } from "@/lib/shell/text";
 import { removeAttachmentLabel } from "@/utils/attachmentLabels";
-import { mentionToken } from "@/utils/chat/assistantMentions";
 import { dismissLabel } from "@/utils/dismissLabel";
 
 import { composerControls, selectedToolCount } from "./composerControls";
@@ -138,11 +137,6 @@ export interface ComposerBarState extends ComposerControlsState {
     disabled: boolean;
   };
   files: ComposerFileChip[];
-  /**
-   * The assistants the draft hands to, as picked from the "@" list: the bar's
-   * field draws plain text, so the chips say which `@Name` counts.
-   */
-  mentions: { id: string; name: string }[];
   modes: ComposerMode[];
   notices: ComposerNotice[];
   queued?: {
@@ -156,25 +150,18 @@ export interface ComposerBarState extends ComposerControlsState {
   slot?: ShellComposerSlot;
 }
 
-export const COMPOSER_CHIP_PREFIX = {
-  file: "file:",
-  mention: "mention:",
-  mode: "mode:",
-} as const;
+export const COMPOSER_CHIP_PREFIX = { file: "file:", mode: "mode:" } as const;
 
 export const COMPOSER_NOTICE_ID = { queued: "queued" } as const;
 
 export const COMPOSER_NOTICE_ACTION = { editQueued: "edit" } as const;
 
-/** The file, mentioned assistant or mode a chip's id names. */
+/** The file or mode a chip's id names. */
 export function chipChoice(
   chipId: string,
-): { file: string } | { mention: string } | { mode: string } | null {
+): { file: string } | { mode: string } | null {
   if (chipId.startsWith(COMPOSER_CHIP_PREFIX.file)) {
     return { file: chipId.slice(COMPOSER_CHIP_PREFIX.file.length) };
-  }
-  if (chipId.startsWith(COMPOSER_CHIP_PREFIX.mention)) {
-    return { mention: chipId.slice(COMPOSER_CHIP_PREFIX.mention.length) };
   }
   if (chipId.startsWith(COMPOSER_CHIP_PREFIX.mode)) {
     return { mode: chipId.slice(COMPOSER_CHIP_PREFIX.mode.length) };
@@ -321,19 +308,6 @@ const fileChip = (file: ComposerFileChip): Named<ShellComposerChip> => {
   };
 };
 
-const mentionChip = (
-  mention: { id: string; name: string },
-  locked: boolean,
-): Named<ShellComposerChip> => ({
-  id: `${COMPOSER_CHIP_PREFIX.mention}${mention.id}`,
-  label: shellText(mention.name),
-  icon: { name: "mention" },
-  remove: {
-    label: shellText(removeAttachmentLabel(mentionToken(mention.name))),
-    ...(locked ? { disabled: true as const } : {}),
-  },
-});
-
 const modeChip = (mode: ComposerMode): Named<ShellComposerChip> => ({
   id: `${COMPOSER_CHIP_PREFIX.mode}${mode.id}`,
   label: shellText(mode.label),
@@ -396,13 +370,7 @@ export function describeComposerBar(
     ...state.notices.map(notice),
     ...(state.queued ? [queuedNotice(state.queued)] : []),
   ];
-  const chips = [
-    ...state.mentions.map((mention) =>
-      mentionChip(mention, state.locked !== undefined),
-    ),
-    ...state.files.map(fileChip),
-    ...state.modes.map(modeChip),
-  ];
+  const chips = [...state.files.map(fileChip), ...state.modes.map(modeChip)];
   if (
     notices.length > LIMITS.notices ||
     chips.length > LIMITS.chips ||
