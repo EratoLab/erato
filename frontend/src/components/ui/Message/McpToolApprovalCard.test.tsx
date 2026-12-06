@@ -31,16 +31,19 @@ import { messages as esMessages } from "@/locales/es/messages.json";
 import { messages as frMessages } from "@/locales/fr/messages.json";
 import { messages as plMessages } from "@/locales/pl/messages.json";
 import { ChatContextProviders } from "@/providers/ChatProvider";
+import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
 import { testChatValue } from "@/test/chatContextValue";
 import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 import { FrontendRequestError } from "@/utils/errorReport";
 
 import { McpToolApprovalCard } from "./McpToolApprovalCard";
+import { MessageContent } from "./MessageContent";
 
 import type { McpToolApprovalRequestPart } from "./McpToolApprovalCard";
 import type { ToolApprovalStatus } from "../Trace/Trace";
 import type {
   ApprovalScope,
+  ContentPart,
   ToolArgumentNode,
   ToolCallLabel,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -1556,6 +1559,65 @@ describe("McpToolApprovalCard", () => {
     });
     expect(screen.queryByText(/covered_by_parent/)).not.toBeInTheDocument();
     expect(screen.getByTestId("mcp-tool-approval")).toBeInTheDocument();
+  });
+
+  it("keeps the origin link when a seeded decision is taken back in the message", async () => {
+    const request = {
+      content_type: "tool_approval_request",
+      kind: "mcp_tool",
+      ...approvalRequest,
+    } as unknown as ContentPart;
+    const seeded = {
+      content_type: "tool_approval",
+      tool_call_id: approvalRequest.tool_call_id,
+      always_allow: false,
+      approved_at: "2026-08-06T00:00:01Z",
+    } as unknown as ContentPart;
+    const queryClient = new QueryClient();
+    let reject: (cause: unknown) => void = () => undefined;
+    const continueToolApproval = vi.fn(
+      () =>
+        new Promise<void>((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    const view = (content: ContentPart[]) => (
+      <QueryClientProvider client={queryClient}>
+        {withChatContext(
+          <StaticFeatureConfigProvider>
+            <MessageContent messageId="message-1" content={content} />
+          </StaticFeatureConfigProvider>,
+          "chat-1",
+          { continueToolApproval },
+        )}
+      </QueryClientProvider>
+    );
+    vi.stubGlobal("fetch", vi.fn());
+    const { rerender } = render(view([request]));
+    fireEvent.click(screen.getByText("Allow once"));
+
+    // The chat seeds the decision while the server is asked, and takes it
+    // back when the server refuses it.
+    rerender(view([request, seeded]));
+    reject(
+      new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/continuestream" },
+        {
+          status: 409,
+          statusText: "Conflict",
+          body: JSON.stringify({ code: "covered_by_parent" }),
+        },
+      ),
+    );
+    await waitFor(() => expect(continueToolApproval).toHaveBeenCalled());
+    rerender(view([request]));
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("tool-approval-origin-link"),
+      ).toBeInTheDocument();
+    });
   });
 
   it("settles off the row instead of failing when the stop was already answered", async () => {

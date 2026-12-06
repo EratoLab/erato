@@ -2130,12 +2130,22 @@ export const MessageContent = memo(function MessageContent({
   // Parts that render nothing, so they never split a trace.
   const hiddenIndices = React.useMemo(() => {
     const hidden = new Set<number>();
+    // A decision is seeded before the server takes it and taken back when it
+    // refuses, so a settled stop keeps its card mounted (and its refusal
+    // state) until the run has gone on past its decisions.
+    const lastWork = content.findLastIndex(
+      (part) =>
+        part.content_type !== "tool_approval" &&
+        part.content_type !== "tool_rejection",
+    );
     content.forEach((part, index) => {
       switch (part.content_type) {
         case "tool_approval_request":
           if (
             part.kind !== "tool_call_limit" &&
-            (!messageId || approvalStops.get(index)?.resolution != null)
+            (!messageId ||
+              (approvalStops.get(index)?.resolution != null &&
+                index < lastWork))
           ) {
             hidden.add(index);
           }
