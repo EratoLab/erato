@@ -5,18 +5,20 @@
  * available models using a dropdown interface.
  */
 import { t } from "@lingui/core/macro";
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 
 import {
   describeEffortMenu,
   effortChoice,
   effortLabel,
+  withEffortMenu,
 } from "@/lib/shell/menus/describeEffortMenu";
 import {
   describeModelMenu,
   modelChoice,
   modelDescription,
 } from "@/lib/shell/menus/describeModelMenu";
+import { menuEntryDropdownItems } from "@/lib/shell/menus/web/dropdownItems";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 
 import { DropdownMenu } from "../Controls/DropdownMenu";
@@ -140,44 +142,48 @@ export const ModelSelector = ({
     [availableModels, selectedModel, disabled],
   );
   const effortMenu = reasoningEffort?.menu;
-  const effortSection = useMemo(
+  const effortEntry = useMemo(
     () => (effortMenu ? describeEffortMenu(effortMenu) : null),
     [effortMenu],
   );
+  // The picker's whole menu: the models, then "Reasoning effort" opening the
+  // selected model's levels beside it. One description for the dropdown and
+  // the app's menu.
+  const menuEntries = useMemo(
+    () => withEffortMenu(entries, effortEntry),
+    [entries, effortEntry],
+  );
   const chooseEffort = reasoningEffort?.choose;
-  // The rows and their ticks are the description's; each draws its model as
-  // the picker does, from the fields the description reads too.
+  const choose = useCallback(
+    (itemId: string) => {
+      const effort = effortChoice(itemId);
+      if (effort) return chooseEffort?.(effort.effort);
+      const chosen = modelOfEntry(availableModels, itemId);
+      if (chosen) onModelChange(chosen);
+    },
+    [availableModels, chooseEffort, onModelChange],
+  );
+  // Drawn by the shared drawing of a description, each model as the picker
+  // draws it, from the fields the description reads too.
   const dropdownItems: DropdownMenuItem[] = useMemo(() => {
-    const items: DropdownMenuItem[] = entries.flatMap((entry) => {
-      const model = modelOfEntry(availableModels, entry.id);
-      if (!model) return [];
-      return [
-        {
-          label: (
-            <ModelSelectorOptionContent
-              model={model}
-              reserveIconSpace={shouldReserveIconSpace}
-            />
-          ),
-          onClick: () => onModelChange(model),
-          checked: entry.state === "on",
-        },
-      ];
-    });
-
-    (effortSection?.children ?? []).forEach((entry, index) => {
-      const choice = effortChoice(entry.id);
-      if (!choice) return;
-      items.push({
-        id: entry.id,
-        label: entry.label,
-        description: entry.subtitle,
-        checked: entry.state === "on",
-        disabled: entry.disabled,
-        testId: `model-selector-${entry.id.replace(":", "-")}`,
-        onClick: () => chooseEffort?.(choice.effort),
-        ...(index === 0 ? { sectionHeader: effortSection?.label } : {}),
-      });
+    const items = menuEntryDropdownItems(menuEntries, {
+      choose,
+      draw: (entry) => {
+        const model = modelOfEntry(availableModels, entry.id);
+        return model ? (
+          <ModelSelectorOptionContent
+            model={model}
+            reserveIconSpace={shouldReserveIconSpace}
+          />
+        ) : undefined;
+      },
+      testIds: (entry) =>
+        entry.children
+          ? "model-selector-effort-menu"
+          : entry.id.startsWith("effort:")
+            ? `model-selector-${entry.id.replace(":", "-")}`
+            : undefined,
+      submenuTestId: () => "model-selector-effort-submenu",
     });
 
     if (allowNoSelection) {
@@ -196,12 +202,10 @@ export const ModelSelector = ({
   }, [
     allowNoSelection,
     availableModels,
-    chooseEffort,
-    effortSection,
-    entries,
+    choose,
+    menuEntries,
     noneLabel,
     onClearSelection,
-    onModelChange,
     selectedModel,
     shouldReserveIconSpace,
   ]);
@@ -212,17 +216,10 @@ export const ModelSelector = ({
     mode: "attach",
     // "No default model" is a row the description does not have.
     entries:
-      allowNoSelection || (availableModels.length < 2 && !effortSection)
+      allowNoSelection || (availableModels.length < 2 && !effortEntry)
         ? null
-        : effortSection
-          ? [...entries, effortSection]
-          : entries,
-    onChoose: (itemId) => {
-      const choice = effortChoice(itemId);
-      if (choice) return chooseEffort?.(choice.effort);
-      const chosen = modelOfEntry(availableModels, itemId);
-      if (chosen) onModelChange(chosen);
-    },
+        : menuEntries,
+    onChoose: choose,
   });
 
   // Don't render if no models available
@@ -231,7 +228,7 @@ export const ModelSelector = ({
   }
 
   // If only one model available, show read-only display
-  if (availableModels.length === 1 && !allowNoSelection && !effortSection) {
+  if (availableModels.length === 1 && !allowNoSelection && !effortEntry) {
     const singleModel = availableModels[0];
     return (
       <div

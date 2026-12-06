@@ -230,6 +230,35 @@ describe("ChatInputAddControls", () => {
     expect(selectModel).toHaveBeenCalledWith(second.chat_provider_id);
   });
 
+  it("opens the reasoning effort as a page of its own, as the models", () => {
+    const chooseEffort = vi.fn();
+    const [, second] = MODELS;
+    const solver = {
+      ...second,
+      reasoning_effort_default: "medium" as const,
+      reasoning_effort_options: ["low", "high"] as ("low" | "high")[],
+    };
+    renderControls({
+      menu: {
+        model: {
+          models: [MODELS[0], solver],
+          selectedId: solver.chat_provider_id,
+          ready: true,
+        },
+        effort: { model: solver, value: "high", ready: true },
+      },
+      actions: { chooseEffort },
+    });
+
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+    const page = screen.getByTestId("chat-input-add-menu-page-effort");
+    expect(page).toHaveTextContent("Reasoning effort");
+    expect(page).toHaveTextContent("High");
+    fireEvent.click(page);
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-extra-effort:low"));
+    expect(chooseEffort).toHaveBeenCalledWith("low");
+  });
+
   describe("in an app with system menus", () => {
     const answers = (show: unknown = { shown: true, chosen: null }) =>
       vi.fn((method: string) =>

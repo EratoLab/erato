@@ -11,6 +11,7 @@ import {
   EFFORT_SECTION_ID,
   describeEffortMenu,
   effortChoice,
+  withEffortMenu,
 } from "./describeEffortMenu";
 import {
   applyFilterMenuChoice,
@@ -253,16 +254,17 @@ describe("describeModelMenu", () => {
 describe("describeEffortMenu", () => {
   const effort = MODEL_MENU_FIXTURES.withEffort.effort!;
 
-  it("offers the default and each level the model has, as one choice", () => {
-    const section = describeEffortMenu(effort)!;
-    expect(section).toMatchObject({
-      id: EFFORT_SECTION_ID,
-      inline: true,
+  it("offers the default and each level the model has, as one sub-menu", () => {
+    const menu = describeEffortMenu(effort)!;
+    expect(menu).toMatchObject({
+      id: "effort",
       label: "Reasoning effort",
+      subtitle: "Default",
       selection: "single",
     });
+    expect(menu.inline).toBeUndefined();
     expect(
-      section.children?.map(({ label, subtitle, state }) => ({
+      menu.children?.map(({ label, subtitle, state }) => ({
         label,
         subtitle,
         state,
@@ -273,12 +275,26 @@ describe("describeEffortMenu", () => {
       { label: "Low", subtitle: undefined, state: "off" },
       { label: "High", subtitle: undefined, state: "off" },
     ]);
-    expect(section.children?.map((entry) => effortChoice(entry.id))).toEqual([
+    expect(menu.children?.map((entry) => effortChoice(entry.id))).toEqual([
       { effort: null },
       { effort: "none" },
       { effort: "low" },
       { effort: "high" },
     ]);
+    expect(effortChoice(menu.id)).toBeUndefined();
+  });
+
+  it("sets the sub-menu apart below the models in the picker's menu", () => {
+    const models = describeModelMenu(MODEL_MENU_FIXTURES.withEffort, {
+      descriptions: true,
+    });
+    const entries = withEffortMenu(models, describeEffortMenu(effort));
+    expect(entries.map(({ id, inline }) => [id, inline])).toEqual([
+      ["section:models", true],
+      [EFFORT_SECTION_ID, true],
+    ]);
+    expect(entries[1].children?.map((entry) => entry.id)).toEqual(["effort"]);
+    expect(withEffortMenu(models, null)).toBe(models);
   });
 
   it("ticks the picked level and names a tool's effort as the default", () => {
@@ -287,6 +303,7 @@ describe("describeEffortMenu", () => {
       value: "high",
       toolDefault: "none",
     })!;
+    expect(section.subtitle).toBe("High");
     expect(section.children?.[0]).toMatchObject({
       subtitle: "None",
       state: "off",
@@ -314,7 +331,12 @@ describe("describeEffortMenu", () => {
 
   it('follows the models in the "+" menu', () => {
     const entries = describeAddMenu(ADD_MENU_FIXTURES.modelsWithEffort)!;
-    expect(entries.at(-1)?.id).toBe(EFFORT_SECTION_ID);
+    // A section holding the one sub-menu, which the "+" menu opens as a page.
+    expect(entries.at(-1)).toMatchObject({
+      id: EFFORT_SECTION_ID,
+      inline: true,
+      children: [{ id: "effort", subtitle: "High" }],
+    });
     expect(findMenuEntry(entries, "effort:high")?.state).toBe("on");
   });
 });
