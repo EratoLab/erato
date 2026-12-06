@@ -178,6 +178,8 @@ export interface ChatInputAddMenuProps {
   className?: string;
   /** The host app's system menu for the same rows; see AnchoredPopover. */
   nativeMenu?: NativeMenu;
+  /** Drawn in the trigger's box: the two share a positioned wrapper. */
+  triggerOverlay?: React.ReactNode;
 }
 
 // Same delayed close as DropdownMenu's item click, so a selection stays
@@ -212,6 +214,7 @@ export function ChatInputAddMenu({
   selectedToolCount = 0,
   className = "",
   nativeMenu,
+  triggerOverlay,
 }: ChatInputAddMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   // The pages open in place of the whole menu, outermost first: a section
@@ -697,34 +700,37 @@ export function ChatInputAddMenu({
       // Size, radius, hover and disabled states all come from
       // `variant="icon-only"`; the selected tools show as chips beside it.
       trigger={(triggerProps) => (
-        <Button
-          {...triggerProps}
-          variant="icon-only"
-          size="sm"
-          disabled={isBusy}
-          aria-label={addMenuTriggerLabel(selectedToolCount)}
-          data-testid="chat-input-add-menu-trigger"
-          className={className}
-          icon={
-            isProcessing ? (
-              <SpinnerIcon size="md" style={TRIGGER_RING_STYLE} />
-            ) : selectedToolCount > 0 ? (
-              <span className="relative flex">
+        <span className="relative flex">
+          {triggerOverlay}
+          <Button
+            {...triggerProps}
+            variant="icon-only"
+            size="sm"
+            disabled={isBusy}
+            aria-label={addMenuTriggerLabel(selectedToolCount)}
+            data-testid="chat-input-add-menu-trigger"
+            className={className}
+            icon={
+              isProcessing ? (
+                <SpinnerIcon size="md" style={TRIGGER_RING_STYLE} />
+              ) : selectedToolCount > 0 ? (
+                <span className="relative flex">
+                  <COMPOSER_ICONS.add className="size-5" />
+                  <CountBadge
+                    variant="attention"
+                    className="absolute -end-2 -top-1.5"
+                    data-testid="chat-input-add-menu-badge"
+                    data-ui="chat-input-add-menu-badge"
+                  >
+                    {selectedToolCount}
+                  </CountBadge>
+                </span>
+              ) : (
                 <COMPOSER_ICONS.add className="size-5" />
-                <CountBadge
-                  variant="attention"
-                  className="absolute -end-2 -top-1.5"
-                  data-testid="chat-input-add-menu-badge"
-                  data-ui="chat-input-add-menu-badge"
-                >
-                  {selectedToolCount}
-                </CountBadge>
-              </span>
-            ) : (
-              <COMPOSER_ICONS.add className="size-5" />
-            )
-          }
-        />
+              )
+            }
+          />
+        </span>
       )}
     >
       <PopoverChrome dataUi="chat-input-add-menu-content">

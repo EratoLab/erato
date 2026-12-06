@@ -98,6 +98,50 @@ describe("ChatInputAddControls", () => {
     removeHostShell();
   });
 
+  // Newer WebKit opens its photo and files menu from the file input's box,
+  // so the input lies where the "+" is.
+  it("lays the file input over the + without hiding or blocking it", () => {
+    renderControls();
+
+    const input = screen.getByLabelText("Upload files from disk");
+    const trigger = screen.getByTestId("chat-input-add-menu-trigger");
+    expect(input.parentElement?.parentElement).toBe(trigger.parentElement);
+    expect(trigger.parentElement).toHaveClass("relative");
+    expect(input).toHaveAttribute("aria-hidden", "true");
+    expect(input).toHaveStyle({
+      position: "absolute",
+      width: "100%",
+      height: "100%",
+      opacity: "0",
+      pointerEvents: "none",
+    });
+    // A host app's own file menu grows from it too.
+    expect(input).toHaveAttribute("data-file-menu-anchor");
+  });
+
+  it("leaves the file menu's place to a host's composer bar that draws the +", () => {
+    render(
+      <ChatInputAddControls
+        canUpload
+        upload={{ message: "" }}
+        facets={facets}
+        selectedFacetIds={[]}
+        onToggleFacet={() => {}}
+        menu={{ onlySingleFacet: false }}
+        actions={{
+          openConnectors: vi.fn(),
+          openAssistants: vi.fn(),
+          compact: vi.fn(),
+          selectModel: vi.fn(),
+        }}
+        composerBar={{ active: true, onAddMenu: vi.fn() }}
+      />,
+    );
+    expect(screen.getByLabelText("Upload files from disk")).not.toHaveAttribute(
+      "data-file-menu-anchor",
+    );
+  });
+
   // Host rows add files through onSelectFiles, so they must see the
   // attachment-limit state — overflow past the limit is silently discarded
   // by the composer merge, not rejected.
