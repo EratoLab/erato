@@ -31,7 +31,6 @@ import {
   useCreateChat,
   useLinkFile,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
-import { openFileInput } from "@/lib/shellFileInput";
 import {
   useCloudProvidersFeature,
   useUploadFeature,
@@ -82,12 +81,8 @@ export interface UseChatFileSourcesResult {
   isProcessing: boolean;
   /** The disk upload path, resolving the external override when supplied. */
   performDiskUpload: (files: File[]) => Promise<FileUploadItem[] | undefined>;
-  /**
-   * Open the OS disk file picker. `fromInput`: in a host app its menu grows
-   * from the input's own box, laid over the trigger; otherwise from the
-   * button the person just used.
-   */
-  onSelectDisk: (options?: { fromInput?: boolean }) => void;
+  /** Open the OS disk file picker. */
+  onSelectDisk: () => void;
   /** Begin selecting from a cloud provider (opens the cloud modal). */
   onSelectCloud: (provider: CloudProvider) => void;
   /** Upload already-resolved File objects (used by hosts/drag-drop). */
@@ -194,7 +189,6 @@ export function useChatFileSources({
 
   const {
     open: openDiskFilePicker,
-    inputRef,
     getRootProps,
     getInputProps,
   } = useDropzone({
@@ -235,17 +229,9 @@ export function useChatFileSources({
 
   const isProcessing = isUploading || isEstimating || isLinkingFiles;
 
-  const handleSelectDisk = useCallback(
-    (options?: { fromInput?: boolean }) => {
-      const input = inputRef.current;
-      openFileInput(
-        input,
-        openDiskFilePicker,
-        options?.fromInput ? input : null,
-      );
-    },
-    [inputRef, openDiskFilePicker],
-  );
+  const handleSelectDisk = useCallback(() => {
+    openDiskFilePicker();
+  }, [openDiskFilePicker]);
 
   const handleSelectCloud = useCallback((provider: CloudProvider) => {
     setSelectedCloudProvider(provider);

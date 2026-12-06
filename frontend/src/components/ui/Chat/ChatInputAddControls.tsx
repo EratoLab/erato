@@ -14,6 +14,7 @@ import { modelChoice } from "@/lib/shell/menus/describeModelMenu";
 import { resolveEffortChoice } from "@/lib/shell/menus/reasoningEffortChoices";
 import { addMenuItems } from "@/lib/shell/menus/web/addMenuItems";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
+import { FILE_MENU_ANCHOR } from "@/lib/shellFileInput";
 
 import { ChatInputAddMenu } from "./ChatInputAddMenu";
 import { ModelSelectorOptionContent } from "./ModelSelector";
@@ -174,13 +175,11 @@ export function ChatInputAddControls({
     selectedFacetIds,
     hostContent: ExtraContent != null,
   };
-  /** `fromBar`: picked in the host app's composer bar, which draws its own "+". */
-  const choose = (itemId: string, fromBar = false) => {
+  const choose = (itemId: string) => {
     const effort = resolveEffortChoice(menu.model?.models ?? [], itemId);
     if (effort) return actions.selectEffort?.(effort.model, effort.choice);
     const source = uploadChoice(itemId);
-    // The input lies over the page's own "+".
-    if (source === "computer") return onSelectDisk({ fromInput: !fromBar });
+    if (source === "computer") return onSelectDisk();
     if (source) return onSelectCloud(source);
     switch (itemId) {
       case ADD_MENU_ID.connectors:
@@ -257,7 +256,7 @@ export function ChatInputAddControls({
       busy: isProcessing,
       disabled,
       dialogOpen: cloudPickerOpen,
-      choose: (itemId) => latest.current.choose(itemId, true),
+      choose: (itemId) => latest.current.choose(itemId),
       toggle: (itemId, on) => latest.current.toggle(itemId, on),
     };
     onAddMenu(add);
@@ -275,6 +274,9 @@ export function ChatInputAddControls({
             <div {...dropzoneRootProps({ className: "contents" })}>
               <input
                 {...dropzoneInputProps({ style: OVER_THE_TRIGGER })}
+                // A host app's file menu grows from it, unless its composer
+                // bar draws the "+" (`installShellFileInputs`).
+                {...(composerBar?.active ? {} : { [FILE_MENU_ANCHOR]: "" })}
                 // The menu's own row uploads; the "+" keeps its own label.
                 aria-hidden="true"
                 aria-label={t({

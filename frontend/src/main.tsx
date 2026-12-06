@@ -8,6 +8,7 @@ import { applyComponentKitRegistrations } from "./config/componentRegistry";
 import { initE2EOverrides } from "./config/componentRegistryE2E";
 import { installComposeDraftReloadKeeper } from "./hooks/chat/composeDraftReloadKeeper";
 import { installChunkLoadRecovery } from "./lib/chunkLoadRecovery";
+import { installShellFileInputs } from "./lib/shellFileInput";
 import { announceStartScreenReport } from "./lib/shellStartScreen";
 import { markSystemGlass } from "./lib/shellSystemGlass";
 import "./styles/globals.css"; // Corrected path to global stylesheet
@@ -25,6 +26,7 @@ const startApp = async (): Promise<void> => {
   // start stops waiting for a page that never said it reports.
   announceStartScreenReport();
   markSystemGlass(document.documentElement);
+  installShellFileInputs();
 
   // Kit scripts have executed by now (document order); pick up their
   // registrations, which land after the registry module evaluates.

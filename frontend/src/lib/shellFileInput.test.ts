@@ -2,54 +2,58 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 
-import { openFileInput } from "./shellFileInput";
+import { FILE_MENU_ANCHOR, installShellFileInputs } from "./shellFileInput";
 
 const fileInput = (accept: string, capture = false) => {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = accept;
   if (capture) input.setAttribute("capture", "");
+  document.body.append(input);
   return input;
 };
 
-const box = (width: number, height: number) => {
-  const element = document.createElement("span");
-  element.getBoundingClientRect = () =>
+const box = (input: HTMLInputElement, width: number, height: number) => {
+  input.setAttribute(FILE_MENU_ANCHOR, "");
+  input.getBoundingClientRect = () =>
     ({ x: 12, y: 700, width, height }) as DOMRect;
-  return element;
 };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+describe("installShellFileInputs", () => {
+  let stop = () => {};
+  afterEach(() => {
+    stop();
+    removeHostShell();
+    document.body.replaceChildren();
+  });
 
-describe("openFileInput", () => {
-  afterEach(() => removeHostShell());
-
-  it("tells a host that answers file inputs what the input takes, then opens it", async () => {
-    const request = installHostShell(
-      { fileInput: 1 },
-      vi.fn(() => Promise.resolve(null)),
-    );
-    const open = vi.fn();
-    openFileInput(fileInput("image/*,.pdf", true), open, box(36, 36));
+  it("tells a host that answers file inputs what a clicked input takes, before it opens", () => {
+    const request = installHostShell({ fileInput: 1 });
+    stop = installShellFileInputs();
+    const input = fileInput("image/*,.pdf", true);
+    let toldBeforeOpening = false;
+    input.addEventListener("click", () => {
+      toldBeforeOpening = request.mock.calls.length === 1;
+    });
+    input.click();
+    expect(toldBeforeOpening).toBe(true);
     expect(request).toHaveBeenCalledWith("fileInput.prepare", {
-      anchor: { x: 12, y: 700, width: 36, height: 36 },
       accept: "image/*,.pdf",
       capture: true,
     });
-    // Only once the app has heard.
-    expect(open).not.toHaveBeenCalled();
-    await settle();
-    expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the anchor to the app without a laid-out element", async () => {
-    const request = installHostShell(
-      { fileInput: 1 },
-      vi.fn(() => Promise.resolve(null)),
-    );
-    openFileInput(fileInput(""), vi.fn(), box(0, 0));
-    openFileInput(fileInput(""), vi.fn());
+  it("gives the box of an input laid over its trigger", () => {
+    const request = installHostShell({ fileInput: 1 });
+    stop = installShellFileInputs();
+    const over = fileInput("");
+    box(over, 36, 36);
+    over.click();
+    const hidden = fileInput("");
+    box(hidden, 0, 0);
+    hidden.click();
     expect(request).toHaveBeenNthCalledWith(1, "fileInput.prepare", {
+      anchor: { x: 12, y: 700, width: 36, height: 36 },
       accept: "",
       capture: false,
     });
@@ -57,36 +61,42 @@ describe("openFileInput", () => {
       accept: "",
       capture: false,
     });
-    await settle();
   });
 
-  it("opens straight away without the capability or the host", () => {
+  it("leaves other clicks and pages without the capability alone", () => {
     const request = installHostShell({ systemMenus: 1 });
-    const open = vi.fn();
-    openFileInput(fileInput("image/*"), open, box(36, 36));
-    expect(open).toHaveBeenCalledTimes(1);
+    stop = installShellFileInputs();
+    fileInput("image/*").click();
     expect(request).not.toHaveBeenCalled();
-    removeHostShell();
-    openFileInput(fileInput("image/*"), open);
-    expect(open).toHaveBeenCalledTimes(2);
+    stop();
+    const offered = installHostShell({ fileInput: 1 });
+    stop = installShellFileInputs();
+    document.body.append(document.createElement("button"));
+    document.querySelector("button")?.click();
+    expect(offered).not.toHaveBeenCalled();
   });
 
-  it("still opens when the app refuses or the request throws", async () => {
+  it("keeps the input opening when the app refuses or the request throws", async () => {
     installHostShell(
       { fileInput: 1 },
       vi.fn(() => Promise.reject({ code: "unavailable", message: "" })),
     );
-    const open = vi.fn();
-    openFileInput(fileInput(""), open);
-    await settle();
-    expect(open).toHaveBeenCalledTimes(1);
+    stop = installShellFileInputs();
+    const input = fileInput("");
+    const opened = vi.fn();
+    input.addEventListener("click", opened);
+    input.click();
+    // Lets the rejection settle, so an unhandled one fails the run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
     installHostShell(
       { fileInput: 1 },
       vi.fn(() => {
         throw new Error("bridge gone");
       }),
     );
-    openFileInput(fileInput(""), open);
-    expect(open).toHaveBeenCalledTimes(2);
+    stop = installShellFileInputs();
+    input.click();
+    expect(opened).toHaveBeenCalledTimes(2);
   });
 });
