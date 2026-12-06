@@ -23,6 +23,14 @@ export interface MenuEntryWebDrawing {
   closesImmediately?: boolean;
   /** Its subtitle may take two lines. */
   twoLineSubtitle?: boolean;
+  /**
+   * A tick on a sub-menu row, which a system menu cannot draw: the web marks
+   * the row's subject as the chosen one (the selected model) with it, where
+   * the wire's subtitle has to say so in words.
+   */
+  ticked?: boolean;
+  /** The web's subtitle where the wire's says what `ticked` shows. */
+  subtitle?: string;
 }
 
 /**

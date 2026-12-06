@@ -3899,11 +3899,6 @@ msgstr "Par défaut"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/menus/describeEffortMenu.ts
-msgid "chatInput.effort.header"
-msgstr "Effort de raisonnement"
-
-#. js-lingui-explicit-id
-#: src/lib/shell/menus/describeEffortMenu.ts
 msgid "chatInput.effort.high"
 msgstr "Élevé"
 
@@ -3926,6 +3921,11 @@ msgstr "Minimal"
 #: src/lib/shell/menus/describeEffortMenu.ts
 msgid "chatInput.effort.none"
 msgstr "Aucun"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.selected"
+msgstr "Sélectionné · {level}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantPickRowParts.tsx

@@ -15,38 +15,43 @@ import type {
   FacetInfo,
   ModelReasoningEffort,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
-import type { EffortMenuState } from "@/lib/shell/menus/describeEffortMenu";
+import type { ModelEffortLevels } from "@/lib/shell/menus/describeEffortMenu";
 
 const logger = createLogger("HOOK", "useChatReasoningEffort");
 
 export interface ChatReasoningEffort {
-  /** The effort section's state; null when the selected model offers none. */
-  menu: EffortMenuState | null;
-  /** Sets the selected model's effort; null returns it to the default. */
-  choose: (effort: ModelReasoningEffort | null) => void;
+  /**
+   * Every model's level in this chat, for the model menu; null when no model
+   * offers levels.
+   */
+  levels: ModelEffortLevels | null;
+  /** Sets a model's level; null returns it to the default. */
+  choose: (model: ChatModel, effort: ModelReasoningEffort | null) => void;
 }
 
 /**
- * The selected model's reasoning effort in this chat, as the model picker
- * shows it.
+ * The models' reasoning efforts in this chat, as the model picker shows them:
+ * each model with levels its own.
  *
  * An existing chat keeps one effort per model in its row, read from the chat
  * detail and written through the update endpoint. Before the chat exists
- * the choice goes to the draft store, which the first submit sends to seed
+ * the choices go to the draft store, which the first submit sends to seed
  * the row; the draft is dropped whenever the composer returns to a new chat.
  */
 export function useChatReasoningEffort({
   chatId,
-  model,
+  models,
   selectedFacets,
 }: {
   chatId: string | null | undefined;
-  model: ChatModel | null;
+  /** The models the picker offers; those with levels are tracked. */
+  models: readonly ChatModel[];
   /** The tools switched on; one may set the effort "Default" stands for. */
   selectedFacets: readonly FacetInfo[];
 }): ChatReasoningEffort {
-  const options = model?.reasoning_effort_options;
-  const available = !!options?.length;
+  const available = models.some(
+    (model) => (model.reasoning_effort_options?.length ?? 0) > 0,
+  );
   const queryClient = useQueryClient();
   const { data: chatDetail } = useChatDetail(
     chatId && available ? { pathParams: { chatId } } : skipToken,
@@ -58,11 +63,10 @@ export function useChatReasoningEffort({
   const clearDraft = useReasoningEffortDraftStore((state) => state.clear);
 
   // Shown from the user's pick until the row is next fetched or the save
-  // fails; keyed by model so a model switch never shows another's pick.
-  const [optimistic, setOptimistic] = useState<{
-    modelId: string;
-    effort: ModelReasoningEffort | null;
-  } | null>(null);
+  // fails, per model.
+  const [optimistic, setOptimistic] = useState<
+    Record<string, ModelReasoningEffort | null>
+  >({});
 
   // The draft outlives the null-to-id rename of a new chat (it seeded the
   // row); entering a new chat from an existing one starts from the defaults.
@@ -71,31 +75,38 @@ export function useChatReasoningEffort({
     const previousChatId = previousChatIdRef.current;
     previousChatIdRef.current = chatId;
     if (!chatId && previousChatId) clearDraft();
-    setOptimistic(null);
+    setOptimistic({});
   }, [chatId, clearDraft]);
 
-  const modelId = model?.chat_provider_id;
-  const stored = !modelId
-    ? undefined
-    : chatId
-      ? optimistic?.modelId === modelId
-        ? optimistic.effort
-        : chatDetail?.reasoning_efforts?.[modelId]
-      : draft[modelId];
-  // A stored effort the model no longer offers is not a choice in the menu.
-  const value = stored && options?.includes(stored) ? stored : null;
+  const values = useMemo(() => {
+    if (!chatId) return draft;
+    const merged: Record<string, ModelReasoningEffort> = {
+      ...chatDetail?.reasoning_efforts,
+    };
+    for (const [modelId, effort] of Object.entries(optimistic)) {
+      if (effort) merged[modelId] = effort;
+      else delete merged[modelId];
+    }
+    return merged;
+  }, [chatDetail?.reasoning_efforts, chatId, draft, optimistic]);
   const toolDefault =
     selectedFacets.findLast((facet) => facet.reasoning_effort)
       ?.reasoning_effort ?? null;
 
   const choose = useCallback(
-    (effort: ModelReasoningEffort | null) => {
-      if (!modelId) return;
+    (model: ChatModel, effort: ModelReasoningEffort | null) => {
+      const modelId = model.chat_provider_id;
       if (!chatId) {
         setDraft(modelId, effort);
         return;
       }
-      setOptimistic({ modelId, effort });
+      setOptimistic((previous) => ({ ...previous, [modelId]: effort }));
+      const forget = () =>
+        setOptimistic((previous) => {
+          const next = { ...previous };
+          delete next[modelId];
+          return next;
+        });
       void (async () => {
         try {
           await updateChat({
@@ -114,17 +125,17 @@ export function useChatReasoningEffort({
           );
         } catch (error) {
           logger.log(`Failed to update reasoning effort for ${chatId}:`, error);
-          setOptimistic(null);
+          forget();
         }
       })();
     },
-    [chatId, modelId, queryClient, setDraft, updateChat],
+    [chatId, queryClient, setDraft, updateChat],
   );
 
   const ready = !chatId || chatDetail !== undefined;
-  const menu = useMemo(
-    () => (model && available ? { model, value, toolDefault, ready } : null),
-    [available, model, ready, toolDefault, value],
+  const levels = useMemo(
+    () => (available ? { values, toolDefault, ready } : null),
+    [available, ready, toolDefault, values],
   );
-  return useMemo(() => ({ menu, choose }), [menu, choose]);
+  return useMemo(() => ({ levels, choose }), [levels, choose]);
 }

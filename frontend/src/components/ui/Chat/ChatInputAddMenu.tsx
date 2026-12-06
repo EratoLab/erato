@@ -81,12 +81,50 @@ export interface AddMenuToolItem extends AddMenuItemBase {
   onToggle: () => void;
 }
 
-/** A row a host-contributed section may carry: a one-shot action or a toggle. */
-export type AddMenuSectionItem = AddMenuActionItem | AddMenuToolItem;
+/**
+ * A row that opens its own rows as a page of the menu, one level deeper, with
+ * a back row to where it was: a model whose reasoning levels sit in its own
+ * page, inside the page of models.
+ */
+export interface AddMenuPageItem extends AddMenuItemBase {
+  page: {
+    /** The page's title on its back row. */
+    header: React.ReactNode;
+    /** Shown at the row's end before its chevron, e.g. the current choice. */
+    summary?: React.ReactNode;
+    items: AddMenuSectionItem[];
+  };
+  /** A tick beside the label: the row's subject is the chosen one. */
+  checked?: boolean;
+  // None of an action's or a toggle's own fields, declared absent so code
+  // that reads one off any row still compiles.
+  description?: never;
+  truncateDescription?: never;
+  closesImmediately?: never;
+  onSelect?: never;
+  exclusive?: never;
+  onToggle?: never;
+}
+
+/** A row a section may carry: a one-shot action, a toggle, or a page. */
+export type AddMenuSectionItem =
+  | AddMenuActionItem
+  | AddMenuToolItem
+  | AddMenuPageItem;
 
 export const isAddMenuToolItem = (
   item: AddMenuSectionItem,
 ): item is AddMenuToolItem => "onToggle" in item;
+
+export const isAddMenuPageItem = (
+  item: AddMenuSectionItem,
+): item is AddMenuPageItem => "page" in item;
+
+/** What a page shows: its title and its rows. */
+interface AddMenuPage {
+  header: React.ReactNode;
+  items: AddMenuSectionItem[];
+}
 
 /**
  * A host-contributed group of action rows — e.g. the Outlook add-in's
@@ -176,8 +214,10 @@ export function ChatInputAddMenu({
   nativeMenu,
 }: ChatInputAddMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
-  // The section shown as a page in place of the whole menu, if any.
-  const [openPageId, setOpenPageId] = useState<string | null>(null);
+  // The pages open in place of the whole menu, outermost first: a section
+  // shown as a page, then any page row opened inside it.
+  const [pagePath, setPagePath] = useState<readonly string[]>([]);
+  const openPageId = pagePath.at(-1) ?? null;
   const returnFocusToPageRowRef = useRef<string | null>(null);
   // A key moves focus onto a row, as in the rest of the menu; a tap moves it
   // to the page itself, so no row lights up under the finger.
@@ -244,7 +284,7 @@ export function ChatInputAddMenu({
       if (open) {
         cancelPendingClose();
       }
-      setOpenPageId(null);
+      setPagePath([]);
       setIsOpen(open);
     },
     [cancelPendingClose],
@@ -263,7 +303,12 @@ export function ChatInputAddMenu({
     const byKey = swapByKeyRef.current;
     swapByKeyRef.current = false;
     let target: HTMLElement | null = null;
-    if (openPageId !== null) {
+    if (openPageId !== null && returnTo !== null && byKey) {
+      // Back from a page opened inside this one: onto the row that opened it.
+      target = panel.querySelector<HTMLElement>(
+        `[data-testid="chat-input-add-menu-page-${returnTo}"]`,
+      );
+    } else if (openPageId !== null) {
       target = byKey
         ? panel.querySelector<HTMLElement>(ROW_ITEM_SELECTOR)
         : panel.querySelector<HTMLElement>("[data-add-menu-page]");
@@ -277,15 +322,16 @@ export function ChatInputAddMenu({
     target?.focus();
   }, [isOpen, openPageId]);
 
-  const openPage = (sectionId: string, byKey: boolean) => {
+  const openPage = (pageId: string, byKey: boolean) => {
     swapByKeyRef.current = byKey;
-    setOpenPageId(sectionId);
+    setPagePath((path) => [...path, pageId]);
   };
+  // Back one page: to the page that held the row, or to the whole menu.
   const leavePage = useCallback((byKey: boolean) => {
     swapByKeyRef.current = byKey;
-    setOpenPageId((current) => {
-      returnFocusToPageRowRef.current = current;
-      return null;
+    setPagePath((path) => {
+      returnFocusToPageRowRef.current = path.at(-1) ?? null;
+      return path.slice(0, -1);
     });
   }, []);
 
@@ -414,49 +460,112 @@ export function ChatInputAddMenu({
     );
   };
 
-  const renderSectionItems = (section: AddMenuSection) =>
-    section.items.map((item) =>
-      isAddMenuToolItem(item)
-        ? renderToolRow(item, `chat-input-add-menu-extra-${item.id}`)
-        : renderActionRow(item, `chat-input-add-menu-extra-${item.id}`),
+  const renderItems = (items: readonly AddMenuSectionItem[]) =>
+    items.map((item) =>
+      isAddMenuPageItem(item)
+        ? renderPageRow({
+            id: item.id,
+            label: item.label,
+            icon: item.icon,
+            summary: item.page.summary,
+            checked: item.checked,
+            disabled: item.disabled,
+            inPage: true,
+          })
+        : isAddMenuToolItem(item)
+          ? renderToolRow(item, `chat-input-add-menu-extra-${item.id}`)
+          : renderActionRow(item, `chat-input-add-menu-extra-${item.id}`),
     );
 
-  const renderPageRow = (section: AddMenuSection) => (
+  /** A row that opens a page: a section's, or a page row's inside a page. */
+  const renderPageRow = ({
+    id,
+    label,
+    icon,
+    summary,
+    checked,
+    disabled: rowDisabled,
+    inPage = false,
+  }: {
+    /** A page row among other rows, rather than a section shown as a row. */
+    inPage?: boolean;
+    id: string;
+    label: React.ReactNode;
+    icon?: React.ReactNode;
+    summary?: React.ReactNode;
+    checked?: boolean;
+    disabled?: boolean;
+  }) => (
     <Row
-      key={section.id}
+      key={id}
       variant="menu"
       role="menuitem"
       tabIndex={-1}
       aria-haspopup="menu"
       aria-expanded={false}
-      disabled={isBusy}
-      data-testid={`chat-input-add-menu-page-${section.id}`}
+      disabled={isBusy || rowDisabled}
+      data-testid={`chat-input-add-menu-page-${id}`}
       // A click a key produced (Enter, Space) carries no pointer detail.
-      onClick={(event: React.MouseEvent) =>
-        openPage(section.id, event.detail === 0)
-      }
+      onClick={(event: React.MouseEvent) => openPage(id, event.detail === 0)}
       onKeyDown={(event: React.KeyboardEvent) => {
         if (event.key === "ArrowRight") {
           event.preventDefault();
-          openPage(section.id, true);
+          openPage(id, true);
         }
       }}
+      leading={
+        icon && (
+          <span
+            className="flex size-5 shrink-0 items-center justify-center"
+            aria-hidden="true"
+          >
+            {icon}
+          </span>
+        )
+      }
+      // A section's row keeps its short header whole and truncates its
+      // summary (the chosen model); a page row inside a page keeps its short
+      // summary (a level) whole and truncates its label (the model's name).
       trailing={
-        <span className="flex min-w-0 shrink items-center gap-1 text-theme-fg-muted">
-          {section.submenu?.summary != null && (
-            <span className="truncate">{section.submenu.summary}</span>
+        <span
+          className={clsx(
+            "flex min-w-0 items-center gap-1 text-theme-fg-muted",
+            inPage ? "shrink-0" : "shrink",
           )}
+        >
+          {summary != null && <span className="truncate">{summary}</span>}
           <ChevronRightIcon className="size-4 shrink-0" aria-hidden="true" />
         </span>
       }
     >
-      <span className="min-w-0 shrink-0">{section.header}</span>
+      <span
+        className={clsx(
+          "flex min-w-0 items-center gap-2",
+          inPage ? "flex-1" : "shrink-0",
+        )}
+      >
+        <span className="min-w-0 truncate">{label}</span>
+        {checked && (
+          <CheckIcon
+            className="size-4 shrink-0 text-theme-fg-primary"
+            aria-hidden="true"
+          />
+        )}
+      </span>
     </Row>
   );
 
   const renderExtraSection = (section: AddMenuSection) => {
     if (section.submenu && section.header != null) {
-      return <div className="flex flex-col">{renderPageRow(section)}</div>;
+      return (
+        <div className="flex flex-col">
+          {renderPageRow({
+            id: section.id,
+            label: section.header,
+            summary: section.submenu.summary,
+          })}
+        </div>
+      );
     }
     // eslint-disable-next-line lingui/no-unlocalized-strings -- internal DOM id suffix
     const headerId = `${baseId}-section-${section.id}`;
@@ -471,17 +580,32 @@ export function ChatInputAddMenu({
             {section.header}
           </PopoverSectionHeader>
         )}
-        {renderSectionItems(section)}
+        {renderItems(section.items)}
       </div>
     );
   };
 
+  // The page open now, found along the path: the first step a section shown
+  // as a page or a page row in a section, each further one a page row in the
+  // page before it.
   const openPageSection =
-    openPageId === null
-      ? undefined
-      : extraSections.find(
-          (section) => section.id === openPageId && section.submenu,
+    pagePath.reduce<AddMenuPage | undefined | null>((page, pageId) => {
+      if (page === undefined) return undefined;
+      const rows = page ? page.items : extraSections.flatMap((s) => s.items);
+      if (!page) {
+        const section = extraSections.find(
+          (candidate) => candidate.id === pageId && candidate.submenu,
         );
+        if (section) return { header: section.header, items: section.items };
+      }
+      const row = rows.find(
+        (item): item is AddMenuPageItem =>
+          isAddMenuPageItem(item) && item.id === pageId,
+      );
+      return row
+        ? { header: row.page.header, items: row.page.items }
+        : undefined;
+    }, null) ?? undefined;
   // eslint-disable-next-line lingui/no-unlocalized-strings -- internal DOM id suffix
   const pageHeaderId = `${baseId}-page`;
 
@@ -638,7 +762,7 @@ export function ChatInputAddMenu({
               </span>
             </Row>
             <PopoverSeparator />
-            {renderSectionItems(openPageSection)}
+            {renderItems(openPageSection.items)}
           </div>
         ) : (
           blocks.map((block, index) => (

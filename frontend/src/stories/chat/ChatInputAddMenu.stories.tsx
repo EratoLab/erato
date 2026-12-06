@@ -264,9 +264,20 @@ const MODELS = [
   "Kimi K3 (Moonshot)",
   "Mistral Large 4 (Mistral)",
 ];
+// The models that offer reasoning levels, with the level "Default" stands for.
+const LEVELS: Record<string, string> = {
+  "GPT-6 Astra (OpenAI)": "Medium",
+  "Qwen 3.8 Max (QwenCloud)": "Medium",
+  "Kimi K3 (Moonshot)": "High",
+};
 
 function ModelSubmenuMenu() {
-  const [model, setModel] = useState(MODELS[0]);
+  const [model, setModel] = useState("GPT-6 Astra (OpenAI)");
+  const [levels, setLevels] = useState<Record<string, string>>({
+    "GPT-6 Astra (OpenAI)": "High",
+  });
+  const levelOf = (name: string) => levels[name] ?? "Default";
+  const summary = LEVELS[model] ? `${model} · ${levelOf(model)}` : model;
   return (
     <InteractiveMenu
       initialChecked={["web"]}
@@ -275,14 +286,41 @@ function ModelSubmenuMenu() {
           id: "model",
           header: "Model",
           placement: "belowTools",
-          submenu: { summary: model },
-          items: MODELS.map((name) => ({
-            id: `model-${name}`,
-            label: name,
-            checked: name === model,
-            exclusive: true,
-            onToggle: () => setModel(name),
-          })),
+          submenu: { summary },
+          // A model with levels opens them as a page of its own, one level
+          // deeper; picking a level picks the model.
+          items: MODELS.map((name) =>
+            LEVELS[name]
+              ? {
+                  id: `model-${name}`,
+                  label: name,
+                  checked: name === model,
+                  page: {
+                    header: name,
+                    summary: levelOf(name),
+                    items: ["Default", "None", "Low", "High"].map((level) => ({
+                      id: `effort-${level}-${name}`,
+                      label: level,
+                      ...(level === "Default"
+                        ? { description: LEVELS[name] }
+                        : {}),
+                      checked: levelOf(name) === level,
+                      exclusive: true,
+                      onToggle: () => {
+                        setLevels((current) => ({ ...current, [name]: level }));
+                        setModel(name);
+                      },
+                    })),
+                  },
+                }
+              : {
+                  id: `model-${name}`,
+                  label: name,
+                  checked: name === model,
+                  exclusive: true,
+                  onToggle: () => setModel(name),
+                },
+          ),
         },
       ]}
     />

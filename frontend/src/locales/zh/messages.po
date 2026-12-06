@@ -3674,11 +3674,6 @@ msgstr "默认"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/menus/describeEffortMenu.ts
-msgid "chatInput.effort.header"
-msgstr "推理力度"
-
-#. js-lingui-explicit-id
-#: src/lib/shell/menus/describeEffortMenu.ts
 msgid "chatInput.effort.high"
 msgstr "高"
 
@@ -3701,6 +3696,11 @@ msgstr "极简"
 #: src/lib/shell/menus/describeEffortMenu.ts
 msgid "chatInput.effort.none"
 msgstr "无"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.selected"
+msgstr "已选择 · {level}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantPickRowParts.tsx

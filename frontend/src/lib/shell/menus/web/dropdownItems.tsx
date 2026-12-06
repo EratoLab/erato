@@ -45,7 +45,8 @@ const opening = (start: RunStart) =>
 /**
  * The web drawing of a description for `DropdownMenu`: entries; inline
  * sections as runs with a header or a divider; and a sub-menu as a row that
- * opens its flyout, showing its subtitle as the current value. Inside a
+ * opens its flyout, showing its subtitle as the current value (and its web
+ * tick, `web.ticked`). Inside a
  * sub-menu, a choice's entries (`selection`) become radio or checkbox rows
  * whose tick is their state; a tick outside a choice stays a mark. One
  * sub-menu level deep, as `DropdownMenu` draws it.
@@ -155,18 +156,25 @@ export function menuEntryDropdownItems(
       if (flyout.length === 0) return;
       const testId = testIdOf(entry);
       const flyoutTestId = submenuTestId?.(entry);
+      const drawn = draw(entry);
       items.push({
         id: entry.id,
-        label: entry.label,
-        icon: entry.icon ? <ShellIconView icon={entry.icon} /> : undefined,
+        label: drawn ?? entry.label,
+        icon:
+          drawn === undefined && entry.icon ? (
+            <ShellIconView icon={entry.icon} />
+          ) : undefined,
         ...(entry.disabled ? { disabled: true } : {}),
         ...(entry.disabled && entry.disabledReason
           ? { description: entry.disabledReason }
           : {}),
+        ...(entry.web?.ticked ? { checked: true } : {}),
         ...(testId ? { testId } : {}),
         submenu: {
           items: flyout,
-          value: entry.subtitle,
+          // The web's own subtitle where the wire's says in words what the
+          // web shows as a tick.
+          value: entry.web?.subtitle ?? entry.subtitle,
           ...(entry.label ? { label: entry.label } : {}),
           ...(flyoutTestId ? { testId: flyoutTestId } : {}),
         },

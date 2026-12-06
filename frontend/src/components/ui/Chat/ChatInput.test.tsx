@@ -9346,7 +9346,7 @@ describe("ChatInput", () => {
 
     const connectorsRow = () => {
       const item = latestConnectorsSection()?.items[0];
-      if (!item || "onToggle" in item) {
+      if (!item || "onToggle" in item || "page" in item) {
         throw new Error("connectors row not offered");
       }
       return item;

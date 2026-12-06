@@ -112,52 +112,39 @@ export const WithDisabledItem: Story = {
 
 /**
  * A row that opens a sub-menu beside it, showing its current value, as the
- * sidebar filter and the model picker's "Reasoning effort" do. Its choices
- * are radio rows, ticked by state; a pick closes the whole menu.
+ * sidebar filter's rows do. Its choices are radio rows, ticked by state; a
+ * pick closes the whole menu.
  */
 export const WithSubmenu: Story = {
   args: {
     items: [
       {
-        id: "gpt",
-        label: "GPT-6 Astra",
-        checked: true,
-        onClick: () => console.log("Model picked"),
-      },
-      {
-        id: "mistral",
-        label: "Mistral Large 4",
-        onClick: () => console.log("Model picked"),
-      },
-      {
-        id: "effort",
-        label: "Reasoning effort",
-        separatorBefore: true,
+        id: "status",
+        label: "Status",
         submenu: {
-          value: "High",
+          value: "Active",
           items: [
             {
-              id: "default",
-              label: "Default",
-              description: "Medium",
-              checkable: "radio",
-              onClick: () => console.log("Default picked"),
-            },
-            {
-              id: "low",
-              label: "Low",
-              checkable: "radio",
-              onClick: () => console.log("Low picked"),
-            },
-            {
-              id: "high",
-              label: "High",
+              id: "active",
+              label: "Active",
               checkable: "radio",
               checked: true,
-              onClick: () => console.log("High picked"),
+              onClick: () => console.log("Active picked"),
+            },
+            {
+              id: "all",
+              label: "All",
+              checkable: "radio",
+              onClick: () => console.log("All picked"),
             },
           ],
         },
+      },
+      {
+        id: "reset",
+        label: "Reset to defaults",
+        separatorBefore: true,
+        onClick: () => console.log("Reset"),
       },
     ],
   },
@@ -165,8 +152,84 @@ export const WithSubmenu: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      body.getByRole("menuitem", { name: /Reasoning effort/ }),
-    );
+    await userEvent.click(body.getByRole("menuitem", { name: /Status/ }));
+  },
+};
+
+type Effort = "Default" | "None" | "Low" | "High";
+
+/** A model's levels as its sub-menu: picking one picks the model too. */
+const effortChoices = (model: string, current: Effort, fallback: string) =>
+  (["Default", "None", "Low", "High"] as const).map((level) => ({
+    id: `${model}:${level}`,
+    label: level,
+    ...(level === "Default" ? { description: fallback } : {}),
+    checkable: "radio" as const,
+    checked: level === current,
+    onClick: () => console.log(`${model} with ${level}`),
+  }));
+
+/**
+ * The model picker's shape: a model that offers reasoning levels is itself a
+ * sub-menu row showing its level in the chat, and its sub-menu holds Default
+ * (the level it stands for), None, Low and High; picking one picks the model
+ * with that level. A model without levels stays a plain row. The selected
+ * model is ticked, also where it is a sub-menu row (`checked`); a system menu,
+ * which cannot tick one, says "Selected · High" instead.
+ */
+export const ModelsWithLevels: Story = {
+  args: {
+    dataUi: "model-selector-menu",
+    matchContentWidth: true,
+    triggerButtonVariant: "secondary",
+    triggerIcon: <span className="text-sm">GPT-6 Astra (OpenAI) · High</span>,
+    items: [
+      {
+        id: "gpt-5.4-mini",
+        label: "GPT-5.4 Mini (EU)",
+        onClick: () => console.log("GPT-5.4 Mini picked"),
+      },
+      {
+        id: "gpt-5.6-sol",
+        label: "GPT-5.6 Sol (Global)",
+        onClick: () => console.log("GPT-5.6 Sol picked"),
+      },
+      {
+        id: "gpt-6-astra",
+        label: "GPT-6 Astra (OpenAI)",
+        checked: true,
+        submenu: {
+          value: "High",
+          items: effortChoices("gpt-6-astra", "High", "Medium"),
+        },
+      },
+      {
+        id: "qwen-3.8-max",
+        label: "Qwen 3.8 Max (QwenCloud)",
+        submenu: {
+          value: "Default",
+          items: effortChoices("qwen-3.8-max", "Default", "Medium"),
+        },
+      },
+      {
+        id: "kimi-k3",
+        label: "Kimi K3 (Moonshot)",
+        submenu: {
+          value: "Low",
+          items: effortChoices("kimi-k3", "Low", "High"),
+        },
+      },
+      {
+        id: "mistral-large-4",
+        label: "Mistral Large 4 (Mistral)",
+        onClick: () => console.log("Mistral Large 4 picked"),
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole("menuitem", { name: /GPT-6 Astra/ }));
   },
 };

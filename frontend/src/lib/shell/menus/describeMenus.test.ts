@@ -6,13 +6,8 @@ import { FILTER_MENU_FIXTURES } from "./__fixtures__/filterMenu.fixtures";
 import { MODEL_MENU_FIXTURES } from "./__fixtures__/modelMenu.fixtures";
 import { ROW_MENU_FIXTURES } from "./__fixtures__/rowMenu.fixtures";
 import { describeAccountMenu } from "./describeAccountMenu";
-import { describeAddMenu, toolChoice } from "./describeAddMenu";
-import {
-  EFFORT_SECTION_ID,
-  describeEffortMenu,
-  effortChoice,
-  withEffortMenu,
-} from "./describeEffortMenu";
+import { ADD_MENU_ID, describeAddMenu, toolChoice } from "./describeAddMenu";
+import { effortChoice } from "./describeEffortMenu";
 import {
   applyFilterMenuChoice,
   describeFilterMenu,
@@ -251,93 +246,91 @@ describe("describeModelMenu", () => {
   });
 });
 
-describe("describeEffortMenu", () => {
-  const effort = MODEL_MENU_FIXTURES.withEffort.effort!;
+describe("models with reasoning levels", () => {
+  const fixture = MODEL_MENU_FIXTURES.withEffort;
+  const [selected, plain, other] = describeModelMenu(fixture, {
+    descriptions: true,
+  });
 
-  it("offers the default and each level the model has, as one sub-menu", () => {
-    const menu = describeEffortMenu(effort)!;
-    expect(menu).toMatchObject({
-      id: "effort",
-      label: "Reasoning effort",
-      subtitle: "Default",
+  it("opens a model's levels from its own row, the selected one marked", () => {
+    expect(selected).toMatchObject({
+      id: "model:gpt-5-4-mini-eu",
+      label: "GPT-5.4 Mini (EU)",
+      // A system menu cannot tick a sub-menu row: it says so in words.
+      subtitle: "Selected · High",
       selection: "single",
+      web: { subtitle: "High", ticked: true },
     });
-    expect(menu.inline).toBeUndefined();
+    expect(selected.state).toBeUndefined();
     expect(
-      menu.children?.map(({ label, subtitle, state }) => ({
+      selected.children?.map(({ label, subtitle, state }) => ({
         label,
         subtitle,
         state,
       })),
     ).toEqual([
-      { label: "Default", subtitle: "Low", state: "on" },
+      { label: "Default", subtitle: "Low", state: "off" },
       { label: "None", subtitle: undefined, state: "off" },
       { label: "Low", subtitle: undefined, state: "off" },
-      { label: "High", subtitle: undefined, state: "off" },
+      { label: "High", subtitle: undefined, state: "on" },
     ]);
-    expect(menu.children?.map((entry) => effortChoice(entry.id))).toEqual([
-      { effort: null },
-      { effort: "none" },
-      { effort: "low" },
-      { effort: "high" },
+    expect(selected.children?.map((entry) => effortChoice(entry.id))).toEqual([
+      { chatProviderId: "gpt-5-4-mini-eu", effort: null },
+      { chatProviderId: "gpt-5-4-mini-eu", effort: "none" },
+      { chatProviderId: "gpt-5-4-mini-eu", effort: "low" },
+      { chatProviderId: "gpt-5-4-mini-eu", effort: "high" },
     ]);
-    expect(effortChoice(menu.id)).toBeUndefined();
   });
 
-  it("sets the sub-menu apart below the models in the picker's menu", () => {
-    const models = describeModelMenu(MODEL_MENU_FIXTURES.withEffort, {
-      descriptions: true,
+  it("keeps a model without levels a plain row, and shows each model's own level", () => {
+    expect(plain).toMatchObject({ id: "model:claude-sonnet", state: "off" });
+    expect(plain.children).toBeUndefined();
+    expect(other).toMatchObject({
+      subtitle: "Default",
+      web: { subtitle: "Default" },
     });
-    const entries = withEffortMenu(models, describeEffortMenu(effort));
-    expect(entries.map(({ id, inline }) => [id, inline])).toEqual([
-      ["section:models", true],
-      [EFFORT_SECTION_ID, true],
-    ]);
-    expect(entries[1].children?.map((entry) => entry.id)).toEqual(["effort"]);
-    expect(withEffortMenu(models, null)).toBe(models);
+    expect(other.web?.ticked).toBeUndefined();
+    expect(other.children?.[0].state).toBe("on");
   });
 
-  it("ticks the picked level and names a tool's effort as the default", () => {
-    const section = describeEffortMenu({
-      ...effort,
-      value: "high",
-      toolDefault: "none",
-    })!;
-    expect(section.subtitle).toBe("High");
-    expect(section.children?.[0]).toMatchObject({
-      subtitle: "None",
-      state: "off",
-    });
-    expect(section.children?.find((entry) => entry.state === "on")?.label).toBe(
-      "High",
+  it("names a tool's effort as the default, and waits while loading", () => {
+    const [withTool] = describeModelMenu(
+      { ...fixture, effort: { ...fixture.effort!, toolDefault: "none" } },
+      { descriptions: true },
     );
+    expect(withTool.children?.[0].subtitle).toBe("None");
+    const [loading] = describeModelMenu(
+      { ...fixture, effort: { ...fixture.effort!, ready: false } },
+      { descriptions: true },
+    );
+    expect(loading.children?.every((entry) => entry.disabled)).toBe(true);
+    expect(effortChoice("model:gpt-5-4-mini-eu")).toBeUndefined();
+    expect(effortChoice("effort:extreme:gpt")).toBeUndefined();
+    expect(effortChoice("effort:high:")).toBeUndefined();
   });
 
-  it("offers nothing for a model without levels, and waits while loading", () => {
-    expect(
-      describeEffortMenu({
-        ...effort,
-        model: { ...effort.model, reasoning_effort_options: [] },
-      }),
-    ).toBeNull();
-    expect(
-      describeEffortMenu({ ...effort, ready: false })?.children?.every(
-        (entry) => entry.disabled,
-      ),
-    ).toBe(true);
-    expect(effortChoice("model:effort:high")).toBeUndefined();
-    expect(effortChoice("effort:extreme")).toBeUndefined();
-  });
-
-  it('follows the models in the "+" menu', () => {
+  it('opens them as a page inside the "+" menu\'s models', () => {
     const entries = describeAddMenu(ADD_MENU_FIXTURES.modelsWithEffort)!;
-    // A section holding the one sub-menu, which the "+" menu opens as a page.
-    expect(entries.at(-1)).toMatchObject({
-      id: EFFORT_SECTION_ID,
-      inline: true,
-      children: [{ id: "effort", subtitle: "High" }],
-    });
-    expect(findMenuEntry(entries, "effort:high")?.state).toBe("on");
+    const models = findMenuEntry(entries, ADD_MENU_ID.model)!;
+    // Models with levels are no single choice any more: a choice holds
+    // ticked entries alone.
+    expect(models.selection).toBeUndefined();
+    expect(models.subtitle).toBe("Claude Sonnet 5.5 · High");
+    expect(models.children?.map((row) => Boolean(row.children))).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(findMenuEntry(entries, "effort:high:claude-sonnet")?.state).toBe(
+      "on",
+    );
+    // Without a model with levels, the page stays one choice.
+    expect(
+      findMenuEntry(
+        describeAddMenu(ADD_MENU_FIXTURES.models)!,
+        ADD_MENU_ID.model,
+      )?.selection,
+    ).toBe("single");
   });
 });
 

@@ -8,10 +8,9 @@ import { t } from "@lingui/core/macro";
 import { useCallback, useId, useMemo, useState } from "react";
 
 import {
-  describeEffortMenu,
   effortChoice,
   effortLabel,
-  withEffortMenu,
+  effortOf,
 } from "@/lib/shell/menus/describeEffortMenu";
 import {
   describeModelMenu,
@@ -51,8 +50,8 @@ interface ModelSelectorProps {
    */
   align?: "left" | "right";
   /**
-   * The selected model's reasoning effort, offered as a section below the
-   * models when that model has levels to choose from.
+   * The models' reasoning efforts in the chat: a model that offers levels
+   * opens them beside its row, showing its own, and picking one picks it.
    */
   reasoningEffort?: ChatReasoningEffort;
 }
@@ -128,40 +127,43 @@ export const ModelSelector = ({
     [availableModels],
   );
 
-  // One description of the models, for the dropdown and the app's menu.
-  const entries = useMemo(
+  const effortLevels = reasoningEffort?.levels ?? undefined;
+  // One description of the models, for the dropdown and the app's menu: a
+  // model with reasoning levels opens them beside it, and picking one picks
+  // the model with that level.
+  const menuEntries = useMemo(
     () =>
       describeModelMenu(
         {
           models: availableModels,
           selectedId: selectedModel?.chat_provider_id ?? null,
           ready: !disabled,
+          ...(effortLevels ? { effort: effortLevels } : {}),
         },
         { descriptions: true },
       ),
-    [availableModels, selectedModel, disabled],
+    [availableModels, selectedModel, disabled, effortLevels],
   );
-  const effortMenu = reasoningEffort?.menu;
-  const effortEntry = useMemo(
-    () => (effortMenu ? describeEffortMenu(effortMenu) : null),
-    [effortMenu],
-  );
-  // The picker's whole menu: the models, then "Reasoning effort" opening the
-  // selected model's levels beside it. One description for the dropdown and
-  // the app's menu.
-  const menuEntries = useMemo(
-    () => withEffortMenu(entries, effortEntry),
-    [entries, effortEntry],
-  );
+  const hasLevels = menuEntries.some((entry) => entry.children);
   const chooseEffort = reasoningEffort?.choose;
   const choose = useCallback(
     (itemId: string) => {
       const effort = effortChoice(itemId);
-      if (effort) return chooseEffort?.(effort.effort);
+      if (effort) {
+        const model = availableModels.find(
+          (candidate) => candidate.chat_provider_id === effort.chatProviderId,
+        );
+        if (!model) return;
+        chooseEffort?.(model, effort.effort);
+        if (model.chat_provider_id !== selectedModel?.chat_provider_id) {
+          onModelChange(model);
+        }
+        return;
+      }
       const chosen = modelOfEntry(availableModels, itemId);
       if (chosen) onModelChange(chosen);
     },
-    [availableModels, chooseEffort, onModelChange],
+    [availableModels, chooseEffort, onModelChange, selectedModel],
   );
   // Drawn by the shared drawing of a description, each model as the picker
   // draws it, from the fields the description reads too.
@@ -179,11 +181,9 @@ export const ModelSelector = ({
       },
       testIds: (entry) =>
         entry.children
-          ? "model-selector-effort-menu"
-          : entry.id.startsWith("effort:")
-            ? `model-selector-${entry.id.replace(":", "-")}`
-            : undefined,
-      submenuTestId: () => "model-selector-effort-submenu",
+          ? `model-selector-levels-${modelChoice(entry.id) ?? entry.id}`
+          : undefined,
+      submenuTestId: () => "model-selector-levels-submenu",
     });
 
     if (allowNoSelection) {
@@ -216,7 +216,7 @@ export const ModelSelector = ({
     mode: "attach",
     // "No default model" is a row the description does not have.
     entries:
-      allowNoSelection || (availableModels.length < 2 && !effortEntry)
+      allowNoSelection || (availableModels.length < 2 && !hasLevels)
         ? null
         : menuEntries,
     onChoose: choose,
@@ -228,7 +228,7 @@ export const ModelSelector = ({
   }
 
   // If only one model available, show read-only display
-  if (availableModels.length === 1 && !allowNoSelection && !effortEntry) {
+  if (availableModels.length === 1 && !allowNoSelection && !hasLevels) {
     const singleModel = availableModels[0];
     return (
       <div
@@ -245,7 +245,10 @@ export const ModelSelector = ({
     selectedModel?.model_display_name ??
     (allowNoSelection ? noneLabel : t`Loading...`);
   // Only a level the person picked shows; the default stays unnamed.
-  const effortValue = effortMenu?.value;
+  const effortValue =
+    selectedModel && effortLevels
+      ? effortOf(selectedModel, effortLevels)
+      : null;
 
   return (
     <div className={`flex items-center ${className}`}>

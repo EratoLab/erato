@@ -7,12 +7,7 @@ import type {
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 const EFFORT_ID_PREFIX = "effort:";
-const DEFAULT_EFFORT_ID = `${EFFORT_ID_PREFIX}default`;
-export const EFFORT_SECTION_ID = "section:effort";
-
-const EFFORT_MENU_ID = "effort";
-
-const MODELS_SECTION_ID = "section:models";
+const DEFAULT_EFFORT = "default";
 
 const EFFORTS: readonly ModelReasoningEffort[] = [
   "none",
@@ -22,17 +17,16 @@ const EFFORTS: readonly ModelReasoningEffort[] = [
   "high",
 ];
 
-export interface EffortMenuState {
-  /** The model the effort applies to: the composer's selected one. */
-  model: ChatModel;
-  /** The chat's explicit choice for that model; null takes the default. */
-  value: ModelReasoningEffort | null;
+/** Every model's reasoning effort in this chat, as the model menu shows it. */
+export interface ModelEffortLevels {
+  /** The chat's explicit level per model, by chat provider id; absent takes the default. */
+  values: Readonly<Partial<Record<string, ModelReasoningEffort>>>;
   /**
-   * What "Default" resolves to beyond the model's own default: the effort a
+   * What "Default" resolves to beyond a model's own default: the effort a
    * selected tool sets, which the backend applies before the model's.
    */
   toolDefault?: ModelReasoningEffort | null;
-  /** The choice can be changed now (the chat's settings have loaded). */
+  /** The levels can be changed now (the chat's settings have loaded). */
   ready: boolean;
 }
 
@@ -51,81 +45,91 @@ export const effortLabel = (effort: ModelReasoningEffort): string => {
   }
 };
 
-export const effortHeaderLabel = (): string =>
-  t({ id: "chatInput.effort.header", message: "Reasoning effort" });
+const defaultLabel = (): string =>
+  t({ id: "chatInput.effort.default", message: "Default" });
 
-const effortEntryId = (effort: ModelReasoningEffort | null) =>
-  effort ? `${EFFORT_ID_PREFIX}${effort}` : DEFAULT_EFFORT_ID;
+/** The selected model's row in a system menu, which cannot tick a sub-menu. */
+export const selectedEffortLabel = (level: string): string =>
+  t({
+    id: "chatInput.effort.selected",
+    message: `Selected · ${level}`,
+  });
+
+/** A model offers reasoning levels to choose between. */
+export const offersEffort = (model: ChatModel): boolean =>
+  (model.reasoning_effort_options?.length ?? 0) > 0;
+
+/** The model's level in the chat: an explicit one it still offers, or null. */
+export function effortOf(
+  model: ChatModel,
+  levels: ModelEffortLevels,
+): ModelReasoningEffort | null {
+  const value = levels.values[model.chat_provider_id];
+  return value && model.reasoning_effort_options?.includes(value)
+    ? value
+    : null;
+}
+
+/** "High", or "Default" where the chat takes the model's own. */
+export const effortSummary = (
+  model: ChatModel,
+  levels: ModelEffortLevels,
+): string => {
+  const value = effortOf(model, levels);
+  return value ? effortLabel(value) : defaultLabel();
+};
+
+const effortEntryId = (
+  chatProviderId: string,
+  effort: ModelReasoningEffort | null,
+) => `${EFFORT_ID_PREFIX}${effort ?? DEFAULT_EFFORT}:${chatProviderId}`;
 
 /**
- * The effort an entry id names (`null` for "Default"), or undefined for an
- * entry this menu never made.
+ * The level an entry id names (`null` for "Default") and the model it is
+ * for, or undefined for an entry these levels never made.
  */
 export function effortChoice(
   itemId: string,
-): { effort: ModelReasoningEffort | null } | undefined {
-  if (itemId === DEFAULT_EFFORT_ID) return { effort: null };
+): { chatProviderId: string; effort: ModelReasoningEffort | null } | undefined {
   if (!itemId.startsWith(EFFORT_ID_PREFIX)) return undefined;
-  const effort = itemId.slice(EFFORT_ID_PREFIX.length);
-  return EFFORTS.includes(effort as ModelReasoningEffort)
-    ? { effort: effort as ModelReasoningEffort }
+  const rest = itemId.slice(EFFORT_ID_PREFIX.length);
+  const split = rest.indexOf(":");
+  if (split <= 0) return undefined;
+  const level = rest.slice(0, split);
+  const chatProviderId = rest.slice(split + 1);
+  if (!chatProviderId) return undefined;
+  if (level === DEFAULT_EFFORT) return { chatProviderId, effort: null };
+  return EFFORTS.includes(level as ModelReasoningEffort)
+    ? { chatProviderId, effort: level as ModelReasoningEffort }
     : undefined;
 }
 
 /**
- * The selected model's reasoning effort as one sub-menu, as the filter menu's
- * rows are: "Reasoning effort", its current choice as the subtitle, opening
- * "Default" and the levels the server offers for the model. Null when the
- * model offers none.
+ * A model's levels, the children of its row in the model menu: "Default"
+ * (naming the level it stands for) and those the server offers, the chat's
+ * current one ticked. Picking one picks the model with that level.
  */
-export function describeEffortMenu({
-  model,
-  value,
-  toolDefault,
-  ready,
-}: EffortMenuState): MenuEntry | null {
-  const options = model.reasoning_effort_options ?? [];
-  if (options.length === 0) return null;
-  const fallback = toolDefault ?? model.reasoning_effort_default;
-  const defaultLabel = t({
-    id: "chatInput.effort.default",
-    message: "Default",
-  });
+export function effortLevelEntries(
+  model: ChatModel,
+  levels: ModelEffortLevels,
+): MenuEntry[] {
+  const value = effortOf(model, levels);
+  const fallback = levels.toolDefault ?? model.reasoning_effort_default;
   const entry = (
     effort: ModelReasoningEffort | null,
     label: string,
     subtitle?: string,
   ): MenuEntry => ({
-    id: effortEntryId(effort),
+    id: effortEntryId(model.chat_provider_id, effort),
     label,
     ...(subtitle ? { subtitle } : {}),
     state: value === effort ? "on" : "off",
-    ...(!ready ? { disabled: true } : {}),
+    ...(!levels.ready ? { disabled: true } : {}),
   });
-  return {
-    id: EFFORT_MENU_ID,
-    label: effortHeaderLabel(),
-    subtitle: value ? effortLabel(value) : defaultLabel,
-    selection: "single",
-    children: [
-      entry(null, defaultLabel, fallback ? effortLabel(fallback) : undefined),
-      ...options.map((effort) => entry(effort, effortLabel(effort))),
-    ],
-  };
-}
-
-/**
- * The model picker's menu: the models, then the reasoning-effort sub-menu in
- * a section of its own, so a divider sets it apart; just the models when
- * there is no effort to choose.
- */
-export function withEffortMenu(
-  models: MenuEntry[],
-  effort: MenuEntry | null,
-): MenuEntry[] {
-  if (!effort) return models;
   return [
-    { id: MODELS_SECTION_ID, inline: true, children: models },
-    { id: EFFORT_SECTION_ID, inline: true, children: [effort] },
+    entry(null, defaultLabel(), fallback ? effortLabel(fallback) : undefined),
+    ...(model.reasoning_effort_options ?? []).map((effort) =>
+      entry(effort, effortLabel(effort)),
+    ),
   ];
 }

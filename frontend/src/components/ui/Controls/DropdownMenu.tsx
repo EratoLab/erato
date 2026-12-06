@@ -116,10 +116,16 @@ export interface DropdownSubmenu {
  */
 export type DropdownMenuSubmenuItem = DropdownMenuItemBase & {
   submenu: DropdownSubmenu;
+  /**
+   * A tick beside the label: the row's subject is the chosen one (the
+   * selected model, whose sub-menu holds its levels). A mark, not state; the
+   * row stays a `menuitem` that opens its sub-menu.
+   */
+  checked?: boolean;
 } & {
   [Field in Exclude<
     keyof DropdownMenuActionItem,
-    keyof DropdownMenuItemBase | "submenu"
+    keyof DropdownMenuItemBase | "submenu" | "checked"
   >]?: never;
 };
 
@@ -327,7 +333,14 @@ function SubmenuRow({
     >
       {/* One line, as the sidebar filter's rows: a long label truncates
           before the value does. */}
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 truncate">{item.label}</span>
+        {item.checked && (
+          <span className="shrink-0 text-theme-fg-primary">
+            <CheckIcon className="size-4" />
+          </span>
+        )}
+      </span>
       {item.submenu.value != null && (
         <span className="min-w-0 max-w-48 shrink truncate text-xs text-theme-fg-muted">
           {item.submenu.value}

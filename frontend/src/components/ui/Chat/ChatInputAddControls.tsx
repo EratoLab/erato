@@ -53,15 +53,17 @@ export type ChatInputAddMenuData = Pick<
   | "assistants"
   | "compaction"
   | "model"
-  | "effort"
 >;
 
 export interface ChatInputAddMenuActions {
   openConnectors: () => void;
   openAssistants: () => void;
   compact: () => void;
-  /** Absent where the menu offers no effort section. */
-  chooseEffort?: (effort: ModelReasoningEffort | null) => void;
+  /** A model's reasoning level picked in its page; it picks the model too. */
+  chooseEffort?: (
+    chatProviderId: string,
+    effort: ModelReasoningEffort | null,
+  ) => void;
   selectModel: (chatProviderId: string) => void;
 }
 
@@ -166,7 +168,9 @@ export function ChatInputAddControls({
         return actions.compact();
     }
     const effort = effortChoice(itemId);
-    if (effort) return actions.chooseEffort?.(effort.effort);
+    if (effort) {
+      return actions.chooseEffort?.(effort.chatProviderId, effort.effort);
+    }
     const chatProviderId = modelChoice(itemId);
     if (chatProviderId) actions.selectModel(chatProviderId);
   };

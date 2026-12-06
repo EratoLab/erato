@@ -14,11 +14,10 @@ import {
   toolsHeaderLabel,
   uploadSourceLabel,
 } from "./addMenuTexts";
-import { EFFORT_SECTION_ID, describeEffortMenu } from "./describeEffortMenu";
+import { effortSummary, offersEffort } from "./describeEffortMenu";
 import { describeModelMenu } from "./describeModelMenu";
 
 import type { AddMenuFileSource } from "./addMenuTexts";
-import type { EffortMenuState } from "./describeEffortMenu";
 import type { ModelMenuState } from "./describeModelMenu";
 import type { MenuDescription, MenuEntry } from "./menuEntry";
 import type { AddMenuSection } from "@/components/ui/Chat/ChatInputAddMenu";
@@ -54,8 +53,6 @@ export interface AddMenuState {
   compaction?: { description: string; pending: boolean };
   /** Present where the composer has no model picker of its own. */
   model?: ModelMenuState;
-  /** The selected model's reasoning effort, offered below the models. */
-  effort?: EffortMenuState;
   /** A host draws its own rows into the menu (`ChatAddMenuExtraContent`). */
   hostContent: boolean;
 }
@@ -215,11 +212,21 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
     // The composer draws its "+" models without descriptions.
     const rows = describeModelMenu(state.model, { descriptions: false });
     const header = modelHeaderLabel();
+    const { effort } = state.model;
     const selected = state.model.models.find(
       (model) => model.chat_provider_id === state.model?.selectedId,
     );
+    // The page's summary names the selected model, and its level where it
+    // has one.
+    const summary =
+      selected && effort && offersEffort(selected)
+        ? `${selected.model_display_name} · ${effortSummary(selected, effort)}`
+        : selected?.model_display_name;
+    // A model with reasoning levels opens them, so the models are one choice
+    // only while none does: a choice holds ticked entries alone.
+    const selection = rows.some((row) => row.children) ? undefined : "single";
     // A list of models outgrows the menu, so it opens as its own menu; a
-    // single model stays one row, there is nothing to choose between.
+    // single model stays one row (or, with levels, one row that opens them).
     sections.push(
       rows.length > 1
         ? {
@@ -229,8 +236,8 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
               {
                 id: ADD_MENU_ID.model,
                 label: header,
-                ...(selected ? { subtitle: selected.model_display_name } : {}),
-                selection: "single",
+                ...(summary ? { subtitle: summary } : {}),
+                ...(selection ? { selection } : {}),
                 children: rows,
               },
             ],
@@ -239,17 +246,10 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
             id: ADD_MENU_SECTION.model,
             inline: true,
             label: header,
-            selection: "single",
+            ...(selection ? { selection } : {}),
             children: rows,
           },
     );
-  }
-
-  // A section holding one sub-menu: the menu opens it as a page, as it opens
-  // the models.
-  const effort = state.effort && describeEffortMenu(state.effort);
-  if (effort) {
-    sections.push({ id: EFFORT_SECTION_ID, inline: true, children: [effort] });
   }
 
   return sections;

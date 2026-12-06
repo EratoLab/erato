@@ -15,7 +15,6 @@ import { MODEL_MENU_FIXTURES } from "./__fixtures__/modelMenu.fixtures";
 import { ROW_MENU_FIXTURES } from "./__fixtures__/rowMenu.fixtures";
 import { describeAccountMenu } from "./describeAccountMenu";
 import { describeAddMenu } from "./describeAddMenu";
-import { describeEffortMenu, withEffortMenu } from "./describeEffortMenu";
 import { describeFilterMenu } from "./describeFilterMenu";
 import { describeModelMenu } from "./describeModelMenu";
 import { describeRowMenu } from "./describeRowMenu";
@@ -73,11 +72,8 @@ const describedMenus = (): Record<ShellMenuName, Record<string, Described>> => {
     addMenu: each(ADD_MENU_FIXTURES, (state) => ({
       entries: describeAddMenu(state),
     })),
-    modelMenu: each(MODEL_MENU_FIXTURES, ({ effort, ...state }) => ({
-      entries: withEffortMenu(
-        describeModelMenu(state, { descriptions: true }),
-        effort ? describeEffortMenu(effort) : null,
-      ),
+    modelMenu: each(MODEL_MENU_FIXTURES, (state) => ({
+      entries: describeModelMenu(state, { descriptions: true }),
     })),
     rowMenu: each(ROW_MENU_FIXTURES, ({ state, gates, title }) => ({
       entries: describeRowMenu(state, gates),

@@ -1,5 +1,4 @@
 /* eslint-disable lingui/no-unlocalized-strings -- fixture data standing in for what a server sends */
-import type { EffortMenuState } from "../describeEffortMenu";
 import type { ModelMenuState } from "../describeModelMenu";
 import type { ChatModel } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
@@ -21,26 +20,23 @@ export const MODELS: ChatModel[] = [
   },
 ];
 
-/** The picker's state: its models, and the selected one's effort if any. */
-export type ModelPickerFixture = ModelMenuState & { effort?: EffortMenuState };
-
-export const MODEL_MENU_FIXTURES: Record<string, ModelPickerFixture> = {
+export const MODEL_MENU_FIXTURES: Record<string, ModelMenuState> = {
   many: { models: MODELS, selectedId: "claude-sonnet", ready: true },
-  // The selected model offers reasoning levels; it takes its default.
+  noneSelected: { models: MODELS, selectedId: null, ready: true },
+  // Two models offer reasoning levels; the selected one has a level picked.
   withEffort: {
-    models: MODELS,
-    selectedId: "gpt-5-4-mini-eu",
-    ready: true,
-    effort: {
-      model: {
+    models: [
+      {
         ...MODELS[0],
         reasoning_effort_default: "low",
         reasoning_effort_options: ["none", "low", "high"],
       },
-      value: null,
-      ready: true,
-    },
+      MODELS[1],
+      { ...MODELS[2], reasoning_effort_options: ["low", "high"] },
+    ],
+    selectedId: "gpt-5-4-mini-eu",
+    ready: true,
+    effort: { values: { "gpt-5-4-mini-eu": "high" }, ready: true },
   },
-  noneSelected: { models: MODELS, selectedId: null, ready: true },
   notReady: { models: MODELS, selectedId: "gpt-5-4-mini-eu", ready: false },
 };
