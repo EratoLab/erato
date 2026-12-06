@@ -4010,6 +4010,7 @@ msgstr "Assistants"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalReferent.tsx
+#: src/lib/toolCallGist/toolName.ts
 msgid "clientToolApproval.thisDevice"
 msgstr ""
 
@@ -11944,12 +11945,12 @@ msgid "trace.delegation.background.running"
 msgstr "En cours en arrière-plan"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.done"
 msgstr "Délégué à {name}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.done.unnamed"
 msgstr "Délégué à un assistant"
 
@@ -12042,12 +12043,12 @@ msgid "trace.delegation.retry.failed"
 msgstr "Cette tâche ne peut pas être relancée"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.running"
 msgstr "Délégation à {name}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.running.unnamed"
 msgstr "Délégation à un assistant"
 
@@ -12084,17 +12085,17 @@ msgid "trace.delegation.step.answer"
 msgstr "Réponse finale"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.done"
 msgstr "Tâche exécutée"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.queued"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.running"
 msgstr "Exécution d'une tâche"
 
@@ -12112,6 +12113,11 @@ msgstr "Terminé"
 #: src/components/ui/Trace/hooks/useThinkingDuration.ts
 msgid "trace.duration.subsecond"
 msgstr "moins d'une seconde"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.current_step"
+msgstr "{latestLine}…"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/TraceClusterHeader.tsx
@@ -12135,8 +12141,8 @@ msgstr "Réfléchi pendant {formatted}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/Trace.tsx
-msgid "trace.header.using_tool"
-msgstr "Utilisation de {tool}…"
+#~ msgid "trace.header.using_tool"
+#~ msgstr "Utilisation de {tool}…"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/Trace.tsx
@@ -12159,9 +12165,44 @@ msgid "trace.reasoning.title"
 msgstr "Réflexion"
 
 #. js-lingui-explicit-id
+#: src/lib/trace/stepCount.ts
+msgid "trace.step_count"
+msgstr "{count, plural, one {# étape} other {# étapes}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.step.repeat_count"
+msgstr "×{count}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.step.repeat_count.aria"
+msgstr "{count, plural, one {# appel} other {# appels}}"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Trace/Trace.tsx
 msgid "trace.submission.writing"
 msgstr "Rédaction des modifications"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.failed"
+msgstr "{failed, plural, one {# en échec} other {# en échec}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.other.aria"
+msgstr "{count, plural, one {# autre étape} other {# autres étapes}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.source.aria"
+msgstr "{count, plural, one {{name} : # étape} other {{name} : # étapes}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.thinking.aria"
+msgstr "{count, plural, one {# étape de réflexion} other {# étapes de réflexion}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/TaskResultStep.tsx
@@ -12714,8 +12755,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/components/ui/Trace/NestedTraceView.tsx
-msgid "{stepCount, plural, one {# step} other {# steps}}"
-msgstr "{stepCount, plural, one {# étape} other {# étapes}}"
+#~ msgid "{stepCount, plural, one {# step} other {# steps}}"
+#~ msgstr "{stepCount, plural, one {# étape} other {# étapes}}"
 
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 #~ msgid "{stepCount} steps"

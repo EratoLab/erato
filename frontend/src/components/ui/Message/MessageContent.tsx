@@ -73,6 +73,7 @@ import {
   writtenAnswerStart,
 } from "@/utils/chat/conversationFollow";
 import { isDelegatedRun } from "@/utils/chat/recentChatSession";
+import { shallowEqual, useStableEntries } from "@/utils/chat/stableValues";
 import { isEmailDraftHtml } from "@/utils/emailClipboard";
 import {
   ERATO_FILE_URL_REGEX,
@@ -113,7 +114,8 @@ import { toolNameOfCall, waitingCallOf } from "./waitingCall";
 
 import type { RenderExplainAnswer } from "./MessageExplainCard";
 import type { ApprovalStopState } from "./approvalItems";
-import type { ToolDecision } from "../Trace/Trace";
+import type { ChainedApplyOutcome } from "./chainedApplyOutcome";
+import type { TraceCluster, ToolDecision } from "../Trace/Trace";
 import type { ToolCallFilesValue } from "@/components/ui/ToolCall/ToolCallFiles";
 import type { WordHistoryMessage } from "@/components/ui/WordReview/useWordHistoryMessage";
 import type { HostCardCodeBlockProps } from "@/config/componentRegistry";
@@ -1596,7 +1598,7 @@ export const MessageContent = memo(function MessageContent({
       closeExplain();
     }
   }, [showRaw, explainAnchor, closeExplain]);
-  const toolDecisions = React.useMemo<Record<string, ToolDecision>>(
+  const freshToolDecisions = React.useMemo<Record<string, ToolDecision>>(
     () =>
       content.reduce<Record<string, ToolDecision>>((decisions, part) => {
         const decision = toolDecisionOf(part);
@@ -1614,6 +1616,8 @@ export const MessageContent = memo(function MessageContent({
       }, noPrototype<ToolDecision>()),
     [content],
   );
+  // Keeps identity until a decision changes, so finished traces skip.
+  const toolDecisions = useStableEntries(freshToolDecisions, shallowEqual);
 
   // Each submitted card with the index of the call it shows, in call order:
   // it is drawn after the step that made the call.
@@ -1684,25 +1688,32 @@ export const MessageContent = memo(function MessageContent({
     [waitingCallId, waitingCallReview],
   );
 
-  // Only the last stop can still wait on tasks: an earlier one was carried
-  // onto a later one or settled.
+  // Each stop by the index of its request. Only the last stop can still wait
+  // on tasks: an earlier one was carried onto a later one or settled.
+  const approvalStops = React.useMemo(() => {
+    const stops = new Map<number, ApprovalStopState>();
+    const lastIndex = content.findLastIndex(
+      (part) => part.content_type === "tool_approval_request",
+    );
+    content.forEach((part, index) => {
+      if (part.content_type === "tool_approval_request") {
+        stops.set(
+          index,
+          approvalStopState(part, content.slice(index + 1), {
+            slots: slotStatuses,
+            isLastStop: index === lastIndex,
+          }),
+        );
+      }
+    });
+    return stops;
+  }, [content, slotStatuses]);
   const lastStop = React.useMemo(():
     | { index: number; state: ApprovalStopState }
     | undefined => {
-    for (let index = content.length - 1; index >= 0; index--) {
-      const part = content[index];
-      if (part.content_type === "tool_approval_request") {
-        return {
-          index,
-          state: approvalStopState(part, content.slice(index + 1), {
-            slots: slotStatuses,
-            isLastStop: true,
-          }),
-        };
-      }
-    }
-    return undefined;
-  }, [content, slotStatuses]);
+    const last = [...approvalStops].at(-1);
+    return last && { index: last[0], state: last[1] };
+  }, [approvalStops]);
 
   const waitingHosts = React.useMemo(
     () =>
@@ -2116,10 +2127,115 @@ export const MessageContent = memo(function MessageContent({
     return -1;
   }, [content]);
 
-  const clusters = React.useMemo(
-    () => groupIntoTraceClusters(content),
-    [content],
+  // Parts that render nothing, so they never split a trace.
+  const hiddenIndices = React.useMemo(() => {
+    const budgetRequestIds = new Set(
+      content.flatMap((part) =>
+        part.content_type === "tool_approval_request" &&
+        part.kind === "tool_call_limit"
+          ? [part.tool_call_id]
+          : [],
+      ),
+    );
+    const hidden = new Set<number>();
+    content.forEach((part, index) => {
+      switch (part.content_type) {
+        case "tool_approval":
+        case "tool_rejection":
+          if (!budgetRequestIds.has(part.tool_call_id)) hidden.add(index);
+          return;
+        case "tool_approval_request":
+          if (
+            part.kind !== "tool_call_limit" &&
+            approvalStops.get(index)?.resolution != null
+          ) {
+            hidden.add(index);
+          }
+          return;
+        case "client_tool_pending":
+          if (part !== waitingCall) hidden.add(index);
+          return;
+        case "spoken":
+          if (spoken?.firstIndex !== index) hidden.add(index);
+          return;
+        case "audio_file_pointer":
+          if (spoken) hidden.add(index);
+          return;
+        case "text_file_pointer":
+        case "compaction_marker":
+        case "action_facet_marker":
+        case "delegation_preamble_marker":
+        case "turn_instruction_marker":
+          hidden.add(index);
+          return;
+        default:
+          return;
+      }
+    });
+    return hidden;
+  }, [content, approvalStops, waitingCall, spoken]);
+
+  // What a call draws after its trace, by the call's content index. The
+  // trace keeps it in place by ending where such a call's stretch ends.
+  const afterCluster = React.useMemo(() => {
+    const blocks = new Map<
+      number,
+      {
+        reminder: ReturnType<typeof reminderConfirmationOf>;
+        outcome: ChainedApplyOutcome | undefined;
+        view: Extract<ContentPart, { content_type: "tool_use" }> | undefined;
+      }
+    >();
+    content.forEach((part, index) => {
+      if (part.content_type !== "tool_use") return;
+      const reminder = reminderConfirmationOf(part);
+      const outcome = part.tool_call_id
+        ? chainedOutcomes.get(part.tool_call_id)
+        : undefined;
+      const view =
+        part.result_details?.view || part.result_details?.view_unavailable
+          ? part
+          : undefined;
+      if (reminder || outcome || view) {
+        blocks.set(index, { reminder, outcome, view });
+      }
+    });
+    return blocks;
+  }, [content, chainedOutcomes]);
+  const pinnedTraceIndices = React.useMemo(
+    () =>
+      new Set([
+        ...afterCluster.keys(),
+        ...submittedCards.map(({ index }) => index),
+      ]),
+    [afterCluster, submittedCards],
   );
+
+  // A finished stretch keeps its `parts` array across chunks, so its trace's
+  // memos hold while a later stretch streams.
+  const previousClusters = React.useRef<TraceCluster[]>([]);
+  const clusters = React.useMemo(() => {
+    const next = groupIntoTraceClusters(content, {
+      hidden: hiddenIndices,
+      pinned: pinnedTraceIndices,
+    }).map((cluster) => {
+      if (cluster.kind !== "trace") return cluster;
+      const previous = previousClusters.current.find(
+        (candidate) =>
+          candidate.kind === "trace" &&
+          candidate.startIndex === cluster.startIndex,
+      );
+      return previous?.kind === "trace" &&
+        previous.parts.length === cluster.parts.length &&
+        previous.parts.every((part, index) =>
+          Object.is(part, cluster.parts[index]),
+        )
+        ? { ...cluster, parts: previous.parts }
+        : cluster;
+    });
+    previousClusters.current = next;
+    return next;
+  }, [content, hiddenIndices, pinnedTraceIndices]);
 
   const unplacedCards = submittedCards.filter(
     ({ index }) =>
@@ -2204,7 +2320,22 @@ export const MessageContent = memo(function MessageContent({
                 ({ index }) => index >= cluster.startIndex,
               )) ||
             foldsWordPlan ||
-            content.slice(lastTracePartIndex + 1).some(isRenderableContentPart);
+            content
+              .slice(lastTracePartIndex + 1)
+              .some(
+                (part, offset) =>
+                  isRenderableContentPart(part) &&
+                  !hiddenIndices.has(lastTracePartIndex + 1 + offset),
+              );
+          const blocks = [];
+          for (
+            let index = cluster.startIndex;
+            index <= cluster.endIndex;
+            index++
+          ) {
+            const block = afterCluster.get(index);
+            if (block) blocks.push(block);
+          }
 
           return (
             <React.Fragment key={`trace-${cluster.startIndex}`}>
@@ -2226,43 +2357,31 @@ export const MessageContent = memo(function MessageContent({
                 </ToolCallFilesContext.Provider>
               </WaitingHostsContext.Provider>
               {/* Outside the trace, which folds away once the turn ends. */}
-              {cluster.parts.map((tracePart) => {
-                const confirmation = reminderConfirmationOf(tracePart);
-                return confirmation ? (
+              {blocks.map(({ reminder }) =>
+                reminder ? (
                   <ReminderConfirmationCard
-                    key={`reminder-${confirmation.itemId}`}
-                    confirmation={confirmation}
+                    key={`reminder-${reminder.itemId}`}
+                    confirmation={reminder}
                     readOnly={readOnly}
                   />
-                ) : null;
-              })}
-              {cluster.parts.map((tracePart) => {
-                const outcome =
-                  tracePart.content_type === "tool_use" &&
-                  tracePart.tool_call_id
-                    ? chainedOutcomes.get(tracePart.tool_call_id)
-                    : undefined;
-                return outcome ? (
+                ) : null,
+              )}
+              {blocks.map(({ outcome }) =>
+                outcome ? (
                   <ChainedApplyOutcomeRow
                     key={`chained-outcome-${outcome.callId}`}
                     outcome={outcome}
                   />
-                ) : null;
-              })}
-              {cluster.parts.map((tracePart, partIndex) => {
-                if (
-                  tracePart.content_type !== "tool_use" ||
-                  (!tracePart.result_details?.view &&
-                    !tracePart.result_details?.view_unavailable)
-                ) {
-                  return null;
-                }
-                const toolCallId = tracePart.tool_call_id;
+                ) : null,
+              )}
+              {blocks.map(({ view }, blockIndex) => {
+                if (!view) return null;
+                const toolCallId = view.tool_call_id;
                 return (
-                  <React.Fragment key={`mcp-app-${toolCallId ?? partIndex}`}>
+                  <React.Fragment key={`mcp-app-${toolCallId ?? blockIndex}`}>
                     <McpAppView
-                      part={tracePart}
-                      withFiles={eratoFileIdsIn(tracePart.output).length > 0}
+                      part={view}
+                      withFiles={eratoFileIdsIn(view.output).length > 0}
                       onShown={
                         toolCallId
                           ? () => {
@@ -2297,6 +2416,7 @@ export const MessageContent = memo(function MessageContent({
         }
 
         const { part, index } = cluster;
+        if (hiddenIndices.has(index)) return null;
         const isLastRenderablePart = index === lastRenderableIndex;
 
         if (part.content_type === "task_result") {
@@ -2304,7 +2424,6 @@ export const MessageContent = memo(function MessageContent({
         }
 
         if (part.content_type === "client_tool_pending") {
-          if (part !== waitingCall) return null;
           return (
             <ClientToolPendingNotice
               key={`client-operation-${part.attempt_id}`}
@@ -2322,13 +2441,8 @@ export const MessageContent = memo(function MessageContent({
           // under the ids its own predecessor already settled, so the request's
           // position is what tells the two stops apart. Which is also why the
           // key is positional — the two parts share a tool call id.
-          const stop =
-            index === lastStop?.index
-              ? lastStop.state
-              : approvalStopState(part, content.slice(index + 1), {
-                  slots: slotStatuses,
-                  isLastStop: false,
-                });
+          const stop = approvalStops.get(index);
+          if (!stop) return null;
           // A stop right behind the response's own waiting call: deciding lets
           // the tasks go on, while the response still waits for that call.
           const awaitsOwnCall =
@@ -2389,8 +2503,7 @@ export const MessageContent = memo(function MessageContent({
           );
         }
 
-        if (part.content_type === "spoken") {
-          if (spoken?.firstIndex !== index) return null;
+        if (part.content_type === "spoken" && spoken) {
           return (
             <SpokenReply
               key={`spoken-${index}`}
@@ -2403,7 +2516,6 @@ export const MessageContent = memo(function MessageContent({
         }
 
         if (part.content_type === "audio_file_pointer") {
-          if (spoken) return null;
           // A reply read word for word: the written answer is what was said.
           return (
             <SpokenReply

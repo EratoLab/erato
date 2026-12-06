@@ -1,9 +1,10 @@
-import { plural, t } from "@lingui/core/macro";
+import { t } from "@lingui/core/macro";
 
 import {
   isSidecarStepRunning,
   sidecarTraceRows,
 } from "@/lib/desktopSidecar/traceEvents";
+import { stepCountLabel } from "@/lib/trace/stepCount";
 
 import { TraceStep } from "./TraceStep";
 import { formatStepDuration } from "./hooks/useThinkingDuration";
@@ -101,14 +102,7 @@ export const NestedTraceView = ({
   const model = steps.find((step) => typeof step.model === "string")?.model;
   const total = formatStepDuration(trace.totalDurationMs);
   const stepCount = steps.length;
-  const summary = [
-    plural(stepCount, {
-      one: "# step",
-      other: "# steps",
-    }),
-    model,
-    total,
-  ]
+  const summary = [stepCountLabel(stepCount), model, total]
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 
