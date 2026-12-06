@@ -2512,6 +2512,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ClientToolFileApproval.tsx
+msgid "chat.fileApproval.standing"
+msgstr "Téléversements de fichiers depuis cet appareil :"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ClientToolFileApproval.tsx
 msgid "chat.fileApproval.title"
 msgstr "Autoriser l’importation de ces fichiers ?"
 
@@ -7140,8 +7145,8 @@ msgstr "Connexion"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
-msgid "preferences.dialog.desktopSidecar.fileApproval"
-msgstr "Comment gérer les téléversements de fichiers récupérés par le sidecar ?"
+#~ msgid "preferences.dialog.desktopSidecar.fileApproval"
+#~ msgstr "Comment gérer les téléversements de fichiers récupérés par le sidecar ?"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
@@ -7217,6 +7222,11 @@ msgstr ""
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.unavailable"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
+msgid "preferences.dialog.desktopSidecar.tools.fileUploads"
+msgstr "Téléverser des fichiers depuis cet appareil"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/SidecarToolDecisions.tsx

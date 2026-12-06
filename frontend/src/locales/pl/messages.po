@@ -2512,6 +2512,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ClientToolFileApproval.tsx
+msgid "chat.fileApproval.standing"
+msgstr "Przesyłanie plików z tego urządzenia:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ClientToolFileApproval.tsx
 msgid "chat.fileApproval.title"
 msgstr "Zezwolić na przesłanie tych plików?"
 
@@ -7140,8 +7145,8 @@ msgstr "Połączenie"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
-msgid "preferences.dialog.desktopSidecar.fileApproval"
-msgstr "Jak obsługiwać przesyłanie plików pobranych przez sidecar?"
+#~ msgid "preferences.dialog.desktopSidecar.fileApproval"
+#~ msgstr "Jak obsługiwać przesyłanie plików pobranych przez sidecar?"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
@@ -7217,6 +7222,11 @@ msgstr ""
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.unavailable"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
+msgid "preferences.dialog.desktopSidecar.tools.fileUploads"
+msgstr "Przesyłanie plików z tego urządzenia"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/SidecarToolDecisions.tsx

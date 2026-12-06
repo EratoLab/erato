@@ -12,7 +12,6 @@ import {
   useDesktopSidecar,
 } from "@/providers/DesktopSidecarProvider";
 
-import { ClientToolFileApprovalSetting } from "./ClientToolFileApprovalSetting";
 import { EntityRow } from "./EntityRow";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 import { SidecarToolDecisions } from "./SidecarToolDecisions";
@@ -139,7 +138,6 @@ function DesktopSidecarEntityRow({
           {strict && (
             <p className="text-sm text-theme-fg-secondary">{t`Results with content from this device are reviewed in the Erato desktop app before the assistant receives them.`}</p>
           )}
-          <ClientToolFileApprovalSetting />
           {connected && client && <SidecarToolDecisions client={client} />}
         </section>
         {indexing ? (

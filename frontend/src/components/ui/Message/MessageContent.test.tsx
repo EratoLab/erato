@@ -2992,7 +2992,7 @@ it("renders local file consent alongside a submitted host card in the originatin
     ],
   });
   try {
-    renderWithTheme(
+    renderWithQueryClient(
       <MessageContent
         content={[...textContent("Retrieved a file."), toolUseContent({})]}
         messageId="file-message"

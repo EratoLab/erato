@@ -15,11 +15,6 @@ function renderRow() {
   );
 }
 
-vi.mock("./ClientToolFileApprovalSetting", () => ({
-  ClientToolFileApprovalSetting: () => (
-    <div data-testid="client-tool-file-approval" />
-  ),
-}));
 vi.mock("./SidecarToolDecisions", () => ({
   SidecarToolDecisions: () => <div data-testid="sidecar-tool-decisions" />,
 }));
@@ -132,7 +127,6 @@ it("shows the indexing settings and tool permissions of a strict sidecar that al
       "Results with content from this device are reviewed in the Erato desktop app before the assistant receives them.",
     ),
   ).toBeInTheDocument();
-  expect(screen.getByTestId("client-tool-file-approval")).toBeInTheDocument();
   expect(screen.getByTestId("sidecar-tool-decisions")).toBeInTheDocument();
 });
 
