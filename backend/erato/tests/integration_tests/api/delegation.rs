@@ -1499,6 +1499,7 @@ async fn test_delegation_happy_path_runs_child_and_returns_envelope(pool: Pool<P
         erato::config::ClientToolConfig {
             name: "probe_client_tool".to_string(),
             title: None,
+            read_only: false,
             namespace: None,
             description: "A probe client tool".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
@@ -8481,6 +8482,7 @@ async fn a_task_planned_on_a_word_turn_gets_no_word_client_tools(pool: Pool<Post
             erato::config::ClientToolConfig {
                 name: "read_document_probe".to_string(),
                 title: None,
+                read_only: false,
                 namespace: Some("word".to_string()),
                 description: "Reads the open Word document".to_string(),
                 parameters: r#"{"type":"object","properties":{}}"#.to_string(),
@@ -13495,6 +13497,7 @@ async fn react_offers_optional_client_tools_only_when_registered(pool: Pool<Post
             erato::config::ClientToolConfig {
                 name: name.into(),
                 title: None,
+                read_only: false,
                 namespace: Some(namespace.into()),
                 description: "Read-only test tool".into(),
                 parameters: r#"{"type":"object","properties":{}}"#.into(),

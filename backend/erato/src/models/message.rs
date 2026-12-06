@@ -787,7 +787,8 @@ pub struct ToolDisplayMetadata {
     pub label: Option<ToolCallLabel>,
     /// Whether the tool is read-only by the annotations the approval policy
     /// read for this call and does not also call itself destructive. Set on
-    /// MCP calls only.
+    /// MCP calls by their annotations, and on client tools whose config sets
+    /// `read_only`.
     #[serde(
         default,
         skip_serializing_if = "std::ops::Not::not",

@@ -2534,6 +2534,17 @@ impl AppConfig {
                     qualified
                 );
             }
+            if tool.read_only
+                && (!tool.called_by.is_model()
+                    || tool.submission.is_some()
+                    || tool.label.is_some()
+                    || !tool.client_actions.is_empty())
+            {
+                panic!(
+                    "Client tool '{}': read_only is not allowed on a server-called tool, a submission tool, a tool with a label or one with client_actions",
+                    qualified
+                );
+            }
             // Portable-name check is a WARNING, not an error: the pattern is
             // the OpenAI/Azure + Anthropic intersection, but Gemini accepts
             // more (dots, colons, 128 chars), so a laxer name may be
@@ -8520,6 +8531,14 @@ pub struct ClientToolConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
     pub title: Option<String>,
+
+    /// The tool only reads. The chat then treats its calls like a read-only
+    /// MCP tool's, for example folding consecutive identical calls into one
+    /// row. Not allowed on a server-called tool, a submission tool, a tool
+    /// with a `label` or one with `client_actions`, which all write.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub read_only: bool,
 
     /// Namespace used for `tool_call_allowlist` selection (e.g. `outlook` →
     /// selectable as `outlook/<name>` and in bulk via `outlook/*`). Defaults to

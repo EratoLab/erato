@@ -143,3 +143,29 @@ fn a_client_tool_title_with_a_bidi_control_is_rejected() {
 fn a_client_tool_title_over_128_bytes_is_rejected() {
     migrate_client_tool(&format!("title = '{}'", "a".repeat(129)));
 }
+
+#[test]
+fn a_client_tool_reads_only_when_its_config_says_so() {
+    assert!(!migrate_client_tool("").client_tools.tools["read"].read_only);
+    assert!(migrate_client_tool("read_only = true").client_tools.tools["read"].read_only);
+}
+
+#[test]
+fn a_writing_client_tool_cannot_be_read_only() {
+    for settings in [
+        "read_only = true\ncalled_by = 'server'\nrequires_client_registration = true",
+        "read_only = true\n[client_tools.tools.read.submission]",
+        "read_only = true\nclient_actions = ['word.apply_document_plan']",
+        "read_only = true\n[client_tools.tools.read.label]\naction = 'update'\nobject_kind = 'document'",
+    ] {
+        let result = std::panic::catch_unwind(|| migrate_client_tool(settings));
+        let message = result
+            .err()
+            .and_then(|panic| panic.downcast::<String>().ok())
+            .unwrap_or_else(|| panic!("{settings} loaded"));
+        assert!(
+            message.contains("Client tool 'desktop/get_x': read_only is not allowed"),
+            "{settings}: {message}"
+        );
+    }
+}

@@ -9120,6 +9120,15 @@ frontend message `client_tools.namespaces.<namespace>.display_name` (for example
 `client_tools.namespaces.desktop.display_name`), like `facets.<id>.display_name`.
 Without it the trace says the calls ran on this device.
 
+{/* erato_toml_config_key: client_tools.tools.<key>.read_only */}
+
+Set `read_only = true` on a client tool that only reads. The chat then treats its
+calls like a read-only MCP tool's: in a finished answer, consecutive calls of it that
+show the same line fold into one row "×N", and each call keeps its own files inside
+that row. Startup rejects `read_only` on a server-called tool, a submission tool, a
+tool with a `label` or one with `client_actions`, because those write. Default:
+`false`.
+
 ### `budget`
 
 {/* erato_toml_config_key: budget */}

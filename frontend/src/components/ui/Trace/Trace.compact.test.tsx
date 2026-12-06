@@ -166,7 +166,7 @@ describe("Trace — repeated reads", () => {
     expect(row.textContent.startsWith(first.textContent)).toBe(true);
   });
 
-  it("keeps a read that returned files in its own row, with its files", () => {
+  it("merges reads that returned files and keeps each call's files in the row", () => {
     const reads = ["a", "b", "c"].map((id) =>
       call(id, {
         display: { ...READ },
@@ -177,14 +177,35 @@ describe("Trace — repeated reads", () => {
       byCall: new Map(["a", "b", "c"].map((id) => [id, [`file-${id}`]])),
     });
 
-    expect(screen.queryByTestId("trace-repeated-step")).toBeNull();
-    const items = screen.getAllByTestId("tool-call-item");
+    const row = screen.getByTestId("trace-repeated-step");
+    expect(row).toHaveTextContent("×3");
+    const items = within(row).getAllByTestId("tool-call-item");
     expect(items).toHaveLength(3);
     items.forEach((item, index) => {
       expect(within(item).getByTestId("tool-call-files")).toHaveTextContent(
         `file-${"abc"[index]}.md`,
       );
     });
+  });
+
+  it("merges a client tool's reads only when its config marks it read-only", () => {
+    const device = (id: string, readOnly: boolean) =>
+      call(id, {
+        tool_name: "get_device_document",
+        display: {
+          title: "get_device_document",
+          description_truncated: false,
+          client_namespace: "desktop",
+          ...(readOnly ? { read_only: true } : {}),
+        },
+      });
+
+    const { unmount } = renderTrace(["a", "b"].map((id) => device(id, false)));
+    expect(screen.queryByTestId("trace-repeated-step")).toBeNull();
+    unmount();
+
+    renderTrace(["a", "b"].map((id) => device(id, true)));
+    expect(screen.getByTestId("trace-repeated-step")).toHaveTextContent("×2");
   });
 
   it.each([

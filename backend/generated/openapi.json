@@ -17325,7 +17325,7 @@
           },
           "read_only": {
             "type": "boolean",
-            "description": "Whether the tool is read-only by the annotations the approval policy\nread for this call and does not also call itself destructive. Set on\nMCP calls only."
+            "description": "Whether the tool is read-only by the annotations the approval policy\nread for this call and does not also call itself destructive. Set on\nMCP calls by their annotations, and on client tools whose config sets\n`read_only`."
           },
           "server_name": {
             "type": "string",

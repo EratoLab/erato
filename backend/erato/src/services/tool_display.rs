@@ -370,7 +370,7 @@ pub fn client_tool_identity_display(
         client_namespace: Some(config.namespace_or_default().to_string()),
         tool_name: None,
         label: None,
-        read_only: false,
+        read_only: config.read_only,
         closed_world: false,
         plain_read: false,
     }
@@ -1081,7 +1081,7 @@ mod tests {
     }
 
     #[test]
-    fn client_tool_calls_carry_their_title_and_namespace_and_never_count_as_reads() {
+    fn client_tool_calls_carry_their_title_and_namespace_and_count_as_reads_only_when_configured() {
         let arguments = serde_json::json!({"id": "1"});
         let plain = client_tool_call_display(&client_tool(serde_json::json!({})), &arguments);
         assert_eq!(plain.title, "get_x");
@@ -1114,6 +1114,11 @@ mod tests {
             default_namespace.client_namespace.as_deref(),
             Some("client")
         );
+        let read = client_tool_call_display(
+            &client_tool(serde_json::json!({"read_only": true})),
+            &arguments,
+        );
+        assert!(read.read_only && !read.closed_world && !read.plain_read);
     }
 
     #[test]

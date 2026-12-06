@@ -6273,7 +6273,8 @@ export type ToolDisplayMetadata = {
   /**
    * Whether the tool is read-only by the annotations the approval policy
    * read for this call and does not also call itself destructive. Set on
-   * MCP calls only.
+   * MCP calls by their annotations, and on client tools whose config sets
+   * `read_only`.
    */
   read_only?: boolean;
   /**

@@ -1,5 +1,5 @@
 import { plural, t } from "@lingui/core/macro";
-import { memo, useContext, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { useActivityDisplay } from "@/hooks/useActivityDisplay";
 import {
@@ -41,7 +41,6 @@ import {
   type TraceablePart,
 } from "./types";
 import { approvalStopState } from "../Message/approvalItems";
-import { ToolCallFilesContext } from "../ToolCall/ToolCallFiles";
 
 import type { TraceSummary } from "./TraceClusterHeader";
 import type { SidecarReviewLink } from "@/lib/desktopSidecar/sidecarReviewLinks";
@@ -184,13 +183,12 @@ function liveActivityLabel(
 /**
  * What merges a finished read with the reads of the same tool next to it:
  * the tool and the line its row shows. `undefined` for a call that keeps its
- * own row, because it writes, carries a decision, links a result or returned
- * files.
+ * own row, because it writes, carries a decision or links a result. Files
+ * do not stop a merge: each read keeps its own files inside the merged row.
  */
 const readMergeKey = (
   part: ToolUse & { content_type: "tool_use" },
   decisions: Record<string, ToolDecision>,
-  filesByCall: ReadonlyMap<string, readonly string[]> | undefined,
 ): string | undefined => {
   if (part.display?.read_only !== true) return undefined;
   const decision = decisionForStep(part, decisions);
@@ -200,8 +198,7 @@ const readMergeKey = (
       decision,
       refusedWithoutDecision(part, decision),
     ) !== undefined ||
-    resultLinkOf(part.result_details) !== undefined ||
-    (filesByCall?.get(part.tool_call_id ?? "")?.length ?? 0) > 0
+    resultLinkOf(part.result_details) !== undefined
   ) {
     return undefined;
   }
@@ -269,7 +266,6 @@ export const Trace = ({
   waitingCall,
 }: TraceProps) => {
   const [display] = useActivityDisplay();
-  const filesByCall = useContext(ToolCallFilesContext)?.byCall;
   const logicalSteps = useMemo(() => flattenToLogicalSteps(parts), [parts]);
   // Merged only once the message is finished, where the timeline remounts
   // anyway: a live row never turns into a growing "×N" row.
@@ -278,9 +274,9 @@ export const Trace = ({
       isStreaming
         ? logicalSteps
         : groupRepeatedReads(logicalSteps, (part) =>
-            readMergeKey(part, toolDecisions, filesByCall),
+            readMergeKey(part, toolDecisions),
           ),
-    [logicalSteps, isStreaming, toolDecisions, filesByCall],
+    [logicalSteps, isStreaming, toolDecisions],
   );
   const { maskReasoningText } = useTraceFeature();
   // Hooks must run on every render path. The gap detector is internally
