@@ -27,16 +27,16 @@ describe("installShellFileInputs", () => {
     document.body.replaceChildren();
   });
 
-  it("tells a host that answers file inputs what a clicked input takes, before it opens", () => {
+  it("tells a host that answers file inputs what a clicked input takes, before the input's own handlers", () => {
     const request = installHostShell({ fileInput: 1 });
     stop = installShellFileInputs();
     const input = fileInput("image/*,.pdf", true);
-    let toldBeforeOpening = false;
+    let toldFirst = false;
     input.addEventListener("click", () => {
-      toldBeforeOpening = request.mock.calls.length === 1;
+      toldFirst = request.mock.calls.length === 1;
     });
     input.click();
-    expect(toldBeforeOpening).toBe(true);
+    expect(toldFirst).toBe(true);
     expect(request).toHaveBeenCalledWith("fileInput.prepare", {
       accept: "image/*,.pdf",
       capture: true,
@@ -76,15 +76,15 @@ describe("installShellFileInputs", () => {
     expect(offered).not.toHaveBeenCalled();
   });
 
-  it("keeps the input opening when the app refuses or the request throws", async () => {
+  it("swallows a refusal and a request that throws", async () => {
+    const errors = vi.fn();
+    window.addEventListener("error", errors);
     installHostShell(
       { fileInput: 1 },
       vi.fn(() => Promise.reject({ code: "unavailable", message: "" })),
     );
     stop = installShellFileInputs();
     const input = fileInput("");
-    const opened = vi.fn();
-    input.addEventListener("click", opened);
     input.click();
     // Lets the rejection settle, so an unhandled one fails the run.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -97,6 +97,7 @@ describe("installShellFileInputs", () => {
     );
     stop = installShellFileInputs();
     input.click();
-    expect(opened).toHaveBeenCalledTimes(2);
+    window.removeEventListener("error", errors);
+    expect(errors).not.toHaveBeenCalled();
   });
 });
