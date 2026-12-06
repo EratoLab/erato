@@ -94,7 +94,7 @@ impl FrontendAssets {
             Some(source) => source,
             None => {
                 let (files, required) = candidates()?;
-                let Some(source) = self.select(files, now) else {
+                let Some(source) = self.select(files, variant, now) else {
                     if required {
                         return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
                     }
@@ -117,9 +117,24 @@ impl FrontendAssets {
     }
 
     // A cold alias joins the same in-flight load as any other name for the
-    // file. Unresolved paths never accumulate in the process-wide index.
-    fn select(&self, files: Vec<LocalFile>, now: Instant) -> Option<Arc<Source>> {
+    // file. Unresolved paths never accumulate in the process-wide index. A
+    // file that cannot supply the variant stays indexed, so it is converted
+    // (and warned about) once. Only a file beside it, the theme's other
+    // favicon, may then stand in: later directories hold another brand's icon.
+    fn select(
+        &self,
+        files: Vec<LocalFile>,
+        variant: Option<Variant>,
+        now: Instant,
+    ) -> Option<Arc<Source>> {
+        let mut beside: Option<PathBuf> = None;
         for file in files {
+            if beside
+                .as_deref()
+                .is_some_and(|dir| file.path.parent() != Some(dir))
+            {
+                continue;
+            }
             let key = file.cache_key();
             let source = self
                 .index
@@ -135,9 +150,16 @@ impl FrontendAssets {
                 })
                 .clone();
             let mut snapshot = source.snapshot.lock().unwrap();
-            if snapshot.load(&source.file, self.interval, now).is_ok() {
+            if let Ok(original) = snapshot.load(&source.file, self.interval, now) {
+                let usable = variant.is_none_or(|variant| {
+                    snapshot.variant(&source.file, original, variant).is_ok()
+                });
                 drop(snapshot);
-                return Some(source);
+                if usable {
+                    return Some(source);
+                }
+                beside = source.file.path.parent().map(Into::into);
+                continue;
             }
             let mut index = self.index.lock().unwrap();
             if index
@@ -168,15 +190,19 @@ impl Snapshot {
                     let mime = mime_guess::from_path(&file.path)
                         .first_raw()
                         .unwrap_or("application/octet-stream");
-                    self.original = Some(Asset::new(bytes.into(), mime));
+                    let asset = Asset::new(bytes.into(), mime);
+                    // Only new content gets another conversion attempt.
+                    if self.original.as_ref().map(|old| &old.etag) != Some(&asset.etag) {
+                        for derived in self.derived.values_mut() {
+                            derived.failed = false;
+                        }
+                    }
+                    self.original = Some(asset);
                 }
                 Err(error) if self.original.is_none() => return Err(error),
                 Err(error) => {
                     tracing::warn!(%error, path = %file.path.display(), "Retaining cached frontend asset")
                 }
-            }
-            for derived in self.derived.values_mut() {
-                derived.failed = false;
             }
         }
         self.original
