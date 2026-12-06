@@ -815,13 +815,13 @@ fn reports_scope_changed(outcome: &ClientToolOutcome) -> bool {
 /// batch after it. `None`, leaving `rest` alone, when the call cannot be shown
 /// for approval.
 fn scope_changed_request(
-    namespace: &str,
+    config: &crate::config::ClientToolConfig,
     tool_call: &genai::chat::ToolCall,
     key: &crate::services::approval_scope::ScopeKey,
     rest: &mut std::collections::VecDeque<genai::chat::ToolCall>,
 ) -> Option<ContentPartToolApprovalRequest> {
     let ToolCallGate::Ask(request) = gate_client_tool_call(
-        namespace,
+        config,
         tool_call,
         Some(crate::models::user_preference::ClientToolDecision::Ask),
         false,
@@ -853,7 +853,7 @@ fn scope_changed_request(
 ///
 /// [`OfferedClientTool::reviewed_on_device`]: crate::services::client_tools::OfferedClientTool::reviewed_on_device
 fn gate_client_tool_call(
-    namespace: &str,
+    config: &crate::config::ClientToolConfig,
     tool_call: &genai::chat::ToolCall,
     decision: Option<crate::models::user_preference::ClientToolDecision>,
     reviewed_on_device: bool,
@@ -867,8 +867,10 @@ fn gate_client_tool_call(
             tool_call,
             &tool_call.fn_name,
             ToolApprovalKind::ClientTool,
-            namespace,
-            None,
+            config.namespace_or_default(),
+            Some(crate::services::tool_display::client_tool_identity_display(
+                config,
+            )),
             client_tool_annotations(),
             "",
             // The decision is the user's own preference, so the MCP policy
@@ -887,8 +889,13 @@ fn chained_or_every_call_ask(
     chained: Option<&crate::services::chained_apply::ChainedApplyState>,
     allow_always: bool,
 ) -> ToolCallGate {
-    let display = chained.map(|state| {
-        crate::services::chained_apply::card_display(&policy.config, &tool_call.fn_arguments, state)
+    let display = Some(match chained {
+        Some(state) => crate::services::chained_apply::card_display(
+            &policy.config,
+            &tool_call.fn_arguments,
+            state,
+        ),
+        None => crate::services::tool_display::client_tool_identity_display(&policy.config),
     });
     match ask_for_tool_call(
         tool_call,
@@ -10121,7 +10128,7 @@ async fn stream_generate_chat_completion<'a>(
                             }
                         } else {
                             let gate = gate_client_tool_call(
-                                policy.config.namespace_or_default(),
+                                &policy.config,
                                 &unfinished_tool_call,
                                 decision,
                                 policy.reviewed_on_device(),
@@ -10850,7 +10857,7 @@ async fn stream_generate_chat_completion<'a>(
                         let request = match (&grant.approval_scope, tool_policy) {
                             (Some(key), Some(policy)) if !is_delegated_run || child_may_park => {
                                 scope_changed_request(
-                                    policy.config.namespace_or_default(),
+                                    &policy.config,
                                     &unfinished_tool_call,
                                     key,
                                     &mut unfinished_tool_calls,
@@ -17036,15 +17043,28 @@ mod tests {
             scope_id: "pane-session".to_string(),
             tool_name: "fake/read_part".to_string(),
         };
+        let tool = crate::config::ClientToolConfig {
+            name: "read_part".to_string(),
+            title: Some("Read a part".to_string()),
+            namespace: Some("fake".to_string()),
+            ..Default::default()
+        };
         let mut rest = std::collections::VecDeque::from([call("second"), call("third")]);
         let request =
-            super::scope_changed_request("fake", &call("first"), &key, &mut rest).expect("an ask");
+            super::scope_changed_request(&tool, &call("first"), &key, &mut rest).expect("an ask");
         assert!(rest.is_empty());
         assert_eq!(request.kind, ToolApprovalKind::ClientTool);
         assert_eq!(request.tool_call_id, "first");
         assert_eq!(request.approvals.len(), 1);
         assert_eq!(request.approvals[0].approval_id, "first");
         assert_eq!(request.approvals[0].input, json!({"part": "first"}));
+        let display = request.approvals[0]
+            .display
+            .as_ref()
+            .expect("the tool's display");
+        assert_eq!(display.title, "Read a part");
+        assert_eq!(display.client_namespace.as_deref(), Some("fake"));
+        assert_eq!(request.display.as_ref(), Some(display));
         assert!(request.allow_always);
         assert_eq!(
             request.approval_scope,
@@ -17069,7 +17089,7 @@ mod tests {
         let mut unshowable = call("first");
         unshowable.fn_name = "read\u{202e}part".to_string();
         let mut rest = std::collections::VecDeque::from([call("second")]);
-        assert!(super::scope_changed_request("fake", &unshowable, &key, &mut rest).is_none());
+        assert!(super::scope_changed_request(&tool, &unshowable, &key, &mut rest).is_none());
         assert_eq!(rest.len(), 1, "the batch stays for the model's answer");
 
         let issue = |code: &str| ClientToolValidationIssue {

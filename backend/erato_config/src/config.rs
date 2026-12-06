@@ -2491,6 +2491,13 @@ impl AppConfig {
         let mut seen_qualified_names = std::collections::HashSet::new();
         let mut replay_by_name = HashMap::new();
         let mut child_context_arg_by_host: HashMap<&str, (String, String)> = HashMap::new();
+        let part_tool_names: std::collections::HashSet<String> = config
+            .client_tools
+            .tools
+            .values()
+            .filter_map(|tool| tool.submission.as_ref())
+            .flat_map(|submission| submission.part_tools.iter().cloned())
+            .collect();
         for tool in config.client_tools.tools.values() {
             let name = tool.name.trim();
             if name.is_empty() {
@@ -2536,12 +2543,14 @@ impl AppConfig {
             }
             if tool.read_only
                 && (!tool.called_by.is_model()
+                    || !tool.approval.is_user_decision()
                     || tool.submission.is_some()
+                    || part_tool_names.contains(&qualified)
                     || tool.label.is_some()
                     || !tool.client_actions.is_empty())
             {
                 panic!(
-                    "Client tool '{}': read_only is not allowed on a server-called tool, a submission tool, a tool with a label or one with client_actions",
+                    "Client tool '{}': read_only is not allowed on a server-called tool, a tool approved on every call or never asked about, a submission tool or one of its part tools, a tool with a label or one with client_actions",
                     qualified
                 );
             }

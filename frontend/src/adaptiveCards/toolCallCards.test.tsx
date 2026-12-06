@@ -342,6 +342,20 @@ describe("tool call cards for Adaptive Card surfaces", () => {
     }
   });
 
+  it("titles a card without a title of its own by the tidied tool name", () => {
+    expect(
+      approvalItem({
+        locale: "en",
+        toolName: "render_chart",
+        input: {},
+        display: {
+          title: "render_chart",
+          description_truncated: false,
+        },
+      }).summary,
+    ).toBe("Render chart");
+  });
+
   it("keeps a label-less call on the surface's own card", () => {
     const card = approvalItem({
       locale: "en",

@@ -2150,8 +2150,11 @@ export const MessageContent = memo(function MessageContent({
           if (spoken) hidden.add(index);
           return;
         case "image_file_pointer":
+          // The answer text that shows an image can arrive after later work,
+          // so joining around it waits until the answer is done.
           if (
-            textReferencedEratoFileIds.has(part.file_upload_id) ||
+            (!isStreaming &&
+              textReferencedEratoFileIds.has(part.file_upload_id)) ||
             chippedFileIds.has(part.file_upload_id)
           ) {
             hidden.add(index);
@@ -2177,6 +2180,7 @@ export const MessageContent = memo(function MessageContent({
     approvalStops,
     waitingCall,
     spoken,
+    isStreaming,
     textReferencedEratoFileIds,
     chippedFileIds,
   ]);

@@ -7,6 +7,7 @@ import {
   parseDelegationEnvelope,
 } from "@/lib/delegation/delegationEnvelope";
 import { waitingForHostLabel } from "@/lib/delegation/delegationLabels";
+import { isSidecarTraceResultTool } from "@/lib/desktopSidecar/localTraceStore";
 import { resultLinkOf } from "@/lib/toolCallGist/resultLink";
 import { progressText } from "@/lib/toolCallGist/serverText";
 import { stepLine } from "@/lib/toolCallGist/stepLine";
@@ -183,14 +184,20 @@ function liveActivityLabel(
 /**
  * What merges a finished read with the reads of the same tool next to it:
  * the tool and the line its row shows. `undefined` for a call that keeps its
- * own row, because it writes, carries a decision or links a result. Files
- * do not stop a merge: each read keeps its own files inside the merged row.
+ * own row, because it writes, carries a decision, links a result or shows
+ * steps it ran on the device. Files do not stop a merge: each read keeps its
+ * own files inside the merged row.
  */
 const readMergeKey = (
   part: ToolUse & { content_type: "tool_use" },
   decisions: Record<string, ToolDecision>,
 ): string | undefined => {
-  if (part.display?.read_only !== true) return undefined;
+  if (
+    part.display?.read_only !== true ||
+    isSidecarTraceResultTool(part.tool_name)
+  ) {
+    return undefined;
+  }
   const decision = decisionForStep(part, decisions);
   if (
     toolDecisionLabel(
@@ -225,7 +232,7 @@ const summarizeSteps = (
     }
     steps += 1;
   };
-  for (const row of rows) {
+  const add = (row: TraceRow) => {
     switch (row.kind) {
       case "reasoning":
         thinking += 1;
@@ -243,15 +250,24 @@ const summarizeSteps = (
       case "repeated":
         row.steps.forEach((step) => count(step.part));
         break;
-      case "submission":
-        // The timeline shows a submission as one row, so it counts once.
-        if (row.calls[0]) count(row.calls[0]);
-        if (stepStatus(row, false, false) === "error") failed += 1;
+      case "submission": {
+        // The line says what the writing step holds: its thinking, reads and
+        // part calls. A part sent again is already left out of its steps.
+        const failedBefore = failed;
+        row.steps.forEach(add);
+        if (
+          failed === failedBefore &&
+          stepStatus(row, false, false) === "error"
+        ) {
+          failed += 1;
+        }
         break;
+      }
       case "tool_budget_approval":
         break;
     }
-  }
+  };
+  rows.forEach(add);
   return { sources: [...sources.values()], thinking, steps, failed };
 };
 

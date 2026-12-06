@@ -4011,7 +4011,7 @@ msgstr "Assistants"
 #. js-lingui-explicit-id
 #: src/lib/toolCallGist/toolName.ts
 msgid "clientToolApproval.thisDevice"
-msgstr ""
+msgstr "Cet appareil"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/OwnCallApprovalItem.tsx

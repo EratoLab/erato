@@ -208,6 +208,23 @@ describe("Trace — repeated reads", () => {
     expect(screen.getByTestId("trace-repeated-step")).toHaveTextContent("×2");
   });
 
+  it("keeps a read with on-device steps in its own row", () => {
+    const search = (id: string) =>
+      call(id, {
+        tool_name: "search_sidecar_mailbox",
+        display: {
+          title: "search_sidecar_mailbox",
+          description_truncated: false,
+          client_namespace: "desktop",
+          read_only: true,
+        },
+      });
+
+    renderTrace([search("a"), search("b")]);
+
+    expect(screen.queryByTestId("trace-repeated-step")).toBeNull();
+  });
+
   it.each([
     [
       "a decision",
@@ -377,6 +394,58 @@ describe("Trace — summary of a finished stretch", () => {
     });
 
     expect(header()).toHaveAccessibleName("Notes: 2 steps 6s");
+  });
+});
+
+describe("Trace — summary of a writing step", () => {
+  it("counts the thinking, reads and part calls the writing step holds", () => {
+    const own = (
+      id: string,
+      name: string,
+      output: Record<string, unknown>,
+      status = "success",
+    ) =>
+      call(id, {
+        tool_name: name,
+        status,
+        output,
+        display: {
+          title: name,
+          description_truncated: false,
+          client_namespace: "word",
+        },
+      });
+    const PART = { tries_remaining: 2, calls_remaining: 30 };
+
+    renderTrace(
+      [
+        reasoning("Reading"),
+        own("r1", "read_document_blocks", { status: "success", result: {} }),
+        reasoning("Planning"),
+        own("r2", "read_comments", { status: "error" }, "error"),
+        own("p", "plan_document_sections", {
+          status: "success",
+          result: {},
+          part: PART,
+        }),
+        own("f", "submit_document_plan", {
+          status: "success",
+          result: {},
+          submission: { status: "accepted", attempts_remaining: 4 },
+          submission_outcome: {
+            status: "accepted",
+            attempts_used: 1,
+            max_attempts: 5,
+          },
+        }),
+      ],
+      { durationMs: 9_000 },
+    );
+
+    expect(screen.getByTestId("trace-submission-step")).toBeInTheDocument();
+    expect(header()).toHaveAccessibleName(
+      "This device: 4 steps 2 thinking steps 6 steps 9s 1 failed",
+    );
   });
 });
 

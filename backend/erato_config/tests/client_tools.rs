@@ -156,6 +156,8 @@ fn a_writing_client_tool_cannot_be_read_only() {
         "read_only = true\ncalled_by = 'server'\nrequires_client_registration = true",
         "read_only = true\n[client_tools.tools.read.submission]",
         "read_only = true\nclient_actions = ['word.apply_document_plan']",
+        "read_only = true\napproval = 'every_call'",
+        "read_only = true\napproval = 'none'",
         "read_only = true\n[client_tools.tools.read.label]\naction = 'update'\nobject_kind = 'document'",
     ] {
         let result = std::panic::catch_unwind(|| migrate_client_tool(settings));

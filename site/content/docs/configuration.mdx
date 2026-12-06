@@ -9098,8 +9098,9 @@ before a tool had a label show as before.
 
 {/* erato_toml_config_key: client_tools.tools.<key>.title */}
 
-A client tool's calls show its `name` in the chat's work trace by default. Set
-`title` to show a readable name instead. It must not be blank, must be at most 128
+A client tool's calls show its `name` in the chat's work trace and on approval
+cards by default, as words with a capital first letter (`get_x` shows as "Get x").
+Set `title` to show a readable name instead. It must not be blank, must be at most 128
 bytes and must not contain control, bidi or invisible formatting characters;
 startup rejects such a title. A theme or content package translates it with the
 frontend message id `client_tools.<namespace>/<name>.title`, for example
@@ -9125,9 +9126,10 @@ Without it the trace says the calls ran on this device.
 Set `read_only = true` on a client tool that only reads. The chat then treats its
 calls like a read-only MCP tool's: in a finished answer, consecutive calls of it that
 show the same line fold into one row "×N", and each call keeps its own files inside
-that row. Startup rejects `read_only` on a server-called tool, a submission tool, a
-tool with a `label` or one with `client_actions`, because those write. Default:
-`false`.
+that row. Startup rejects `read_only` on a server-called tool, a tool with
+`approval = "every_call"` or `"none"`, a submission tool or one of its part tools, a
+tool with a `label` or one with `client_actions`, because those write. A tool with
+steps on the device (the mailbox search) never folds. Default: `false`.
 
 ### `budget`
 

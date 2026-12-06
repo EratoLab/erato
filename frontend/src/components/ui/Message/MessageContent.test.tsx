@@ -3979,6 +3979,42 @@ describe("one trace per visible boundary", () => {
     expect(summaries()).toHaveLength(1);
   });
 
+  it("joins around an image the answer shows only once the answer is done", () => {
+    localStorage.setItem("activity-while-responding", '"compact"');
+    const client = new QueryClient();
+    const view = (content: ContentPart[], isStreaming: boolean) => (
+      <I18nProvider i18n={i18n}>
+        <ThemeProvider enableCustomTheme={false}>
+          <QueryClientProvider client={client}>
+            <StaticFeatureConfigProvider>
+              <MessageContent
+                messageId="message-1"
+                content={content}
+                isStreaming={isStreaming}
+              />
+            </StaticFeatureConfigProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    );
+    const work = [settled("a"), imagePointerContent("file_img"), settled("b")];
+    const shown = [
+      ...work,
+      ...textContent("Here is the chart. ![Chart](erato-file://file_img)"),
+    ];
+    const { rerender } = render(
+      view([...work, ...textContent("Here is the chart.")], true),
+    );
+    expect(summaries()).toHaveLength(2);
+
+    rerender(view(shown, true));
+    expect(summaries()).toHaveLength(2);
+
+    rerender(view(shown, false));
+    expect(summaries()).toHaveLength(1);
+    localStorage.clear();
+  });
+
   it("does not split the trace at a later spoken part", () => {
     renderWithTheme(
       <MessageContent
