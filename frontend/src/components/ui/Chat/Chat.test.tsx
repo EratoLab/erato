@@ -33,8 +33,10 @@ import { DefaultMessageControls } from "../Message/DefaultMessageControls";
 import SearchPageStructure from "../Search/SearchPageStructure";
 
 import type { ChatHistorySidebarProps } from "./ChatHistorySidebar";
+import type { ChatTopLeftAccessoryProps } from "./ChatTopLeftAccessory";
 import type {
   ChatDetail,
+  ChatModel,
   RecentChat,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { MessageControlsContext } from "@/types/message-controls";
@@ -80,6 +82,7 @@ const testState = vi.hoisted(
   (): {
     chatContext: Record<string, unknown>;
     chatDetail: ChatDetail | undefined;
+    selectedModel?: ChatModel;
     chatSharingEnabled: boolean;
     emptyStateLayout: "bottom" | "centered";
     showUsageAdvisory: boolean;
@@ -187,8 +190,8 @@ const baseChatContext = {
 
 vi.mock("@/hooks/chat", () => ({
   useActiveModelSelection: () => ({
-    availableModels: [],
-    selectedModel: null,
+    availableModels: testState.selectedModel ? [testState.selectedModel] : [],
+    selectedModel: testState.selectedModel ?? null,
     setSelectedModel: vi.fn(),
     isSelectionReady: true,
   }),
@@ -284,6 +287,8 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   chatMessagesQuery: vi.fn(() => ({ queryKey: ["chatMessages"] })),
   useRecentChats: vi.fn(() => ({ data: undefined, isLoading: false })),
   useChatDetail: vi.fn(() => ({ data: testState.chatDetail })),
+  useUpdateChat: vi.fn(() => ({ mutateAsync: vi.fn() })),
+  chatDetailQuery: vi.fn(() => ({ queryKey: ["chatDetail"] })),
 }));
 
 const chatDetail = (overrides: Partial<ChatDetail> = {}): ChatDetail => ({
@@ -1035,6 +1040,7 @@ describe("Chat top bar", () => {
     testState.emptyStateLayout = "bottom";
     testState.showUsageAdvisory = true;
     testState.sidebar = { isOpen: false, collapsedMode: "hidden" };
+    testState.selectedModel = undefined;
     useGenerationStatusStore.getState().reset();
     mockRuns([]);
     i18n.load("en", enMessages as unknown as Messages);
@@ -1058,6 +1064,31 @@ describe("Chat top bar", () => {
     const listClasses = screen.getByTestId("message-list-stub").className;
     expect(listClasses).not.toContain("pt-12");
     expect(listClasses).not.toContain("pt-14");
+  });
+
+  it("hands the accessory the selected model's reasoning effort", () => {
+    const seen: ChatTopLeftAccessoryProps[] = [];
+    function RecordingAccessory(props: ChatTopLeftAccessoryProps) {
+      seen.push(props);
+      return null;
+    }
+    componentRegistry.ChatTopLeftAccessory = RecordingAccessory;
+    testState.selectedModel = {
+      chat_provider_id: "solver",
+      model_display_name: "Solver",
+      reasoning_effort_options: ["low", "high"],
+    };
+    testState.chatDetail = chatDetail({
+      reasoning_efforts: { solver: "high" },
+    });
+
+    renderChat({ messageOrder: ["user-1"] });
+
+    expect(seen.at(-1)?.reasoningEffort?.menu).toMatchObject({
+      model: { chat_provider_id: "solver" },
+      value: "high",
+      ready: true,
+    });
   });
 
   it("reserves the toggle column only while collapsed in hidden mode", () => {

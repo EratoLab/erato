@@ -233,6 +233,7 @@ export {
   type SidebarNavigationItemProps,
 } from "@/components/ui/Chat/SidebarNavigationItem";
 export type { ChatTopLeftAccessoryProps } from "@/components/ui/Chat/ChatTopLeftAccessory";
+export type { ChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 export { AttachmentNotice } from "@/components/ui/FileUpload/AttachmentNotice";
 export type { AttachmentNoticeProps } from "@/components/ui/FileUpload/AttachmentNotice";
 export { FilePreviewButton } from "@/components/ui/FileUpload/FilePreviewButton";
