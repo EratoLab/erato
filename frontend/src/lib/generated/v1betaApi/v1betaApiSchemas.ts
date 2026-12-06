@@ -6251,6 +6251,11 @@ export type ToolCallValueMeaningSource =
  */
 export type ToolDisplayMetadata = {
   /**
+   * The configured namespace of a client tool, as an identity the frontend
+   * names. Absent on MCP calls and older rows.
+   */
+  client_namespace?: string;
+  /**
    * Whether the tool says it reaches nothing outside its server
    * (`openWorldHint: false`) by the annotations the approval policy read
    * for this call. Unknown counts as open. Set on MCP calls only.
@@ -6268,7 +6273,8 @@ export type ToolDisplayMetadata = {
   /**
    * Whether the tool is read-only by the annotations the approval policy
    * read for this call and does not also call itself destructive. Set on
-   * MCP calls only.
+   * MCP calls by their annotations, and on client tools the config
+   * declares read-only (`ClientToolConfig::returns_reads`).
    */
   read_only?: boolean;
   /**
@@ -6277,6 +6283,12 @@ export type ToolDisplayMetadata = {
    */
   server_name?: string;
   title: string;
+  /**
+   * The frontend message id that translates `title`, set only when the
+   * operator configured the title (`mcp_servers.<id>.tools.<tool>.title` or
+   * `client_tools.<namespace>/<name>.title`); `title` is its fallback.
+   */
+  title_translation_id?: string;
   /**
    * The tool's own name on its MCP server, set only when the model calls
    * it by a name qualified with the server because another server or one
