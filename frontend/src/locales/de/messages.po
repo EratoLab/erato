@@ -2512,6 +2512,11 @@ msgstr "Angefordert von einer Aufgabe: {brief}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ClientToolFileApproval.tsx
+msgid "chat.fileApproval.standing"
+msgstr "Datei-Uploads von diesem Gerät:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ClientToolFileApproval.tsx
 msgid "chat.fileApproval.title"
 msgstr "Diese Dateien zum Hochladen freigeben?"
 
@@ -7140,8 +7145,8 @@ msgstr "Verbindung"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
-msgid "preferences.dialog.desktopSidecar.fileApproval"
-msgstr "Wie sollen Uploads von Dateien behandelt werden, die vom Sidecar abgerufen wurden?"
+#~ msgid "preferences.dialog.desktopSidecar.fileApproval"
+#~ msgstr "Wie sollen Uploads von Dateien behandelt werden, die vom Sidecar abgerufen wurden?"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
@@ -7217,6 +7222,11 @@ msgstr ""
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.unavailable"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
+msgid "preferences.dialog.desktopSidecar.tools.fileUploads"
+msgstr "Dateien von diesem Gerät hochladen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/SidecarToolDecisions.tsx

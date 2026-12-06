@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -5,7 +6,10 @@ import { useClientToolFileApprovalStore } from "@/hooks/chat/store/clientToolFil
 import { useConfirmationRegistryStore } from "@/hooks/chat/store/confirmationRegistryStore";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
 import { useClientToolFileApproval } from "@/hooks/chat/useClientToolFileApproval";
-import { fetchProfile } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import {
+  fetchProfile,
+  fetchUpdateProfilePreferences,
+} from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { OutlookSourceNavigationProvider } from "@/providers/OutlookSourceNavigationProvider";
 
 import { ClientToolFileApprovals } from "./ClientToolFileApproval";
@@ -17,6 +21,8 @@ import type {
 
 vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   fetchProfile: vi.fn(),
+  fetchUpdateProfilePreferences: vi.fn(),
+  profileQuery: () => ({ queryKey: ["profile"] }),
 }));
 vi.mock("@/hooks/ui/useThemedIcon", () => ({
   useThemedIcon: () => "icon-id",
@@ -68,6 +74,7 @@ vi.mock("../FilePreview/FilePreviewContent", async (importOriginal) => ({
   ),
 }));
 let approveFiles: ReturnType<typeof useClientToolFileApproval>["approveFiles"];
+const queryClient = new QueryClient();
 const context = { chatId: "chat", messageId: "message", toolCallId: "call" };
 function Harness({
   messageId = "message",
@@ -79,10 +86,12 @@ function Harness({
   const approval = useClientToolFileApproval();
   approveFiles = approval.approveFiles;
   return (
-    <ClientToolFileApprovals
-      messageId={messageId}
-      taskBriefsByChatId={taskBriefsByChatId}
-    />
+    <QueryClientProvider client={queryClient}>
+      <ClientToolFileApprovals
+        messageId={messageId}
+        taskBriefsByChatId={taskBriefsByChatId}
+      />
+    </QueryClientProvider>
   );
 }
 const files = [
@@ -95,6 +104,8 @@ beforeEach(() => {
   vi.mocked(fetchProfile).mockResolvedValue({
     client_tool_file_approval: "ask",
   } as UserProfile);
+  vi.mocked(fetchUpdateProfilePreferences).mockReset();
+  vi.mocked(fetchUpdateProfilePreferences).mockResolvedValue({} as UserProfile);
 });
 it("previews local bytes and returns only selected files", async () => {
   const create = vi
@@ -307,6 +318,72 @@ it.each(["abort", "unmount", "reject"])(
     expect(await result).toEqual(new Set());
   },
 );
+describe("the card's standing answers", () => {
+  /** A card on this message with second.txt unticked, and one on another. */
+  async function twoWaiting() {
+    render(<Harness />);
+    let here!: Promise<ReadonlySet<File>>;
+    let elsewhere!: Promise<ReadonlySet<File>>;
+    await act(async () => {
+      here = approveFiles(files, context);
+      elsewhere = approveFiles([files[1]], {
+        ...context,
+        messageId: "other-message",
+        toolCallId: "other-call",
+      });
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "second.txt" }));
+    return { here, elsewhere };
+  }
+
+  it("Always allow saves the setting and uploads what every waiting card has selected", async () => {
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { here, elsewhere } = await twoWaiting();
+    expect(
+      screen.getByText("File uploads from this device:"),
+    ).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    });
+    expect(fetchUpdateProfilePreferences).toHaveBeenCalledExactlyOnceWith({
+      body: { client_tool_file_approval: "always_allow" },
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["profile"] });
+    expect(await here).toEqual(new Set([files[0]]));
+    expect(await elsewhere).toEqual(new Set([files[1]]));
+    expect(useConfirmationRegistryStore.getState().hasPending("chat")).toBe(
+      false,
+    );
+  });
+
+  it("Never allow saves the setting and rejects every waiting card", async () => {
+    const { here, elsewhere } = await twoWaiting();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Never allow" }));
+    });
+    expect(fetchUpdateProfilePreferences).toHaveBeenCalledExactlyOnceWith({
+      body: { client_tool_file_approval: "never_allow" },
+    });
+    expect(await here).toEqual(new Set());
+    expect(await elsewhere).toEqual(new Set());
+  });
+
+  it("answers only its own card when the setting cannot be saved", async () => {
+    vi.mocked(fetchUpdateProfilePreferences).mockRejectedValue(
+      new Error("offline"),
+    );
+    const { here, elsewhere } = await twoWaiting();
+    const settled = vi.fn();
+    void elsewhere.then(settled);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    });
+    expect(await here).toEqual(new Set([files[0]]));
+    expect(settled).not.toHaveBeenCalled();
+    expect(useClientToolFileApprovalStore.getState().requests).toHaveLength(1);
+  });
+});
+
 it("fails closed when the backend preference cannot be read", async () => {
   vi.mocked(fetchProfile).mockRejectedValue(new Error("offline"));
   render(<Harness />);

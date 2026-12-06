@@ -25,7 +25,9 @@ function setup() {
   const invalidate = vi.spyOn(client, "invalidateQueries");
   render(
     <QueryClientProvider client={client}>
-      <ClientToolFileApprovalSetting />
+      <ul>
+        <ClientToolFileApprovalSetting />
+      </ul>
     </QueryClientProvider>,
   );
   return { invalidate };
@@ -33,7 +35,7 @@ function setup() {
 it("saves the decision to Erato and refreshes the profile", async () => {
   const { invalidate } = setup();
   const control = screen.getByRole("radiogroup", {
-    name: "How to handle uploads for files retrieved by sidecar?",
+    name: "Upload files from this device",
   });
   expect(
     screen.getByRole("radio", { name: "Ask each time (policy default)" }),
@@ -69,7 +71,7 @@ it("shows the choice being saved at once while the save runs", async () => {
   );
   setup();
   const control = screen.getByRole("radiogroup", {
-    name: "How to handle uploads for files retrieved by sidecar?",
+    name: "Upload files from this device",
   });
 
   fireEvent.click(screen.getByRole("radio", { name: "Never allow" }));
