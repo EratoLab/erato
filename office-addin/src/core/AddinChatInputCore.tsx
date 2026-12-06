@@ -1,7 +1,6 @@
 import {
   ChatInput,
   type AssistantMention,
-  type ReasoningEfforts,
   type ChatInputControlsHandle,
   type ChatModel,
   type ComposerContextItem,
@@ -32,7 +31,6 @@ export interface AddinChatInputCoreProps {
     disabledMcpServerIds?: string[],
     /** And for the single tools (`server/tool`) switched off beforehand. */
     disabledMcpTools?: string[],
-    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
   isLoading?: boolean;

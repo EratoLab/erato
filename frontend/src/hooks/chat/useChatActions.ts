@@ -3,7 +3,6 @@ import { useCallback } from "react";
 import { createLogger } from "@/utils/debugLogger";
 
 import type { SendMessagePreparation } from "./sendMessagePreparation";
-import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
   DelegationRunMode,
@@ -28,7 +27,6 @@ interface UseChatActionsProps {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: SendMessagePreparation,
-    reasoningEfforts?: ReasoningEfforts,
   ) => Promise<string | undefined>;
   onMessageAction?: (action: MessageAction) => Promise<boolean>;
 }
@@ -77,11 +75,8 @@ export function useChatActions({
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
-      reasoningEfforts?: ReasoningEfforts,
     ) => {
       if (message.trim() || (inputFileIds && inputFileIds.length > 0)) {
-        const draftOptions: [SendMessagePreparation?, ReasoningEfforts?] =
-          reasoningEfforts ? [undefined, reasoningEfforts] : [];
         return sendMessage(
           message,
           inputFileIds,
@@ -94,7 +89,6 @@ export function useChatActions({
           mcpWriteToolsEnabled,
           disabledMcpServerIds,
           disabledMcpTools,
-          ...draftOptions,
         );
       }
       return Promise.resolve(undefined);

@@ -1,6 +1,5 @@
 import { extractTextFromContent } from "../adapters/contentPartAdapter";
 
-import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
   ContentPart,
@@ -143,7 +142,6 @@ export interface SubmitStreamRequestBody {
   mcp_write_tools_enabled?: boolean;
   disabled_mcp_server_ids?: string[];
   disabled_mcp_tools?: string[];
-  reasoning_efforts?: ReasoningEfforts;
   user_message: string;
   previous_message_id?: string;
   existing_chat_id?: string;

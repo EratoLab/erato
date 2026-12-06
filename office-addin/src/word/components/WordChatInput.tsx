@@ -1253,7 +1253,6 @@ export function WordChatInput({
       mcpWriteToolsEnabled,
       disabledMcpServerIds,
       disabledMcpTools,
-      reasoningEfforts,
     ) => {
       startWordSend(
         message,
@@ -1273,7 +1272,6 @@ export function WordChatInput({
             disabledMcpServerIds,
             disabledMcpTools,
             prepare,
-            ...(reasoningEfforts ? [reasoningEfforts] : []),
           ),
       );
     },

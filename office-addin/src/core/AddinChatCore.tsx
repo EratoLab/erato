@@ -39,7 +39,6 @@ import {
   useUploadFeature,
   type ActionFacetRequest,
   type AssistantMention,
-  type ReasoningEfforts,
   type ChatContextValue,
   type ChatInputControlsHandle,
   type ChatMessageProps,
@@ -63,7 +62,6 @@ import {
   type AddinSettingsTab,
 } from "./AddinSettingsDialogCore";
 import { useAvailableActionFacetIds } from "./clientActions/useAvailableActionFacets";
-import { draftEffortArgs } from "./draftEffortArgs";
 
 import type {
   ComponentProps,
@@ -124,7 +122,6 @@ export interface AddinChatInputRenderProps {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: AddinSendPreparation,
-    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onFilePreview: (file: FileUploadItem) => void;
   handleFileAttachments: (files: FileUploadItem[]) => void;
@@ -377,7 +374,6 @@ function useAddinChatController({
       disabledMcpServerIds,
       disabledMcpTools,
       prepare,
-      reasoningEfforts,
     ) => {
       if (!prepare) {
         hostCallbacksRef.current.beforeSend?.(hostContextIdentity);
@@ -385,7 +381,7 @@ function useAddinChatController({
       const restoreDraft = prepare
         ? snapshotDraft(message, inputFileIds)
         : null;
-      const preparation: [SendMessagePreparation?, ReasoningEfforts?] = prepare
+      const preparation = prepare
         ? [
             {
               label: prepare.label,
@@ -405,7 +401,6 @@ function useAddinChatController({
             } satisfies SendMessagePreparation,
           ]
         : [];
-      if (reasoningEfforts) preparation[1] = reasoningEfforts;
       // No history refetch here: sendMessage resolves at dispatch, before
       // the server lists the chat, and the messaging pipeline already
       // invalidates the recent-chats listings when the stream completes.
@@ -765,7 +760,6 @@ function NeutralAddinChatHostView({
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
-            reasoningEfforts,
           ) =>
             props.onSendMessage(
               message,
@@ -779,7 +773,6 @@ function NeutralAddinChatHostView({
               mcpWriteToolsEnabled,
               disabledMcpServerIds,
               disabledMcpTools,
-              ...draftEffortArgs(reasoningEfforts),
             )
           }
         />

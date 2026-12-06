@@ -15,7 +15,6 @@ import {
   uploadSourceLabel,
 } from "./addMenuTexts";
 import { describeModelMenu } from "./describeModelMenu";
-import { effortLabel, modelEffortEntry } from "./reasoningEffortChoices";
 
 import type { AddMenuFileSource } from "./addMenuTexts";
 import type { ModelMenuState } from "./describeModelMenu";
@@ -24,7 +23,6 @@ import type { AddMenuSection } from "@/components/ui/Chat/ChatInputAddMenu";
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
 import type {
   FacetInfo,
-  ModelReasoningEffort,
   McpServerStatus,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type React from "react";
@@ -40,7 +38,6 @@ export interface AddMenuState {
   selectedFacetIds: readonly string[];
   /** The server allows one tool at a time (`only_single_facet`). */
   onlySingleFacet: boolean;
-  reasoningEfforts?: Record<string, ModelReasoningEffort>;
   /** The tools are set for this chat (by its assistant); the reason, where shown. */
   toolsLocked?: { reason?: string };
   connectors?: {
@@ -212,55 +209,34 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
 
   if (state.model && state.model.models.length > 0) {
     // The composer draws its "+" models without descriptions.
-    const modelState = state.model;
-    const rows = describeModelMenu(modelState, { descriptions: false });
-    const selected = modelState.models.find(
-      (model) => model.chat_provider_id === modelState.selectedId,
+    const rows = describeModelMenu(state.model, { descriptions: false });
+    const header = modelHeaderLabel();
+    const selected = state.model.models.find(
+      (model) => model.chat_provider_id === state.model?.selectedId,
     );
-    const selectedEffort =
-      selected && state.reasoningEfforts?.[selected.chat_provider_id];
-    const subtitle = selectedEffort
-      ? selected.model_display_name + " · " + effortLabel(selectedEffort)
-      : selected?.model_display_name;
-    const facets = state.facets.filter((facet) =>
-      state.selectedFacetIds.includes(facet.id),
-    );
-    const choices = rows.flatMap((row, index) => {
-      const effort =
-        state.reasoningEfforts &&
-        modelEffortEntry(
-          modelState.models[index],
-          state.reasoningEfforts,
-          facets,
-          modelState.ready,
-        );
-      if (!effort) return [row];
-      return rows.length === 1 ? [effort] : [row, effort];
-    });
-    const selection = choices.some((row) => row.children)
-      ? undefined
-      : "single";
+    // A list of models outgrows the menu, so it opens as its own menu; a
+    // single model stays one row, there is nothing to choose between.
     sections.push(
-      rows.length === 1
+      rows.length > 1
         ? {
-            id: ADD_MENU_SECTION.model,
-            inline: true,
-            label: modelHeaderLabel(),
-            selection,
-            children: choices,
-          }
-        : {
             id: ADD_MENU_SECTION.model,
             inline: true,
             children: [
               {
                 id: ADD_MENU_ID.model,
-                label: modelHeaderLabel(),
-                ...(subtitle ? { subtitle } : {}),
-                selection,
-                children: choices,
+                label: header,
+                ...(selected ? { subtitle: selected.model_display_name } : {}),
+                selection: "single",
+                children: rows,
               },
             ],
+          }
+        : {
+            id: ADD_MENU_SECTION.model,
+            inline: true,
+            label: header,
+            selection: "single",
+            children: rows,
           },
     );
   }

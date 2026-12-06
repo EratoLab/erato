@@ -16,7 +16,6 @@ import {
   type ComposerSizeLimit,
   type ActionFacetRequest,
   type AssistantMention,
-  type ReasoningEfforts,
   type DelegationRunMode,
   type FileType,
   type FileUploadItem,
@@ -43,7 +42,6 @@ import {
   useAvailableActionFacetArgs,
   useAvailableActionFacetIds,
 } from "../../core/clientActions/useAvailableActionFacets";
-import { draftEffortArgs } from "../../core/draftEffortArgs";
 import { useConversationKey } from "../../core/selection/useConversationKey";
 import { useOffice } from "../../providers/OfficeProvider";
 import { outlookContextStore } from "../hooks/outlookContextStore";
@@ -145,8 +143,6 @@ interface AddinChatInputProps {
     mcpWriteToolsEnabled?: boolean,
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
-    prepare?: undefined,
-    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
   isLoading?: boolean;
@@ -1109,7 +1105,6 @@ export const AddinChatInput = forwardRef<
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
-      reasoningEfforts?: ReasoningEfforts,
     ) => {
       // Capture the item identity BEFORE any await: the uploads below can
       // take long enough for the user to switch emails, and the wrong-item
@@ -1285,7 +1280,6 @@ export const AddinChatInput = forwardRef<
           mcpWriteToolsEnabled,
           disabledMcpServerIds,
           disabledMcpTools,
-          ...draftEffortArgs(reasoningEfforts),
         );
         recordSent({ threadSent: false, attachmentIdsSent: [] });
         return;
@@ -1326,7 +1320,6 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
-            ...draftEffortArgs(reasoningEfforts),
           );
           // No upload was attempted (e.g. only dismissed drops remain) and
           // nothing failed, so the staged drops are safe to clear.
@@ -1422,7 +1415,6 @@ export const AddinChatInput = forwardRef<
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
-        ...draftEffortArgs(reasoningEfforts),
       );
 
       clearSentDrops();
@@ -1505,7 +1497,6 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
-            reasoningEfforts,
           ) => {
             void wrappedOnSendMessage(
               message,
@@ -1517,9 +1508,6 @@ export const AddinChatInput = forwardRef<
               mcpWriteToolsEnabled,
               disabledMcpServerIds,
               disabledMcpTools,
-              ...(reasoningEfforts
-                ? ([reasoningEfforts] as const)
-                : ([] as const)),
             );
           }}
           disabled={
