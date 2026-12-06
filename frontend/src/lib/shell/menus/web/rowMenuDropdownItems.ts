@@ -1,12 +1,12 @@
 import { CHAT_HISTORY_ROW_MENU_ID } from "@/components/ui/Chat/chatHistoryRowMenuIds";
 
-import { menuEntryDropdownItems } from "./dropdownItems";
+import { menuEntryActionItems } from "./dropdownItems";
 import { describeRowMenu } from "../describeRowMenu";
 
 import type { RowMenuState } from "../describeRowMenu";
 import type { MenuEntry } from "../menuEntry";
 import type { ChatHistoryRowMenuId } from "@/components/ui/Chat/chatHistoryRowMenuIds";
-import type { DropdownMenuItem } from "@/components/ui/Controls/DropdownMenu";
+import type { DropdownMenuActionItem } from "@/components/ui/Controls/DropdownMenu";
 
 type RowMenuHandlers = Partial<
   Record<ChatHistoryRowMenuId, (() => void) | undefined>
@@ -46,7 +46,7 @@ export function rowMenu(
   { pinnedChatsCount, pinnedChatsLimit, ...actions }: RowMenuOptions,
 ): {
   entries: MenuEntry[];
-  items: DropdownMenuItem[];
+  items: DropdownMenuActionItem[];
   choose: (id: string) => void;
 } {
   const handlers: RowMenuHandlers = {
@@ -72,8 +72,8 @@ export function rowMenu(
 export const rowMenuDropdownItems = (
   entries: readonly MenuEntry[],
   handlers: RowMenuHandlers,
-): DropdownMenuItem[] =>
-  menuEntryDropdownItems(entries, {
+): DropdownMenuActionItem[] =>
+  menuEntryActionItems(entries, {
     onSelect: handlers,
     testIds: ROW_MENU_TEST_IDS,
   });

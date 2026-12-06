@@ -440,4 +440,141 @@ describe("DropdownMenu", () => {
       "menuitem",
     );
   });
+
+  describe("with a sub-menu", () => {
+    const renderWithSubmenu = (onSort = vi.fn(), onToggle = vi.fn()) => {
+      render(
+        <DropdownMenu
+          dataUi="sort-menu"
+          items={[
+            {
+              id: "sort",
+              label: "Sort",
+              testId: "sort-row",
+              submenu: {
+                value: "Newest",
+                testId: "sort-flyout",
+                items: [
+                  {
+                    id: "newest",
+                    label: "Newest",
+                    checkable: "radio",
+                    checked: true,
+                    onClick: vi.fn(),
+                  },
+                  {
+                    id: "oldest",
+                    label: "Oldest",
+                    checkable: "radio",
+                    onClick: onSort,
+                  },
+                  {
+                    id: "unread",
+                    label: "Unread first",
+                    checkable: "checkbox",
+                    keepOpenOnSelect: true,
+                    sectionHeader: "Also",
+                    onClick: onToggle,
+                  },
+                ],
+              },
+            },
+            { id: "reset", label: "Reset", onClick: vi.fn() },
+          ]}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      return screen.getByTestId("sort-row");
+    };
+
+    it("names its parts after the panel and shows the row's value", () => {
+      const row = renderWithSubmenu();
+      expect(
+        document.querySelector('[data-ui="sort-menu-content"]'),
+      ).toHaveClass("dropdown-panel-chrome-geometry");
+      expect(row).toHaveAttribute("aria-haspopup", "menu");
+      expect(row).toHaveTextContent("SortNewest");
+
+      fireEvent.click(row);
+      const flyout = screen.getByTestId("sort-flyout");
+      expect(flyout).toHaveAttribute("data-ui", "sort-menu-submenu");
+      expect(flyout).toHaveClass("anchored-popover-skin");
+      expect(flyout).toHaveAccessibleName("Sort");
+      expect(
+        within(flyout).getByRole("menuitemradio", { name: "Newest" }),
+      ).toHaveAttribute("aria-checked", "true");
+      expect(
+        within(flyout).getByRole("group", { name: "Also" }),
+      ).toContainElement(
+        within(flyout).getByRole("menuitemcheckbox", { name: "Unread first" }),
+      );
+    });
+
+    it("keeps the menu open for a toggle and closes it after a choice", () => {
+      vi.useFakeTimers();
+      try {
+        const onSort = vi.fn();
+        const onToggle = vi.fn();
+        const row = renderWithSubmenu(onSort, onToggle);
+        fireEvent.click(row);
+
+        fireEvent.click(
+          screen.getByRole("menuitemcheckbox", { name: "Unread first" }),
+        );
+        expect(onToggle).toHaveBeenCalledOnce();
+        expect(screen.getByTestId("sort-flyout")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("menuitemradio", { name: "Oldest" }));
+        expect(onSort).toHaveBeenCalledOnce();
+        act(() => {
+          vi.advanceTimersByTime(100);
+        });
+        expect(screen.queryByTestId("sort-row")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("walks one level at a time: ArrowRight in, Escape out, Escape closes", () => {
+      const row = renderWithSubmenu();
+      row.focus();
+
+      fireEvent.keyDown(row, { key: "ArrowRight" });
+      const checked = screen.getByRole("menuitemradio", { name: "Newest" });
+      expect(checked).toHaveFocus();
+      // The arrow keys stay inside the flyout while it is open.
+      fireEvent.keyDown(checked, { key: "ArrowDown" });
+      expect(
+        screen.getByRole("menuitemradio", { name: "Oldest" }),
+      ).toHaveFocus();
+
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.queryByTestId("sort-flyout")).not.toBeInTheDocument();
+      expect(row).toHaveFocus();
+
+      fireEvent.keyDown(row, { key: "Escape" });
+      expect(screen.queryByTestId("sort-row")).not.toBeInTheDocument();
+    });
+
+    it("opens on hover after a moment and closes when the pointer moves on", () => {
+      vi.useFakeTimers();
+      try {
+        const row = renderWithSubmenu();
+        fireEvent.pointerEnter(row);
+        act(() => {
+          vi.advanceTimersByTime(150);
+        });
+        expect(screen.getByTestId("sort-flyout")).toBeInTheDocument();
+
+        fireEvent.pointerLeave(row);
+        fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Reset" }));
+        act(() => {
+          vi.advanceTimersByTime(150);
+        });
+        expect(screen.queryByTestId("sort-flyout")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
