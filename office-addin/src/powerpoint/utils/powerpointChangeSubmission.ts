@@ -94,6 +94,8 @@ export function powerpointModelWarning(
       return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
     case "format_stays":
       return `Slide ${position}: the moved paragraphs of “${warning.shape}” take the formatting of the places they move to.`;
+    case "merge_joins_text":
+      return `Slide ${position}: several of the cells merged in “${warning.shape}” hold text, which PowerPoint may not all keep.`;
     case "overlap":
       return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
     case "keep_out":

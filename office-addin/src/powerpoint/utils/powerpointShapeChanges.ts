@@ -1246,7 +1246,7 @@ export function validateShapeChange(
     case "edit_table":
       return editTable(change, index, shape, add, ctx.warn, () => ok);
     case "edit_table_structure":
-      return tableStructure(change, index, shape, add);
+      return tableStructure(change, index, shape, add, ctx.warn);
     case "delete_shape":
       return { ...base, op: "delete_shape" };
     case "reorder_paragraphs":
@@ -1918,11 +1918,30 @@ function editTable(
 
 const MAX_TABLE_STEP = 20;
 
+/** The texts of an area's cells that hold any, top-left first. */
+export function mergedTexts(
+  values: readonly (readonly string[])[],
+  area: MergedArea,
+): string[] {
+  const texts: string[] = [];
+  for (let row = area.row; row < area.row + area.rows; row++)
+    for (
+      let column = area.column;
+      column < area.column + area.columns;
+      column++
+    ) {
+      const text = normalizePowerPointText(values[row]?.[column] ?? "").trim();
+      if (text) texts.push(text);
+    }
+  return texts;
+}
+
 function tableStructure(
   change: Extract<ShapeChange, { op: "edit_table_structure" }>,
   index: number,
   shape: LiveShape,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  warn: (warning: ValidationWarning) => void,
 ): ShapeDraftOp | null {
   const path = `/changes/${index}`;
   if (shape.type !== "Table" && shape.holds !== "Table") {
@@ -2023,6 +2042,12 @@ function tableStructure(
         );
         return null;
       }
+      if (mergedTexts(table.values, area).length > 1)
+        warn({
+          kind: "merge_joins_text",
+          slideId: change.slideId,
+          shape: shape.name,
+        });
     } else {
       if (area.row >= table.rows || area.column >= table.columns) {
         add(
@@ -2071,6 +2096,13 @@ function tableStructure(
     );
     return null;
   }
+  const lines = rowsAction ? "rows" : "columns";
+  /** The merged areas' extents along the rows or columns changed. */
+  const spans = table.merged.map((area) =>
+    rowsAction
+      ? { from: area.row, to: area.row + area.rows }
+      : { from: area.column, to: area.column + area.columns },
+  );
   if (action === "add_rows" || action === "add_columns") {
     const at = change.index ?? along;
     if (at > along) {
@@ -2078,6 +2110,14 @@ function tableStructure(
         `${path}/index`,
         "cell_out_of_range",
         `Give an index from 0 to ${along}, or null for the end.`,
+      );
+      return null;
+    }
+    if (spans.some(({ from, to }) => at > from && at < to)) {
+      add(
+        `${path}/index`,
+        "cell_merged",
+        `This index lies inside a merged cell: add the ${lines} before or after it, or split it first.`,
       );
       return null;
     }
@@ -2126,7 +2166,22 @@ function tableStructure(
     );
     return null;
   }
-  return { ...base, index: change.index, count, values: [], area: null };
+  const first = change.index;
+  const end = first + count;
+  if (
+    spans.some(
+      ({ from, to }) =>
+        first < to && from < end && !(first <= from && to <= end),
+    )
+  ) {
+    add(
+      `${path}/index`,
+      "cell_merged",
+      `These ${lines} hold part of a merged cell: delete all its ${lines}, or split it first.`,
+    );
+    return null;
+  }
+  return { ...base, index: first, count, values: [], area: null };
 }
 
 /** The raw text ranges an operation rewrites; null for a whole new text. */

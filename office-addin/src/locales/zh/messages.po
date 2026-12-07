@@ -1778,6 +1778,11 @@ msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本上的链�
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr "第 {position} 张幻灯片：“{shape}”中要合并的多个单元格含有文本，PowerPoint 可能无法全部保留。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
 msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本的多种格式将统一为一种样式。"
 

@@ -2052,6 +2052,11 @@ msgstr "Folie {position}: Der Link auf dem geänderten Text von „{shape}“ wi
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr "Folie {position}: Mehrere der in „{shape}“ verbundenen Zellen enthalten Text, den PowerPoint möglicherweise nicht vollständig behält."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
 msgstr "Folie {position}: Die gemischte Formatierung im geänderten Text von „{shape}“ wird zu einem Format."
 

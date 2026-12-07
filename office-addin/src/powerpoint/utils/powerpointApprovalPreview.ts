@@ -243,6 +243,13 @@ export function powerpointWarningText(
         message: `Slide ${position}: the moved paragraphs of “${shape}” take the formatting of the places they move to.`,
       });
     }
+    case "merge_joins_text": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.mergeJoinsText",
+        message: `Slide ${position}: several of the cells merged in “${shape}” hold text, which PowerPoint may not all keep.`,
+      });
+    }
     case "overlap": {
       const shape = quote(warning.shape);
       const other = quote(warning.other);
@@ -939,6 +946,7 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   layout_leaves_text: 3,
   height_from_text: 3,
   format_stays: 2,
+  merge_joins_text: 1,
 };
 
 /**

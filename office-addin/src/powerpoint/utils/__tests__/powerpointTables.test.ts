@@ -173,6 +173,9 @@ describe("edit_table_structure", () => {
     expect(removed.receipt.approval_preview.summary).toContain(
       "on slide 2 delete column 2 of “Table Placeholder 5”; on slide 2 merge the cells of rows 2–3, columns 1 of “Region table”",
     );
+    expect(removed.receipt.warnings).toContain(
+      "Slide 2: several of the cells merged in “Region table” hold text, which PowerPoint may not all keep.",
+    );
     expect(table(deck, "12").table).toEqual([["Plan"]]);
     expect(table(deck, "7").areas).toContainEqual({
       row: 1,
@@ -180,7 +183,14 @@ describe("edit_table_structure", () => {
       rows: 2,
       columns: 1,
     });
-    expect(removed.result).toMatchObject({ status: "applied", verified: true });
+    expect(removed.result).toMatchObject({
+      status: "applied",
+      verified: true,
+      needs_follow_up: true,
+    });
+    expect(removed.result.warnings).toContain(
+      "slide 2: the merged cell of “Region table” did not keep the text of every cell it took in.",
+    );
 
     const split = await stageAndApply(deck, [
       structure("7", {
@@ -196,6 +206,23 @@ describe("edit_table_structure", () => {
     );
     expect(table(deck, "7").merged).toEqual(["2:0"]);
     expect(split.result).toMatchObject({ status: "applied", verified: true });
+  });
+
+  it("adds or deletes no rows or columns through a merged cell, and deletes one whole", async () => {
+    const { answer } = await submitChange(tableDeck(), [
+      structure("7", { action: "add_columns", index: 1 }),
+      structure("7", { action: "delete_columns", index: 1 }),
+    ]);
+    expect(issueCodes(answer)).toEqual([
+      ["/changes/0/index", "cell_merged"],
+      ["/changes/1/index", "cell_merged"],
+    ]);
+    const deck = tableDeck();
+    const { result } = await stageAndApply(deck, [
+      structure("7", { action: "delete_rows", index: 4 }),
+    ]);
+    expect(table(deck, "7").table).toHaveLength(4);
+    expect(result).toMatchObject({ status: "applied", verified: true });
   });
 
   it("refuses mixed table changes, emptying a table, cut merges and odd values", async () => {

@@ -1226,6 +1226,7 @@ async function verify(
   });
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
+  warnings.push(...edited.warnings);
   if (edited.changed.length > 0) finalLanded = true;
   for (const report of edited.reports) {
     const moved = reports.find((item) => item.id === report.id);

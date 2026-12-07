@@ -461,7 +461,9 @@ export type ValidationWarning =
         | "link_removed"
         | "line_break_goes"
         | "height_from_text"
-        | "format_stays";
+        | "format_stays"
+        /** More than one cell of a merged area holds text. */
+        | "merge_joins_text";
       slideId: string;
       shape: string;
     }

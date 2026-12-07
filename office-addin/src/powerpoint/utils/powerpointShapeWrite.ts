@@ -9,6 +9,7 @@ import {
   GROW_TO_FIT,
   isShapeDraftOp,
   liveShapeProxy,
+  mergedTexts,
   newOverlap,
   normalizedDegrees,
   plannedTexts,
@@ -501,6 +502,7 @@ export function queueAutoFit(
 export interface ShapeVerification {
   changed: string[];
   leftOut: string[];
+  warnings: string[];
   reports: PowerPointSlideReport[];
   followUp: boolean;
 }
@@ -529,6 +531,7 @@ export async function verifyShapes(
   const out: ShapeVerification = {
     changed: [],
     leftOut: [],
+    warnings: [],
     reports: [],
     followUp: false,
   };
@@ -808,14 +811,28 @@ async function verifyTables(
           read.rows === expected.length &&
           read.columns === (expected[0]?.length ?? 0) &&
           norm(read.values) === norm(expected);
-      else if (op.action === "merge_cells")
+      else if (op.action === "merge_cells") {
         right = read.merged.some(
           (item) =>
             at(item) &&
             item.rows === area!.rows &&
             item.columns === area!.columns,
         );
-      else {
+        const texts = mergedTexts(op.before.values, area!);
+        const kept = normalizePowerPointText(
+          read.values[area!.row]?.[area!.column] ?? "",
+        );
+        if (
+          right &&
+          texts.length > 1 &&
+          texts.some((text) => !kept.includes(text))
+        ) {
+          out.warnings.push(
+            `${where(op.slideId)}: the merged cell of “${op.shape.name}” did not keep the text of every cell it took in.`,
+          );
+          out.followUp = true;
+        }
+      } else {
         // A merged cell splits back into its cells; any other cell takes new rows or columns.
         const was = op.shape.table?.merged.find(at);
         right = was

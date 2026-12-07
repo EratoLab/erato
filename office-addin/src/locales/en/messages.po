@@ -2052,6 +2052,11 @@ msgstr "Slide {position}: the link on the changed text of “{shape}” is remov
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr "Slide {position}: several of the cells merged in “{shape}” hold text, which PowerPoint may not all keep."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
 msgstr "Slide {position}: the mixed formatting in the changed text of “{shape}” becomes one style."
 
