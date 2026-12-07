@@ -7,7 +7,11 @@ import { EditablePackage, OOXML_REL } from "../../../utils/officePackage";
 import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { ChartWorkbook } from "../powerpointChartWorkbook";
 import { readPptxSlide } from "../powerpointPackage";
-import { copyLosses, patchSlideExport } from "../powerpointSlidePatch";
+import {
+  copyLosses,
+  patchSlideExport,
+  readExportFacts,
+} from "../powerpointSlidePatch";
 
 import type { FixtureChart } from "../../../test/mocks/powerpoint/slideExportFixture";
 import type { PowerPointChartOut } from "../powerpointPackage";
@@ -136,6 +140,80 @@ describe("patchSlideExport: speaker notes and the hidden state", () => {
       ["sldMasterIdLst", "notesMasterIdLst", "sldIdLst", "sldSz", "notesSz"],
     );
     expect(await pkg.contentType(master!.target)).toContain("notesMaster");
+  });
+
+  it("gives a new notes master's theme the relationships of the theme it copies", async () => {
+    const pkg = await EditablePackage.open(
+      buildSlideExport({ sldId: 300, notesMaster: false }),
+    );
+    pkg.putBytes("ppt/media/image1.png", new Uint8Array([137, 80, 78, 71]));
+    await pkg.setContentType("ppt/media/image1.png", "image/png");
+    await pkg.addRelationship(
+      "ppt/theme/theme1.xml",
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+      "ppt/media/image1.png",
+    );
+    const outcome = await patchSlideExport(await pkg.save(), {
+      notes: { paragraphs: ["First point."] },
+    });
+    const out = await EditablePackage.open(outcome.bytes);
+    const master = await out.relationshipOfType(
+      "ppt/presentation.xml",
+      OOXML_REL.notesMaster,
+    );
+    const theme = await out.relationshipOfType(master!.target, OOXML_REL.theme);
+    expect(theme!.target).not.toBe("ppt/theme/theme1.xml");
+    expect(
+      (await out.relationships(theme!.target)).map((rel) => rel.target),
+    ).toEqual(["ppt/media/image1.png"]);
+  });
+
+  it("reads and writes notes placeholders by the slide read's rule", async () => {
+    const notesPart = "ppt/notesSlides/notesSlide1.xml";
+    const withNotesPage = async (edit: (notes: Document) => void) => {
+      const pkg = await EditablePackage.open(
+        buildSlideExport({ sldId: 300, notes: ["Open with the numbers."] }),
+      );
+      edit(await pkg.xml(notesPart));
+      pkg.touch(notesPart);
+      return pkg.save();
+    };
+    const placeholders = (notes: Document) =>
+      Array.from(
+        notes.getElementsByTagNameNS(
+          "http://schemas.openxmlformats.org/presentationml/2006/main",
+          "ph",
+        ),
+      );
+
+    const untyped = await withNotesPage((notes) =>
+      placeholders(notes)[1].removeAttribute("type"),
+    );
+    const written = await patchSlideExport(untyped, {
+      notes: { paragraphs: ["Close."], expect: "Open with the numbers." },
+    });
+    expect((await slideOf(written.bytes)).notes).toBe("Close.");
+    const after = await (
+      await EditablePackage.open(written.bytes)
+    ).xml(notesPart);
+    expect(placeholders(after)).toHaveLength(2);
+
+    const twoBodies = await withNotesPage((notes) => {
+      const body =
+        placeholders(notes)[1].parentElement!.parentElement!.parentElement!;
+      const second = body.cloneNode(true) as Element;
+      second.getElementsByTagName("p:cNvPr")[0].setAttribute("id", "4");
+      second.getElementsByTagName("a:t")[0].textContent = "Then the risks.";
+      body.parentNode!.appendChild(second);
+    });
+    const facts = await readExportFacts(twoBodies, []);
+    expect(facts.state.notes).toBe((await slideOf(twoBodies)).notes);
+    expect(facts.state.notes).toBe("Open with the numbers.\nThen the risks.");
+    expect(
+      await refusal(twoBodies, {
+        notes: { paragraphs: ["Close."], expect: facts.state.notes },
+      }),
+    ).toBe("export_unreadable");
   });
 
   it("hides and shows the slide again, and carries tags in the package", async () => {

@@ -247,6 +247,13 @@ export class EditablePackage {
     );
   }
 
+  /** Gives `to` the relationships of `from`; relative targets stay right only within one folder. */
+  async copyRelationships(from: string, to: string) {
+    const source = relationshipsPart(from);
+    if (this.has(source))
+      this.putBytes(relationshipsPart(to), await this.bytes(source));
+  }
+
   /** Adds an internal relationship from `owner` and returns its id. */
   async addRelationship(
     owner: string,

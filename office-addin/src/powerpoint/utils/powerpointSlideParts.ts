@@ -103,16 +103,16 @@ export function writeBodyParagraphs(
   });
 }
 
-const notesBodyShape = (notes: Document) =>
+/** The notes page's text placeholders, by the slide read's rule: a placeholder without a type is one. */
+const notesBodyShapes = (notes: Document) =>
   children(
     path(notes.documentElement, [P, "cSld"], [P, "spTree"]),
     P,
     "sp",
-  ).find(
-    (sp) =>
-      path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"])?.getAttribute("type") ===
-      "body",
-  ) ?? null;
+  ).filter((sp) => {
+    const ph = path(sp, [P, "nvSpPr"], [P, "nvPr"], [P, "ph"]);
+    return !!ph && (ph.getAttribute("type") ?? "body") === "body";
+  });
 
 export interface NotesRead {
   /** The notes page's part; null where the slide has none. */
@@ -129,8 +129,14 @@ export async function readNotes(
   const rel = await pkg.relationshipOfType(slidePart, OOXML_REL.notesSlide);
   if (!rel || !pkg.has(rel.target))
     return { part: null, text: "", mixed: false };
-  const body = child(notesBodyShape(await pkg.xml(rel.target)), P, "txBody");
-  return { part: rel.target, text: bodyText(body), mixed: mixedLook(body) };
+  const bodies = notesBodyShapes(await pkg.xml(rel.target)).map((sp) =>
+    child(sp, P, "txBody"),
+  );
+  return {
+    part: rel.target,
+    text: bodies.map(bodyText).filter(Boolean).join("\n"),
+    mixed: bodies.some(mixedLook),
+  };
 }
 
 const P_ROOT = `xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"`;
@@ -176,6 +182,7 @@ async function ensureNotesMaster(
     throw new Error("the export has no theme to give a notes master");
   const themePart = pkg.freeName("ppt/theme", "theme", "xml");
   pkg.putBytes(themePart, await pkg.bytes(theme.target));
+  await pkg.copyRelationships(theme.target, themePart);
   await pkg.setContentType(themePart, OOXML_CONTENT_TYPE.theme);
   const part = pkg.freeName("ppt/notesMasters", "notesMaster", "xml");
   pkg.putXml(part, parseOfficeXml(NOTES_MASTER));
@@ -225,7 +232,10 @@ export async function writeNotes(
   }
   const notesPart = rel!.target;
   const notes = await pkg.xml(notesPart);
-  let sp = notesBodyShape(notes);
+  const bodies = notesBodyShapes(notes);
+  if (bodies.length > 1)
+    throw new Error("the notes page has more than one text placeholder");
+  let sp = bodies[0];
   if (!sp) {
     const tree = path(notes.documentElement, [P, "cSld"], [P, "spTree"]);
     if (!tree) throw new Error("the notes page has no shape tree");
