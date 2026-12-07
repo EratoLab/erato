@@ -1,6 +1,7 @@
 import PostalMime from "postal-mime";
 
 import { buildEmlFile } from "./fetchOutlookMessageGraph";
+import { fillOpenItemAttachments } from "./outlookOpenItemAttachments";
 import { checkOauth2ProxySession } from "../../core/auth/oauth2ProxySession";
 import { escapeXml } from "../../utils/escapeXml";
 import { callOfficeAsync } from "../../utils/officeAsync";
@@ -1601,6 +1602,10 @@ async function getConversationMessage(
  * overflows the cap → {@link EwsResponseTooLargeError}) leaves that message's
  * attachments byte-less, to be disclosed as markers downstream, and never
  * poisons the thread.
+ *
+ * The CURRENT item's attachments come from Office.js first (Mailbox 1.8), so
+ * its MIME is fetched only for what that left byte-less. Siblings stay on EWS:
+ * Office.js reads attachments of the open item only.
  */
 async function enrichEwsAttachments(
   messages: GraphConversationMessage[],
@@ -1611,6 +1616,8 @@ async function enrichEwsAttachments(
   transport: GraphTransport,
 ): Promise<void> {
   const tasks: Array<() => Promise<void>> = [];
+  const current = messages.find((message) => message.id === currentItemId);
+  if (current) await fillOpenItemAttachments(current.id, current.attachments);
   for (const message of messages) {
     if (!message.id || !message.attachments) continue;
     // Both FileAttachment and ItemAttachment arrive byte-less from the body-shape

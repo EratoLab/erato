@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMockAsyncResult } from "../../../test/helpers/asyncResult";
 import {
+  installMailboxRequirements,
+  uninstallMailboxRequirements,
+} from "../../../test/mocks/outlook/fakeItem";
+import {
   installMockMailbox,
   uninstallMockMailbox,
 } from "../../../test/mocks/outlook/mailbox";
@@ -1395,6 +1399,64 @@ describe("fetchConversationMessagesViaEws", () => {
     expect(directBodies.some((b) => b.includes("<m:GetAttachment>"))).toBe(
       false,
     );
+  });
+
+  it("reads the CURRENT item's attachment bytes through Office.js on Mailbox 1.8, with no MIME GetItem", async () => {
+    installMailboxRequirements("1.8");
+    const getAttachmentContentAsync = vi.fn(
+      (id: string, callback: (result: Office.AsyncResult<unknown>) => void) =>
+        callback(
+          createMockAsyncResult(
+            id === "att-pdf"
+              ? { format: "base64", content: btoa("pdf-from-office") }
+              : { format: "eml", content: "Subject: nested" },
+          ),
+        ),
+    );
+    (Office.context.mailbox as unknown as MailboxMock).item = {
+      itemId: "m1",
+      attachments: [
+        { id: "att-pdf", name: "Offer.pdf" },
+        { id: "att-mail", name: "Forwarded.eml" },
+      ],
+      getAttachmentContentAsync,
+    } as never;
+    const attachmentsXml =
+      "<t:Attachments><t:FileAttachment>" +
+      '<t:AttachmentId Id="att-pdf"/>' +
+      "<t:Name>Offer.pdf</t:Name>" +
+      "<t:ContentType>application/pdf</t:ContentType>" +
+      "</t:FileAttachment><t:ItemAttachment>" +
+      '<t:AttachmentId Id="att-mail"/>' +
+      "<t:Name>Forwarded.eml</t:Name>" +
+      "</t:ItemAttachment></t:Attachments>";
+    installHostMock((body) =>
+      body.includes("<m:GetConversationItems>")
+        ? { status: "succeeded", value: conversationItemsResponse(["m1"]) }
+        : { status: "failed", error: { code: 0, message: "unexpected" } },
+    );
+    const fetchMock = installFetchMock(() => ({
+      ok: true,
+      xml: messageItemResponse({
+        itemId: "m1",
+        subject: "With offer",
+        attachmentsXml,
+      }),
+    }));
+
+    try {
+      const { messages } = await fetchConversationMessagesViaEws("conv-1");
+
+      expect(
+        messages[0].attachments?.map((attachment) => attachment.contentBytes),
+      ).toEqual([btoa("pdf-from-office"), btoa("Subject: nested")]);
+      const directBodies = fetchMock.mock.calls.map((c) =>
+        String((c[1] as RequestInit).body),
+      );
+      expect(directBodies.some(isMimeGetItem)).toBe(false);
+    } finally {
+      uninstallMailboxRequirements();
+    }
   });
 
   it("enriches a sibling's byte-less ItemAttachment from the owning message's MIME", async () => {
