@@ -4,6 +4,7 @@ import {
   unlinkText,
 } from "./powerpointApprovalPreview";
 import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "./powerpointChanges";
+import { decodeDeckText, fromDeckRead } from "./powerpointDeckText";
 import { FOOTER_KINDS, overlapArea } from "./powerpointLayoutFrame";
 import { runPowerPoint } from "./powerpointRun";
 import {
@@ -291,6 +292,31 @@ function occurrences(raw: string, find: string): number[] {
   return found;
 }
 
+/**
+ * `find` as the shape holds it: as given, else as powerpoint_read_deck shows it, with its escapes
+ * undone and each `<br>` a line break inside the paragraph.
+ */
+function findText(raw: string, find: string): string {
+  if (raw.includes(find)) return find;
+  const decoded = decodeDeckText(find, "\v").text;
+  return decoded !== find && raw.includes(decoded) ? decoded : find;
+}
+
+/**
+ * Whether `old`, as a read showed it, is `text`; `normalize` maps both to the comparable form.
+ * Text copied from the deck read matches once its escapes are undone.
+ */
+function sameOld(
+  old: string,
+  text: string,
+  normalize: (value: string) => string,
+): boolean {
+  return (
+    normalize(old) === text ||
+    (fromDeckRead(old) !== old && normalize(fromDeckRead(old)) === text)
+  );
+}
+
 /** Where a text operation writes in the raw text; null where it cannot be told. */
 function locate(
   change: ShapeChange,
@@ -303,10 +329,11 @@ function locate(
       ? change
       : { find: null, occurrence: null };
   if (find !== null) {
-    const found = occurrences(raw, find);
+    const text = findText(raw, find);
+    const found = occurrences(raw, text);
     if (occurrence === null && found.length > 1) return null;
     const start = found[(occurrence ?? 1) - 1];
-    return start === undefined ? null : { start, length: find.length };
+    return start === undefined ? null : { start, length: text.length };
   }
   const paragraph =
     change.op === "set_paragraph" || change.op === "set_format"
@@ -888,14 +915,18 @@ const READ_SLIDE = "Read the slide again for the current ids and text.";
 const LEAVE_OUT =
   "leave this operation out and give the new wording to the user as text.";
 
-/** Where `find` starts in the raw text, as `occurrence` picks it; null after reporting why not. */
+/**
+ * Where `find` starts in the raw text, as `occurrence` picks it, and the text it matched there;
+ * null after reporting why not.
+ */
 function resolveFind(
   raw: string,
-  find: string,
+  given: string,
   occurrence: number | null,
   path: string,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
-): number | null {
+): { start: number; length: number; text: string } | null {
+  const find = findText(raw, given);
   const found = occurrences(raw, find);
   if (found.length === 0) {
     add(
@@ -921,7 +952,11 @@ function resolveFind(
     );
     return null;
   }
-  return found[(occurrence ?? 1) - 1];
+  return {
+    start: found[(occurrence ?? 1) - 1],
+    length: find.length,
+    text: find,
+  };
 }
 
 export function zonesOf(
@@ -1135,18 +1170,25 @@ export function validateShapeChange(
         );
         return null;
       }
-      const start = resolveFind(raw, change.find, change.occurrence, path, add);
-      if (start === null) return null;
-      const length = change.find.length;
+      const found = resolveFind(raw, change.find, change.occurrence, path, add);
+      if (found === null) return null;
+      const { start, length } = found;
       rangeChecks(raw, start, length, `${path}/find`);
       if (!ok) return null;
       warnRange(start, length);
+      // A find copied with <br> from the deck read spans a line break, which new text cannot hold.
+      if (found.text.includes("\v"))
+        ctx.warn({
+          kind: "line_break_goes",
+          slideId: change.slideId,
+          shape: shape.name,
+        });
       return {
         ...base,
         op: "replace_text",
         start,
         length,
-        old: change.find,
+        old: found.text,
         text: change.replace,
       };
     }
@@ -1164,7 +1206,14 @@ export function validateShapeChange(
       const texts = spans.map(({ start, length }) =>
         normalizePowerPointText(raw.slice(start, start + length)),
       );
-      const old = normalizePowerPointText(change.old);
+      // As given, or as powerpoint_read_deck showed it.
+      const given = normalizePowerPointText(change.old);
+      const decoded = normalizePowerPointText(fromDeckRead(change.old));
+      const old =
+        texts[change.paragraph] === decoded ||
+        (!texts.includes(given) && texts.includes(decoded))
+          ? decoded
+          : given;
       const hint = () => {
         const whole = texts.flatMap((text, i) => (text === old ? [i] : []));
         const lines = texts.flatMap((text, i) =>
@@ -1409,9 +1458,9 @@ function setFormat(
   const spans = powerpointParagraphSpans(raw);
   let range: Span;
   if (change.find !== null) {
-    const start = resolveFind(raw, change.find, change.occurrence, path, add);
-    if (start === null) return null;
-    range = { start, length: change.find.length };
+    const found = resolveFind(raw, change.find, change.occurrence, path, add);
+    if (found === null) return null;
+    range = { start: found.start, length: found.length };
   } else if (change.paragraph !== null) {
     const span = spans[change.paragraph];
     if (!span) {
@@ -1623,9 +1672,9 @@ function setLink(
     );
     return null;
   }
-  const start = resolveFind(raw, change.find, change.occurrence, path, add);
-  if (start === null) return null;
-  const length = change.find.length;
+  const found = resolveFind(raw, change.find, change.occurrence, path, add);
+  if (found === null) return null;
+  const { start, length } = found;
   rangeChecks(raw, start, length, `${path}/find`);
   if (!ok()) return null;
   const links =
@@ -1637,7 +1686,7 @@ function setLink(
   }
   return {
     ...base,
-    range: { start, length, old: change.find, links },
+    range: { start, length, old: found.text, links },
   };
 }
 
@@ -1962,7 +2011,9 @@ function editTable(
       );
       return;
     }
-    if (normalizePowerPointText(cell.old) !== normalizePowerPointText(live)) {
+    if (
+      !sameOld(cell.old, normalizePowerPointText(live), normalizePowerPointText)
+    ) {
       add(
         `${at}/old`,
         "cell_mismatch",

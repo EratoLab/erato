@@ -63,9 +63,42 @@ function followReplaced(id: string, present: ReadonlySet<string>) {
   return at;
 }
 
+const BARE_ID = /^\d+$/;
+
+/** Whether `id` is the slide `short` names: the same id, or a full id with that number before "#". */
+const namesSlide = (short: string, id: string) =>
+  id === short || (BARE_ID.test(short) && id.startsWith(`${short}#`));
+
 /**
- * For each of `ids` that names no slide now, the slide that took its place in a round trip: by
- * this pane's own record, else by the copies' unit tags.
+ * The short slide ids powerpoint_read_deck shows ("256", the number before "#"), each mapped to
+ * the one live id it names. An id that names none or several, or is already a full id, gets no
+ * entry.
+ */
+export function expandShortSlideIds(
+  ids: readonly string[],
+  liveIds: readonly string[],
+): Map<string, string> {
+  const expanded = new Map<string, string>();
+  for (const id of new Set(ids)) {
+    if (!BARE_ID.test(id)) continue;
+    const matches = liveIds.filter((live) => namesSlide(id, live));
+    if (matches.length === 1 && matches[0] !== id) expanded.set(id, matches[0]);
+  }
+  return expanded;
+}
+
+/** A short id's slide by this pane's record of round trips: one replaced slide with that number. */
+function followReplacedShort(short: string, present: ReadonlySet<string>) {
+  if (!BARE_ID.test(short)) return null;
+  const formers = [...replacedIds.keys()].filter((id) =>
+    id.startsWith(`${short}#`),
+  );
+  return formers.length === 1 ? followReplaced(formers[0], present) : null;
+}
+
+/**
+ * For each of `ids` that names no slide now, the slide it names or that took its place in a round
+ * trip: a short id by its number, then by this pane's own record, else by the copies' unit tags.
  */
 export async function currentSlideIds(
   context: PowerPoint.RequestContext,
@@ -74,11 +107,15 @@ export async function currentSlideIds(
   const slides = context.presentation.slides.load("items/id");
   await context.sync();
   const present = new Set(slides.items.map((slide) => slide.id));
+  const expanded = expandShortSlideIds(ids, [...present]);
   const found = new Map<string, string>();
   const missing = new Set<string>();
   for (const id of new Set(ids)) {
     if (present.has(id)) continue;
-    const now = followReplaced(id, present);
+    const now =
+      expanded.get(id) ??
+      followReplaced(id, present) ??
+      followReplacedShort(id, present);
     if (now) found.set(id, now);
     else missing.add(id);
   }
@@ -93,8 +130,9 @@ export async function currentSlideIds(
     const value = units[i];
     if (failed(value) || !value) return;
     for (const former of value.split(/\s+/))
-      if (missing.has(former))
-        claims.set(former, (claims.get(former) ?? new Set()).add(slide.id));
+      for (const id of missing)
+        if (namesSlide(id, former))
+          claims.set(id, (claims.get(id) ?? new Set()).add(slide.id));
   });
   for (const [former, claimants] of claims)
     if (claimants.size === 1) found.set(former, [...claimants][0]);
