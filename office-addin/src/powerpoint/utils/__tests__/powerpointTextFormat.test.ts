@@ -262,6 +262,37 @@ describe("shapes inside groups", () => {
     expect(result.slides?.[0].checks?.fitUnchecked).toEqual(["Legend text"]);
   });
 
+  it("does not count a child that grows inside its group as overlapping the group", async () => {
+    const deck = editDeck();
+    shape(deck, "8").children = [
+      {
+        id: "81",
+        name: "Legend text",
+        type: "TextBox",
+        text: "Legend",
+        autoSize: "AutoSizeShapeToFitText",
+        fitHeight: (text) => (text.length > 30 ? 60 : 20),
+        left: 700,
+        top: 400,
+        width: 150,
+        height: 20,
+      },
+    ];
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "replace_text",
+        slideId: S2,
+        shapeId: "81",
+        find: "Legend",
+        replace: "Legend of the revenue by region",
+        occurrence: null,
+      },
+    ]);
+    expect(shape(deck, "8").children![0].height).toBe(60);
+    expect(result).toMatchObject({ status: "applied", verified: true });
+    expect(result.slides?.[0].checks?.overlaps).toEqual([]);
+  });
+
   it("reports a group's child that went before the write as gone", async () => {
     const deck = editDeck();
     const { callId, answer } = await submitChange(deck, [

@@ -122,7 +122,7 @@ export interface EditTargets {
 /** What moves with a paragraph's text and what stays at its place. */
 export interface ParagraphLook {
   level: number;
-  /** The font properties of its text, as one comparable string; null where they are mixed. */
+  /** Its font properties and bullet, as one comparable string; null where they are mixed. */
   look: string | null;
   links: number;
 }
@@ -642,6 +642,7 @@ async function readParagraphLooks(
       .getTextFrameOrNullObject()
       .textRange.getSubstring(span.start, span.length);
     const format = range.paragraphFormat.load("indentLevel");
+    const bullet = format.bulletFormat.load("visible,style");
     const font = range.font.load("name,size,color,bold,italic,underline");
     const links = range.hyperlinks.getCount();
     return (): ParagraphLook => {
@@ -652,6 +653,8 @@ async function readParagraphLooks(
         font.bold,
         font.italic,
         font.underline,
+        bullet.visible,
+        bullet.visible ? bullet.style : "",
       ];
       return {
         level: format.indentLevel,

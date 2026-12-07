@@ -16,6 +16,7 @@ import {
 } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   issueCodes,
+  receiptOf,
   stageAndApply,
   submitChange,
 } from "../../../test/mocks/powerpoint/changeRun";
@@ -195,6 +196,26 @@ describe("reorder_paragraphs", () => {
         "slide 1: indent levels of the reordered paragraphs of “Agenda”",
       ],
     });
+  });
+
+  it("warns that a bullet stays at its place when the paragraphs move", async () => {
+    const deck = agendaDeck();
+    deck.slides[0].shapes.find((shape) => shape.id === "20")!.paragraphs = [
+      { level: 1, bullet: "•" },
+      { level: 1 },
+      { level: 1 },
+    ];
+    const { answer } = await submitChange(deck, [
+      {
+        op: "reorder_paragraphs",
+        slideId: S1,
+        shapeId: "20",
+        order: [1, 0, 2],
+      },
+    ]);
+    expect(receiptOf(answer).warnings).toEqual([
+      "Slide 1: the moved paragraphs of “Agenda” take the formatting of the places they move to.",
+    ]);
   });
 
   it("refuses an order that is no permutation or changes nothing", async () => {

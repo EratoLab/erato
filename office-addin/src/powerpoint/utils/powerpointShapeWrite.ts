@@ -995,7 +995,7 @@ function editedChecks(
   draft: PowerPointAcceptedChange,
   slideId: string,
   shapes: readonly ShapeRead[],
-  beforeShapes: readonly { id: string; box: Box }[],
+  beforeShapes: readonly { id: string; box: Box; path: readonly string[] }[],
   zones: ReturnType<typeof zonesOf>,
   slideSize: Size | null,
   {
@@ -1005,6 +1005,10 @@ function editedChecks(
 ): { checks: PowerPointSlideChecks; followUp: boolean } {
   const ops = shapeOps(draft).filter((op) => op.slideId === slideId);
   const before = new Map(beforeShapes.map((shape) => [shape.id, shape.box]));
+  // A shape lies inside the groups it sits in: that is no overlap.
+  const groupsOf = new Map(beforeShapes.map((shape) => [shape.id, shape.path]));
+  const nested = (a: string, b: string) =>
+    !!groupsOf.get(a)?.includes(b) || !!groupsOf.get(b)?.includes(a);
   const announced = new Set(
     ops.flatMap((op) => (op.op === "place_shape" ? op.announced : [])),
   );
@@ -1055,7 +1059,7 @@ function editedChecks(
       }
     for (const other of shapes) {
       const pair = [id, other.id].sort().join("|");
-      if (other.id === id || pairs.has(pair)) continue;
+      if (other.id === id || pairs.has(pair) || nested(id, other.id)) continue;
       const area = overlapArea(shape.box, other.box);
       if (
         !newOverlap(overlapArea(was, before.get(other.id) ?? other.box), area)
