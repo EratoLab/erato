@@ -15,12 +15,23 @@ export interface OfficeZipEntry {
   method: number;
 }
 
+/** A part as the package stores it, so a writer can copy it without packing it again. */
+export interface PackedZipEntry {
+  name: string;
+  method: number;
+  crc: number;
+  size: number;
+  data: Uint8Array;
+}
+
 export interface OfficeZip {
   has(name: string): boolean;
   /** The readable parts in directory order, without fetching any of them. */
   entries(): OfficeZipEntry[];
   /** Inflates one part. Throws OfficeZipTooLargeError past `maxBytes` before inflating. */
   read(name: string, maxBytes: number): Promise<Uint8Array>;
+  /** One part's stored bytes, still packed. */
+  packed(name: string): Promise<PackedZipEntry>;
 }
 
 export class OfficeZipTooLargeError extends Error {
@@ -32,6 +43,7 @@ export class OfficeZipTooLargeError extends Error {
 
 interface Entry {
   method: number;
+  crc: number;
   compressedSize: number;
   size: number;
   headerOffset: number;
@@ -158,12 +170,31 @@ export async function openOfficeZip(source: ZipByteSource): Promise<OfficeZip> {
     )
       entries.set(name, {
         method: dir.getUint16(cursor + 10, true),
+        crc: dir.getUint32(cursor + 16, true),
         compressedSize: dir.getUint32(cursor + 20, true),
         size: dir.getUint32(cursor + 24, true),
         headerOffset: dir.getUint32(cursor + 42, true),
       });
     cursor = next;
   }
+
+  const storedBytes = async (name: string, entry: Entry) => {
+    const header = await source.read(entry.headerOffset, LOCAL_HEADER_BYTES);
+    const local = view(header);
+    if (
+      header.length !== LOCAL_HEADER_BYTES ||
+      local.getUint32(0, true) !== 0x04034b50
+    )
+      throw new Error(`Invalid ZIP entry ${name}.`);
+    const dataOffset =
+      entry.headerOffset +
+      LOCAL_HEADER_BYTES +
+      local.getUint16(26, true) +
+      local.getUint16(28, true);
+    if (dataOffset + entry.compressedSize > source.size)
+      throw new Error(`Truncated ZIP entry ${name}.`);
+    return source.read(dataOffset, entry.compressedSize);
+  };
 
   return {
     has: (name) => entries.has(name),
@@ -174,6 +205,19 @@ export async function openOfficeZip(source: ZipByteSource): Promise<OfficeZip> {
         compressedSize,
         method,
       })),
+    async packed(name) {
+      const entry = entries.get(name);
+      if (!entry) throw new Error(`The package has no part ${name}.`);
+      if (entry.method !== 0 && entry.method !== 8)
+        throw new Error(`Unsupported compression in ${name}.`);
+      return {
+        name,
+        method: entry.method,
+        crc: entry.crc,
+        size: entry.size,
+        data: await storedBytes(name, entry),
+      };
+    },
     async read(name, maxBytes) {
       const entry = entries.get(name);
       if (!entry) throw new Error(`The package has no part ${name}.`);
@@ -181,21 +225,7 @@ export async function openOfficeZip(source: ZipByteSource): Promise<OfficeZip> {
         throw new OfficeZipTooLargeError(
           `${name} is ${entry.size} bytes; the limit is ${maxBytes}.`,
         );
-      const header = await source.read(entry.headerOffset, LOCAL_HEADER_BYTES);
-      const local = view(header);
-      if (
-        header.length !== LOCAL_HEADER_BYTES ||
-        local.getUint32(0, true) !== 0x04034b50
-      )
-        throw new Error(`Invalid ZIP entry ${name}.`);
-      const dataOffset =
-        entry.headerOffset +
-        LOCAL_HEADER_BYTES +
-        local.getUint16(26, true) +
-        local.getUint16(28, true);
-      if (dataOffset + entry.compressedSize > source.size)
-        throw new Error(`Truncated ZIP entry ${name}.`);
-      const data = await source.read(dataOffset, entry.compressedSize);
+      const data = await storedBytes(name, entry);
       if (entry.method === 0) {
         if (data.length !== entry.size)
           throw new Error(`Invalid ZIP entry ${name}.`);
