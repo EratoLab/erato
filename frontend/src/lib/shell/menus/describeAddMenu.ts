@@ -126,9 +126,9 @@ const sectionRow = (section: AddMenuSection, id: string): MenuEntry => {
 const noop = () => {};
 
 /**
- * The composer's "+" menu: uploads, the tools as toggles that keep the menu
- * open, connectors, assistants, compaction and, on a one-line composer, the
- * model. The web menu draws these entries whatever else it holds.
+ * The composer's "+" menu: on a one-line composer the model, then uploads,
+ * the tools as toggles that keep the menu open, connectors, assistants and
+ * compaction. The web menu draws these entries whatever else it holds.
  */
 export function addMenuEntries(state: AddMenuState): MenuEntry[] {
   const sections: MenuEntry[] = [];
@@ -227,7 +227,8 @@ export function addMenuEntries(state: AddMenuState): MenuEntry[] {
     const selection = rows.some((row) => row.children) ? undefined : "single";
     // A list of models outgrows the menu, so it opens as its own menu; a
     // single model stays one row (or, with levels, one row that opens them).
-    sections.push(
+    // First, so a long menu that scrolls never hides it.
+    sections.unshift(
       rows.length > 1
         ? {
             id: ADD_MENU_SECTION.model,
