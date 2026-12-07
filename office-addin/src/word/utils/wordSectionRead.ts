@@ -13,6 +13,12 @@ import {
   wordReadPageStarts,
   wordReadRecord,
 } from "./wordReadFragments";
+import {
+  wordHeaderFooterLines,
+  wordNoteLines,
+  wordReadPartsOn,
+  wordSnapshotParts,
+} from "./wordReadParts";
 
 import type { WordCaptureSections } from "./wordDocumentOutline";
 import type { WordReadOutcome } from "./wordReadFreshness";
@@ -39,6 +45,8 @@ interface PageItem {
   part: number;
   value: unknown;
   bytes: number;
+  /** The notes this block references, sent on the page where the block starts. */
+  noteLines?: string[];
 }
 
 function failure(path: string, code: string, message: string): WordReadOutcome {
@@ -51,31 +59,48 @@ function failure(path: string, code: string, message: string): WordReadOutcome {
   };
 }
 
-/** Whole blocks in their read form; a block larger than a page comes in the complete read's parts. */
+/** Whole blocks in their read form; a block larger than a page comes in the complete read's parts.
+ * With parts on, a block carries its holds, and its bytes count the note lines of its page. */
 function sectionItems(
+  snapshot: WordAuthoringSnapshot,
   sections: WordCaptureSections,
   from: number,
   to: number,
 ): PageItem[] {
   const items: PageItem[] = [];
+  const parts = wordReadPartsOn(snapshot)
+    ? wordSnapshotParts(snapshot)
+    : undefined;
   for (let block = from; block < to; block++) {
-    if (2 + sections.bytes[block] <= WORD_READ_PAGE_BYTES) {
+    const ref = snapshot.blocks[block].ref;
+    const holds = parts?.holds.get(ref);
+    const noteLines = holds ? wordNoteLines(snapshot, ref) : [];
+    const noteBytes = noteLines.reduce(
+      (sum, line) => sum + wordReadJsonBytes(line) + 1,
+      0,
+    );
+    const readable = holds
+      ? { ...sections.readable[block], holds }
+      : sections.readable[block];
+    const bytes = holds ? wordReadJsonBytes(readable) : sections.bytes[block];
+    if (2 + bytes <= WORD_READ_PAGE_BYTES) {
       items.push({
         block,
         part: 0,
-        value: sections.readable[block],
-        bytes: sections.bytes[block],
+        value: readable,
+        bytes: bytes + noteBytes,
+        ...(noteLines.length ? { noteLines } : {}),
       });
       continue;
     }
-    for (const fragment of wordReadFragments(
-      wordReadRecord(sections.readable[block]),
-    ))
+    for (const fragment of wordReadFragments(wordReadRecord(readable)))
       items.push({
         block,
         part: fragment.part,
         value: fragment,
-        bytes: wordReadJsonBytes(fragment),
+        bytes:
+          wordReadJsonBytes(fragment) + (fragment.part === 1 ? noteBytes : 0),
+        ...(fragment.part === 1 && noteLines.length ? { noteLines } : {}),
       });
   }
   return items;
@@ -164,8 +189,18 @@ export function readWordSection(
     through === undefined
       ? wordSectionExtent(sections, start)
       : { from: start, to: through + 1 };
-  const items = sectionItems(sections, extent.from, extent.to);
-  const starts = wordReadPageStarts(items.map((item) => item.bytes));
+  const items = sectionItems(snapshot, sections, extent.from, extent.to);
+  // Page 1 also carries the headers and footers of the layout sections the extent touches.
+  const headerLines = wordReadPartsOn(snapshot)
+    ? wordHeaderFooterLines(snapshot, extent.from, extent.to)
+    : [];
+  const headerBytes = headerLines.reduce(
+    (sum, line) => sum + wordReadJsonBytes(line) + 1,
+    0,
+  );
+  const starts = wordReadPageStarts(
+    items.map((item, k) => item.bytes + (k === 0 ? headerBytes : 0)),
+  );
   const binding = (page: number) =>
     encodeCursor([
       snapshot.token,
@@ -197,6 +232,13 @@ export function readWordSection(
   const entry = "entry" in extent ? extent.entry : undefined;
   const holder = sections.entryOf[extent.from];
   const blocks = snapshot.blocks.slice(extent.from, extent.to);
+  const pageItems = items.slice(starts[page], starts[page + 1] ?? items.length);
+  const partLines = wordReadPartsOn(snapshot)
+    ? [
+        ...(page === 0 ? headerLines : []),
+        ...pageItems.flatMap((item) => item.noteLines ?? []),
+      ]
+    : [];
   return {
     scope: { kind: "extent", from: extent.from, to: extent.to },
     result: {
@@ -219,9 +261,8 @@ export function readWordSection(
           kib: wordOutlineKib(sections.spanBytes(extent.from, extent.to)),
           paragraphs: sections.paragraphs(extent.from, extent.to),
         },
-        blocks: items
-          .slice(starts[page], starts[page + 1] ?? items.length)
-          .map((item) => item.value),
+        blocks: pageItems.map((item) => item.value),
+        ...(partLines.length ? { partLines } : {}),
         nextCursor: page + 1 < starts.length ? binding(page + 1) : null,
         complete: page + 1 === starts.length,
       },

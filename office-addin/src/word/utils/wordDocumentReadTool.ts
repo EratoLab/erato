@@ -33,8 +33,14 @@ import {
   wordReadRecord,
 } from "./wordReadFragments";
 import { wordReadFreshness } from "./wordReadFreshness";
+import {
+  enableWordReadParts,
+  wordReadPartsOn,
+  wordSnapshotParts,
+} from "./wordReadParts";
 import { captureWordDocumentForRequest } from "./wordRequestCapture";
 import { readWordSection } from "./wordSectionRead";
+import { wordStyleProfile, wordStyleProfileForRead } from "./wordStyleProfile";
 import { readWordTableCell } from "./wordTableCellRead";
 import { readWordTargets } from "./wordTargetRead";
 
@@ -105,6 +111,8 @@ interface WordSuccessor {
   /** Takes the request's image assets with the copy, when no earlier copy of the answer had them. */
   captureImages?: () => Promise<WordImageAssetCapture | null>;
   budgetFor?: WordReadBudgetFor;
+  /** The copy's reads list its parts, as the answer's first copy did. */
+  readParts?: boolean;
 }
 
 /** The paragraphs a request's copy numbers now; null until a changed document is read again. */
@@ -142,6 +150,9 @@ export const captureUnavailable = (): ClientToolExecutionResult => ({
   submissionFeedback: { terminal: true, recovery: "cannot_continue" },
 });
 
+/** A delegated read's context → the task turn that asked for it. */
+const childRequesters = new WeakMap<object, string>();
+
 export class WordDocumentReadSession {
   private session: Session | null = null;
   private access: WordReadAccess = "write";
@@ -150,6 +161,7 @@ export class WordDocumentReadSession {
   private completeBudgetCheck?: () => Promise<string | undefined>;
   private completeBudget?: Promise<string | undefined>;
   private budgetFor?: WordReadBudgetFor;
+  private readParts = false;
   private successor: WordSuccessor | null = null;
   private successorCapture?: Promise<boolean>;
   /** Copies of this answer an applied change used, by token, with the message they belong to. */
@@ -261,6 +273,7 @@ export class WordDocumentReadSession {
         (own ? this.budgetFor : undefined) ??
         earlier?.budgetFor ??
         request.budgetFor,
+      readParts: own ? this.readParts : (earlier?.readParts ?? this.readParts),
     };
     this.successorCapture = undefined;
     this.notify();
@@ -329,6 +342,7 @@ export class WordDocumentReadSession {
         capture,
         request: successor.requestText,
         budgetFor,
+        readParts: successor.readParts,
       },
     );
     this.replaced = replaced;
@@ -412,6 +426,7 @@ export class WordDocumentReadSession {
     this.completeBudgetCheck = undefined;
     this.completeBudget = undefined;
     this.budgetFor = undefined;
+    this.readParts = false;
     this.successor = null;
     this.successorCapture = undefined;
     this.replaced = new Map();
@@ -430,11 +445,16 @@ export class WordDocumentReadSession {
       request?: string;
       /** Checks the budget of the copies an applied change leaves for this answer. */
       budgetFor?: WordReadBudgetFor;
+      /** The package advertises read_parts: reads list notes, fields, headers, footers and
+       * pictures, with the style profile. Without it every read stays as it was. */
+      readParts?: boolean;
     },
   ): void {
     this.clear();
     if (!snapshot || isWordHistorySnapshot(snapshot)) return;
     this.budgetFor = options?.budgetFor;
+    this.readParts = !!options?.readParts;
+    enableWordReadParts(snapshot, this.readParts);
     this.access = options?.access ?? "write";
     this.readCapture = options?.capture;
     this.requestText = options?.request;
@@ -444,8 +464,16 @@ export class WordDocumentReadSession {
     snapshot.readScopes = new Map();
     snapshot.readToken = undefined;
     snapshot.ownerMessageId = undefined;
+    // Measured with the parts: what a read sends must fit its limits.
+    const parts = this.readParts ? wordSnapshotParts(snapshot) : undefined;
     const records: WordReadRecord[] = [
-      ...snapshot.blocks.map(wordReadableSourceBlock).map(wordReadRecord),
+      ...snapshot.blocks
+        .map(wordReadableSourceBlock)
+        .map(wordReadRecord)
+        .map((record) => {
+          const holds = parts?.holds.get(record.ref);
+          return holds ? { ...record, holds } : record;
+        }),
       ...(snapshot.fullDocument
         ? (snapshot.stories ?? []).map(
             ({ xml, part: _part, nativeId: _nativeId, ...story }) => ({
@@ -454,6 +482,7 @@ export class WordDocumentReadSession {
               protected: false,
               text: story.text,
               runs: undefined,
+              ...parts?.stories.get(story.id),
               structure: {
                 story,
                 ...wordReadableStoryDetails(xml, `story_${story.id}`),
@@ -507,6 +536,37 @@ export class WordDocumentReadSession {
       ? this.executeChildRead(input, context)
       : this.run(input, context, this.access);
 
+  /** The style profile once per capture and requester, and the note on parts a read lacks, beside
+   * a section, target or table-cell read that delivered content. */
+  private withPartsHeader(
+    result: ClientToolExecutionResult,
+    snapshot: WordAuthoringSnapshot,
+    requester: string,
+  ): ClientToolExecutionResult {
+    if (
+      !wordReadPartsOn(snapshot) ||
+      !result.ok ||
+      !result.result ||
+      typeof result.result !== "object" ||
+      Array.isArray(result.result)
+    )
+      return result;
+    const body = result.result as Record<string, unknown>;
+    if (body.status !== undefined && body.status !== "ready") return result;
+    const note = wordSnapshotParts(snapshot).note;
+    const profile = wordStyleProfileForRead(snapshot, requester);
+    return note || profile
+      ? {
+          ...result,
+          result: {
+            ...body,
+            ...(profile ? { styleProfile: profile } : {}),
+            ...(note ? { partsNote: note } : {}),
+          },
+        }
+      : result;
+  }
+
   /**
    * A delegated task's call under the server's grant (contract §7): it reads the capture of the
    * turn that owns the grant, read-only, while that turn still holds it. The grant is checked
@@ -553,9 +613,19 @@ export class WordDocumentReadSession {
             documentIdentity: snapshot.identity,
           }
         : read;
+    const owned = {
+      ...call,
+      chatId: grant.ownerChatId,
+      messageId: grant.ownerMessageId,
+    };
+    // The task's own turn gets the style profile once, as the owning turn does.
+    childRequesters.set(
+      owned,
+      `${grant.requestingChatId}:${grant.requestingMessageId}`,
+    );
     return this.executeReadOnly(
       read === input ? filled : { ...(input as object), kept: filled },
-      { ...call, chatId: grant.ownerChatId, messageId: grant.ownerMessageId },
+      owned,
     );
   };
 
@@ -568,6 +638,10 @@ export class WordDocumentReadSession {
     context: ClientToolCallContext | undefined,
     sessionAccess: WordReadAccess,
   ): Promise<ClientToolExecutionResult> {
+    // Who reads, for the style profile: the turn, or a delegated task's own turn.
+    const requester =
+      (context && childRequesters.get(context)) ??
+      `${context?.chatId}:${context?.messageId}`;
     const pending = this.takeSuccessor(context);
     if (pending && !(await pending))
       return {
@@ -605,9 +679,15 @@ export class WordDocumentReadSession {
         !capture.revoked &&
         !context.signal?.aborted
       ) {
+        const scoped =
+          call &&
+          typeof call === "object" &&
+          ["section", "target", "table_cell"].some((key) => key in call)
+            ? this.withPartsHeader(result, capture, requester)
+            : result;
         const fresh = scope
-          ? this.withFreshness(result, capture, scope)
-          : result;
+          ? this.withFreshness(scoped, capture, scope)
+          : scoped;
         return access === "read-only" ? withReadOnlyFields(fresh) : fresh;
       }
       return captureUnavailable();
@@ -647,6 +727,17 @@ export class WordDocumentReadSession {
         ...result.result,
         freshness: wordReadFreshness(snapshot, this.readCapture, scope),
       },
+    };
+  }
+
+  /** Page 1 of a complete read: the style profile, and why parts are missing where they are. */
+  private partsHeader(snapshot: WordAuthoringSnapshot): Record<string, string> {
+    if (!wordReadPartsOn(snapshot)) return {};
+    const profile = wordStyleProfile(snapshot);
+    const note = wordSnapshotParts(snapshot).note;
+    return {
+      ...(profile ? { styleProfile: profile } : {}),
+      ...(note ? { partsNote: note } : {}),
     };
   }
 
@@ -833,6 +924,7 @@ export class WordDocumentReadSession {
                 nativeContent:
                   "Native body source operations: keep, replace, deleted. Object metadata is JSON fragmented into structureJson, ordered by structurePart for each ref. Object selectors and sourceRef identify captured content. Explicit sections replaces section boundaries. Story and section edits require scope=document and fullDocument=true. Source XML and binary data remain on the host.",
                 preservedStories: snapshot.preservedStories ?? [],
+                ...this.partsHeader(snapshot),
               }
             : {}),
           blocksRead: snapshot.read.size,

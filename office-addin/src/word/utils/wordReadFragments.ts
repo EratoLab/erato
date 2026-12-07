@@ -24,6 +24,20 @@ export interface WordReadFragment {
   structureJson?: string;
   structurePart?: number;
   structureParts?: number;
+  holds?: readonly string[];
+  access?: string;
+  number?: string;
+  anchors?: readonly { block: string; start?: number }[];
+  usedBy?: readonly string[];
+}
+
+/** The parts a read lists beside a block or story (wordReadParts); only its first fragment has them. */
+export interface WordReadPartKeys {
+  holds?: readonly string[];
+  access?: string;
+  number?: string;
+  anchors?: readonly { block: string; start?: number }[];
+  usedBy?: readonly string[];
 }
 
 export type WordReadRecord = (
@@ -35,7 +49,8 @@ export type WordReadRecord = (
       text: string;
       runs?: undefined;
     }
-) & { structure: Record<string, unknown> };
+) &
+  WordReadPartKeys & { structure: Record<string, unknown> };
 
 /** A block as the complete read pages it: its text, with the rest as a structure object. */
 export function wordReadRecord(block: WordReadableSourceBlock): WordReadRecord {
@@ -57,8 +72,20 @@ export function wordReadFragments({
   text,
   runs,
   structure,
+  holds,
+  access,
+  number,
+  anchors,
+  usedBy,
   ...block
 }: WordReadRecord): WordReadFragment[] {
+  const parts: WordReadPartKeys = {
+    ...(access !== undefined ? { access } : {}),
+    ...(number !== undefined ? { number } : {}),
+    ...(anchors !== undefined ? { anchors } : {}),
+    ...(usedBy !== undefined ? { usedBy } : {}),
+    ...(holds !== undefined ? { holds } : {}),
+  };
   const chars = Array.from(text);
   const fragments: WordReadFragment[] = [];
   let offset = 0,
@@ -86,6 +113,7 @@ export function wordReadFragments({
         ...(pieceRuns ? { runs: pieceRuns } : {}),
         part: fragments.length + 1,
         parts: 0,
+        ...(fragments.length ? {} : parts),
       };
       if (
         wordReadJsonBytes(fragment) <= WORD_READ_PAGE_BYTES ||

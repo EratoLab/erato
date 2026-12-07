@@ -40,6 +40,7 @@ import {
   WORD_DOCUMENT_REVIEW_FACET_ID,
   wordDocumentFacetInput,
   wordDocumentSendInput,
+  wordReadPartsAdvertised,
   wordReviewFallbackApplies,
   wordSelectionFacetAvailable,
   wordSelectionForFacets,
@@ -993,7 +994,11 @@ export function WordChatInput({
           }
           const capturedIssue = build?.authoring?.issue;
           const capturedDetails = build?.authoring?.issueDetails;
-          const prepared = wordDocumentSendInput(build, availableFacetIds);
+          const prepared = wordDocumentSendInput(
+            build,
+            availableFacetIds,
+            availableFacetArgs,
+          );
           const trackChanges = prepared.trackChanges;
           build = prepared.build;
           // Finalize paging limits before exposing whole-document availability.
@@ -1018,6 +1023,12 @@ export function WordChatInput({
                   },
                   request: message,
                   budgetFor,
+                  ...(wordReadPartsAdvertised(
+                    WORD_AUTHORING_FACET_ID,
+                    availableFacetArgs,
+                  )
+                    ? { readParts: true }
+                    : {}),
                 }
               : undefined,
           );
