@@ -148,6 +148,12 @@ export function getReadModeRecipientSummary(): ReadModeRecipientSummary | null {
   };
 }
 
+/** A file a reply form takes as base64 (Mailbox 1.15). */
+export interface ReplyFormFile {
+  name: string;
+  base64: string;
+}
+
 /**
  * Open Outlook's native reply / reply-all form prefilled with the draft.
  * This never sends anything — the user reviews and sends (or discards) the
@@ -161,6 +167,7 @@ export async function openReplyForm(
   action: OutlookEmailClientAction,
   content: string,
   isHtml: boolean,
+  files: readonly ReplyFormFile[] = [],
 ): Promise<void> {
   const item = getReadModeItem();
   if (!item) {
@@ -172,6 +179,22 @@ export async function openReplyForm(
   }
   const supportsAsync =
     Office.context.requirements?.isSetSupported?.("Mailbox", "1.9") ?? false;
+  if (files.length > 0) {
+    const formData: Office.ReplyFormData = {
+      htmlBody: body,
+      attachments: files.map(({ name, base64 }) => ({
+        type: "base64" as Office.MailboxEnums.AttachmentType,
+        name,
+        base64file: base64,
+      })),
+    };
+    await callOfficeAsync<void>((callback) =>
+      action === "outlook.reply_all"
+        ? item.displayReplyAllFormAsync(formData, callback)
+        : item.displayReplyFormAsync(formData, callback),
+    );
+    return;
+  }
   if (action === "outlook.reply_all") {
     if (supportsAsync) {
       await callOfficeAsync<void>((callback) =>

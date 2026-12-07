@@ -385,6 +385,77 @@ there, so "Sent as before" keeps its room; the detail holds the passage.
 - Only one host SDK per loaded document: host SDKs patch globals, and the
   component registry holds exactly one host's overrides.
 
+## Outlook item changes
+
+Changes to the open draft or appointment other than its body go through the
+chained apply, like Word plans and PowerPoint changes: the model calls
+`outlook/outlook_submit_item_changes`, the pane checks the change against the
+open item and stages it, and the server calls `outlook/outlook_apply_item_changes`
+(`called_by = "server"`, `follows_tool` the submission) through the user's Ask,
+Always or Never, or every time where the apply tool sets `approval =
+"every_call"`. The receipt's `approval_preview` names the facet actions the
+change uses, so a facet's `client_actions_always_ask` can make any of them ask
+every time. Nothing is ever sent; a draft or appointment is not saved, while a
+received email's categories are saved with it.
+
+- Parameters: `outlook/utils/outlookItemChanges.schema.json`; a configuration
+  package copies it unchanged into the submission's `parameters`. The pane
+  parses the same shape and refuses unknown fields.
+- Writes land only on the host item object the check saw (it changes only on
+  ItemChanged), once per call id, also across a reload
+  (`erato.addin.outlook.applyCalls`). Recipient steps are diffs against the
+  field at apply time, so an address the user typed meanwhile stays once
+  Outlook resolved it.
+- Office.js has no `removeAsync` for recipients: a removal rewrites the field
+  with `setAsync` (100 entries, the rest through `addAsync` in hundreds).
+  `getAsync` returns only resolved recipients, so an address typed but not yet
+  resolved is lost on a removal. The organizer, which `getAsync` of the
+  attendees can include, is never removed.
+- A write Outlook does not confirm in time (15 s, a file 120 s) may still land:
+  its step and the change answer `unconfirmed`, not `failed`.
+
+| Op                                                                     | Items                                                                                         | Mailbox | Action                       |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------- | ---------------------------- |
+| `set_recipients`, `add_recipients`, `remove_recipients`                | draft (to, cc, bcc); appointment (required, optional attendees)                               | 1.1     | `outlook.change_recipients`  |
+| `add_attachments`                                                      | draft, appointment                                                                            | 1.8     | `outlook.add_attachments`    |
+| `add_categories`, `remove_categories`                                  | received email; draft and appointment except in Outlook on the web and new Outlook on Windows | 1.8     | `outlook.change_categories`  |
+| `set_time`, `set_location`                                             | appointment                                                                                   | 1.1     | `outlook.change_appointment` |
+| `add_locations`, `remove_locations` (rooms by address, places by name) | appointment                                                                                   | 1.8     | `outlook.change_appointment` |
+| `set_recurrence`                                                       | appointment, not one occurrence of a series                                                   | 1.7     | `outlook.change_appointment` |
+| `set_sensitivity` (personal, confidential: classic Outlook on Windows) | appointment                                                                                   | 1.14    | `outlook.change_appointment` |
+
+Categories must be in the mailbox's category list (the check names the list
+when one is not; the pane never adds to it). Microsoft documents that Outlook on
+the web and new Outlook on Windows do not let add-ins change categories in
+compose, so the check refuses that there; a received email takes them
+everywhere, and it is the only change the check offers on one.
+
+Times are ISO 8601 with their offset; moving only the start keeps the
+duration, as Outlook does. `set_time` is refused on a series (classic Outlook
+on Windows cannot move a series with `Time.setAsync`): the pattern's
+`startDate`, `startTime` and `durationMinutes` move it instead. On one
+occurrence (`seriesId` set) it moves that occurrence only. The check knows a
+series from `recurrence.getAsync` (Mailbox 1.7), so below 1.7 it does not
+refuse `set_time` on a series. A pattern is
+written through `new Office.SeriesTime()`, since `Recurrence.setAsync` refuses
+any other object; its `timeZone` is a Windows zone name from Office.js's
+`RecurrenceTimeZone` (which lacks a few Windows zones, such as Volgograd), and
+null keeps the series' zone or uses the user's where that list has it. The parser refuses the pattern fields Office.js
+would refuse for the type.
+
+Files go in as base64: the pane downloads the chat file at the check (at most
+20 MB each, the Mac build's base64 limit, and 25 MB per change) and the card
+names each file with its size; the name always ends in the file's own
+extension. For a reply opened from a received email,
+`outlook/outlook_attach_to_reply` stages chat files for the answer; the server's
+`open_reply` call (and the card's own Reply button) opens the reply form with
+them as base64 attachments (Mailbox 1.15) and the reply card lists them. Classic
+Outlook on Windows refuses base64 files in a reply form unless a host flight is
+on: the reply then opens without them and reports `partial`. Outlook shows a
+file it fails to attach only in the form, if at all, so a reply opened with
+files reports `applied` with the reason `files_unverified`, and the pane asks
+the user to check them there.
+
 ## The Word host
 
 `WordApp` composes the shared shell, Office.js providers and document sign-in

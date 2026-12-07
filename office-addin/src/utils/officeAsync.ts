@@ -8,6 +8,14 @@ export interface CallOfficeAsyncOptions {
   timeoutMs?: number;
 }
 
+/** The call's deadline passed: the host never answered, and its call may still go through. */
+export class OfficeAsyncTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Office async call timed out after ${timeoutMs}ms`);
+    this.name = "OfficeAsyncTimeoutError";
+  }
+}
+
 export function callOfficeAsync<T>(
   invoke: (callback: (result: Office.AsyncResult<T>) => void) => void,
   options?: CallOfficeAsyncOptions,
@@ -19,11 +27,7 @@ export function callOfficeAsync<T>(
         ? setTimeout(() => {
             if (settled) return;
             settled = true;
-            reject(
-              new Error(
-                `Office async call timed out after ${options.timeoutMs}ms`,
-              ),
-            );
+            reject(new OfficeAsyncTimeoutError(options.timeoutMs!));
           }, options.timeoutMs)
         : null;
 

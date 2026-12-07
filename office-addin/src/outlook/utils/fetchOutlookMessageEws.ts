@@ -1,6 +1,7 @@
 import PostalMime from "postal-mime";
 
 import { buildEmlFile } from "./fetchOutlookMessageGraph";
+import { fillOpenItemAttachments } from "./outlookOpenItemAttachments";
 import { checkOauth2ProxySession } from "../../core/auth/oauth2ProxySession";
 import { escapeXml } from "../../utils/escapeXml";
 import { callOfficeAsync } from "../../utils/officeAsync";
@@ -1601,6 +1602,10 @@ async function getConversationMessage(
  * overflows the cap → {@link EwsResponseTooLargeError}) leaves that message's
  * attachments byte-less, to be disclosed as markers downstream, and never
  * poisons the thread.
+ *
+ * The CURRENT item's attachments come from Office.js first (Mailbox 1.8), so
+ * its MIME is fetched only for what that left byte-less. Siblings stay on EWS:
+ * Office.js reads attachments of the open item only.
  */
 async function enrichEwsAttachments(
   messages: GraphConversationMessage[],
@@ -1612,17 +1617,21 @@ async function enrichEwsAttachments(
 ): Promise<void> {
   const tasks: Array<() => Promise<void>> = [];
   for (const message of messages) {
-    if (!message.id || !message.attachments) continue;
+    const attachments = message.attachments;
+    if (!message.id || !attachments) continue;
     // Both FileAttachment and ItemAttachment arrive byte-less from the body-shape
     // GetItem; skip the message entirely if none need bytes.
-    const needsBytes = message.attachments.some(
-      (attachment) => !attachment.contentBytes,
-    );
-    if (!needsBytes) continue;
+    const needsBytes = () =>
+      attachments.some((attachment) => !attachment.contentBytes);
+    if (!needsBytes()) continue;
     const messageId = message.id;
     const useDirect = messageId === currentItemId;
-    tasks.push(() =>
-      enrichMessageAttachmentsFromMime(
+    tasks.push(async () => {
+      if (useDirect) {
+        await fillOpenItemAttachments(messageId, attachments, signal);
+        if (!needsBytes()) return;
+      }
+      await enrichMessageAttachmentsFromMime(
         message,
         messageId,
         useDirect,
@@ -1630,8 +1639,8 @@ async function enrichEwsAttachments(
         tokenSource,
         signal,
         transport,
-      ),
-    );
+      );
+    });
   }
   await runWithConcurrency(tasks, EWS_FETCH_CONCURRENCY);
 }

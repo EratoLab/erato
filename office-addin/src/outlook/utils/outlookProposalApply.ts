@@ -5,7 +5,8 @@ import {
   isCreateAppointmentSupported,
   openNewAppointmentForm,
 } from "./outlookCreateAppointment";
-import { ReplyBodyTooLargeError, openReplyForm } from "./outlookReadReply";
+import { ReplyBodyTooLargeError } from "./outlookReadReply";
+import { openReplyWithStagedFiles } from "./outlookReplyAttachments";
 import {
   answerFences,
   proposalOnceByCallId,
@@ -214,8 +215,18 @@ export function createOutlookProposalExecutor(
         // another one.
         const unmark = markOutlookFormOpened(context.messageId, input.action);
         try {
-          await openReplyForm(input.action, draft.content, draft.isHtml);
-          return { status: "applied" };
+          const opened = await openReplyWithStagedFiles(
+            input.action,
+            draft.content,
+            draft.isHtml,
+            context.messageId,
+          );
+          if (opened === "opened_without_files")
+            return { status: "partial", reason: "attachments_not_added" };
+          // Outlook shows a file it could not attach in the form only, if at all.
+          return opened === "opened_with_files"
+            ? { status: "applied", reason: "files_unverified" }
+            : { status: "applied" };
         } catch (error) {
           unmark();
           return {

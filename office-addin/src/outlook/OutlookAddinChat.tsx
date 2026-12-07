@@ -39,6 +39,7 @@ import {
 } from "../core/AddinChatCore";
 import { useOfficeDragAndDrop } from "../hooks/useOfficeDragAndDrop";
 import { useOutlookClientTools } from "./hooks/useOutlookClientTools";
+import { useOutlookItemChangeTools } from "./hooks/useOutlookItemChangeTools";
 import { useOutlookProposalTools } from "./hooks/useOutlookProposalTools";
 import { useOutlookEmailSource } from "./providers/OutlookEmailSourceProvider";
 import { useOutlookMailItem } from "./providers/OutlookMailItemProvider";
@@ -122,6 +123,7 @@ export function OutlookAddinChat({
 
 function OutlookAddinChatHost({ controller }: AddinChatHostProps) {
   useOutlookClientTools();
+  useOutlookItemChangeTools();
   const { chatInputControls, uploadFiles } = controller;
 
   // While the history drawer is open, mail-item switches must not interleave
