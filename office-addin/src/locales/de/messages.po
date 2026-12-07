@@ -815,6 +815,11 @@ msgstr "Office-Add-in wird geladen..."
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.attach"
+msgstr "Anhängen: {files}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.bcc"
 msgstr "Bcc"
 
@@ -1513,6 +1518,12 @@ msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "Antwort in Outlook geöffnet."
 
 #. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedWithoutFiles"
+msgstr "Antwort in Outlook geöffnet, aber ohne die Dateien. Hängen Sie sie dort an."
+
+#. js-lingui-explicit-id
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.stoppedAppointment"
 msgstr "Gestoppt. Es wurde kein Termin geöffnet."
@@ -2064,6 +2075,11 @@ msgstr "Dies öffnet den Termin oben in Outlook. Nichts wird gespeichert oder ge
 #: src/outlook/components/OutlookApprovalItemCard.tsx
 #~ msgid "officeAddin.proposal.appointmentNotSent"
 #~ msgstr "Dies öffnet einen vorausgefüllten Termin. Nichts wird gespeichert oder gesendet, bis Sie es in Outlook tun."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+msgid "officeAddin.proposal.replyFiles"
+msgstr "Mit Anhängen: {files}"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookApprovalItemCard.tsx

@@ -12,6 +12,7 @@ export const OUTLOOK_APPLY_ITEM_CHANGES_TOOL = "outlook_apply_item_changes";
  */
 export const OUTLOOK_ITEM_CHANGE_ACTIONS = {
   recipients: "outlook.change_recipients",
+  attachments: "outlook.add_attachments",
 } as const;
 
 export type OutlookItemChangeAction =
@@ -23,7 +24,14 @@ export type OutlookItemChange =
       field: RecipientField;
       recipients: ItemRecipient[];
     }
-  | { op: "remove_recipients"; field: RecipientField; emails: string[] };
+  | { op: "remove_recipients"; field: RecipientField; emails: string[] }
+  | { op: "add_attachments"; files: ChatFileRef[] };
+
+/** A file of the chat, by the id the chat shows, and the name it gets in Outlook. */
+export interface ChatFileRef {
+  fileId: string;
+  name: string | null;
+}
 
 export type ItemChangeIssue = ClientToolValidationIssue;
 
@@ -31,6 +39,8 @@ export const MAX_CHANGES = 20;
 const MAX_RECIPIENTS = 100;
 const MAX_EMAIL_CHARS = 320;
 const MAX_NAME_CHARS = 255;
+export const MAX_FILES = 10;
+const MAX_FILE_ID_CHARS = 200;
 const EMAIL_PATTERN = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
 const RECIPIENT_FIELDS: readonly RecipientField[] = [
   "to",
@@ -111,6 +121,25 @@ class Reader {
       : this.fail(path, "invalid_email", `"${email}" is not an email address.`);
   }
 
+  files(value: unknown, path: string): ChatFileRef[] | null {
+    const list = this.array(value, path, 1, MAX_FILES);
+    const files = (list ?? []).map((entry, index) => {
+      const file = this.object(entry, `${path}/${index}`, ["fileId"], ["name"]);
+      if (!file) return null;
+      const fileId = this.text(
+        file.fileId,
+        `${path}/${index}/fileId`,
+        MAX_FILE_ID_CHARS,
+      );
+      const name =
+        file.name === undefined || file.name === null
+          ? null
+          : this.text(file.name, `${path}/${index}/name`, MAX_NAME_CHARS);
+      return fileId ? { fileId, name } : null;
+    });
+    return list && files.every((file) => file !== null) ? files : null;
+  }
+
   recipient(value: unknown, path: string): ItemRecipient | null {
     const entry = this.object(value, path, ["email"], ["name"]);
     if (!entry) return null;
@@ -173,6 +202,12 @@ function readChange(
         ? { op, field, emails }
         : null;
     }
+    case "add_attachments": {
+      const change = reader.object(value, path, ["op", "files"]);
+      if (!change) return null;
+      const files = reader.files(change.files, `${path}/files`);
+      return files ? { op, files } : null;
+    }
     default:
       return reader.fail(
         `${path}/op`,
@@ -197,5 +232,19 @@ export function parseOutlookItemChanges(input: unknown): ParsedItemChanges {
   );
   return reader.issues.length === 0 && list
     ? { ok: true, changes: changes as OutlookItemChange[] }
+    : { ok: false, issues: reader.issues.slice(0, 16) };
+}
+
+/** The input of outlook_attach_to_reply: the chat files the reply this answer opens takes along. */
+export function parseReplyAttachments(
+  input: unknown,
+):
+  | { ok: true; files: ChatFileRef[] }
+  | { ok: false; issues: ItemChangeIssue[] } {
+  const reader = new Reader();
+  const root = reader.object(input, "", ["files"]);
+  const files = root ? reader.files(root.files, "/files") : null;
+  return files && reader.issues.length === 0
+    ? { ok: true, files }
     : { ok: false, issues: reader.issues.slice(0, 16) };
 }

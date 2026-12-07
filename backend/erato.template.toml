@@ -1151,7 +1151,20 @@ chat_provider_ids = ["test-token-limit"]
 # called_by = "server"
 # requires_client_registration = true
 # follows_tool = "outlook/outlook_submit_item_changes"
-# client_actions = ["outlook.change_recipients"]
+# client_actions = ["outlook.change_recipients", "outlook.add_attachments"]
+# # Files upload while the call runs.
+# timeout_ms = 180000
+#
+# Files for a reply opened from a received email: the add-in stages chat files
+# for the answer, and the reply form the server's open_reply call opens takes
+# them (Mailbox 1.15). It changes nothing in Outlook by itself.
+#
+# [client_tools.tools.outlook_attach_to_reply]
+# name = "outlook_attach_to_reply"
+# namespace = "outlook"
+# requires_client_registration = true
+# description = "<which files go with the reply, before proposing it>"
+# parameters = '''<outlookReplyAttachments.schema.json>'''
 
 # Facets feature configuration
 # [facets]

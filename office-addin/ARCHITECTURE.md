@@ -407,6 +407,16 @@ every time. Nothing is ever sent or saved.
 | Op                                                      | Items                                                           | Mailbox | Action                      |
 | ------------------------------------------------------- | --------------------------------------------------------------- | ------- | --------------------------- |
 | `set_recipients`, `add_recipients`, `remove_recipients` | draft (to, cc, bcc); appointment (required, optional attendees) | 1.1     | `outlook.change_recipients` |
+| `add_attachments`                                       | draft, appointment                                              | 1.8     | `outlook.add_attachments`   |
+
+Files go in as base64: the pane downloads the chat file at the check (at most
+20 MB each, the Mac build's base64 limit, and 25 MB per change) and the card
+names each file with its size. For a reply opened from a received email,
+`outlook/outlook_attach_to_reply` stages chat files for the answer; the server's
+`open_reply` call (and the card's own Reply button) opens the reply form with
+them as base64 attachments (Mailbox 1.15) and the reply card lists them. Classic
+Outlook on Windows refuses base64 files in a reply form unless a host flight is
+on: the reply then opens without them and reports `partial`.
 
 ## The Word host
 

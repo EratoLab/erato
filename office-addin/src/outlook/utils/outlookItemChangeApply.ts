@@ -1,5 +1,6 @@
 import { withPausedSelectionPolling } from "./outlookComposeWrite";
 import {
+  ITEM_CALL_TIMEOUT_MS,
   addRecipients,
   readRecipients,
   recipientsOf,
@@ -11,6 +12,8 @@ import {
   stagedItemChange,
 } from "./outlookItemChangeCheck";
 import { createApplyCallMarkers } from "../../core/clientActions/applyCallMarkers";
+import { bytesToBase64 } from "../../utils/chatFile";
+import { callOfficeAsync } from "../../utils/officeAsync";
 
 import type { LiveOutlookItem } from "./outlookItemAccess";
 import type {
@@ -51,12 +54,30 @@ const answer = (result: ItemChangeApplyResult): ClientToolExecutionResult => ({
   result,
 });
 
-const stepName = (step: ItemChangeStep): string => `${step.field} recipients`;
+const stepName = (step: ItemChangeStep): string =>
+  step.kind === "recipients"
+    ? `${step.field} recipients`
+    : `attachment ${step.name}`;
 
 async function writeStep(
   live: LiveOutlookItem,
   step: ItemChangeStep,
 ): Promise<void> {
+  if (step.kind === "attachment") {
+    const item = live.item as Office.MessageCompose | Office.AppointmentCompose;
+    await callOfficeAsync<string>(
+      (callback) =>
+        item.addFileAttachmentFromBase64Async(
+          bytesToBase64(step.bytes),
+          step.name,
+          { isInline: false },
+          callback,
+        ),
+      // Large files upload before Outlook answers.
+      { timeoutMs: ITEM_CALL_TIMEOUT_MS * 8 },
+    );
+    return;
+  }
   const recipients = recipientsOf(live, step.field);
   if (!recipients) throw new Error("This item has no such field.");
   const before = await readRecipients(recipients);

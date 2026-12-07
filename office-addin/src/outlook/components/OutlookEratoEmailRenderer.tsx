@@ -40,8 +40,8 @@ import {
 import {
   ReplyBodyTooLargeError,
   isReplyFormHostSupported,
-  openReplyForm,
 } from "../utils/outlookReadReply";
+import { openReplyWithStagedFiles } from "../utils/outlookReplyAttachments";
 
 import type { EratoEmailCodeBlockProps } from "@erato/frontend/library";
 
@@ -167,6 +167,7 @@ export function OutlookEratoEmailRenderer({
     | "staleItem"
     | "draftPreservation"
     | "replaceDraft"
+    | "replyWithoutFiles"
   >("insert");
   // A refused replacement says so for this answer and item only.
   const changedKey = `${artifact?.messageId}:${itemIdentity}`;
@@ -285,10 +286,19 @@ export function OutlookEratoEmailRenderer({
       // second one.
       const unmark = markOutlookFormOpened(artifact?.messageId, action);
       try {
-        await openReplyForm(action, content, !!isHtml);
+        const opened = await openReplyWithStagedFiles(
+          action,
+          content,
+          !!isHtml,
+          artifact?.messageId,
+        );
         setOpenedAction(action);
-        setStatus("done");
-        scheduleStatusReset(2000);
+        if (opened === "opened_without_files")
+          showError("replyWithoutFiles", 6000);
+        else {
+          setStatus("done");
+          scheduleStatusReset(2000);
+        }
       } catch (err) {
         unmark();
         console.warn("Failed to open reply form:", err);
@@ -512,10 +522,16 @@ export function OutlookEratoEmailRenderer({
                           message:
                             "Couldn't replace the draft. Make sure it is still open and try again.",
                         })
-                      : t({
-                          id: "officeAddin.emailRenderer.insertFailed",
-                          message: "Failed to insert into compose body.",
-                        })}
+                      : errorKind === "replyWithoutFiles"
+                        ? t({
+                            id: "officeAddin.outlook.proposal.replyOpenedWithoutFiles",
+                            message:
+                              "Reply opened in Outlook without the files. Attach them there.",
+                          })
+                        : t({
+                            id: "officeAddin.emailRenderer.insertFailed",
+                            message: "Failed to insert into compose body.",
+                          })}
         </p>
       )}
     </div>

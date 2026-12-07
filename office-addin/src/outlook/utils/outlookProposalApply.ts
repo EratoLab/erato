@@ -5,7 +5,8 @@ import {
   isCreateAppointmentSupported,
   openNewAppointmentForm,
 } from "./outlookCreateAppointment";
-import { ReplyBodyTooLargeError, openReplyForm } from "./outlookReadReply";
+import { ReplyBodyTooLargeError } from "./outlookReadReply";
+import { openReplyWithStagedFiles } from "./outlookReplyAttachments";
 import {
   answerFences,
   proposalOnceByCallId,
@@ -214,8 +215,15 @@ export function createOutlookProposalExecutor(
         // another one.
         const unmark = markOutlookFormOpened(context.messageId, input.action);
         try {
-          await openReplyForm(input.action, draft.content, draft.isHtml);
-          return { status: "applied" };
+          const opened = await openReplyWithStagedFiles(
+            input.action,
+            draft.content,
+            draft.isHtml,
+            context.messageId,
+          );
+          return opened === "opened"
+            ? { status: "applied" }
+            : { status: "partial", reason: "attachments_not_added" };
         } catch (error) {
           unmark();
           return {

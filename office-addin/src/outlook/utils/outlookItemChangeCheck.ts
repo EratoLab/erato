@@ -1,9 +1,15 @@
 import { t } from "@lingui/core/macro";
 
 import {
+  downloadAttachmentFile,
+  fetchChatAttachments,
+  formatBytes,
+} from "./outlookChatAttachments";
+import {
   APPOINTMENT_RECIPIENT_FIELDS,
   MESSAGE_RECIPIENT_FIELDS,
   liveOutlookItem,
+  mailboxSupports,
   readRecipients,
   recipientLabel,
   recipientsOf,
@@ -25,6 +31,7 @@ import type {
   OutlookItemChange,
   OutlookItemChangeAction,
 } from "./outlookItemChanges";
+import type { ChatFileDownloader } from "../../utils/chatFile";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -32,12 +39,20 @@ import type {
 } from "@erato/frontend/library";
 
 /** One write the apply makes, as the check resolved it against the open item. */
-export type ItemChangeStep = {
-  kind: "recipients";
-  field: RecipientField;
-  add: ItemRecipient[];
-  remove: ItemRecipient[];
-};
+export type ItemChangeStep =
+  | {
+      kind: "recipients";
+      field: RecipientField;
+      add: ItemRecipient[];
+      remove: ItemRecipient[];
+    }
+  | { kind: "attachment"; name: string; bytes: Uint8Array };
+
+type RecipientChange = Extract<OutlookItemChange, { field: RecipientField }>;
+
+const isRecipientChange = (
+  change: OutlookItemChange,
+): change is RecipientChange => "field" in change;
 
 export interface StagedItemChange {
   callId: string;
@@ -103,18 +118,39 @@ function fieldsFor(kind: OutlookItemKind): readonly RecipientField[] {
   return [];
 }
 
+const NEEDS_COMPOSE =
+  "only while the user writes an email or edits an appointment";
+
+const notSupported = (path: string, what: string, version: string) =>
+  issue(
+    path,
+    "not_supported",
+    `This Outlook version cannot ${what} from the pane (it lacks Mailbox ${version}). Tell the user to do it in Outlook.`,
+  );
+
 /** Why the open item cannot take this change, or null when it can. */
 function refusal(
   change: OutlookItemChange,
   live: LiveOutlookItem,
   path: string,
 ): ItemChangeIssue | null {
+  if (change.op === "add_attachments") {
+    if (live.kind === "message_read")
+      return issue(
+        path,
+        "not_compose",
+        `Files are attached ${NEEDS_COMPOSE}; the open item is ${KIND_NAMES[live.kind]}.`,
+      );
+    return mailboxSupports("1.8")
+      ? null
+      : notSupported(path, "attach files", "1.8");
+  }
   const fields = fieldsFor(live.kind);
   if (fields.length === 0)
     return issue(
       path,
       "not_compose",
-      `Recipients change only while the user writes an email or edits an appointment; the open item is ${KIND_NAMES[live.kind]}.`,
+      `Recipients change ${NEEDS_COMPOSE}; the open item is ${KIND_NAMES[live.kind]}.`,
     );
   if (!fields.includes(change.field))
     return issue(
@@ -133,7 +169,7 @@ const holds = (list: readonly ItemRecipient[], email: string) =>
  * what is added and what is removed, so a later edit by the user survives the apply.
  */
 function recipientSteps(
-  changes: readonly OutlookItemChange[],
+  changes: readonly RecipientChange[],
   current: ReadonlyMap<RecipientField, ItemRecipient[]>,
 ): ItemChangeStep[] {
   const steps: ItemChangeStep[] = [];
@@ -194,7 +230,9 @@ function listed(entries: readonly ItemRecipient[]): string {
     : shown.join(", ");
 }
 
-function stepPhrase(step: ItemChangeStep): string {
+function recipientPhrase(
+  step: Extract<ItemChangeStep, { kind: "recipients" }>,
+): string {
   const label = fieldLabel(step.field);
   const parts: string[] = [];
   if (step.add.length > 0) {
@@ -218,8 +256,32 @@ function stepPhrase(step: ItemChangeStep): string {
   return `${label}: ${parts.join(", ")}`;
 }
 
+function attachmentPhrase(
+  steps: readonly Extract<ItemChangeStep, { kind: "attachment" }>[],
+): string {
+  const files = steps
+    .map(({ name, bytes }) => `${name} (${formatBytes(bytes.length)})`)
+    .join(", ");
+  return t({
+    id: "officeAddin.outlook.changes.attach",
+    message: `Attach: ${files}`,
+  });
+}
+
+/** One phrase per field, then the attached files together. */
+function stepPhrases(steps: readonly ItemChangeStep[]): string[] {
+  const phrases: string[] = [];
+  const files: Extract<ItemChangeStep, { kind: "attachment" }>[] = [];
+  for (const step of steps)
+    if (step.kind === "recipients") phrases.push(recipientPhrase(step));
+    else files.push(step);
+  if (files.length > 0) phrases.push(attachmentPhrase(files));
+  return phrases;
+}
+
 const STEP_ACTIONS: Record<ItemChangeStep["kind"], OutlookItemChangeAction> = {
   recipients: OUTLOOK_ITEM_CHANGE_ACTIONS.recipients,
+  attachment: OUTLOOK_ITEM_CHANGE_ACTIONS.attachments,
 };
 
 export interface ItemChangePreview {
@@ -242,7 +304,7 @@ export function itemChangePreview(
           id: "officeAddin.outlook.changes.titleEmail",
           message: "Change this email",
         });
-  let summary = steps.map(stepPhrase).join("; ");
+  let summary = stepPhrases(steps).join("; ");
   if (summary.length > MAX_SUMMARY_CHARS)
     summary = `${summary.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`;
   return {
@@ -254,6 +316,7 @@ export function itemChangePreview(
 
 export interface ItemChangeCheckDeps {
   live?: () => LiveOutlookItem | null;
+  download?: ChatFileDownloader;
 }
 
 /**
@@ -263,6 +326,7 @@ export interface ItemChangeCheckDeps {
  */
 export function createOutlookItemChangeSubmission({
   live = liveOutlookItem,
+  download = downloadAttachmentFile,
 }: ItemChangeCheckDeps = {}): ClientToolExecutor {
   const answers = new Map<
     string,
@@ -292,9 +356,10 @@ export function createOutlookItemChangeSubmission({
     });
     if (issues.length > 0) return reject(issues);
 
+    const recipientChanges = parsed.changes.filter(isRecipientChange);
     const current = new Map<RecipientField, ItemRecipient[]>();
     try {
-      for (const change of parsed.changes)
+      for (const change of recipientChanges)
         if (!current.has(change.field)) {
           const recipients = recipientsOf(open, change.field);
           if (!recipients) throw new Error(change.field);
@@ -312,9 +377,38 @@ export function createOutlookItemChangeSubmission({
         "cannot_continue",
       );
     }
+    const steps = recipientSteps(recipientChanges, current);
+    const wantedFiles = parsed.changes.flatMap((change, index) =>
+      change.op === "add_attachments"
+        ? change.files.map((file, at) => ({
+            file,
+            path: `/changes/${index}/files/${at}`,
+          }))
+        : [],
+    );
+    if (wantedFiles.length > 0) {
+      const fetched = await fetchChatAttachments(
+        wantedFiles,
+        download,
+        context.signal,
+      );
+      if (!fetched.ok)
+        return reject(
+          fetched.issues,
+          fetched.terminal ? "cannot_continue" : "repair_arguments",
+        );
+      const seen = new Set<string>();
+      for (const file of fetched.files)
+        if (!seen.has(`${file.fileId}|${file.name}`)) {
+          seen.add(`${file.fileId}|${file.name}`);
+          steps.push({
+            kind: "attachment",
+            name: file.name,
+            bytes: file.bytes,
+          });
+        }
+    }
     if (context.signal?.aborted) return { ok: false, error: "Stopped." };
-
-    const steps = recipientSteps(parsed.changes, current);
     if (steps.length === 0)
       return reject(
         [

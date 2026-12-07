@@ -815,6 +815,11 @@ msgstr "Cargando complemento de Office..."
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.attach"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.bcc"
 msgstr ""
 
@@ -1513,6 +1518,12 @@ msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "Respuesta abierta en Outlook."
 
 #. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedWithoutFiles"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.stoppedAppointment"
 msgstr "Detenido. No se abrió ninguna cita."
@@ -2064,6 +2075,11 @@ msgstr "Esto abre la cita de arriba en Outlook. No se guarda ni se envía nada h
 #: src/outlook/components/OutlookApprovalItemCard.tsx
 #~ msgid "officeAddin.proposal.appointmentNotSent"
 #~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+msgid "officeAddin.proposal.replyFiles"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookApprovalItemCard.tsx

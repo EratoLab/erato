@@ -67,9 +67,29 @@ export function fakeRecipients(initial: FakeAddress[] = []) {
 
 export type FakeRecipients = ReturnType<typeof fakeRecipients>;
 
+/** Compose attachments: what was added from base64, by name. */
+export function fakeAttachments() {
+  const added: { name: string; base64: string }[] = [];
+  let failure: string | null = null;
+  return {
+    added,
+    failAdds: (message: string) => {
+      failure = message;
+    },
+    addFileAttachmentFromBase64Async: vi.fn(
+      (base64: string, name: string, ...args: unknown[]) => {
+        if (failure) return failWith(lastCallback<string>(args), failure);
+        added.push({ name, base64 });
+        succeed(lastCallback<string>(args), `attachment-${added.length}`);
+      },
+    ),
+  };
+}
+
 export function fakeMessageCompose(
   fields: { to?: FakeAddress[]; cc?: FakeAddress[]; bcc?: FakeAddress[] } = {},
 ) {
+  const attachments = fakeAttachments();
   return {
     itemType: "message",
     conversationId: null,
@@ -77,25 +97,53 @@ export function fakeMessageCompose(
     to: fakeRecipients(fields.to),
     cc: fakeRecipients(fields.cc),
     bcc: fakeRecipients(fields.bcc),
+    attachments,
+    addFileAttachmentFromBase64Async:
+      attachments.addFileAttachmentFromBase64Async,
   };
 }
 
 export function fakeAppointmentCompose(
   fields: { required?: FakeAddress[]; optional?: FakeAddress[] } = {},
 ) {
+  const attachments = fakeAttachments();
   return {
     itemType: "appointment",
     subject: { getAsync: vi.fn(), setAsync: vi.fn() },
     requiredAttendees: fakeRecipients(fields.required),
     optionalAttendees: fakeRecipients(fields.optional),
+    attachments,
+    addFileAttachmentFromBase64Async:
+      attachments.addFileAttachmentFromBase64Async,
   };
 }
 
 export function fakeMessageRead() {
+  let refuseFiles = false;
+  const opened: unknown[] = [];
+  const display = vi.fn((formData: unknown, ...args: unknown[]) => {
+    const files =
+      typeof formData === "object" &&
+      formData !== null &&
+      "attachments" in formData;
+    if (files && refuseFiles)
+      throw new Error("Sys.ArgumentException: attachments");
+    opened.push(formData);
+    succeed(lastCallback<void>(args), undefined);
+  });
   return {
     itemType: "message",
     subject: "Quarterly numbers",
     itemId: "read-item-1",
+    from: { emailAddress: "dana.park@example.com", displayName: "Dana Park" },
+    to: [],
+    cc: [],
+    opened,
+    refuseFilesInReplies: () => {
+      refuseFiles = true;
+    },
+    displayReplyFormAsync: display,
+    displayReplyAllFormAsync: display,
   };
 }
 

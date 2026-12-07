@@ -7,6 +7,7 @@ import {
   sameItem,
 } from "../../core/clientActions/proposalApply";
 import { useOutlookMailItem } from "../providers/OutlookMailItemProvider";
+import { formatBytes } from "../utils/outlookChatAttachments";
 import {
   OUTLOOK_PROPOSAL_TOOLS,
   outlookAppointmentDraft,
@@ -15,6 +16,7 @@ import {
   outlookReplyItem,
 } from "../utils/outlookProposalApply";
 import { getReadModeRecipientSummary } from "../utils/outlookReadReply";
+import { stagedReplyAttachments } from "../utils/outlookReplyAttachments";
 
 import type { ApprovalItemCardProps } from "@erato/frontend/library";
 
@@ -74,6 +76,7 @@ function OutlookProposalCard({
     </p>
   ) : (
     <ReplyNote
+      messageId={messageId}
       replyAll={item.tool_name === OUTLOOK_PROPOSAL_TOOLS["outlook.reply_all"]}
       draftItem={outlookReplyItem(
         parseProposalApplyInput(item.input)?.itemIdentity,
@@ -85,9 +88,11 @@ function OutlookProposalCard({
 }
 
 function ReplyNote({
+  messageId,
   replyAll,
   draftItem,
 }: {
+  messageId: string | undefined;
   replyAll: boolean;
   /** The email the draft was written for, when known. */
   draftItem: string | undefined;
@@ -118,12 +123,26 @@ function ReplyNote({
         ...(replyAll ? summary.recipients : []),
       ]
     : [];
+  const files = stagedReplyAttachments(messageId)
+    .map(({ name, size }) => `${name} (${formatBytes(size)})`)
+    .join(", ");
   return (
     <div className="space-y-1" data-testid="outlook-proposal-reply">
       {entries.length > 0 && (
         <p className="break-words text-xs text-theme-fg-secondary">
           {t({ id: "officeAddin.proposal.replyTo", message: "To:" })}{" "}
           {entries.join(", ")}
+        </p>
+      )}
+      {files && (
+        <p
+          className="break-words text-xs text-theme-fg-secondary"
+          data-testid="outlook-proposal-reply-files"
+        >
+          {t({
+            id: "officeAddin.proposal.replyFiles",
+            message: `Attaches: ${files}`,
+          })}
         </p>
       )}
       <p className="text-xs text-theme-fg-secondary">

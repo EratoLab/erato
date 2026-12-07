@@ -23,7 +23,14 @@ import {
 } from "../outlookItemChangeCheck";
 import { parseOutlookItemChanges } from "../outlookItemChanges";
 import schema from "../outlookItemChanges.schema.json";
+import {
+  createAttachToReplyExecutor,
+  openReplyWithStagedFiles,
+  resetReplyAttachmentsForTests,
+  stagedReplyAttachments,
+} from "../outlookReplyAttachments";
 
+import type { ChatFileDownloader } from "../../../utils/chatFile";
 import type { ClientToolCallContext } from "@erato/frontend/library";
 
 const DANA = {
@@ -41,6 +48,7 @@ beforeEach(() => {
   installMailboxRequirements("1.8");
   localStorage.clear();
   resetStagedItemChangesForTests();
+  resetReplyAttachmentsForTests();
 });
 afterEach(() => {
   uninstallMockMailbox();
@@ -57,8 +65,34 @@ function open<T>(item: T): T {
   return item;
 }
 
+const CHAT_FILES: Record<string, { name: string; size: number }> = {
+  "file-report": { name: "report.pdf", size: 2048 },
+  "file-sheet": { name: "q3.xlsx", size: 300 },
+};
+const download: ChatFileDownloader = (fileId) => {
+  if (fileId === "file-huge")
+    return Promise.resolve({
+      ok: false,
+      notFound: false,
+      reason: "",
+      tooLarge: true,
+    });
+  const file = CHAT_FILES[fileId];
+  return Promise.resolve(
+    file
+      ? {
+          ok: true,
+          file: { name: file.name, bytes: new Uint8Array(file.size).fill(65) },
+        }
+      : { ok: false, notFound: true, reason: "HTTP 404, not accepted" },
+  );
+};
+
 async function check(input: unknown, callId = "call-1") {
-  return createOutlookItemChangeSubmission()(input, context(callId));
+  return createOutlookItemChangeSubmission({ download })(
+    input,
+    context(callId),
+  );
 }
 
 const approve = (callId = "call-1", messageId = "answer-1") =>
@@ -84,6 +118,10 @@ describe("parseOutlookItemChanges", () => {
         op: "remove_recipients",
         field: "bcc",
         emails: ["sam@example.net"],
+      },
+      add_attachments: {
+        op: "add_attachments",
+        files: [{ fileId: "erato-file://file-report", name: null }],
       },
     };
     const schemaOps = schema.properties.changes.items.anyOf.flatMap(
@@ -395,5 +433,154 @@ describe("the apply", () => {
         ],
       },
     });
+  });
+});
+
+describe("attachments", () => {
+  it("attaches chat files to a draft and names them on the card", async () => {
+    const item = open(fakeMessageCompose());
+    const checked = await check({
+      changes: [
+        {
+          op: "add_attachments",
+          files: [
+            { fileId: "erato-file://file-report" },
+            { fileId: "file-sheet", name: "Q3 numbers" },
+          ],
+        },
+      ],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: {
+        summary: "Attach: report.pdf (2 KB), Q3 numbers.xlsx (300 B)",
+        actions: ["outlook.add_attachments"],
+      },
+    });
+
+    const result = await approve();
+
+    expect(result.ok && result.result).toMatchObject({ status: "applied" });
+    expect(item.attachments.added.map(({ name }) => name)).toEqual([
+      "report.pdf",
+      "Q3 numbers.xlsx",
+    ]);
+    expect(atob(item.attachments.added[1].base64)).toBe("A".repeat(300));
+  });
+
+  it("names a missing or too large file", async () => {
+    open(fakeAppointmentCompose());
+    const result = await check({
+      changes: [
+        {
+          op: "add_attachments",
+          files: [{ fileId: "file-gone" }, { fileId: "file-huge" }],
+        },
+      ],
+    });
+    expect(!result.ok && result.validationErrors).toEqual([
+      expect.objectContaining({
+        path: "/changes/0/files/0/fileId",
+        code: "file_not_found",
+      }),
+      expect.objectContaining({
+        path: "/changes/0/files/1/fileId",
+        code: "file_too_large",
+      }),
+    ]);
+  });
+
+  it("needs a draft and Mailbox 1.8", async () => {
+    const change = {
+      changes: [{ op: "add_attachments", files: [{ fileId: "file-report" }] }],
+    };
+    open(fakeMessageRead());
+    const onRead = await check(change);
+    expect(!onRead.ok && onRead.validationErrors?.[0]?.code).toBe(
+      "not_compose",
+    );
+
+    installMailboxRequirements("1.7");
+    open(fakeMessageCompose());
+    const oldHost = await check(change, "call-2");
+    expect(!oldHost.ok && oldHost.validationErrors?.[0]?.code).toBe(
+      "not_supported",
+    );
+  });
+});
+
+describe("files for a reply", () => {
+  const attach = createAttachToReplyExecutor({
+    download,
+    live: () => ({ item: mailbox.item as never, kind: "message_read" }),
+  });
+
+  it("stages the files for the answer and opens the reply with them", async () => {
+    installMailboxRequirements("1.15");
+    const item = open(fakeMessageRead());
+
+    const staged = await attach(
+      { files: [{ fileId: "file-report" }] },
+      context("attach-1", "answer-7"),
+    );
+    expect(staged).toEqual({
+      ok: true,
+      result: expect.objectContaining({
+        status: "staged",
+        files: [{ name: "report.pdf", size: 2048 }],
+      }),
+    });
+
+    expect(
+      await openReplyWithStagedFiles("outlook.reply", "Hi", false, "answer-7"),
+    ).toBe("opened");
+    expect(item.opened).toEqual([
+      {
+        htmlBody: "Hi",
+        attachments: [
+          {
+            type: "base64",
+            name: "report.pdf",
+            base64file: btoa("A".repeat(2048)),
+          },
+        ],
+      },
+    ]);
+    expect(stagedReplyAttachments("answer-7")).toEqual([]);
+  });
+
+  it("opens the reply without the files where the host refuses them", async () => {
+    installMailboxRequirements("1.15");
+    const item = open(fakeMessageRead());
+    item.refuseFilesInReplies();
+    await attach(
+      { files: [{ fileId: "file-sheet" }] },
+      context("attach-1", "answer-7"),
+    );
+
+    expect(
+      await openReplyWithStagedFiles("outlook.reply", "Hi", false, "answer-7"),
+    ).toBe("opened_without_files");
+    expect(item.opened).toEqual(["Hi"]);
+  });
+
+  it("keeps files of one email away from another", async () => {
+    installMailboxRequirements("1.15");
+    open(fakeMessageRead());
+    await attach(
+      { files: [{ fileId: "file-sheet" }] },
+      context("attach-1", "answer-7"),
+    );
+    open(fakeMessageRead());
+
+    expect(stagedReplyAttachments("answer-7")).toEqual([]);
+  });
+
+  it("refuses below Mailbox 1.15", async () => {
+    open(fakeMessageRead());
+    const result = await attach(
+      { files: [{ fileId: "file-sheet" }] },
+      context("attach-1", "answer-7"),
+    );
+    expect(result.ok).toBe(false);
   });
 });

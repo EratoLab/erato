@@ -1,0 +1,125 @@
+import {
+  downloadAttachmentFile,
+  fetchChatAttachments,
+} from "./outlookChatAttachments";
+import { liveOutlookItem, mailboxSupports } from "./outlookItemAccess";
+import { parseReplyAttachments } from "./outlookItemChanges";
+import { ReplyBodyTooLargeError, openReplyForm } from "./outlookReadReply";
+import { bytesToBase64 } from "../../utils/chatFile";
+
+import type { OutlookEmailClientAction } from "./outlookClientActions";
+import type { LiveOutlookItem } from "./outlookItemAccess";
+import type { ReplyFormFile } from "./outlookReadReply";
+import type { ChatFileDownloader } from "../../utils/chatFile";
+import type { ClientToolExecutor } from "@erato/frontend/library";
+
+/** Model-facing name: frozen once a configuration package references it. */
+export const OUTLOOK_ATTACH_TO_REPLY_TOOL = "outlook_attach_to_reply";
+
+export interface ReplyAttachment extends ReplyFormFile {
+  size: number;
+}
+
+const MAX_STAGED = 16;
+const staged = new Map<string, { item: object; files: ReplyAttachment[] }>();
+
+export const resetReplyAttachmentsForTests = () => staged.clear();
+
+/** A reply form takes files as base64 from Mailbox 1.15; only a received email has a reply. */
+export function replyAttachmentsAvailable(): boolean {
+  return liveOutlookItem()?.kind === "message_read" && mailboxSupports("1.15");
+}
+
+/** The files staged for the reply an answer opens, while the email they were staged on is open. */
+export function stagedReplyAttachments(
+  messageId: string | undefined,
+  openItem: unknown = globalThis.Office?.context?.mailbox?.item,
+): ReplyAttachment[] {
+  const entry = messageId ? staged.get(messageId) : undefined;
+  return entry && entry.item === openItem ? entry.files : [];
+}
+
+/**
+ * The model's call that names chat files for the reply its answer proposes. It changes nothing in
+ * Outlook: the reply form opens with them once the user approves the reply, and the user sends.
+ */
+export function createAttachToReplyExecutor({
+  live = liveOutlookItem,
+  download = downloadAttachmentFile,
+}: {
+  live?: () => LiveOutlookItem | null;
+  download?: ChatFileDownloader;
+} = {}): ClientToolExecutor {
+  return async (input, context) => {
+    if (!context) return { ok: false, error: "No request to attach files to." };
+    const parsed = parseReplyAttachments(input);
+    if (!parsed.ok)
+      return {
+        ok: false,
+        error: "Nothing was attached: fix what the errors name and call again.",
+        validationErrors: parsed.issues,
+      };
+    const open = live();
+    if (open?.kind !== "message_read" || !mailboxSupports("1.15"))
+      return {
+        ok: false,
+        error:
+          "Files go into a reply only while a received email is open in an Outlook that supports it (Mailbox 1.15). Nothing was attached.",
+      };
+    const fetched = await fetchChatAttachments(
+      parsed.files.map((file, index) => ({ file, path: `/files/${index}` })),
+      download,
+      context.signal,
+    );
+    if (!fetched.ok)
+      return {
+        ok: false,
+        error: "Nothing was attached.",
+        validationErrors: fetched.issues,
+      };
+    const files = fetched.files.map(({ name, bytes }) => ({
+      name,
+      base64: bytesToBase64(bytes),
+      size: bytes.length,
+    }));
+    staged.delete(context.messageId);
+    staged.set(context.messageId, { item: open.item, files });
+    while (staged.size > MAX_STAGED) staged.delete(staged.keys().next().value!);
+    return {
+      ok: true,
+      result: {
+        status: "staged",
+        files: files.map(({ name, size }) => ({ name, size })),
+        note: "Outlook attaches them when the reply this answer proposes opens. Nothing is sent.",
+      },
+    };
+  };
+}
+
+export type ReplyOpenOutcome = "opened" | "opened_without_files";
+
+/**
+ * Opens the reply with the files staged for this answer. A host that refuses base64 files in a
+ * reply form (classic Outlook on Windows behind a flight) still gets the reply, without them.
+ */
+export async function openReplyWithStagedFiles(
+  action: OutlookEmailClientAction,
+  content: string,
+  isHtml: boolean,
+  messageId: string | undefined,
+): Promise<ReplyOpenOutcome> {
+  const files = stagedReplyAttachments(messageId);
+  if (files.length === 0) {
+    await openReplyForm(action, content, isHtml);
+    return "opened";
+  }
+  try {
+    await openReplyForm(action, content, isHtml, files);
+    staged.delete(messageId!);
+    return "opened";
+  } catch (error) {
+    if (error instanceof ReplyBodyTooLargeError) throw error;
+    await openReplyForm(action, content, isHtml);
+    return "opened_without_files";
+  }
+}

@@ -21,6 +21,7 @@ export interface ProposalApplyInput {
 
 export type ProposalApplyStatus =
   | "applied"
+  | "partial"
   | "unconfirmed"
   | "needs_decision"
   | "failed"

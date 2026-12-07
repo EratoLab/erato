@@ -551,6 +551,11 @@ msgstr "正在加载 Office 加载项..."
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.attach"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.bcc"
 msgstr ""
 
@@ -1239,6 +1244,12 @@ msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "已在 Outlook 中打开回复。"
 
 #. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedWithoutFiles"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.stoppedAppointment"
 msgstr "已停止。未打开任何约会。"
@@ -1785,6 +1796,11 @@ msgstr "{total} 张幻灯片图片中有 {missing} 张无法上传。其余已�
 #: src/outlook/components/OutlookApprovalItemCard.tsx
 msgid "officeAddin.proposal.appointmentFromDraft"
 msgstr "这将在 Outlook 中打开上面的约会。在您执行操作之前，不会保存或发送任何内容。"
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookApprovalItemCard.tsx
+msgid "officeAddin.proposal.replyFiles"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookApprovalItemCard.tsx

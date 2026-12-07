@@ -108,6 +108,12 @@ function outlookProposalStatusText(
             id: "officeAddin.outlook.proposal.appointmentOpened",
             message: "Appointment opened in Outlook.",
           });
+    case "partial":
+      return t({
+        id: "officeAddin.outlook.proposal.replyOpenedWithoutFiles",
+        message:
+          "Reply opened in Outlook without the files. Attach them there.",
+      });
     case "unconfirmed":
       return reply
         ? t({
