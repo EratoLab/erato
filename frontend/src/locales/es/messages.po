@@ -3295,6 +3295,11 @@ msgstr "Texto problemático"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "Si el texto procede de su mensaje, edítelo. Si procede del resultado de una herramienta o de un archivo, puede continuar: ese contenido ahora se omite."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "Se superó el límite de solicitudes o la cuota. Esto también puede ocurrir si tu entrada es demasiado grande."
 
@@ -12434,6 +12439,11 @@ msgstr "En ejecución"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "No se mostró al asistente: este resultado coincidió con una barrera de protección contra inyecciones de instrucciones ({patternId}). El chat continuó sin él."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx

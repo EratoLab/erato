@@ -26,9 +26,21 @@ export type ProviderContentFilterDetails = Partial<
   Record<ContentFilterCategory, MessageErrorFilterDetail>
 >;
 
+/** Where a prompt-injection pattern matched, as the backend reports it. */
+export interface PromptInjectionSource {
+  kind: "user_text" | "tool_result" | "file" | "task_result";
+  role?: string;
+  part_index?: number;
+  tool_name?: string;
+  tool_call_id?: string;
+  file_name?: string;
+}
+
 export interface PromptInjectionFilterDetails {
   pattern_id: string;
   matched_text: string;
+  /** Absent on rows written before the backend reported it. */
+  source?: PromptInjectionSource;
 }
 
 export type MessageErrorFilterDetails =
@@ -44,11 +56,17 @@ export const isPromptInjectionFilterDetails = (
   "matched_text" in filterDetails &&
   typeof filterDetails.matched_text === "string";
 
-/** An assistant answer withheld by the prompt-injection guardrail. */
+/**
+ * An assistant answer the prompt-injection guardrail stopped because of the
+ * user's own text, which only an edit clears. A row from before the source was
+ * recorded does not hold the chat: the next send is scanned again and blocked
+ * if the user's text still matches, while a tool result is now withheld.
+ */
 export const isMessageBlockedByPromptInjection = (message?: Message) =>
   message?.role === "assistant" &&
   message.error?.error_type === "content_filter" &&
-  isPromptInjectionFilterDetails(message.error.filter_details);
+  isPromptInjectionFilterDetails(message.error.filter_details) &&
+  message.error.filter_details.source?.kind === "user_text";
 
 export interface MessageError {
   error_description: string;

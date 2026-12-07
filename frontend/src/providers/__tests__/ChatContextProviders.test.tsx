@@ -147,7 +147,11 @@ describe("ChatContextProviders", () => {
         reply: reply("", {
           error_type: "content_filter",
           error_description: "Blocked",
-          filter_details: { pattern_id: "p1", matched_text: "ignore all" },
+          filter_details: {
+            pattern_id: "p1",
+            matched_text: "ignore all",
+            source: { kind: "user_text" },
+          },
         }),
       }),
     );

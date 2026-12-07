@@ -451,6 +451,27 @@ describe("ChatInputAddMenu", () => {
     });
   });
 
+  it("draws a section placed first above the file sources", () => {
+    render(
+      <ChatInputAddMenu
+        fileSources={fileSources}
+        extraSections={[
+          {
+            id: "model",
+            header: "Model",
+            placement: "first",
+            items: [{ id: "model-a", label: "Model A", onSelect: vi.fn() }],
+          },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("chat-input-add-menu-trigger"));
+    const rows = screen.getAllByRole("menuitem").map((row) => row.textContent);
+    expect(rows.indexOf("Model A")).toBeLessThan(
+      rows.indexOf("Upload from Computer"),
+    );
+  });
+
   describe("dividers", () => {
     const tools = [
       { id: "search", label: "Web search", checked: false, onToggle: vi.fn() },

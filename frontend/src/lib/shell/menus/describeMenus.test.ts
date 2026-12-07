@@ -17,6 +17,7 @@ import { describeModelMenu, modelChoice } from "./describeModelMenu";
 import { describeRowMenu } from "./describeRowMenu";
 import { findMenuEntry, menuIcons, toShellMenuItems } from "./menuEntry";
 import { menuRuleViolations } from "./menuRules";
+import { addMenuItems } from "./web/addMenuItems";
 
 import type { MenuEntry } from "./menuEntry";
 
@@ -204,6 +205,29 @@ describe("describeAddMenu", () => {
       label: "Model",
       selection: "single",
     });
+  });
+
+  it("puts the model first, so a menu that scrolls never hides it", () => {
+    expect(ids(add("everything"))).toEqual([
+      "section:model",
+      "section:uploads",
+      "section:tools",
+      "section:connectors",
+      "section:assistants",
+      "section:compaction",
+    ]);
+    const web = addMenuItems(add("everything"), {
+      choose: () => {},
+      toggle: () => {},
+    });
+    expect(
+      web.extraSections.map((section) => [section.id, section.placement]),
+    ).toEqual([
+      ["model", "first"],
+      ["section:connectors", "belowTools"],
+      ["section:assistants", "belowTools"],
+      ["section:compaction", "belowTools"],
+    ]);
   });
 
   it("holds the models while the chat's settings load", () => {

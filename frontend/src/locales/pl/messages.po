@@ -3295,6 +3295,11 @@ msgstr "Problematyczny tekst"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "Jeśli tekst pochodzi z Twojej wiadomości, edytuj ją. Jeśli pochodzi z wyniku narzędzia lub pliku, możesz kontynuować: ta treść jest teraz pomijana."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "Przekroczono limit zapytań lub przydział. Może się to też zdarzyć, gdy wejście jest zbyt duże."
 
@@ -12434,6 +12439,11 @@ msgstr "W toku"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "Nie pokazano asystentowi: ten wynik pasował do reguły ochrony przed wstrzykiwaniem promptów ({patternId}). Czat był kontynuowany bez niego."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx

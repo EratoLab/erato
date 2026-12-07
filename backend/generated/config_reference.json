@@ -1408,6 +1408,13 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "chat_provider.guardrails.filter_input_prompt_injection.untrusted_content_action": {
+    "default_value_security": "unreviewed",
+    "hide_in_docs": true,
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "chat_provider.hallucination_suppression.enabled": {
     "default_value_security": "unreviewed",
     "hide_in_docs": true,
@@ -1683,6 +1690,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "chat_providers.all_providers.guardrails.filter_input_prompt_injection.untrusted_content_action": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "chat_providers.priority_order.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.0",
@@ -1752,6 +1765,12 @@
   "chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.filter_pattern_tags.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.1",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.untrusted_content_action": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },

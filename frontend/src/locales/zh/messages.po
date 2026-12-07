@@ -3140,6 +3140,11 @@ msgstr "违规文本"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "如果该文本来自您的消息，请编辑它。如果它来自工具结果或文件，您可以继续：该内容现已被排除。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "超出速率限制或配额。如果输入过大，也可能发生此情况。"
 
@@ -11589,6 +11594,11 @@ msgstr "运行中"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr "在 Erato 桌面应用中审阅"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "未向助手显示：此结果匹配了提示注入防护规则（{patternId}）。对话在没有它的情况下继续进行。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx

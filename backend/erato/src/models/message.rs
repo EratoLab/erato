@@ -661,6 +661,18 @@ pub struct ToolResultDetails {
     /// enables `mcp_apps`, but the view was refused or could not be read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub view_unavailable: bool,
+    /// Set when the prompt-injection guardrail withheld this result from the
+    /// model. `output` still holds what the tool returned, for the UI; the
+    /// model gets a short note instead, now and on every replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub withheld: Option<ToolResultWithheld>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema, erato_memory::HeapSize)]
+pub struct ToolResultWithheld {
+    /// The guardrail pattern the result matched.
+    pub pattern_id: String,
 }
 
 impl ToolResultDetails {
