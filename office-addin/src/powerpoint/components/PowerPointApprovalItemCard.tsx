@@ -2,6 +2,7 @@ import { useConversationMessage } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
 
 import { toolUseOf } from "../../core/clientActions/chainedCall";
+import { cap } from "../utils/powerpointApprovalPreview";
 import {
   POWERPOINT_APPLY_CHANGES_TOOL,
   POWERPOINT_NAMESPACE,
@@ -121,10 +122,7 @@ function targetLabel(target: PowerPointFlagTarget): string {
   }
 }
 
-const shorten = (value: string) =>
-  value.length > MAX_SHOWN_CHARACTERS
-    ? `${value.slice(0, MAX_SHOWN_CHARACTERS - 1)}…`
-    : value;
+const shorten = (value: string) => cap(value, MAX_SHOWN_CHARACTERS);
 
 function where(flag: ShownFlag): string {
   const label = targetLabel(flag.target);

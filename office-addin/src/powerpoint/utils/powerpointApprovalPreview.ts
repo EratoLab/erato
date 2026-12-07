@@ -156,7 +156,7 @@ const MAX_INTENT_CHARACTERS = 150;
 const MAX_QUOTE_CHARACTERS = 40;
 const MAX_LAYOUT_LIST_CHARACTERS = 120;
 
-const cap = (text: string, max: number) =>
+export const cap = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 const quote = (text: string) => cap(text, MAX_QUOTE_CHARACTERS);
 
@@ -949,13 +949,6 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   merge_joins_text: 1,
 };
 
-/**
- * Title and plain-words summary of a change in the pane's language: the intent, one phrase per
- * operation in list order with slide numbers as before the change, warnings, and how to undo it.
- * At most 500 characters. Deletes and replacements and the first warning always stay; other
- * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
- * the warnings the summary names.
- */
 export function powerpointFlagsText(count: number): string {
   return t({
     id: "officeAddin.powerpoint.changes.flags",
@@ -966,6 +959,13 @@ export function powerpointFlagsText(count: number): string {
   });
 }
 
+/**
+ * Title and plain-words summary of a change in the pane's language: the intent, one phrase per
+ * operation in list order with slide numbers as before the change, warnings, and how to undo it.
+ * At most 500 characters. Deletes and replacements and the first warning always stay; other
+ * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
+ * the warnings the summary names.
+ */
 export function powerpointApprovalPreview({
   intent,
   ops,
