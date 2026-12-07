@@ -55,10 +55,10 @@ const inclusionOff = (): Promise<ClientToolExecutionResult> =>
  * the writes and the comment read stay with the coordinator. The two apply tools are the server's
  * own calls after an accepted submission; a plan's is offered only while the document is included,
  * a comment change's always, as comment changes can be made without the document. Tracked changes
- * are read, proposed and accepted or rejected like a plan, only while the document is included. The proposal tools
- * are the server's calls for a proposed action the user approved in the chat. With inclusion off a
- * task's call is capture-unavailable at once: the pane clears the capture only after the render
- * commits.
+ * are read, proposed and accepted or rejected only while the document is included, like a plan. The
+ * proposal tools are the server's calls for a proposed action the user approved in the chat. With
+ * inclusion off a task's call is capture-unavailable at once: the pane clears the capture only after
+ * the render commits.
  */
 export function registerWordClientTools({
   readEnabled,

@@ -39,7 +39,6 @@ export function isWordCrossReference(
     WORD_CROSS_REFERENCE_INSTRUCTION.test(value.instruction)
   );
 }
-/** The bookmark a cross-reference points at. */
 export const wordCrossReferenceTarget = (reference: WordCrossReference) =>
   WORD_CROSS_REFERENCE_INSTRUCTION.exec(reference.instruction)?.[2] ?? "";
 export interface WordBookmarkSpec<T = unknown> {
