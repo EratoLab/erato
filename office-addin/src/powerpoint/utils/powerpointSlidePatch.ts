@@ -301,7 +301,6 @@ export async function patchSlideExport(
 export async function copyLosses(
   outcome: PatchOutcome,
   copyExport: Uint8Array,
-  edits: SlideEdits,
 ): Promise<string[]> {
   let copy: SlideState;
   const charts = new Map<string, ChartSnapshot | null>();
@@ -315,10 +314,9 @@ export async function copyLosses(
   }
   const { after } = outcome;
   const lost: string[] = [];
-  if (edits.notes && !sameNotes(copy.notes, after.notes))
+  if (after.hasNotesPage && !sameNotes(copy.notes, after.notes))
     lost.push("speaker notes");
-  if (edits.hidden !== undefined && copy.hidden !== after.hidden)
-    lost.push("hidden state");
+  if (copy.hidden !== after.hidden) lost.push("hidden state");
   for (const [id, chart] of after.charts)
     if (!same(charts.get(id), chart)) lost.push(`chart ${id}`);
   lost.push(...inventoryLosses(after.inventory, copy.inventory));

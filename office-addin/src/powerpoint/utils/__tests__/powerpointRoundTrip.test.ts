@@ -86,6 +86,27 @@ function partsOf(bytes: Uint8Array): Map<string, string> {
   return parts;
 }
 
+function withPart(
+  bytes: Uint8Array,
+  part: string,
+  edit: (xml: string) => string,
+): Uint8Array {
+  const archive = CFB.read(bytes, { type: "array" });
+  const entry = CFB.find(archive, `Root Entry/${part}`)!;
+  const content = new TextEncoder().encode(
+    edit(new TextDecoder().decode(entry.content as Uint8Array)),
+  );
+  entry.content = content;
+  entry.size = content.length;
+  return new Uint8Array(
+    CFB.write(archive, {
+      type: "array",
+      fileType: "zip",
+      compression: true,
+    }) as number[],
+  );
+}
+
 /** The tags a package carries on its slide, as an insert that keeps them would show them. */
 function packageTags(bytes: Uint8Array): Record<string, string> {
   const tags: Record<string, string> = {};
@@ -258,6 +279,26 @@ describe("set_notes through the slide round trip", () => {
       ],
     });
     expect(result.replacedSlideIds).toBeUndefined();
+  });
+
+  it("keeps the original where PowerPoint's copy of a hidden slide came back shown", async () => {
+    const deck = roundTripDeck((inserted) =>
+      withPart(inserted, "ppt/slides/slide1.xml", (xml) =>
+        xml.replace(' show="0"', ""),
+      ),
+    );
+    const { host, result } = await stageAndApply(deck, [
+      { op: "set_notes", slideId: S3, old: "", paragraphs: ["Backup only."] },
+    ]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(BOARD);
+    expect(host.deletes).toHaveLength(1);
+    expect(host.deletes[0]).not.toBe(S3);
+    expect(result).toMatchObject({
+      status: "partial",
+      left_out: [
+        "slide 3: speaker notes not changed, as PowerPoint's copy of the slide lost hidden state; the slide stays as it was",
+      ],
+    });
   });
 
   it("writes nothing where the notes changed between the check and the apply", async () => {

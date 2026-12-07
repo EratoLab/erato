@@ -505,11 +505,7 @@ export async function checkCopy(
   trip.copyHasUnit = read.unit === trip.unit;
   trip.copyShapes = new Set(read.shapes);
   try {
-    trip.lost = await copyLosses(
-      trip.outcome,
-      slideExportBytes(read.base64),
-      trip.edits,
-    );
+    trip.lost = await copyLosses(trip.outcome, slideExportBytes(read.base64));
   } catch {
     trip.lost = ["the copy's export could not be read"];
   }

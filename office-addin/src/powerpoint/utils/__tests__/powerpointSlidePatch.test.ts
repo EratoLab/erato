@@ -359,14 +359,13 @@ describe("copyLosses", () => {
       tags: [{ name: "ERATO_UNIT", value: "256#1" }],
     };
     const outcome = await patchSlideExport(saved("notes-comment.pptx"), edits);
-    expect(await copyLosses(outcome, outcome.bytes, edits)).toEqual([]);
+    expect(await copyLosses(outcome, outcome.bytes)).toEqual([]);
     const withoutTags = await dropRelationship(outcome.bytes, OOXML_REL.tags);
-    expect(await copyLosses(outcome, withoutTags, edits)).toEqual([]);
+    expect(await copyLosses(outcome, withoutTags)).toEqual([]);
     expect(
       await copyLosses(
         outcome,
         await dropRelationship(outcome.bytes, OOXML_REL.notesSlide),
-        edits,
       ),
     ).toEqual(["speaker notes"]);
     expect(
@@ -376,9 +375,35 @@ describe("copyLosses", () => {
           outcome.bytes,
           "http://schemas.microsoft.com/office/2018/10/relationships/comments",
         ),
-        edits,
       ),
     ).toEqual(["comments"]);
+  });
+
+  it("names notes and a hidden state the copy lost, also where the change left them alone", async () => {
+    const bytes = buildSlideExport({
+      sldId: 300,
+      hidden: true,
+      notes: ["Backup only."],
+      charts: [PIPELINE],
+    });
+    const outcome = await patchSlideExport(bytes, {
+      charts: [{ shapeId: "4", title: "Pipeline" }],
+    });
+    const pkg = await EditablePackage.open(outcome.bytes);
+    (await pkg.xml("ppt/slides/slide1.xml")).documentElement.removeAttribute(
+      "show",
+    );
+    pkg.touch("ppt/slides/slide1.xml");
+    const notes = await pkg.xml("ppt/notesSlides/notesSlide1.xml");
+    notes.getElementsByTagNameNS(
+      "http://schemas.openxmlformats.org/drawingml/2006/main",
+      "t",
+    )[0].textContent = "Something else.";
+    pkg.touch("ppt/notesSlides/notesSlide1.xml");
+    expect(await copyLosses(outcome, await pkg.save())).toEqual([
+      "speaker notes",
+      "hidden state",
+    ]);
   });
 
   it("names a chart whose data the copy does not show", async () => {
@@ -387,6 +412,6 @@ describe("copyLosses", () => {
       charts: [{ shapeId: "4", series: [{ index: 0, values: [1, 2, 3] }] }],
     };
     const outcome = await patchSlideExport(bytes, edits);
-    expect(await copyLosses(outcome, bytes, edits)).toEqual(["chart 4"]);
+    expect(await copyLosses(outcome, bytes)).toEqual(["chart 4"]);
   });
 });
