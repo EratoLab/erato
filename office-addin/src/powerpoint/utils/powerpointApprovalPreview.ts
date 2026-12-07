@@ -330,8 +330,24 @@ function alignmentText(alignment: PowerPointAlignment): string {
   }
 }
 
+/** A flagged set_link that would have removed a link. */
+export const unlinkText = () =>
+  t({
+    id: "officeAddin.powerpoint.flags.unlink",
+    message: "remove the link",
+  });
+
+/** A flagged reorder_paragraphs whose texts were not read, by paragraph numbers from 1. */
+export function paragraphOrderText(order: readonly number[]): string {
+  const list = order.map((from) => from + 1).join(", ");
+  return t({
+    id: "officeAddin.powerpoint.flags.paragraphOrder",
+    message: `paragraphs in the order ${list}`,
+  });
+}
+
 /** What a format operation changes, in the card's words. */
-function formatList(
+export function formatList(
   font: FontWrite,
   alignment: PowerPointAlignment | null,
 ): string {
@@ -971,19 +987,13 @@ export function powerpointApprovalPreview({
   const intentText = sentence(
     cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS),
   );
-  const head =
-    ops.length === 0
-      ? `${intentText} ${t({
-          id: "officeAddin.powerpoint.changes.nothingWritten",
-          message: "Nothing in the presentation changes.",
-        })}`
-      : `${intentText} ${t({
-          id: "officeAddin.powerpoint.changes.count",
-          message: plural(changedSlideCount(ops), {
-            one: "Change # slide:",
-            other: "Change # slides:",
-          }),
-        })}`;
+  const head = `${intentText} ${t({
+    id: "officeAddin.powerpoint.changes.count",
+    message: plural(changedSlideCount(ops), {
+      one: "Change # slide:",
+      other: "Change # slides:",
+    }),
+  })}`;
   const ranked = [...warnings].sort(
     (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
   );
@@ -1030,9 +1040,7 @@ export function powerpointApprovalPreview({
     ]
       .filter(Boolean)
       .join(" ");
-    return phrases.length === 0
-      ? `${head} ${tail}`
-      : `${head} ${listed}${more}. ${tail}`;
+    return `${head} ${listed}${more}. ${tail}`;
   };
   const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;
   const goes = ops.flatMap((op, i) => (GOES.has(op.op) ? [i] : []));

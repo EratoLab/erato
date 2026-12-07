@@ -1910,8 +1910,8 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.nothingWritten"
-msgstr ""
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2161,6 +2161,11 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.chart"
 msgstr ""
@@ -2223,6 +2228,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.transition"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
 msgstr ""
 
 #. js-lingui-explicit-id

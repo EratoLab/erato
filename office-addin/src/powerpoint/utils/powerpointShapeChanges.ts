@@ -1,3 +1,8 @@
+import {
+  formatList,
+  paragraphOrderText,
+  unlinkText,
+} from "./powerpointApprovalPreview";
 import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "./powerpointChanges";
 import { FOOTER_KINDS, overlapArea } from "./powerpointLayoutFrame";
 import { runPowerPoint } from "./powerpointRun";
@@ -749,8 +754,22 @@ export interface ShapeCheckContext {
   flag: (flag: PowerPointFlag) => void;
 }
 
-/** What an operation would have written, as its flag shows it. */
-function proposedOf(change: ShapeChange): { old: string | null; text: string } {
+function fontOf(change: Extract<ShapeChange, { op: "set_format" }>): FontWrite {
+  return {
+    ...(change.font !== null ? { name: change.font } : {}),
+    ...(change.size !== null ? { size: change.size } : {}),
+    ...(change.color !== null ? { color: change.color } : {}),
+    ...(change.bold !== null ? { bold: change.bold } : {}),
+    ...(change.italic !== null ? { italic: change.italic } : {}),
+    ...(change.underline !== null ? { underline: change.underline } : {}),
+  };
+}
+
+/** What an operation would have written, as its flag shows it; `raw` is the shape's text where read. */
+function proposedOf(
+  change: ShapeChange,
+  raw: string | null,
+): { old: string | null; text: string } {
   switch (change.op) {
     case "replace_text":
       return { old: change.find, text: change.replace };
@@ -765,6 +784,33 @@ function proposedOf(change: ShapeChange): { old: string | null; text: string } {
           .map((cell) => `(${cell.row}, ${cell.column}): ${cell.text}`)
           .join("; "),
       };
+    case "set_format":
+      return {
+        old: change.find,
+        text: formatList(fontOf(change), change.alignment),
+      };
+    case "set_link":
+      return { old: change.find, text: change.address ?? unlinkText() };
+    case "reorder_paragraphs": {
+      const spans = raw === null ? [] : powerpointParagraphSpans(raw);
+      return {
+        old: null,
+        text:
+          spans.length === change.order.length &&
+          change.order.every((from) => from < spans.length)
+            ? change.order
+                .map((from) =>
+                  normalizePowerPointText(
+                    raw!.slice(
+                      spans[from].start,
+                      spans[from].start + spans[from].length,
+                    ),
+                  ),
+                )
+                .join("\n")
+            : paragraphOrderText(change.order),
+      };
+    }
     default:
       return { old: null, text: "" };
   }
@@ -881,8 +927,9 @@ export function validateShapeChange(
   const flagged = (
     target: PowerPointFlag["target"],
     name: string,
+    raw: string | null = null,
   ): ShapeDraftOp | null => {
-    const { old, text } = proposedOf(change);
+    const { old, text } = proposedOf(change, raw);
     ctx.flag({
       path,
       slideId: change.slideId,
@@ -923,8 +970,13 @@ export function validateShapeChange(
   const guarded =
     change.op === "set_link" && change.find === null
       ? null
-      : guardedTarget(change.op, shape);
-  if (guarded) return flagged(guarded, shape.name);
+      : guardedTarget(
+          change.op,
+          shape,
+          change.op !== "set_paragraph" ||
+            change.text !== normalizePowerPointText(change.old),
+        );
+  if (guarded) return flagged(guarded, shape.name, shape.raw);
   const base = { index, slideId: change.slideId, shape };
   const warnRange = (start: number, length: number) => {
     const read = ctx.targets.ranges.get(
@@ -1259,14 +1311,7 @@ function setFormat(
     );
     return null;
   }
-  const font: FontWrite = {
-    ...(change.font !== null ? { name: change.font } : {}),
-    ...(change.size !== null ? { size: change.size } : {}),
-    ...(change.color !== null ? { color: change.color } : {}),
-    ...(change.bold !== null ? { bold: change.bold } : {}),
-    ...(change.italic !== null ? { italic: change.italic } : {}),
-    ...(change.underline !== null ? { underline: change.underline } : {}),
-  };
+  const font = fontOf(change);
   if (Object.keys(font).length === 0 && change.alignment === null) {
     add(path, "invalid", "Give at least one property to change.");
     return null;

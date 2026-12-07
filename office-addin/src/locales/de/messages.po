@@ -1910,8 +1910,8 @@ msgstr "Platzhalter, die die neuen Folien leer lassen, entfallen."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.nothingWritten"
-msgstr "In der Präsentation ändert sich nichts."
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr "In der Präsentation ändert sich nichts."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2161,6 +2161,11 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr "Folie {slide}: {named}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr "Absätze in der Reihenfolge {list}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.chart"
 msgstr "Diagramm"
@@ -2224,6 +2229,11 @@ msgstr "Notizen"
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.transition"
 msgstr "Übergang oder Animation"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
+msgstr "den Link entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx

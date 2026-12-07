@@ -1465,7 +1465,12 @@ async function verify(
           : false;
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
-  const flags = draft.flags ?? [];
+  // The card named the slides as they were; the result names them where they are now.
+  const flags = (draft.flags ?? []).map((flag) =>
+    flag.slideId && byId.has(flag.slideId)
+      ? { ...flag, position: position(flag.slideId) }
+      : flag,
+  );
   const flagged = flagWarning(flags);
   if (flagged) warnings.unshift(flagged);
   const status: PowerPointApplyStatus = unsure

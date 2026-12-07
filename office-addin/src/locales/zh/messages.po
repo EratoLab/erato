@@ -1636,8 +1636,8 @@ msgstr "新幻灯片中留空的占位符将被省略。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.nothingWritten"
-msgstr "演示文稿中没有任何更改。"
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr "演示文稿中没有任何更改。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1887,6 +1887,11 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr "第 {slide} 张幻灯片：{named}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr "段落顺序改为 {list}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.chart"
 msgstr "图表"
@@ -1950,6 +1955,11 @@ msgstr "演讲者备注"
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.transition"
 msgstr "切换或动画"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
+msgstr "移除链接"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx

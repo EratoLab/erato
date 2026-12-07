@@ -294,7 +294,9 @@ export type PowerPointChangeCode =
   | "file_not_found"
   | "inclusion_off"
   | "host_cannot_write"
-  | "presentation_unreadable";
+  | "presentation_unreadable"
+  /** Every change of the call is a flag: nothing was staged. */
+  | "not_writable";
 
 export interface PowerPointChangeIssue {
   path: string;

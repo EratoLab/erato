@@ -95,20 +95,31 @@ const TEXT_WRITES = new Set([
   "reorder_paragraphs",
 ]);
 
+/** Operations that write new text over a field; formatting it keeps the field. */
+const FIELD_WRITES = new Set([
+  "replace_text",
+  "set_paragraph",
+  "fill_placeholder",
+  "reorder_paragraphs",
+]);
+
 /**
  * The flag target a shape operation hits, or null where the pane can write it. Only operations on
- * a shape's text count: a chart or a picture can still be moved, described or deleted.
+ * a shape's text count: a chart or a picture can still be moved, described or deleted. `rewrites`
+ * is false for a set_paragraph that changes the level alone.
  */
 export function guardedTarget(
   op: string,
   shape: { type: string; holds: string | null; placeholderType: string | null },
+  rewrites = true,
 ): PowerPointFlagTarget | null {
   if (!TEXT_WRITES.has(op)) return null;
   const content =
     CONTENT_TARGETS[shape.type] ?? CONTENT_TARGETS[shape.holds ?? ""];
   if (content) return content;
   if (
-    op !== "edit_table" &&
+    FIELD_WRITES.has(op) &&
+    rewrites &&
     FIELD_PLACEHOLDERS.has(shape.placeholderType ?? "")
   )
     return "field";

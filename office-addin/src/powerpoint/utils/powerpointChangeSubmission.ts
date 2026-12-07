@@ -55,6 +55,7 @@ import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { EditTargets } from "./powerpointShapeChanges";
+import type { PowerPointFlag } from "./powerpointWriteGuard";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -112,6 +113,34 @@ const reject = (
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
+
+const MAX_REFUSED_TEXT = 300;
+const clip = (text: string) =>
+  text.length > MAX_REFUSED_TEXT
+    ? `${text.slice(0, MAX_REFUSED_TEXT - 1)}…`
+    : text;
+
+/** A call whose every change is a flag stages nothing: the flags come back for the model to name. */
+function nothingWritable(flags: readonly PowerPointFlag[]): ClientToolExecutionResult {
+  return {
+    ok: false,
+    error:
+      "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand.",
+    validationErrors: flags.map((flag) => {
+      const where = [
+        ...(flag.position !== null ? [`slide ${flag.position}`] : []),
+        flag.target.replace(/_/g, " "),
+        ...(flag.shape ? [`“${clip(flag.shape)}”`] : []),
+      ].join(", ");
+      const change = `${flag.old !== null ? `“${clip(flag.old)}” → ` : ""}“${clip(flag.proposed)}”`;
+      return {
+        path: flag.path,
+        code: "not_writable",
+        message: `${where}: ${change}${flag.reason ? ` (${clip(flag.reason)})` : ""}`,
+      };
+    }),
+  };
+}
 
 /** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
 const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
@@ -417,6 +446,7 @@ export function createPowerPointSubmissionExecutor({
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides, flags } = validated;
+    if (ops.length === 0) return nothingWritable(flags);
     if (!support.exportKeepsNotes)
       for (const op of ops)
         if (op.op === "duplicate_slide")

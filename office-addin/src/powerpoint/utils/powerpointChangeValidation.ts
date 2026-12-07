@@ -1139,6 +1139,14 @@ export function validatePowerPointChanges({
       !slideExists(input.slideId, `${path}/slideId`)
     )
       return;
+    if (input.slideId !== null && leaving.has(input.slideId)) {
+      add(
+        `${path}/slideId`,
+        "conflict",
+        "This slide is deleted or replaced in the same change, so nothing is left to check by hand there: leave this flag out.",
+      );
+      return;
+    }
     let shape: string | null = null;
     if (input.slideId !== null && input.shapeId !== null) {
       const slide = targets.slides.get(input.slideId);
