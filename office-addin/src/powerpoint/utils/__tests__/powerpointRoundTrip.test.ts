@@ -387,8 +387,8 @@ describe("set_notes through the slide round trip", () => {
     expect(issueCodes(mixed.answer)).toEqual([["/changes/1", "conflict"]]);
   });
 
-  it("stays a flag where the host has no round trip", async () => {
-    installFakePowerPoint(roundTripDeck());
+  it("stays a flag where the host has no round trip, refused when nothing else is written", async () => {
+    const host = installFakePowerPoint(roundTripDeck());
     const executor = createPowerPointSubmissionExecutor({
       support: { ...CHANGE_SUPPORT, roundTrip: false },
       readEnabled: () => true,
@@ -410,18 +410,18 @@ describe("set_notes through the slide round trip", () => {
       },
       { toolCallId: "flag-1", messageId: "m1", chatId: "c1" },
     );
-    expect(receiptOf(answer)).toMatchObject({
-      changes: 0,
-      flags: [
+    expect(answer).toMatchObject({
+      ok: false,
+      validationErrors: [
         {
-          from: "/changes/0",
-          slide: 2,
-          target: "speaker_notes",
-          old: "Lead with the West.",
-          proposed: "Close with the outlook.",
+          path: "/changes/0",
+          code: "not_writable",
+          message:
+            "slide 2, speaker notes: “Lead with the West.” → “Close with the outlook.”",
         },
       ],
     });
+    expect(host.writeSyncs).toEqual([]);
   });
 });
 
@@ -486,9 +486,9 @@ describe("set_chart_data through the slide round trip", () => {
     expect(result.status).toBe("applied");
   });
 
-  it("flags a linked chart and says why, writing nothing", async () => {
+  it("flags a linked chart, refused when nothing else is written", async () => {
     const deck = roundTripDeck();
-    const { answer } = await submitChange(deck, [
+    const { answer, host } = await submitChange(deck, [
       {
         op: "set_chart_data",
         slideId: S4,
@@ -496,23 +496,17 @@ describe("set_chart_data through the slide round trip", () => {
         title: "Pipeline 2026",
       },
     ]);
-    const receipt = receiptOf(answer);
-    expect(receipt).toMatchObject({
-      changes: 0,
-      undo_steps: 0,
-      flags: [
+    expect(answer).toMatchObject({
+      ok: false,
+      validationErrors: [
         {
-          from: "/changes/0",
-          slide: 4,
-          target: "chart",
-          shape: "Chart 3",
-          proposed: "title: Pipeline 2026",
+          path: "/changes/0",
+          code: "not_writable",
+          message: "slide 4, chart, “Chart 3”: “title: Pipeline 2026”",
         },
       ],
     });
-    expect(receipt.warnings).toContain(
-      "Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
-    );
+    expect(host.writeSyncs).toEqual([]);
   });
 
   it("refuses a category list for a chart longer than the reads show, and labels the read cut", async () => {

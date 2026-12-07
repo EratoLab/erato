@@ -23,7 +23,10 @@ import {
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
-import { readPowerPointSlide } from "../powerpointReads";
+import {
+  readPowerPointPresentation,
+  readPowerPointSlide,
+} from "../powerpointReads";
 import {
   POWERPOINT_NOT_WRITABLE,
   powerpointNotWritable,
@@ -211,10 +214,10 @@ describe("PowerPoint write guard", () => {
     expect(applied.warnings?.[0]).toContain("3 changes are not written");
   });
 
-  it("takes a call of flags alone, writes nothing and asks for no undo", async () => {
+  it("refuses a call whose every change is a flag, with the flags listed for the model to name", async () => {
     const deck = guardDeck();
     const { answer, host } = await submit(deck, {
-      changes: [],
+      changes: [replace("40", "236.1", "238.6")],
       flags: [
         {
           slideId: S2,
@@ -232,34 +235,134 @@ describe("PowerPoint write guard", () => {
         },
       ],
     });
-    const result = receipt(answer);
-    expect(result).toMatchObject({ changes: 0, undo_steps: 0 });
-    expect(result.flags).toEqual([
-      {
-        from: "/flags/0",
-        slide: 2,
-        target: "speaker_notes",
-        proposed: "Q3 revenue rose to 238.6 million.",
-        reason: "The notes still name the old figure.",
-      },
-      {
-        from: "/flags/1",
-        target: "header_footer",
-        proposed: "Show the slide number on every slide.",
-        reason: "The new slides have none.",
-      },
-    ]);
-    expect(result.approval_preview.summary).toBe(
-      "Update the Q3 figures. Nothing in the presentation changes. PowerPoint cannot make 2 changes from here: check them by hand.",
-    );
-    const applied = await apply();
-    expect(host.writeSyncs).toEqual([]);
-    expect(applied).toMatchObject({
-      status: "applied",
-      undo_steps: 0,
-      needs_follow_up: true,
-      changed: [],
+    expect(answer).toMatchObject({
+      ok: false,
+      error:
+        "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand.",
+      validationErrors: [
+        {
+          path: "/changes/0",
+          code: "not_writable",
+          message: "slide 2, chart, “Revenue chart”: “236.1” → “238.6”",
+        },
+        {
+          path: "/flags/0",
+          code: "not_writable",
+          message:
+            "slide 2, speaker notes: “Q3 revenue rose to 238.6 million.” (The notes still name the old figure.)",
+        },
+        {
+          path: "/flags/1",
+          code: "not_writable",
+          message:
+            "header footer: “Show the slide number on every slide.” (The new slides have none.)",
+        },
+      ],
     });
+    expect(host.writeSyncs).toEqual([]);
+  });
+
+  it("describes in a flag what a format, a link or a new paragraph order would have done", async () => {
+    const { answer } = await submit(guardDeck(), {
+      changes: [
+        replace("2", "Revnue", "Revenue"),
+        {
+          op: "set_format",
+          slideId: S2,
+          shapeId: "40",
+          paragraph: null,
+          find: "236.1",
+          occurrence: null,
+          font: null,
+          size: 20,
+          color: null,
+          bold: true,
+          italic: null,
+          underline: null,
+          alignment: null,
+        },
+        {
+          op: "set_link",
+          slideId: S2,
+          shapeId: "40",
+          find: "Q3",
+          occurrence: null,
+          address: null,
+          screenTip: null,
+        },
+        {
+          op: "reorder_paragraphs",
+          slideId: S2,
+          shapeId: "40",
+          order: [1, 0],
+        },
+      ],
+    });
+    expect(
+      receipt(answer).flags?.map(({ old, proposed }) => [old, proposed]),
+    ).toEqual([
+      ["236.1", "bold, 20 pt"],
+      ["Q3", "remove the link"],
+      [undefined, "paragraphs in the order 2, 1"],
+    ]);
+  });
+
+  it("formats a slide number without flagging it: the field stays", async () => {
+    const deck = guardDeck();
+    const { answer } = await submit(deck, {
+      changes: [
+        {
+          op: "set_format",
+          slideId: S2,
+          shapeId: "41",
+          paragraph: null,
+          find: null,
+          occurrence: null,
+          font: null,
+          size: null,
+          color: null,
+          bold: true,
+          italic: null,
+          underline: null,
+          alignment: null,
+        },
+      ],
+    });
+    const result = receipt(answer);
+    expect(result).toMatchObject({ changes: 1 });
+    expect(result.flags).toBeUndefined();
+    expect(await apply()).toMatchObject({
+      status: "applied",
+      verified: true,
+      changed: ["slide 2: format of “Slide Number 6”"],
+    });
+  });
+
+  it("names a flag's slide where it is after the change, and refuses one on a slide the call deletes", async () => {
+    const deck = guardDeck();
+    const notes = (slideId: string) => ({
+      slideId,
+      shapeId: null,
+      target: "speaker_notes",
+      proposed: "Thank the team.",
+      reason: "The notes end abruptly.",
+    });
+    const { answer } = await submit(deck, {
+      changes: [
+        { op: "move_slide", slideId: BOARD[3], afterSlideId: BOARD[0] },
+      ],
+      flags: [notes(BOARD[3])],
+    });
+    expect(receipt(answer).flags?.[0]).toMatchObject({ slide: 4 });
+    const applied = await apply();
+    expect(applied.flags?.[0]).toMatchObject({ slide: 2 });
+    expect(applied.warnings?.[0]).toContain("speaker notes on slide 2");
+
+    const { answer: deleted } = await submit(guardDeck(), {
+      changes: [{ op: "delete_slide", slideId: BOARD[3] }],
+      flags: [notes(BOARD[3])],
+    });
+    expect(codes(deleted)).toEqual([["/flags/0/slideId", "conflict"]]);
   });
 
   it("checks what a flag names and refuses other writes to the layout's shapes", async () => {
@@ -355,23 +458,24 @@ describe("PowerPoint write guard", () => {
     ]);
   });
 
-  it("lists what cannot be written in reads where the pane writes, and nowhere else", async () => {
+  it("lists what cannot be written in the overview where the pane writes, and nowhere else", async () => {
     installFakePowerPoint(guardDeck());
-    const written = await readPowerPointSlide(MAC, {
-      slideId: S2,
-      startShape: null,
-    });
-    const notWritable = (written as { result: { notWritable: string[] } })
+    const overview = await readPowerPointPresentation(MAC, {});
+    const notWritable = (overview as { result: { notWritable: string[] } })
       .result.notWritable;
     expect(notWritable).toEqual(powerpointNotWritable(MAC));
     expect(notWritable).not.toContain("speaker notes");
     expect(powerpointNotWritable({ roundTrip: false })).toEqual(
       POWERPOINT_NOT_WRITABLE,
     );
-    const web = await readPowerPointSlide(WEB, {
+    const slide = await readPowerPointSlide(MAC, {
       slideId: S2,
       startShape: null,
     });
+    expect(
+      (slide as { result: Record<string, unknown> }).result,
+    ).not.toHaveProperty("notWritable");
+    const web = await readPowerPointPresentation(WEB, {});
     expect(
       (web as { result: Record<string, unknown> }).result,
     ).not.toHaveProperty("notWritable");

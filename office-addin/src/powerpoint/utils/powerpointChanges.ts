@@ -1,4 +1,5 @@
 import { powerpointLimit } from "./powerpointLimits";
+import { TOP_INDENT_LEVEL } from "./powerpointShapeRead";
 import {
   MAX_FLAG_PROPOSED_CHARACTERS,
   MAX_FLAG_REASON_CHARACTERS,
@@ -59,8 +60,8 @@ const X_PLACES = ["left", "center", "right", "before", "after"] as const;
 const Y_PLACES = ["top", "middle", "bottom", "above", "below"] as const;
 export const ALIGNMENTS = ["left", "center", "right", "justify"] as const;
 export type PowerPointAlignment = (typeof ALIGNMENTS)[number];
-/** Indent levels as the reads give them; PowerPoint has nine. */
-export const MAX_INDENT_LEVEL = 9;
+/** Indent levels on the reads' scale; PowerPoint has nine. */
+const MAX_INDENT_LEVEL = TOP_INDENT_LEVEL + 8;
 const MAX_FONT_SIZE_PT = 400;
 const MAX_FONT_NAME_CHARACTERS = 64;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -359,7 +360,9 @@ export type PowerPointChangeCode =
   | "file_not_found"
   | "inclusion_off"
   | "host_cannot_write"
-  | "presentation_unreadable";
+  | "presentation_unreadable"
+  /** Every change of the call is a flag: nothing was staged. */
+  | "not_writable";
 
 export interface PowerPointChangeIssue {
   path: string;
@@ -770,14 +773,14 @@ function field(
       if (
         typeof value === "number" &&
         Number.isInteger(value) &&
-        value >= 0 &&
+        value >= TOP_INDENT_LEVEL &&
         value <= MAX_INDENT_LEVEL
       )
         return value;
       issues.add(
         path,
         "invalid",
-        `Give an indent level from 0 to ${MAX_INDENT_LEVEL} on the reads' scale, or null.`,
+        `Give an indent level from ${TOP_INDENT_LEVEL} (the top) to ${MAX_INDENT_LEVEL} on the reads' scale, or null.`,
       );
       return undefined;
     case "sizeOrNull":

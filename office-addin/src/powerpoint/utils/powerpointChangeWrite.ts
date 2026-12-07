@@ -42,6 +42,7 @@ import {
   readEach,
 } from "./powerpointShapeRead";
 import {
+  noShapeTargets,
   queueAutoFit,
   queueShapeWrites,
   recheckShapes,
@@ -680,7 +681,7 @@ export async function writePowerPointChange(
             ? await recheckShapes(context, draft)
             : {
                 leftOut: [],
-                targets: { proxies: new Map(), autoSize: new Map() },
+                targets: noShapeTargets(),
               };
         leftOut.push(...recheck.leftOut);
         const addBefore =
@@ -1377,6 +1378,7 @@ async function verify(
   });
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
+  warnings.push(...edited.warnings);
   if (edited.changed.length > 0) finalLanded = true;
   for (const report of edited.reports) {
     const moved = reports.find((item) => item.id === report.id);
@@ -1593,6 +1595,14 @@ async function verify(
       created: new Set(
         [...ids.values()].filter((slideId) => !copies.has(slideId)),
       ),
+      replaced: new Map(
+        ops.flatMap((op) => {
+          const by = ids.get(newSlideKey(op.index));
+          return op.op === "replace_slide" && by && byId.has(by)
+            ? [[op.slideId, by] as const]
+            : [];
+        }),
+      ),
     });
   } catch {
     // The change stands without the list of places it may have left out of date.
@@ -1613,7 +1623,12 @@ async function verify(
           : false;
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
-  const flags = draft.flags ?? [];
+  // The card named the slides as they were; the result names them where they are now.
+  const flags = (draft.flags ?? []).map((flag) =>
+    flag.slideId && byId.has(flag.slideId)
+      ? { ...flag, position: position(flag.slideId) }
+      : flag,
+  );
   const flagged = flagWarning(flags);
   if (flagged) warnings.unshift(flagged);
   const status: PowerPointApplyStatus = unsure

@@ -1970,8 +1970,8 @@ msgstr "Platzhalter, die die neuen Folien leer lassen, entfallen."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.nothingWritten"
-msgstr "In der Präsentation ändert sich nichts."
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr "In der Präsentation ändert sich nichts."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2132,6 +2132,11 @@ msgstr "Folie {position}: Links, Zooms und zielgruppenorientierte Präsentatione
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr "Folie {position}: Der Kopie fehlen möglicherweise die Sprechernotizen und Kommentare der Folie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
 msgstr "Folie {position}: Ihre Kommentare und Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
 
@@ -2174,6 +2179,11 @@ msgstr "Folie {position}: Der Zeilenumbruch im neu geschriebenen Absatz von „{
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
 msgstr "Folie {position}: Der Link auf dem geänderten Text von „{shape}“ wird entfernt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr "Folie {position}: Mehrere der in „{shape}“ verbundenen Zellen enthalten Text, den PowerPoint möglicherweise nicht vollständig behält."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2296,6 +2306,11 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr "Folie {slide}: {named}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr "Absätze in der Reihenfolge {list}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.chart"
 msgstr "Diagramm"
@@ -2359,6 +2374,11 @@ msgstr "Notizen"
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.transition"
 msgstr "Übergang oder Animation"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
+msgstr "den Link entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx

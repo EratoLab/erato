@@ -82,7 +82,9 @@ function envelope(support: PowerPointReadSupport, overview = false) {
     neverReadable: fileRoute
       ? POWERPOINT_NEVER_READABLE_WITH_FILE
       : POWERPOINT_NEVER_READABLE,
-    ...(support.writes ? { notWritable: powerpointNotWritable(support) } : {}),
+    ...(support.writes && overview
+      ? { notWritable: powerpointNotWritable(support) }
+      : {}),
     ...(fileRoute && overview
       ? { onlyInSlideReads: POWERPOINT_FILE_CONTENT }
       : undefined),

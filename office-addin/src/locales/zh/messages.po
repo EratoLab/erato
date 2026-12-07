@@ -1696,8 +1696,8 @@ msgstr "新幻灯片中留空的占位符将被省略。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.nothingWritten"
-msgstr "演示文稿中没有任何更改。"
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr "演示文稿中没有任何更改。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1858,6 +1858,11 @@ msgstr "第 {position} 张幻灯片：指向它的链接、缩放定位和自定
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr "第 {position} 张幻灯片：副本可能缺少该幻灯片的演讲者备注和批注。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
 msgstr "第 {position} 张幻灯片：其批注和演讲者备注可能不会带到副本中。"
 
@@ -1900,6 +1905,11 @@ msgstr "第 {position} 张幻灯片：“{shape}”中被改写的段落将失�
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
 msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本上的链接将被移除。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr "第 {position} 张幻灯片：“{shape}”中要合并的多个单元格含有文本，PowerPoint 可能无法全部保留。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2022,6 +2032,11 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr "第 {slide} 张幻灯片：{named}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr "段落顺序改为 {list}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.chart"
 msgstr "图表"
@@ -2085,6 +2100,11 @@ msgstr "演讲者备注"
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.transition"
 msgstr "切换或动画"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
+msgstr "移除链接"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx

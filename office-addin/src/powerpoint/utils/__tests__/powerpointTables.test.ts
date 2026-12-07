@@ -122,6 +122,38 @@ describe("table cells", () => {
   });
 });
 
+describe("paragraphs in the read-back", () => {
+  it("reports a cell and a new text box whose paragraphs became line breaks", async () => {
+    const deck = tableDeck();
+    deck.softBreaks = true;
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "edit_table",
+        slideId: S2,
+        shapeId: "7",
+        cells: [
+          { row: 3, column: 0, old: "Total\nall", text: "Total\nall regions" },
+        ],
+      },
+      {
+        op: "add_text_box",
+        slideId: S2,
+        paragraphs: ["Outlook", "Stable demand"],
+        left: 600,
+        top: 450,
+        width: 200,
+        height: 40,
+      },
+    ]);
+    expect(table(deck, "7").table?.[3][0]).toBe("Total\vall regions");
+    expect(result).toMatchObject({ status: "partial", verified: false });
+    expect(result.left_out).toEqual([
+      "slide 2: cell (3, 0) of “Region table” not as intended",
+      "slide 2: new text box “TextBox 12” not as intended",
+    ]);
+  });
+});
+
 describe("edit_table_structure", () => {
   it("adds filled rows inside the table and reads the whole table back", async () => {
     const deck = tableDeck();
@@ -173,6 +205,9 @@ describe("edit_table_structure", () => {
     expect(removed.receipt.approval_preview.summary).toContain(
       "on slide 2 delete column 2 of “Table Placeholder 5”; on slide 2 merge the cells of rows 2–3, columns 1 of “Region table”",
     );
+    expect(removed.receipt.warnings).toContain(
+      "Slide 2: several of the cells merged in “Region table” hold text, which PowerPoint may not all keep.",
+    );
     expect(table(deck, "12").table).toEqual([["Plan"]]);
     expect(table(deck, "7").areas).toContainEqual({
       row: 1,
@@ -180,7 +215,14 @@ describe("edit_table_structure", () => {
       rows: 2,
       columns: 1,
     });
-    expect(removed.result).toMatchObject({ status: "applied", verified: true });
+    expect(removed.result).toMatchObject({
+      status: "applied",
+      verified: true,
+      needs_follow_up: true,
+    });
+    expect(removed.result.warnings).toContain(
+      "slide 2: the merged cell of “Region table” did not keep the text of every cell it took in.",
+    );
 
     const split = await stageAndApply(deck, [
       structure("7", {
@@ -196,6 +238,23 @@ describe("edit_table_structure", () => {
     );
     expect(table(deck, "7").merged).toEqual(["2:0"]);
     expect(split.result).toMatchObject({ status: "applied", verified: true });
+  });
+
+  it("adds or deletes no rows or columns through a merged cell, and deletes one whole", async () => {
+    const { answer } = await submitChange(tableDeck(), [
+      structure("7", { action: "add_columns", index: 1 }),
+      structure("7", { action: "delete_columns", index: 1 }),
+    ]);
+    expect(issueCodes(answer)).toEqual([
+      ["/changes/0/index", "cell_merged"],
+      ["/changes/1/index", "cell_merged"],
+    ]);
+    const deck = tableDeck();
+    const { result } = await stageAndApply(deck, [
+      structure("7", { action: "delete_rows", index: 4 }),
+    ]);
+    expect(table(deck, "7").table).toHaveLength(4);
+    expect(result).toMatchObject({ status: "applied", verified: true });
   });
 
   it("refuses mixed table changes, emptying a table, cut merges and odd values", async () => {
@@ -295,10 +354,22 @@ describe("add_table", () => {
         width: null,
         height: null,
       },
+      {
+        op: "add_table",
+        slideId: S2,
+        rows: 1,
+        columns: 2,
+        values: null,
+        left: 760,
+        top: 20,
+        width: 200.8,
+        height: 30,
+      },
     ]);
     expect(issueCodes(answer)).toEqual([
       ["/changes/0", "box_off_slide"],
       ["/changes/1/values", "invalid"],
+      ["/changes/2", "box_off_slide"],
     ]);
   });
 });

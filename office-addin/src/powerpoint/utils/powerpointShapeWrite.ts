@@ -9,9 +9,11 @@ import {
   GROW_TO_FIT,
   isShapeDraftOp,
   liveShapeProxy,
+  mergedTexts,
   newOverlap,
   normalizedDegrees,
   plannedTexts,
+  readShapeLinks,
   shapeKey,
   shiftedStart,
   zonesOf,
@@ -20,6 +22,7 @@ import {
   failed,
   normalizePowerPointText,
   readEach,
+  samePowerPointText,
 } from "./powerpointShapeRead";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
@@ -46,7 +49,15 @@ const MAX_CHECKS = 10;
 export interface ShapeTargets {
   proxies: Map<string, PowerPoint.Shape>;
   autoSize: Map<string, string | null>;
+  /** The links on a whole shape that a set_link removes, by shape key. */
+  shapeLinks: Map<string, PowerPoint.Hyperlink[]>;
 }
+
+export const noShapeTargets = (): ShapeTargets => ({
+  proxies: new Map(),
+  autoSize: new Map(),
+  shapeLinks: new Map(),
+});
 
 const shapeOps = (draft: PowerPointAcceptedChange) =>
   draft.ops.filter(isShapeDraftOp);
@@ -74,7 +85,7 @@ export async function recheckShapes(
   context: PowerPoint.RequestContext,
   draft: PowerPointAcceptedChange,
 ): Promise<{ leftOut: string[]; targets: ShapeTargets }> {
-  const targets: ShapeTargets = { proxies: new Map(), autoSize: new Map() };
+  const targets = noShapeTargets();
   const ops = shapeOps(draft);
   const leftOut = new Set<string>();
   if (ops.length === 0) return { leftOut: [], targets };
@@ -246,6 +257,26 @@ export async function recheckShapes(
     )
       changed(op);
   });
+  const unlinked = ops.filter(
+    (op) =>
+      op.op === "set_link" &&
+      !op.range &&
+      op.address === null &&
+      targets.proxies.has(opKey(op)),
+  );
+  const links = await readShapeLinks(
+    context,
+    unlinked.map((op) => ({ slideId: op.slideId, shapeId: op.shape.id })),
+  );
+  unlinked.forEach((op, i) => {
+    const list = links[i];
+    if (!list || list.length === 0) changed(op);
+    else
+      targets.shapeLinks.set(
+        opKey(op),
+        list.map(({ link }) => link),
+      );
+  });
   return { leftOut: [...leftOut], targets };
 }
 
@@ -291,7 +322,9 @@ function queueInPlace(
         address: op.address ?? "",
         ...(op.screenTip !== null ? { screenTip: op.screenTip } : {}),
       };
-      if (!op.range) proxy.setHyperlink(link);
+      if (!op.range && op.address !== null) proxy.setHyperlink(link);
+      else if (!op.range)
+        for (const own of targets.shapeLinks.get(opKey(op)) ?? []) own.delete();
       else if (op.address !== null) range(op.range).setHyperlink(link);
       // Last first, so the indices of the ones still to go stay put.
       else
@@ -501,6 +534,7 @@ export function queueAutoFit(
 export interface ShapeVerification {
   changed: string[];
   leftOut: string[];
+  warnings: string[];
   reports: PowerPointSlideReport[];
   followUp: boolean;
 }
@@ -529,6 +563,7 @@ export async function verifyShapes(
   const out: ShapeVerification = {
     changed: [],
     leftOut: [],
+    warnings: [],
     reports: [],
     followUp: false,
   };
@@ -606,7 +641,7 @@ export async function verifyShapes(
     if (
       text !== null &&
       !failed(text) &&
-      normalizePowerPointText(text) === normalizePowerPointText(item.after)
+      samePowerPointText(text, item.after)
     ) {
       textAfter.set(key, normalizePowerPointText(text));
       out.changed.push(`${where(item.slideId)}: text of “${item.shape.name}”`);
@@ -675,7 +710,7 @@ export async function verifyShapes(
         return owner === op &&
           !failed(text) &&
           text !== null &&
-          normalizePowerPointText(text) === cell.text
+          samePowerPointText(text, cell.text)
           ? [cell]
           : [];
       }),
@@ -788,8 +823,13 @@ async function verifyTables(
       })),
     });
   });
-  const norm = (values: string[][]) =>
-    JSON.stringify(values.map((row) => row.map(normalizePowerPointText)));
+  const sameValues = (read: string[][], expected: string[][]) =>
+    read.length === expected.length &&
+    read.every(
+      (row, r) =>
+        row.length === expected[r].length &&
+        row.every((cell, c) => samePowerPointText(cell, expected[r][c])),
+    );
   const missing = ops.filter(
     (op) => op.op === "edit_table_structure" && !after.has(opKey(op)),
   );
@@ -807,15 +847,29 @@ async function verifyTables(
         right =
           read.rows === expected.length &&
           read.columns === (expected[0]?.length ?? 0) &&
-          norm(read.values) === norm(expected);
-      else if (op.action === "merge_cells")
+          sameValues(read.values, expected);
+      else if (op.action === "merge_cells") {
         right = read.merged.some(
           (item) =>
             at(item) &&
             item.rows === area!.rows &&
             item.columns === area!.columns,
         );
-      else {
+        const texts = mergedTexts(op.before.values, area!);
+        const kept = normalizePowerPointText(
+          read.values[area!.row]?.[area!.column] ?? "",
+        );
+        if (
+          right &&
+          texts.length > 1 &&
+          texts.some((text) => !kept.includes(text))
+        ) {
+          out.warnings.push(
+            `${where(op.slideId)}: the merged cell of “${op.shape.name}” did not keep the text of every cell it took in.`,
+          );
+          out.followUp = true;
+        }
+      } else {
         // A merged cell splits back into its cells; any other cell takes new rows or columns.
         const was = op.shape.table?.merged.find(at);
         right = was
@@ -873,6 +927,11 @@ async function verifyInPlace(
       ? [op]
       : [],
   );
+  const whole = checked.filter((op) => op.op === "set_link" && !op.range);
+  const shapeLinks = await readShapeLinks(
+    context,
+    whole.map((op) => ({ slideId: op.slideId, shapeId: op.shape.id })),
+  );
   const reads = await readEach(context, checked, (op) => {
     const edits =
       planned.find(
@@ -913,14 +972,12 @@ async function verifyInPlace(
     }
     if (op.op === "set_link") {
       if (!op.range) {
-        const links = context.presentation.slides
-          .getItem(op.slideId)
-          .hyperlinks.load("items/address,items/type");
+        const links = shapeLinks[whole.indexOf(op)];
         return () =>
-          links.items.some(
-            (link) =>
-              link.type === "Shape" && sameAddress(link.address, op.address),
-          );
+          !!links &&
+          (op.address === null
+            ? links.length === 0
+            : links.some((link) => sameAddress(link.address, op.address)));
       }
       const links = at(op.range).hyperlinks;
       const count = links.getCount();
@@ -972,7 +1029,7 @@ function editedChecks(
   draft: PowerPointAcceptedChange,
   slideId: string,
   shapes: readonly ShapeRead[],
-  beforeShapes: readonly { id: string; box: Box }[],
+  beforeShapes: readonly { id: string; box: Box; path: readonly string[] }[],
   zones: ReturnType<typeof zonesOf>,
   slideSize: Size | null,
   {
@@ -982,6 +1039,10 @@ function editedChecks(
 ): { checks: PowerPointSlideChecks; followUp: boolean } {
   const ops = shapeOps(draft).filter((op) => op.slideId === slideId);
   const before = new Map(beforeShapes.map((shape) => [shape.id, shape.box]));
+  // A shape lies inside the groups it sits in: that is no overlap.
+  const groupsOf = new Map(beforeShapes.map((shape) => [shape.id, shape.path]));
+  const nested = (a: string, b: string) =>
+    !!groupsOf.get(a)?.includes(b) || !!groupsOf.get(b)?.includes(a);
   const announced = new Set(
     ops.flatMap((op) => (op.op === "place_shape" ? op.announced : [])),
   );
@@ -1032,7 +1093,7 @@ function editedChecks(
       }
     for (const other of shapes) {
       const pair = [id, other.id].sort().join("|");
-      if (other.id === id || pairs.has(pair)) continue;
+      if (other.id === id || pairs.has(pair) || nested(id, other.id)) continue;
       const area = overlapArea(shape.box, other.box);
       if (
         !newOverlap(overlapArea(was, before.get(other.id) ?? other.box), area)

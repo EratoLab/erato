@@ -1970,8 +1970,8 @@ msgstr "Placeholders the new slides leave empty are left off."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.nothingWritten"
-msgstr "Nothing in the presentation changes."
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr "Nothing in the presentation changes."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2132,6 +2132,11 @@ msgstr "Slide {position}: links, zooms and custom shows that lead to it will no 
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr "Slide {position}: the copy may lack the slide's speaker notes and comments."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
 msgstr "Slide {position}: its comments and speaker notes may not come along to the copy."
 
@@ -2174,6 +2179,11 @@ msgstr "Slide {position}: the line break in the rewritten paragraph of “{shape
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
 msgstr "Slide {position}: the link on the changed text of “{shape}” is removed."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr "Slide {position}: several of the cells merged in “{shape}” hold text, which PowerPoint may not all keep."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2296,6 +2306,11 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr "Slide {slide}: {named}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr "paragraphs in the order {list}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.chart"
 msgstr "Chart"
@@ -2359,6 +2374,11 @@ msgstr "Speaker notes"
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.target.transition"
 msgstr "Transition or animation"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
+msgstr "remove the link"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx

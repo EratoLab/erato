@@ -62,6 +62,7 @@ import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { RoundTripSlideCheck } from "./powerpointRoundTrip";
 import type { EditTargets } from "./powerpointShapeChanges";
+import type { PowerPointFlag } from "./powerpointWriteGuard";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -86,6 +87,8 @@ export function powerpointModelWarning(
   switch (warning.kind) {
     case "replace_losses":
       return `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`;
+    case "copy_losses":
+      return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
     case "mixed_format":
@@ -98,6 +101,8 @@ export function powerpointModelWarning(
       return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
     case "format_stays":
       return `Slide ${position}: the moved paragraphs of “${warning.shape}” take the formatting of the places they move to.`;
+    case "merge_joins_text":
+      return `Slide ${position}: several of the cells merged in “${warning.shape}” hold text, which PowerPoint may not all keep.`;
     case "overlap":
       return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
     case "keep_out":
@@ -163,6 +168,36 @@ const reject = (
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
+
+const MAX_REFUSED_TEXT = 300;
+const clip = (text: string) =>
+  text.length > MAX_REFUSED_TEXT
+    ? `${text.slice(0, MAX_REFUSED_TEXT - 1)}…`
+    : text;
+
+/** A call whose every change is a flag stages nothing: the flags come back for the model to name. */
+function nothingWritable(
+  flags: readonly PowerPointFlag[],
+): ClientToolExecutionResult {
+  return {
+    ok: false,
+    error:
+      "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand.",
+    validationErrors: flags.map((flag) => {
+      const where = [
+        ...(flag.position !== null ? [`slide ${flag.position}`] : []),
+        flag.target.replace(/_/g, " "),
+        ...(flag.shape ? [`“${clip(flag.shape)}”`] : []),
+      ].join(", ");
+      const change = `${flag.old !== null ? `“${clip(flag.old)}” → ` : ""}“${clip(flag.proposed)}”`;
+      return {
+        path: flag.path,
+        code: "not_writable",
+        message: `${where}: ${change}${flag.reason ? ` (${clip(flag.reason)})` : ""}`,
+      };
+    }),
+  };
+}
 
 /** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
 const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
@@ -524,6 +559,11 @@ export function createPowerPointSubmissionExecutor({
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides, flags } = validated;
+    if (ops.length === 0) return nothingWritable(flags);
+    if (!support.exportKeepsNotes)
+      for (const op of ops)
+        if (op.op === "duplicate_slide")
+          warnings.push({ kind: "copy_losses", slideId: op.slideId });
     // The layouts slides keep from their file are known only now; their analyses serve the checks.
     const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
     if (mapped.some((id) => !analyses.has(id)))

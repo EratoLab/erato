@@ -1,9 +1,11 @@
+import { FOOTER_KINDS } from "./powerpointLayoutFrame";
 import { placeholdersOf, readShapes } from "./powerpointLayouts";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import {
   capText,
   failed,
   normalizePowerPointText,
+  powerpointParagraphSpans,
   readEach,
   TEXT_TYPES,
 } from "./powerpointShapeRead";
@@ -69,6 +71,7 @@ export async function findDependents(
     order,
     titles,
     created,
+    replaced = new Map(),
   }: {
     /** The slide order the change was checked on. */
     before: readonly string[];
@@ -78,12 +81,19 @@ export async function findDependents(
     titles: ReadonlyMap<string, string | null>;
     /** Slides the change made, whose text is new. */
     created: ReadonlySet<string>;
+    /** Replaced slides by their old id, with the id of the slide that took their place. */
+    replaced?: ReadonlyMap<string, string>;
   },
 ): Promise<PowerPointDependent[]> {
-  const deleted = new Set(before.filter((id) => !order.includes(id)));
-  const remaining = order.filter((id) => !created.has(id));
+  // A replaced slide stays, under its replacement's id and place.
+  const current = (id: string) => replaced.get(id) ?? id;
+  const replacedBy = new Map([...replaced].map(([old, id]) => [id, old]));
+  const deleted = new Set(before.filter((id) => !order.includes(current(id))));
+  const remaining = order.flatMap((id) =>
+    replacedBy.has(id) ? [replacedBy.get(id)!] : created.has(id) ? [] : [id],
+  );
   const was = (id: string) => before.indexOf(id);
-  const now = (id: string) => order.indexOf(id);
+  const now = (id: string) => order.indexOf(current(id));
   const shifted = before.some((id, i) => !deleted.has(id) && now(id) !== i);
   if (deleted.size === 0 && !shifted) return [];
   // A slide moved when its place among the slides that stayed changed.
@@ -120,7 +130,8 @@ export async function findDependents(
       titleOf.set(slideId, heading(text));
   });
   for (const [slideId, title] of titles)
-    if (title && deleted.has(slideId)) titleOf.set(slideId, heading(title));
+    if (title && (deleted.has(slideId) || replaced.has(slideId)))
+      titleOf.set(slideId, heading(title));
 
   const out: PowerPointDependent[] = [];
   const add = (dependent: PowerPointDependent) => {
@@ -129,13 +140,20 @@ export async function findDependents(
   shapes.forEach(({ slideId, shape }, i) => {
     const raw = texts[i];
     if (failed(raw) || typeof raw !== "string" || !raw) return;
-    if (shape.type && TITLE_PLACEHOLDER_TYPES.has(shape.type)) return;
+    // A footer or slide number reads "Slide 3" of its own slide, not of another.
+    if (
+      shape.type &&
+      (TITLE_PLACEHOLDER_TYPES.has(shape.type) || FOOTER_KINDS[shape.type])
+    )
+      return;
     const base = {
-      slide: now(slideId) + 1,
+      slide: order.indexOf(slideId) + 1,
       shape: shape.name,
       shapeId: shape.id,
     };
-    const lines = normalizePowerPointText(raw).split("\n");
+    const lines = powerpointParagraphSpans(raw).map(({ start, length }) =>
+      normalizePowerPointText(raw.slice(start, start + length)),
+    );
     const named = lines.flatMap((line, paragraph) => {
       const own = heading(line);
       if (!own) return [];

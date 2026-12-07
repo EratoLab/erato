@@ -169,7 +169,7 @@ const MAX_INTENT_CHARACTERS = 150;
 const MAX_QUOTE_CHARACTERS = 40;
 const MAX_LAYOUT_LIST_CHARACTERS = 120;
 
-const cap = (text: string, max: number) =>
+export const cap = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 const quote = (text: string) => cap(text, MAX_QUOTE_CHARACTERS);
 
@@ -211,6 +211,11 @@ export function powerpointWarningText(
         id: "officeAddin.powerpoint.changes.warning.replaceLosses",
         message: `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`,
       });
+    case "copy_losses":
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.copyLosses",
+        message: `Slide ${position}: the copy may lack the slide's speaker notes and comments.`,
+      });
     case "layout_leaves_text":
       return t({
         id: "officeAddin.powerpoint.changes.warning.layoutLeavesText",
@@ -249,6 +254,13 @@ export function powerpointWarningText(
       return t({
         id: "officeAddin.powerpoint.changes.warning.formatStays",
         message: `Slide ${position}: the moved paragraphs of “${shape}” take the formatting of the places they move to.`,
+      });
+    }
+    case "merge_joins_text": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.mergeJoinsText",
+        message: `Slide ${position}: several of the cells merged in “${shape}” hold text, which PowerPoint may not all keep.`,
       });
     }
     case "overlap": {
@@ -498,8 +510,24 @@ function alignmentText(alignment: PowerPointAlignment): string {
   }
 }
 
+/** A flagged set_link that would have removed a link. */
+export const unlinkText = () =>
+  t({
+    id: "officeAddin.powerpoint.flags.unlink",
+    message: "remove the link",
+  });
+
+/** A flagged reorder_paragraphs whose texts were not read, by paragraph numbers from 1. */
+export function paragraphOrderText(order: readonly number[]): string {
+  const list = order.map((from) => from + 1).join(", ");
+  return t({
+    id: "officeAddin.powerpoint.flags.paragraphOrder",
+    message: `paragraphs in the order ${list}`,
+  });
+}
+
 /** What a format operation changes, in the card's words. */
-function formatList(
+export function formatList(
   font: FontWrite,
   alignment: PowerPointAlignment | null,
 ): string {
@@ -1119,6 +1147,7 @@ const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 const GOES = new Set(["delete_slide", "replace_slide"]);
 const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   replace_losses: 0,
+  copy_losses: 0,
   overlap: 1,
   keep_out: 1,
   link_removed: 2,
@@ -1132,15 +1161,9 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   round_trip_unavailable: 1,
   chart_not_written: 1,
   notes_format: 2,
+  merge_joins_text: 1,
 };
 
-/**
- * Title and plain-words summary of a change in the pane's language: the intent, one phrase per
- * operation in list order with slide numbers as before the change, warnings, and how to undo it.
- * At most 500 characters. Deletes and replacements and the first warning always stay; other
- * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
- * the warnings the summary names.
- */
 export function powerpointFlagsText(count: number): string {
   return t({
     id: "officeAddin.powerpoint.changes.flags",
@@ -1151,6 +1174,13 @@ export function powerpointFlagsText(count: number): string {
   });
 }
 
+/**
+ * Title and plain-words summary of a change in the pane's language: the intent, one phrase per
+ * operation in list order with slide numbers as before the change, warnings, and how to undo it.
+ * At most 500 characters. Deletes and replacements and the first warning always stay; other
+ * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
+ * the warnings the summary names.
+ */
 export function powerpointApprovalPreview({
   intent,
   ops,
@@ -1180,19 +1210,13 @@ export function powerpointApprovalPreview({
   const intentText = sentence(
     cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS),
   );
-  const head =
-    ops.length === 0
-      ? `${intentText} ${t({
-          id: "officeAddin.powerpoint.changes.nothingWritten",
-          message: "Nothing in the presentation changes.",
-        })}`
-      : `${intentText} ${t({
-          id: "officeAddin.powerpoint.changes.count",
-          message: plural(changedSlideCount(ops), {
-            one: "Change # slide:",
-            other: "Change # slides:",
-          }),
-        })}`;
+  const head = `${intentText} ${t({
+    id: "officeAddin.powerpoint.changes.count",
+    message: plural(changedSlideCount(ops), {
+      one: "Change # slide:",
+      other: "Change # slides:",
+    }),
+  })}`;
   const ranked = [...warnings].sort(
     (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
   );
@@ -1239,9 +1263,7 @@ export function powerpointApprovalPreview({
     ]
       .filter(Boolean)
       .join(" ");
-    return phrases.length === 0
-      ? `${head} ${tail}`
-      : `${head} ${listed}${more}. ${tail}`;
+    return `${head} ${listed}${more}. ${tail}`;
   };
   const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;
   const goes = ops.flatMap((op, i) => (GOES.has(op.op) ? [i] : []));

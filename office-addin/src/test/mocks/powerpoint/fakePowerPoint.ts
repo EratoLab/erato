@@ -150,6 +150,8 @@ export interface FakeDeck {
   failWrite?: FakeWriteKind;
   /** A slide's shapes.getItemOrNullObject also finds shapes inside groups (unmeasured either way). */
   nestedLookup?: boolean;
+  /** Cells and new text boxes take a \n as a line break (\v), not as a new paragraph. */
+  softBreaks?: boolean;
 }
 
 export type FakeWriteKind =
@@ -383,6 +385,8 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     state.writes.push({ kind, apply });
   };
 
+  const paragraphs = (text: string) =>
+    deck.softBreaks ? text.replace(/\n/g, "\v") : text;
   const allShapes = (shapes: FakeShape[]): FakeShape[] =>
     shapes.flatMap((shape) => [shape, ...allShapes(shape.children ?? [])]);
   /** slide.tags and shape.tags (PowerPointApi 1.3): keys are upper-cased as PowerPoint does. */
@@ -732,7 +736,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             if (coveredCell(row, column)) fail("null object");
             queueWrite("cell", () => {
               if (!outside(row, column))
-                tableValues[row][column] = String(value);
+                tableValues[row][column] = paragraphs(String(value));
             });
           },
         },
@@ -975,7 +979,9 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             id: String(nextShapeId++),
             name: `TextBox ${slide.shapes.length + 1}`,
             type: "TextBox",
-            text: text.replace(/\n/g, "\r"),
+            text: deck.softBreaks
+              ? paragraphs(text)
+              : text.replace(/\n/g, "\r"),
             left: options.left ?? 100,
             top: options.top ?? 100,
             width: options.width ?? 200,
@@ -997,7 +1003,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             name: `Table ${slide.shapes.length + 1}`,
             type: "Table",
             table:
-              options.values?.map((row) => [...row]) ??
+              options.values?.map((row) => row.map(paragraphs)) ??
               Array.from({ length: rows }, () => Array(columns).fill("")),
             left: options.left ?? 100,
             top: options.top ?? 100,
@@ -1071,17 +1077,32 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             allShapes(slide.shapes).flatMap((shape) => [
               ...(shape.shapeLink
                 ? [
-                    fake(state, {
-                      address: () => shape.shapeLink!.address,
-                      type: () => "Shape",
-                    }),
+                    fake(
+                      state,
+                      {
+                        address: () => shape.shapeLink!.address,
+                        type: () => "Shape",
+                      },
+                      {
+                        getLinkedShapeOrNullObject: () =>
+                          fake(state, { id: () => shape.id }),
+                        delete: () =>
+                          queueWrite("link", () => {
+                            delete shape.shapeLink;
+                          }),
+                      },
+                    ),
                   ]
                 : []),
               ...(shape.links ?? []).map((link) =>
-                fake(state, {
-                  address: () => link.address ?? "",
-                  type: () => "TextRange",
-                }),
+                fake(
+                  state,
+                  {
+                    address: () => link.address ?? "",
+                    type: () => "TextRange",
+                  },
+                  { getLinkedShapeOrNullObject: nullShape },
+                ),
               ),
             ]),
           );

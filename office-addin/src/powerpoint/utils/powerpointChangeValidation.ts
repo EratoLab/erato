@@ -29,6 +29,7 @@ import { runPowerPoint } from "./powerpointRun";
 import {
   isShapeChange,
   NO_TEXT_TYPES,
+  pastEdge,
   shapeConflicts,
   validateShapeChange,
 } from "./powerpointShapeChanges";
@@ -482,6 +483,8 @@ export function placementsOf(ops: readonly DraftOp[]): SlidePlacement[] {
 
 export type ValidationWarning =
   | { kind: "replace_losses"; slideId: string }
+  /** Where exports are not measured to keep them, a copy may lack the slide's notes and comments. */
+  | { kind: "copy_losses"; slideId: string }
   | { kind: "layout_leaves_text"; slideId: string }
   | {
       kind:
@@ -489,7 +492,9 @@ export type ValidationWarning =
         | "link_removed"
         | "line_break_goes"
         | "height_from_text"
-        | "format_stays";
+        | "format_stays"
+        /** More than one cell of a merged area holds text. */
+        | "merge_joins_text";
       slideId: string;
       shape: string;
     }
@@ -791,10 +796,12 @@ export function validatePowerPointChanges({
         return null;
       }
     const size = deck.slideSize;
-    const over = (start?: number, extent?: number, edge?: number) =>
-      start !== undefined &&
-      edge !== undefined &&
-      (start < -SAME_SIZE_PT || start + (extent ?? 0) > edge + SAME_SIZE_PT);
+    // A size left to PowerPoint is unknown here: only the given edge is checked.
+    const over = (
+      start: number | undefined,
+      extent: number | undefined,
+      edge: number,
+    ) => start !== undefined && pastEdge(start, extent ?? 0, edge);
     if (
       size &&
       (over(box.left, box.width, size.width) ||
@@ -969,7 +976,8 @@ export function validatePowerPointChanges({
     }
   }
 
-  // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved twice.
+  // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved
+  // twice. A copied slide takes none either: the copy is exported before anything is written.
   for (const [slideId, indices] of named) {
     if (indices.length < 2 || roundTripSlides.has(slideId)) continue;
     const ops = indices.map((i) => changes[i].op);
@@ -977,12 +985,17 @@ export function validatePowerPointChanges({
       leaving.has(slideId) ||
       ops.includes("change_layout") ||
       ops.filter((op) => op === "move_slide").length > 1;
-    if (!exclusive) continue;
+    const copied =
+      ops.includes("duplicate_slide") &&
+      ops.some((op) => op !== "duplicate_slide");
+    if (!exclusive && !copied) continue;
     for (const i of indices.slice(1))
       add(
         `/changes/${i}`,
         "conflict",
-        "Another operation of this change already deletes, replaces, moves or re-lays-out this slide. A slide takes either change_layout or other operations, and a deleted or replaced slide takes none.",
+        exclusive
+          ? "Another operation of this change already deletes, replaces, moves or re-lays-out this slide. A slide takes either change_layout or other operations, and a deleted or replaced slide takes none."
+          : "This slide is copied in the same change, and the copy would not show this operation: copy the slide in a call of its own, then change the copy by the id the result gives, or the original in a later call.",
       );
   }
 
@@ -1529,6 +1542,14 @@ export function validatePowerPointChanges({
       !slideExists(input.slideId, `${path}/slideId`)
     )
       return;
+    if (input.slideId !== null && leaving.has(input.slideId)) {
+      add(
+        `${path}/slideId`,
+        "conflict",
+        "This slide is deleted or replaced in the same change, so nothing is left to check by hand there: leave this flag out.",
+      );
+      return;
+    }
     let shape: string | null = null;
     if (input.slideId !== null && input.shapeId !== null) {
       const slide = targets.slides.get(input.slideId);

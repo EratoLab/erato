@@ -1,3 +1,8 @@
+import {
+  formatList,
+  paragraphOrderText,
+  unlinkText,
+} from "./powerpointApprovalPreview";
 import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "./powerpointChanges";
 import { FOOTER_KINDS, overlapArea } from "./powerpointLayoutFrame";
 import { runPowerPoint } from "./powerpointRun";
@@ -39,6 +44,7 @@ export const NO_TEXT_TYPES = new Set([
 
 export const GROW_TO_FIT = "AutoSizeShapeToFitText";
 const DEFAULT_GAP_PT = 12;
+/** As far past the slide's edge as the checks after the write let pass (MIN_OFF_SLIDE_PT). */
 const EDGE_TOLERANCE_PT = 0.5;
 const MIN_OVERLAP_PT2 = 1;
 /** An overlap that was there before counts again once it grows by more than this share. */
@@ -101,6 +107,8 @@ export interface RangeRead {
   mixed: boolean;
   links: boolean;
   linkCount: number;
+  /** The paragraph's indent level, read for a set_paragraph that gives one; null where unread. */
+  level: number | null;
 }
 
 export interface EditTargets {
@@ -109,12 +117,14 @@ export interface EditTargets {
   ranges: Map<string, RangeRead | null>;
   /** Per paragraph of a shape whose paragraphs are reordered, by shape key; null where unread. */
   paragraphs?: Map<string, ParagraphLook[] | null>;
+  /** How many links a shape has on the whole shape, where a change removes them; null where unread. */
+  shapeLinks?: Map<string, number | null>;
 }
 
 /** What moves with a paragraph's text and what stays at its place. */
 export interface ParagraphLook {
   level: number;
-  /** The font properties of its text, as one comparable string; null where they are mixed. */
+  /** Its font properties and bullet, as one comparable string; null where they are mixed. */
   look: string | null;
   links: number;
 }
@@ -503,7 +513,58 @@ export async function readEditTargets(
     await readTables(context, targeted, shapeChanges);
     await readRanges(context, targeted, shapeChanges, targets);
     await readParagraphLooks(context, targeted, shapeChanges, targets);
+    const unlinked = shapeChanges.filter(
+      (change) =>
+        change.op === "set_link" &&
+        change.find === null &&
+        change.address === null,
+    );
+    const links = await readShapeLinks(context, unlinked);
+    targets.shapeLinks = new Map(
+      unlinked.map((change, i) => [
+        shapeKey(change.slideId, change.shapeId),
+        links[i]?.length ?? null,
+      ]),
+    );
     return targets;
+  });
+}
+
+/**
+ * Per shape, the links PowerPoint lists on the whole shape (PowerPointApi 1.10); null where the
+ * slide's links were not handed over.
+ */
+export async function readShapeLinks(
+  context: PowerPoint.RequestContext,
+  items: readonly { slideId: string; shapeId: string }[],
+): Promise<({ link: PowerPoint.Hyperlink; address: string }[] | null)[]> {
+  const slideIds = [...new Set(items.map((item) => item.slideId))];
+  const lists = await readEach(context, slideIds, (slideId) => {
+    const links = context.presentation.slides
+      .getItem(slideId)
+      .hyperlinks.load("items/address,items/type");
+    return () => links.items.filter((link) => link.type === "Shape");
+  });
+  const linked = slideIds.flatMap((slideId, i) => {
+    const list = lists[i];
+    return failed(list) ? [] : list.map((link) => ({ slideId, link }));
+  });
+  const owners = await readEach(context, linked, ({ link }) => {
+    const shape = link.getLinkedShapeOrNullObject().load("id");
+    return () => (shape.isNullObject ? null : shape.id);
+  });
+  return items.map(({ slideId, shapeId }) => {
+    const own = linked.flatMap((item, k) =>
+      item.slideId === slideId ? [{ ...item, owner: owners[k] }] : [],
+    );
+    if (
+      failed(lists[slideIds.indexOf(slideId)]) ||
+      own.some((item) => failed(item.owner))
+    )
+      return null;
+    return own
+      .filter((item) => item.owner === shapeId)
+      .map(({ link }) => ({ link, address: link.address }));
   });
 }
 
@@ -639,6 +700,7 @@ async function readParagraphLooks(
       .getTextFrameOrNullObject()
       .textRange.getSubstring(span.start, span.length);
     const format = range.paragraphFormat.load("indentLevel");
+    const bullet = format.bulletFormat.load("visible,style");
     const font = range.font.load("name,size,color,bold,italic,underline");
     const links = range.hyperlinks.getCount();
     return (): ParagraphLook => {
@@ -649,6 +711,8 @@ async function readParagraphLooks(
         font.bold,
         font.italic,
         font.underline,
+        bullet.visible,
+        bullet.visible ? bullet.style : "",
       ];
       return {
         level: format.indentLevel,
@@ -683,7 +747,7 @@ async function readRanges(
         slideId === change.slideId && shape.id === change.shapeId,
     );
     const at = item?.shape.raw ? locate(change, item.shape.raw) : null;
-    return item && at ? [{ ...item, at }] : [];
+    return item && at ? [{ ...item, at, change }] : [];
   });
   const substring = (
     proxy: PowerPoint.Shape,
@@ -711,17 +775,31 @@ async function readRanges(
     const count = substring(proxy, at).hyperlinks.getCount();
     return () => count.value;
   });
-  ranges.forEach(({ slideId, shape, at }, i) => {
+  const leveled = ranges.filter(
+    ({ change }) => change.op === "set_paragraph" && change.level !== null,
+  );
+  const levels = await readEach(context, leveled, ({ proxy, at }) => {
+    const format = substring(proxy, at).paragraphFormat.load("indentLevel");
+    return () => format.indentLevel;
+  });
+  ranges.forEach((item, i) => {
+    const { slideId, shape, at } = item;
     const read = reads[i];
     const link = links[i];
+    const level = leveled.includes(item) ? levels[leveled.indexOf(item)] : null;
+    const key = rangeKey(slideId, shape.id, at.start, at.length);
     targets.ranges.set(
-      rangeKey(slideId, shape.id, at.start, at.length),
+      key,
       failed(read)
         ? null
         : {
             ...read,
             links: !failed(link) && link > 0,
             linkCount: failed(link) ? 0 : link,
+            level:
+              level !== null && !failed(level)
+                ? level
+                : (targets.ranges.get(key)?.level ?? null),
           },
     );
   });
@@ -738,8 +816,22 @@ export interface ShapeCheckContext {
   flag: (flag: PowerPointFlag) => void;
 }
 
-/** What an operation would have written, as its flag shows it. */
-function proposedOf(change: ShapeChange): { old: string | null; text: string } {
+function fontOf(change: Extract<ShapeChange, { op: "set_format" }>): FontWrite {
+  return {
+    ...(change.font !== null ? { name: change.font } : {}),
+    ...(change.size !== null ? { size: change.size } : {}),
+    ...(change.color !== null ? { color: change.color } : {}),
+    ...(change.bold !== null ? { bold: change.bold } : {}),
+    ...(change.italic !== null ? { italic: change.italic } : {}),
+    ...(change.underline !== null ? { underline: change.underline } : {}),
+  };
+}
+
+/** What an operation would have written, as its flag shows it; `raw` is the shape's text where read. */
+function proposedOf(
+  change: ShapeChange,
+  raw: string | null,
+): { old: string | null; text: string } {
   switch (change.op) {
     case "replace_text":
       return { old: change.find, text: change.replace };
@@ -754,6 +846,33 @@ function proposedOf(change: ShapeChange): { old: string | null; text: string } {
           .map((cell) => `(${cell.row}, ${cell.column}): ${cell.text}`)
           .join("; "),
       };
+    case "set_format":
+      return {
+        old: change.find,
+        text: formatList(fontOf(change), change.alignment),
+      };
+    case "set_link":
+      return { old: change.find, text: change.address ?? unlinkText() };
+    case "reorder_paragraphs": {
+      const spans = raw === null ? [] : powerpointParagraphSpans(raw);
+      return {
+        old: null,
+        text:
+          spans.length === change.order.length &&
+          change.order.every((from) => from < spans.length)
+            ? change.order
+                .map((from) =>
+                  normalizePowerPointText(
+                    raw!.slice(
+                      spans[from].start,
+                      spans[from].start + spans[from].length,
+                    ),
+                  ),
+                )
+                .join("\n")
+            : paragraphOrderText(change.order),
+      };
+    }
     default:
       return { old: null, text: "" };
   }
@@ -768,6 +887,42 @@ const LAYOUT_TEXT_WRITES = new Set([
 const READ_SLIDE = "Read the slide again for the current ids and text.";
 const LEAVE_OUT =
   "leave this operation out and give the new wording to the user as text.";
+
+/** Where `find` starts in the raw text, as `occurrence` picks it; null after reporting why not. */
+function resolveFind(
+  raw: string,
+  find: string,
+  occurrence: number | null,
+  path: string,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+): number | null {
+  const found = occurrences(raw, find);
+  if (found.length === 0) {
+    add(
+      `${path}/find`,
+      "text_not_found",
+      `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
+    );
+    return null;
+  }
+  if (occurrence === null && found.length > 1) {
+    add(
+      `${path}/find`,
+      "text_ambiguous",
+      `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
+    );
+    return null;
+  }
+  if (occurrence !== null && occurrence > found.length) {
+    add(
+      `${path}/occurrence`,
+      "text_not_found",
+      `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
+    );
+    return null;
+  }
+  return found[(occurrence ?? 1) - 1];
+}
 
 export function zonesOf(
   analyses: ReadonlyMap<string, LayoutAnalysis>,
@@ -870,8 +1025,9 @@ export function validateShapeChange(
   const flagged = (
     target: PowerPointFlag["target"],
     name: string,
+    raw: string | null = null,
   ): ShapeDraftOp | null => {
-    const { old, text } = proposedOf(change);
+    const { old, text } = proposedOf(change, raw);
     ctx.flag({
       path,
       slideId: change.slideId,
@@ -912,8 +1068,13 @@ export function validateShapeChange(
   const guarded =
     change.op === "set_link" && change.find === null
       ? null
-      : guardedTarget(change.op, shape);
-  if (guarded) return flagged(guarded, shape.name);
+      : guardedTarget(
+          change.op,
+          shape,
+          change.op !== "set_paragraph" ||
+            change.text !== normalizePowerPointText(change.old),
+        );
+  if (guarded) return flagged(guarded, shape.name, shape.raw);
   const base = { index, slideId: change.slideId, shape };
   const warnRange = (start: number, length: number) => {
     const read = ctx.targets.ranges.get(
@@ -974,32 +1135,8 @@ export function validateShapeChange(
         );
         return null;
       }
-      const found = occurrences(raw, change.find);
-      if (found.length === 0) {
-        add(
-          `${path}/find`,
-          "text_not_found",
-          `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
-        );
-        return null;
-      }
-      if (change.occurrence === null && found.length > 1) {
-        add(
-          `${path}/find`,
-          "text_ambiguous",
-          `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-        );
-        return null;
-      }
-      if (change.occurrence !== null && change.occurrence > found.length) {
-        add(
-          `${path}/occurrence`,
-          "text_not_found",
-          `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
-        );
-        return null;
-      }
-      const start = found[(change.occurrence ?? 1) - 1];
+      const start = resolveFind(raw, change.find, change.occurrence, path, add);
+      if (start === null) return null;
       const length = change.find.length;
       rangeChecks(raw, start, length, `${path}/find`);
       if (!ok) return null;
@@ -1090,6 +1227,17 @@ export function validateShapeChange(
         );
         return null;
       }
+      const level = ctx.targets.ranges.get(
+        rangeKey(change.slideId, shape.id, span.start, span.length),
+      )?.level;
+      if (!rewrite && level === change.level) {
+        add(
+          `${path}/level`,
+          "invalid",
+          `This paragraph is already at indent level ${level}: leave this operation out.`,
+        );
+        return null;
+      }
       if (rewrite && oldRaw.includes("\v"))
         ctx.warn({
           kind: "line_break_goes",
@@ -1172,7 +1320,7 @@ export function validateShapeChange(
     case "edit_table":
       return editTable(change, index, shape, add, ctx.warn, () => ok);
     case "edit_table_structure":
-      return tableStructure(change, index, shape, add);
+      return tableStructure(change, index, shape, add, ctx.warn);
     case "delete_shape":
       return { ...base, op: "delete_shape" };
     case "reorder_paragraphs":
@@ -1237,14 +1385,7 @@ function setFormat(
     );
     return null;
   }
-  const font: FontWrite = {
-    ...(change.font !== null ? { name: change.font } : {}),
-    ...(change.size !== null ? { size: change.size } : {}),
-    ...(change.color !== null ? { color: change.color } : {}),
-    ...(change.bold !== null ? { bold: change.bold } : {}),
-    ...(change.italic !== null ? { italic: change.italic } : {}),
-    ...(change.underline !== null ? { underline: change.underline } : {}),
-  };
+  const font = fontOf(change);
   if (Object.keys(font).length === 0 && change.alignment === null) {
     add(path, "invalid", "Give at least one property to change.");
     return null;
@@ -1268,32 +1409,8 @@ function setFormat(
   const spans = powerpointParagraphSpans(raw);
   let range: Span;
   if (change.find !== null) {
-    const found = occurrences(raw, change.find);
-    if (found.length === 0) {
-      add(
-        `${path}/find`,
-        "text_not_found",
-        `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
-      );
-      return null;
-    }
-    if (change.occurrence === null && found.length > 1) {
-      add(
-        `${path}/find`,
-        "text_ambiguous",
-        `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-      );
-      return null;
-    }
-    const start = found[(change.occurrence ?? 1) - 1];
-    if (start === undefined) {
-      add(
-        `${path}/occurrence`,
-        "text_not_found",
-        `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
-      );
-      return null;
-    }
+    const start = resolveFind(raw, change.find, change.occurrence, path, add);
+    if (start === null) return null;
     range = { start, length: change.find.length };
   } else if (change.paragraph !== null) {
     const span = spans[change.paragraph];
@@ -1469,11 +1586,22 @@ function setLink(
     screenTip: change.screenTip,
   };
   if (change.find === null) {
-    if (change.address === null) {
+    const links = ctx.targets.shapeLinks?.get(
+      shapeKey(change.slideId, shape.id),
+    );
+    if (change.address === null && (links === null || links === undefined)) {
       add(
-        `${path}/find`,
+        `${path}/shapeId`,
+        "unsupported_text",
+        `PowerPoint did not hand over this shape's links: ${LEAVE_OUT}`,
+      );
+      return null;
+    }
+    if (change.address === null && links === 0) {
+      add(
+        `${path}/address`,
         "invalid",
-        "To remove a link, give find with the linked text.",
+        "This shape has no link on the whole shape to remove. To remove a link on its text, give find with the linked text.",
       );
       return null;
     }
@@ -1488,23 +1616,8 @@ function setLink(
     );
     return null;
   }
-  const found = occurrences(raw, change.find);
-  const start =
-    change.occurrence === null && found.length > 1
-      ? undefined
-      : found[(change.occurrence ?? 1) - 1];
-  if (start === undefined) {
-    add(
-      `${path}/find`,
-      found.length > 1 && change.occurrence === null
-        ? "text_ambiguous"
-        : "text_not_found",
-      found.length === 0
-        ? `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`
-        : `find occurs ${found.length} time${found.length === 1 ? "" : "s"} in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-    );
-    return null;
-  }
+  const start = resolveFind(raw, change.find, change.occurrence, path, add);
+  if (start === null) return null;
   const length = change.find.length;
   rangeChecks(raw, start, length, `${path}/find`);
   if (!ok()) return null;
@@ -1638,10 +1751,8 @@ function placeShape(
   const reach = rotatedBounds(box, change.rotation ?? shape.rotation);
   if (
     size &&
-    (reach.left < -EDGE_TOLERANCE_PT ||
-      reach.top < -EDGE_TOLERANCE_PT ||
-      reach.left + reach.width > size.width + EDGE_TOLERANCE_PT ||
-      reach.top + reach.height > size.height + EDGE_TOLERANCE_PT)
+    (pastEdge(reach.left, reach.width, size.width) ||
+      pastEdge(reach.top, reach.height, size.height))
   ) {
     add(
       path,
@@ -1725,6 +1836,10 @@ function placeShape(
     announced: [],
   };
 }
+
+/** Whether a span along one side of the slide reaches past its edges. */
+export const pastEdge = (start: number, extent: number, edge: number) =>
+  start < -EDGE_TOLERANCE_PT || start + extent > edge + EDGE_TOLERANCE_PT;
 
 /** Degrees in [0, 360). */
 export const normalizedDegrees = (degrees: number) =>
@@ -1851,11 +1966,30 @@ function editTable(
 
 const MAX_TABLE_STEP = 20;
 
+/** The texts of an area's cells that hold any, top-left first. */
+export function mergedTexts(
+  values: readonly (readonly string[])[],
+  area: MergedArea,
+): string[] {
+  const texts: string[] = [];
+  for (let row = area.row; row < area.row + area.rows; row++)
+    for (
+      let column = area.column;
+      column < area.column + area.columns;
+      column++
+    ) {
+      const text = normalizePowerPointText(values[row]?.[column] ?? "").trim();
+      if (text) texts.push(text);
+    }
+  return texts;
+}
+
 function tableStructure(
   change: Extract<ShapeChange, { op: "edit_table_structure" }>,
   index: number,
   shape: LiveShape,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  warn: (warning: ValidationWarning) => void,
 ): ShapeDraftOp | null {
   const path = `/changes/${index}`;
   if (shape.type !== "Table" && shape.holds !== "Table") {
@@ -1956,6 +2090,12 @@ function tableStructure(
         );
         return null;
       }
+      if (mergedTexts(table.values, area).length > 1)
+        warn({
+          kind: "merge_joins_text",
+          slideId: change.slideId,
+          shape: shape.name,
+        });
     } else {
       if (area.row >= table.rows || area.column >= table.columns) {
         add(
@@ -2004,6 +2144,13 @@ function tableStructure(
     );
     return null;
   }
+  const lines = rowsAction ? "rows" : "columns";
+  /** The merged areas' extents along the rows or columns changed. */
+  const spans = table.merged.map((area) =>
+    rowsAction
+      ? { from: area.row, to: area.row + area.rows }
+      : { from: area.column, to: area.column + area.columns },
+  );
   if (action === "add_rows" || action === "add_columns") {
     const at = change.index ?? along;
     if (at > along) {
@@ -2011,6 +2158,14 @@ function tableStructure(
         `${path}/index`,
         "cell_out_of_range",
         `Give an index from 0 to ${along}, or null for the end.`,
+      );
+      return null;
+    }
+    if (spans.some(({ from, to }) => at > from && at < to)) {
+      add(
+        `${path}/index`,
+        "cell_merged",
+        `This index lies inside a merged cell: add the ${lines} before or after it, or split it first.`,
       );
       return null;
     }
@@ -2059,7 +2214,22 @@ function tableStructure(
     );
     return null;
   }
-  return { ...base, index: change.index, count, values: [], area: null };
+  const first = change.index;
+  const end = first + count;
+  if (
+    spans.some(
+      ({ from, to }) =>
+        first < to && from < end && !(first <= from && to <= end),
+    )
+  ) {
+    add(
+      `${path}/index`,
+      "cell_merged",
+      `These ${lines} hold part of a merged cell: delete all its ${lines}, or split it first.`,
+    );
+    return null;
+  }
+  return { ...base, index: first, count, values: [], area: null };
 }
 
 /** The raw text ranges an operation rewrites; null for a whole new text. */

@@ -2,11 +2,7 @@ import { isAddShapeOp } from "./powerpointChangeValidation";
 import { overlapArea, slideChecks } from "./powerpointLayoutFrame";
 import { readShapes } from "./powerpointLayouts";
 import { newOverlap } from "./powerpointShapeChanges";
-import {
-  failed,
-  normalizePowerPointText,
-  readEach,
-} from "./powerpointShapeRead";
+import { failed, readEach, samePowerPointText } from "./powerpointShapeRead";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { AddShapeOp } from "./powerpointChangeValidation";
@@ -142,7 +138,7 @@ export async function verifyShapeAdds(
       const range = shape.proxy
         .getTextFrameOrNullObject()
         .textRange.load("text");
-      return () => normalizePowerPointText(range.text) === op.text;
+      return () => samePowerPointText(range.text, op.text);
     }
     const table = shape.proxy.getTable().load("rowCount,columnCount,values");
     return () =>
@@ -150,9 +146,8 @@ export async function verifyShapeAdds(
       table.columnCount === op.columns &&
       (op.values === null ||
         table.values.every((row, r) =>
-          row.every(
-            (cell, c) =>
-              normalizePowerPointText(cell) === (op.values?.[r]?.[c] ?? ""),
+          row.every((cell, c) =>
+            samePowerPointText(cell, op.values?.[r]?.[c] ?? ""),
           ),
         ));
   });
