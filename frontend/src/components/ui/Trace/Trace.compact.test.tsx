@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -452,6 +452,7 @@ describe("Trace — summary of a writing step", () => {
 describe("Trace — live header in compact mode", () => {
   const compact = () =>
     localStorage.setItem("activity-while-responding", '"compact"');
+  const done = call("done", { tool_name: "get_account_info" });
 
   it("names the running step and shows its progress without announcing it", () => {
     compact();
@@ -461,7 +462,7 @@ describe("Trace — live header in compact mode", () => {
         tool_name: "get_sidecar_document",
         progress_message: progress,
       });
-    const { rerender } = renderTrace([running("Reading page 1")], {
+    const { rerender } = renderTrace([done, running("Reading page 1")], {
       isStreaming: true,
     });
 
@@ -476,7 +477,9 @@ describe("Trace — live header in compact mode", () => {
         <I18nProvider i18n={i18n}>
           <Trace
             parts={
-              [running("x".repeat(200))] as Parameters<typeof Trace>[0]["parts"]
+              [done, running("x".repeat(200))] as Parameters<
+                typeof Trace
+              >[0]["parts"]
             }
             isStreaming
             hasLaterContent={false}
@@ -487,6 +490,51 @@ describe("Trace — live header in compact mode", () => {
     );
     expect(header()).toHaveAccessibleName("Get sidecar document…");
     expect(screen.getByTestId("trace-live-detail")).toHaveClass("truncate");
+  });
+
+  it("cycles through what runs and counts the steps so far", () => {
+    const plan = reasoning("**Planning the overview**\n\nLooking at the month");
+    const check = reasoning("**Checking the mails**\n\nTwo threads left");
+    const search = (status: string) =>
+      call("a", { status, tool_name: "search_meetings" });
+    const live = (parts: ContentPart[]) => {
+      cleanup();
+      renderTrace(parts, { isStreaming: true });
+    };
+
+    live([plan]);
+    expect(screen.getByText("Planning the overview")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-live-counts")).toBeNull();
+
+    live([plan, search("in_progress")]);
+    expect(header()).toHaveAccessibleName("Search meetings…");
+    expect(screen.getByTestId("trace-live-counts")).toHaveTextContent(
+      /2 steps/,
+    );
+
+    live([plan, search("success"), check]);
+    expect(header()).toHaveAccessibleName("Thinking…");
+    expect(screen.getByTestId("trace-live-detail")).toHaveTextContent(
+      "Checking the mails",
+    );
+    expect(screen.getByTestId("trace-live-counts")).toHaveTextContent(
+      /3 steps/,
+    );
+    expect(screen.getByTestId("trace-live-counts")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+
+    live([
+      plan,
+      search("success"),
+      check,
+      call("b", { status: "in_progress", tool_name: "get_sidecar_document" }),
+    ]);
+    expect(header()).toHaveAccessibleName("Get sidecar document…");
+    expect(screen.getByTestId("trace-live-counts")).toHaveTextContent(
+      /4 steps/,
+    );
   });
 
   it("folds a running trace into its latest step by default", () => {
@@ -507,7 +555,7 @@ describe("Trace — live header in compact mode", () => {
 
   it("names a labelled call by its line", () => {
     compact();
-    renderTrace([labelled("a", "Northwind", { status: "in_progress" })], {
+    renderTrace([done, labelled("a", "Northwind", { status: "in_progress" })], {
       isStreaming: true,
     });
 
@@ -518,6 +566,7 @@ describe("Trace — live header in compact mode", () => {
     compact();
     renderTrace(
       [
+        done,
         call("t", {
           status: "in_progress",
           tool_name: "delegate_task",

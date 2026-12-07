@@ -33,7 +33,10 @@ interface TraceClusterHeaderProps {
   liveLabel?: string;
   /** Shown after the live label, never announced: it changes too often. */
   liveDetail?: string;
-  /** Replaces "Thought for …" once the stretch has tool calls. */
+  /**
+   * Replaces "Thought for …" once the stretch has tool calls; while it runs,
+   * its counts follow the live label.
+   */
   summary?: TraceSummary;
   /** Toggle handler. */
   onToggle: () => void;
@@ -97,9 +100,12 @@ const failedLabel = (failed: number) =>
 const SummaryLine = ({
   summary,
   durationMs,
+  live = false,
 }: {
   summary: TraceSummary;
   durationMs: number | null;
+  /** Counts that grow with every step: shown, never announced. */
+  live?: boolean;
 }) => {
   const duration = formatThinkingDuration(durationMs);
   const items: { key: string; node: ReactNode }[] = summary.sources.map(
@@ -140,7 +146,7 @@ const SummaryLine = ({
     });
   }
   // With one counter the total only repeats it.
-  if (summary.sources.length > 1 || summary.thinking > 0) {
+  if (live || summary.sources.length > 1 || summary.thinking > 0) {
     items.push({ key: "steps", node: stepCountLabel(summary.steps) });
   }
   if (duration) items.push({ key: "duration", node: duration });
@@ -156,8 +162,12 @@ const SummaryLine = ({
   }
   return (
     <span
-      className="flex min-w-0 flex-wrap items-center gap-x-2 font-medium"
-      data-testid="trace-summary"
+      className={clsx(
+        "flex min-w-0 flex-wrap items-center gap-x-2",
+        live ? "text-theme-fg-muted" : "font-medium",
+      )}
+      aria-hidden={live || undefined}
+      data-testid={live ? "trace-live-counts" : "trace-summary"}
     >
       {items.map(({ key, node }, index) => (
         // The separator stays with its item, so a wrapped row never starts
@@ -206,20 +216,30 @@ export const TraceClusterHeader = ({
     >
       {showsSummary ? (
         <SummaryLine summary={summary} durationMs={durationMs} />
-      ) : (
+      ) : liveLabel === undefined ? (
         <span className="min-w-0 truncate font-medium">
-          {liveLabel ?? buildLabel(durationMs, hasError)}
+          {buildLabel(durationMs, hasError)}
         </span>
-      )}
-      {liveLabel !== undefined && liveDetail && (
-        <span
-          aria-hidden="true"
-          dir="auto"
-          className="min-w-0 shrink-[999] truncate text-theme-fg-muted [unicode-bidi:isolate]"
-          data-testid="trace-live-detail"
-          title={liveDetail}
-        >
-          {liveDetail}
+      ) : (
+        // The counts wrap below the live line when the pane is narrow.
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span className="flex min-w-0 max-w-full items-center gap-2">
+            <span className="min-w-0 truncate font-medium">{liveLabel}</span>
+            {liveDetail && (
+              <span
+                aria-hidden="true"
+                dir="auto"
+                className="min-w-0 shrink-[999] truncate text-theme-fg-muted [unicode-bidi:isolate]"
+                data-testid="trace-live-detail"
+                title={liveDetail}
+              >
+                {liveDetail}
+              </span>
+            )}
+          </span>
+          {summary !== undefined && summary.steps > 0 && (
+            <SummaryLine summary={summary} durationMs={null} live />
+          )}
         </span>
       )}
       <ChevronRightIcon
