@@ -15,6 +15,7 @@ import {
   patchSlideExport,
   PatchRefused,
   readExportFacts,
+  slideFingerprint,
 } from "./powerpointSlidePatch";
 
 import type { PowerPointChange } from "./powerpointChanges";
@@ -251,6 +252,11 @@ export interface RoundTripSlideCheck {
    * where the current file was not read.
    */
   references: PptxSlideReferences | null;
+  /**
+   * The file shows comments on the slide: true; the current file shows none: false; null where
+   * no file was read, or only the last saved one, which misses comments added since.
+   */
+  fileComments: boolean | null;
 }
 
 /** p:sldId/@id: the number before "#" in an Office.js slide id. */
@@ -259,6 +265,7 @@ const sldIdOf = (slideId: string) => /^(\d+)(?:#|$)/.exec(slideId)?.[1];
 async function readReferences(
   slideIds: readonly string[],
   deadline: number,
+  links: boolean,
 ): Promise<Map<string, PptxSlideReferences> | null> {
   const sldIds = slideIds.flatMap((id) => sldIdOf(id) ?? []);
   if (
@@ -268,7 +275,7 @@ async function readReferences(
     return null;
   try {
     return await withPresentationFile(deadline, (zip) =>
-      readPptxSlideReferences(zip, sldIds),
+      readPptxSlideReferences(zip, sldIds, { links }),
     );
   } catch {
     return null;
@@ -296,13 +303,17 @@ async function tryPatch(
 /**
  * The check's dry run: each slide the change gives notes, chart data or a hidden state is
  * exported once, and every change of it is patched into that export alone, then together. Where
- * the whole file is current, it also tells what leads to those slides.
+ * the host hands over the file, it also tells which of those slides have comments, and where that
+ * file is current, what leads to them.
  */
 export async function checkRoundTrips(
   changes: readonly PowerPointChange[],
   slideIds: ReadonlySet<string>,
   deadline: number,
-  { fileIsCurrent }: { fileIsCurrent: boolean },
+  {
+    fileIsCurrent,
+    presentationFile,
+  }: { fileIsCurrent: boolean; presentationFile: boolean },
 ): Promise<Map<string, RoundTripSlideCheck>> {
   const bySlide = new Map<string, number[]>();
   changes.forEach((change, i) => {
@@ -321,6 +332,7 @@ export async function checkRoundTrips(
       tries: new Map(),
       combined: null,
       references: null,
+      fileComments: null,
     });
     let bytes: Uint8Array;
     let facts: ExportFacts;
@@ -360,19 +372,30 @@ export async function checkRoundTrips(
             )
           : null,
       references: null,
+      fileComments: null,
     });
   }
-  const tried = [...checks].filter(([, check]) => check.facts);
-  const references =
-    fileIsCurrent && tried.length > 0
+  // A slide whose export shows comments stays as it is anyway.
+  const tried = [...checks].filter(
+    ([, check]) => check.facts && !check.facts.state.inventory.comments,
+  );
+  const file =
+    (fileIsCurrent || presentationFile) && tried.length > 0
       ? await readReferences(
           tried.map(([slideId]) => slideId),
           deadline,
+          fileIsCurrent,
         )
       : null;
   for (const [slideId, check] of tried) {
     const sldId = sldIdOf(slideId);
-    check.references = (sldId && references?.get(sldId)) || null;
+    const found = (sldId && file?.get(sldId)) || null;
+    check.references = fileIsCurrent ? found : null;
+    check.fileComments = found?.comments
+      ? true
+      : fileIsCurrent && found
+        ? false
+        : null;
   }
   return checks;
 }
@@ -392,6 +415,8 @@ export interface RoundTrip {
   /** The original's slide tags and its top-level shapes' tags, which exports drop (#6104). */
   slideTags: SlideTag[];
   shapeTags: { id: string; tags: SlideTag[] }[];
+  /** The original's content as R1 exported it, to tell an edit made while the write runs. */
+  fingerprint: string;
   /** How many slides the insert added. */
   added: number;
   copyId: string | null;
@@ -400,6 +425,8 @@ export interface RoundTrip {
   copyShapes: Set<string>;
   /** What the copy lacks; null until it was checked. */
   lost: string[] | null;
+  /** The original was edited after R1, or could not be exported again to tell. */
+  originalChanged: boolean;
 }
 
 /** The round-trip operations by slide, in the order of their first operation. */
@@ -485,10 +512,8 @@ export async function prepareRoundTrips(
       tags: [{ name: UNIT_TAG, value: unit }, ...slideTags],
     };
     try {
-      const outcome = await patchSlideExport(
-        slideExportBytes(read.base64),
-        edits,
-      );
+      const bytes = slideExportBytes(read.base64);
+      const outcome = await patchSlideExport(bytes, edits);
       trips.push({
         ...group,
         edits,
@@ -500,12 +525,14 @@ export async function prepareRoundTrips(
         shapeTags: shapeTags.flatMap((item) =>
           failed(item) || item.tags.length === 0 ? [] : [item],
         ),
+        fingerprint: await slideFingerprint(bytes),
         added: 0,
         copyId: null,
         copyLayoutId: null,
         copyHasUnit: false,
         copyShapes: new Set(),
         lost: null,
+        originalChanged: false,
       });
     } catch (error) {
       if (error instanceof PatchRefused && error.code === "stale") {
@@ -530,44 +557,62 @@ export const roundTripBase64 = (trip: RoundTrip) =>
   bytesToBase64(trip.outcome.bytes);
 
 /**
- * R2: the copy's own export against what the patch wrote, before the original goes. A copy that
- * lost anything is deleted in the final batch instead, and the original stays.
+ * R2: the copy's own export against what the patch wrote, and the original's against R1's, in one
+ * sync right before the original goes. A copy that lost anything, or an original edited meanwhile,
+ * keeps the original and takes out the copy.
  */
 export async function checkCopy(
   context: PowerPoint.RequestContext,
   trip: RoundTrip,
 ): Promise<void> {
   if (!trip.copyId) return;
-  const copy = context.presentation.slides.getItem(trip.copyId);
-  const [read] = await readEach(context, [copy], (slide) => {
-    const exported = slide.exportAsBase64();
-    const unit = slide.tags.getItemOrNullObject(UNIT_TAG).load("value");
-    const shapes = slide.shapes.load("items/id");
-    return () => ({
-      base64: exported.value,
-      unit: unit.isNullObject ? null : unit.value,
-      shapes: shapes.items.map((shape) => shape.id),
-    });
-  });
-  if (failed(read)) {
+  const copyId = trip.copyId;
+  const [copy, original] = await readEach(
+    context,
+    [copyId, trip.slideId],
+    (slideId): (() => { base64: string; unit?: string; shapes?: string[] }) => {
+      const slide = context.presentation.slides.getItem(slideId);
+      const exported = slide.exportAsBase64();
+      if (slideId !== copyId) return () => ({ base64: exported.value });
+      const unit = slide.tags.getItemOrNullObject(UNIT_TAG).load("value");
+      const shapes = slide.shapes.load("items/id");
+      return () => ({
+        base64: exported.value,
+        ...(unit.isNullObject ? {} : { unit: unit.value }),
+        shapes: shapes.items.map((shape) => shape.id),
+      });
+    },
+  );
+  if (failed(copy) || !copy.shapes) {
     trip.lost = ["PowerPoint did not hand the copy back"];
     return;
   }
-  trip.copyHasUnit = read.unit === trip.unit;
-  trip.copyShapes = new Set(read.shapes);
+  trip.copyHasUnit = copy.unit === trip.unit;
+  trip.copyShapes = new Set(copy.shapes);
   try {
-    trip.lost = await copyLosses(trip.outcome, slideExportBytes(read.base64));
+    trip.lost = await copyLosses(trip.outcome, slideExportBytes(copy.base64));
   } catch {
     trip.lost = ["the copy's export could not be read"];
+  }
+  try {
+    trip.originalChanged =
+      failed(original) ||
+      (await slideFingerprint(slideExportBytes(original.base64))) !==
+        trip.fingerprint;
+  } catch {
+    trip.originalChanged = true;
   }
 }
 
 export const tripApplied = (trip: RoundTrip) =>
-  !!trip.copyId && trip.lost !== null && trip.lost.length === 0;
+  !!trip.copyId &&
+  trip.lost !== null &&
+  trip.lost.length === 0 &&
+  !trip.originalChanged;
 
 /**
- * The final batch's part of a round trip: the copy gets back the layout and the tags the export
- * dropped, or a copy that lost something goes. The original's delete is queued with the others.
+ * A round trip's own last sync, right after its check: the copy gets back the layout and the tags
+ * the export dropped and the original goes, or the copy goes and the original stays.
  */
 export function queueRoundTripFinish(
   context: PowerPoint.RequestContext,
@@ -579,7 +624,7 @@ export function queueRoundTripFinish(
 ): number {
   if (!trip.copyId || trip.lost === null) return 0;
   const copy = context.presentation.slides.getItem(trip.copyId);
-  if (trip.lost.length > 0) {
+  if (!tripApplied(trip)) {
     copy.delete();
     return 1;
   }
@@ -602,5 +647,7 @@ export function queueRoundTripFinish(
     for (const tag of own) shape.tags.add(tag.name, tag.value);
     queued += own.length;
   }
-  return queued;
+  // Last: where an earlier command fails, the batch stops before the original goes.
+  context.presentation.slides.getItem(trip.slideId).delete();
+  return queued + 1;
 }

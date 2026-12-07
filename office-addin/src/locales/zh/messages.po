@@ -1863,8 +1863,8 @@ msgstr "第 {position} 张幻灯片：副本可能缺少该幻灯片的演讲者
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
-msgstr "第 {position} 张幻灯片：其批注和演讲者备注可能不会带到副本中。"
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
+#~ msgstr "第 {position} 张幻灯片：其批注和演讲者备注可能不会带到副本中。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1873,8 +1873,8 @@ msgstr "第 {position} 张幻灯片：其上的批注可能不会带到副本中
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
-msgstr "第 {position} 张幻灯片：其演讲者备注可能不会带到副本中。"
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
+#~ msgstr "第 {position} 张幻灯片：其演讲者备注可能不会带到副本中。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1930,6 +1930,16 @@ msgstr "第 {position} 张幻灯片：“{shape}”将与“{other}”重叠。"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
 msgstr "第 {position} 张幻灯片：替换后，原幻灯片的演讲者备注、批注、动画、切换效果及隐藏状态可能会丢失。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
+msgstr "第 {position} 张幻灯片有批注，而该幻灯片的副本不会保留这些批注，因此不会从此处更改其备注、图表数据或隐藏状态。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown"
+msgstr "第 {position} 张幻灯片：PowerPoint 未显示其是否有演讲者备注，而该幻灯片的副本可能会丢失这些备注，因此不会从此处更改其备注、图表数据或隐藏状态。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

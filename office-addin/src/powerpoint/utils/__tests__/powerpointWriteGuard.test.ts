@@ -465,6 +465,10 @@ describe("PowerPoint write guard", () => {
       .result.notWritable;
     expect(notWritable).toEqual(powerpointNotWritable(MAC));
     expect(notWritable).not.toContain("speaker notes");
+    // The round trip's operations reach the model only once the package lists them.
+    expect(notWritable[0]).toBe(
+      "speaker notes, chart data and whether a slide is hidden, unless powerpoint_submit_changes offers set_notes, set_chart_data, hide_slide and unhide_slide",
+    );
     expect(powerpointNotWritable({ roundTrip: false })).toEqual(
       POWERPOINT_NOT_WRITABLE,
     );

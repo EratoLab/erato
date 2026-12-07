@@ -285,10 +285,10 @@ export function createdSlidePlans(
 
 /**
  * Committed write syncs, one undo step each as measured on Windows (and on Mac for insert and
- * layout): one per insert, one per layout applied to inserted slides, one for all adds, and one for
- * the final batch when it writes anything. The receipt predicts with the same rule, taking a file
- * that brings the layout's twin as landing on the layout; only then does the write skip slides
- * already on it.
+ * layout): one per insert, one per layout applied to inserted slides, two per slide a round trip
+ * replaces, one for all adds, and one for the final batch when it writes anything. The receipt
+ * predicts with the same rule, taking a file that brings the layout's twin as landing on the
+ * layout; only then does the write skip slides already on it.
  */
 export function predictedUndoSteps(
   ops: readonly DraftOp[],
@@ -308,7 +308,7 @@ export function predictedUndoSteps(
     0,
   );
   const adds = ops.some((op) => op.op === "add_slide") ? 1 : 0;
-  // One insert per slide whose copy replaces it; the final batch deletes the original.
+  // Per slide whose copy replaces it: the insert, then the copy takes the original's place.
   const trips = new Set(
     ops.flatMap((op) => (isRoundTripDraft(op) ? [op.slideId] : [])),
   ).size;
@@ -319,7 +319,6 @@ export function predictedUndoSteps(
     leavingSlides(placements),
   );
   const finalBatch =
-    trips > 0 ||
     moves.length > 0 ||
     ops.some(
       (op) =>
@@ -338,7 +337,7 @@ export function predictedUndoSteps(
         (member) => member.writeSize !== null || member.writeBox !== null,
       ),
     );
-  return inserts + trips + adds + (finalBatch ? 1 : 0);
+  return inserts + 2 * trips + adds + (finalBatch ? 1 : 0);
 }
 
 /** A new slide's placeholder sits where its layout placeholder does; else the same rank among its type. */
@@ -638,6 +637,8 @@ export async function writePowerPointChange(
   const { ops } = draft;
   let committed = 0;
   let trips: RoundTrip[] = [];
+  /** The round trip whose last sync is running; a failure there may have run part of it. */
+  let tripInFlight: RoundTrip | null = null;
   const failure: { error: WriteFailed | null } = { error: null };
   try {
     return await runPowerPoint(
@@ -746,7 +747,8 @@ export async function writePowerPointChange(
               return failed(copy) || !copy ? [] : [[op.index, copy] as const];
             }),
           );
-          // Each round trip's copy goes right after its slide and is checked before the slide goes.
+          // Each round trip's copy goes right after its slide, is checked, and takes the slide's
+          // place in a sync of its own: no later write leaves both slides standing.
           const copyOf = new Map<string, string>();
           for (const trip of trips) {
             presentation.insertSlidesFromBase64(roundTripBase64(trip), {
@@ -761,6 +763,12 @@ export async function writePowerPointChange(
             trip.copyLayoutId = fresh[0].layout.id;
             ids.set(newSlideKey(trip.index), trip.copyId);
             await checkCopy(context, trip);
+            tripInFlight = trip;
+            if (queueRoundTripFinish(context, trip, layoutProxy) > 0)
+              await writeSync("replace");
+            tripInFlight = null;
+            const gone = tripApplied(trip) ? trip.slideId : trip.copyId;
+            current = current.filter((slideId) => slideId !== gone);
             if (!tripApplied(trip)) continue;
             copyOf.set(trip.slideId, trip.copyId);
             for (const op of trip.ops) ran.add(op.index);
@@ -967,9 +975,6 @@ export async function writePowerPointChange(
           evenedOut = evened;
           queued += queueShapeWrites(draft, recheck.targets);
           queued += queueShapeAdds(context, draft);
-          for (const trip of trips)
-            if (tripApplied(trip))
-              queued += queueRoundTripFinish(context, trip, layoutProxy);
           for (const op of ops)
             if (op.op === "change_layout") {
               presentation.slides
@@ -982,22 +987,14 @@ export async function writePowerPointChange(
             placementsRun(ops, ran),
             id,
           ).filter((slideId) => current.includes(slideId));
-          // A round trip takes out its slide, or the copy that lost something.
-          const leaving = new Set([
-            ...ops.flatMap((op) =>
+          const leaving = new Set(
+            ops.flatMap((op) =>
               op.op === "delete_slide" ||
               (op.op === "replace_slide" && ran.has(op.index))
                 ? [op.slideId]
                 : [],
             ),
-            ...trips.flatMap((trip) =>
-              tripApplied(trip)
-                ? [trip.slideId]
-                : trip.copyId && trip.lost?.length
-                  ? [trip.copyId]
-                  : [],
-            ),
-          ]);
+          );
           for (const move of slideMoves(
             current,
             target,
@@ -1028,6 +1025,7 @@ export async function writePowerPointChange(
           ids,
           ran,
           trips,
+          tripInFlight,
           countsBefore,
           layoutIdsBefore: layoutIds,
           tidy,
@@ -1080,6 +1078,7 @@ async function verify(
     ids,
     ran,
     trips,
+    tripInFlight,
     countsBefore,
     layoutIdsBefore,
     tidy,
@@ -1095,6 +1094,8 @@ async function verify(
     ids: Map<string, string>;
     ran: Set<number>;
     trips: RoundTrip[];
+    /** The round trip whose own last sync failed. */
+    tripInFlight: RoundTrip | null;
     countsBefore: Map<string, number>;
     layoutIdsBefore: ReadonlySet<string>;
     tidy: Tidy;
@@ -1334,40 +1335,48 @@ async function verify(
     }
     if (!tripApplied(trip)) {
       leftOut.push(
-        `${at}: ${what} not changed, as PowerPoint's copy of the slide lost ${(trip.lost ?? []).join(", ")}; the slide stays as it was`,
+        trip.lost?.length
+          ? `${at}: ${what} not changed, as PowerPoint's copy of the slide lost ${trip.lost.join(", ")}; the slide stays as it was`
+          : `${at}: ${what} not changed, as the slide was edited while the change was written, or PowerPoint did not hand it over again; the slide stays as it was: read it again before you change it`,
       );
       if (byId.has(trip.copyId))
         leftOut.push(
-          `slide ${position(trip.copyId)}: the copy that lost them is still there`,
+          `slide ${position(trip.copyId)}: the copy that was not used is still there`,
         );
-      else finalLanded = true;
       continue;
     }
-    if (byId.has(trip.copyId)) {
-      changed.push(
-        `slide ${position(trip.copyId)}: ${what} changed; the slide was replaced by an updated copy`,
-      );
-      reports.push({
-        id: trip.copyId,
-        position: position(trip.copyId),
-        change: "updated",
-        layout: layoutName(trip.copyId),
-        replaces: trip.slideId,
-      });
-      if (byId.get(trip.copyId)?.layout.id !== trip.layoutId)
-        leftOut.push(
-          `slide ${position(trip.copyId)}: the old slide's layout was not applied to its copy`,
-        );
-    }
-    if (byId.has(trip.slideId))
+    // Replaced only where the original is gone; else both stand, and the result says which is which.
+    if (byId.has(trip.slideId)) {
       leftOut.push(
-        `${at}: the old slide is still there, next to its updated copy`,
+        byId.has(trip.copyId)
+          ? `${at}: ${what} written to its updated copy at slide ${position(trip.copyId)}, but the old slide is still there at slide ${position(trip.slideId)}`
+          : `${at}: ${what} not changed; the slide stays as it was`,
       );
-    else {
-      finalLanded = true;
-      replacedSlideIds[trip.slideId] = trip.copyId;
-      rememberReplacedSlide(trip.slideId, trip.copyId);
+      continue;
     }
+    if (!byId.has(trip.copyId)) {
+      unsure = true;
+      leftOut.push(
+        `${at}: not confirmed, as neither the slide nor its updated copy is in the presentation: read the slides before you change it again`,
+      );
+      continue;
+    }
+    changed.push(
+      `slide ${position(trip.copyId)}: ${what} changed; the slide was replaced by an updated copy`,
+    );
+    reports.push({
+      id: trip.copyId,
+      position: position(trip.copyId),
+      change: "updated",
+      layout: layoutName(trip.copyId),
+      replaces: trip.slideId,
+    });
+    if (byId.get(trip.copyId)?.layout.id !== trip.layoutId)
+      leftOut.push(
+        `slide ${position(trip.copyId)}: the old slide's layout was not applied to its copy`,
+      );
+    replacedSlideIds[trip.slideId] = trip.copyId;
+    rememberReplacedSlide(trip.slideId, trip.copyId);
   }
 
   const edited = await verifyShapes(context, draft, {
@@ -1620,7 +1629,14 @@ async function verify(
               ({ slideId, layoutId }) =>
                 byId.get(slideId)?.layout.id === layoutId,
             )
-          : false;
+          : writeError?.phase === "replace" && tripInFlight?.copyId
+            ? tripApplied(tripInFlight)
+              ? !byId.has(tripInFlight.slideId) ||
+                (tripInFlight.copyLayoutId !== tripInFlight.layoutId &&
+                  byId.get(tripInFlight.copyId)?.layout.id ===
+                    tripInFlight.layoutId)
+              : !byId.has(tripInFlight.copyId)
+            : false;
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
   // The card named the slides as they were; the result names them where they are now.

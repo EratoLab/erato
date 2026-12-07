@@ -199,15 +199,22 @@ export interface PptxSlideReferences {
   slides: string[];
   /** Names of the custom shows that include it. */
   shows: string[];
+  /** It has comments (modern or legacy). */
+  comments: boolean;
 }
 
+/** Comment relationships: modern comments, and legacy ones. */
+const COMMENT_RELS = /\/relationships\/comments$/;
+
 /**
- * For each of `sldIds` the file has: the other slides that link or zoom to it (a relationship to
- * its part, or a zoom object naming its sldId) and the custom shows that list it.
+ * For each of `sldIds` the file has: whether it has comments and, unless `links` is false, the
+ * other slides that link or zoom to it (a relationship to its part, or a zoom object naming its
+ * sldId) and the custom shows that list it.
  */
 export async function readPptxSlideReferences(
   zip: OfficeZip,
   sldIds: readonly string[],
+  { links = true }: { links?: boolean } = {},
 ): Promise<Map<string, PptxSlideReferences>> {
   const { root, rels } = await readPresentationPart(zip);
   const list = await readPptxSlideList(zip);
@@ -217,15 +224,22 @@ export async function readPptxSlideReferences(
     ),
   );
   const found = new Map<string, PptxSlideReferences>(
-    [...byPart.values()].map((id) => [id, { slides: [], shows: [] }]),
+    [...byPart.values()].map((id) => [
+      id,
+      { slides: [], shows: [], comments: false },
+    ]),
   );
   for (const entry of list) {
     if (!zip.has(entry.part)) continue;
+    const own = found.get(entry.sldId);
+    if (!links && !own) continue;
     const named = new Set<string>();
     for (const rel of (await readRelationships(zip, entry.part)).values()) {
+      if (own && COMMENT_RELS.test(rel.type)) own.comments = true;
       const target = rel.external ? undefined : byPart.get(rel.target);
       if (target && rel.type.endsWith("/slide")) named.add(target);
     }
+    if (!links) continue;
     const text = officeXmlText(await zip.read(entry.part, MAX_XML_PART_BYTES));
     for (const match of text.matchAll(/\bsldId="(\d+)"/g))
       if (found.has(match[1])) named.add(match[1]);

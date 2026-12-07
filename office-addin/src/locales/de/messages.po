@@ -2137,8 +2137,8 @@ msgstr "Folie {position}: Der Kopie fehlen möglicherweise die Sprechernotizen u
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
-msgstr "Folie {position}: Ihre Kommentare und Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
+#~ msgstr "Folie {position}: Ihre Kommentare und Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2147,8 +2147,8 @@ msgstr "Folie {position}: Kommentare darauf kommen möglicherweise nicht mit in 
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
-msgstr "Folie {position}: Ihre Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
+#~ msgstr "Folie {position}: Ihre Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2204,6 +2204,16 @@ msgstr "Folie {position}: „{shape}“ wird „{other}“ überlappen."
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
 msgstr "Folie {position}: Sprechernotizen, Kommentare, Animationen, Übergänge und der Ausgeblendet-Status der alten Folie können verloren gehen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
+msgstr "Folie {position} hat Kommentare, die eine Kopie der Folie nicht behalten würde, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown"
+msgstr "Folie {position}: PowerPoint zeigt nicht, ob sie Sprechernotizen hat, die eine Kopie der Folie verlieren könnte, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

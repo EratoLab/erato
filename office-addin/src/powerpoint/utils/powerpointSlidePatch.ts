@@ -18,6 +18,7 @@ import {
 } from "./powerpointSlideParts";
 import {
   children,
+  descendants,
   EditablePackage,
   OOXML,
   OOXML_REL,
@@ -31,7 +32,7 @@ import type {
 } from "./powerpointChartPatch";
 import type { SlideInventory, SlideTag } from "./powerpointSlideParts";
 
-const { p: P, r: R } = OOXML;
+const { p: P, a: A, r: R } = OOXML;
 
 /** What one slide's round trip writes; the rest of the slide goes back as PowerPoint exported it. */
 export interface SlideEdits {
@@ -168,6 +169,30 @@ export async function readExportFacts(
       charts.set(id, { ok: false, code: error.code, message: error.message });
     }
   return { sldId, state: await stateOf(pkg, slidePart, []), charts };
+}
+
+/**
+ * What an edit of the slide meanwhile changes, as a slide export shows it: the text of its runs,
+ * its shapes and their boxes, the hidden state and the notes. Field text (slide numbers, dates) is
+ * left out, as PowerPoint updates it by itself.
+ */
+export async function slideFingerprint(bytes: Uint8Array): Promise<string> {
+  const { pkg, slidePart } = await openExport(bytes);
+  const root = (await pkg.xml(slidePart)).documentElement;
+  return JSON.stringify([
+    descendants(root, A, "t")
+      .filter((t) => (t.parentNode as Element | null)?.localName !== "fld")
+      .map((t) => t.textContent ?? ""),
+    descendants(root, P, "cNvPr").map((el) => el.getAttribute("id")),
+    descendants(root, A, "off").map(
+      (el) => `${el.getAttribute("x")},${el.getAttribute("y")}`,
+    ),
+    descendants(root, A, "ext")
+      .filter((el) => el.hasAttribute("cx"))
+      .map((el) => `${el.getAttribute("cx")},${el.getAttribute("cy")}`),
+    await readHidden(pkg, slidePart),
+    (await readNotes(pkg, slidePart)).text,
+  ]);
 }
 
 const same = (a: unknown, b: unknown) =>

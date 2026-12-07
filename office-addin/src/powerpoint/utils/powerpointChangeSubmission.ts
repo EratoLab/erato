@@ -48,6 +48,7 @@ import type {
   DeckState,
   DraftOp,
   FileCheck,
+  RoundTripUnavailable,
   ValidationWarning,
 } from "./powerpointChangeValidation";
 import type { CreatedSlidePlan } from "./powerpointChangeWrite";
@@ -108,7 +109,7 @@ export function powerpointModelWarning(
     case "keep_out":
       return `Slide ${position}: “${warning.shape}” will reach into the layout's ${warning.zone} area.`;
     case "copy_risk":
-      return `Slide ${position}: ${[warning.comments ? "its comments" : "", warning.notes ? "its speaker notes" : ""].filter(Boolean).join(" and ")} may not come along to the updated copy; the export does not show them.`;
+      return `Slide ${position}: comments on it may not come along to the updated copy; the export does not show them and the current file was not read.`;
     case "copy_links": {
       const { references } = warning;
       if (!references)
@@ -128,11 +129,19 @@ export function powerpointModelWarning(
     case "notes_format":
       return `Slide ${position}: the mixed formatting of the speaker notes becomes one style.`;
     case "round_trip_unavailable":
-      return `Slide ${position}: PowerPoint did not hand over the slide's export, so its notes, chart data or hidden state are flagged, not written.`;
+      return `Slide ${position}: ${ROUND_TRIP_UNAVAILABLE[warning.reason]}, so its notes, chart data or hidden state are flagged, not written.`;
     case "chart_not_written":
       return `Slide ${position}: the data of “${warning.shape}” is flagged, not written: ${CHART_REASONS[warning.reason]}.`;
   }
 }
+
+const ROUND_TRIP_UNAVAILABLE: Record<RoundTripUnavailable, string> = {
+  export: "PowerPoint did not hand over the slide's export",
+  comments:
+    "it has comments, and the updated copy that would replace it keeps no comment thread",
+  notes_unknown:
+    "PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose",
+};
 
 const CHART_REASONS: Record<ChartNotWritten, string> = {
   linked: "it comes from a workbook outside the presentation",
@@ -532,7 +541,10 @@ export function createPowerPointSubmissionExecutor({
           changes,
           new Set(deck.slides.map((slide) => slide.id)),
           deadline,
-          { fileIsCurrent: support.fileIsCurrent },
+          {
+            fileIsCurrent: support.fileIsCurrent,
+            presentationFile: support.presentationFile,
+          },
         );
       } catch {
         // Every slide without its dry run turns its changes into flags.

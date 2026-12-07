@@ -2137,8 +2137,8 @@ msgstr "Slide {position}: the copy may lack the slide's speaker notes and commen
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
-msgstr "Slide {position}: its comments and speaker notes may not come along to the copy."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
+#~ msgstr "Slide {position}: its comments and speaker notes may not come along to the copy."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2147,8 +2147,8 @@ msgstr "Slide {position}: comments on it may not come along to the copy."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
-msgstr "Slide {position}: its speaker notes may not come along to the copy."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
+#~ msgstr "Slide {position}: its speaker notes may not come along to the copy."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2204,6 +2204,16 @@ msgstr "Slide {position}: “{shape}” will overlap “{other}”."
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
 msgstr "Slide {position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
+msgstr "Slide {position} has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown"
+msgstr "Slide {position}: PowerPoint does not show whether it has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

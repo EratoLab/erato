@@ -279,20 +279,10 @@ export function powerpointWarningText(
       });
     }
     case "copy_risk":
-      return warning.comments && warning.notes
-        ? t({
-            id: "officeAddin.powerpoint.changes.warning.copyRiskBoth",
-            message: `Slide ${position}: its comments and speaker notes may not come along to the copy.`,
-          })
-        : warning.notes
-          ? t({
-              id: "officeAddin.powerpoint.changes.warning.copyRiskNotes",
-              message: `Slide ${position}: its speaker notes may not come along to the copy.`,
-            })
-          : t({
-              id: "officeAddin.powerpoint.changes.warning.copyRiskComments",
-              message: `Slide ${position}: comments on it may not come along to the copy.`,
-            });
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.copyRiskComments",
+        message: `Slide ${position}: comments on it may not come along to the copy.`,
+      });
     case "copy_links": {
       const { references } = warning;
       if (!references)
@@ -325,10 +315,24 @@ export function powerpointWarningText(
         message: `Slide ${position}: the mixed formatting of the speaker notes becomes one style.`,
       });
     case "round_trip_unavailable":
-      return t({
-        id: "officeAddin.powerpoint.changes.warning.roundTripUnavailable",
-        message: `Slide ${position}: PowerPoint did not hand over the slide, so its notes, chart data or hidden state are not changed from here.`,
-      });
+      switch (warning.reason) {
+        case "export":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripUnavailable",
+            message: `Slide ${position}: PowerPoint did not hand over the slide, so its notes, chart data or hidden state are not changed from here.`,
+          });
+        case "comments":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripComments",
+            message: `Slide ${position} has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here.`,
+          });
+        case "notes_unknown":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown",
+            message: `Slide ${position}: PowerPoint does not show whether it has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here.`,
+          });
+      }
+      break;
     case "chart_not_written": {
       const shape = quote(warning.shape);
       switch (warning.reason) {

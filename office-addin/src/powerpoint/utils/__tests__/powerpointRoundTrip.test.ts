@@ -152,9 +152,11 @@ function roundTripDeck(
       notes: ["Lead with the West."],
       charts: [PIPELINE],
     }),
-    [S3]: buildSlideExport({ sldId: 258, hidden: true }),
+    // An empty notes page: where exports may drop notes, only a notes page tells there are none.
+    [S3]: buildSlideExport({ sldId: 258, hidden: true, notes: [] }),
     [S4]: buildSlideExport({
       sldId: 259,
+      notes: [],
       charts: [{ ...PIPELINE, data: "linked" }],
     }),
   };
@@ -516,6 +518,7 @@ describe("set_chart_data through the slide round trip", () => {
     const days = Array.from({ length: 365 }, (_, i) => `Day ${i + 1}`);
     deck.slideExports![S2] = buildSlideExport({
       sldId: 257,
+      notes: [],
       charts: [
         {
           ...PIPELINE,
@@ -659,5 +662,220 @@ describe("links into a slide the round trip replaces", () => {
     expect(general.warnings).toContain(
       "Slide 3: links, zooms and custom shows elsewhere in the deck that lead to it will no longer reach it once its copy replaces it; the deck was not read to find them.",
     );
+  });
+});
+
+describe("what a round trip refuses, and what it keeps when the slide changes meanwhile", () => {
+  const PC = powerpointReadSupport(requirementsUpTo("1.10"), {
+    platform: "PC",
+    fileApi: true,
+  });
+
+  async function submitWith(
+    support: ReturnType<typeof powerpointReadSupport>,
+    deck: FakeDeck,
+    changes: unknown[],
+  ) {
+    const host = installFakePowerPoint(deck);
+    const answer = await createPowerPointSubmissionExecutor({
+      support,
+      readEnabled: () => true,
+      presentationName: () => "Board review",
+      identity: () => null,
+      mac: () => false,
+    })(
+      { intent: "Update the deck", changes },
+      { toolCallId: "refuse-1", messageId: "m1", chatId: "c1" },
+    );
+    return { host, answer };
+  }
+
+  it("takes at most three slides per call", async () => {
+    const { answer } = await submitChange(roundTripDeck(), [
+      { op: "hide_slide", slideId: S1 },
+      { op: "hide_slide", slideId: S2 },
+      { op: "unhide_slide", slideId: S3 },
+      { op: "hide_slide", slideId: S4 },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/3", "too_many_changes"]]);
+  });
+
+  it("reads an export without a notes page as notes unknown where exports may drop notes", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      charts: [PIPELINE],
+    });
+    const mac = await submitChange(deck, [{ op: "hide_slide", slideId: S2 }]);
+    expect(mac.answer).toMatchObject({
+      ok: false,
+      error:
+        "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand. Slide 2: PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose, so its notes, chart data or hidden state are flagged, not written.",
+      validationErrors: [{ path: "/changes/0", code: "not_writable" }],
+    });
+    expect(mac.host.writeSyncs).toEqual([]);
+
+    // Where exports are known to keep notes, the same export means the slide has none.
+    const pc = await submitWith(PC, deck, [{ op: "hide_slide", slideId: S2 }]);
+    expect(receiptOf(pc.answer).undo_steps).toBe(2);
+  });
+
+  it("keeps a slide with comments as it is, seen in its export or in the current file", async () => {
+    const commented = roundTripDeck();
+    commented.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      comments: true,
+    });
+    const exported = await submitChange(commented, [
+      { op: "hide_slide", slideId: S2 },
+    ]);
+    expect(exported.answer).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(
+        "Slide 2: it has comments, and the updated copy that would replace it keeps no comment thread, so its notes, chart data or hidden state are flagged, not written.",
+      ),
+    });
+    expect(exported.host.exports).toBe(1);
+
+    // The export drops the comments; the current file shows them.
+    const dropped = roundTripDeck();
+    const pkg = await EditablePackage.open(
+      buildPptx([256, 257, 258, 259].map((sldId) => ({ sldId, shapes: [] }))),
+    );
+    await pkg.addRelationship(
+      "ppt/slides/slide2.xml",
+      "http://schemas.microsoft.com/office/2018/10/relationships/comments",
+      "ppt/comments/modernComment_101_0.xml",
+    );
+    dropped.file = { bytes: await pkg.save() };
+    const file = await submitWith(PC, dropped, [
+      { op: "hide_slide", slideId: S2 },
+    ]);
+    expect(file.answer).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("Slide 2: it has comments"),
+    });
+
+    // Where the current file shows none, the card does not warn about comments.
+    const clean = roundTripDeck();
+    clean.file = {
+      bytes: buildPptx(
+        [256, 257, 258, 259].map((sldId) => ({ sldId, shapes: [] })),
+      ),
+    };
+    const quiet = await submitWith(PC, clean, [
+      { op: "hide_slide", slideId: S2 },
+    ]);
+    expect(receiptOf(quiet.answer).warnings.join(" ")).not.toContain(
+      "comments",
+    );
+  });
+
+  it("keeps the original and takes out the copy where the slide was edited while the change was written", async () => {
+    const deck = roundTripDeck();
+    const insert = deck.insertedSlides as (
+      base64: string,
+      options?: PowerPoint.InsertSlideOptions,
+    ) => FakeSlide[];
+    deck.insertedSlides = (base64, options) => {
+      // The user types on the slide between the write's first read and its copy check.
+      deck.slideExports![S2] = buildSlideExport({
+        sldId: 257,
+        title: "Typed meanwhile",
+        notes: ["Lead with the West."],
+        charts: [PIPELINE],
+      });
+      return insert(base64, options);
+    };
+    const { host, result } = await stageAndApply(deck, [
+      { op: "hide_slide", slideId: S2 },
+    ]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(BOARD);
+    expect(host.deletes).toHaveLength(1);
+    expect(host.deletes[0]).not.toBe(S2);
+    expect(host.writeSyncs).toEqual([["insert"], ["delete"]]);
+    expect(result).toMatchObject({
+      status: "partial",
+      undo_steps: 2,
+      left_out: [
+        "slide 2: hidden in the slide show not changed, as the slide was edited while the change was written, or PowerPoint did not hand it over again; the slide stays as it was: read it again before you change it",
+      ],
+    });
+    expect(result.replacedSlideIds).toBeUndefined();
+  });
+
+  it("swaps each slide in a sync of its own, so a failed final batch leaves no slide twice", async () => {
+    const deck = roundTripDeck();
+    deck.failWrite = "text";
+    const { host, receipt, result } = await stageAndApply(deck, [
+      { op: "unhide_slide", slideId: S3 },
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+      {
+        op: "replace_text",
+        slideId: S1,
+        shapeId: "2",
+        find: "Board",
+        replace: "Board review",
+        occurrence: null,
+      },
+    ]);
+    expect(receipt.undo_steps).toBe(5);
+    // Slide 3, then slide 2; the final batch with the text fails and lands nothing.
+    expect(host.writeSyncs).toEqual([
+      ["insert"],
+      ["delete"],
+      ["insert"],
+      ["tag", "tag", "delete"],
+    ]);
+    expect(result).toMatchObject({
+      reason: "host_error:final",
+      undo_steps: 4,
+      left_out: ["slide 1: text of “Title 1” not as intended"],
+    });
+    expect(deck.slides.map((slide) => slide.id)).not.toContain(S2);
+    expect(deck.slides.map((slide) => slide.id)).not.toContain(S3);
+    expect(deck.slides).toHaveLength(4);
+    expect(result.changed).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^slide 2: speaker notes changed; the slide was replaced/,
+        ),
+        expect.stringMatching(
+          /^slide 3: shown in the slide show again changed; the slide was replaced/,
+        ),
+      ]),
+    );
+    expect(Object.keys(result.replacedSlideIds ?? {}).sort()).toEqual(
+      [S2, S3].sort(),
+    );
+  });
+
+  it("says the old slide is still there, not that it was replaced, where the swap failed", async () => {
+    const deck = roundTripDeck();
+    deck.failWrite = "tag";
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    expect(deck.slides).toHaveLength(5);
+    expect(result).toMatchObject({
+      reason: "host_error:replace",
+      undo_steps: 1,
+      changed: [],
+      left_out: [
+        "slide 2: speaker notes written to its updated copy at slide 3, but the old slide is still there at slide 2",
+      ],
+    });
+    expect(result.replacedSlideIds).toBeUndefined();
   });
 });

@@ -71,8 +71,11 @@ import type {
 } from "./powerpointWriteGuard";
 
 const SAME_SIZE_PT = 1;
-/** Each costs an export, an insert and an undo step; more is better split into calls. */
-const MAX_ROUND_TRIP_SLIDES = 10;
+/**
+ * Each costs three exports, an insert and two undo steps, all inside the apply call's time; more
+ * is better split into calls, which also keeps what a failure leaves half done small.
+ */
+const MAX_ROUND_TRIP_SLIDES = 3;
 const MAX_TITLE_CHARACTERS = 120;
 const MAX_NAME_CHARACTERS = 60;
 
@@ -513,8 +516,8 @@ export type ValidationWarning =
       zone: string;
       key: string;
     }
-  /** What a slide's copy may not bring along, where the export cannot show it. */
-  | { kind: "copy_risk"; slideId: string; comments: boolean; notes: boolean }
+  /** Comments an export may drop, where no file was read to see them, may not come along. */
+  | { kind: "copy_risk"; slideId: string }
   /**
    * Links and zooms on other slides (by position) and custom shows that lead to a slide its copy
    * replaces; they lose it with the original. null where the current file was not read.
@@ -525,8 +528,12 @@ export type ValidationWarning =
       references: { slides: number[]; shows: string[] } | null;
     }
   | { kind: "notes_format"; slideId: string }
-  /** PowerPoint did not hand over the slide, so its round trip cannot be made. */
-  | { kind: "round_trip_unavailable"; slideId: string }
+  /** The slide's round trip is not made, so its changes stay flags. */
+  | {
+      kind: "round_trip_unavailable";
+      slideId: string;
+      reason: RoundTripUnavailable;
+    }
   | {
       kind: "chart_not_written";
       slideId: string;
@@ -536,6 +543,12 @@ export type ValidationWarning =
 
 /** Why a chart's data stays a flag, as the card says it. */
 export type ChartNotWritten = "linked" | "chart_type" | "formulas" | "layout";
+
+/**
+ * Why a slide is not replaced by a copy: PowerPoint did not hand over its export, it has comments
+ * (a copy keeps no comment thread), or its export has no notes page where exports may drop notes.
+ */
+export type RoundTripUnavailable = "export" | "comments" | "notes_unknown";
 
 const CHART_NOT_WRITTEN: Record<string, ChartNotWritten> = {
   chart_linked: "linked",
@@ -1065,13 +1078,26 @@ export function validatePowerPointChanges({
     };
     if (!roundTrip.supported) return flag(null);
     const check = roundTrips.get(slideId);
-    if (!check?.facts) {
+    // A copy keeps no comment thread, and where exports may drop notes, one without a notes page
+    // does not tell whether the slide has notes: such a slide stays as it is.
+    const unavailable: RoundTripUnavailable | null = !check?.facts
+      ? "export"
+      : check.facts.state.inventory.comments || check.fileComments
+        ? "comments"
+        : !roundTrip.exportKeepsNotes && !check.facts.state.hasNotesPage
+          ? "notes_unknown"
+          : null;
+    if (unavailable || !check?.facts) {
       if (
         !warnings.some(
           (w) => w.kind === "round_trip_unavailable" && w.slideId === slideId,
         )
       )
-        warnings.push({ kind: "round_trip_unavailable", slideId });
+        warnings.push({
+          kind: "round_trip_unavailable",
+          slideId,
+          reason: unavailable ?? "export",
+        });
       return flag(null);
     }
     const { state, charts } = check.facts;
@@ -1516,13 +1542,10 @@ export function validatePowerPointChanges({
         "invalid",
         `This slide's changes cannot be made together (${check.combined.message}): send them in separate calls.`,
       );
-    const notes =
-      !roundTrip.exportKeepsNotes &&
-      !check.facts.state.hasNotesPage &&
-      !own.some((op) => op.op === "set_notes");
-    const comments = !check.facts.state.inventory.comments;
-    if (notes || comments)
-      warnings.push({ kind: "copy_risk", slideId, comments, notes });
+    // Slides with comments stay flags; where no current file was read, comments an export drops
+    // are unseen.
+    if (check.fileComments === null)
+      warnings.push({ kind: "copy_risk", slideId });
     const { references } = check;
     const from = (references?.slides ?? []).flatMap(
       (sldId) => bySldId.get(sldId) ?? [],
