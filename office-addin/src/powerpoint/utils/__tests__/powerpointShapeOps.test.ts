@@ -92,10 +92,9 @@ describe("shape operations", () => {
       "on slide 2 add a text box “Preliminary figures”; delete “Divider” on slide 2; bring “Callout” on slide 2 to the front; move “Badge” on slide 2, turned to 45°",
     );
     expect(receipt.undo_steps).toBe(1);
-    // A deleted shape is named apart, so a facet can ask for it every time as for slides.
+    // A deleted shape is a plain change: it follows the user's choice, never asks every time.
     expect(receipt.approval_preview.actions).toEqual([
       "powerpoint.change_slides",
-      "powerpoint.delete_content",
     ]);
     expect(host.writeSyncs).toEqual([
       ["box", "rotation", "zorder", "shapeDelete", "addShape"],

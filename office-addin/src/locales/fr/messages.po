@@ -2141,6 +2141,16 @@ msgid "officeAddin.powerpoint.context.onDemandNoSelection"
 msgstr "Erato lit les diapositives une à une, uniquement quand votre demande en a besoin. Cette version de PowerPoint ne lui indique pas ce que vous avez sélectionné."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.agenda"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.reference"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Présentation"

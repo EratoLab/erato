@@ -43,8 +43,6 @@ export const POWERPOINT_CHANGE_ACTIONS = {
   change: "powerpoint.change_slides",
   delete: "powerpoint.delete_slides",
   replace: "powerpoint.replace_slides",
-  /** delete_shape, and table rows or columns deleted by edit_table_structure. */
-  deleteContent: "powerpoint.delete_content",
 } as const;
 
 /** The backend keeps no more validation issues of one call (MAX_VALIDATION_ISSUES). */
@@ -1076,25 +1074,16 @@ export function powerpointChangeActions(
   changes: readonly PowerPointChange[],
 ): string[] {
   const ops = new Set(changes.map((change) => change.op));
-  const deletesContent = (change: PowerPointChange) =>
-    change.op === "delete_shape" ||
-    (change.op === "edit_table_structure" &&
-      (change.action === "delete_rows" || change.action === "delete_columns"));
   return [
-    // A change of flags alone writes nothing, which is no delete or replacement either.
+    // A change of flags alone writes nothing: no delete or replacement, which a facet may ask
+    // for every time. Shape and table-row deletes are plain changes and follow the user's choice.
     ...(changes.length === 0 ||
     changes.some(
-      (change) =>
-        change.op !== "delete_slide" &&
-        change.op !== "replace_slide" &&
-        !deletesContent(change),
+      (change) => change.op !== "delete_slide" && change.op !== "replace_slide",
     )
       ? [POWERPOINT_CHANGE_ACTIONS.change]
       : []),
     ...(ops.has("delete_slide") ? [POWERPOINT_CHANGE_ACTIONS.delete] : []),
     ...(ops.has("replace_slide") ? [POWERPOINT_CHANGE_ACTIONS.replace] : []),
-    ...(changes.some(deletesContent)
-      ? [POWERPOINT_CHANGE_ACTIONS.deleteContent]
-      : []),
   ];
 }

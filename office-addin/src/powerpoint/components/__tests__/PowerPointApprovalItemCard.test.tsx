@@ -2,9 +2,13 @@ import { i18n } from "@lingui/core";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { PowerPointApplyOutcomeNote } from "../PowerPointApplyOutcomeNote";
 import { PowerPointApprovalItemCard } from "../PowerPointApprovalItemCard";
 
-import type { ApprovalItemCardProps } from "@erato/frontend/library";
+import type {
+  ApprovalItemCardProps,
+  ChainedApplyOutcomeNoteProps,
+} from "@erato/frontend/library";
 import type { ReactNode } from "react";
 
 const mockUseChatContext = vi.fn();
@@ -119,5 +123,132 @@ describe("PowerPointApprovalItemCard", () => {
     );
     expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
     expect(screen.getByTestId("generic-card")).toBeTruthy();
+  });
+});
+
+describe("PowerPointApplyOutcomeNote", () => {
+  const FLAG = {
+    from: "/changes/1",
+    slide: 2,
+    kind: "chart",
+    shape: "Revenue chart",
+    excerpt: "236.1",
+    proposed: "238.6",
+  };
+  const outcome = (
+    kind: "applied" | "not_applied",
+    toolName = "powerpoint_apply_changes",
+  ) =>
+    ({
+      callId: "call-submit.apply",
+      toolName,
+      submissionCallId: "call-submit",
+      title: "Change “Board review”",
+      state:
+        kind === "applied"
+          ? { kind, changed: 1, undoSteps: 1 }
+          : { kind, why: "denied" },
+    }) as ChainedApplyOutcomeNoteProps["outcome"];
+  const answer = (applyResult: Record<string, unknown> | null) =>
+    mockUseChatContext.mockReturnValue({
+      messages: {
+        answer: {
+          id: "answer",
+          role: "assistant",
+          content: [
+            {
+              content_type: "tool_use",
+              tool_call_id: "call-submit",
+              tool_name: "powerpoint_submit_changes",
+              status: "success",
+              input: {},
+              output: {
+                status: "success",
+                result: { status: "awaiting_user", flags: [FLAG] },
+              },
+            },
+            ...(applyResult
+              ? [
+                  {
+                    content_type: "tool_use",
+                    tool_call_id: "call-submit.apply",
+                    tool_name: "powerpoint_apply_changes",
+                    status: "success",
+                    input: {},
+                    output: { status: "success", result: applyResult },
+                  },
+                ]
+              : []),
+          ],
+        },
+      },
+    });
+
+  it("lists the result's flags, where the slides are now, and what the change left out of date", () => {
+    answer({
+      status: "applied",
+      flags: [{ ...FLAG, slide: 3 }],
+      dependents: [
+        {
+          slide: 1,
+          shape: "Agenda",
+          shapeId: "20",
+          kind: "agenda",
+          text: "Revenue | Order intake | Outlook",
+          why: "lists the slides in an order that no longer matches the presentation",
+        },
+        {
+          slide: 4,
+          shape: "Note",
+          shapeId: "21",
+          kind: "reference",
+          text: "slide 4",
+          why: "names slide 4, which is now slide 2",
+        },
+      ],
+    });
+    render(
+      <PowerPointApplyOutcomeNote
+        messageId="answer"
+        outcome={outcome("applied")}
+      />,
+    );
+    const items = screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(items).toEqual([
+      "Slide 3: Chart “Revenue chart” “236.1” → “238.6”",
+      "Slide 1: “Agenda” “Revenue | Order intake | Outlook”This list may no longer match the order of the slides.",
+      "Slide 4: “Note” “slide 4”This slide number may no longer lead to the right slide.",
+    ]);
+  });
+
+  it("falls back to the receipt's flags, and shows nothing for a change not made or another tool", () => {
+    answer({ status: "applied" });
+    const { unmount } = render(
+      <PowerPointApplyOutcomeNote
+        messageId="answer"
+        outcome={outcome("applied")}
+      />,
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Slide 2: Chart “Revenue chart” “236.1” → “238.6”",
+    );
+    unmount();
+    const denied = render(
+      <PowerPointApplyOutcomeNote
+        messageId="answer"
+        outcome={outcome("not_applied")}
+      />,
+    );
+    expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
+    denied.unmount();
+    render(
+      <PowerPointApplyOutcomeNote
+        messageId="answer"
+        outcome={outcome("applied", "word_apply_document_plan")}
+      />,
+    );
+    expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
   });
 });

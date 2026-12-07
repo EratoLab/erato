@@ -2412,6 +2412,7 @@ export const MessageContent = memo(function MessageContent({
                   <ChainedApplyOutcomeRow
                     key={`chained-outcome-${outcome.callId}`}
                     outcome={outcome}
+                    messageId={messageId}
                   />
                 ) : null,
               )}

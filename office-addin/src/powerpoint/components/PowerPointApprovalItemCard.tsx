@@ -52,6 +52,48 @@ export function receiptFlags(output: unknown): ShownFlag[] {
   });
 }
 
+interface ShownDependent {
+  slide: number;
+  shape: string;
+  kind: "agenda" | "reference";
+  text: string;
+}
+
+/** The agenda lines and slide references an apply's result says it left out of date. */
+export function resultDependents(output: unknown): ShownDependent[] {
+  const result = object(output) && object(output.result) ? output.result : null;
+  const items =
+    result && Array.isArray(result.dependents) ? result.dependents : [];
+  return items.flatMap((item): ShownDependent[] =>
+    object(item) &&
+    typeof item.slide === "number" &&
+    typeof item.shape === "string" &&
+    typeof item.text === "string" &&
+    (item.kind === "agenda" || item.kind === "reference")
+      ? [
+          {
+            slide: item.slide,
+            shape: item.shape,
+            kind: item.kind,
+            text: item.text,
+          },
+        ]
+      : [],
+  );
+}
+
+function dependentHint(kind: ShownDependent["kind"]): string {
+  return kind === "agenda"
+    ? t({
+        id: "officeAddin.powerpoint.dependents.agenda",
+        message: "This list may no longer match the order of the slides.",
+      })
+    : t({
+        id: "officeAddin.powerpoint.dependents.reference",
+        message: "This slide number may no longer lead to the right slide.",
+      });
+}
+
 function targetLabel(target: PowerPointFlagTarget): string {
   switch (target) {
     case "speaker_notes":
@@ -124,21 +166,24 @@ function targetLabel(target: PowerPointFlagTarget): string {
 
 const shorten = (value: string) => cap(value, MAX_SHOWN_CHARACTERS);
 
-function where(flag: ShownFlag): string {
-  const label = targetLabel(flag.kind);
-  const named = flag.shape ? `${label} “${flag.shape}”` : label;
-  if (flag.slide === undefined) return named;
-  const slide = flag.slide;
-  return t({
+const onSlide = (slide: number, named: string) =>
+  t({
     id: "officeAddin.powerpoint.flags.onSlide",
     message: `Slide ${slide}: ${named}`,
   });
+
+function where(flag: ShownFlag): string {
+  const label = targetLabel(flag.kind);
+  const named = flag.shape ? `${label} “${flag.shape}”` : label;
+  return flag.slide === undefined ? named : onSlide(flag.slide, named);
 }
 
 export function PowerPointCheckThis({
   flags,
+  dependents = [],
 }: {
   flags: readonly ShownFlag[];
+  dependents?: readonly ShownDependent[];
 }) {
   return (
     <div
@@ -164,6 +209,19 @@ export function PowerPointCheckThis({
             {flag.reason ? (
               <span className="block text-xs">{shorten(flag.reason)}</span>
             ) : null}
+          </li>
+        ))}
+        {dependents.map((item, i) => (
+          <li
+            key={`dependent-${i}`}
+            dir="auto"
+            className="[overflow-wrap:anywhere]"
+          >
+            <span className="text-theme-fg-primary">
+              {onSlide(item.slide, `“${item.shape}”`)}
+            </span>
+            <span>{` “${shorten(item.text)}”`}</span>
+            <span className="block text-xs">{dependentHint(item.kind)}</span>
           </li>
         ))}
       </ul>

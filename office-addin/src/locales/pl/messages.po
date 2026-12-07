@@ -2141,6 +2141,16 @@ msgid "officeAddin.powerpoint.context.onDemandNoSelection"
 msgstr "Erato odczytuje slajdy pojedynczo, tylko gdy Twoja prośba ich wymaga. Ta wersja PowerPointa nie przekazuje, co zaznaczono."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.agenda"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.reference"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Prezentacja"

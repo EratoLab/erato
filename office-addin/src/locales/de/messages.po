@@ -2141,6 +2141,16 @@ msgid "officeAddin.powerpoint.context.onDemandNoSelection"
 msgstr "Erato liest Folien einzeln und nur, wenn Ihre Anfrage sie braucht. Diese PowerPoint-Version teilt Erato nicht mit, was Sie ausgewählt haben."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.agenda"
+msgstr "Diese Liste passt womöglich nicht mehr zur Reihenfolge der Folien."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.reference"
+msgstr "Diese Foliennummer führt womöglich nicht mehr zur richtigen Folie."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Präsentation"

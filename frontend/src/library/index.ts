@@ -710,6 +710,7 @@ export {
   type HostCardCodeBlockProps,
   type ApprovalItemCardProps,
   type ApprovalItemDecisionExtras,
+  type ChainedApplyOutcomeNoteProps,
   type ChatAddMenuExtraContentProps,
   type AddinStartViewProps,
   type AddinChatAccess,

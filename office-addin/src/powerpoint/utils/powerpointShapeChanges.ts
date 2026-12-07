@@ -1642,7 +1642,11 @@ function placeShape(
   shape: LiveShape,
   ctx: ShapeCheckContext,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
-  resolve: (shapeId: string, path: string) => LiveShape | null,
+  resolve: (
+    shapeId: string,
+    path: string,
+    inGroup?: boolean,
+  ) => LiveShape | null,
   ok: () => boolean,
 ): ShapeDraftOp | null {
   const path = `/changes/${index}`;
