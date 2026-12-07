@@ -178,11 +178,14 @@ const clip = (text: string) =>
 /** A call whose every change is a flag stages nothing: the flags come back for the model to name. */
 function nothingWritable(
   flags: readonly PowerPointFlag[],
+  reasons: readonly string[],
 ): ClientToolExecutionResult {
   return {
     ok: false,
-    error:
+    error: [
       "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand.",
+      ...reasons,
+    ].join(" "),
     validationErrors: flags.map((flag) => {
       const where = [
         ...(flag.position !== null ? [`slide ${flag.position}`] : []),
@@ -559,7 +562,21 @@ export function createPowerPointSubmissionExecutor({
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides, flags } = validated;
-    if (ops.length === 0) return nothingWritable(flags);
+    if (ops.length === 0)
+      return nothingWritable(
+        flags,
+        warnings.flatMap((warning) =>
+          warning.kind === "chart_not_written" ||
+          warning.kind === "round_trip_unavailable"
+            ? [
+                powerpointModelWarning(
+                  warning,
+                  deck.slides.findIndex(({ id }) => id === warning.slideId) + 1,
+                ),
+              ]
+            : [],
+        ),
+      );
     if (!support.exportKeepsNotes)
       for (const op of ops)
         if (op.op === "duplicate_slide")

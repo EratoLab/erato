@@ -486,7 +486,7 @@ describe("set_chart_data through the slide round trip", () => {
     expect(result.status).toBe("applied");
   });
 
-  it("flags a linked chart, refused when nothing else is written", async () => {
+  it("flags a linked chart and says why, refused when nothing else is written", async () => {
     const deck = roundTripDeck();
     const { answer, host } = await submitChange(deck, [
       {
@@ -498,6 +498,8 @@ describe("set_chart_data through the slide round trip", () => {
     ]);
     expect(answer).toMatchObject({
       ok: false,
+      error:
+        "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand. Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
       validationErrors: [
         {
           path: "/changes/0",
