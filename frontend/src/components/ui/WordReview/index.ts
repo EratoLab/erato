@@ -23,6 +23,7 @@ export {
 export { WordNativeBlockPreview } from "./WordNativeBlockPreview";
 export {
   WordCheckFirst,
+  WordCheckThis,
   WordDisclosure,
   WordReviewCard,
   WordReviewDetailsToggle,

@@ -15,6 +15,7 @@ import {
   wordReadableStyles,
 } from "./wordAuthoringReadData";
 import { wordBlockIndex } from "./wordDocumentOutline";
+import { wordReadableObjects } from "./wordFieldTypes";
 import {
   WORD_READ_ONLY_FIELDS,
   wordReadRefusedByIssue,
@@ -100,7 +101,7 @@ export function wordTargetInventory(
       detail: { ...wordReadableSourceBlock(block) },
     };
     targets.push(parent);
-    children(parent, block.objects);
+    children(parent, wordReadableObjects(block.objects));
   }
   if (snapshot.fullDocument) {
     for (const story of snapshot.stories ?? []) {
@@ -134,7 +135,13 @@ export function wordTargetInventory(
                 ).some((r) => r.getAttributeNS(W, "id") === nativeId);
               })
               .map((b) => ({ ref: b.ref, text: b.text }));
-      const detail = wordSourceDetails(xml, `story_${story.id}`);
+      const details = wordSourceDetails(xml, `story_${story.id}`);
+      const detail = {
+        ...details,
+        ...(details.objects
+          ? { objects: wordReadableObjects(details.objects) }
+          : {}),
+      };
       const parent: WordScopeTarget = {
         ref: `story_${story.id}`,
         kind: story.type,

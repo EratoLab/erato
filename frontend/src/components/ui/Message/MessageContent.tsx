@@ -60,7 +60,10 @@ import {
   WORD_PLAN_FENCE,
   WORD_REPLACE_FENCE,
 } from "@/lib/wordReview/wordHistoryNames";
-import { isAcceptedWordSubmission } from "@/lib/wordReview/wordHistoryParts";
+import {
+  isAcceptedWordSubmission,
+  wordNothingToApplyReceipt,
+} from "@/lib/wordReview/wordHistoryParts";
 import { useOptionalChatSession } from "@/providers/ChatProvider";
 import {
   useMessageTextActionsFeature,
@@ -400,6 +403,11 @@ const loadWordHistoryCards = () =>
 const WordHistoryPlanCard = React.lazy(() =>
   loadWordHistoryCards().then((module) => ({
     default: module.WordHistoryPlanCard,
+  })),
+);
+const WordNothingToApplyNotice = React.lazy(() =>
+  loadWordHistoryCards().then((module) => ({
+    default: module.WordNothingToApplyNotice,
   })),
 );
 const WordHistoryFenceCard = React.lazy(() =>
@@ -1555,6 +1563,11 @@ export const MessageContent = memo(function MessageContent({
     !!wordHistory && messageContent.some(isWordSubmitPlanPart);
   const foldsWordPlan =
     showsWordPlan && messageContent.some(isAcceptedWordSubmission);
+  // A Word change whose every part the user makes by hand lists them, in the pane and outside it.
+  const nothingToApply = React.useMemo(
+    () => !!wordNothingToApplyReceipt(messageContent),
+    [messageContent],
+  );
   const wordHistoryRendering = React.useMemo(
     () => wordHistory && { ...wordHistory, planAccepted: foldsWordPlan },
     [wordHistory, foldsWordPlan],
@@ -2611,6 +2624,11 @@ export const MessageContent = memo(function MessageContent({
             documentName={wordHistory.documentName}
             isStreaming={isStreaming}
           />
+        </React.Suspense>
+      )}
+      {nothingToApply && (
+        <React.Suspense fallback={null}>
+          <WordNothingToApplyNotice content={messageContent} />
         </React.Suspense>
       )}
       {tasksWaitingElsewhere.map((task) => (

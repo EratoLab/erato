@@ -421,7 +421,10 @@ export function wordFieldUpdateText(fields: {
         }),
       })
     : "";
-  const types = fields.stale.join(", ");
+  // A table of figures is a TOC field to Word; "TOF" is only the add-in's name for it.
+  const types = [
+    ...new Set(fields.stale.map((type) => (type === "TOF" ? "TOC" : type))),
+  ].join(", ");
   const stale = types
     ? t({
         id: "officeAddin.word.authoring.fieldsToUpdate",

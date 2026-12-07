@@ -693,7 +693,7 @@ describe("sparse changes after a complete read under Track Changes", () => {
     vi.unstubAllGlobals();
   });
 
-  it("refuses a change Track Changes cannot record and accepts a reword", async () => {
+  it("stages nothing for a change Track Changes cannot record and accepts a reword", async () => {
     const host = installWordOoxmlHost(realisticWordPackageXml(), {
       profile: "word-pc-16.0.20326",
       trackChanges: true,
@@ -711,8 +711,8 @@ describe("sparse changes after a complete read under Track Changes", () => {
         ],
       }),
     ).toMatchObject({
-      ok: false,
-      validationErrors: [expect.objectContaining({ code: "not-writable" })],
+      ok: true,
+      result: { nothing_to_apply: true },
     });
     const status = s.snapshot.blocks.find((b) => b.text.startsWith("Status"))!;
     expect(

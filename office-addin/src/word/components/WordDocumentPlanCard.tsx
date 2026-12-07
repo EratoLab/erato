@@ -7,6 +7,7 @@ import {
   useConversationSelector,
   useHostArtifact,
   useWordMessageLineage,
+  WordCheckThis,
   WordPartsReview,
   wordPartsReorderingText,
   wordPartsTitleText,
@@ -665,11 +666,18 @@ export function WordDocumentPlanCard({
           review.documentPlanDiagnostic,
         )
       : undefined;
+  // After a reload the pane has no review of the change, only where it stands; once it ran, what
+  // was not staged is still the user's to do.
   if (chainedState && idle)
     return (
-      <p className="word-review__hint" data-testid="word-chained-status">
-        {wordChainedApplyText(chainedState)}
-      </p>
+      <>
+        <p className="word-review__hint" data-testid="word-chained-status">
+          {wordChainedApplyText(chainedState)}
+        </p>
+        {chainedState.kind === "done" && flags.length > 0 && (
+          <WordCheckThis flags={flags} />
+        )}
+      </>
     );
   // A change in parts keeps its rows while the turn winds down; Apply waits for its end.
   if (generating && !parts)

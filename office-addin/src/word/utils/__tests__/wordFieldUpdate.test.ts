@@ -195,6 +195,45 @@ describe("which edits count as structural", () => {
     expect(retitle("Rollout")).toEqual([]);
   });
 
+  it("names the references when a bookmark's text changes in place", () => {
+    const s = readySnapshot(
+      packageXml(
+        [
+          `<w:p><w:bookmarkStart w:id="7" w:name="_Ref500"/><w:r><w:t>Pilot rollout plan</w:t></w:r><w:bookmarkEnd w:id="7"/></w:p>`,
+          `<w:p><w:r><w:t xml:space="preserve">As set out in </w:t></w:r>${field("REF _Ref500 \\h", "Pilot rollout plan")}</w:p>`,
+        ].join(""),
+      ),
+    );
+    expect(
+      wordPlanStaleFieldTypes(
+        planOf(s, [
+          {
+            kind: "replace",
+            source: ["b1"],
+            blocks: [
+              {
+                id: "b1",
+                type: "native-edit",
+                sourceRef: "b1",
+                text: "",
+                edits: [
+                  {
+                    kind: "bookmark",
+                    target: "bookmark-1",
+                    operation: "update",
+                    text: "Regional rollout plan",
+                  },
+                ],
+              },
+            ],
+          },
+          { kind: "keep", source: ["b2"] },
+        ]),
+        s,
+      ),
+    ).toEqual(["REF"]);
+  });
+
   it("names a cross-reference a footnote adds as one the update cannot reach", () => {
     const s = readySnapshot(packageXml(paragraph("Intro")));
     expect(

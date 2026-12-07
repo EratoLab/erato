@@ -990,7 +990,7 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
     ).toBe(true);
   });
 
-  it("flags at submission what Track Changes cannot record, and refuses a plan with nothing else", async () => {
+  it("flags at submission what Track Changes cannot record, and stages nothing for a plan with nothing else", async () => {
     install();
     const snapshot = await capture();
     const session = new WordDocumentReadSession();
@@ -999,16 +999,15 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
     expect(read.ok).toBe(true);
     const submit = createWordDocumentSubmissionExecutor(session);
     const plan = { ...withSection(snapshot), readToken: snapshot.readToken! };
-    const rejected = await submit(plan, { ...context, toolCallId: "plan-1" });
-    expect(rejected).toMatchObject({
-      ok: false,
-      validationErrors: [
-        expect.objectContaining({
-          code: "not-writable",
-          message: expect.stringContaining("(tracked-change)"),
-        }),
-      ],
+    const nothing = await submit(plan, { ...context, toolCallId: "plan-1" });
+    expect(nothing).toMatchObject({
+      ok: true,
+      result: {
+        nothing_to_apply: true,
+        flags: [expect.objectContaining({ kind: "tracked-change" })],
+      },
     });
+    expect(nothing.ok && nothing.result).not.toHaveProperty("draft_id");
     const accepted = await submit(
       {
         ...planOf(snapshot, {
@@ -1147,12 +1146,14 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
     );
     expect(staged.ok, JSON.stringify(staged)).toBe(true);
     const receipt = (staged as { result: Record<string, unknown> }).result;
+    // A restyle keeps the words, so the flag names the passage and proposes no text.
     expect(receipt.flags).toEqual([
-      expect.objectContaining({
+      {
         kind: "tracked-change",
         ref: refOf(read, QUESTIONS),
-        proposed: QUESTIONS,
-      }),
+        old: QUESTIONS,
+        change: "replace",
+      },
     ]);
     const kept = parseWordDocumentPlan(JSON.stringify(receipt.plan))!;
     expect(kept.entries).toContainEqual({

@@ -9,11 +9,12 @@ import {
   paragraph,
   readySnapshot,
 } from "../../../test/mocks/word/authoringFixtures";
+import { wordReadableSourceBlock } from "../wordAuthoringReadData";
 import {
   guardWordDocumentPlan,
   wordCrossReferenceIssues,
   wordFieldType,
-  wordGuardRefusal,
+  wordGuardOutcome,
   wordSourceHazards,
 } from "../wordWriteGuard";
 
@@ -146,9 +147,9 @@ describe("the Word write guard", () => {
       {
         kind: "field-result",
         ref: "b2",
-        target: "field-1",
+        object: "field-1",
         field: "REF",
-        excerpt: "4.2",
+        old: "4.2",
         proposed: "See section 3.2 for the rollout.",
       },
     ]);
@@ -158,7 +159,7 @@ describe("the Word write guard", () => {
       plan.entries[2],
     ]);
     expect(validateWordDocumentPlan(staged, snapshot)).toBeNull();
-    expect(wordGuardRefusal(staged, snapshot, flags)).toBeNull();
+    expect(wordGuardOutcome(staged, snapshot, flags)).toBeNull();
   });
 
   it("drops a typed field result but lets an instruction change through", () => {
@@ -189,9 +190,13 @@ describe("the Word write guard", () => {
       { kind: "field-result", field: "REF", proposed: "3.2" },
     ]);
     expect(typed.plan.entries).toEqual([{ kind: "keep", source: ["b1"] }]);
-    expect(wordGuardRefusal(typed.plan, snapshot, typed.flags)).toMatchObject({
-      ok: false,
-      validationErrors: [{ code: "not-writable" }],
+    // Nothing left to stage is no failed attempt: the receipt says so and lists what was proposed.
+    expect(wordGuardOutcome(typed.plan, snapshot, typed.flags)).toMatchObject({
+      ok: true,
+      result: {
+        nothing_to_apply: true,
+        flags: [{ kind: "field-result", field: "REF", proposed: "3.2" }],
+      },
     });
     const recoded = guardWordDocumentPlan(
       edit([
@@ -283,7 +288,7 @@ describe("the Word write guard", () => {
       {
         kind: "revision",
         ref: "b2",
-        excerpt: "Budget is approved for 2027",
+        old: "Budget is approved for 2027",
         proposed: "Budget is approved.",
       },
       { kind: "revision", ref: "b4", change: "delete" },
@@ -331,13 +336,13 @@ describe("the Word write guard", () => {
         snapshot,
       ).flags,
     ).toMatchObject([
-      { kind: "locked-control", target: "control-1", proposed: "C-2001" },
+      { kind: "locked-control", object: "control-1", proposed: "C-2001" },
     ]);
     const retyped = planOf(snapshot, [
       { kind: "replace", source: ["b1"], blocks: [text("n1", "C-2001")] },
     ]);
     expect(guardWordDocumentPlan(retyped, snapshot).flags).toMatchObject([
-      { kind: "locked-control", excerpt: "Contract number" },
+      { kind: "locked-control", old: "Contract number" },
     ]);
   });
 
@@ -372,7 +377,7 @@ describe("the Word write guard", () => {
         chart,
       ).flags,
     ).toMatchObject([
-      { kind: "chart", target: "drawing-1", excerpt: "Revenue by quarter" },
+      { kind: "chart", object: "drawing-1", old: "Revenue by quarter" },
     ]);
     const picture = handSnapshot(
       `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><wp:docPr id="2" name="Picture 2" descr="Q3 revenue 236.1"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
@@ -388,7 +393,7 @@ describe("the Word write guard", () => {
         picture,
       ).flags;
     expect(alt("Q3 revenue 238.6")).toMatchObject([
-      { kind: "chart", target: "image-1", proposed: "Q3 revenue 238.6" },
+      { kind: "chart", object: "image-1", proposed: "Q3 revenue 238.6" },
     ]);
     expect(alt("Revenue 236.1 in Q3")).toEqual([]);
   });
@@ -458,6 +463,148 @@ describe("field results kept as fields", () => {
       expect.objectContaining({ kind: "field-result", field: "REF" }),
     ]);
     expect(plan.entries).toEqual([{ kind: "keep", source: ["b1"] }]);
+  });
+});
+
+describe("a field result retyped through a deletion", () => {
+  const referencing = `<w:p><w:r><w:t xml:space="preserve">See section </w:t></w:r>${field("REF _Ref101 \\r \\h", "4.2")}<w:r><w:t xml:space="preserve"> on page </w:t></w:r>${field("PAGEREF _Ref101 \\h", "7")}<w:r><w:t xml:space="preserve"> for the rollout.</w:t></w:r></w:p>`;
+  const target = `<w:p><w:bookmarkStart w:id="1" w:name="_Ref101"/><w:r><w:t>Rollout</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>`;
+  const snapshot = () => snapshotOf(paragraph("Intro"), referencing, target);
+  const retyped = "See section 4.2 on page 7 for the full rollout.";
+
+  it("keeps a deleted paragraph whose cross-references a new paragraph types out, and leaves the new one out", () => {
+    const s = snapshot();
+    const plan = planOf(
+      s,
+      [
+        { kind: "keep", source: ["b1"] },
+        {
+          kind: "insert",
+          contextRefs: ["b1"],
+          blocks: [text("n1", retyped)],
+        },
+        { kind: "keep", source: ["b3"] },
+      ],
+      [{ source: ["b2"], reason: "Replaced." }],
+    );
+    expect(validateWordDocumentPlan(plan, s)).toBeNull();
+    const { plan: staged, flags } = guardWordDocumentPlan(plan, s);
+    expect(flags).toEqual([
+      expect.objectContaining({
+        kind: "field-result",
+        ref: "b2",
+        field: "REF",
+        old: "4.2",
+        proposed: retyped,
+      }),
+      expect.objectContaining({ kind: "field-result", field: "PAGEREF" }),
+    ]);
+    expect(staged.deleted).toEqual([]);
+    expect(staged.entries).toEqual([
+      { kind: "keep", source: ["b1"] },
+      { kind: "keep", source: ["b2"] },
+      { kind: "keep", source: ["b3"] },
+    ]);
+    expect(wordGuardOutcome(staged, s, flags)).toMatchObject({
+      ok: true,
+      result: { nothing_to_apply: true },
+    });
+  });
+
+  it("leaves out only the retyping paragraph of a replacement and stages the rest", () => {
+    const s = snapshot();
+    const plan = planOf(
+      s,
+      [
+        {
+          kind: "replace",
+          source: ["b1"],
+          blocks: [text("n1", "Opening"), text("n2", retyped)],
+        },
+        { kind: "keep", source: ["b3"] },
+      ],
+      [{ source: ["b2"], reason: "Merged." }],
+    );
+    const { plan: staged, flags } = guardWordDocumentPlan(plan, s);
+    expect(flags.map((f) => f.field)).toEqual(["REF", "PAGEREF"]);
+    expect(staged.entries).toEqual([
+      {
+        kind: "replace",
+        source: ["b1"],
+        blocks: [text("n1", "Opening")],
+      },
+      { kind: "keep", source: ["b2"] },
+      { kind: "keep", source: ["b3"] },
+    ]);
+    expect(staged.deleted).toEqual([]);
+    expect(validateWordDocumentPlan(staged, s)).toBeNull();
+    expect(wordGuardOutcome(staged, s, flags)).toBeNull();
+  });
+
+  it("lets a paragraph with cross-references go, and lets new text that keeps them as fields through", () => {
+    const s = snapshot();
+    const deletion = planOf(
+      s,
+      [
+        { kind: "replace", source: ["b1"], blocks: [text("n1", "Opening")] },
+        { kind: "keep", source: ["b3"] },
+      ],
+      [{ source: ["b2"], reason: "Not needed." }],
+    );
+    expect(guardWordDocumentPlan(deletion, s)).toEqual({
+      plan: deletion,
+      flags: [],
+    });
+    const moved = planOf(
+      s,
+      [
+        { kind: "keep", source: ["b1"] },
+        { kind: "keep", source: ["b3"] },
+        {
+          kind: "insert",
+          contextRefs: ["b3"],
+          blocks: [
+            {
+              id: "n1",
+              type: "paragraph",
+              text: retyped,
+              runs: [
+                { text: "See section " },
+                { text: "4.2", field: { instruction: "REF _Ref101 \\r \\h" } },
+                { text: " on page " },
+                { text: "7", field: { instruction: "PAGEREF _Ref101 \\h" } },
+                { text: " for the full rollout." },
+              ],
+            },
+          ],
+        },
+      ],
+      [{ source: ["b2"], reason: "Moved." }],
+    );
+    expect(guardWordDocumentPlan(moved, s).flags).toEqual([]);
+  });
+});
+
+describe("what the read marks as computed", () => {
+  it("marks a cross-reference's result read-only and leaves a hyperlink's", () => {
+    const s = snapshotOf(
+      crossReference,
+      `<w:p>${field('HYPERLINK "https://example.test"', "Example")}</w:p>`,
+    );
+    expect(wordReadableSourceBlock(s.blocks[0]).objects).toEqual([
+      expect.objectContaining({
+        kind: "field",
+        target: "field-1",
+        text: "4.2",
+        computed: true,
+      }),
+    ]);
+    expect(wordReadableSourceBlock(s.blocks[1]).objects).toEqual([
+      expect.not.objectContaining({ computed: true }),
+    ]);
+    expect(s.blocks[0].objects).toEqual([
+      expect.not.objectContaining({ computed: true }),
+    ]);
   });
 });
 

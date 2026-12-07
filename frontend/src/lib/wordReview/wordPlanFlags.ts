@@ -23,16 +23,20 @@ export const WORD_PLAN_FLAG_CHANGES = [
 ] as const;
 export type WordPlanFlagChange = (typeof WORD_PLAN_FLAG_CHANGES)[number];
 
+/**
+ * `old` and `proposed` mean what they mean in PowerPoint's flags; `kind` is what PowerPoint calls
+ * `target`, as Word's kinds also name why a change is held (tracked-change, host-unsupported).
+ */
 export interface WordPlanFlag {
   kind: WordPlanFlagKind;
   /** The source block, story (`story_<id>`) or section the change was meant for. */
   ref: string;
   /** The object inside it, such as `field-2`. */
-  target?: string;
+  object?: string;
   /** A field's type, such as TOC or REF. */
   field?: string;
-  /** What the target shows now, shortened. */
-  excerpt?: string;
+  /** What is there now, shortened. */
+  old?: string;
   /** What the change would have done; a replacement when absent. */
   change?: WordPlanFlagChange;
   /** The value the model proposed, shortened. */
@@ -53,6 +57,12 @@ const shortText = (value: unknown, max: number) =>
     ? wordFlagText(value, max)
     : undefined;
 
+/** A submission receipt whose every change became a flag: it staged nothing and no card applies it. */
+export const isWordNothingToApply = (result: unknown): boolean =>
+  typeof result === "object" &&
+  result !== null &&
+  (result as { nothing_to_apply?: unknown }).nothing_to_apply === true;
+
 /** The flags of a submission receipt; anything malformed is left out. */
 export function wordPlanFlagsOf(result: unknown): WordPlanFlag[] {
   if (typeof result !== "object" || result === null) return [];
@@ -66,9 +76,9 @@ export function wordPlanFlagsOf(result: unknown): WordPlanFlag[] {
       typeof flag.ref !== "string"
     )
       return [];
-    const target = shortText(flag.target, 40);
+    const object = shortText(flag.object, 40);
     const field = shortText(flag.field, 20);
-    const excerpt = shortText(flag.excerpt, MAX_WORD_PLAN_FLAG_EXCERPT);
+    const old = shortText(flag.old, MAX_WORD_PLAN_FLAG_EXCERPT);
     const proposed = shortText(flag.proposed, MAX_WORD_PLAN_FLAG_PROPOSED);
     const change = (WORD_PLAN_FLAG_CHANGES as readonly unknown[]).includes(
       flag.change,
@@ -79,9 +89,9 @@ export function wordPlanFlagsOf(result: unknown): WordPlanFlag[] {
       {
         kind: flag.kind as WordPlanFlagKind,
         ref: flag.ref,
-        ...(target ? { target } : {}),
+        ...(object ? { object } : {}),
         ...(field ? { field } : {}),
-        ...(excerpt ? { excerpt } : {}),
+        ...(old ? { old } : {}),
         ...(change ? { change } : {}),
         ...(proposed ? { proposed } : {}),
       },

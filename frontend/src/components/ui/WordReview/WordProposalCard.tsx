@@ -99,6 +99,8 @@ export function WordProposalCard({
   );
   const status = adapter?.status;
   const collapsed = !!status?.collapsed;
+  // What was not staged is the user's to do, so it stays in view when the card folds.
+  const checkThis = flags?.length ? <WordCheckThis flags={flags} /> : null;
   return (
     <WordReviewCard
       cardRef={cardRef}
@@ -112,7 +114,16 @@ export function WordProposalCard({
       testId={testId}
       collapsed={collapsed}
       detailsId={detailsId}
-      receipt={status?.receipt}
+      receipt={
+        checkThis ? (
+          <>
+            {status?.receipt}
+            {checkThis}
+          </>
+        ) : (
+          status?.receipt
+        )
+      }
       status={status?.alert}
       trailing={status?.trailing}
       footer={
@@ -155,7 +166,7 @@ export function WordProposalCard({
           />
         ))}
       {notInProposal && <WordNotChangedLine names={notInProposal} />}
-      {flags && !collapsed && <WordCheckThis flags={flags} />}
+      {!collapsed && checkThis}
       {status?.notice}
     </WordReviewCard>
   );

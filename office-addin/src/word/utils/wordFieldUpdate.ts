@@ -152,7 +152,11 @@ export function wordPlanStaleFields(
         (entry.kind === "replace" &&
           (entry.source.length !== entry.blocks.length ||
             entry.blocks.some(
-              (block, i) => !sameShape(sources.get(entry.source[i]), block),
+              (block, i) =>
+                !sameShape(sources.get(entry.source[i]), block) ||
+                // A REF or TOC shows a bookmark's text, so a bookmark edited in place counts too.
+                (block.type === "native-edit" &&
+                  block.edits.some((edit) => edit.kind === "bookmark")),
             ))),
     );
   const inStoryXml = structural
@@ -202,7 +206,7 @@ export function wordStaleFieldFlags(
       kind: "field-update",
       ref: holder?.ref ?? "",
       field,
-      ...(text ? { excerpt: text } : {}),
+      ...(text ? { old: text } : {}),
     };
   });
 }

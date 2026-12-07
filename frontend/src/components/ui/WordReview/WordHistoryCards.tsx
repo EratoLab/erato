@@ -26,6 +26,8 @@ import {
   WORD_PLAN_FENCE,
   WORD_REPLACE_FENCE,
 } from "@/lib/wordReview/wordHistoryNames";
+import { wordNothingToApplyReceipt } from "@/lib/wordReview/wordHistoryParts";
+import { wordPlanFlagsOf } from "@/lib/wordReview/wordPlanFlags";
 import {
   parseWordKeptItems,
   wordSelectionReplyOriginal,
@@ -37,7 +39,11 @@ import {
   WordProposalCard,
   WordProposalReadOnlyFooter,
 } from "./WordProposalCard";
-import { WordReviewCard, WordReviewHeader } from "./WordReviewCardParts";
+import {
+  WordCheckThis,
+  WordReviewCard,
+  WordReviewHeader,
+} from "./WordReviewCardParts";
 import { useWordMessageLineage } from "./useWordHistoryMessage";
 import { wordKeptMarkersLabelled } from "./wordKeptMarkerLabels";
 
@@ -51,6 +57,19 @@ function useKeyed<T>(key: string, compute: () => T): T {
   const cache = useRef<{ key: string; value: T } | null>(null);
   if (cache.current?.key !== key) cache.current = { key, value: compute() };
   return cache.current.value;
+}
+
+/** What a change whose every part Word computes or owns left for the user to make in Word. */
+export function WordNothingToApplyNotice({
+  content,
+}: {
+  content: readonly ContentPart[];
+}) {
+  const flags = useMemo(
+    () => wordPlanFlagsOf(wordNothingToApplyReceipt(content)),
+    [content],
+  );
+  return <WordCheckThis flags={flags} />;
 }
 
 /**
@@ -88,7 +107,13 @@ export function WordHistoryPlanCard({
         flags={proposal.flags}
       />
     );
-  if (isStreaming || !content.some(isRejectedWordSubmission)) return null;
+  // A change whose every part is the user's to make is listed by its own notice.
+  if (
+    isStreaming ||
+    !content.some(isRejectedWordSubmission) ||
+    wordNothingToApplyReceipt(content)
+  )
+    return null;
   return (
     <p
       className="my-2 text-sm text-theme-fg-muted"

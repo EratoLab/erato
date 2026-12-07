@@ -267,9 +267,9 @@ export function WordCheckFirst({
 
 const STORY_REF = /^story_(header|footer|footnote|endnote|comment)?/;
 
-/** Where a flag points, in words: its excerpt, a story's kind or a generic place, never a ref. */
+/** Where a flag points, in words: what is there now, a story's kind or a generic place, never a ref. */
 function wordPlanFlagPlace(flag: WordPlanFlag): string {
-  if (flag.excerpt) return `“${flag.excerpt}”`;
+  if (flag.old) return `“${flag.old}”`;
   const story = STORY_REF.exec(flag.ref);
   if (story)
     return story[1]
@@ -296,7 +296,8 @@ function wordPlanFlagPlace(flag: WordPlanFlag): string {
 
 export function wordPlanFlagLabel(flag: WordPlanFlag): string {
   const where = wordPlanFlagPlace(flag);
-  const field = flag.field ?? "";
+  // A table of figures is a TOC field to Word; "TOF" is only the add-in's name for it.
+  const field = flag.field === "TOF" ? "TOC" : (flag.field ?? "");
   switch (flag.kind) {
     case "field-result":
       return t({
@@ -397,7 +398,7 @@ export function WordCheckThis({ flags }: { flags: readonly WordPlanFlag[] }) {
     >
       <ul className="word-review__risks">
         {flags.map((flag, i) => (
-          <li key={`${flag.ref}:${flag.target ?? ""}:${i}`}>
+          <li key={`${flag.ref}:${flag.object ?? ""}:${i}`}>
             {wordPlanFlagLabel(flag)}
             {wordPlanFlagProposal(flag) && (
               <span className="block text-theme-fg-muted">

@@ -4,7 +4,6 @@ import {
   MAX_DOCUMENT_BLOCKS,
   wordSourceReadRefs,
   wordImageAssetMetadata,
-  wordSourceDetails,
   isWordHistorySnapshot,
   WORD_READ_TOOL,
   wordReplayRecordRead,
@@ -19,6 +18,7 @@ import {
 } from "./wordAuthoringReadData";
 import { WordDocumentDraftStore } from "./wordDocumentDrafts";
 import { MAX_WORD_DOCX_BYTES } from "./wordDocumentPackageCodec";
+import { wordReadableStoryDetails } from "./wordFieldTypes";
 import { withReadOnlyFields, wordReadRefusedByIssue } from "./wordReadAccess";
 import {
   WORD_PLAIN_READ_KEYS,
@@ -456,7 +456,7 @@ export class WordDocumentReadSession {
               runs: undefined,
               structure: {
                 story,
-                ...wordSourceDetails(xml, `story_${story.id}`),
+                ...wordReadableStoryDetails(xml, `story_${story.id}`),
               },
             }),
           )

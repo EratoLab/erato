@@ -11088,6 +11088,24 @@ async fn stream_generate_chat_completion<'a>(
                     }
                     response_text = output_value.to_string();
                 }
+                // Accepted with nothing to apply, as when the host keeps every
+                // change for the user to make by hand: no apply, and the model
+                // goes on to tell the user what to change.
+                let nothing_to_apply = matches!(
+                    (&outcome, submission_correction.as_ref()),
+                    (ClientToolOutcome::Result(result, _), Some(correction))
+                        if submission.is_some()
+                            && correction.outcome.status
+                                == crate::services::submission_correction::SubmissionStatus::Accepted
+                            && crate::services::chained_apply::stages_nothing(result)
+                );
+                if nothing_to_apply {
+                    persist_correction!();
+                    // The editing step is over; the next change opens its own.
+                    submission_correction = None;
+                    exit_after_join = false;
+                    exit_metadata = None;
+                }
                 // Accepted, and its apply tool is on this pane: the server
                 // applies it next, through the apply tool's approval, instead
                 // of ending the answer.

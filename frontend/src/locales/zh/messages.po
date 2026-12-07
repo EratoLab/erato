@@ -5250,97 +5250,97 @@ msgstr "先检查"
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.chart"
-msgstr ""
+msgstr "{where}：这是图表或图表的图片。请在 Word 中更改其数据。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.embeddedObject"
-msgstr ""
+msgstr "{where}：这是 SmartArt、嵌入对象或图片中的文字。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.fieldResult"
-msgstr ""
+msgstr "{where}：此 {field} 域的结果由 Word 自行计算，因此没有键入新文本。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.fieldUpdate"
-msgstr ""
+msgstr "{where}：此 {field} 域可能已过时。请在 Word 中更新它（在 Windows 或 Mac 上：选中它并按 F9）。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.hostUnsupported"
-msgstr ""
+msgstr "{where}：此版本的 Word 无法在不替换整个文档的情况下进行此更改，因此已将其略过。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.lockedControl"
-msgstr ""
+msgstr "{where}：这是已锁定的内容控件。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.place.document"
-msgstr ""
+msgstr "此文档"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.place.layout"
-msgstr ""
+msgstr "页面布局"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.place.newText"
-msgstr ""
+msgstr "新文本"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.place.story"
-msgstr ""
+msgstr "页眉、页脚或注释"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.proposed"
-msgstr ""
+msgstr "建议：{proposed}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.proposedDelete"
-msgstr ""
+msgstr "建议：删除"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.proposedInsert"
-msgstr ""
+msgstr "建议的新文本：{proposed}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.proposedLayout"
-msgstr ""
+msgstr "建议：更改页面布局"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.proposedMove"
-msgstr ""
+msgstr "建议：移动"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.revision"
-msgstr ""
+msgstr "{where}：包含尚未接受或拒绝的修订。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.tableOfContentsUpdate"
-msgstr ""
+msgstr "{where}：此目录可能已过时。请在 Word 中更新它（引用 > 更新目录）。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.title"
-msgstr ""
+msgstr "请检查"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.trackedChange"
-msgstr ""
+msgstr "{where}：“修订”已开启，而此更改无法记录为修订。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/wordPlanLabels.ts

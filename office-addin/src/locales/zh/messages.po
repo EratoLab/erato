@@ -3104,13 +3104,13 @@ msgstr "重写无法应用。未对文档进行任何更改。"
 #. js-lingui-explicit-id
 #: src/word/utils/wordAuthoringMessages.ts
 msgid "officeAddin.word.authoring.fieldsToUpdate"
-msgstr ""
+msgstr "请在 Word 中更新这些域（在 Windows 或 Mac 上：选中它们并按 F9）：{types}。"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: fields.updated
 #: src/word/utils/wordAuthoringMessages.ts
 msgid "officeAddin.word.authoring.fieldsUpdated"
-msgstr ""
+msgstr "{0, plural, other {Word 已更新 # 个域。}}"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordAuthoringMessages.ts
@@ -5305,42 +5305,42 @@ msgstr "应用过程中 Word 停止。部分更改可能已写入文档。请在
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.accept"
-msgstr ""
+msgstr "{n, plural, other {接受 # 处修订}}"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.changed"
-msgstr ""
+msgstr "已更改"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.deleted"
-msgstr ""
+msgstr "已删除"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.formatted"
-msgstr ""
+msgstr "已设置格式"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.inserted"
-msgstr ""
+msgstr "已插入"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.more"
-msgstr ""
+msgstr "{rest, plural, other {另有 # 处}}"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.outsideBody"
-msgstr ""
+msgstr "{outside, plural, other {（脚注、尾注、页眉或页脚中的 # 处修订不包括在内。）}}"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.reject"
-msgstr ""
+msgstr "{n, plural, other {拒绝 # 处修订}}"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordAuthoringMessages.ts

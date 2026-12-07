@@ -1,4 +1,5 @@
 import {
+  isWordNothingToApply,
   MAX_PLAN_BYTES,
   MAX_WORD_PLAN_FLAGS,
   MAX_WORD_SCOPE_BYTES,
@@ -72,7 +73,7 @@ import {
 import {
   guardWordDocumentPlan,
   wordCrossReferenceIssues,
-  wordGuardRefusal,
+  wordGuardOutcome,
 } from "./wordWriteGuard";
 
 import type { WordPartsAssembly, WordPartsDraft } from "./wordDocumentParts";
@@ -182,7 +183,13 @@ function accepted(
   input: unknown,
   context: ClientToolCallContext,
 ): ClientToolExecutionResult {
-  if (!result.ok || !object(result.result) || !object(input)) return result;
+  if (
+    !result.ok ||
+    !object(result.result) ||
+    !object(input) ||
+    isWordNothingToApply(result.result)
+  )
+    return result;
   const receipt = result.result;
   const snapshot = session.snapshotForSubmission(context);
   const expanded =
@@ -526,7 +533,9 @@ function createSubmissionExecutor(
         );
       }
       let result = prepared;
-      if (prepared.ok) {
+      if (prepared.ok && isWordNothingToApply(prepared.result)) {
+        // Nothing was staged, so the request may still propose a change it can write.
+      } else if (prepared.ok) {
         session.drafts.accept(context.toolCallId);
         const expanded =
           "draft_id" in input ||
@@ -811,10 +820,10 @@ export async function prepareWordDocumentSubmission(
         : references,
     };
   const { plan, flags: guarded } = guardWordDocumentPlan(submitted, snapshot);
-  const refusal = guarded.length
-    ? wordGuardRefusal(plan, snapshot, guarded)
+  const ended = guarded.length
+    ? wordGuardOutcome(plan, snapshot, guarded)
     : null;
-  if (refusal) return refusal;
+  if (ended) return ended;
   const fieldFlags = wordStaleFieldFlags(plan, snapshot);
   const flags = [
     ...guarded.slice(0, MAX_WORD_PLAN_FLAGS - fieldFlags.length),

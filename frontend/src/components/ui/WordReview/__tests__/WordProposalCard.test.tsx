@@ -104,7 +104,7 @@ describe("WordProposalCard", () => {
             kind: "field-result",
             ref: "b2",
             field: "REF",
-            excerpt: "4.2",
+            old: "4.2",
             proposed: "See section 3.2",
           },
           { kind: "tracked-change", ref: "b1", change: "delete" },
@@ -122,7 +122,38 @@ describe("WordProposalCard", () => {
     expect(list).toHaveTextContent("Proposed: delete it");
   });
 
-  it("names a place in words where a change has no excerpt, never its ref", () => {
+  it("keeps Check this in view when the card folds after a decision", () => {
+    render(
+      <WordProposalCard
+        plan={plan}
+        snapshot={snapshot()}
+        flags={[
+          {
+            kind: "chart",
+            ref: "b2",
+            old: "Revenue by quarter",
+            proposed: "Q3 revenue 238.6",
+          },
+        ]}
+        adapter={{
+          status: {
+            collapsed: true,
+            onToggleDetails: () => {},
+            receipt: <p data-testid="receipt">Applied.</p>,
+          },
+        }}
+      />,
+      { wrapper },
+    );
+
+    expect(screen.getByTestId("receipt")).toBeVisible();
+    const list = screen.getByTestId("word-plan-check-this");
+    expect(list).toBeVisible();
+    expect(list).toHaveTextContent("Proposed: Q3 revenue 238.6");
+    expect(screen.getAllByTestId("word-plan-check-this")).toHaveLength(1);
+  });
+
+  it("names a place in words where a change shows no text, never its ref", () => {
     render(
       <WordProposalCard
         plan={plan}

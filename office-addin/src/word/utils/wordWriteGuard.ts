@@ -1,7 +1,7 @@
 import {
   inventoryWordNativeStructures,
-  isWordFieldInstruction,
   isWordMediaElementActive,
+  MAX_WORD_PLAN_FLAGS,
   MAX_WORD_PLAN_FLAG_EXCERPT,
   MAX_WORD_PLAN_FLAG_PROPOSED,
   validateWordDocumentPlan,
@@ -11,6 +11,7 @@ import {
 } from "@erato/frontend/word-review";
 
 import { wordApplyPolicy } from "./wordApplyPolicy";
+import { isWordComputedField, wordFieldType } from "./wordFieldTypes";
 import { wordInPlaceCapabilities } from "./wordInPlaceCapabilities";
 import { wordInPlaceFallbacks } from "./wordInPlacePlan";
 import {
@@ -44,61 +45,9 @@ const CHART_URIS = new Set([
 ]);
 const DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 
-/** Fields whose result Word computes; a typed result is wrong as soon as Word updates it. */
-export const WORD_COMPUTED_FIELDS = new Set([
-  "TOC",
-  "TOA",
-  "REF",
-  "PAGEREF",
-  "NOTEREF",
-  "SEQ",
-  "STYLEREF",
-  "PAGE",
-  "NUMPAGES",
-  "SECTIONPAGES",
-  "DATE",
-  "TIME",
-  "DOCPROPERTY",
-]);
-const OTHER_FIELDS = new Set([
-  "ADDIN",
-  "AUTOTEXT",
-  "AUTOTEXTLIST",
-  "BIBLIOGRAPHY",
-  "CITATION",
-  "DDE",
-  "DDEAUTO",
-  "EMBED",
-  "HYPERLINK",
-  "INCLUDEPICTURE",
-  "INCLUDETEXT",
-  "LINK",
-]);
+export { WORD_COMPUTED_FIELDS, wordFieldType } from "./wordFieldTypes";
+
 const REVISIONS = new Set<string>(WORD_REVISION_ELEMENTS);
-
-/** A field's type as Word names it; TOC \c is a table of figures, and a bare name is a REF only when
- * it names one of `bookmarks` (lower case), as SHAPE, CONTROL and other codes are bare too. */
-export function wordFieldType(
-  instruction: string,
-  bookmarks?: ReadonlySet<string>,
-): string {
-  const trimmed = instruction.trim();
-  if (trimmed.startsWith("=")) return "=";
-  const raw = /^[^\s\\]+/.exec(trimmed)?.[0] ?? "";
-  const token = raw.toUpperCase();
-  if (token === "TOC" && /\\c\b/i.test(trimmed)) return "TOF";
-  if (
-    token &&
-    !isWordFieldInstruction(token) &&
-    !OTHER_FIELDS.has(token) &&
-    bookmarks?.has(raw.toLowerCase())
-  )
-    return "REF";
-  return token;
-}
-
-const isComputedField = (type: string) =>
-  type === "TOF" || WORD_COMPUTED_FIELDS.has(type);
 
 interface Hazard {
   kind: Exclude<
@@ -203,7 +152,7 @@ export function wordSourceHazards(
   for (const object of inventoryWordNativeStructures(root)) {
     if (object.kind === "field") {
       const field = wordFieldType(object.instruction ?? "", bookmarks);
-      if (isComputedField(field))
+      if (isWordComputedField(field))
         hazards.push({
           kind: "field-result",
           target: object.target,
@@ -335,9 +284,9 @@ export function guardWordDocumentPlan(
     flags.push({
       kind: hazard.kind,
       ref,
-      ...(hazard.target ? { target: hazard.target } : {}),
+      ...(hazard.target ? { object: hazard.target } : {}),
       ...(hazard.field ? { field: hazard.field } : {}),
-      ...(hazard.excerpt ? { excerpt: hazard.excerpt } : {}),
+      ...(hazard.excerpt ? { old: hazard.excerpt } : {}),
       ...extra,
     });
 
@@ -424,7 +373,7 @@ export function guardWordDocumentPlan(
         ? (wordSourceDetails(block.xml, block.ref).objects ?? [])
         : [];
       return objects.find((o) => o.target === target) as
-        | { alt?: string; title?: string }
+        | { alt?: string; title?: string; text?: string }
         | undefined;
     };
   };
@@ -474,16 +423,48 @@ export function guardWordDocumentPlan(
         : { kind: "keep", source: entry.source },
     );
   }
-  let guarded: WordDocumentPlan = { ...plan, entries };
-  const kept: string[] = [];
+  // A deleted paragraph whose computed field comes back as typed text in new content was retyped:
+  // the paragraph stays, and the new text that types its result is left out.
+  const retypes = retypedFields(
+    entries,
+    plan.deleted.flatMap((deletion) => deletion.source),
+    (ref) =>
+      hazardsOf(ref).flatMap((hazard) => {
+        const result =
+          hazard.kind === "field-result" && hazard.target
+            ? source(ref)(hazard.target)?.text
+            : undefined;
+        return typeof result === "string" && result.trim()
+          ? [{ hazard, result }]
+          : [];
+      }),
+    (ref) => sources.get(ref)?.text ?? "",
+  );
+  for (const { ref, hazard, block } of retypes)
+    flag(ref, hazard, { proposed: proposedText(blocksText([block])) });
+  const dropped = new Set(retypes.map(({ block }) => block));
+  const kept: string[] = [...new Set(retypes.map(({ ref }) => ref))];
+  let guarded: WordDocumentPlan = {
+    ...plan,
+    entries: dropped.size
+      ? entries.flatMap((entry): WordPlanEntry[] => {
+          if (entry.kind === "keep") return [entry];
+          const blocks = entry.blocks.filter((b) => !dropped.has(b));
+          if (blocks.length) return [{ ...entry, blocks }];
+          return entry.kind === "insert"
+            ? []
+            : [{ kind: "keep", source: entry.source }];
+        })
+      : entries,
+  };
   const deleted = plan.deleted.flatMap((deletion) => {
-    const blocked = deletion.source.filter((ref) =>
-      hazardsOf(ref).some((h) => h.keepOnDelete),
+    const blocked = deletion.source.filter(
+      (ref) => kept.includes(ref) || hazardsOf(ref).some((h) => h.keepOnDelete),
     );
     for (const ref of blocked)
       for (const hazard of hazardsOf(ref).filter((h) => h.keepOnDelete))
         flag(ref, hazard, { change: "delete" });
-    kept.push(...blocked);
+    kept.push(...blocked.filter((ref) => !kept.includes(ref)));
     const rest = deletion.source.filter((ref) => !blocked.includes(ref));
     return rest.length ? [{ ...deletion, source: rest }] : [];
   });
@@ -533,7 +514,7 @@ export function guardWordDocumentPlan(
   }
   const seen = new Set<string>();
   const unique = flags.filter((f) => {
-    const key = [f.kind, f.ref, f.target, f.field, f.change].join("\u0000");
+    const key = [f.kind, f.ref, f.object, f.field, f.change].join("\u0000");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -546,6 +527,66 @@ export function guardWordDocumentPlan(
   ): WordPlanBlock {
     return { id: ref, type: "native-edit", sourceRef: ref, text: "", edits };
   }
+}
+
+const flat = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+const LAST_WORD = /[\p{L}\p{N}]+(?=[^\p{L}\p{N}]*$)/u;
+const FIRST_WORD = /^[^\p{L}\p{N}]*[\p{L}\p{N}]+/u;
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Computed fields of deleted paragraphs that new blocks type out: a block holding a field's result
+ * together with the word next to it in the deleted paragraph, as in "section 4.2" or "page 7", and
+ * not writing a field of that type itself.
+ */
+function retypedFields(
+  entries: readonly WordPlanEntry[],
+  deletedRefs: readonly string[],
+  fieldsOf: (ref: string) => { hazard: Hazard; result: string }[],
+  textOf: (ref: string) => string,
+): { ref: string; hazard: Hazard; block: WordPlanBlock }[] {
+  const phrases = deletedRefs.flatMap((ref) => {
+    const text = flat(textOf(ref));
+    let at = 0;
+    return fieldsOf(ref).flatMap(({ hazard, result }) => {
+      const value = flat(result);
+      const found = value ? text.indexOf(value, at) : -1;
+      if (found < 0) return [];
+      at = found + value.length;
+      const before = LAST_WORD.exec(text.slice(0, found));
+      const after = FIRST_WORD.exec(text.slice(at));
+      const words = [
+        ...(before ? [text.slice(before.index, at)] : []),
+        ...(after ? [text.slice(found, at + after[0].length)] : []),
+      ];
+      return words.map((phrase) => ({
+        ref,
+        hazard,
+        pattern: new RegExp(
+          `(?:^|[^\\p{L}\\p{N}])${escaped(phrase)}(?:$|[^\\p{L}\\p{N}])`,
+          "u",
+        ),
+      }));
+    });
+  });
+  if (!phrases.length) return [];
+  const found: { ref: string; hazard: Hazard; block: WordPlanBlock }[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "keep") continue;
+    for (const block of entry.blocks) {
+      if (block.type === "native-edit") continue;
+      const text = flat(blocksText([block]));
+      const fields = new Set(wordPlanFieldTypes([block]));
+      for (const { ref, hazard, pattern } of phrases)
+        if (
+          !fields.has(hazard.field ?? "") &&
+          pattern.test(text) &&
+          !found.some((f) => f.hazard === hazard && f.block === block)
+        )
+          found.push({ ref, hazard, block });
+    }
+  }
+  return found;
 }
 
 const directChildren = (e: Element, name: string) =>
@@ -697,7 +738,7 @@ function guardInPlaceOnly(
     flags.push({
       kind,
       ref,
-      ...(text(ref) ? { excerpt: text(ref) } : {}),
+      ...(text(ref) ? { old: text(ref) } : {}),
       ...(change ? { change } : {}),
       ...(proposed ? { proposed: proposedText(proposed) } : {}),
     });
@@ -756,8 +797,17 @@ function guardInPlaceOnly(
     const entry = current.entries[i];
     if (entry.kind === "insert")
       tracked(entry.contextRefs?.[0] ?? "", "insert", blocksText(entry.blocks));
-    else if (entry.kind === "replace")
-      tracked(entry.source[0], "replace", blocksText(entry.blocks));
+    else if (entry.kind === "replace") {
+      // A restyle keeps the words: "Proposed:" with the same text would say nothing.
+      const proposed = blocksText(entry.blocks);
+      tracked(
+        entry.source[0],
+        "replace",
+        proposed !== (sources.get(entry.source[0])?.text ?? "")
+          ? proposed
+          : undefined,
+      );
+    }
   }
   for (const j of failingDeletions)
     for (const ref of current.deleted[j].source) tracked(ref, "delete");
@@ -855,8 +905,12 @@ export function wordPlanChangesDocument(
   return false;
 }
 
-/** A guarded plan that is left with nothing to stage is refused, and so is one the guard broke. */
-export function wordGuardRefusal(
+/**
+ * What ends a guarded submission early: a refusal when the guard broke the plan, or, when every
+ * change became a flag, an accepted receipt with nothing to apply. That is no failed attempt: the
+ * server applies nothing and the model tells the user what to change in Word. Null stages the plan.
+ */
+export function wordGuardOutcome(
   plan: WordDocumentPlan,
   snapshot: WordAuthoringSnapshot,
   flags: readonly WordPlanFlag[],
@@ -871,19 +925,19 @@ export function wordGuardRefusal(
         }
       : null;
   }
-  const kinds = [...new Set(flags.map((flag) => flag.kind))].join(", ");
   return {
-    ok: false,
-    error: "Nothing in this change can be written.",
-    validationErrors: [
-      {
-        path: "",
-        code: "not-writable",
-        message: `Every change touches content the add-in does not write (${kinds}), so nothing was staged. Give the user the values you proposed so they can make the change in Word.`,
-      },
-    ],
+    ok: true,
+    result: {
+      snapshot: plan.snapshot,
+      nothing_to_apply: true,
+      flags: flags.slice(0, MAX_WORD_PLAN_FLAGS),
+      note: WORD_NOTHING_TO_APPLY_NOTE,
+    },
   };
 }
+
+const WORD_NOTHING_TO_APPLY_NOTE =
+  "Nothing was staged and nothing will change: every change touches content Word works out or owns, or that this Word cannot write here. Do not submit it again. Tell the user each change under flags, with its proposed value, so they can make it in Word; the answer lists them under Check this.";
 
 /** Cross-reference runs must point at a bookmark the document or the plan has. */
 export function wordCrossReferenceIssues(
