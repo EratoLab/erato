@@ -10,6 +10,6 @@ const options = {
 export const useActivityDisplay = () =>
   usePersistedState<ActivityDisplay>(
     "activity-while-responding",
-    "detailed",
+    "compact",
     options,
   );

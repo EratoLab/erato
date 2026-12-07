@@ -489,6 +489,22 @@ describe("Trace — live header in compact mode", () => {
     expect(screen.getByTestId("trace-live-detail")).toHaveClass("truncate");
   });
 
+  it("folds a running trace into its latest step by default", () => {
+    localStorage.removeItem("activity-while-responding");
+    renderTrace(
+      [
+        call("a", { tool_name: "get_account_info" }),
+        call("b", { status: "in_progress", tool_name: "search_meetings" }),
+      ],
+      { isStreaming: true },
+    );
+
+    expect(header()).toHaveAccessibleName("Search meetings…");
+    expect(
+      screen.getByText("Get account info").closest("[inert]"),
+    ).not.toBeNull();
+  });
+
   it("names a labelled call by its line", () => {
     compact();
     renderTrace([labelled("a", "Northwind", { status: "in_progress" })], {
