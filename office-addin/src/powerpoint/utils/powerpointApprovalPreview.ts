@@ -281,6 +281,32 @@ export function powerpointWarningText(
               id: "officeAddin.powerpoint.changes.warning.copyRiskComments",
               message: `Slide ${position}: comments on it may not come along to the copy.`,
             });
+    case "copy_links": {
+      const { references } = warning;
+      if (!references)
+        return t({
+          id: "officeAddin.powerpoint.changes.warning.copyLinksUnknown",
+          message: `Slide ${position}: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it.`,
+        });
+      const slides = slideList(references.slides);
+      const shows = references.shows
+        .map((name) => `“${quote(name)}”`)
+        .join(", ");
+      if (references.slides.length > 0 && references.shows.length > 0)
+        return t({
+          id: "officeAddin.powerpoint.changes.warning.copyLinksBoth",
+          message: `Slide ${position}: links or zooms on slides ${slides} and the custom shows ${shows} will no longer reach it once the copy replaces it.`,
+        });
+      return references.slides.length > 0
+        ? t({
+            id: "officeAddin.powerpoint.changes.warning.copyLinksSlides",
+            message: `Slide ${position}: links or zooms on slides ${slides} will no longer reach it once the copy replaces it.`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.warning.copyLinksShows",
+            message: `Slide ${position}: the custom shows ${shows} will no longer include it once the copy replaces it.`,
+          });
+    }
     case "notes_format":
       return t({
         id: "officeAddin.powerpoint.changes.warning.notesFormat",
@@ -1102,6 +1128,7 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   height_from_text: 3,
   format_stays: 2,
   copy_risk: 0,
+  copy_links: 1,
   round_trip_unavailable: 1,
   chart_not_written: 1,
   notes_format: 2,

@@ -193,6 +193,56 @@ export async function readPptxSlideList(
   });
 }
 
+/** What else in a file leads to a slide. */
+export interface PptxSlideReferences {
+  /** p:sldId/@id of the other slides whose links or zooms lead to it, in deck order. */
+  slides: string[];
+  /** Names of the custom shows that include it. */
+  shows: string[];
+}
+
+/**
+ * For each of `sldIds` the file has: the other slides that link or zoom to it (a relationship to
+ * its part, or a zoom object naming its sldId) and the custom shows that list it.
+ */
+export async function readPptxSlideReferences(
+  zip: OfficeZip,
+  sldIds: readonly string[],
+): Promise<Map<string, PptxSlideReferences>> {
+  const { root, rels } = await readPresentationPart(zip);
+  const list = await readPptxSlideList(zip);
+  const byPart = new Map(
+    list.flatMap((entry) =>
+      sldIds.includes(entry.sldId) ? [[entry.part, entry.sldId] as const] : [],
+    ),
+  );
+  const found = new Map<string, PptxSlideReferences>(
+    [...byPart.values()].map((id) => [id, { slides: [], shows: [] }]),
+  );
+  for (const entry of list) {
+    if (!zip.has(entry.part)) continue;
+    const named = new Set<string>();
+    for (const rel of (await readRelationships(zip, entry.part)).values()) {
+      const target = rel.external ? undefined : byPart.get(rel.target);
+      if (target && rel.type.endsWith("/slide")) named.add(target);
+    }
+    const text = officeXmlText(await zip.read(entry.part, MAX_XML_PART_BYTES));
+    for (const match of text.matchAll(/\bsldId="(\d+)"/g))
+      if (found.has(match[1])) named.add(match[1]);
+    for (const id of named)
+      if (id !== entry.sldId) found.get(id)!.slides.push(entry.sldId);
+  }
+  for (const show of children(child(root, P, "custShowLst"), P, "custShow"))
+    for (const sld of children(child(show, P, "sldLst"), P, "sld")) {
+      const rel = rels.get(sld.getAttributeNS(R, "id") ?? "");
+      const id = rel && !rel.external ? byPart.get(rel.target) : undefined;
+      const name = show.getAttribute("name") ?? "";
+      if (id && !found.get(id)!.shows.includes(name))
+        found.get(id)!.shows.push(name);
+    }
+  return found;
+}
+
 const SCHEME_COLORS = [
   "dk1",
   "lt1",

@@ -510,6 +510,15 @@ export type ValidationWarning =
     }
   /** What a slide's copy may not bring along, where the export cannot show it. */
   | { kind: "copy_risk"; slideId: string; comments: boolean; notes: boolean }
+  /**
+   * Links and zooms on other slides (by position) and custom shows that lead to a slide its copy
+   * replaces; they lose it with the original. null where the current file was not read.
+   */
+  | {
+      kind: "copy_links";
+      slideId: string;
+      references: { slides: number[]; shows: string[] } | null;
+    }
   | { kind: "notes_format"; slideId: string }
   /** PowerPoint did not hand over the slide, so its round trip cannot be made. */
   | { kind: "round_trip_unavailable"; slideId: string }
@@ -1467,6 +1476,12 @@ export function validatePowerPointChanges({
   const tripSlides = [
     ...new Set(ops.flatMap((op) => (isRoundTripDraft(op) ? [op.slideId] : []))),
   ];
+  const bySldId = new Map(
+    deck.slides.flatMap((slide, i) => {
+      const sldId = /^(\d+)(?:#|$)/.exec(slide.id)?.[1];
+      return sldId ? [[sldId, i + 1] as const] : [];
+    }),
+  );
   for (const slideId of tripSlides.slice(MAX_ROUND_TRIP_SLIDES)) {
     const first = ops.find(
       (op) => isRoundTripDraft(op) && op.slideId === slideId,
@@ -1495,6 +1510,16 @@ export function validatePowerPointChanges({
     const comments = !check.facts.state.inventory.comments;
     if (notes || comments)
       warnings.push({ kind: "copy_risk", slideId, comments, notes });
+    const { references } = check;
+    const from = (references?.slides ?? []).flatMap(
+      (sldId) => bySldId.get(sldId) ?? [],
+    );
+    if (!references || from.length > 0 || references.shows.length > 0)
+      warnings.push({
+        kind: "copy_links",
+        slideId,
+        references: references && { slides: from, shows: references.shows },
+      });
   }
 
   flagInputs.forEach((input, i) => {

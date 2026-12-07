@@ -1838,6 +1838,26 @@ msgstr "第 {position} 张幻灯片：PowerPoint 不向窗格开放“{shape}”
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksBoth"
+msgstr "第 {position} 张幻灯片：第 {slides} 张幻灯片上的链接或缩放定位以及自定义放映 {shows} 在副本替换它后将无法再指向它。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksShows"
+msgstr "第 {position} 张幻灯片：副本替换它后，自定义放映 {shows} 将不再包含它。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksSlides"
+msgstr "第 {position} 张幻灯片：第 {slides} 张幻灯片上的链接或缩放定位在副本替换它后将无法再指向它。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknown"
+msgstr "第 {position} 张幻灯片：指向它的链接、缩放定位和自定义放映在副本替换它后将无法再指向它。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
 msgstr "第 {position} 张幻灯片：其批注和演讲者备注可能不会带到副本中。"
 

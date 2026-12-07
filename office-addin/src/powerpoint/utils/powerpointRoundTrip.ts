@@ -1,10 +1,13 @@
 import { isRoundTripOp } from "./powerpointChanges";
 import {
   exportSlide,
+  POWERPOINT_FILE_LIMITS,
   powerpointFileFailure,
   slideExportBytes,
+  withPresentationFile,
 } from "./powerpointFile";
 import { bytesToBase64 } from "./powerpointGeneratedFile";
+import { readPptxSlideReferences } from "./powerpointPackage";
 import { runPowerPoint } from "./powerpointRun";
 import { failed, readEach } from "./powerpointShapeRead";
 import {
@@ -16,6 +19,7 @@ import {
 
 import type { PowerPointChange } from "./powerpointChanges";
 import type { ChartEdit, ChartSnapshot } from "./powerpointChartPatch";
+import type { PptxSlideReferences } from "./powerpointPackage";
 import type { SlideTag } from "./powerpointSlideParts";
 import type {
   ExportFacts,
@@ -242,6 +246,33 @@ export interface RoundTripSlideCheck {
   tries: Map<number, RoundTripTry>;
   /** The slide's changes that passed alone, together; null for one change. */
   combined: RoundTripTry | null;
+  /**
+   * What leads to the slide from elsewhere in the deck, which the copy cannot take over; null
+   * where the current file was not read.
+   */
+  references: PptxSlideReferences | null;
+}
+
+/** p:sldId/@id: the number before "#" in an Office.js slide id. */
+const sldIdOf = (slideId: string) => /^(\d+)(?:#|$)/.exec(slideId)?.[1];
+
+async function readReferences(
+  slideIds: readonly string[],
+  deadline: number,
+): Promise<Map<string, PptxSlideReferences> | null> {
+  const sldIds = slideIds.flatMap((id) => sldIdOf(id) ?? []);
+  if (
+    sldIds.length === 0 ||
+    Date.now() + POWERPOINT_FILE_LIMITS.minWholeFileMs > deadline
+  )
+    return null;
+  try {
+    return await withPresentationFile(deadline, (zip) =>
+      readPptxSlideReferences(zip, sldIds),
+    );
+  } catch {
+    return null;
+  }
 }
 
 async function tryPatch(
@@ -264,12 +295,14 @@ async function tryPatch(
 
 /**
  * The check's dry run: each slide the change gives notes, chart data or a hidden state is
- * exported once, and every change of it is patched into that export alone, then together.
+ * exported once, and every change of it is patched into that export alone, then together. Where
+ * the whole file is current, it also tells what leads to those slides.
  */
 export async function checkRoundTrips(
   changes: readonly PowerPointChange[],
   slideIds: ReadonlySet<string>,
   deadline: number,
+  { fileIsCurrent }: { fileIsCurrent: boolean },
 ): Promise<Map<string, RoundTripSlideCheck>> {
   const bySlide = new Map<string, number[]>();
   changes.forEach((change, i) => {
@@ -287,6 +320,7 @@ export async function checkRoundTrips(
       failure: reason,
       tries: new Map(),
       combined: null,
+      references: null,
     });
     let bytes: Uint8Array;
     let facts: ExportFacts;
@@ -325,7 +359,20 @@ export async function checkRoundTrips(
               merged(passing.map((i) => editsOfChange(changes[i]))),
             )
           : null,
+      references: null,
     });
+  }
+  const tried = [...checks].filter(([, check]) => check.facts);
+  const references =
+    fileIsCurrent && tried.length > 0
+      ? await readReferences(
+          tried.map(([slideId]) => slideId),
+          deadline,
+        )
+      : null;
+  for (const [slideId, check] of tried) {
+    const sldId = sldIdOf(slideId);
+    check.references = (sldId && references?.get(sldId)) || null;
   }
   return checks;
 }

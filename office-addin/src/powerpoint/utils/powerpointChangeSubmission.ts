@@ -104,6 +104,22 @@ export function powerpointModelWarning(
       return `Slide ${position}: “${warning.shape}” will reach into the layout's ${warning.zone} area.`;
     case "copy_risk":
       return `Slide ${position}: ${[warning.comments ? "its comments" : "", warning.notes ? "its speaker notes" : ""].filter(Boolean).join(" and ")} may not come along to the updated copy; the export does not show them.`;
+    case "copy_links": {
+      const { references } = warning;
+      if (!references)
+        return `Slide ${position}: links, zooms and custom shows elsewhere in the deck that lead to it will no longer reach it once its copy replaces it; the deck was not read to find them.`;
+      const sources = [
+        ...(references.slides.length > 0
+          ? [`links or zooms on slides ${references.slides.join(", ")}`]
+          : []),
+        ...(references.shows.length > 0
+          ? [
+              `the custom shows ${references.shows.map((name) => `“${name}”`).join(", ")}`,
+            ]
+          : []),
+      ];
+      return `Slide ${position}: ${sources.join(" and ")} lead to it and will no longer reach it once its copy replaces it.`;
+    }
     case "notes_format":
       return `Slide ${position}: the mixed formatting of the speaker notes becomes one style.`;
     case "round_trip_unavailable":
@@ -478,6 +494,7 @@ export function createPowerPointSubmissionExecutor({
           changes,
           new Set(deck.slides.map((slide) => slide.id)),
           deadline,
+          { fileIsCurrent: support.fileIsCurrent },
         );
       } catch {
         // Every slide without its dry run turns its changes into flags.

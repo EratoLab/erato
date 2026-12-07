@@ -22,14 +22,18 @@ import {
 import {
   installFakePowerPoint,
   removeFakePowerPoint,
+  requirementsUpTo,
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { buildPptx } from "../../../test/mocks/powerpoint/pptxFixture";
 import { buildSlideExport } from "../../../test/mocks/powerpoint/slideExportFixture";
+import { EditablePackage, OOXML_REL } from "../../../utils/officePackage";
 import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSlide } from "../powerpointPackage";
+import { powerpointReadSupport } from "../powerpointReadSupport";
 import { readPowerPointSlide } from "../powerpointReads";
 import { forgetReplacedSlidesForTests, UNIT_TAG } from "../powerpointRoundTrip";
 
@@ -196,7 +200,7 @@ describe("set_notes through the slide round trip", () => {
       "powerpoint.replace_slides",
     ]);
     expect(receipt.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 1 slide: give slide 2 the speaker notes “Close with the outlook.”. Slide 2: comments on it may not come along to the copy. Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way. To undo: click on the slide, then press Ctrl+Z 2 times.",
+      "Tidy the board deck. Change 1 slide: give slide 2 the speaker notes “Close with the outlook.”. Slide 2: comments on it may not come along to the copy. Slide 2: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it. Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way. To undo: click on the slide, then press Ctrl+Z 2 times.",
     );
     expect(host.inserts.map((insert) => insert.options)).toEqual([
       { formatting: "UseDestinationTheme", targetSlideId: S2 },
@@ -568,5 +572,96 @@ describe("set_chart_data through the slide round trip", () => {
       },
     ]);
     expect(issueCodes(answer)).toEqual([["/changes/0", "invalid"]]);
+  });
+});
+
+describe("links into a slide the round trip replaces", () => {
+  const PC = powerpointReadSupport(requirementsUpTo("1.10"), {
+    platform: "PC",
+    fileApi: true,
+  });
+
+  /** The board deck's file: slide 1 links to slide 2, slide 4 zooms to it, one custom show lists it. */
+  async function linkedFile() {
+    const pkg = await EditablePackage.open(
+      buildPptx([256, 257, 258, 259].map((sldId) => ({ sldId, shapes: [] }))),
+    );
+    await pkg.addRelationship(
+      "ppt/slides/slide1.xml",
+      OOXML_REL.slide,
+      "ppt/slides/slide2.xml",
+    );
+    const edit = async (part: string, change: (xml: string) => string) =>
+      pkg.putBytes(
+        part,
+        new TextEncoder().encode(
+          change(new TextDecoder().decode(await pkg.bytes(part))),
+        ),
+      );
+    await edit("ppt/slides/slide4.xml", (xml) =>
+      xml.replace(
+        "</p:spTree>",
+        '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="Slide Zoom 4"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/powerpoint/2016/slidezoom"><pslz:sldZm xmlns:pslz="http://schemas.microsoft.com/office/powerpoint/2016/slidezoom"><pslz:sldZmObj sldId="257" cId="0"/></pslz:sldZm></a:graphicData></a:graphic></p:graphicFrame></p:spTree>',
+      ),
+    );
+    await edit("ppt/presentation.xml", (xml) =>
+      xml.replace(
+        "</p:presentation>",
+        '<p:custShowLst><p:custShow name="Short version" id="0"><p:sldLst><p:sld r:id="rId2"/></p:sldLst></p:custShow></p:custShowLst></p:presentation>',
+      ),
+    );
+    return pkg.save();
+  }
+
+  async function submitOnPc(deck: FakeDeck, changes: unknown[]) {
+    installFakePowerPoint(deck);
+    return receiptOf(
+      await createPowerPointSubmissionExecutor({
+        support: PC,
+        readEnabled: () => true,
+        presentationName: () => "Board review",
+        identity: () => null,
+        mac: () => false,
+      })(
+        { intent: "Update the deck", changes },
+        { toolCallId: "links-1", messageId: "m1", chatId: "c1" },
+      ),
+    );
+  }
+
+  it("names the slides and custom shows that lead to it, where the current file is read", async () => {
+    const deck = roundTripDeck();
+    deck.file = { bytes: await linkedFile() };
+    const receipt = await submitOnPc(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    expect(receipt.warnings).toContain(
+      "Slide 2: links or zooms on slides 1, 4 and the custom shows “Short version” lead to it and will no longer reach it once its copy replaces it.",
+    );
+    expect(receipt.approval_preview.summary).toContain(
+      "Slide 2: links or zooms on slides 1, 4 and the custom shows “Short version” will no longer reach it once the copy replaces it.",
+    );
+  });
+
+  it("says nothing of links where the file shows none, and says it generally where the file cannot be read", async () => {
+    const linked = roundTripDeck();
+    linked.file = { bytes: await linkedFile() };
+    const quiet = await submitOnPc(linked, [
+      { op: "unhide_slide", slideId: S3 },
+    ]);
+    expect(quiet.warnings.join(" ")).not.toContain("no longer reach it");
+
+    const unread = roundTripDeck();
+    const general = await submitOnPc(unread, [
+      { op: "unhide_slide", slideId: S3 },
+    ]);
+    expect(general.warnings).toContain(
+      "Slide 3: links, zooms and custom shows elsewhere in the deck that lead to it will no longer reach it once its copy replaces it; the deck was not read to find them.",
+    );
   });
 });

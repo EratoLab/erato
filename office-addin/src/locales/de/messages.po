@@ -2112,6 +2112,26 @@ msgstr "Folie {position}: PowerPoint gibt die Daten von „{shape}“ für den B
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksBoth"
+msgstr "Folie {position}: Links oder Zooms auf den Folien {slides} und die zielgruppenorientierten Präsentationen {shows} führen nicht mehr zu ihr, sobald die Kopie sie ersetzt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksShows"
+msgstr "Folie {position}: Die zielgruppenorientierten Präsentationen {shows} enthalten sie nicht mehr, sobald die Kopie sie ersetzt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksSlides"
+msgstr "Folie {position}: Links oder Zooms auf den Folien {slides} führen nicht mehr zu ihr, sobald die Kopie sie ersetzt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknown"
+msgstr "Folie {position}: Links, Zooms und zielgruppenorientierte Präsentationen, die zu ihr führen, erreichen sie nicht mehr, sobald die Kopie sie ersetzt."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
 msgstr "Folie {position}: Ihre Kommentare und Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
 
