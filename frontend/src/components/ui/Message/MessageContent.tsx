@@ -102,7 +102,7 @@ import {
   SyntaxHighlightedCode,
   useCodeBlockSurfaceStyle,
 } from "./SyntaxHighlightedCode";
-import { approvalStopState } from "./approvalItems";
+import { approvalItemsOf, approvalStopState } from "./approvalItems";
 import { chainedApplyOutcomesOf } from "./chainedApplyOutcome";
 import {
   EXPLAIN_SLOT_TAG,
@@ -2131,13 +2131,28 @@ export const MessageContent = memo(function MessageContent({
   const hiddenIndices = React.useMemo(() => {
     const hidden = new Set<number>();
     // A decision is seeded before the server takes it and taken back when it
-    // refuses, so a settled stop keeps its card mounted (and its refusal
-    // state) until the run has gone on past its decisions.
-    const lastWork = content.findLastIndex(
-      (part) =>
-        part.content_type !== "tool_approval" &&
-        part.content_type !== "tool_rejection",
-    );
+    // refuses, along with the calls it approves, so a settled stop keeps its
+    // card mounted (and its refusal state) until the run has gone on past
+    // those.
+    const isWorkPast = (
+      request: Extract<ContentPart, { content_type: "tool_approval_request" }>,
+      index: number,
+    ) => {
+      const ownCalls = new Set(
+        approvalItemsOf(request).map((item) => item.tool_call_id),
+      );
+      return content
+        .slice(index + 1)
+        .some(
+          (part) =>
+            part.content_type !== "tool_approval" &&
+            part.content_type !== "tool_rejection" &&
+            !(
+              part.content_type === "tool_use" &&
+              ownCalls.has(part.tool_call_id ?? "")
+            ),
+        );
+    };
     content.forEach((part, index) => {
       switch (part.content_type) {
         case "tool_approval_request":
@@ -2145,7 +2160,7 @@ export const MessageContent = memo(function MessageContent({
             part.kind !== "tool_call_limit" &&
             (!messageId ||
               (approvalStops.get(index)?.resolution != null &&
-                index < lastWork))
+                isWorkPast(part, index)))
           ) {
             hidden.add(index);
           }

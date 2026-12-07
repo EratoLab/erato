@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useApprovalListening } from "@/hooks/audio/approvalListening";
 import { useApprovalSpeech } from "@/hooks/audio/approvalSpeech";
+import { seedDecisionParts } from "@/hooks/chat/approvalSeeding";
 import {
   registerClientToolExecutor,
   resetClientToolRegistryForTests,
@@ -1567,12 +1568,21 @@ describe("McpToolApprovalCard", () => {
       kind: "mcp_tool",
       ...approvalRequest,
     } as unknown as ContentPart;
-    const seeded = {
-      content_type: "tool_approval",
-      tool_call_id: approvalRequest.tool_call_id,
-      always_allow: false,
-      approved_at: "2026-08-06T00:00:01Z",
-    } as unknown as ContentPart;
+    const seeded = seedDecisionParts(
+      [
+        {
+          item: {
+            approval_id: approvalRequest.tool_call_id,
+            tool_call_id: approvalRequest.tool_call_id,
+            tool_name: approvalRequest.tool_name,
+            input: approvalRequest.input,
+          },
+          decision: "approve",
+        },
+      ],
+      "mcp_tool",
+      "2026-08-06T00:00:01Z",
+    );
     const queryClient = new QueryClient();
     let reject: (cause: unknown) => void = () => undefined;
     const continueToolApproval = vi.fn(
@@ -1598,7 +1608,7 @@ describe("McpToolApprovalCard", () => {
 
     // The chat seeds the decision while the server is asked, and takes it
     // back when the server refuses it.
-    rerender(view([request, seeded]));
+    rerender(view([request, ...seeded]));
     reject(
       new FrontendRequestError(
         "SSE request failed",

@@ -4061,7 +4061,19 @@ describe("one trace per visible boundary", () => {
         settled("b", { status: "in_progress" }),
       ]),
     );
+    expect(screen.getAllByRole("button")[0]).toBe(header);
 
+    // The seeded decision and its call look the same until the run goes on,
+    // so the card stays until then and the stretches join after it.
+    rerender(
+      view([
+        settled("a"),
+        request("b"),
+        allowed("b"),
+        settled("b"),
+        settled("c", { status: "in_progress" }),
+      ]),
+    );
     expect(screen.getAllByRole("button")[0]).toBe(header);
     expect(header).toHaveAccessibleName("Search…");
     localStorage.clear();
