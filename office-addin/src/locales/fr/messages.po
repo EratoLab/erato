@@ -6979,6 +6979,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.outsideBody"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.reject"
 msgstr ""
 

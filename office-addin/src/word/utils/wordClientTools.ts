@@ -114,7 +114,7 @@ export function registerWordClientTools({
     ),
     registerClientToolExecutor(
       WORD_APPLY_REVISION_CHANGES_TOOL,
-      createWordApplyRevisionChangesExecutor(),
+      createWordApplyRevisionChangesExecutor({ readEnabled }),
       readEnabled,
     ),
     // The answer has no Apply of its own, so a comment change made without the document applies too.

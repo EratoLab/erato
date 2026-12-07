@@ -8,6 +8,7 @@ import {
   WORD_REVIEW_REVISIONS_ACTION,
 } from "../wordRevisionTools";
 
+import type { WordDocumentReadSession } from "../wordDocumentReadTool";
 import type { WordWriteBridge } from "../wordWriteBridge";
 import type { ClientToolCallContext } from "@erato/frontend/library";
 
@@ -17,24 +18,43 @@ interface FakeChange {
   text: string;
   type: string;
   para: string;
+  /** Word refuses to load the type of any change while a move is listed. */
+  move?: boolean;
+  /** Word takes the accept or reject without deciding the change. */
+  stuck?: boolean;
 }
 
 /** A Word body with tracked changes; accept and reject remove a change, as Word does. */
 function fakeWord(
   initial: FakeChange[],
-  options: { moveTypes?: boolean } = {},
+  options: {
+    paragraphIds?: boolean;
+    footnoteChanges?: number;
+    headerChanges?: number;
+  } = {},
 ) {
   let changes = [...initial];
   const calls: string[] = [];
   let pending: (() => void)[] = [];
   const queue = (run: () => void) => pending.push(run);
   const paragraphs = [...new Set(initial.map((c) => c.para))].sort();
+  const paragraphId = (para: string) =>
+    options.paragraphIds === false ? null : para;
+  const decide = (change: FakeChange, action: string) => () => {
+    calls.push(`${action}:${change.text}@${change.para}`);
+    if (!change.stuck) changes = changes.filter((c) => c !== change);
+  };
   const collection = () => {
     const snapshot = [...changes];
     let typeLoaded = false;
     return {
       load: (props: string) => {
-        if (props.includes("type")) typeLoaded = true;
+        if (!props.includes("type")) return;
+        if (snapshot.some((c) => c.move))
+          queue(() => {
+            throw new Error("GeneralException");
+          });
+        else typeLoaded = true;
       },
       get items() {
         return snapshot.map((change) => ({
@@ -50,20 +70,12 @@ function fakeWord(
               getFirstOrNullObject: () => ({
                 load: () => {},
                 isNullObject: false,
-                uniqueLocalId: change.para,
+                uniqueLocalId: paragraphId(change.para),
               }),
             },
           }),
-          accept: () =>
-            queue(() => {
-              calls.push(`accept:${change.text}`);
-              changes = changes.filter((c) => c !== change);
-            }),
-          reject: () =>
-            queue(() => {
-              calls.push(`reject:${change.text}`);
-              changes = changes.filter((c) => c !== change);
-            }),
+          accept: () => queue(decide(change, "accept")),
+          reject: () => queue(decide(change, "reject")),
         }));
       },
       acceptAll: () =>
@@ -76,34 +88,41 @@ function fakeWord(
           calls.push("rejectAll");
           changes = [];
         }),
-      typeLoadedFor: () => typeLoaded,
     };
   };
+  const otherStory = (count: number) => ({
+    getTrackedChanges: () => ({
+      load: () => {},
+      items: Array.from({ length: count }, (_, i) => ({
+        author: REVIEWER_B,
+        date: "9",
+        text: `note ${i}`,
+      })),
+    }),
+  });
   const context = {
     document: {
       body: {
-        getTrackedChanges: () => {
-          const list = collection();
-          if (options.moveTypes)
-            return {
-              ...list,
-              load: (props: string) => {
-                if (props.includes("type"))
-                  queue(() => {
-                    throw new Error("GeneralException");
-                  });
-                list.load(props.replace("items/type", ""));
-              },
-              get items() {
-                return list.items;
-              },
-            };
-          return list;
-        },
+        getTrackedChanges: collection,
         paragraphs: {
           load: () => {},
-          items: paragraphs.map((id) => ({ uniqueLocalId: id })),
+          items: paragraphs.map((id) => ({ uniqueLocalId: paragraphId(id) })),
         },
+        footnotes: {
+          load: () => {},
+          items: options.footnoteChanges
+            ? [{ body: otherStory(options.footnoteChanges) }]
+            : [],
+        },
+        endnotes: { load: () => {}, items: [] },
+      },
+      sections: {
+        load: () => {},
+        // Both sections show the first one's header, as a linked header does.
+        items: [1, 2].map(() => ({
+          getHeader: () => otherStory(options.headerChanges ?? 0),
+          getFooter: () => otherStory(0),
+        })),
       },
     },
     sync: () => {
@@ -125,6 +144,7 @@ function fakeWord(
   return {
     calls,
     remaining: () => changes.map((c) => c.text),
+    remainingAt: () => changes.map((c) => `${c.text}@${c.para}`),
     add: (change: FakeChange) => changes.push(change),
     remove: (text: string) =>
       (changes = changes.filter((c) => c.text !== text)),
@@ -205,10 +225,10 @@ async function readAndPropose(proposal: Record<string, unknown>) {
 }
 
 const apply = (identity = "doc-A", callId = "apply-1") =>
-  createWordApplyRevisionChangesExecutor(bridge(identity))(
-    { proposal_call_id: "submit-1" },
-    context(callId),
-  );
+  createWordApplyRevisionChangesExecutor({
+    bridge: bridge(identity),
+    readEnabled: () => false,
+  })({ proposal_call_id: "submit-1" }, context(callId));
 
 describe("reading tracked changes", () => {
   it("lists every change with an id, its type, author and paragraph number", async () => {
@@ -236,7 +256,7 @@ describe("reading tracked changes", () => {
   });
 
   it("reads Unknown for the type when Word refuses it, as it does on a move", async () => {
-    fakeWord(changes, { moveTypes: true });
+    fakeWord([...changes.slice(0, 2), { ...changes[2], move: true }]);
     const read = await createWordReadRevisionsExecutor(bridge())(
       {},
       context("read-1"),
@@ -348,9 +368,9 @@ describe("accepting and rejecting", () => {
     });
     expect(word.remaining()).toEqual(["Budget"]);
     const writes = word.calls.filter((c) => c !== "sync");
-    expect(writes).toEqual(["reject: for 2027", "reject:draft "]);
-    expect(word.calls.indexOf("reject:draft ")).toBeGreaterThan(
-      word.calls.indexOf("reject: for 2027") + 1,
+    expect(writes).toEqual(["reject: for 2027@p1", "reject:draft @p2"]);
+    expect(word.calls.indexOf("reject:draft @p2")).toBeGreaterThan(
+      word.calls.indexOf("reject: for 2027@p1") + 1,
     );
   });
 
@@ -404,5 +424,153 @@ describe("accepting and rejecting", () => {
       result: { status: "unavailable", reason: "other_document" },
     });
     expect(word.remaining()).toHaveLength(3);
+  });
+});
+
+describe("identical changes and moves", () => {
+  const comma = (para: string): FakeChange => ({
+    author: REVIEWER_A,
+    date: "5",
+    text: ",",
+    type: "Deleted",
+    para,
+  });
+
+  it("rejects the named one of two identical deletions and leaves the other", async () => {
+    const word = fakeWord([comma("p1"), comma("p2")]);
+    await readAndPropose({ action: "reject", revisions: ["rev-2"] });
+    expect(await apply()).toMatchObject({
+      result: { status: "applied", changed: ["rev-2"], left_out: [] },
+    });
+    expect(word.remainingAt()).toEqual([",@p1"]);
+  });
+
+  it("decides both of two identical changes when both are named, in any order", async () => {
+    const word = fakeWord([comma("p1"), comma("p2")]);
+    await readAndPropose({ action: "accept", revisions: ["rev-2", "rev-1"] });
+    expect(await apply()).toMatchObject({
+      result: { status: "applied", changed: ["rev-2", "rev-1"] },
+    });
+    expect(word.remaining()).toEqual([]);
+  });
+
+  it("leaves out a change whose identical twin came or went since the read", async () => {
+    const word = fakeWord([comma("p1"), comma("p2"), changes[0]]);
+    await readAndPropose({ action: "reject", revisions: ["rev-2", "rev-3"] });
+    word.add(comma("p3"));
+    expect(await apply()).toMatchObject({
+      result: { status: "partial", changed: ["rev-3"], left_out: ["rev-2"] },
+    });
+    expect(word.remainingAt()).toEqual([",@p1", ",@p2", ",@p3"]);
+  });
+
+  it("decides a change named after a move once the move is gone and Word reads real types again", async () => {
+    const word = fakeWord([
+      { ...changes[2], move: true },
+      changes[0],
+      changes[1],
+    ]);
+    await readAndPropose({ action: "accept", revisions: ["rev-1", "rev-2"] });
+    expect(await apply()).toMatchObject({
+      result: { status: "applied", changed: ["rev-1", "rev-2"] },
+    });
+    expect(word.remaining()).toEqual(["draft "]);
+  });
+
+  it("never reports done a change Word kept after the accept", async () => {
+    const word = fakeWord([{ ...changes[0], stuck: true }, changes[1]]);
+    await readAndPropose({ action: "accept", revisions: ["rev-1", "rev-2"] });
+    expect(await apply()).toMatchObject({
+      result: { status: "partial", changed: ["rev-2"], left_out: ["rev-1"] },
+    });
+    expect(word.remaining()).toEqual([" for 2027"]);
+  });
+});
+
+describe("where the body is not everything", () => {
+  it("names no paragraphs and refuses a paragraph range when Word gives no paragraph IDs", async () => {
+    fakeWord(changes, { paragraphIds: false });
+    expect(
+      await createWordReadRevisionsExecutor(bridge())(
+        { paragraphs: { from: 1 } },
+        context("read-1"),
+      ),
+    ).toMatchObject({
+      ok: false,
+      validationErrors: [{ code: "revision-paragraphs-unavailable" }],
+    });
+    const { read, submitted } = await readAndPropose({
+      action: "accept",
+      paragraphs: { from: 1, through: 3 },
+    });
+    expect(
+      (read as { result: { revisions: { para?: number }[] } }).result.revisions
+        .map((r) => r.para)
+        .every((para) => para === undefined),
+    ).toBe(true);
+    expect(submitted).toMatchObject({
+      ok: false,
+      validationErrors: [{ code: "revision-paragraphs-unavailable" }],
+    });
+  });
+
+  it("counts the changes in notes, headers and footers that accept all leaves pending", async () => {
+    fakeWord(changes, { footnoteChanges: 2, headerChanges: 1 });
+    const { read, submitted } = await readAndPropose({
+      action: "accept",
+      all: true,
+    });
+    expect(read).toMatchObject({ result: { total: 3, outside_body: 3 } });
+    expect(submitted).toMatchObject({
+      result: {
+        outside_body: 3,
+        approval_preview: {
+          summary: expect.stringContaining(
+            "(3 changes in notes, headers or footers are not included.)",
+          ),
+        },
+      },
+    });
+    expect(await apply()).toMatchObject({
+      result: { status: "applied", outside_body: 3 },
+    });
+  });
+
+  it("is unavailable on Word for the web until its Undo is probed", async () => {
+    fakeWord(changes);
+    vi.stubGlobal("Office", {
+      context: {
+        diagnostics: { host: "Word", platform: "OfficeOnline" },
+        requirements: { isSetSupported: () => true },
+      },
+    });
+    expect(
+      await createWordReadRevisionsExecutor(bridge())({}, context("read-1")),
+    ).toMatchObject({
+      ok: false,
+      validationErrors: [{ code: "revisions-unavailable" }],
+    });
+  });
+
+  it("voids the answer's document copy after a decision, so a later plan reads again", async () => {
+    fakeWord(changes);
+    await readAndPropose({ action: "accept", revisions: ["rev-1"] });
+    const session = {
+      holdsCopyFor: vi.fn(() => true),
+      reserveSuccessor: vi.fn(() => "copy-2"),
+    };
+    const result = await createWordApplyRevisionChangesExecutor({
+      session: session as unknown as WordDocumentReadSession,
+      readEnabled: () => true,
+      bridge: bridge(),
+    })({ proposal_call_id: "submit-1" }, context("apply-1"));
+    expect(result).toMatchObject({
+      result: { status: "applied", snapshot: "copy-2" },
+    });
+    expect(session.reserveSuccessor).toHaveBeenCalledWith({
+      chatId: "chat-A",
+      messageId: "message-A",
+      identity: "doc-A",
+    });
   });
 });

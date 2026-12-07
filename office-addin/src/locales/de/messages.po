@@ -6979,6 +6979,11 @@ msgstr "{rest, plural, one {und # weitere} other {und # weitere}}"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.outsideBody"
+msgstr "{outside, plural, one {(# Überarbeitung in Fuß- und Endnoten, Kopf- oder Fußzeilen ist nicht enthalten.)} other {(# Überarbeitungen in Fuß- und Endnoten, Kopf- oder Fußzeilen sind nicht enthalten.)}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
 msgid "officeAddin.word.revisions.reject"
 msgstr "{n, plural, one {# Überarbeitung ablehnen} other {# Überarbeitungen ablehnen}}"
 

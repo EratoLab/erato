@@ -10,14 +10,19 @@ import {
   markWordApplyDone,
   markWordApplyWriting,
 } from "./wordApplyCallMarkers";
-import { wordApplyPolicy } from "./wordApplyPolicy";
+import { wordApplyHost, wordApplyPolicy } from "./wordApplyPolicy";
 import { wordChangeTitle } from "./wordApprovalPreview";
+import { wordDocumentReadSession } from "./wordDocumentReadTool";
+import { wordHostPlatform } from "./wordHostPlatform";
+import { wordParagraphId } from "./wordParagraphIds";
+import { beginWithin } from "./wordPlanApply";
 import { wordRevisionAuthor } from "./wordRevisionViews";
 import { wordWriteBridge } from "./wordWriteBridge";
 import { wordWriteHost } from "./wordWriteHost";
 
 import type { WordApplyCallResult } from "./wordApplyCall";
 import type { WordApprovalPreview } from "./wordApprovalPreview";
+import type { WordDocumentReadSession } from "./wordDocumentReadTool";
 import type { WordWriteBridge } from "./wordWriteBridge";
 import type {
   ClientToolCallContext,
@@ -45,6 +50,10 @@ export interface WordRevision {
   text: string;
   /** Body paragraph number, from 1, where the change starts; 0 when Word did not say. */
   para: number;
+  /** Its place, from 0, among the listed changes with the same author, date and text. */
+  ordinal: number;
+  /** How many listed changes share its author, date and text. */
+  peers: number;
 }
 
 export interface WordRevisionDraft {
@@ -55,6 +64,8 @@ export interface WordRevisionDraft {
   all: boolean;
   total: number;
   revisions: WordRevision[];
+  /** Pending changes in notes, headers and footers, which neither a read nor "all" covers. */
+  outsideBody?: number;
 }
 
 interface RevisionRead {
@@ -63,6 +74,9 @@ interface RevisionRead {
   identity: string;
   total: number;
   revisions: WordRevision[];
+  /** Every body paragraph had an ID, so the changes carry paragraph numbers. */
+  numbered: boolean;
+  outsideBody?: number;
 }
 
 /** Pane memory only: a reload loses reads and drafts, and their proposals answer unavailable. */
@@ -74,26 +88,42 @@ export function forgetWordRevisionState(): void {
   drafts.clear();
 }
 
+/** Accepting or rejecting writes no content and checks itself by listing again, so paragraph IDs,
+ * the in-place latch and Compatibility mode do not gate it; only naming by paragraph needs IDs. Word
+ * for the web stays off until its Undo is probed. */
 const supported = () =>
   !!globalThis.Office?.context?.requirements?.isSetSupported?.(
     "WordApi",
     "1.6",
-  ) && wordApplyPolicy().inPlace;
+  ) &&
+  wordApplyPolicy().inPlace &&
+  wordApplyHost(wordHostPlatform()) !== "web";
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const revisionKey = (r: Pick<WordRevision, "author" | "date" | "text">) =>
+  JSON.stringify([r.author, r.date, r.text]);
+
+/** While a move is listed Word reads every type as Unknown, and real types once it is decided. */
+const sameType = (a: string, b: string) =>
+  a === b || a === "Unknown" || b === "Unknown";
+
 const sameChange = (a: WordRevision, b: WordRevision) =>
-  a.type === b.type &&
-  a.author === b.author &&
-  a.date === b.date &&
-  a.text === b.text;
+  revisionKey(a) === revisionKey(b) && sameType(a.type, b.type);
+
+interface RevisionListing {
+  changes: Word.TrackedChange[];
+  revisions: WordRevision[];
+  numbered: boolean;
+}
 
 /** The body's pending tracked changes in document order. `type` throws on a move in Word, so it is
  * loaded on its own and reads "Unknown" when Word refuses it. */
 async function listWordRevisions(
   context: Word.RequestContext,
-): Promise<{ changes: Word.TrackedChange[]; revisions: WordRevision[] }> {
+  numbering = true,
+): Promise<RevisionListing> {
   const changes = context.document.body.getTrackedChanges();
   changes.load("items/author,items/date,items/text");
   await context.sync();
@@ -105,37 +135,103 @@ async function listWordRevisions(
   } catch {
     types = changes.items.map(() => "Unknown");
   }
-  const paragraphs = context.document.body.paragraphs;
-  paragraphs.load("items/uniqueLocalId");
-  const starts = changes.items.map((change) => {
-    const first = change.getRange("Start").paragraphs.getFirstOrNullObject();
-    first.load("uniqueLocalId");
-    return first;
-  });
   let numbers: number[] = changes.items.map(() => 0);
-  try {
-    await context.sync();
-    const index = new Map(
-      paragraphs.items.map((p, i) => [p.uniqueLocalId, i + 1]),
-    );
-    numbers = starts.map((p) =>
-      p.isNullObject ? 0 : (index.get(p.uniqueLocalId) ?? 0),
-    );
-  } catch {
-    // Paragraph numbers only help the model name a range; the list stands without them.
+  let numbered = numbering && !changes.items.length;
+  if (numbering && changes.items.length) {
+    const paragraphs = context.document.body.paragraphs;
+    paragraphs.load("items/uniqueLocalId");
+    const starts = changes.items.map((change) => {
+      const first = change.getRange("Start").paragraphs.getFirstOrNullObject();
+      first.load("uniqueLocalId");
+      return first;
+    });
+    try {
+      await context.sync();
+      const ids = paragraphs.items.map((p) => wordParagraphId(p.uniqueLocalId));
+      if (ids.every(Boolean)) {
+        const index = new Map(ids.map((id, i) => [id, i + 1]));
+        numbers = starts.map((p) =>
+          p.isNullObject
+            ? 0
+            : (index.get(wordParagraphId(p.uniqueLocalId)) ?? 0),
+        );
+        numbered = true;
+      }
+    } catch {
+      // Paragraph numbers only help the model name a range; the list stands without them.
+    }
   }
+  const listed = changes.items.map((change, i) => ({
+    id: `rev-${i + 1}`,
+    type: types[i],
+    author: wordRevisionAuthor(change.author ?? ""),
+    date: String(change.date ?? ""),
+    text: change.text ?? "",
+    para: numbers[i],
+  }));
+  const keys = listed.map(revisionKey);
   return {
     changes: changes.items,
-    revisions: changes.items.map((change, i) => ({
-      id: `rev-${i + 1}`,
-      type: types[i],
-      author: wordRevisionAuthor(change.author ?? ""),
-      date: String(change.date ?? ""),
-      text: change.text ?? "",
-      para: numbers[i],
+    numbered,
+    revisions: listed.map((revision, i) => ({
+      ...revision,
+      ordinal: keys.slice(0, i).filter((key) => key === keys[i]).length,
+      peers: keys.filter((key) => key === keys[i]).length,
     })),
   };
 }
+
+const HEADER_FOOTER_TYPES = ["Primary", "FirstPage", "EvenPages"] as const;
+
+/**
+ * Pending changes in footnotes, endnotes, headers and footers, which Body.getTrackedChanges leaves
+ * out. A header linked to the previous section lists its changes again, so header and footer changes
+ * count once per author, date and text. Undefined when Word did not say.
+ */
+async function countOutsideBody(
+  context: Word.RequestContext,
+): Promise<number | undefined> {
+  try {
+    const body = context.document.body;
+    const notes = [body.footnotes, body.endnotes];
+    notes.forEach((list) => list.load("items"));
+    const sections = context.document.sections;
+    sections.load("items");
+    await context.sync();
+    const noteChanges = notes.flatMap((list) =>
+      list.items.map((note) => note.body.getTrackedChanges()),
+    );
+    const pageChanges = sections.items.flatMap((section) =>
+      HEADER_FOOTER_TYPES.flatMap((type) => [
+        section.getHeader(type).getTrackedChanges(),
+        section.getFooter(type).getTrackedChanges(),
+      ]),
+    );
+    [...noteChanges, ...pageChanges].forEach((list) =>
+      list.load("items/author,items/date,items/text"),
+    );
+    await context.sync();
+    const pages = new Set(
+      pageChanges.flatMap((list) =>
+        list.items.map((change) =>
+          revisionKey({
+            author: change.author ?? "",
+            date: String(change.date ?? ""),
+            text: change.text ?? "",
+          }),
+        ),
+      ),
+    );
+    return (
+      noteChanges.reduce((sum, list) => sum + list.items.length, 0) + pages.size
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+const outsideBodyField = (count: number | undefined) =>
+  count ? { outside_body: count } : {};
 
 const publicView = ({ id, type, author, date, text, para }: WordRevision) => ({
   id,
@@ -195,15 +291,21 @@ export function createWordReadRevisionsExecutor(
         "revisions-unavailable",
         "Tracked changes cannot be read or changed in this Word.",
       );
-    let listed: WordRevision[];
+    let listing: RevisionListing;
+    let outsideBody: number | undefined;
     try {
-      listed = (await host.run(listWordRevisions)).revisions;
+      ({ listing, outsideBody } = await host.run(async (word) => ({
+        listing: await listWordRevisions(word),
+        outsideBody: await countOutsideBody(word),
+      })));
     } catch {
       return failure(
         "revisions-unavailable",
         "Word did not list the tracked changes. Tell the user to try again.",
       );
     }
+    if (range && !listing.numbered) return NO_PARAGRAPH_NUMBERS;
+    const listed = listing.revisions;
     const token = globalThis.crypto.randomUUID();
     reads.set(token, {
       token,
@@ -211,6 +313,8 @@ export function createWordReadRevisionsExecutor(
       identity,
       total: listed.length,
       revisions: listed,
+      numbered: listing.numbered,
+      outsideBody,
     });
     const shown = listed.filter(
       (r) => !range || (r.para >= range.from && r.para <= range.through),
@@ -224,10 +328,17 @@ export function createWordReadRevisionsExecutor(
         ...(shown.length > MAX_LISTED_REVISIONS
           ? { more: shown.length - MAX_LISTED_REVISIONS }
           : {}),
+        ...outsideBodyField(outsideBody),
       },
     };
   };
 }
+
+const NO_PARAGRAPH_NUMBERS = failure(
+  "revision-paragraphs-unavailable",
+  "This Word gives its paragraphs no IDs, so changes cannot be named by paragraph. Read without paragraphs and name them with revisions:[ids] or all:true.",
+  "/paragraphs",
+);
 
 const NOTHING_DONE =
   "Nothing is accepted or rejected yet: the user decides on a card. Do not say it is done.";
@@ -268,7 +379,18 @@ export function wordRevisionSummary(draft: WordRevisionDraft): string {
     return `${kindLabel(r.type)} “${text}” (${r.author})`;
   });
   const rest = draft.revisions.length - items.length;
-  return [
+  const outside = draft.outsideBody ?? 0;
+  const note =
+    outside > 0
+      ? t({
+          id: "officeAddin.word.revisions.outsideBody",
+          message: plural(outside, {
+            one: "(# change in notes, headers or footers is not included.)",
+            other: "(# changes in notes, headers or footers are not included.)",
+          }),
+        })
+      : "";
+  const listed = [
     `${head}: ${items.join("; ")}`,
     rest > 0
       ? t({
@@ -278,8 +400,10 @@ export function wordRevisionSummary(draft: WordRevisionDraft): string {
       : "",
   ]
     .filter(Boolean)
-    .join(" ")
-    .slice(0, 500);
+    .join(" ");
+  return [listed.slice(0, 500 - note.length - 1), note]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -336,6 +460,7 @@ export function createWordSubmitRevisionChangesExecutor(): ClientToolExecutor {
         );
       chosen = read.revisions;
     } else if (input.paragraphs !== undefined) {
+      if (!read.numbered) return Promise.resolve(NO_PARAGRAPH_NUMBERS);
       const range = parseRange(input.paragraphs);
       if (!range)
         return Promise.resolve(
@@ -397,6 +522,7 @@ export function createWordSubmitRevisionChangesExecutor(): ClientToolExecutor {
       all,
       total: read.total,
       revisions: chosen,
+      ...(read.outsideBody ? { outsideBody: read.outsideBody } : {}),
     };
     drafts.set(draft.draftId, draft);
     const preview: WordApprovalPreview = {
@@ -411,6 +537,7 @@ export function createWordSubmitRevisionChangesExecutor(): ClientToolExecutor {
         draft_id: context.toolCallId,
         action: input.action,
         count: all ? read.total : chosen.length,
+        ...outsideBodyField(read.outsideBody),
         status: "awaiting_user",
         note: NOTHING_DONE,
         approval_preview: preview,
@@ -419,32 +546,20 @@ export function createWordSubmitRevisionChangesExecutor(): ClientToolExecutor {
   };
 }
 
-const changeKey = (r: WordRevision) =>
-  JSON.stringify([r.type, r.author, r.date, r.text]);
-
-/** The wanted changes still listed afterwards: of identical changes, as many as the count did not
- * drop by, counted from the last. */
-function stillPending(
-  wanted: readonly WordRevision[],
-  before: readonly WordRevision[],
-  after: readonly WordRevision[],
-): WordRevision[] {
-  const groups = new Map<string, WordRevision[]>();
-  for (const r of wanted)
-    groups.set(changeKey(r), [...(groups.get(changeKey(r)) ?? []), r]);
-  const count = (list: readonly WordRevision[], key: string) =>
-    list.filter((r) => changeKey(r) === key).length;
-  return [...groups].flatMap(([key, group]) => {
-    const missing = count(after, key) - (count(before, key) - group.length);
-    return missing > 0 ? group.slice(group.length - missing) : [];
-  });
-}
+const countByKey = (list: readonly WordRevision[]) => {
+  const counts = new Map<string, number>();
+  for (const r of list)
+    counts.set(revisionKey(r), (counts.get(revisionKey(r)) ?? 0) + 1);
+  return counts;
+};
 
 /**
- * Accepts or rejects what the draft names, matching each change again by type, author, date and
- * text, one per sync as Word corrupts batched revision calls. "All" runs only while the document
- * holds exactly the changes the user saw. Afterwards the list is read again: a change still there
- * is left out, never reported done.
+ * Accepts or rejects what the draft names, one per sync as Word corrupts batched revision calls.
+ * Each change is found again by author, date and text and, among identical ones, by its place at the
+ * read; when identical changes came or went since, which one is meant is unclear and it is left out.
+ * "All" runs only while the document holds exactly the changes the user saw. Afterwards the list is
+ * read again: where fewer identical changes went than were decided, those are left out, never
+ * reported done.
  */
 export async function runWordRevisionDraft(
   draft: WordRevisionDraft,
@@ -452,50 +567,82 @@ export async function runWordRevisionDraft(
   const host = wordWriteHost();
   if (!host) return { status: "unavailable", reason: "no_pane" };
   return host.run(async (context) => {
-    const before = await listWordRevisions(context);
+    let current = await listWordRevisions(context, false);
+    const before = current.revisions;
     if (
       draft.all &&
-      (before.revisions.length !== draft.total ||
-        !draft.revisions.every((r, i) => sameChange(r, before.revisions[i])))
+      (before.length !== draft.total ||
+        !draft.revisions.every((r, i) => sameChange(r, before[i])))
     )
       return { status: "stale", reason: "document_changed" };
-    let done = 0;
+    const beforeCounts = countByKey(before);
+    const decided: WordRevision[] = [];
     if (draft.all) {
       const changes = context.document.body.getTrackedChanges();
       if (draft.action === "accept") changes.acceptAll();
       else changes.rejectAll();
       await context.sync();
-      done = draft.total;
+      decided.push(...draft.revisions);
     } else {
       for (const wanted of draft.revisions) {
-        const { changes, revisions } = await listWordRevisions(context);
-        const at = revisions.findIndex((r) => sameChange(r, wanted));
-        if (at < 0) continue;
-        if (draft.action === "accept") changes[at].accept();
-        else changes[at].reject();
+        const key = revisionKey(wanted);
+        if (beforeCounts.get(key) !== wanted.peers) continue;
+        const earlier = decided.filter(
+          (d) => revisionKey(d) === key && d.ordinal < wanted.ordinal,
+        ).length;
+        const at = current.revisions.flatMap((r, i) =>
+          revisionKey(r) === key ? [i] : [],
+        )[wanted.ordinal - earlier];
+        if (
+          at === undefined ||
+          !sameType(current.revisions[at].type, wanted.type)
+        )
+          continue;
+        if (draft.action === "accept") current.changes[at].accept();
+        else current.changes[at].reject();
         await context.sync();
-        done++;
+        decided.push(wanted);
+        current = await listWordRevisions(context, false);
       }
     }
-    const after = (await listWordRevisions(context)).revisions;
-    const leftOut = stillPending(draft.revisions, before.revisions, after);
-    if (!done || leftOut.length === draft.revisions.length)
-      return { status: "failed", reason: "not_applied" };
-    const left = new Set(leftOut);
+    const after = draft.all
+      ? (await listWordRevisions(context, false)).revisions
+      : current.revisions;
+    const afterCounts = countByKey(after);
+    const decidedCounts = countByKey(decided);
+    const done = decided.filter((r) => {
+      const key = revisionKey(r);
+      return (
+        (afterCounts.get(key) ?? 0) <=
+        (beforeCounts.get(key) ?? 0) - (decidedCounts.get(key) ?? 0)
+      );
+    });
+    const outsideBody = await countOutsideBody(context);
+    if (!done.length) return { status: "failed", reason: "not_applied" };
+    const confirmed = new Set(done);
+    const leftOut = draft.revisions.filter((r) => !confirmed.has(r));
     return {
       status: leftOut.length ? "partial" : "applied",
       verified: true,
-      changed: draft.revisions.filter((r) => !left.has(r)).map((r) => r.id),
+      changed: done.map((r) => r.id),
       left_out: leftOut.map((r) => r.id),
-      undo_steps: draft.all ? 1 : done,
+      undo_steps: draft.all ? 1 : decided.length,
+      ...outsideBodyField(outsideBody),
     };
   });
 }
 
-/** The server's call after the user allowed the proposal: once per call id, on the same document. */
-export function createWordApplyRevisionChangesExecutor(
-  bridge: () => WordWriteBridge | null = wordWriteBridge,
-): ClientToolExecutor {
+/** The server's call after the user allowed the proposal: once per call id, on the same document.
+ * A decision changes the body, so this answer's document copy is void afterwards. */
+export function createWordApplyRevisionChangesExecutor({
+  session = wordDocumentReadSession,
+  readEnabled,
+  bridge = wordWriteBridge,
+}: {
+  session?: WordDocumentReadSession;
+  readEnabled: () => boolean;
+  bridge?: () => WordWriteBridge | null;
+}): ClientToolExecutor {
   return onceByCallId(async ({ submissionCallId }, context) => {
     const replay = wordReplayedApply(context.toolCallId);
     if ("done" in replay) return replay.done;
@@ -516,12 +663,8 @@ export function createWordApplyRevisionChangesExecutor(
       });
     if (context.signal?.aborted)
       return wordApplyAnswer({ status: "failed", reason: "stopped" });
-    const until = Date.now() + WORD_APPLY_BUSY_WAIT_MS;
-    while (!host.beginOperation()) {
-      if (Date.now() >= until)
-        return wordApplyAnswer({ status: "failed", reason: "busy" });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    if (!(await beginWithin(host, WORD_APPLY_BUSY_WAIT_MS)))
+      return wordApplyAnswer({ status: "failed", reason: "busy" });
     let result: WordApplyCallResult;
     try {
       if (context.signal?.aborted)
@@ -538,6 +681,17 @@ export function createWordApplyRevisionChangesExecutor(
     }
     if (result.status === "applied" || result.status === "partial")
       drafts.delete(submissionCallId);
+    const owner = context.chatId && {
+      chatId: context.chatId,
+      messageId: context.messageId,
+    };
+    if (
+      result.status !== "stale" &&
+      readEnabled() &&
+      owner &&
+      session.holdsCopyFor(owner)
+    )
+      result.snapshot = session.reserveSuccessor({ ...owner, identity });
     markWordApplyDone(context.toolCallId, identity, result);
     return wordApplyAnswer(result);
   });

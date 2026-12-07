@@ -59,6 +59,8 @@ export interface WordApplyCallResult {
   fields_updated?: number;
   /** Field types the user should update in Word, such as TOC. */
   fields_to_update?: string[];
+  /** Pending tracked changes in notes, headers and footers, which accept or reject left alone. */
+  outside_body?: number;
   snapshot?: string;
   needs_follow_up?: boolean;
   reason?: string;
