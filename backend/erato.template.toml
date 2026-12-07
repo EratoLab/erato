@@ -1155,6 +1155,12 @@ chat_provider_ids = ["test-token-limit"]
 # # Files upload while the call runs.
 # timeout_ms = 180000
 #
+# A user's Always is stored for the apply tool, not per action, so an Always
+# given for a category also covers a later Bcc or file. We recommend that
+# every facet selecting `outlook/*` asks for these two every time (list them
+# in its client_actions as well):
+# client_actions_always_ask = ["outlook.change_recipients", "outlook.add_attachments"]
+#
 # Files for a reply opened from a received email: the add-in stages chat files
 # for the answer, and the reply form the server's open_reply call opens takes
 # them (Mailbox 1.15). It changes nothing in Outlook by itself.
