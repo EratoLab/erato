@@ -6,6 +6,7 @@ import {
   renderSlidePicture,
   SLIDE_PICTURE_TIMEOUT_MS,
 } from "./powerpointSlidePicture";
+import { chatFileErrorText } from "../../utils/chatFile";
 
 import type {
   ClientToolCallContext,
@@ -42,39 +43,7 @@ export async function uploadChatFile(
   return id;
 }
 
-const STATUS_REASONS: [number, number, string][] = [
-  [401, 403, "not allowed"],
-  [413, 413, "too large"],
-  [400, 499, "not accepted"],
-  [500, 599, "server error"],
-];
-
-/**
- * The files API throws `{status, payload}` with the browser's JSON parser message in it, or
- * `{message: "Network error (…)"}`; the model gets the status and a reason that reads the same in
- * every browser.
- */
-export function uploadErrorText(error: unknown): string {
-  if (error instanceof DOMException && error.name === "AbortError")
-    return "cancelled";
-  if (error && typeof error === "object" && "status" in error) {
-    const status = error.status;
-    if (typeof status === "number") {
-      const reason =
-        STATUS_REASONS.find(
-          ([from, to]) => status >= from && status <= to,
-        )?.[2] ?? "refused";
-      return `HTTP ${status}, ${reason}`;
-    }
-  }
-  const message =
-    error && typeof error === "object" && "message" in error
-      ? error.message
-      : undefined;
-  if (typeof message === "string")
-    return message.startsWith("Network error") ? "network error" : message;
-  return "unknown error";
-}
+export const uploadErrorText = chatFileErrorText;
 
 const notMade = (why: string): ClientToolExecutionResult => ({
   ok: false,
