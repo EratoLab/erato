@@ -9,7 +9,11 @@ import {
   vi,
 } from "vitest";
 
-import { BOARD, boardDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  BOARD,
+  boardDeck,
+  chatFiles,
+} from "../../../test/mocks/powerpoint/boardDeck";
 import {
   issueCodes,
   stageAndApply,
@@ -212,6 +216,76 @@ describe("dependents after a move or delete", () => {
         why: "names slide 4, which is now slide 2",
       },
     ]);
+  });
+
+  it("keeps a replaced slide in the agenda's order: no line names it as deleted", async () => {
+    const files = chatFiles({ chart: { titles: ["Order intake"] } });
+    const deck = agendaDeck();
+    deck.insertedSlides = files.insertedSlides;
+    const { result } = await stageAndApply(
+      deck,
+      [
+        {
+          op: "replace_slide",
+          slideId: S3,
+          fileId: "chart",
+          applyLayoutId: null,
+        },
+      ],
+      files.download,
+    );
+    expect(result).toMatchObject({ status: "applied" });
+    expect(result.dependents).toBeUndefined();
+  });
+
+  it("reads no slide reference in a slide number or footer", async () => {
+    const deck = agendaDeck();
+    deck.slides[2].shapes.push({
+      id: "22",
+      name: "Slide Number 4",
+      type: "Placeholder",
+      role: "SlideNumber",
+      text: "Slide 3",
+      left: 860,
+      top: 506,
+      width: 60,
+      height: 18,
+    });
+    const { result } = await stageAndApply(deck, [
+      { op: "move_slide", slideId: S2, afterSlideId: S4 },
+    ]);
+    expect(
+      result.dependents?.filter((item) => item.kind === "reference"),
+    ).toEqual([
+      {
+        slide: 4,
+        shape: "Note",
+        shapeId: "21",
+        kind: "reference",
+        text: "slide 4",
+        why: "names slide 4, which is now slide 3",
+      },
+    ]);
+  });
+
+  it("counts an agenda line with a soft break as one paragraph, so its order fits reorder_paragraphs", async () => {
+    const deck = agendaDeck();
+    const agenda = deck.slides[0].shapes.find((shape) => shape.id === "20")!;
+    agenda.text = "1. Revenue\rOrder intake\vand backlog\rOutlook";
+    const { result } = await stageAndApply(deck, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    ]);
+    const [dependent] = result.dependents ?? [];
+    expect(dependent).toMatchObject({ kind: "agenda", order: [2, 0, 1] });
+    const { answer } = await submitChange(deck, [
+      {
+        op: "reorder_paragraphs",
+        slideId: S1,
+        shapeId: "20",
+        order: dependent.order,
+      },
+    ]);
+    expect(answer).toMatchObject({ ok: true });
   });
 
   it("names an agenda line whose slide was deleted", async () => {

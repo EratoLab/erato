@@ -8,6 +8,7 @@ import { powerpointReadSupport } from "../../../powerpoint/utils/powerpointReadS
 import type { FakeDeck } from "./fakePowerPoint";
 import type { PowerPointApplyResult } from "../../../powerpoint/utils/powerpointChangeWrite";
 import type { PowerPointChangeIssue } from "../../../powerpoint/utils/powerpointChanges";
+import type { FileDownloader } from "../../../powerpoint/utils/powerpointGeneratedFile";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
 /** A Mac pane at the full tier without the file route, as the change tests use it. */
@@ -32,11 +33,13 @@ export async function submitChange(
   deck: FakeDeck,
   changes: unknown[],
   extra: Record<string, unknown> = {},
+  download?: FileDownloader,
 ) {
   const host = installFakePowerPoint(deck);
   const executor = createPowerPointSubmissionExecutor({
     support: CHANGE_SUPPORT,
     readEnabled: () => true,
+    ...(download ? { download } : {}),
     presentationName: () => "Board review",
     identity: () => URL_NOW,
     mac: () => false,
@@ -79,8 +82,17 @@ export async function applyChange(
 }
 
 /** Checks and applies a change that must pass the check. */
-export async function stageAndApply(deck: FakeDeck, changes: unknown[]) {
-  const { host, answer, callId } = await submitChange(deck, changes);
+export async function stageAndApply(
+  deck: FakeDeck,
+  changes: unknown[],
+  download?: FileDownloader,
+) {
+  const { host, answer, callId } = await submitChange(
+    deck,
+    changes,
+    {},
+    download,
+  );
   const receipt = receiptOf(answer);
   const result = await applyChange(callId);
   return { host, receipt, result };

@@ -1437,6 +1437,14 @@ async function verify(
       order,
       titles: draft.titles ?? new Map(),
       created: new Set(ids.values()),
+      replaced: new Map(
+        ops.flatMap((op) => {
+          const by = ids.get(newSlideKey(op.index));
+          return op.op === "replace_slide" && by && byId.has(by)
+            ? [[op.slideId, by] as const]
+            : [];
+        }),
+      ),
     });
   } catch {
     // The change stands without the list of places it may have left out of date.
