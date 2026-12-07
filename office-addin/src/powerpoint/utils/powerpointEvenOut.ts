@@ -1,3 +1,4 @@
+import { placementsOf } from "./powerpointChangeValidation";
 import {
   FOOTER_KINDS,
   heightOverlap,
@@ -19,7 +20,7 @@ import {
   normalizePowerPointText,
   readEach,
 } from "./powerpointShapeRead";
-import { newSlideKey } from "./powerpointSlideOrder";
+import { leavingSlides, newSlideKey } from "./powerpointSlideOrder";
 import { fitText } from "./powerpointTextFit";
 import { unknownFace, unmeasurable } from "./powerpointTextMetrics";
 
@@ -593,17 +594,14 @@ export async function planDeckEvenOut({
   const masters = new Set(
     created.map((sample) => all.get(sample.layoutId)!.master.id),
   );
-  // Slides the change deletes, replaces, re-lays or edits are compared as they will not stand.
-  const leaving = new Set(
-    ops.flatMap((op) =>
-      op.op === "delete_slide" ||
-      op.op === "replace_slide" ||
-      op.op === "change_layout" ||
-      isShapeDraftOp(op)
-        ? [op.slideId]
-        : [],
+  // Slides the change deletes, replaces (round trips too), re-lays or edits are compared as they
+  // will not stand.
+  const leaving = new Set([
+    ...leavingSlides(placementsOf(ops)),
+    ...ops.flatMap((op) =>
+      op.op === "change_layout" || isShapeDraftOp(op) ? [op.slideId] : [],
     ),
-  );
+  ]);
   const candidates = deck.slides
     .filter((slide) => masters.has(slide.masterId) && !leaving.has(slide.id))
     .slice(0, powerpointFitSetting("slides_compared"));
