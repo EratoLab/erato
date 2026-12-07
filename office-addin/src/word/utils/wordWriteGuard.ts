@@ -154,7 +154,7 @@ function mediaHazards(root: Element, fallback: string): Hazard[] {
     );
     if (uris.some((uri) => CHART_URIS.has(uri)))
       return [{ kind: "chart", target, excerpt: label, keepOnDelete: false }];
-    if (uris.includes(DIAGRAM_URI))
+    if (uris.some((uri) => uri === DIAGRAM_URI))
       return [
         {
           kind: "embedded-object",
