@@ -4456,6 +4456,26 @@ pub struct PromptInjectionFilterConfig {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub exclude_pattern_ids: Vec<String>,
+    // What a match does in content that did not come from the user: a tool
+    // result, a file, or a delegated task's result. `withhold` (the default)
+    // replaces that one piece with a short note naming the pattern and the
+    // run goes on; `log` only logs the match. A match in the user's own text
+    // always blocks the turn.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub untrusted_content_action: UntrustedContentAction,
+}
+
+/// Blocking is not offered: anyone who can put text into a mail, a page or a
+/// transcript could then stop every run that reads it.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Copy, Facet, HeapSize)]
+#[serde(rename_all = "snake_case")]
+#[facet(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum UntrustedContentAction {
+    #[default]
+    Withhold,
+    Log,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]

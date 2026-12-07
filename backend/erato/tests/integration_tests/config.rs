@@ -1312,6 +1312,7 @@ model_name = "override-model"
 enabled = true
 filter_pattern_ids = ["ignore_previous"]
 filter_pattern_tags = []
+untrusted_content_action = "log"
 
 [file_storage_providers.azblob_demo]
 provider_kind = "azblob"
@@ -1365,6 +1366,18 @@ config = { endpoint = "https://xxx.blob.core.windows.net", container = "xxx", ac
             .filter_input_prompt_injection
             .filter_pattern_tags
             .is_empty()
+    );
+    assert_eq!(
+        mock_guardrails
+            .filter_input_prompt_injection
+            .untrusted_content_action,
+        erato_config::config::UntrustedContentAction::Withhold
+    );
+    assert_eq!(
+        override_guardrails
+            .filter_input_prompt_injection
+            .untrusted_content_action,
+        erato_config::config::UntrustedContentAction::Log
     );
 }
 

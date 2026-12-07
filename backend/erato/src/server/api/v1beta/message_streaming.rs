@@ -69,7 +69,8 @@ use crate::services::prompt_composition::{
     build_mcp_tool_allowlist, build_model_settings_for_facets,
 };
 use crate::services::prompt_guardrails::{
-    prompt_injection_filter_details, scan_chat_request_for_prompt_injection,
+    guard_chat_request_for_prompt_injection, mark_withheld_tool_results,
+    prompt_injection_filter_details,
 };
 use crate::services::sentry::capture_report;
 use crate::services::template_rendering::contexts::chat_provider_headers::ChatProviderHeadersContext;
@@ -12634,79 +12635,80 @@ async fn stream_generate_chat_completion<'a>(
         }
 
         let provider_guardrails = app_state.config.chat_provider_guardrails(chat_provider_id);
-        match scan_chat_request_for_prompt_injection(
-            &current_turn_chat_request,
+        let guardrail_outcome = guard_chat_request_for_prompt_injection(
+            &mut current_turn_chat_request,
             &app_state.prompt_guardrails,
             &provider_guardrails,
         )
         .await
-        {
-            Ok(Some(offense)) => {
-                let error_event = MessageSubmitStreamingResponseError {
-                    message_id: Some(assistant_message_id),
-                    error: GenerationErrorType::ContentFilter {
-                        error_description: PROMPT_INJECTION_FILTER_ERROR_DESCRIPTION.to_string(),
-                        filter_details: Some(prompt_injection_filter_details(offense)),
+        .wrap_err("Failed to run prompt injection guardrail")?;
+        let withheld_rows =
+            mark_withheld_tool_results(&mut current_message_content, &guardrail_outcome.withheld);
+        announce_tool_rows(
+            &current_message_content,
+            &withheld_rows,
+            assistant_message_id,
+            streaming_task,
+            &tx,
+        )
+        .await;
+        if let Some(offense) = guardrail_outcome.blocked {
+            let error_event = MessageSubmitStreamingResponseError {
+                message_id: Some(assistant_message_id),
+                error: GenerationErrorType::ContentFilter {
+                    error_description: PROMPT_INJECTION_FILTER_ERROR_DESCRIPTION.to_string(),
+                    filter_details: Some(prompt_injection_filter_details(offense)),
+                },
+            };
+            log_chat_completion_generation_error(
+                chat_provider_metric_label,
+                assistant_message_id,
+                &error_event.error,
+            );
+            report_chat_provider_generation_error(chat_provider_metric_label, &error_event.error);
+            persist_otel_generation_error(
+                tracing_client.as_ref(),
+                &turn_obs_id,
+                &current_turn_chat_request,
+                &current_message_content,
+                &error_event.error,
+                &turn_langfuse_model_name,
+                &turn_langfuse_generation_name,
+                turn_start_time,
+                assistant_id,
+                &all_tool_names,
+                &langfuse_trace_enrichment.platform,
+            )
+            .await;
+            let error_payload = Some(error_event.error.clone());
+
+            if let Some(task) = streaming_task
+                && let Some(error_json) = serialize_json_value(
+                    MessageSubmitStreamingResponseMessage::Error(error_event.clone()),
+                    "serialize guardrail error event",
+                )
+            {
+                send_background_event(
+                    task,
+                    StreamingEvent::Error {
+                        error: Some(error_json),
                     },
-                };
-                log_chat_completion_generation_error(
-                    chat_provider_metric_label,
-                    assistant_message_id,
-                    &error_event.error,
-                );
-                report_chat_provider_generation_error(
-                    chat_provider_metric_label,
-                    &error_event.error,
-                );
-                persist_otel_generation_error(
-                    tracing_client.as_ref(),
-                    &turn_obs_id,
-                    &current_turn_chat_request,
-                    &current_message_content,
-                    &error_event.error,
-                    &turn_langfuse_model_name,
-                    &turn_langfuse_generation_name,
-                    turn_start_time,
-                    assistant_id,
-                    &all_tool_names,
-                    &langfuse_trace_enrichment.platform,
+                    "broadcast prompt-guardrail error",
                 )
                 .await;
-                let error_payload = Some(error_event.error.clone());
-
-                if let Some(task) = streaming_task
-                    && let Some(error_json) = serialize_json_value(
-                        MessageSubmitStreamingResponseMessage::Error(error_event.clone()),
-                        "serialize guardrail error event",
-                    )
-                {
-                    send_background_event(
-                        task,
-                        StreamingEvent::Error {
-                            error: Some(error_json),
-                        },
-                        "broadcast prompt-guardrail error",
-                    )
-                    .await;
-                }
-
-                let message: GenerationStreamingMessage = error_event.into();
-                send_generation_event(&message, tx.clone()).await?;
-                let generation_metadata = build_generation_metadata(
-                    langfuse_trace_id.clone(),
-                    false,
-                    error_payload,
-                    non_empty_string(&captured_reasoning_summary),
-                    non_empty_vec(&captured_reasoning_items),
-                    non_empty_vec(&captured_reasoning_item_encrypted_content),
-                );
-                break 'loop_call_turns Ok((current_message_content, generation_metadata));
             }
-            Ok(None) => {}
-            Err(err) => {
-                let error = err.wrap_err("Failed to run prompt injection guardrail");
-                return Err(error);
-            }
+
+            let message: GenerationStreamingMessage = error_event.into();
+            send_generation_event(&message, tx.clone()).await?;
+            let generation_metadata = build_generation_metadata(
+                langfuse_trace_id.clone(),
+                false,
+                error_payload,
+                non_empty_string(&captured_reasoning_summary),
+                non_empty_vec(&captured_reasoning_items),
+                non_empty_vec(&captured_reasoning_item_encrypted_content),
+            );
+            break 'loop_call_turns Ok((current_message_content, generation_metadata));
         }
 
         let genai_client = app_state

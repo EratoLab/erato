@@ -6311,6 +6311,7 @@ export type ToolResultDetails = {
    * enables `mcp_apps`, but the view was refused or could not be read.
    */
   view_unavailable?: boolean;
+  withheld?: ToolResultWithheld;
 };
 
 /**
@@ -6357,6 +6358,13 @@ export type ToolResultView = {
    * The view's `ui://` URI, as the tool declares it.
    */
   uri: string;
+};
+
+export type ToolResultWithheld = {
+  /**
+   * The guardrail pattern the result matched.
+   */
+  pattern_id: string;
 };
 
 export type ToolUse = {

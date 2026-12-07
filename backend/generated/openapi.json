@@ -17365,6 +17365,10 @@
           "view_unavailable": {
             "type": "boolean",
             "description": "Set instead of `view` when the tool declares a view and its server\nenables `mcp_apps`, but the view was refused or could not be read."
+          },
+          "withheld": {
+            "$ref": "#/components/schemas/ToolResultWithheld",
+            "description": "Set when the prompt-injection guardrail withheld this result from the\nmodel. `output` still holds what the tool returned, for the UI; the\nmodel gets a short note instead, now and on every replay."
           }
         }
       },
@@ -17418,6 +17422,18 @@
           "uri": {
             "type": "string",
             "description": "The view's `ui://` URI, as the tool declares it."
+          }
+        }
+      },
+      "ToolResultWithheld": {
+        "type": "object",
+        "required": [
+          "pattern_id"
+        ],
+        "properties": {
+          "pattern_id": {
+            "type": "string",
+            "description": "The guardrail pattern the result matched."
           }
         }
       },

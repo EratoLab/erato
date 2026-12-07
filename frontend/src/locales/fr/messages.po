@@ -3295,6 +3295,11 @@ msgstr "Texte problématique"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "Si le texte provient de votre message, modifiez-le. S'il provient du résultat d'un outil ou d'un fichier, vous pouvez continuer : ce contenu est désormais laissé de côté."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "Limite de requêtes ou quota dépassé. Cela peut aussi arriver si votre entrée est trop volumineuse."
 
@@ -12434,6 +12439,11 @@ msgstr "En cours"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "Non transmis à l'assistant : ce résultat correspondait à une règle de protection contre les injections de prompt ({patternId}). La discussion a continué sans lui."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx

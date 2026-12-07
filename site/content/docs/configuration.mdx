@@ -1454,6 +1454,7 @@ enable_embedded_image_retrieval_tool = false
 {/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.filter_pattern_ids.[] */}
 {/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.filter_pattern_tags.[] */}
 {/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.exclude_pattern_ids.[] */}
+{/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.untrusted_content_action */}
 
 Default prompt-injection filtering settings for all configured chat providers.
 
@@ -1467,6 +1468,7 @@ If `chat_providers.providers.<provider-id>.guardrails` is configured for a provi
 - **`filter_pattern_ids`** _(default: [])_ - Explicit pattern IDs from `guardrails.prompt_patterns` to apply.
 - **`filter_pattern_tags`** _(default: [])_ - Pattern tags to apply.
 - **`exclude_pattern_ids`** _(default: [])_ - Explicit pattern IDs to skip after applying `filter_pattern_ids` and `filter_pattern_tags`. Use this to opt out of individual patterns from a broader tag-based rule set.
+- **`untrusted_content_action`** _(default: "withhold")_ - What a match does in content that did not come from the user: a tool result, a file, or a delegated task's result. `"withhold"` replaces just that piece with a short note naming the pattern, and the run goes on; the tool result stays visible to the user, marked as withheld, and is withheld again on every later turn. `"log"` only logs the match. A match in the user's own text always blocks the turn. Blocking on untrusted content is not offered: anyone who can put text into a mail, a page or a transcript could stop every run that reads it.
 
 **Example:**
 
@@ -1801,12 +1803,13 @@ Lower values are more aggressive and may truncate responses earlier; higher valu
 {/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.filter_pattern_ids.[] */}
 {/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.filter_pattern_tags.[] */}
 {/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.exclude_pattern_ids.[] */}
+{/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.untrusted_content_action */}
 
 Provider-specific prompt-injection filtering settings.
 
-When this block is configured for a provider, it completely overrides `chat_providers.all_providers.guardrails` for that provider. Matching runs after prompt composition and before each request turn is sent to the model. Text content parts are scanned, and tool-call outputs are scanned field-by-field when the tool output is JSON.
+When this block is configured for a provider, it completely overrides `chat_providers.all_providers.guardrails` for that provider. Matching runs after prompt composition and before each request turn is sent to the model. The user's text, files, delegated task results and tool-call outputs are scanned; tool-call outputs field-by-field when the tool output is JSON. The model's own replies and the system prompt are not.
 
-If a match is found, generation is aborted with a content-filter-style error that includes the offending pattern ID and the matched text in structured error details.
+If the user's text matches, generation is aborted with a content-filter-style error whose structured details carry the pattern ID, the matched text and where it matched. A match anywhere else follows `untrusted_content_action`.
 
 **Type:** `object | None`
 
@@ -1816,6 +1819,7 @@ If a match is found, generation is aborted with a content-filter-style error tha
 - **`filter_pattern_ids`** _(default: [])_ - Explicit pattern IDs from `guardrails.prompt_patterns` to apply.
 - **`filter_pattern_tags`** _(default: [])_ - Pattern tags to apply.
 - **`exclude_pattern_ids`** _(default: [])_ - Explicit pattern IDs to skip after applying `filter_pattern_ids` and `filter_pattern_tags`. Use this to opt out of individual patterns from a broader tag-based rule set.
+- **`untrusted_content_action`** _(default: "withhold")_ - What a match does in content that did not come from the user: a tool result, a file, or a delegated task's result. `"withhold"` replaces just that piece with a short note naming the pattern, and the run goes on; the tool result stays visible to the user, marked as withheld, and is withheld again on every later turn. `"log"` only logs the match. A match in the user's own text always blocks the turn. Blocking on untrusted content is not offered: anyone who can put text into a mail, a page or a transcript could stop every run that reads it.
 
 **Example:**
 
