@@ -476,18 +476,18 @@ describe("UserPreferencesDialog", () => {
       if (stored !== null)
         localStorage.setItem("activity-while-responding", stored);
       renderDialog({ initialTab: "appearance" });
-      expect(screen.getByRole("tab", { name: "Detailed" })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: "Compact" })).toHaveAttribute(
         "aria-selected",
         "true",
       );
-      fireEvent.click(screen.getByRole("tab", { name: "Compact" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Detailed" }));
       expect(localStorage.getItem("activity-while-responding")).toBe(
-        '"compact"',
+        '"detailed"',
       );
 
       cleanup();
       renderDialog({ initialTab: "appearance" });
-      expect(screen.getByRole("tab", { name: "Compact" })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: "Detailed" })).toHaveAttribute(
         "aria-selected",
         "true",
       );

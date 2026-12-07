@@ -2,7 +2,15 @@ import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   CheckCircleIcon,
@@ -582,6 +590,14 @@ describe("groupIntoTraceClusters with parts that render nothing", () => {
 });
 
 describe("Trace — long thinking", () => {
+  // The live reasoning window is the detailed view's.
+  beforeEach(() => {
+    localStorage.setItem("activity-while-responding", '"detailed"');
+  });
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   const renderStreaming = (
     parts: ContentPart[],
     renderMarkdown: (text: string) => ReactElement,
