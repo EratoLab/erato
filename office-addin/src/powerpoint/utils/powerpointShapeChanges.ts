@@ -101,6 +101,8 @@ export interface RangeRead {
   mixed: boolean;
   links: boolean;
   linkCount: number;
+  /** The paragraph's indent level, read for a set_paragraph that gives one; null where unread. */
+  level: number | null;
 }
 
 export interface EditTargets {
@@ -678,7 +680,7 @@ async function readRanges(
         slideId === change.slideId && shape.id === change.shapeId,
     );
     const at = item?.shape.raw ? locate(change, item.shape.raw) : null;
-    return item && at ? [{ ...item, at }] : [];
+    return item && at ? [{ ...item, at, change }] : [];
   });
   const substring = (
     proxy: PowerPoint.Shape,
@@ -706,17 +708,31 @@ async function readRanges(
     const count = substring(proxy, at).hyperlinks.getCount();
     return () => count.value;
   });
-  ranges.forEach(({ slideId, shape, at }, i) => {
+  const leveled = ranges.filter(
+    ({ change }) => change.op === "set_paragraph" && change.level !== null,
+  );
+  const levels = await readEach(context, leveled, ({ proxy, at }) => {
+    const format = substring(proxy, at).paragraphFormat.load("indentLevel");
+    return () => format.indentLevel;
+  });
+  ranges.forEach((item, i) => {
+    const { slideId, shape, at } = item;
     const read = reads[i];
     const link = links[i];
+    const level = leveled.includes(item) ? levels[leveled.indexOf(item)] : null;
+    const key = rangeKey(slideId, shape.id, at.start, at.length);
     targets.ranges.set(
-      rangeKey(slideId, shape.id, at.start, at.length),
+      key,
       failed(read)
         ? null
         : {
             ...read,
             links: !failed(link) && link > 0,
             linkCount: failed(link) ? 0 : link,
+            level:
+              level !== null && !failed(level)
+                ? level
+                : (targets.ranges.get(key)?.level ?? null),
           },
     );
   });
@@ -1082,6 +1098,17 @@ export function validateShapeChange(
           `${path}/level`,
           "invalid",
           "An emptied paragraph takes no indent level: leave level null.",
+        );
+        return null;
+      }
+      const level = ctx.targets.ranges.get(
+        rangeKey(change.slideId, shape.id, span.start, span.length),
+      )?.level;
+      if (!rewrite && level === change.level) {
+        add(
+          `${path}/level`,
+          "invalid",
+          `This paragraph is already at indent level ${level}: leave this operation out.`,
         );
         return null;
       }

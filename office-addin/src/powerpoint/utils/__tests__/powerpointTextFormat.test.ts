@@ -166,16 +166,16 @@ describe("indent level on set_paragraph", () => {
     const deck = editDeck();
     const { host, receipt, result } = await stageAndApply(deck, [
       paragraph("4", 2, "Asia flat", "Asia flat", 2),
-      paragraph("4", 0, "Growth in all regions", "Growth everywhere", 0),
+      paragraph("4", 0, "Growth in all regions", "Growth everywhere", 9),
     ]);
     expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 put “Asia flat” at indent level 2; on slide 2 rewrite “Growth in all regions” as “Growth everywhere” at indent level 0",
+      "on slide 2 put “Asia flat” at indent level 2; on slide 2 rewrite “Growth in all regions” as “Growth everywhere” at indent level 9",
     );
     expect(host.writeSyncs).toEqual([["paragraph", "paragraph", "text"]]);
     expect(host.textWrites).toEqual([
       { shapeId: "4", text: "Growth everywhere" },
     ]);
-    expect(shape(deck, "4").paragraphs?.map((p) => p.level)).toEqual([0, 1, 2]);
+    expect(shape(deck, "4").paragraphs?.map((p) => p.level)).toEqual([9, 1, 2]);
     expect(result).toMatchObject({ status: "applied", verified: true });
     expect(result.changed).toEqual([
       "slide 2: text of “Content Placeholder 3”",
@@ -184,13 +184,17 @@ describe("indent level on set_paragraph", () => {
     ]);
   });
 
-  it("refuses a paragraph that does not change and a level for an emptied one", async () => {
+  it("refuses a paragraph that does not change, a level it already has, a level for an emptied one and levels off the reads' scale", async () => {
     const { answer } = await submitChange(editDeck(), [
       paragraph("4", 2, "Asia flat", "Asia flat", null),
       paragraph("4", 0, "Growth in all regions", "", 1),
-      paragraph("2", 0, "Revnue by region", "Revenue", 12),
+      paragraph("2", 0, "Revnue by region", "Revenue", 10),
+      paragraph("2", 0, "Revnue by region", "Revenue", 0),
     ]);
-    expect(issueCodes(answer)).toEqual([["/changes/2/level", "invalid"]]);
+    expect(issueCodes(answer)).toEqual([
+      ["/changes/2/level", "invalid"],
+      ["/changes/3/level", "invalid"],
+    ]);
     const checked = (
       await submitChange(editDeck(), [
         paragraph("4", 2, "Asia flat", "Asia flat", null),
@@ -201,6 +205,12 @@ describe("indent level on set_paragraph", () => {
       ["/changes/0/text", "invalid"],
       ["/changes/1/level", "invalid"],
     ]);
+    const already = (
+      await submitChange(editDeck(), [
+        paragraph("4", 2, "Asia flat", "Asia flat", 1),
+      ])
+    ).answer;
+    expect(issueCodes(already)).toEqual([["/changes/0/level", "invalid"]]);
     expect(
       receiptOf(
         (
