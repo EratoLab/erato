@@ -19,6 +19,7 @@ import { removeFakePowerPoint } from "../../../test/mocks/powerpoint/fakePowerPo
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
+import { normalizedDegrees } from "../powerpointShapeChanges";
 
 import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
 
@@ -91,6 +92,11 @@ describe("shape operations", () => {
       "on slide 2 add a text box “Preliminary figures”; delete “Divider” on slide 2; bring “Callout” on slide 2 to the front; move “Badge” on slide 2, turned to 45°",
     );
     expect(receipt.undo_steps).toBe(1);
+    // A deleted shape is named apart, so a facet can ask for it every time as for slides.
+    expect(receipt.approval_preview.actions).toEqual([
+      "powerpoint.change_slides",
+      "powerpoint.delete_content",
+    ]);
     expect(host.writeSyncs).toEqual([
       ["box", "rotation", "zorder", "shapeDelete", "addShape"],
     ]);
@@ -154,5 +160,20 @@ describe("shape operations", () => {
       ])
     ).answer;
     expect(issueCodes(mixed)).toEqual([["/changes/1", "conflict"]]);
+    // The apply looks a reference up among the slide's own shapes, so a group's child is none.
+    const relative = (
+      await submitChange(stackedDeck(), [
+        place("6", { relativeTo: "81", x: "left", y: "below" }),
+      ])
+    ).answer;
+    expect(issueCodes(relative)).toEqual([
+      ["/changes/0/relativeTo", "in_group"],
+    ]);
+  });
+
+  it("turns a shape to just under a full turn as no turn at all", () => {
+    expect(normalizedDegrees(359.96)).toBe(0);
+    expect(normalizedDegrees(-0.04)).toBe(0);
+    expect(normalizedDegrees(-90)).toBe(270);
   });
 });

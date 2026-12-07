@@ -686,7 +686,8 @@ function phrase(
     case "set_alt_text": {
       const position = positions.get(op.slideId) ?? 0;
       const name = quote(op.shape.name);
-      const said = op.description || op.title;
+      // The description is the alt text proper; a cleared one is no title set.
+      const said = op.description !== null ? op.description : op.title;
       if (said) {
         const text = quote(said.replace(/\s+/g, " "));
         return t({
@@ -1048,6 +1049,8 @@ export function powerpointApprovalPreview({
     ]
       .filter(Boolean)
       .join(" ");
+    // A change of flags alone writes nothing: the card names the intent and the flags.
+    if (phrases.length === 0) return `${intentText} ${tail}`;
     return `${head} ${listed}${more}. ${tail}`;
   };
   const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;

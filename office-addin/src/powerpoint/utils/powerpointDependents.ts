@@ -21,7 +21,10 @@ export interface PowerPointDependent {
   kind: "agenda" | "reference";
   text: string;
   why: string;
-  /** For an agenda out of order: reorder_paragraphs' order that matches the slides again. */
+  /**
+   * For an agenda out of order whose lines are a plain list: reorder_paragraphs' order that
+   * matches the slides again.
+   */
   order?: number[];
 }
 
@@ -35,6 +38,8 @@ const REFERENCE = new RegExp(
   "gi",
 );
 const MAX_DEPENDENTS = 10;
+/** A number typed at the start of a line, as "1." or "2)". */
+const TYPED_NUMBER = /^\s*\d{1,2}[.)]/;
 const MAX_TEXT = 120;
 /** A title this short also starts unrelated lines, so it must match a line exactly. */
 const MIN_PREFIX = 6;
@@ -157,9 +162,11 @@ export async function findDependents(
     const named = lines.flatMap((line, paragraph) => {
       const own = heading(line);
       if (!own) return [];
-      const target = [...titleOf].find(
-        ([id, title]) => id !== slideId && sameHeading(own, title),
-      );
+      // A line that is a title exactly names that slide, not one whose title it starts.
+      const others = [...titleOf].filter(([id]) => id !== slideId);
+      const target =
+        others.find(([, title]) => own === title) ??
+        others.find(([, title]) => sameHeading(own, title));
       return target ? [{ paragraph, slide: target[0], line }] : [];
     });
     const distinct = new Set(named.map((item) => item.slide));
@@ -183,12 +190,25 @@ export async function findDependents(
         const sorted = [...stay].sort((a, b) => now(a.slide) - now(b.slide));
         const reordered = lines.map((_, index) => index);
         places.forEach((place, k) => (reordered[place] = sorted[k].paragraph));
+        // Moving whole paragraphs fixes a plain list only: typed numbers would move along, and
+        // sub-points between the lines would stay under other headings.
+        const first = Math.min(...places);
+        const last = Math.max(...places);
+        const plain =
+          !stay.some((item) => TYPED_NUMBER.test(item.line)) &&
+          lines.every(
+            (line, index) =>
+              index < first ||
+              index > last ||
+              places.includes(index) ||
+              !line.trim(),
+          );
         add({
           ...base,
           kind: "agenda",
           text: capText(stay.map((item) => item.line).join(" | "), MAX_TEXT),
           why: "lists the slides in an order that no longer matches the presentation",
-          order: reordered,
+          ...(plain ? { order: reordered } : {}),
         });
       }
     }

@@ -43,6 +43,8 @@ export const POWERPOINT_CHANGE_ACTIONS = {
   change: "powerpoint.change_slides",
   delete: "powerpoint.delete_slides",
   replace: "powerpoint.replace_slides",
+  /** delete_shape, and table rows or columns deleted by edit_table_structure. */
+  deleteContent: "powerpoint.delete_content",
 } as const;
 
 /** The backend keeps no more validation issues of one call (MAX_VALIDATION_ISSUES). */
@@ -953,7 +955,7 @@ function parseFlags(value: unknown, issues: Issues): PowerPointFlagInput[] {
     list(value, "/flags", issues, "flags", (item, path) => {
       issues.unknownFields(
         item,
-        ["slideId", "shapeId", "target", "proposed", "reason"],
+        ["slideId", "shapeId", "kind", "proposed", "reason"],
         path,
       );
       const slideId = field(
@@ -974,15 +976,16 @@ function parseFlags(value: unknown, issues: Issues): PowerPointFlagInput[] {
           "invalid",
           "A flag that names a shape names its slide too.",
         );
-      const target = item.target;
+      // Named `kind` as in Word's flags.
+      const target = item.kind;
       if (
         typeof target !== "string" ||
         !(POWERPOINT_FLAG_TARGETS as readonly string[]).includes(target)
       )
         issues.add(
-          `${path}/target`,
+          `${path}/kind`,
           "invalid",
-          `target must be one of ${POWERPOINT_FLAG_TARGETS.join(", ")}.`,
+          `kind must be one of ${POWERPOINT_FLAG_TARGETS.join(", ")}.`,
         );
       const proposed = text(
         item.proposed,
@@ -1073,13 +1076,25 @@ export function powerpointChangeActions(
   changes: readonly PowerPointChange[],
 ): string[] {
   const ops = new Set(changes.map((change) => change.op));
+  const deletesContent = (change: PowerPointChange) =>
+    change.op === "delete_shape" ||
+    (change.op === "edit_table_structure" &&
+      (change.action === "delete_rows" || change.action === "delete_columns"));
   return [
-    ...(changes.some(
-      (change) => change.op !== "delete_slide" && change.op !== "replace_slide",
+    // A change of flags alone writes nothing, which is no delete or replacement either.
+    ...(changes.length === 0 ||
+    changes.some(
+      (change) =>
+        change.op !== "delete_slide" &&
+        change.op !== "replace_slide" &&
+        !deletesContent(change),
     )
       ? [POWERPOINT_CHANGE_ACTIONS.change]
       : []),
     ...(ops.has("delete_slide") ? [POWERPOINT_CHANGE_ACTIONS.delete] : []),
     ...(ops.has("replace_slide") ? [POWERPOINT_CHANGE_ACTIONS.replace] : []),
+    ...(changes.some(deletesContent)
+      ? [POWERPOINT_CHANGE_ACTIONS.deleteContent]
+      : []),
   ];
 }

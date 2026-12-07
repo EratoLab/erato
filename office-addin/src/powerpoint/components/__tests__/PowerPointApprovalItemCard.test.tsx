@@ -80,18 +80,18 @@ describe("PowerPointApprovalItemCard", () => {
           {
             from: "/changes/1",
             slide: 4,
-            target: "chart",
+            kind: "chart",
             shape: "Revenue chart",
-            old: "236.1",
+            excerpt: "236.1",
             proposed: "238.6",
           },
           {
             from: "/flags/0",
-            target: "speaker_notes",
+            kind: "speaker_notes",
             proposed: "Q3 revenue rose to 238.6 million.",
             reason: "The notes still name the old figure.",
           },
-          { target: "unknown", proposed: "dropped" },
+          { kind: "unknown", proposed: "dropped" },
         ])}
       />,
     );
@@ -112,7 +112,7 @@ describe("PowerPointApprovalItemCard", () => {
     render(
       <PowerPointApprovalItemCard
         {...props(
-          [{ target: "chart", proposed: "x" }],
+          [{ kind: "chart", proposed: "x" }],
           "powerpoint_submit_changes",
         )}
       />,

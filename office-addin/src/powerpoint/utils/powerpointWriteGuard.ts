@@ -126,14 +126,17 @@ export function guardedTarget(
   return null;
 }
 
-/** A flag as results carry it: slide positions, no ids the user would not know. */
+/**
+ * A flag as results carry it: slide positions, no ids the user would not know. `kind`, `excerpt`
+ * and `proposed` are named as in Word's flags.
+ */
 export function flagOut(flag: PowerPointFlag) {
   return {
     from: flag.path,
     ...(flag.position !== null ? { slide: flag.position } : {}),
-    target: flag.target,
+    kind: flag.target,
     ...(flag.shape ? { shape: flag.shape } : {}),
-    ...(flag.old !== null ? { old: flag.old } : {}),
+    ...(flag.old !== null ? { excerpt: flag.old } : {}),
     proposed: flag.proposed,
     ...(flag.reason ? { reason: flag.reason } : {}),
   };

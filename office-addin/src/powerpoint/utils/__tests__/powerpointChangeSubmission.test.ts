@@ -733,6 +733,7 @@ describe("powerpoint change parsing", () => {
       "powerpoint.change_slides",
       "powerpoint.delete_slides",
       "powerpoint.replace_slides",
+      "powerpoint.delete_content",
     ]);
   });
 

@@ -16,9 +16,9 @@ const MAX_SHOWN_CHARACTERS = 300;
 
 interface ShownFlag {
   slide?: number;
-  target: PowerPointFlagTarget;
+  kind: PowerPointFlagTarget;
   shape?: string;
-  old?: string;
+  excerpt?: string;
   proposed: string;
   reason?: string;
 }
@@ -36,15 +36,15 @@ export function receiptFlags(output: unknown): ShownFlag[] {
     if (
       !object(flag) ||
       typeof flag.proposed !== "string" ||
-      !(POWERPOINT_FLAG_TARGETS as readonly unknown[]).includes(flag.target)
+      !(POWERPOINT_FLAG_TARGETS as readonly unknown[]).includes(flag.kind)
     )
       return [];
     return [
       {
         ...(typeof flag.slide === "number" ? { slide: flag.slide } : {}),
-        target: flag.target as PowerPointFlagTarget,
+        kind: flag.kind as PowerPointFlagTarget,
         ...(text(flag.shape) ? { shape: text(flag.shape) } : {}),
-        ...(text(flag.old) ? { old: text(flag.old) } : {}),
+        ...(text(flag.excerpt) ? { excerpt: text(flag.excerpt) } : {}),
         proposed: flag.proposed,
         ...(text(flag.reason) ? { reason: text(flag.reason) } : {}),
       },
@@ -125,7 +125,7 @@ function targetLabel(target: PowerPointFlagTarget): string {
 const shorten = (value: string) => cap(value, MAX_SHOWN_CHARACTERS);
 
 function where(flag: ShownFlag): string {
-  const label = targetLabel(flag.target);
+  const label = targetLabel(flag.kind);
   const named = flag.shape ? `${label} “${flag.shape}”` : label;
   if (flag.slide === undefined) return named;
   const slide = flag.slide;
@@ -155,7 +155,9 @@ export function PowerPointCheckThis({
         {flags.map((flag, i) => (
           <li key={i} dir="auto" className="[overflow-wrap:anywhere]">
             <span className="text-theme-fg-primary">{where(flag)}</span>
-            {flag.old ? <span>{` “${shorten(flag.old)}” →`}</span> : null}
+            {flag.excerpt ? (
+              <span>{` “${shorten(flag.excerpt)}” →`}</span>
+            ) : null}
             {flag.proposed ? (
               <span className="whitespace-pre-wrap">{` “${shorten(flag.proposed)}”`}</span>
             ) : null}

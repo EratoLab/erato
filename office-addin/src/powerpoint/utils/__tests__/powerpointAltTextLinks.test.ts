@@ -107,6 +107,15 @@ describe("set_alt_text", () => {
       ],
     });
   });
+
+  it("names a cleared description as cleared alt text, whatever title comes with it", async () => {
+    const { receipt } = await stageAndApply(linkDeck(), [
+      alt("30", { title: "Team", description: "" }),
+    ]);
+    expect(receipt.approval_preview.summary).toContain(
+      "on slide 2 clear the alt text of “Team photo”",
+    );
+  });
 });
 
 describe("set_link", () => {
