@@ -38,7 +38,14 @@ export interface FakeShape {
   /** Raw offsets where the formatting changes: a range across one reads null font values. */
   formatBreaks?: number[];
   /** Hyperlinks on ranges of the raw text. */
-  links?: { start: number; length: number }[];
+  links?: {
+    start: number;
+    length: number;
+    address?: string;
+    screenTip?: string;
+  }[];
+  /** A hyperlink on the whole shape. */
+  shapeLink?: { address: string; screenTip?: string };
   /** Table cells covered by a merged cell, as "row:column". */
   merged?: string[];
   /** getSubstring counts positions this many characters off, as an emoji before it might. */
@@ -144,7 +151,9 @@ export type FakeWriteKind =
   | "cell"
   | "autosize"
   | "font"
-  | "paragraph";
+  | "paragraph"
+  | "link"
+  | "alt";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -416,6 +425,13 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       const mixed = (spec.formatBreaks ?? []).some(
         (at) => at > start && at < start + length,
       );
+      const linksIn = () =>
+        (spec.links ?? [])
+          .filter(
+            (link) =>
+              link.start < start + length && start < link.start + link.length,
+          )
+          .sort((a, b) => a.start - b.start);
       const fontValue = (key: FontKey) => () => {
         if (mixed) return null;
         const values = new Set(
@@ -484,16 +500,34 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             },
           ),
           hyperlinks: {
-            getCount: () =>
-              clientResult(
-                () =>
-                  (spec.links ?? []).filter(
-                    (link) =>
-                      link.start < start + length &&
-                      start < link.start + link.length,
-                  ).length,
-              ),
+            getCount: () => clientResult(() => linksIn().length),
+            getItemAt: (index: number) => {
+              const link = () => linksIn()[index];
+              return fake(
+                state,
+                {
+                  address: () => link()?.address ?? "",
+                  screenTip: () => link()?.screenTip ?? "",
+                },
+                {
+                  delete: () =>
+                    queueWrite("link", () => {
+                      const gone = link();
+                      spec.links = (spec.links ?? []).filter(
+                        (item) => item !== gone,
+                      );
+                    }),
+                },
+              );
+            },
           },
+          setHyperlink: (options: { address?: string; screenTip?: string }) =>
+            queueWrite("link", () => {
+              const kept = (spec.links ?? []).filter(
+                (link) => !linksIn().includes(link),
+              );
+              spec.links = [...kept, { start, length, ...options }];
+            }),
           getSubstring: (offset: number, count: number) => {
             if (offset < 0 || offset + count > length)
               fail("getSubstring out of range");
@@ -578,6 +612,12 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           spec[side] = Number(value);
         });
       };
+    const alt =
+      (key: "altTextTitle" | "altTextDescription" | "isDecorative") =>
+      (value: unknown) =>
+        queueWrite("alt", () => {
+          Object.assign(spec, { [key]: value });
+        });
     const cell = (row: number, column: number) => {
       const covered =
         row >= tableValues.length ||
@@ -659,6 +699,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             ),
           };
         },
+        setHyperlink: (options: { address: string; screenTip?: string }) =>
+          queueWrite("link", () => {
+            spec.shapeLink = options;
+          }),
         delete: () => {
           host.shapeDeletes.push(spec.id);
           if (!owner) fail("fake: shape delete outside a slide");
@@ -675,6 +719,9 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         top: box("top"),
         width: box("width"),
         height: box("height"),
+        altTextTitle: alt("altTextTitle"),
+        altTextDescription: alt("altTextDescription"),
+        isDecorative: alt("isDecorative"),
       },
     );
   };
@@ -771,6 +818,27 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           },
         ),
         shapes,
+        get hyperlinks() {
+          return collection(
+            state,
+            allShapes(slide.shapes).flatMap((shape) => [
+              ...(shape.shapeLink
+                ? [
+                    fake(state, {
+                      address: () => shape.shapeLink!.address,
+                      type: () => "Shape",
+                    }),
+                  ]
+                : []),
+              ...(shape.links ?? []).map((link) =>
+                fake(state, {
+                  address: () => link.address ?? "",
+                  type: () => "TextRange",
+                }),
+              ),
+            ]),
+          );
+        },
         // Assumed, not measured: the title moves to the layout's title box, and the layout's
         // placeholders the slide lacks come in empty (the Mac run of 2026-12-01 saw the subline).
         applyLayout: (layoutProxy: Fake) => {

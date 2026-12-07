@@ -719,6 +719,8 @@ describe("powerpoint change parsing", () => {
       "move_slide",
       "change_layout",
       "set_format",
+      "set_alt_text",
+      "set_link",
     ]);
     expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
       "powerpoint.change_slides",

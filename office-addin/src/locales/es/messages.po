@@ -1520,6 +1520,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.altText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr ""
 
@@ -1529,9 +1534,19 @@ msgid "officeAddin.powerpoint.changes.atStart"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.clearAltText"
+msgstr ""
+
+#. js-lingui-explicit-id
 #. placeholder {0}: changedSlideCount(ops)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.count"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.decorative"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1700,6 +1715,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.link"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr ""
 
@@ -1731,6 +1751,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.notDecorative"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1868,6 +1893,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.undo"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unlink"
 msgstr ""
 
 #. js-lingui-explicit-id

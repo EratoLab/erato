@@ -1520,6 +1520,11 @@ msgstr "after slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.altText"
+msgstr "on slide {position} set the alt text of “{name}” to “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr "at the end"
 
@@ -1529,10 +1534,20 @@ msgid "officeAddin.powerpoint.changes.atStart"
 msgstr "at the start"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.clearAltText"
+msgstr "on slide {position} clear the alt text of “{name}”"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: changedSlideCount(ops)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.count"
 msgstr "{0, plural, one {Change # slide:} other {Change # slides:}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.decorative"
+msgstr "on slide {position} mark “{name}” as decorative"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
@@ -1700,6 +1715,11 @@ msgstr "on slide {position} put “{from}” at indent level {level}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.link"
+msgstr "on slide {position} link “{what}” to {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "and {left} more"
 
@@ -1732,6 +1752,11 @@ msgstr "move slide {position} to the end"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
 msgstr "move slide {position} to the start"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.notDecorative"
+msgstr "on slide {position} mark “{name}” as not decorative"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1869,6 +1894,11 @@ msgstr "Change the presentation"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.undo"
 msgstr "{steps, plural, one {To undo: click on the slide, then press {key} once.} other {To undo: click on the slide, then press {key} # times.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unlink"
+msgstr "on slide {position} remove the link from “{what}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

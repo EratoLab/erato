@@ -25,6 +25,8 @@ export const POWERPOINT_CHANGE_OPS = [
   "move_slide",
   "change_layout",
   "set_format",
+  "set_alt_text",
+  "set_link",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -51,6 +53,12 @@ export const MAX_INDENT_LEVEL = 9;
 const MAX_FONT_SIZE_PT = 400;
 const MAX_FONT_NAME_CHARACTERS = 64;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
+const MAX_ALT_TITLE_CHARACTERS = 255;
+const MAX_ALT_DESCRIPTION_CHARACTERS = 4000;
+const MAX_ADDRESS_CHARACTERS = 2048;
+const MAX_TIP_CHARACTERS = 255;
+/** Web and mail links only: a file or script address could run something on a click. */
+const ADDRESS = /^(https?:\/\/[^\s]+|mailto:[^\s]+)$/i;
 
 export interface PowerPointCellChange {
   row: number;
@@ -146,6 +154,26 @@ export type PowerPointChange =
       italic: boolean | null;
       underline: boolean | null;
       alignment: PowerPointAlignment | null;
+    }
+  | {
+      op: "set_alt_text";
+      slideId: string;
+      shapeId: string;
+      /** "" clears it; null keeps it. */
+      title: string | null;
+      description: string | null;
+      decorative: boolean | null;
+    }
+  | {
+      op: "set_link";
+      slideId: string;
+      shapeId: string;
+      /** The linked phrase, with occurrence as in replace_text; null links the whole shape. */
+      find: string | null;
+      occurrence: number | null;
+      /** null removes the phrase's links. */
+      address: string | null;
+      screenTip: string | null;
     };
 
 export type PowerPointChangeCode =
@@ -260,6 +288,10 @@ type FieldKind =
   | "colorOrNull"
   | "boolOrNull"
   | "alignOrNull"
+  | "altTitleOrNull"
+  | "altDescriptionOrNull"
+  | "addressOrNull"
+  | "tipOrNull"
   | "xOrNull"
   | "yOrNull"
   | "paragraphs"
@@ -278,6 +310,10 @@ const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "colorOrNull",
   "boolOrNull",
   "alignOrNull",
+  "altTitleOrNull",
+  "altDescriptionOrNull",
+  "addressOrNull",
+  "tipOrNull",
   "xOrNull",
   "yOrNull",
 ]);
@@ -335,6 +371,21 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
     italic: "boolOrNull",
     underline: "boolOrNull",
     alignment: "alignOrNull",
+  },
+  set_alt_text: {
+    slideId: "id",
+    shapeId: "id",
+    title: "altTitleOrNull",
+    description: "altDescriptionOrNull",
+    decorative: "boolOrNull",
+  },
+  set_link: {
+    slideId: "id",
+    shapeId: "id",
+    find: "findOrNull",
+    occurrence: "occurrence",
+    address: "addressOrNull",
+    screenTip: "tipOrNull",
   },
 };
 
@@ -484,6 +535,36 @@ function field(
     case "boolOrNull":
       if (typeof value === "boolean") return value;
       issues.add(path, "invalid", "Give true, false or null.");
+      return undefined;
+    case "altTitleOrNull":
+    case "altDescriptionOrNull":
+    case "tipOrNull": {
+      const max =
+        kind === "altTitleOrNull"
+          ? MAX_ALT_TITLE_CHARACTERS
+          : kind === "tipOrNull"
+            ? MAX_TIP_CHARACTERS
+            : MAX_ALT_DESCRIPTION_CHARACTERS;
+      if (typeof value === "string" && value.length <= max) return value;
+      issues.add(
+        path,
+        "invalid",
+        `Give text of at most ${max} characters, or null.`,
+      );
+      return undefined;
+    }
+    case "addressOrNull":
+      if (
+        typeof value === "string" &&
+        value.length <= MAX_ADDRESS_CHARACTERS &&
+        ADDRESS.test(value)
+      )
+        return value;
+      issues.add(
+        path,
+        "invalid",
+        "Give a web address (https://…) or an e-mail address (mailto:…), or null to remove the link.",
+      );
       return undefined;
     case "alignOrNull":
       if (

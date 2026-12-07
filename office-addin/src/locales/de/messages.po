@@ -1520,6 +1520,11 @@ msgstr "nach Folie {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.altText"
+msgstr "auf Folie {position} den Alternativtext von „{name}“ auf „{text}“ setzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr "am Ende"
 
@@ -1529,10 +1534,20 @@ msgid "officeAddin.powerpoint.changes.atStart"
 msgstr "am Anfang"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.clearAltText"
+msgstr "auf Folie {position} den Alternativtext von „{name}“ leeren"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: changedSlideCount(ops)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.count"
 msgstr "{0, plural, one {# Folie ändern:} other {# Folien ändern:}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.decorative"
+msgstr "auf Folie {position} „{name}“ als dekorativ markieren"
 
 #. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
@@ -1700,6 +1715,11 @@ msgstr "auf Folie {position} „{from}“ auf Gliederungsebene {level} setzen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.link"
+msgstr "auf Folie {position} „{what}“ mit {address} verlinken"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "und {left} weitere"
 
@@ -1732,6 +1752,11 @@ msgstr "Folie {position} ans Ende verschieben"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
 msgstr "Folie {position} an den Anfang verschieben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.notDecorative"
+msgstr "auf Folie {position} „{name}“ als nicht dekorativ markieren"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1869,6 +1894,11 @@ msgstr "Die Präsentation ändern"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.undo"
 msgstr "{steps, plural, one {Zum Rückgängigmachen: auf die Folie klicken, dann einmal {key} drücken.} other {Zum Rückgängigmachen: auf die Folie klicken, dann #-mal {key} drücken.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unlink"
+msgstr "auf Folie {position} den Link von „{what}“ entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

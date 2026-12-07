@@ -559,6 +559,46 @@ function phrase(
         message: `on slide ${position} format “${text}”: ${looks}`,
       });
     }
+    case "set_alt_text": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.shape.name);
+      const said = op.description || op.title;
+      if (said) {
+        const text = quote(said.replace(/\s+/g, " "));
+        return t({
+          id: "officeAddin.powerpoint.changes.altText",
+          message: `on slide ${position} set the alt text of “${name}” to “${text}”`,
+        });
+      }
+      if (op.decorative)
+        return t({
+          id: "officeAddin.powerpoint.changes.decorative",
+          message: `on slide ${position} mark “${name}” as decorative`,
+        });
+      if (op.decorative === false)
+        return t({
+          id: "officeAddin.powerpoint.changes.notDecorative",
+          message: `on slide ${position} mark “${name}” as not decorative`,
+        });
+      return t({
+        id: "officeAddin.powerpoint.changes.clearAltText",
+        message: `on slide ${position} clear the alt text of “${name}”`,
+      });
+    }
+    case "set_link": {
+      const position = positions.get(op.slideId) ?? 0;
+      const what = quote(op.range ? op.range.old : op.shape.name);
+      if (op.address === null)
+        return t({
+          id: "officeAddin.powerpoint.changes.unlink",
+          message: `on slide ${position} remove the link from “${what}”`,
+        });
+      const address = quote(op.address.replace(/^mailto:/i, ""));
+      return t({
+        id: "officeAddin.powerpoint.changes.link",
+        message: `on slide ${position} link “${what}” to ${address}`,
+      });
+    }
     case "fill_placeholder": {
       const position = positions.get(op.slideId) ?? 0;
       const role = op.shape.placeholderType;

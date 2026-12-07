@@ -401,6 +401,8 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "place_shape":
     case "edit_table":
     case "set_format":
+    case "set_alt_text":
+    case "set_link":
       return null;
   }
 }

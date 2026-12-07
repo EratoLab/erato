@@ -82,6 +82,7 @@ export interface RangeRead {
   text: string;
   mixed: boolean;
   links: boolean;
+  linkCount: number;
 }
 
 export interface EditTargets {
@@ -154,6 +155,19 @@ export type ShapeDraftOp =
       alignment: PowerPointAlignment | null;
       scope: "shape" | "paragraph" | "phrase";
     })
+  | (ShapeOpBase & {
+      op: "set_alt_text";
+      title: string | null;
+      description: string | null;
+      decorative: boolean | null;
+    })
+  | (ShapeOpBase & {
+      op: "set_link";
+      /** The linked phrase; null for a link on the whole shape. */
+      range: (Span & { old: string; links: number }) | null;
+      address: string | null;
+      screenTip: string | null;
+    })
   | (ShapeOpBase & { op: "fill_placeholder"; text: string })
   | (ShapeOpBase & {
       op: "place_shape";
@@ -203,7 +217,9 @@ function locate(
   raw: string,
 ): { start: number; length: number } | null {
   const { find, occurrence } =
-    change.op === "replace_text" || change.op === "set_format"
+    change.op === "replace_text" ||
+    change.op === "set_format" ||
+    change.op === "set_link"
       ? change
       : { find: null, occurrence: null };
   if (find !== null) {
@@ -494,14 +510,20 @@ async function readRanges(
   });
   const links = await readEach(context, ranges, ({ proxy, at }) => {
     const count = substring(proxy, at).hyperlinks.getCount();
-    return () => count.value > 0;
+    return () => count.value;
   });
   ranges.forEach(({ slideId, shape, at }, i) => {
     const read = reads[i];
     const link = links[i];
     targets.ranges.set(
       rangeKey(slideId, shape.id, at.start, at.length),
-      failed(read) ? null : { ...read, links: !failed(link) && link },
+      failed(read)
+        ? null
+        : {
+            ...read,
+            links: !failed(link) && link > 0,
+            linkCount: failed(link) ? 0 : link,
+          },
     );
   });
 }
@@ -672,7 +694,11 @@ export function validateShapeChange(
   }
   const shape = resolve(change.shapeId, `${path}/shapeId`);
   if (!shape) return null;
-  const guarded = guardedTarget(change.op, shape);
+  // A link on the whole shape works on a chart or a picture too.
+  const guarded =
+    change.op === "set_link" && change.find === null
+      ? null
+      : guardedTarget(change.op, shape);
   if (guarded) return flagged(guarded, shape.name);
   const base = { index, slideId: change.slideId, shape };
   const warnRange = (start: number, length: number) => {
@@ -870,6 +896,24 @@ export function validateShapeChange(
     }
     case "set_format":
       return setFormat(change, index, shape, add, rangeChecks, () => ok);
+    case "set_alt_text":
+      if (
+        change.title === null &&
+        change.description === null &&
+        change.decorative === null
+      ) {
+        add(path, "invalid", "Give title, description or decorative.");
+        return null;
+      }
+      return {
+        ...base,
+        op: "set_alt_text",
+        title: change.title,
+        description: change.description,
+        decorative: change.decorative,
+      };
+    case "set_link":
+      return setLink(change, index, shape, ctx, add, rangeChecks, () => ok);
     case "fill_placeholder": {
       if (shape.type !== "Placeholder") {
         add(
@@ -1040,6 +1084,77 @@ function setFormat(
         : change.paragraph !== null
           ? "paragraph"
           : "shape",
+  };
+}
+
+function setLink(
+  change: Extract<ShapeChange, { op: "set_link" }>,
+  index: number,
+  shape: LiveShape,
+  ctx: ShapeCheckContext,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  rangeChecks: (raw: string, start: number, length: number, at: string) => void,
+  ok: () => boolean,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  const base = {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "set_link" as const,
+    address: change.address,
+    screenTip: change.screenTip,
+  };
+  if (change.find === null) {
+    if (change.address === null) {
+      add(
+        `${path}/find`,
+        "invalid",
+        "To remove a link, give find with the linked text.",
+      );
+      return null;
+    }
+    return { ...base, range: null };
+  }
+  const raw = shape.raw;
+  if (raw === null) {
+    add(
+      `${path}/shapeId`,
+      "not_text",
+      "This shape holds no text to link: give find null to link the whole shape.",
+    );
+    return null;
+  }
+  const found = occurrences(raw, change.find);
+  const start =
+    change.occurrence === null && found.length > 1
+      ? undefined
+      : found[(change.occurrence ?? 1) - 1];
+  if (start === undefined) {
+    add(
+      `${path}/find`,
+      found.length > 1 && change.occurrence === null
+        ? "text_ambiguous"
+        : "text_not_found",
+      found.length === 0
+        ? `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`
+        : `find occurs ${found.length} time${found.length === 1 ? "" : "s"} in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
+    );
+    return null;
+  }
+  const length = change.find.length;
+  rangeChecks(raw, start, length, `${path}/find`);
+  if (!ok()) return null;
+  const links =
+    ctx.targets.ranges.get(rangeKey(change.slideId, shape.id, start, length))
+      ?.linkCount ?? 0;
+  if (change.address === null && links === 0) {
+    add(`${path}/address`, "invalid", "This text has no link to remove.");
+    return null;
+  }
+  return {
+    ...base,
+    range: { start, length, old: change.find, links },
   };
 }
 
@@ -1349,9 +1464,10 @@ function rewrites(op: ShapeDraftOp): Span[] | null | undefined {
   }
 }
 
-/** The raw text ranges an operation formats in place, before any rewrite of the call. */
+/** The raw text ranges an operation formats or links in place, before any rewrite of the call. */
 function formats(op: ShapeDraftOp): Span[] {
-  return op.op === "set_format" ? [op] : [];
+  if (op.op === "set_format") return [op];
+  return op.op === "set_link" && op.range ? [op.range] : [];
 }
 
 const overlaps = (a: Span, b: Span) =>
@@ -1408,6 +1524,22 @@ export function shapeConflicts(
           path,
           "conflict",
           "Another operation of this change already formats or rewrites this text: format it in a later call.",
+        );
+    } else if (
+      op.op === "set_alt_text" ||
+      (op.op === "set_link" && op.range === null)
+    ) {
+      if (
+        same.some(
+          (other) =>
+            other.op === op.op &&
+            (other.op !== "set_link" || other.range === null),
+        )
+      )
+        add(
+          path,
+          "conflict",
+          "Another operation of this change already sets this for the same shape: put both into one operation.",
         );
     } else if (op.op === "place_shape") {
       if (same.some((other) => other.op === "place_shape"))

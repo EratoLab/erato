@@ -111,7 +111,9 @@ export async function recheckShapes(
       ops
         .filter(
           (op) =>
-            (op.op === "set_format" || op.op === "set_paragraph") &&
+            (op.op === "set_format" ||
+              op.op === "set_paragraph" ||
+              (op.op === "set_link" && op.range !== null)) &&
             targets.proxies.has(opKey(op)) &&
             !rewritten.has(opKey(op)),
         )
@@ -230,6 +232,25 @@ function queueInPlace(
       range(op).paragraphFormat.indentLevel = op.level;
       queued += 1;
     }
+    if (op.op === "set_alt_text") {
+      if (op.title !== null) proxy.altTextTitle = op.title;
+      if (op.description !== null) proxy.altTextDescription = op.description;
+      if (op.decorative !== null) proxy.isDecorative = op.decorative;
+      queued += 1;
+    }
+    if (op.op === "set_link") {
+      const link = {
+        address: op.address ?? "",
+        ...(op.screenTip !== null ? { screenTip: op.screenTip } : {}),
+      };
+      if (!op.range) proxy.setHyperlink(link);
+      else if (op.address !== null) range(op.range).setHyperlink(link);
+      // Last first, so the indices of the ones still to go stay put.
+      else
+        for (let k = op.range.links - 1; k >= 0; k--)
+          range(op.range).hyperlinks.getItemAt(k).delete();
+      queued += 1;
+    }
     if (op.op !== "set_format") continue;
     const font = range(op).font;
     const { name, size, color, bold, italic, underline } = op.font;
@@ -238,10 +259,7 @@ function queueInPlace(
     if (color !== undefined) font.color = color;
     if (bold !== undefined) font.bold = bold;
     if (italic !== undefined) font.italic = italic;
-    if (underline !== undefined)
-      font.underline = UNDERLINE[
-        `${underline}`
-      ];
+    if (underline !== undefined) font.underline = UNDERLINE[`${underline}`];
     if (op.alignment !== null)
       for (const paragraph of op.paragraphs)
         range(paragraph).paragraphFormat.horizontalAlignment = ALIGNMENT[
@@ -481,6 +499,12 @@ export async function verifyShapes(
   return out;
 }
 
+/** PowerPoint may add a trailing slash or change the case of the scheme. */
+const sameAddress = (got: string, want: string | null) =>
+  want !== null &&
+  got.replace(/\/$/, "").toLowerCase() ===
+    want.replace(/\/$/, "").toLowerCase();
+
 const sameFont = (want: FontWrite, got: Record<string, unknown>) =>
   (want.name === undefined || got.name === want.name) &&
   (want.size === undefined ||
@@ -495,7 +519,7 @@ const sameFont = (want: FontWrite, got: Record<string, unknown>) =>
       ? typeof got.underline === "string" && got.underline !== "None"
       : got.underline === "None"));
 
-/** R3 for levels and formats: read back where the call's rewrites moved them. */
+/** R3 for levels, formats, alt text and links: read back where the call's rewrites moved them. */
 async function verifyInPlace(
   context: PowerPoint.RequestContext,
   ops: readonly ShapeDraftOp[],
@@ -506,7 +530,10 @@ async function verifyInPlace(
 ) {
   const checked = ops.flatMap((op) =>
     after.has(opKey(op)) &&
-    (op.op === "set_format" || (op.op === "set_paragraph" && op.level !== null))
+    (op.op === "set_format" ||
+      op.op === "set_alt_text" ||
+      op.op === "set_link" ||
+      (op.op === "set_paragraph" && op.level !== null))
       ? [op]
       : [],
   );
@@ -515,19 +542,51 @@ async function verifyInPlace(
       planned.find(
         (item) => item.slideId === op.slideId && item.shape.id === op.shape.id,
       )?.edits ?? [];
-    const text = after
-      .get(opKey(op))!
-      .proxy.getTextFrameOrNullObject().textRange;
+    // Asked only where a range is read: a shape without text fails the batch on its text range.
     const at = (
       span: { start: number; length: number },
       length = span.length,
-    ) => text.getSubstring(shiftedStart(edits, span.start), length);
+    ) =>
+      after
+        .get(opKey(op))!
+        .proxy.getTextFrameOrNullObject()
+        .textRange.getSubstring(shiftedStart(edits, span.start), length);
     if (op.op === "set_paragraph") {
       const format = at(
         op,
         op.rewrite ? op.text.length : op.length,
       ).paragraphFormat.load("indentLevel");
       return () => format.indentLevel === op.level;
+    }
+    if (op.op === "set_alt_text") {
+      const proxy = after
+        .get(opKey(op))!
+        .proxy.load("altTextTitle,altTextDescription,isDecorative");
+      return () =>
+        (op.title === null || proxy.altTextTitle === op.title) &&
+        (op.description === null ||
+          proxy.altTextDescription === op.description) &&
+        (op.decorative === null || proxy.isDecorative === op.decorative);
+    }
+    if (op.op === "set_link") {
+      if (!op.range) {
+        const links = context.presentation.slides
+          .getItem(op.slideId)
+          .hyperlinks.load("items/address,items/type");
+        return () =>
+          links.items.some(
+            (link) =>
+              link.type === "Shape" && sameAddress(link.address, op.address),
+          );
+      }
+      const links = at(op.range).hyperlinks;
+      const count = links.getCount();
+      const first =
+        op.address === null ? null : links.getItemAt(0).load("address");
+      return () =>
+        op.address === null
+          ? count.value === 0
+          : count.value > 0 && sameAddress(first!.address, op.address);
     }
     const font = at(op).font.load("name,size,color,bold,italic,underline");
     const aligned =
@@ -554,7 +613,11 @@ async function verifyInPlace(
     const what =
       op.op === "set_paragraph"
         ? `indent level of a paragraph of “${op.shape.name}”`
-        : `format of “${op.shape.name}”`;
+        : op.op === "set_alt_text"
+          ? `alt text of “${op.shape.name}”`
+          : op.op === "set_link"
+            ? `link ${op.address === null ? "removed from" : "on"} “${op.range?.old ?? op.shape.name}”`
+            : `format of “${op.shape.name}”`;
     if (reads[i] === true) out.changed.push(`${where(op.slideId)}: ${what}`);
     else out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
   });
