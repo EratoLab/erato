@@ -2291,6 +2291,16 @@ msgid "officeAddin.powerpoint.context.onDemandNoSelection"
 msgstr "Erato reads slides one at a time, only when your request needs them. This PowerPoint version doesn't tell it what you selected."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.agenda"
+msgstr "This list may no longer match the order of the slides."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.reference"
+msgstr "This slide number may no longer lead to the right slide."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Presentation"

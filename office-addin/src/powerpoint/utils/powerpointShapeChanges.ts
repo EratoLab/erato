@@ -1529,7 +1529,14 @@ function reorderParagraphs(
   }
   const textOf = (i: number) =>
     raw.slice(spans[i].start, spans[i].start + spans[i].length);
-  if (moved.some((to) => looks[order[to]].look !== looks[to].look))
+  // A mixed paragraph has no one look: its runs take the look of the place it moves to.
+  if (
+    moved.some(
+      (to) =>
+        looks[order[to]].look === null ||
+        looks[order[to]].look !== looks[to].look,
+    )
+  )
     ctx.warn({
       kind: "format_stays",
       slideId: change.slideId,
@@ -1640,7 +1647,11 @@ function placeShape(
   shape: LiveShape,
   ctx: ShapeCheckContext,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
-  resolve: (shapeId: string, path: string) => LiveShape | null,
+  resolve: (
+    shapeId: string,
+    path: string,
+    inGroup?: boolean,
+  ) => LiveShape | null,
   ok: () => boolean,
 ): ShapeDraftOp | null {
   const path = `/changes/${index}`;
@@ -1702,7 +1713,8 @@ function placeShape(
         "A shape cannot be placed relative to itself.",
       );
     else {
-      against = resolve(change.relativeTo, `${path}/relativeTo`);
+      // The apply finds a reference among the slide's own shapes only, so a group's child is none.
+      against = resolve(change.relativeTo, `${path}/relativeTo`, false);
       reference = against?.box ?? null;
     }
   }
@@ -1841,9 +1853,9 @@ function placeShape(
 export const pastEdge = (start: number, extent: number, edge: number) =>
   start < -EDGE_TOLERANCE_PT || start + extent > edge + EDGE_TOLERANCE_PT;
 
-/** Degrees in [0, 360). */
+/** Degrees in [0, 360), to a tenth: 359.96 rounds to 0, not 360. */
 export const normalizedDegrees = (degrees: number) =>
-  Math.round((((degrees % 360) + 360) % 360) * 10) / 10;
+  (Math.round((((degrees % 360) + 360) % 360) * 10) / 10) % 360;
 
 /** The box a shape's frame covers once turned about its centre. */
 export function rotatedBounds(box: Box, degrees: number): Box {
@@ -2286,6 +2298,21 @@ function conflictOf(
   const written = rewrites(op);
   const formatted = formats(op);
   if (written !== undefined || formatted.length > 0) {
+    // A level-only set_paragraph is written in place before any rewrite, at the text as checked.
+    const levelOnly = (item: ShapeDraftOp): Span[] =>
+      item.op === "set_paragraph" && !item.rewrite ? [item] : [];
+    const movesLevel = (levels: Span[], text: Span[] | null | undefined) =>
+      levels.length > 0 &&
+      text !== undefined &&
+      (text === null || levels.some((a) => text.some((b) => overlaps(a, b))));
+    if (
+      same.some(
+        (other) =>
+          movesLevel(levelOnly(op), rewrites(other)) ||
+          movesLevel(levelOnly(other), written),
+      )
+    )
+      return "Another operation of this change rewrites the paragraph whose indent level this one sets: set the level in a later call.";
     const textClash = same.some((other) => {
       const theirs = rewrites(other);
       if (theirs === undefined || written === undefined) return false;

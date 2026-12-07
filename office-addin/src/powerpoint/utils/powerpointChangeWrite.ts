@@ -1616,7 +1616,6 @@ async function verify(
   } catch {
     // The change stands without the list of places it may have left out of date.
   }
-  if (dependents.length > 0) followUp = true;
 
   // A failed write sync that ran some of its commands made an undo step too.
   const landed =
@@ -1661,8 +1660,8 @@ async function verify(
     left_out: listed(leftOut),
     warnings,
     undo_steps: undoSteps,
-    // The model names each flag to the user, so the answer goes on after a clean apply.
-    needs_follow_up: !verified || followUp || flags.length > 0,
+    // Flags and dependents are for the user to check, listed under the change: no model round.
+    needs_follow_up: !verified || followUp,
     ...(flags.length > 0 ? { flags: listed(flags).map(flagOut) } : {}),
     ...(added.newShapes.length > 0
       ? { newShapes: listed(added.newShapes) }

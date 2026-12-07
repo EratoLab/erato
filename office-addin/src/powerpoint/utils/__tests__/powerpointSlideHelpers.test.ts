@@ -218,6 +218,50 @@ describe("reorder_paragraphs", () => {
     ]);
   });
 
+  it("warns that mixed paragraphs lose their runs' formatting when they swap", async () => {
+    const deck = agendaDeck();
+    // A bold run inside each of the first two lines: neither has one look.
+    deck.slides[0].shapes.find((shape) => shape.id === "20")!.formatBreaks = [
+      3, 14,
+    ];
+    const { answer } = await submitChange(deck, [
+      {
+        op: "reorder_paragraphs",
+        slideId: S1,
+        shapeId: "20",
+        order: [1, 0, 2],
+      },
+    ]);
+    expect(receiptOf(answer).warnings).toEqual([
+      "Slide 1: the moved paragraphs of “Agenda” take the formatting of the places they move to.",
+    ]);
+  });
+
+  it("refuses a level set beside a rewrite of the same paragraph", async () => {
+    const { answer } = await submitChange(agendaDeck(), [
+      {
+        op: "set_paragraph",
+        slideId: S1,
+        shapeId: "20",
+        paragraph: 1,
+        old: "Order intake",
+        text: "Order intake",
+        level: 2,
+      },
+      {
+        op: "reorder_paragraphs",
+        slideId: S1,
+        shapeId: "20",
+        order: [1, 0, 2],
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/1", "conflict"]]);
+    expect(
+      (answer as { validationErrors: { message: string }[] })
+        .validationErrors[0].message,
+    ).toContain("indent level");
+  });
+
   it("refuses an order that is no permutation or changes nothing", async () => {
     const { answer } = await submitChange(agendaDeck(), [
       {
@@ -240,7 +284,8 @@ describe("dependents after a move or delete", () => {
     const { result } = await stageAndApply(agendaDeck(), [
       { op: "move_slide", slideId: S4, afterSlideId: S1 },
     ]);
-    expect(result.needs_follow_up).toBe(true);
+    // The user checks them under the change: no model round after a clean apply.
+    expect(result.needs_follow_up).toBe(false);
     expect(result.dependents).toEqual([
       {
         slide: 1,
@@ -248,8 +293,8 @@ describe("dependents after a move or delete", () => {
         shapeId: "20",
         kind: "agenda",
         text: "1. Revenue | Order intake | Outlook",
+        // A typed number would move along with its line, so no order is offered.
         why: "lists the slides in an order that no longer matches the presentation",
-        order: [2, 0, 1],
       },
       {
         slide: 3,
@@ -260,6 +305,42 @@ describe("dependents after a move or delete", () => {
         why: "names slide 4, which is now slide 2",
       },
     ]);
+  });
+
+  it("offers the order for a plain agenda only, and ties a line to the slide whose title it is", async () => {
+    const plain = agendaDeck();
+    const agenda = plain.slides[0].shapes.find((shape) => shape.id === "20")!;
+    agenda.text = "Revenue\rOrder intake\rOutlook";
+    const { result } = await stageAndApply(plain, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    ]);
+    expect(result.dependents?.[0]).toMatchObject({
+      kind: "agenda",
+      order: [2, 0, 1],
+    });
+
+    const nested = agendaDeck();
+    nested.slides[0].shapes.find((shape) => shape.id === "20")!.text =
+      "Revenue\rregions and products\rOrder intake\rOutlook";
+    const second = await stageAndApply(nested, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    ]);
+    expect(second.result.dependents?.[0]).toMatchObject({ kind: "agenda" });
+    expect(second.result.dependents?.[0]).not.toHaveProperty("order");
+
+    // "Revenue details" is slide 3's title, not a line that merely starts like slide 2's.
+    const prefixed = agendaDeck();
+    prefixed.slides[2].shapes.find((shape) => shape.role === "Title")!.text =
+      "Revenue details";
+    prefixed.slides[0].shapes.find((shape) => shape.id === "20")!.text =
+      "Revenue\rRevenue details\rOutlook";
+    const third = await stageAndApply(prefixed, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    ]);
+    expect(third.result.dependents?.[0]).toMatchObject({
+      kind: "agenda",
+      order: [2, 0, 1],
+    });
   });
 
   it("keeps a replaced slide in the agenda's order: no line names it as deleted", async () => {
@@ -315,7 +396,7 @@ describe("dependents after a move or delete", () => {
   it("counts an agenda line with a soft break as one paragraph, so its order fits reorder_paragraphs", async () => {
     const deck = agendaDeck();
     const agenda = deck.slides[0].shapes.find((shape) => shape.id === "20")!;
-    agenda.text = "1. Revenue\rOrder intake\vand backlog\rOutlook";
+    agenda.text = "Revenue\rOrder intake\vand backlog\rOutlook";
     const { result } = await stageAndApply(deck, [
       { op: "move_slide", slideId: S4, afterSlideId: S1 },
     ]);

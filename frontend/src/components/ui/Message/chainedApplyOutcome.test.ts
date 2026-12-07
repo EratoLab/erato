@@ -120,6 +120,8 @@ describe("chainedApplyOutcomesOf", () => {
       ),
     ).toEqual({
       callId: APPLY,
+      toolName: "deck_apply_changes",
+      submissionCallId: SUBMIT,
       title: askedDisplay.title,
       summary: askedDisplay.description,
       state: { kind: "applied", changed: 2, undoSteps: 1 },
@@ -140,6 +142,8 @@ describe("chainedApplyOutcomesOf", () => {
       outcome([submission(), apply({ result: { status: "applied" } })]),
     ).toEqual({
       callId: APPLY,
+      toolName: "deck_apply_changes",
+      submissionCallId: SUBMIT,
       title: preview.title,
       summary: preview.summary,
       state: { kind: "applied", changed: 0, undoSteps: 0 },

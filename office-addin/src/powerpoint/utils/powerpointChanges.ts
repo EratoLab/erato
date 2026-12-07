@@ -1186,7 +1186,7 @@ function parseFlags(value: unknown, issues: Issues): PowerPointFlagInput[] {
     list(value, "/flags", issues, "flags", (item, path) => {
       issues.unknownFields(
         item,
-        ["slideId", "shapeId", "target", "proposed", "reason"],
+        ["slideId", "shapeId", "kind", "proposed", "reason"],
         path,
       );
       const slideId = field(
@@ -1207,15 +1207,16 @@ function parseFlags(value: unknown, issues: Issues): PowerPointFlagInput[] {
           "invalid",
           "A flag that names a shape names its slide too.",
         );
-      const target = item.target;
+      // Named `kind` as in Word's flags.
+      const target = item.kind;
       if (
         typeof target !== "string" ||
         !(POWERPOINT_FLAG_TARGETS as readonly string[]).includes(target)
       )
         issues.add(
-          `${path}/target`,
+          `${path}/kind`,
           "invalid",
-          `target must be one of ${POWERPOINT_FLAG_TARGETS.join(", ")}.`,
+          `kind must be one of ${POWERPOINT_FLAG_TARGETS.join(", ")}.`,
         );
       const proposed = text(
         item.proposed,
@@ -1311,7 +1312,10 @@ export function powerpointChangeActions(
     ops.has("replace_slide") ||
     changes.some((change) => isRoundTripOp(change.op));
   return [
-    ...(changes.some(
+    // A change of flags alone writes nothing: no delete or replacement, which a facet may ask
+    // for every time. Shape and table-row deletes are plain changes and follow the user's choice.
+    ...(changes.length === 0 ||
+    changes.some(
       (change) =>
         change.op !== "delete_slide" &&
         change.op !== "replace_slide" &&

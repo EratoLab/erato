@@ -208,6 +208,9 @@ describe("edit_table_structure", () => {
     expect(removed.receipt.warnings).toContain(
       "Slide 2: several of the cells merged in “Region table” hold text, which PowerPoint may not all keep.",
     );
+    expect(removed.receipt.approval_preview.actions).toEqual([
+      "powerpoint.change_slides",
+    ]);
     expect(table(deck, "12").table).toEqual([["Plan"]]);
     expect(table(deck, "7").areas).toContainEqual({
       row: 1,
@@ -250,8 +253,12 @@ describe("edit_table_structure", () => {
       ["/changes/1/index", "cell_merged"],
     ]);
     const deck = tableDeck();
-    const { result } = await stageAndApply(deck, [
+    const { receipt, result } = await stageAndApply(deck, [
       structure("7", { action: "delete_rows", index: 4 }),
+    ]);
+    // Deleting rows alone is a plain change too, never the slide delete a facet asks for.
+    expect(receipt.approval_preview.actions).toEqual([
+      "powerpoint.change_slides",
     ]);
     expect(table(deck, "7").table).toHaveLength(4);
     expect(result).toMatchObject({ status: "applied", verified: true });

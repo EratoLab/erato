@@ -2017,6 +2017,16 @@ msgid "officeAddin.powerpoint.context.onDemandNoSelection"
 msgstr "Erato 仅在您的请求需要时逐张读取幻灯片。此 PowerPoint 版本不会告知它您选择了什么。"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.agenda"
+msgstr "此列表可能已与幻灯片的顺序不符。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.reference"
+msgstr "此幻灯片编号可能已不再指向正确的幻灯片。"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "演示文稿"

@@ -250,6 +250,35 @@ describe("ChainedApplyOutcomeRow in a message", () => {
   });
 });
 
+describe("ChainedApplyOutcomeRow host note", () => {
+  it("draws the host's note under the outcome with the apply and submission call ids", () => {
+    const original = componentRegistry.ChainedApplyOutcomeNote;
+    const seen: unknown[] = [];
+    componentRegistry.ChainedApplyOutcomeNote = function NoteStub({
+      messageId,
+      outcome,
+    }) {
+      seen.push({ messageId, ...outcome });
+      return <p data-testid="host-note">Check the chart by hand</p>;
+    };
+    try {
+      renderMessage(applied);
+      const row = screen.getByTestId("chained-apply-outcome");
+      expect(within(row).getByTestId("host-note")).toHaveTextContent(
+        "Check the chart by hand",
+      );
+      expect(seen.at(-1)).toMatchObject({
+        messageId: "m1",
+        callId: APPLY,
+        toolName: "deck_apply_changes",
+        submissionCallId: SUBMIT,
+      });
+    } finally {
+      componentRegistry.ChainedApplyOutcomeNote = original;
+    }
+  });
+});
+
 describe("ChainedApplyOutcomeRow", () => {
   it.each<[ChainedApplyState, string, string | null]>([
     [{ kind: "applying" }, "Applying…", null],

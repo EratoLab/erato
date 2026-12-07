@@ -1,5 +1,6 @@
 import { componentRegistry } from "@erato/frontend/library";
 
+import { PowerPointApplyOutcomeNote } from "./components/PowerPointApplyOutcomeNote";
 import { PowerPointApprovalItemCard } from "./components/PowerPointApprovalItemCard";
 import { PowerPointChatAddMenuExtraContent } from "./components/PowerPointChatAddMenuExtraContent";
 
@@ -7,4 +8,5 @@ import { PowerPointChatAddMenuExtraContent } from "./components/PowerPointChatAd
 export function installPowerPointComponentRegistrations() {
   componentRegistry.ChatAddMenuExtraContent = PowerPointChatAddMenuExtraContent;
   componentRegistry.ApprovalItemCard = PowerPointApprovalItemCard;
+  componentRegistry.ChainedApplyOutcomeNote = PowerPointApplyOutcomeNote;
 }
