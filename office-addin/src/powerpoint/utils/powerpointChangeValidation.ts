@@ -22,6 +22,7 @@ import { runPowerPoint } from "./powerpointRun";
 import {
   isShapeChange,
   NO_TEXT_TYPES,
+  pastEdge,
   shapeConflicts,
   validateShapeChange,
 } from "./powerpointShapeChanges";
@@ -51,6 +52,10 @@ import type {
 import type { SlidePlacement } from "./powerpointSlideOrder";
 import type { TemplateCopy } from "./powerpointTemplateTool";
 import type { FitOutcome } from "./powerpointTextFit";
+import type {
+  PowerPointFlag,
+  PowerPointFlagInput,
+} from "./powerpointWriteGuard";
 
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
@@ -362,7 +367,39 @@ export type DraftOp =
   | { op: "delete_slide"; index: number; slideId: string }
   | { op: "move_slide"; index: number; slideId: string; anchor: string }
   | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef }
+  | {
+      op: "duplicate_slide";
+      index: number;
+      slideId: string;
+      anchor: string;
+      /** The copied slide's layout, which the copy keeps. */
+      layout: LayoutRef;
+    }
+  | AddShapeOp
   | ShapeDraftOp;
+
+/** A new shape on an existing slide; PowerPoint names it only once it is written. */
+export type AddShapeOp =
+  | {
+      op: "add_table";
+      index: number;
+      slideId: string;
+      rows: number;
+      columns: number;
+      values: string[][] | null;
+      box: Partial<Box>;
+    }
+  | {
+      op: "add_text_box";
+      index: number;
+      slideId: string;
+      /** Paragraphs joined with \n. */
+      text: string;
+      box: Partial<Box>;
+    };
+
+export const isAddShapeOp = (op: { op: string }): op is AddShapeOp =>
+  op.op === "add_table" || op.op === "add_text_box";
 
 /** The deck layouts an operation puts slides on. */
 export const opLayouts = (op: DraftOp): LayoutRef[] =>
@@ -379,6 +416,8 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
       };
     case "add_slide":
       return { kind: "add", index: op.index, anchor: op.anchor };
+    case "duplicate_slide":
+      return { kind: "insert", index: op.index, anchor: op.anchor, count: 1 };
     case "replace_slide":
       return { kind: "replace", index: op.index, slideId: op.slideId };
     case "move_slide":
@@ -396,6 +435,15 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "fill_placeholder":
     case "place_shape":
     case "edit_table":
+    case "set_format":
+    case "set_alt_text":
+    case "set_link":
+    case "edit_table_structure":
+    case "add_table":
+    case "add_text_box":
+    case "delete_shape":
+    case "set_z_order":
+    case "reorder_paragraphs":
       return null;
   }
 }
@@ -405,13 +453,18 @@ export const placementsOf = (ops: readonly DraftOp[]) =>
 
 export type ValidationWarning =
   | { kind: "replace_losses"; slideId: string }
+  /** Where exports are not measured to keep them, a copy may lack the slide's notes and comments. */
+  | { kind: "copy_losses"; slideId: string }
   | { kind: "layout_leaves_text"; slideId: string }
   | {
       kind:
         | "mixed_format"
         | "link_removed"
         | "line_break_goes"
-        | "height_from_text";
+        | "height_from_text"
+        | "format_stays"
+        /** More than one cell of a merged area holds text. */
+        | "merge_joins_text";
       slideId: string;
       shape: string;
     }
@@ -438,6 +491,8 @@ export type ValidationResult =
       warnings: ValidationWarning[];
       /** The top-level shapes of every slide a shape operation edits, as checked. */
       editedSlides: Map<string, EditedSlide>;
+      /** Writes the pane cannot make: operations turned into flags, then the model's own. */
+      flags: PowerPointFlag[];
     }
   | { ok: false; issues: PowerPointChangeIssue[] };
 
@@ -465,6 +520,7 @@ function keyedPlaceholders(placeholders: readonly LayoutPlaceholder[]) {
  */
 export function validatePowerPointChanges({
   changes,
+  flags: flagInputs = [],
   deck,
   analyses,
   files,
@@ -473,6 +529,7 @@ export function validatePowerPointChanges({
   deckFile = new Map(),
 }: {
   changes: readonly PowerPointChange[];
+  flags?: readonly PowerPointFlagInput[];
   deck: DeckState;
   analyses: ReadonlyMap<string, LayoutAnalysis>;
   files: ReadonlyMap<string, FileCheck>;
@@ -592,6 +649,48 @@ export function validatePowerPointChanges({
       file.layouts.every((own) => !!own && sameLayoutTwin(own.twin, twin))
     );
   };
+  /** A new shape's box as given; refused where it would reach past the slide's edges. */
+  const newShapeBox = (
+    change: {
+      left: number | null;
+      top: number | null;
+      width: number | null;
+      height: number | null;
+    },
+    path: string,
+  ): Partial<Box> | null => {
+    const box: Partial<Box> = {
+      ...(change.left !== null ? { left: change.left } : {}),
+      ...(change.top !== null ? { top: change.top } : {}),
+      ...(change.width !== null ? { width: change.width } : {}),
+      ...(change.height !== null ? { height: change.height } : {}),
+    };
+    for (const side of ["width", "height"] as const)
+      if (box[side] !== undefined && box[side] <= 0) {
+        add(`${path}/${side}`, "invalid", "Give a size above 0 points.");
+        return null;
+      }
+    const size = deck.slideSize;
+    // A size left to PowerPoint is unknown here: only the given edge is checked.
+    const over = (
+      start: number | undefined,
+      extent: number | undefined,
+      edge: number,
+    ) => start !== undefined && pastEdge(start, extent ?? 0, edge);
+    if (
+      size &&
+      (over(box.left, box.width, size.width) ||
+        over(box.top, box.height, size.height))
+    ) {
+      add(
+        path,
+        "box_off_slide",
+        `The new shape would reach past the edges of the ${size.width}×${size.height} pt slide: give another place or a smaller size.`,
+      );
+      return null;
+    }
+    return box;
+  };
   const masterName = (id: string | undefined) =>
     `"${capText(deck.masters.get(id ?? "") ?? "", MAX_NAME_CHARACTERS)}"`;
   /** Deck layouts by what a file slide names: layout part, sldLayoutId and name, as a copy keeps them. */
@@ -705,7 +804,8 @@ export function validatePowerPointChanges({
     return { layouts, twinned: allTwinned };
   };
 
-  // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved twice.
+  // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved
+  // twice. A copied slide takes none either: the copy is exported before anything is written.
   for (const [slideId, indices] of named) {
     if (indices.length < 2) continue;
     const ops = indices.map((i) => changes[i].op);
@@ -713,17 +813,23 @@ export function validatePowerPointChanges({
       leaving.has(slideId) ||
       ops.includes("change_layout") ||
       ops.filter((op) => op === "move_slide").length > 1;
-    if (!exclusive) continue;
+    const copied =
+      ops.includes("duplicate_slide") &&
+      ops.some((op) => op !== "duplicate_slide");
+    if (!exclusive && !copied) continue;
     for (const i of indices.slice(1))
       add(
         `/changes/${i}`,
         "conflict",
-        "Another operation of this change already deletes, replaces, moves or re-lays-out this slide. A slide takes either change_layout or other operations, and a deleted or replaced slide takes none.",
+        exclusive
+          ? "Another operation of this change already deletes, replaces, moves or re-lays-out this slide. A slide takes either change_layout or other operations, and a deleted or replaced slide takes none."
+          : "This slide is copied in the same change, and the copy would not show this operation: copy the slide in a call of its own, then change the copy by the id the result gives, or the original in a later call.",
       );
   }
 
   const ops: DraftOp[] = [];
   const warnings: ValidationWarning[] = [];
+  const flags: PowerPointFlag[] = [];
   const shapeContext = {
     deck,
     targets,
@@ -731,6 +837,7 @@ export function validatePowerPointChanges({
     slideExists,
     add,
     warn: (warning: ValidationWarning) => warnings.push(warning),
+    flag: (flag: PowerPointFlag) => flags.push(flag),
   };
   changes.forEach((change, index) => {
     const path = `/changes/${index}`;
@@ -954,6 +1061,74 @@ export function validatePowerPointChanges({
         }
         return;
       }
+      case "add_table": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        if (
+          change.values !== null &&
+          (change.values.length !== change.rows ||
+            change.values.some((row) => row.length !== change.columns))
+        ) {
+          add(
+            `${path}/values`,
+            "invalid",
+            `Give ${change.rows} rows of ${change.columns} cell texts each, or null for an empty table.`,
+          );
+          return;
+        }
+        const box = newShapeBox(change, path);
+        if (box)
+          ops.push({
+            op: "add_table",
+            index,
+            slideId: change.slideId,
+            rows: change.rows,
+            columns: change.columns,
+            values: change.values,
+            box,
+          });
+        return;
+      }
+      case "duplicate_slide": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        const anchor = change.afterSlideId ?? change.slideId;
+        if (!anchorOk(anchor, `${path}/afterSlideId`)) return;
+        const own = slides.get(change.slideId)!.slide;
+        const layout = deck.layouts.get(own.layoutId);
+        if (!layout) {
+          add(
+            `${path}/slideId`,
+            "layout_not_found",
+            `PowerPoint did not tell this slide's layout, which the copy keeps. ${READ_LAYOUTS}`,
+          );
+          return;
+        }
+        ops.push({
+          op: "duplicate_slide",
+          index,
+          slideId: change.slideId,
+          anchor,
+          layout,
+        });
+        return;
+      }
+      case "add_text_box": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        const text = change.paragraphs.join("\n");
+        if (!text.trim()) {
+          add(`${path}/paragraphs`, "invalid", "Give the text of the new box.");
+          return;
+        }
+        const box = newShapeBox(change, path);
+        if (box)
+          ops.push({
+            op: "add_text_box",
+            index,
+            slideId: change.slideId,
+            text,
+            box,
+          });
+        return;
+      }
     }
   });
 
@@ -961,6 +1136,55 @@ export function validatePowerPointChanges({
     ops.flatMap((op) => ("shape" in op ? [op] : [])),
     add,
   );
+
+  flagInputs.forEach((input, i) => {
+    const path = `/flags/${i}`;
+    if (
+      input.slideId !== null &&
+      !slideExists(input.slideId, `${path}/slideId`)
+    )
+      return;
+    if (input.slideId !== null && leaving.has(input.slideId)) {
+      add(
+        `${path}/slideId`,
+        "conflict",
+        "This slide is deleted or replaced in the same change, so nothing is left to check by hand there: leave this flag out.",
+      );
+      return;
+    }
+    let shape: string | null = null;
+    if (input.slideId !== null && input.shapeId !== null) {
+      const slide = targets.slides.get(input.slideId);
+      const found =
+        [...(slide?.shapes ?? []), ...(slide?.children ?? [])].find(
+          (item) => item.id === input.shapeId,
+        )?.name ??
+        slide?.inherited.get(input.shapeId) ??
+        (slide?.nested.has(input.shapeId) ? "" : undefined);
+      if (found === undefined) {
+        add(
+          `${path}/shapeId`,
+          "shape_not_found",
+          "No shape on this slide has this id. Read the slide again for the current ids, or leave shapeId null.",
+        );
+        return;
+      }
+      shape = found || null;
+    }
+    flags.push({
+      path,
+      slideId: input.slideId,
+      position: input.slideId
+        ? (slides.get(input.slideId)?.position ?? null)
+        : null,
+      shapeId: input.shapeId,
+      shape,
+      target: input.target,
+      old: null,
+      proposed: input.proposed,
+      reason: input.reason,
+    });
+  });
 
   const placements = placementsOf(ops);
   const beforeIds = deck.slides.map((slide) => slide.id);
@@ -997,10 +1221,11 @@ export function validatePowerPointChanges({
   const editedSlides = new Map<string, EditedSlide>();
   for (const op of ops) {
     if (!("shape" in op) || editedSlides.has(op.slideId)) continue;
+    const live = targets.slides.get(op.slideId);
     editedSlides.set(op.slideId, {
       layoutId: slides.get(op.slideId)?.slide.layoutId ?? "",
-      shapes: targets.slides.get(op.slideId)?.shapes ?? [],
+      shapes: [...(live?.shapes ?? []), ...(live?.children ?? [])],
     });
   }
-  return { ok: true, ops, warnings, editedSlides };
+  return { ok: true, ops, warnings, editedSlides, flags };
 }

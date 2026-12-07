@@ -718,6 +718,16 @@ describe("powerpoint change parsing", () => {
       "delete_slide",
       "move_slide",
       "change_layout",
+      "set_format",
+      "set_alt_text",
+      "set_link",
+      "edit_table_structure",
+      "add_table",
+      "add_text_box",
+      "delete_shape",
+      "set_z_order",
+      "duplicate_slide",
+      "reorder_paragraphs",
     ]);
     expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
       "powerpoint.change_slides",

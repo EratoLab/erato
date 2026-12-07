@@ -1,6 +1,8 @@
 import { plural, t } from "@lingui/core/macro";
 import { useState } from "react";
 
+import { componentRegistry } from "@/config/componentRegistry";
+
 import { ChainedChangeHeading } from "./ChainedChangeHeading";
 import { usersChoice } from "./chainedApplyOutcome";
 import { Card } from "../Container/Card";
@@ -199,10 +201,14 @@ const showsSummary = (state: ChainedApplyState): boolean =>
  */
 export function ChainedApplyOutcomeRow({
   outcome,
+  messageId,
 }: {
   outcome: ChainedApplyOutcome;
+  /** The message the row is in, for a host's note read from the stored answer. */
+  messageId?: string;
 }) {
   const { title, summary, state } = outcome;
+  const HostNote = componentRegistry.ChainedApplyOutcomeNote;
   const pill = pillOf(state);
   const detail = detailOf(state);
   const status = detail ? `${pill.label}. ${detail}` : pill.label;
@@ -231,6 +237,9 @@ export function ChainedApplyOutcomeRow({
         >
           {detail}
         </p>
+      ) : null}
+      {HostNote && messageId ? (
+        <HostNote messageId={messageId} outcome={outcome} />
       ) : null}
       <p role="status" className="sr-only">
         {status === shownFirst ? "" : status}

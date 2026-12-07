@@ -17,7 +17,13 @@ export interface PowerPointShapeOut {
   /** What a placeholder holds when it is not text, e.g. Table or Chart. */
   holds?: string;
   paragraphs?: PowerPointParagraphOut[];
-  table?: { rows: number; columns: number; values: string[][] };
+  table?: {
+    rows: number;
+    columns: number;
+    values: string[][];
+    /** Merged cells by their top-left cell, counted from 0; covered cells read empty. */
+    merged?: { row: number; column: number; rows: number; columns: number }[];
+  };
   /** From the presentation file: series with their saved values. */
   chart?: PowerPointChartOut;
   /** From the presentation file: SmartArt node texts in outline order. */
@@ -188,6 +194,15 @@ export function powerpointParagraphSpans(
 
 export function normalizePowerPointText(raw: string): string {
   return raw.replace(/\r\n|\r/g, "\n").replace(/\v/g, "\n");
+}
+
+/** The same text in the same paragraphs: a line break where a paragraph was planned differs. */
+export function samePowerPointText(read: string, planned: string): boolean {
+  return (
+    normalizePowerPointText(read) === normalizePowerPointText(planned) &&
+    powerpointParagraphSpans(read).length ===
+      powerpointParagraphSpans(planned).length
+  );
 }
 
 export function capText(text: string, max = MAX_TEXT_CHARACTERS): string {
@@ -364,6 +379,21 @@ async function readTables(
       values: table.values,
     });
   });
+  const areas = await readEach(context, tableShapes, ({ proxy }) => {
+    const merged = proxy
+      .getTable()
+      .getMergedAreas()
+      .load(
+        "items/rowIndex,items/columnIndex,items/rowCount,items/columnCount",
+      );
+    return () =>
+      merged.items.map((cell) => ({
+        row: cell.rowIndex,
+        column: cell.columnIndex,
+        rows: cell.rowCount,
+        columns: cell.columnCount,
+      }));
+  });
   tableShapes.forEach((p, i) => {
     const table = tables[i];
     if (failed(table)) {
@@ -371,7 +401,13 @@ async function readTables(
       return;
     }
     const values = capTable(table.values);
-    p.out.table = { rows: table.rows, columns: table.columns, values };
+    const merged = areas[i];
+    p.out.table = {
+      rows: table.rows,
+      columns: table.columns,
+      values,
+      ...(!failed(merged) && merged.length > 0 ? { merged } : {}),
+    };
     if (values.length < table.values.length)
       markUnread(
         p.out,

@@ -1,3 +1,9 @@
+import {
+  formatList,
+  paragraphOrderText,
+  unlinkText,
+} from "./powerpointApprovalPreview";
+import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "./powerpointChanges";
 import { FOOTER_KINDS, overlapArea } from "./powerpointLayoutFrame";
 import { runPowerPoint } from "./powerpointRun";
 import {
@@ -9,17 +15,22 @@ import {
   readEach,
   shownByReads,
 } from "./powerpointShapeRead";
+import { guardedTarget } from "./powerpointWriteGuard";
 
 import type {
   DeckState,
   ValidationWarning,
 } from "./powerpointChangeValidation";
 import type {
+  PowerPointAlignment,
   PowerPointChange,
   PowerPointChangeCode,
+  PowerPointTableAction,
+  PowerPointZOrder,
 } from "./powerpointChanges";
 import type { Box, Zone } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis } from "./powerpointLayouts";
+import type { PowerPointFlag } from "./powerpointWriteGuard";
 
 export const NO_TEXT_TYPES = new Set([
   "Picture",
@@ -33,13 +44,13 @@ export const NO_TEXT_TYPES = new Set([
 
 export const GROW_TO_FIT = "AutoSizeShapeToFitText";
 const DEFAULT_GAP_PT = 12;
+/** As far past the slide's edge as the checks after the write let pass (MIN_OFF_SLIDE_PT). */
 const EDGE_TOLERANCE_PT = 0.5;
 const MIN_OVERLAP_PT2 = 1;
 /** An overlap that was there before counts again once it grows by more than this share. */
 const OVERLAP_GROWTH = 1.1;
 const MAX_WARNED_OVERLAPS = 3;
 const NON_BMP = /[\uD800-\uDFFF]/;
-const CELL_BREAK = /[\r\n\v]/;
 
 export interface LiveTable {
   rows: number;
@@ -47,17 +58,30 @@ export interface LiveTable {
   values: string[][];
   /** Raw cell text by `row:column`; null for a cell covered by a merge; absent where unread. */
   cells: Map<string, string | null>;
+  /** Merged areas by their top-left cell; empty where PowerPoint did not hand them over. */
+  merged: MergedArea[];
 }
 
-/** A top-level shape of a slide the change edits, as it was when the change was checked. */
+export interface MergedArea {
+  row: number;
+  column: number;
+  rows: number;
+  columns: number;
+}
+
+/** A shape of a slide the change edits, as it was when the change was checked. */
 export interface LiveShape {
   id: string;
+  /** The groups it sits in, outermost first; empty for a shape at the slide's top level. */
+  path: string[];
   name: string;
   type: string;
   placeholderType: string | null;
   holds: string | null;
   box: Box;
   rotation: number;
+  /** Its place in the z-order among its siblings; null where not read. */
+  z: number | null;
   /** Raw text (\r between paragraphs); null where the shape has no text frame or was not read. */
   raw: string | null;
   autoSize: string | null;
@@ -65,21 +89,44 @@ export interface LiveShape {
 }
 
 export interface LiveSlideShapes {
+  /** The slide's top-level shapes. */
   shapes: LiveShape[];
+  /** Shapes inside groups, down to the reads' depth. */
+  children: LiveShape[];
   /** Ids found inside groups, down to the reads' depth. */
   nested: Set<string>;
+  /**
+   * Shapes of the slide's layout and master by id, with their names: read only where a change
+   * names an id the slide itself lacks.
+   */
+  inherited: Map<string, string>;
 }
 
 export interface RangeRead {
   text: string;
   mixed: boolean;
   links: boolean;
+  linkCount: number;
+  /** The paragraph's indent level, read for a set_paragraph that gives one; null where unread. */
+  level: number | null;
 }
 
 export interface EditTargets {
   /** Null where PowerPoint refused the slide's shapes. */
   slides: Map<string, LiveSlideShapes | null>;
   ranges: Map<string, RangeRead | null>;
+  /** Per paragraph of a shape whose paragraphs are reordered, by shape key; null where unread. */
+  paragraphs?: Map<string, ParagraphLook[] | null>;
+  /** How many links a shape has on the whole shape, where a change removes them; null where unread. */
+  shapeLinks?: Map<string, number | null>;
+}
+
+/** What moves with a paragraph's text and what stays at its place. */
+export interface ParagraphLook {
+  level: number;
+  /** Its font properties and bullet, as one comparable string; null where they are mixed. */
+  look: string | null;
+  links: number;
 }
 
 export type ShapeChange = Extract<PowerPointChange, { shapeId: string }>;
@@ -100,26 +147,113 @@ interface ShapeOpBase {
   shape: LiveShape;
 }
 
+export interface Span {
+  start: number;
+  length: number;
+}
+
+/** The font properties a format operation writes; absent ones stay as they are. */
+export interface FontWrite {
+  name?: string;
+  size?: number;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 /** An accepted shape operation; offsets are into `shape.raw` as it was checked. */
 export type ShapeDraftOp =
   | (ShapeOpBase & {
-      op: "replace_text" | "set_paragraph";
+      op: "replace_text";
       start: number;
       length: number;
       old: string;
       text: string;
     })
+  | (ShapeOpBase & {
+      op: "set_paragraph";
+      start: number;
+      length: number;
+      old: string;
+      text: string;
+      level: number | null;
+      /** The text changes; false for a change of level alone. */
+      rewrite: boolean;
+    })
+  | (ShapeOpBase & {
+      op: "set_format";
+      start: number;
+      length: number;
+      /** The raw text of the range, as checked. */
+      old: string;
+      /** The paragraphs the range lies in, which an alignment applies to. */
+      paragraphs: Span[];
+      font: FontWrite;
+      alignment: PowerPointAlignment | null;
+      scope: "shape" | "paragraph" | "phrase";
+    })
+  | (ShapeOpBase & {
+      op: "set_alt_text";
+      title: string | null;
+      description: string | null;
+      decorative: boolean | null;
+    })
+  | (ShapeOpBase & {
+      op: "set_link";
+      /** The linked phrase; null for a link on the whole shape. */
+      range: (Span & { old: string; links: number }) | null;
+      address: string | null;
+      screenTip: string | null;
+    })
   | (ShapeOpBase & { op: "fill_placeholder"; text: string })
+  | (ShapeOpBase & { op: "delete_shape" })
+  | (ShapeOpBase & {
+      op: "reorder_paragraphs";
+      order: number[];
+      /** Each moved paragraph's place, with the text that goes there. */
+      edits: { start: number; length: number; old: string; text: string }[];
+      /** The places whose level changes with the text that comes in, on the checked offsets. */
+      levels: {
+        start: number;
+        length: number;
+        textLength: number;
+        level: number;
+      }[];
+      /** The paragraphs' texts in their new order, for the card. */
+      texts: string[];
+    })
+  | (ShapeOpBase & {
+      op: "set_z_order";
+      position: PowerPointZOrder;
+      /** The slide's other top-level shapes' z-order as checked, by id. */
+      others: Record<string, number>;
+    })
   | (ShapeOpBase & {
       op: "place_shape";
       box: Box;
       write: Partial<Box>;
       /** The shape `box` was computed against, as checked. */
       reference: { id: string; name: string; box: Box } | null;
+      /** The new rotation in degrees; null keeps it. */
+      rotation: number | null;
       /** Keys of the overlap and keep-out warnings the card's summary showed. */
       announced: string[];
     })
-  | (ShapeOpBase & { op: "edit_table"; cells: DraftCell[] });
+  | (ShapeOpBase & { op: "edit_table"; cells: DraftCell[] })
+  | (ShapeOpBase & {
+      op: "edit_table_structure";
+      action: PowerPointTableAction;
+      /** add_* and delete_*: the first new or deleted row or column, and how many. */
+      index: number;
+      count: number;
+      /** add_*: the new rows' or columns' cell texts; empty to leave them blank. */
+      values: string[][];
+      /** merge_cells and split_cell: the area. */
+      area: MergedArea | null;
+      /** The table as checked. */
+      before: { rows: number; columns: number; values: string[][] };
+    });
 
 export const isShapeDraftOp = (op: { op: string }): op is ShapeDraftOp =>
   "shape" in op;
@@ -157,15 +291,37 @@ function locate(
   change: ShapeChange,
   raw: string,
 ): { start: number; length: number } | null {
-  if (change.op === "replace_text") {
-    const found = occurrences(raw, change.find);
-    if (change.occurrence === null && found.length > 1) return null;
-    const start = found[(change.occurrence ?? 1) - 1];
-    return start === undefined ? null : { start, length: change.find.length };
+  const { find, occurrence } =
+    change.op === "replace_text" ||
+    change.op === "set_format" ||
+    change.op === "set_link"
+      ? change
+      : { find: null, occurrence: null };
+  if (find !== null) {
+    const found = occurrences(raw, find);
+    if (occurrence === null && found.length > 1) return null;
+    const start = found[(occurrence ?? 1) - 1];
+    return start === undefined ? null : { start, length: find.length };
   }
-  if (change.op === "set_paragraph") {
-    const span = powerpointParagraphSpans(raw)[change.paragraph];
+  const paragraph =
+    change.op === "set_paragraph" || change.op === "set_format"
+      ? change.paragraph
+      : null;
+  if (paragraph !== null) {
+    const span = powerpointParagraphSpans(raw)[paragraph];
     return span && span.length > 0 ? span : null;
+  }
+  if (change.op === "set_format" && raw.length > 0)
+    return { start: 0, length: raw.length };
+  if (change.op === "reorder_paragraphs") {
+    // The text up to the last paragraph that moves, which the check reads back as a whole.
+    const spans = powerpointParagraphSpans(raw);
+    const last = Math.max(
+      -1,
+      ...change.order.flatMap((from, to) => (from === to ? [] : [to])),
+    );
+    const span = spans[last];
+    return span ? { start: 0, length: span.start + span.length } : null;
   }
   return null;
 }
@@ -179,6 +335,7 @@ const SHAPE_PATHS = [
   "width",
   "height",
   "rotation",
+  "zOrderPosition",
 ]
   .map((field) => `items/${field}`)
   .join(",");
@@ -189,25 +346,77 @@ interface Located {
   shape: LiveShape;
 }
 
+function liveShape(proxy: PowerPoint.Shape, path: string[]): LiveShape {
+  return {
+    id: proxy.id,
+    path,
+    name: proxy.name,
+    type: proxy.type,
+    placeholderType: null,
+    holds: null,
+    box: {
+      left: points(proxy.left),
+      top: points(proxy.top),
+      width: points(proxy.width),
+      height: points(proxy.height),
+    },
+    rotation: proxy.rotation ?? 0,
+    z: proxy.zOrderPosition ?? null,
+    raw: null,
+    autoSize: null,
+    table: null,
+  };
+}
+
+/** A shape's proxy at write time, found through the groups it sits in; null object where gone. */
+export function liveShapeProxy(
+  context: PowerPoint.RequestContext,
+  slideId: string,
+  shape: { id: string; path: readonly string[] },
+): PowerPoint.Shape {
+  let shapes: PowerPoint.ShapeCollection | PowerPoint.ShapeScopedCollection =
+    context.presentation.slides.getItem(slideId).shapes;
+  for (const groupId of shape.path)
+    shapes = shapes.getItem(groupId).group.shapes;
+  return shapes.getItemOrNullObject(shape.id);
+}
+
+/** Operations that may name a shape inside a group: they change its text or how it reads. */
+const IN_GROUP_OPS = new Set([
+  "reorder_paragraphs",
+  "replace_text",
+  "set_paragraph",
+  "set_format",
+  "set_alt_text",
+  "set_link",
+  "edit_table",
+  "edit_table_structure",
+]);
+
 /**
- * The slides the shape operations name, in one run: top-level shapes with box and rotation, the
- * ids inside groups, and for the targets their placeholder type, text, autofit, table cells and
- * the ranges the operations would write, with font and links.
+ * The slides the shape operations and flags name, in one run: top-level shapes with box and
+ * rotation, the ids inside groups, the layout's and master's shapes where a named id is on neither,
+ * and for the targets their placeholder type, text, autofit, table cells and the ranges the
+ * operations would write, with font and links.
  */
 export async function readEditTargets(
   changes: readonly PowerPointChange[],
   slideIds: ReadonlySet<string>,
+  flagged: readonly { slideId: string; shapeId: string }[] = [],
 ): Promise<EditTargets> {
   const shapeChanges = changes
     .filter(isShapeChange)
     .filter((change) => slideIds.has(change.slideId));
+  const named = [...shapeChanges, ...flagged].filter((item) =>
+    slideIds.has(item.slideId),
+  );
   const targets: EditTargets = { slides: new Map(), ranges: new Map() };
-  if (shapeChanges.length === 0) return targets;
+  if (named.length === 0) return targets;
   const wanted = new Map<string, Set<string>>();
-  for (const change of shapeChanges)
+  for (const item of named)
     wanted.set(
-      change.slideId,
-      (wanted.get(change.slideId) ?? new Set()).add(change.shapeId),
+      item.slideId,
+      (wanted.get(item.slideId) ?? new Set()).add(item.shapeId),
     );
 
   return runPowerPoint(async (context) => {
@@ -225,26 +434,13 @@ export async function readEditTargets(
         targets.slides.set(slideId, null);
         return;
       }
-      const shapes = list.map(
-        (proxy): LiveShape => ({
-          id: proxy.id,
-          name: proxy.name,
-          type: proxy.type,
-          placeholderType: null,
-          holds: null,
-          box: {
-            left: points(proxy.left),
-            top: points(proxy.top),
-            width: points(proxy.width),
-            height: points(proxy.height),
-          },
-          rotation: proxy.rotation ?? 0,
-          raw: null,
-          autoSize: null,
-          table: null,
-        }),
-      );
-      targets.slides.set(slideId, { shapes, nested: new Set() });
+      const shapes = list.map((proxy) => liveShape(proxy, []));
+      targets.slides.set(slideId, {
+        shapes,
+        children: [],
+        nested: new Set(),
+        inherited: new Map(),
+      });
       list.forEach((proxy, k) =>
         all.push({ slideId, proxy, shape: shapes[k] }),
       );
@@ -267,20 +463,26 @@ export async function readEditTargets(
     let groups = all.filter(({ shape }) => shape.type === "Group");
     for (let depth = 1; depth < MAX_GROUP_DEPTH && groups.length > 0; depth++) {
       const children = await readEach(context, groups, ({ proxy }) => {
-        const shapes = proxy.group.shapes.load("items/id,items/type");
+        const shapes = proxy.group.shapes.load(SHAPE_PATHS);
         return () => shapes.items;
       });
       const next: Located[] = [];
       groups.forEach((group, i) => {
         const list = children[i];
-        if (failed(list)) return;
-        for (const child of list) {
-          targets.slides.get(group.slideId)?.nested.add(child.id);
-          if (child.type === "Group") next.push({ ...group, proxy: child });
+        const slide = targets.slides.get(group.slideId);
+        if (failed(list) || !slide) return;
+        for (const proxy of list) {
+          const shape = liveShape(proxy, [...group.shape.path, group.shape.id]);
+          slide.nested.add(shape.id);
+          slide.children.push(shape);
+          const located = { slideId: group.slideId, proxy, shape };
+          all.push(located);
+          if (shape.type === "Group") next.push(located);
         }
       });
       groups = next;
     }
+    await readInherited(context, wanted, targets);
 
     const targeted = all.filter(({ slideId, shape }) =>
       wanted.get(slideId)?.has(shape.id),
@@ -305,7 +507,94 @@ export async function readEditTargets(
 
     await readTables(context, targeted, shapeChanges);
     await readRanges(context, targeted, shapeChanges, targets);
+    await readParagraphLooks(context, targeted, shapeChanges, targets);
+    const unlinked = shapeChanges.filter(
+      (change) =>
+        change.op === "set_link" &&
+        change.find === null &&
+        change.address === null,
+    );
+    const links = await readShapeLinks(context, unlinked);
+    targets.shapeLinks = new Map(
+      unlinked.map((change, i) => [
+        shapeKey(change.slideId, change.shapeId),
+        links[i]?.length ?? null,
+      ]),
+    );
     return targets;
+  });
+}
+
+/**
+ * Per shape, the links PowerPoint lists on the whole shape (PowerPointApi 1.10); null where the
+ * slide's links were not handed over.
+ */
+export async function readShapeLinks(
+  context: PowerPoint.RequestContext,
+  items: readonly { slideId: string; shapeId: string }[],
+): Promise<({ link: PowerPoint.Hyperlink; address: string }[] | null)[]> {
+  const slideIds = [...new Set(items.map((item) => item.slideId))];
+  const lists = await readEach(context, slideIds, (slideId) => {
+    const links = context.presentation.slides
+      .getItem(slideId)
+      .hyperlinks.load("items/address,items/type");
+    return () => links.items.filter((link) => link.type === "Shape");
+  });
+  const linked = slideIds.flatMap((slideId, i) => {
+    const list = lists[i];
+    return failed(list) ? [] : list.map((link) => ({ slideId, link }));
+  });
+  const owners = await readEach(context, linked, ({ link }) => {
+    const shape = link.getLinkedShapeOrNullObject().load("id");
+    return () => (shape.isNullObject ? null : shape.id);
+  });
+  return items.map(({ slideId, shapeId }) => {
+    const own = linked.flatMap((item, k) =>
+      item.slideId === slideId ? [{ ...item, owner: owners[k] }] : [],
+    );
+    if (
+      failed(lists[slideIds.indexOf(slideId)]) ||
+      own.some((item) => failed(item.owner))
+    )
+      return null;
+    return own
+      .filter((item) => item.owner === shapeId)
+      .map(({ link }) => ({ link, address: link.address }));
+  });
+}
+
+/** The layout's and master's shapes of slides where a named id is neither on the slide nor in a group. */
+async function readInherited(
+  context: PowerPoint.RequestContext,
+  wanted: ReadonlyMap<string, ReadonlySet<string>>,
+  targets: EditTargets,
+) {
+  const missing = [...wanted].flatMap(([slideId, ids]) => {
+    const slide = targets.slides.get(slideId);
+    return slide &&
+      [...ids].some(
+        (id) => !slide.nested.has(id) && !slide.shapes.some((s) => s.id === id),
+      )
+      ? [slideId]
+      : [];
+  });
+  const sources = missing.flatMap((slideId) => {
+    const slide = context.presentation.slides.getItem(slideId);
+    return [
+      { slideId, shapes: slide.layout.shapes },
+      { slideId, shapes: slide.slideMaster.shapes },
+    ];
+  });
+  const lists = await readEach(context, sources, ({ shapes }) => {
+    shapes.load("items/id,items/name");
+    return () => shapes.items.map(({ id, name }) => ({ id, name }));
+  });
+  sources.forEach(({ slideId }, i) => {
+    const list = lists[i];
+    const inherited = targets.slides.get(slideId)?.inherited;
+    if (failed(list) || !inherited) return;
+    for (const { id, name } of list)
+      if (!inherited.has(id)) inherited.set(id, name);
   });
 }
 
@@ -325,9 +614,32 @@ async function readTables(
       values: table.values,
     });
   });
+  const areas = await readEach(context, tables, ({ proxy }) => {
+    const merged = proxy
+      .getTable()
+      .getMergedAreas()
+      .load(
+        "items/rowIndex,items/columnIndex,items/rowCount,items/columnCount",
+      );
+    return () =>
+      merged.items.map(
+        (cell): MergedArea => ({
+          row: cell.rowIndex,
+          column: cell.columnIndex,
+          rows: cell.rowCount,
+          columns: cell.columnCount,
+        }),
+      );
+  });
   tables.forEach(({ shape }, i) => {
     const read = reads[i];
-    if (!failed(read)) shape.table = { ...read, cells: new Map() };
+    const merged = areas[i];
+    if (!failed(read))
+      shape.table = {
+        ...read,
+        cells: new Map(),
+        merged: failed(merged) ? [] : merged,
+      };
   });
   const cells = tables.flatMap(({ slideId, proxy, shape }) => {
     const table = shape.table;
@@ -356,6 +668,68 @@ async function readTables(
   });
 }
 
+async function readParagraphLooks(
+  context: PowerPoint.RequestContext,
+  targeted: readonly Located[],
+  changes: readonly ShapeChange[],
+  targets: EditTargets,
+) {
+  const shapes = targeted.filter(
+    ({ slideId, shape }) =>
+      shape.raw !== null &&
+      changes.some(
+        (change) =>
+          change.op === "reorder_paragraphs" &&
+          change.slideId === slideId &&
+          change.shapeId === shape.id,
+      ),
+  );
+  const items = shapes.flatMap((located) =>
+    powerpointParagraphSpans(located.shape.raw!).map((span) => ({
+      located,
+      span,
+    })),
+  );
+  const reads = await readEach(context, items, ({ located, span }) => {
+    const range = located.proxy
+      .getTextFrameOrNullObject()
+      .textRange.getSubstring(span.start, span.length);
+    const format = range.paragraphFormat.load("indentLevel");
+    const bullet = format.bulletFormat.load("visible,style");
+    const font = range.font.load("name,size,color,bold,italic,underline");
+    const links = range.hyperlinks.getCount();
+    return (): ParagraphLook => {
+      const values = [
+        font.name,
+        font.size,
+        font.color,
+        font.bold,
+        font.italic,
+        font.underline,
+        bullet.visible,
+        bullet.visible ? bullet.style : "",
+      ];
+      return {
+        level: format.indentLevel,
+        look: values.some((value) => value === null)
+          ? null
+          : JSON.stringify(values),
+        links: links.value,
+      };
+    };
+  });
+  targets.paragraphs ??= new Map();
+  for (const { slideId, shape } of shapes) {
+    const own = items.flatMap((item, i) =>
+      item.located.shape === shape ? [reads[i]] : [],
+    );
+    targets.paragraphs.set(
+      shapeKey(slideId, shape.id),
+      own.some(failed) ? null : (own as ParagraphLook[]),
+    );
+  }
+}
+
 async function readRanges(
   context: PowerPoint.RequestContext,
   targeted: readonly Located[],
@@ -368,7 +742,7 @@ async function readRanges(
         slideId === change.slideId && shape.id === change.shapeId,
     );
     const at = item?.shape.raw ? locate(change, item.shape.raw) : null;
-    return item && at ? [{ ...item, at }] : [];
+    return item && at ? [{ ...item, at, change }] : [];
   });
   const substring = (
     proxy: PowerPoint.Shape,
@@ -394,14 +768,34 @@ async function readRanges(
   });
   const links = await readEach(context, ranges, ({ proxy, at }) => {
     const count = substring(proxy, at).hyperlinks.getCount();
-    return () => count.value > 0;
+    return () => count.value;
   });
-  ranges.forEach(({ slideId, shape, at }, i) => {
+  const leveled = ranges.filter(
+    ({ change }) => change.op === "set_paragraph" && change.level !== null,
+  );
+  const levels = await readEach(context, leveled, ({ proxy, at }) => {
+    const format = substring(proxy, at).paragraphFormat.load("indentLevel");
+    return () => format.indentLevel;
+  });
+  ranges.forEach((item, i) => {
+    const { slideId, shape, at } = item;
     const read = reads[i];
     const link = links[i];
+    const level = leveled.includes(item) ? levels[leveled.indexOf(item)] : null;
+    const key = rangeKey(slideId, shape.id, at.start, at.length);
     targets.ranges.set(
-      rangeKey(slideId, shape.id, at.start, at.length),
-      failed(read) ? null : { ...read, links: !failed(link) && link },
+      key,
+      failed(read)
+        ? null
+        : {
+            ...read,
+            links: !failed(link) && link > 0,
+            linkCount: failed(link) ? 0 : link,
+            level:
+              level !== null && !failed(level)
+                ? level
+                : (targets.ranges.get(key)?.level ?? null),
+          },
     );
   });
 }
@@ -413,11 +807,117 @@ export interface ShapeCheckContext {
   slideExists: (slideId: string, path: string) => boolean;
   add: (path: string, code: PowerPointChangeCode, message: string) => void;
   warn: (warning: ValidationWarning) => void;
+  /** Takes a write the pane cannot make, for the user to check by hand. */
+  flag: (flag: PowerPointFlag) => void;
 }
+
+function fontOf(change: Extract<ShapeChange, { op: "set_format" }>): FontWrite {
+  return {
+    ...(change.font !== null ? { name: change.font } : {}),
+    ...(change.size !== null ? { size: change.size } : {}),
+    ...(change.color !== null ? { color: change.color } : {}),
+    ...(change.bold !== null ? { bold: change.bold } : {}),
+    ...(change.italic !== null ? { italic: change.italic } : {}),
+    ...(change.underline !== null ? { underline: change.underline } : {}),
+  };
+}
+
+/** What an operation would have written, as its flag shows it; `raw` is the shape's text where read. */
+function proposedOf(
+  change: ShapeChange,
+  raw: string | null,
+): { old: string | null; text: string } {
+  switch (change.op) {
+    case "replace_text":
+      return { old: change.find, text: change.replace };
+    case "set_paragraph":
+      return { old: change.old, text: change.text };
+    case "fill_placeholder":
+      return { old: null, text: change.paragraphs.join("\n") };
+    case "edit_table":
+      return {
+        old: null,
+        text: change.cells
+          .map((cell) => `(${cell.row}, ${cell.column}): ${cell.text}`)
+          .join("; "),
+      };
+    case "set_format":
+      return {
+        old: change.find,
+        text: formatList(fontOf(change), change.alignment),
+      };
+    case "set_link":
+      return { old: change.find, text: change.address ?? unlinkText() };
+    case "reorder_paragraphs": {
+      const spans = raw === null ? [] : powerpointParagraphSpans(raw);
+      return {
+        old: null,
+        text:
+          spans.length === change.order.length &&
+          change.order.every((from) => from < spans.length)
+            ? change.order
+                .map((from) =>
+                  normalizePowerPointText(
+                    raw!.slice(
+                      spans[from].start,
+                      spans[from].start + spans[from].length,
+                    ),
+                  ),
+                )
+                .join("\n")
+            : paragraphOrderText(change.order),
+      };
+    }
+    default:
+      return { old: null, text: "" };
+  }
+}
+
+const LAYOUT_TEXT_WRITES = new Set([
+  "replace_text",
+  "set_paragraph",
+  "fill_placeholder",
+]);
 
 const READ_SLIDE = "Read the slide again for the current ids and text.";
 const LEAVE_OUT =
   "leave this operation out and give the new wording to the user as text.";
+
+/** Where `find` starts in the raw text, as `occurrence` picks it; null after reporting why not. */
+function resolveFind(
+  raw: string,
+  find: string,
+  occurrence: number | null,
+  path: string,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+): number | null {
+  const found = occurrences(raw, find);
+  if (found.length === 0) {
+    add(
+      `${path}/find`,
+      "text_not_found",
+      `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
+    );
+    return null;
+  }
+  if (occurrence === null && found.length > 1) {
+    add(
+      `${path}/find`,
+      "text_ambiguous",
+      `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
+    );
+    return null;
+  }
+  if (occurrence !== null && occurrence > found.length) {
+    add(
+      `${path}/occurrence`,
+      "text_not_found",
+      `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
+    );
+    return null;
+  }
+  return found[(occurrence ?? 1) - 1];
+}
 
 export function zonesOf(
   analyses: ReadonlyMap<string, LayoutAnalysis>,
@@ -478,7 +978,11 @@ export function validateShapeChange(
     ok = false;
     ctx.add(at, code, message);
   };
-  const resolve = (shapeId: string, at: string): LiveShape | null => {
+  const resolve = (
+    shapeId: string,
+    at: string,
+    inGroup = true,
+  ): LiveShape | null => {
     const slide = ctx.targets.slides.get(change.slideId);
     if (!slide) {
       add(
@@ -488,13 +992,19 @@ export function validateShapeChange(
       );
       return null;
     }
-    const shape = slide.shapes.find((item) => item.id === shapeId);
+    const shape =
+      slide.shapes.find((item) => item.id === shapeId) ??
+      (inGroup
+        ? slide.children.find((item) => item.id === shapeId)
+        : undefined);
     if (shape) return shape;
     if (slide.nested.has(shapeId))
       add(
         at,
         "in_group",
-        `This shape is inside a group, and shapes in groups cannot be changed from the pane: ${LEAVE_OUT}`,
+        slide.children.some((item) => item.id === shapeId)
+          ? "This shape is inside a group: move, resize, turn or delete the whole group instead, or ungroup it first."
+          : `This shape is inside a group nested too deep for the pane: ${LEAVE_OUT}`,
       );
     else
       add(
@@ -505,8 +1015,61 @@ export function validateShapeChange(
     return null;
   };
   if (!ctx.slideExists(change.slideId, `${path}/slideId`)) return null;
-  const shape = resolve(change.shapeId, `${path}/shapeId`);
+  const position =
+    ctx.deck.slides.findIndex((slide) => slide.id === change.slideId) + 1;
+  const flagged = (
+    target: PowerPointFlag["target"],
+    name: string,
+    raw: string | null = null,
+  ): ShapeDraftOp | null => {
+    const { old, text } = proposedOf(change, raw);
+    ctx.flag({
+      path,
+      slideId: change.slideId,
+      position,
+      shapeId: change.shapeId,
+      shape: name,
+      target,
+      old,
+      proposed: text,
+      reason: null,
+    });
+    return null;
+  };
+  const inherited = ctx.targets.slides
+    .get(change.slideId)
+    ?.inherited.get(change.shapeId);
+  const live = ctx.targets.slides.get(change.slideId);
+  const onSlide =
+    live?.nested.has(change.shapeId) ||
+    live?.shapes.some((item) => item.id === change.shapeId);
+  if (inherited !== undefined && !onSlide) {
+    if (LAYOUT_TEXT_WRITES.has(change.op))
+      return flagged("layout_text", inherited);
+    add(
+      `${path}/shapeId`,
+      "shape_not_found",
+      "This shape belongs to the slide's layout or master, not to the slide, so the pane cannot change it.",
+    );
+    return null;
+  }
+  const shape = resolve(
+    change.shapeId,
+    `${path}/shapeId`,
+    IN_GROUP_OPS.has(change.op),
+  );
   if (!shape) return null;
+  // A link on the whole shape works on a chart or a picture too.
+  const guarded =
+    change.op === "set_link" && change.find === null
+      ? null
+      : guardedTarget(
+          change.op,
+          shape,
+          change.op !== "set_paragraph" ||
+            change.text !== normalizePowerPointText(change.old),
+        );
+  if (guarded) return flagged(guarded, shape.name, shape.raw);
   const base = { index, slideId: change.slideId, shape };
   const warnRange = (start: number, length: number) => {
     const read = ctx.targets.ranges.get(
@@ -567,32 +1130,8 @@ export function validateShapeChange(
         );
         return null;
       }
-      const found = occurrences(raw, change.find);
-      if (found.length === 0) {
-        add(
-          `${path}/find`,
-          "text_not_found",
-          `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
-        );
-        return null;
-      }
-      if (change.occurrence === null && found.length > 1) {
-        add(
-          `${path}/find`,
-          "text_ambiguous",
-          `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-        );
-        return null;
-      }
-      if (change.occurrence !== null && change.occurrence > found.length) {
-        add(
-          `${path}/occurrence`,
-          "text_not_found",
-          `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
-        );
-        return null;
-      }
-      const start = found[(change.occurrence ?? 1) - 1];
+      const start = resolveFind(raw, change.find, change.occurrence, path, add);
+      if (start === null) return null;
       const length = change.find.length;
       rangeChecks(raw, start, length, `${path}/find`);
       if (!ok) return null;
@@ -666,13 +1205,41 @@ export function validateShapeChange(
       rangeChecks(raw, span.start, span.length, `${path}/old`);
       if (!ok) return null;
       const oldRaw = raw.slice(span.start, span.start + span.length);
-      if (oldRaw.includes("\v"))
+      const rewrite = change.text !== normalizePowerPointText(oldRaw);
+      if (!rewrite && change.level === null) {
+        add(
+          `${path}/text`,
+          "invalid",
+          "This paragraph already reads so: leave this operation out.",
+        );
+        return null;
+      }
+      if (change.level !== null && change.text === "") {
+        add(
+          `${path}/level`,
+          "invalid",
+          "An emptied paragraph takes no indent level: leave level null.",
+        );
+        return null;
+      }
+      const level = ctx.targets.ranges.get(
+        rangeKey(change.slideId, shape.id, span.start, span.length),
+      )?.level;
+      if (!rewrite && level === change.level) {
+        add(
+          `${path}/level`,
+          "invalid",
+          `This paragraph is already at indent level ${level}: leave this operation out.`,
+        );
+        return null;
+      }
+      if (rewrite && oldRaw.includes("\v"))
         ctx.warn({
           kind: "line_break_goes",
           slideId: change.slideId,
           shape: shape.name,
         });
-      warnRange(span.start, span.length);
+      if (rewrite) warnRange(span.start, span.length);
       return {
         ...base,
         op: "set_paragraph",
@@ -680,8 +1247,30 @@ export function validateShapeChange(
         length: span.length,
         old: oldRaw,
         text: change.text,
+        level: change.level,
+        rewrite,
       };
     }
+    case "set_format":
+      return setFormat(change, index, shape, add, rangeChecks, () => ok);
+    case "set_alt_text":
+      if (
+        change.title === null &&
+        change.description === null &&
+        change.decorative === null
+      ) {
+        add(path, "invalid", "Give title, description or decorative.");
+        return null;
+      }
+      return {
+        ...base,
+        op: "set_alt_text",
+        title: change.title,
+        description: change.description,
+        decorative: change.decorative,
+      };
+    case "set_link":
+      return setLink(change, index, shape, ctx, add, rangeChecks, () => ok);
     case "fill_placeholder": {
       if (shape.type !== "Placeholder") {
         add(
@@ -724,8 +1313,327 @@ export function validateShapeChange(
     case "place_shape":
       return placeShape(change, index, shape, ctx, add, resolve, () => ok);
     case "edit_table":
-      return editTable(change, index, shape, add, () => ok);
+      return editTable(change, index, shape, add, ctx.warn, () => ok);
+    case "edit_table_structure":
+      return tableStructure(change, index, shape, add, ctx.warn);
+    case "delete_shape":
+      return { ...base, op: "delete_shape" };
+    case "reorder_paragraphs":
+      return reorderParagraphs(
+        change,
+        index,
+        shape,
+        ctx,
+        add,
+        rangeChecks,
+        () => ok,
+      );
+    case "set_z_order": {
+      const others = (ctx.targets.slides.get(change.slideId)?.shapes ?? [])
+        .filter((other) => other.id !== shape.id && other.z !== null)
+        .map((other) => [other.id, other.z!] as const);
+      if (shape.z === null) {
+        add(
+          `${path}/shapeId`,
+          "unsupported_text",
+          `PowerPoint did not tell this shape's place in the z-order: ${LEAVE_OUT}`,
+        );
+        return null;
+      }
+      const above = others.some(([, z]) => z > shape.z!);
+      const below = others.some(([, z]) => z < shape.z!);
+      const front =
+        change.position === "front" || change.position === "forward";
+      if (front ? !above : !below) {
+        add(
+          `${path}/position`,
+          "invalid",
+          `This shape is already at the ${front ? "front" : "back"}: leave this operation out.`,
+        );
+        return null;
+      }
+      return {
+        ...base,
+        op: "set_z_order",
+        position: change.position,
+        others: Object.fromEntries(others),
+      };
+    }
   }
+}
+
+function setFormat(
+  change: Extract<ShapeChange, { op: "set_format" }>,
+  index: number,
+  shape: LiveShape,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  rangeChecks: (raw: string, start: number, length: number, at: string) => void,
+  ok: () => boolean,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  const raw = shape.raw;
+  if (raw === null || raw === "") {
+    add(
+      `${path}/shapeId`,
+      "not_text",
+      "This shape holds no text to format (a picture, table, chart, line or an empty box). Pick a shape with text.",
+    );
+    return null;
+  }
+  const font = fontOf(change);
+  if (Object.keys(font).length === 0 && change.alignment === null) {
+    add(path, "invalid", "Give at least one property to change.");
+    return null;
+  }
+  if (change.paragraph !== null && change.find !== null) {
+    add(
+      `${path}/find`,
+      "invalid",
+      "Give paragraph or find, not both: null for both formats the whole text.",
+    );
+    return null;
+  }
+  if (change.find !== null && change.alignment !== null) {
+    add(
+      `${path}/alignment`,
+      "invalid",
+      "Alignment applies to whole paragraphs: give paragraph instead of find, or neither for the whole text.",
+    );
+    return null;
+  }
+  const spans = powerpointParagraphSpans(raw);
+  let range: Span;
+  if (change.find !== null) {
+    const start = resolveFind(raw, change.find, change.occurrence, path, add);
+    if (start === null) return null;
+    range = { start, length: change.find.length };
+  } else if (change.paragraph !== null) {
+    const span = spans[change.paragraph];
+    if (!span) {
+      add(
+        `${path}/paragraph`,
+        "paragraph_out_of_range",
+        `Shape ${shape.id} has ${spans.length} paragraph${spans.length === 1 ? "" : "s"}, counted from 0.`,
+      );
+      return null;
+    }
+    if (span.length === 0) {
+      add(
+        `${path}/paragraph`,
+        "empty_paragraph",
+        `This paragraph is empty, so there is nothing to format: ${LEAVE_OUT}`,
+      );
+      return null;
+    }
+    range = span;
+  } else range = { start: 0, length: raw.length };
+  rangeChecks(
+    raw,
+    range.start,
+    range.length,
+    `${path}/${change.find !== null ? "find" : "paragraph"}`,
+  );
+  if (!ok()) return null;
+  return {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "set_format",
+    ...range,
+    old: raw.slice(range.start, range.start + range.length),
+    paragraphs: spans.filter(
+      (span) =>
+        span.length > 0 &&
+        span.start < range.start + range.length &&
+        range.start < span.start + span.length,
+    ),
+    font,
+    alignment: change.alignment,
+    scope:
+      change.find !== null
+        ? "phrase"
+        : change.paragraph !== null
+          ? "paragraph"
+          : "shape",
+  };
+}
+
+function reorderParagraphs(
+  change: Extract<ShapeChange, { op: "reorder_paragraphs" }>,
+  index: number,
+  shape: LiveShape,
+  ctx: ShapeCheckContext,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  rangeChecks: (raw: string, start: number, length: number, at: string) => void,
+  ok: () => boolean,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  const raw = shape.raw;
+  if (raw === null) {
+    add(
+      `${path}/shapeId`,
+      "not_text",
+      "This shape holds no text (a picture, table, chart or line). Pick a shape with text.",
+    );
+    return null;
+  }
+  const spans = powerpointParagraphSpans(raw);
+  const { order } = change;
+  if (
+    order.length !== spans.length ||
+    new Set(order).size !== spans.length ||
+    order.some((i) => i >= spans.length)
+  ) {
+    add(
+      `${path}/order`,
+      "paragraph_out_of_range",
+      `Shape ${shape.id} has ${spans.length} paragraph${spans.length === 1 ? "" : "s"}: list each index from 0 to ${spans.length - 1} once, in the new order.`,
+    );
+    return null;
+  }
+  const moved = order.flatMap((from, to) => (from === to ? [] : [to]));
+  if (moved.length === 0) {
+    add(
+      `${path}/order`,
+      "invalid",
+      "This order changes nothing: leave this operation out.",
+    );
+    return null;
+  }
+  if (
+    moved.some((to) => spans[to].length === 0 || spans[order[to]].length === 0)
+  ) {
+    add(
+      `${path}/order`,
+      "empty_paragraph",
+      `An empty paragraph would move, and the pane cannot write into an empty paragraph yet: ${LEAVE_OUT}`,
+    );
+    return null;
+  }
+  const last = spans[Math.max(...moved)];
+  rangeChecks(raw, 0, last.start + last.length, `${path}/order`);
+  if (!ok()) return null;
+  const looks = ctx.targets.paragraphs?.get(shapeKey(change.slideId, shape.id));
+  if (!looks || looks.length !== spans.length) {
+    add(
+      `${path}/shapeId`,
+      "unsupported_text",
+      `PowerPoint did not hand over this shape's paragraph levels: ${LEAVE_OUT}`,
+    );
+    return null;
+  }
+  const textOf = (i: number) =>
+    raw.slice(spans[i].start, spans[i].start + spans[i].length);
+  // A mixed paragraph has no one look: its runs take the look of the place it moves to.
+  if (
+    moved.some(
+      (to) =>
+        looks[order[to]].look === null ||
+        looks[order[to]].look !== looks[to].look,
+    )
+  )
+    ctx.warn({
+      kind: "format_stays",
+      slideId: change.slideId,
+      shape: shape.name,
+    });
+  if (moved.some((to) => looks[to].links > 0))
+    ctx.warn({
+      kind: "link_removed",
+      slideId: change.slideId,
+      shape: shape.name,
+    });
+  return {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "reorder_paragraphs",
+    order,
+    edits: moved.map((to) => ({
+      ...spans[to],
+      old: textOf(to),
+      text: textOf(order[to]),
+    })),
+    levels: moved.flatMap((to) =>
+      looks[order[to]].level === looks[to].level
+        ? []
+        : [
+            {
+              ...spans[to],
+              textLength: spans[order[to]].length,
+              level: looks[order[to]].level,
+            },
+          ],
+    ),
+    texts: order.map((from) => normalizePowerPointText(textOf(from))),
+  };
+}
+
+function setLink(
+  change: Extract<ShapeChange, { op: "set_link" }>,
+  index: number,
+  shape: LiveShape,
+  ctx: ShapeCheckContext,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  rangeChecks: (raw: string, start: number, length: number, at: string) => void,
+  ok: () => boolean,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  const base = {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "set_link" as const,
+    address: change.address,
+    screenTip: change.screenTip,
+  };
+  if (change.find === null) {
+    const links = ctx.targets.shapeLinks?.get(
+      shapeKey(change.slideId, shape.id),
+    );
+    if (change.address === null && (links === null || links === undefined)) {
+      add(
+        `${path}/shapeId`,
+        "unsupported_text",
+        `PowerPoint did not hand over this shape's links: ${LEAVE_OUT}`,
+      );
+      return null;
+    }
+    if (change.address === null && links === 0) {
+      add(
+        `${path}/address`,
+        "invalid",
+        "This shape has no link on the whole shape to remove. To remove a link on its text, give find with the linked text.",
+      );
+      return null;
+    }
+    return { ...base, range: null };
+  }
+  const raw = shape.raw;
+  if (raw === null) {
+    add(
+      `${path}/shapeId`,
+      "not_text",
+      "This shape holds no text to link: give find null to link the whole shape.",
+    );
+    return null;
+  }
+  const start = resolveFind(raw, change.find, change.occurrence, path, add);
+  if (start === null) return null;
+  const length = change.find.length;
+  rangeChecks(raw, start, length, `${path}/find`);
+  if (!ok()) return null;
+  const links =
+    ctx.targets.ranges.get(rangeKey(change.slideId, shape.id, start, length))
+      ?.linkCount ?? 0;
+  if (change.address === null && links === 0) {
+    add(`${path}/address`, "invalid", "This text has no link to remove.");
+    return null;
+  }
+  return {
+    ...base,
+    range: { start, length, old: change.find, links },
+  };
 }
 
 function placeShape(
@@ -734,19 +1642,15 @@ function placeShape(
   shape: LiveShape,
   ctx: ShapeCheckContext,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
-  resolve: (shapeId: string, path: string) => LiveShape | null,
+  resolve: (
+    shapeId: string,
+    path: string,
+    inGroup?: boolean,
+  ) => LiveShape | null,
   ok: () => boolean,
 ): ShapeDraftOp | null {
   const path = `/changes/${index}`;
   const size = ctx.deck.slideSize;
-  if (shape.rotation) {
-    add(
-      `${path}/shapeId`,
-      "rotated",
-      `This shape is rotated, and the pane cannot place rotated shapes yet: ${LEAVE_OUT}`,
-    );
-    return null;
-  }
   const relative = change.relativeTo !== null;
   if (relative && (change.left !== null || change.top !== null))
     add(
@@ -767,11 +1671,12 @@ function placeShape(
     add(`${path}/x`, "invalid", "Give x, y or both with relativeTo.");
   if (
     !relative &&
+    change.rotation === null &&
     [change.left, change.top, change.width, change.height].every(
       (value) => value === null,
     )
   )
-    add(path, "invalid", "Give a new position or size.");
+    add(path, "invalid", "Give a new position, size or rotation.");
   const line = shape.type === "Line";
   for (const side of ["width", "height"] as const) {
     const value = change[side];
@@ -803,7 +1708,8 @@ function placeShape(
         "A shape cannot be placed relative to itself.",
       );
     else {
-      against = resolve(change.relativeTo, `${path}/relativeTo`);
+      // The apply finds a reference among the slide's own shapes only, so a group's child is none.
+      against = resolve(change.relativeTo, `${path}/relativeTo`, false);
       reference = against?.box ?? null;
     }
   }
@@ -848,12 +1754,12 @@ function placeShape(
     width: points(width),
     height: points(height),
   };
+  // A turned shape's corners reach past its frame; the frame is what Office.js places.
+  const reach = rotatedBounds(box, change.rotation ?? shape.rotation);
   if (
     size &&
-    (box.left < -EDGE_TOLERANCE_PT ||
-      box.top < -EDGE_TOLERANCE_PT ||
-      box.left + box.width > size.width + EDGE_TOLERANCE_PT ||
-      box.top + box.height > size.height + EDGE_TOLERANCE_PT)
+    (pastEdge(reach.left, reach.width, size.width) ||
+      pastEdge(reach.top, reach.height, size.height))
   ) {
     add(
       path,
@@ -868,11 +1774,18 @@ function placeShape(
     ...(change.width !== null ? { width: box.width } : {}),
     ...(change.height !== null && !grow ? { height: box.height } : {}),
   };
-  if (Object.keys(write).length === 0) {
+  const rotation =
+    change.rotation !== null &&
+    normalizedDegrees(change.rotation) !== normalizedDegrees(shape.rotation)
+      ? normalizedDegrees(change.rotation)
+      : null;
+  if (Object.keys(write).length === 0 && rotation === null) {
     add(
-      `${path}/height`,
+      change.rotation !== null ? `${path}/rotation` : `${path}/height`,
       "invalid",
-      "PowerPoint sets this box's height from its text, so this changes nothing.",
+      change.rotation !== null
+        ? "The shape is already turned so: this changes nothing."
+        : "PowerPoint sets this box's height from its text, so this changes nothing.",
     );
     return null;
   }
@@ -926,7 +1839,31 @@ function placeShape(
     reference: against
       ? { id: against.id, name: against.name, box: against.box }
       : null,
+    rotation,
     announced: [],
+  };
+}
+
+/** Whether a span along one side of the slide reaches past its edges. */
+export const pastEdge = (start: number, extent: number, edge: number) =>
+  start < -EDGE_TOLERANCE_PT || start + extent > edge + EDGE_TOLERANCE_PT;
+
+/** Degrees in [0, 360), to a tenth: 359.96 rounds to 0, not 360. */
+export const normalizedDegrees = (degrees: number) =>
+  (Math.round((((degrees % 360) + 360) % 360) * 10) / 10) % 360;
+
+/** The box a shape's frame covers once turned about its centre. */
+export function rotatedBounds(box: Box, degrees: number): Box {
+  const turn = (normalizedDegrees(degrees) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(turn));
+  const sin = Math.abs(Math.sin(turn));
+  const width = box.width * cos + box.height * sin;
+  const height = box.width * sin + box.height * cos;
+  return {
+    left: box.left + (box.width - width) / 2,
+    top: box.top + (box.height - height) / 2,
+    width,
+    height,
   };
 }
 
@@ -935,8 +1872,19 @@ function editTable(
   index: number,
   shape: LiveShape,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  warn: (warning: ValidationWarning) => void,
   ok: () => boolean,
 ): ShapeDraftOp | null {
+  let warned = false;
+  const warnLines = () => {
+    if (warned) return;
+    warned = true;
+    warn({
+      kind: "line_break_goes",
+      slideId: change.slideId,
+      shape: shape.name,
+    });
+  };
   const path = `/changes/${index}`;
   if (shape.type !== "Table" && shape.holds !== "Table") {
     add(`${path}/shapeId`, "invalid", "This shape is not a table.");
@@ -975,10 +1923,19 @@ function editTable(
     }
     const live = table.cells.get(key);
     if (live === null) {
+      const area = table.merged.find(
+        (item) =>
+          cell.row >= item.row &&
+          cell.row < item.row + item.rows &&
+          cell.column >= item.column &&
+          cell.column < item.column + item.columns,
+      );
       add(
         at,
         "cell_merged",
-        "A merged cell covers this cell: change the merged area's top-left cell instead.",
+        area
+          ? `A merged cell covers this cell: change cell (${area.row}, ${area.column}), the merged area's top-left cell, instead.`
+          : "A merged cell covers this cell: change the merged area's top-left cell instead.",
       );
       return;
     }
@@ -990,14 +1947,8 @@ function editTable(
       );
       return;
     }
-    if (CELL_BREAK.test(live)) {
-      add(
-        at,
-        "cell_has_lines",
-        `This cell holds several paragraphs or lines, and the pane can only replace a cell's whole text: ${LEAVE_OUT}`,
-      );
-      return;
-    }
+    if (live.includes("\v") && cell.text !== normalizePowerPointText(live))
+      warnLines();
     if (!cellShownByReads(table.values, cell.row, cell.column)) {
       add(
         at,
@@ -1006,7 +1957,7 @@ function editTable(
       );
       return;
     }
-    if (normalizePowerPointText(cell.old) !== live) {
+    if (normalizePowerPointText(cell.old) !== normalizePowerPointText(live)) {
       add(
         `${at}/old`,
         "cell_mismatch",
@@ -1020,7 +1971,298 @@ function editTable(
   return { index, slideId: change.slideId, shape, op: "edit_table", cells };
 }
 
-const TEXT_OPS = new Set(["replace_text", "set_paragraph", "fill_placeholder"]);
+const MAX_TABLE_STEP = 20;
+
+/** The texts of an area's cells that hold any, top-left first. */
+export function mergedTexts(
+  values: readonly (readonly string[])[],
+  area: MergedArea,
+): string[] {
+  const texts: string[] = [];
+  for (let row = area.row; row < area.row + area.rows; row++)
+    for (
+      let column = area.column;
+      column < area.column + area.columns;
+      column++
+    ) {
+      const text = normalizePowerPointText(values[row]?.[column] ?? "").trim();
+      if (text) texts.push(text);
+    }
+  return texts;
+}
+
+function tableStructure(
+  change: Extract<ShapeChange, { op: "edit_table_structure" }>,
+  index: number,
+  shape: LiveShape,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  warn: (warning: ValidationWarning) => void,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  if (shape.type !== "Table" && shape.holds !== "Table") {
+    add(`${path}/shapeId`, "invalid", "This shape is not a table.");
+    return null;
+  }
+  const table = shape.table;
+  if (!table) {
+    add(
+      `${path}/shapeId`,
+      "unsupported_text",
+      `PowerPoint did not hand over this table: ${LEAVE_OUT}`,
+    );
+    return null;
+  }
+  const { action } = change;
+  const rowsAction = action === "add_rows" || action === "delete_rows";
+  const along = rowsAction ? table.rows : table.columns;
+  const across = rowsAction ? table.columns : table.rows;
+  const unused = (fields: (keyof typeof change)[], why: string): boolean => {
+    const given = fields.filter((name) => change[name] !== null);
+    for (const name of given) add(`${path}/${name}`, "invalid", why);
+    return given.length === 0;
+  };
+  const before = {
+    rows: table.rows,
+    columns: table.columns,
+    values: table.values,
+  };
+  const base = {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "edit_table_structure" as const,
+    action,
+    before,
+  };
+  if (action === "merge_cells" || action === "split_cell") {
+    if (
+      !unused(
+        ["index", "count", "values"],
+        "Merging and splitting take row, column, rowCount and columnCount: leave this null.",
+      )
+    )
+      return null;
+    if (
+      change.row === null ||
+      change.column === null ||
+      change.rowCount === null ||
+      change.columnCount === null
+    ) {
+      add(path, "invalid", "Give row, column, rowCount and columnCount.");
+      return null;
+    }
+    const area: MergedArea = {
+      row: change.row,
+      column: change.column,
+      rows: change.rowCount,
+      columns: change.columnCount,
+    };
+    const existing = table.merged.find(
+      (item) => item.row === area.row && item.column === area.column,
+    );
+    if (action === "merge_cells") {
+      if (
+        area.row + area.rows > table.rows ||
+        area.column + area.columns > table.columns
+      ) {
+        add(
+          path,
+          "cell_out_of_range",
+          `The table has ${table.rows} rows and ${table.columns} columns, counted from 0.`,
+        );
+        return null;
+      }
+      if (area.rows * area.columns < 2) {
+        add(path, "invalid", "Merge at least two cells.");
+        return null;
+      }
+      const cuts = table.merged.some(
+        (item) =>
+          item.row < area.row + area.rows &&
+          area.row < item.row + item.rows &&
+          item.column < area.column + area.columns &&
+          area.column < item.column + item.columns &&
+          !(
+            item.row >= area.row &&
+            item.column >= area.column &&
+            item.row + item.rows <= area.row + area.rows &&
+            item.column + item.columns <= area.column + area.columns
+          ),
+      );
+      if (cuts) {
+        add(
+          path,
+          "cell_merged",
+          "This area cuts through a merged cell: take the whole merged cell in, or leave it out.",
+        );
+        return null;
+      }
+      if (mergedTexts(table.values, area).length > 1)
+        warn({
+          kind: "merge_joins_text",
+          slideId: change.slideId,
+          shape: shape.name,
+        });
+    } else {
+      if (area.row >= table.rows || area.column >= table.columns) {
+        add(
+          path,
+          "cell_out_of_range",
+          `The table has ${table.rows} rows and ${table.columns} columns, counted from 0.`,
+        );
+        return null;
+      }
+      if (area.rows * area.columns < 2 || area.rows * area.columns > 100) {
+        add(path, "invalid", "Split a cell into 2 to 100 cells.");
+        return null;
+      }
+      const covered = table.merged.some(
+        (item) =>
+          area.row >= item.row &&
+          area.row < item.row + item.rows &&
+          area.column >= item.column &&
+          area.column < item.column + item.columns &&
+          item !== existing,
+      );
+      if (covered) {
+        add(
+          path,
+          "cell_merged",
+          "A merged cell covers this cell: split that merged cell by its top-left cell.",
+        );
+        return null;
+      }
+    }
+    return { ...base, index: 0, count: 0, values: [], area };
+  }
+  if (
+    !unused(
+      ["row", "column", "rowCount", "columnCount"],
+      "Adding and deleting rows or columns take index, count and values: leave this null.",
+    )
+  )
+    return null;
+  const count = change.count ?? 1;
+  if (count > MAX_TABLE_STEP) {
+    add(
+      `${path}/count`,
+      "invalid",
+      `Add or delete at most ${MAX_TABLE_STEP} at a time.`,
+    );
+    return null;
+  }
+  const lines = rowsAction ? "rows" : "columns";
+  /** The merged areas' extents along the rows or columns changed. */
+  const spans = table.merged.map((area) =>
+    rowsAction
+      ? { from: area.row, to: area.row + area.rows }
+      : { from: area.column, to: area.column + area.columns },
+  );
+  if (action === "add_rows" || action === "add_columns") {
+    const at = change.index ?? along;
+    if (at > along) {
+      add(
+        `${path}/index`,
+        "cell_out_of_range",
+        `Give an index from 0 to ${along}, or null for the end.`,
+      );
+      return null;
+    }
+    if (spans.some(({ from, to }) => at > from && at < to)) {
+      add(
+        `${path}/index`,
+        "cell_merged",
+        `This index lies inside a merged cell: add the ${lines} before or after it, or split it first.`,
+      );
+      return null;
+    }
+    const limit = rowsAction ? MAX_TABLE_ROWS : MAX_TABLE_COLUMNS;
+    if (along + count > limit) {
+      add(
+        `${path}/count`,
+        "invalid",
+        `A table takes at most ${limit} ${rowsAction ? "rows" : "columns"} here.`,
+      );
+      return null;
+    }
+    const values = change.values ?? [];
+    if (
+      change.values !== null &&
+      (values.length !== count || values.some((list) => list.length !== across))
+    ) {
+      add(
+        `${path}/values`,
+        "invalid",
+        `Give ${count} list${count === 1 ? "" : "s"} of ${across} cell texts each, one per new ${rowsAction ? "row" : "column"}, or null.`,
+      );
+      return null;
+    }
+    return { ...base, index: at, count, values, area: null };
+  }
+  if (!unused(["values"], "Deleting takes no values: leave this null."))
+    return null;
+  if (change.index === null) {
+    add(`${path}/index`, "invalid", "Give the first row or column to delete.");
+    return null;
+  }
+  if (change.index + count > along) {
+    add(
+      `${path}/index`,
+      "cell_out_of_range",
+      `The table has ${along} ${rowsAction ? "rows" : "columns"}, counted from 0.`,
+    );
+    return null;
+  }
+  if (count >= along) {
+    add(
+      `${path}/count`,
+      "invalid",
+      "A table keeps at least one row and one column: delete the table's shape instead.",
+    );
+    return null;
+  }
+  const first = change.index;
+  const end = first + count;
+  if (
+    spans.some(
+      ({ from, to }) =>
+        first < to && from < end && !(first <= from && to <= end),
+    )
+  ) {
+    add(
+      `${path}/index`,
+      "cell_merged",
+      `These ${lines} hold part of a merged cell: delete all its ${lines}, or split it first.`,
+    );
+    return null;
+  }
+  return { ...base, index: first, count, values: [], area: null };
+}
+
+/** The raw text ranges an operation rewrites; null for a whole new text. */
+function rewrites(op: ShapeDraftOp): Span[] | null | undefined {
+  switch (op.op) {
+    case "fill_placeholder":
+      return null;
+    case "replace_text":
+      return [op];
+    case "set_paragraph":
+      return op.rewrite ? [op] : [];
+    case "reorder_paragraphs":
+      return op.edits;
+    default:
+      return undefined;
+  }
+}
+
+/** The raw text ranges an operation formats or links in place, before any rewrite of the call. */
+function formats(op: ShapeDraftOp): Span[] {
+  if (op.op === "set_format") return [op];
+  return op.op === "set_link" && op.range ? [op.range] : [];
+}
+
+const overlaps = (a: Span, b: Span) =>
+  a.start < b.start + b.length && b.start < a.start + a.length;
 
 export function shapeConflicts(
   ops: readonly ShapeDraftOp[],
@@ -1032,30 +2274,98 @@ export function shapeConflicts(
       (other) => other.slideId === op.slideId && other.shape.id === op.shape.id,
     );
     earlier.push(op);
-    const path = `/changes/${op.index}`;
-    if (TEXT_OPS.has(op.op)) {
-      const clash = same.some((other) => {
-        if (!TEXT_OPS.has(other.op)) return false;
-        if (op.op === "fill_placeholder" || other.op === "fill_placeholder")
-          return true;
-        const a = op as { start: number; length: number };
-        const b = other as { start: number; length: number };
-        return a.start < b.start + b.length && b.start < a.start + a.length;
-      });
-      if (clash)
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already changes this text: put both into one operation.",
+    const conflict = conflictOf(op, same);
+    if (conflict) add(`/changes/${op.index}`, "conflict", conflict);
+  }
+}
+
+/** Why `op` cannot go with the earlier operations of the call on the same shape; null where it can. */
+function conflictOf(
+  op: ShapeDraftOp,
+  same: readonly ShapeDraftOp[],
+): string | null {
+  if (op.op === "delete_shape")
+    return same.length > 0
+      ? "Another operation of this change already changes this shape: delete it in a call of its own."
+      : null;
+  if (same.some((other) => other.op === "delete_shape"))
+    return "Another operation of this change deletes this shape: leave this one out.";
+  const written = rewrites(op);
+  const formatted = formats(op);
+  if (written !== undefined || formatted.length > 0) {
+    // A level-only set_paragraph is written in place before any rewrite, at the text as checked.
+    const levelOnly = (item: ShapeDraftOp): Span[] =>
+      item.op === "set_paragraph" && !item.rewrite ? [item] : [];
+    const movesLevel = (levels: Span[], text: Span[] | null | undefined) =>
+      levels.length > 0 &&
+      text !== undefined &&
+      (text === null || levels.some((a) => text.some((b) => overlaps(a, b))));
+    if (
+      same.some(
+        (other) =>
+          movesLevel(levelOnly(op), rewrites(other)) ||
+          movesLevel(levelOnly(other), written),
+      )
+    )
+      return "Another operation of this change rewrites the paragraph whose indent level this one sets: set the level in a later call.";
+    const textClash = same.some((other) => {
+      const theirs = rewrites(other);
+      if (theirs === undefined || written === undefined) return false;
+      if (theirs === null || written === null) return true;
+      return written.some((a) => theirs.some((b) => overlaps(a, b)));
+    });
+    if (textClash)
+      return "Another operation of this change already changes this text: put both into one operation.";
+    const formatClash = same.some((other) => {
+      const theirs = rewrites(other);
+      const theirFormats = formats(other);
+      if (formatted.length > 0)
+        return (
+          theirs === null ||
+          formatted.some(
+            (a) =>
+              (theirs ?? []).some((b) => overlaps(a, b)) ||
+              theirFormats.some((b) => overlaps(a, b)),
+          )
         );
-    } else if (op.op === "place_shape") {
-      if (same.some((other) => other.op === "place_shape"))
-        add(
-          path,
-          "conflict",
-          "This shape is already placed by another operation of this change.",
-        );
-    } else if (op.op === "edit_table") {
+      return (
+        theirFormats.length > 0 &&
+        (written === null ||
+          (written ?? []).some((a) => theirFormats.some((b) => overlaps(a, b))))
+      );
+    });
+    return formatClash
+      ? "Another operation of this change already formats or rewrites this text: format it in a later call."
+      : null;
+  }
+  switch (op.op) {
+    case "set_z_order":
+      return same.some((other) => other.op === "set_z_order")
+        ? "Another operation of this change already moves this shape in the z-order."
+        : null;
+    case "set_alt_text":
+    case "set_link":
+      return same.some(
+        (other) =>
+          other.op === op.op &&
+          (other.op !== "set_link" || other.range === null),
+      )
+        ? "Another operation of this change already sets this for the same shape: put both into one operation."
+        : null;
+    case "place_shape":
+      return same.some((other) => other.op === "place_shape")
+        ? "This shape is already placed by another operation of this change."
+        : null;
+    case "edit_table_structure":
+      return same.some(
+        (other) =>
+          other.op === "edit_table" || other.op === "edit_table_structure",
+      )
+        ? "Another operation of this change already changes this table: change its structure in a call of its own, and its cells in the next."
+        : null;
+    case "edit_table": {
+      if (same.some((other) => other.op === "edit_table_structure"))
+        return "Another operation of this change already changes this table's structure: change its cells in the next call.";
       const cells = new Set(
         same.flatMap((other) =>
           other.op === "edit_table"
@@ -1063,14 +2373,30 @@ export function shapeConflicts(
             : [],
         ),
       );
-      if (op.cells.some((cell) => cells.has(cellKey(cell.row, cell.column))))
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already changes one of these cells.",
-        );
+      return op.cells.some((cell) => cells.has(cellKey(cell.row, cell.column)))
+        ? "Another operation of this change already changes one of these cells."
+        : null;
     }
+    default:
+      return null;
   }
+}
+
+/**
+ * Where a range of the checked text starts once the call's rewrites of that shape are written:
+ * edits that end before it shift it by how much they change the length.
+ */
+export function shiftedStart(
+  edits: readonly { start: number; length: number; text: string }[],
+  start: number,
+): number {
+  return edits.reduce(
+    (at, edit) =>
+      edit.start + edit.length <= start && edit.start < start
+        ? at + edit.text.length - edit.length
+        : at,
+    start,
+  );
 }
 
 export interface PlannedText {
@@ -1083,11 +2409,13 @@ export interface PlannedText {
   after: string;
 }
 
-/** Each written shape's edits and its text after all of them. */
+/** Each rewritten shape's edits and its text after all of them. */
 export function plannedTexts(ops: readonly { op: string }[]): PlannedText[] {
   const byShape = new Map<string, PlannedText>();
   for (const op of ops.filter(isShapeDraftOp)) {
-    if (!TEXT_OPS.has(op.op)) continue;
+    const written = rewrites(op);
+    if (written === undefined || (written !== null && written.length === 0))
+      continue;
     const key = shapeKey(op.slideId, op.shape.id);
     const planned = byShape.get(key) ?? {
       slideId: op.slideId,
@@ -1098,6 +2426,7 @@ export function plannedTexts(ops: readonly { op: string }[]): PlannedText[] {
     };
     byShape.set(key, planned);
     if (op.op === "fill_placeholder") planned.whole = op.text;
+    else if (op.op === "reorder_paragraphs") planned.edits.push(...op.edits);
     else if (op.op === "replace_text" || op.op === "set_paragraph")
       planned.edits.push({
         start: op.start,

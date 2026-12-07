@@ -34,6 +34,7 @@ import {
 } from "./powerpointShapeChanges";
 import { jsonBytes } from "./powerpointShapeRead";
 import { templateCopiesOf } from "./powerpointTemplateTool";
+import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { CardNote } from "./powerpointApprovalPreview";
 import type {
@@ -78,6 +79,8 @@ export function powerpointModelWarning(
   switch (warning.kind) {
     case "replace_losses":
       return `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`;
+    case "copy_losses":
+      return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
     case "mixed_format":
@@ -88,6 +91,10 @@ export function powerpointModelWarning(
       return `Slide ${position}: the line break in the rewritten paragraph of “${warning.shape}” goes.`;
     case "height_from_text":
       return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
+    case "format_stays":
+      return `Slide ${position}: the moved paragraphs of “${warning.shape}” take the formatting of the places they move to.`;
+    case "merge_joins_text":
+      return `Slide ${position}: several of the cells merged in “${warning.shape}” hold text, which PowerPoint may not all keep.`;
     case "overlap":
       return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
     case "keep_out":
@@ -298,10 +305,14 @@ export function createPowerPointSubmissionExecutor({
       );
     const parsed = parsePowerPointChanges(input);
     if (!parsed.ok) return reject(parsed.issues);
-    const { changes, intent } = parsed;
+    const { changes, intent, flags: flagInputs } = parsed;
+    // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
       changes.flatMap((change) =>
-        change.op === "delete_slide" || change.op === "replace_slide"
+        change.op === "delete_slide" ||
+        change.op === "replace_slide" ||
+        change.op === "move_slide" ||
+        change.op === "duplicate_slide"
           ? [change.slideId]
           : [],
       ),
@@ -320,6 +331,9 @@ export function createPowerPointSubmissionExecutor({
       targets = await readEditTargets(
         changes,
         new Set(deck.slides.map((slide) => slide.id)),
+        flagInputs.flatMap(({ slideId, shapeId }) =>
+          slideId && shapeId ? [{ slideId, shapeId }] : [],
+        ),
       );
     } catch {
       return terminal(
@@ -393,6 +407,7 @@ export function createPowerPointSubmissionExecutor({
     );
     const validated = validatePowerPointChanges({
       changes,
+      flags: flagInputs,
       deck,
       analyses,
       files,
@@ -403,7 +418,13 @@ export function createPowerPointSubmissionExecutor({
         : new Map(),
     });
     if (!validated.ok) return reject(validated.issues);
-    const { ops, warnings, editedSlides } = validated;
+    // A call whose every change is a flag stages a change that writes nothing: an accepted receipt
+    // with the flags, so the card lists them and no correction attempt is used.
+    const { ops, warnings, editedSlides, flags } = validated;
+    if (!support.exportKeepsNotes)
+      for (const op of ops)
+        if (op.op === "duplicate_slide")
+          warnings.push({ kind: "copy_losses", slideId: op.slideId });
     // The layouts slides keep from their file are known only now; their analyses serve the checks.
     const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
     if (mapped.some((id) => !analyses.has(id)))
@@ -448,7 +469,8 @@ export function createPowerPointSubmissionExecutor({
       evenOut,
     );
     const positions = new Map(before.map((id, i) => [id, i + 1]));
-    const modelWarnings: string[] = [];
+    const flagged = flagWarning(flags);
+    const modelWarnings: string[] = flagged ? [flagged] : [];
     for (const warning of warnings) {
       const text = powerpointModelWarning(
         warning,
@@ -463,6 +485,7 @@ export function createPowerPointSubmissionExecutor({
       deck,
       warnings,
       undoSteps,
+      flags: flags.length,
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
@@ -501,6 +524,7 @@ export function createPowerPointSubmissionExecutor({
           changes.flatMap((change) => [
             ...("slideId" in change ? [change.slideId] : []),
             ...("afterSlideId" in change &&
+            change.afterSlideId !== null &&
             change.afterSlideId !== "start" &&
             change.afterSlideId !== "end"
               ? [change.afterSlideId]
@@ -517,15 +541,22 @@ export function createPowerPointSubmissionExecutor({
       ),
       footers,
       evenOut,
+      flags,
+      titles: new Map(
+        deck.slides.flatMap((slide) =>
+          titled.has(slide.id) ? [[slide.id, slide.title] as const] : [],
+        ),
+      ),
     });
     return {
       ok: true,
       result: {
         draft_id: context.toolCallId,
         status: "awaiting_user",
-        changes: changes.length,
+        changes: ops.length,
         undo_steps: undoSteps,
         warnings: modelWarnings,
+        ...(flags.length > 0 ? { flags: flags.map(flagOut) } : {}),
         note: POWERPOINT_NOTHING_CHANGED_YET,
         approval_preview: preview,
       },
