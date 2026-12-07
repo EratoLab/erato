@@ -5,6 +5,10 @@ import {
 import { powerpointApplyCallMarkers } from "./powerpointApplyCallMarkers";
 import { currentPowerPointIdentity } from "./powerpointChangeSubmission";
 import { writePowerPointChange } from "./powerpointChangeWrite";
+import {
+  noteDeckWriteEnded,
+  noteDeckWriteStarted,
+} from "./powerpointDeckVersion";
 
 import type { PowerPointApplyResult } from "./powerpointChangeWrite";
 import type {
@@ -85,6 +89,7 @@ export function createPowerPointApplyExecutor({
           : { status: "failed", reason: "busy" },
       );
     try {
+      noteDeckWriteStarted();
       const result = await writePowerPointChange(draft, {
         signal: context.signal,
         beforeWrite: () =>
@@ -94,6 +99,7 @@ export function createPowerPointApplyExecutor({
       forgetPowerPointChange(proposalCallId);
       return answer(result);
     } finally {
+      noteDeckWriteEnded();
       applying = false;
     }
   };
