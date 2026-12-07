@@ -48,6 +48,8 @@ export interface FakeShape {
   shapeLink?: { address: string; screenTip?: string };
   /** Table cells covered by a merged cell, as "row:column". */
   merged?: string[];
+  /** The merged areas getMergedAreas lists, by their top-left cell. */
+  areas?: { row: number; column: number; rows: number; columns: number }[];
   /** getSubstring counts positions this many characters off, as an emoji before it might. */
   rangeDrift?: number;
   /** The text's font size; 18 where not given. */
@@ -153,7 +155,9 @@ export type FakeWriteKind =
   | "font"
   | "paragraph"
   | "link"
-  | "alt";
+  | "alt"
+  | "table"
+  | "addShape";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -194,6 +198,8 @@ export interface FakePowerPointHost {
   layoutApplies: { slideId: string; layoutId: string }[];
   /** Shapes deleted, by id. */
   shapeDeletes: string[];
+  /** Shapes added, by slide and kind. */
+  shapeAdds: { slideId: string; kind: string }[];
   autoSizeSets: { shapeId: string; value: string }[];
   boxWrites: { shapeId: string; side: string; value: number }[];
   cellWrites: { shapeId: string; row: number; column: number; text: string }[];
@@ -335,6 +341,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     textWrites: [],
     layoutApplies: [],
     shapeDeletes: [],
+    shapeAdds: [],
     autoSizeSets: [],
     boxWrites: [],
     cellWrites: [],
@@ -629,18 +636,48 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         queueWrite("alt", () => {
           Object.assign(spec, { [key]: value });
         });
-    const cell = (row: number, column: number) => {
-      const covered =
-        row >= tableValues.length ||
-        column >= (tableValues[0]?.length ?? 0) ||
-        (spec.merged ?? []).includes(`${row}:${column}`);
-      return fake(
+    const outside = (row: number, column: number) =>
+      row >= tableValues.length || column >= (tableValues[0]?.length ?? 0);
+    const coveredCell = (row: number, column: number) =>
+      (spec.merged ?? []).includes(`${row}:${column}`);
+    const cell = (row: number, column: number) =>
+      fake(
         state,
         {
           text: () => tableValues[row][column],
-          isNullObject: () => covered,
+          isNullObject: () => outside(row, column) || coveredCell(row, column),
         },
-        {},
+        {
+          split: (rows: number, columns: number) =>
+            queueWrite("table", () => {
+              const area = (spec.areas ?? []).find(
+                (item) => item.row === row && item.column === column,
+              );
+              if (area) {
+                spec.areas = spec.areas!.filter((item) => item !== area);
+                spec.merged = (spec.merged ?? []).filter((key) => {
+                  const [r, c] = key.split(":").map(Number);
+                  return !(
+                    r >= area.row &&
+                    r < area.row + area.rows &&
+                    c >= area.column &&
+                    c < area.column + area.columns
+                  );
+                });
+                return;
+              }
+              // Assumed: an unmerged cell gets new columns and rows after it.
+              for (const values of tableValues)
+                values.splice(column + 1, 0, ...Array(columns - 1).fill(""));
+              tableValues.splice(
+                row + 1,
+                0,
+                ...Array.from({ length: rows - 1 }, () =>
+                  Array(tableValues[0]?.length ?? 0).fill(""),
+                ),
+              );
+            }),
+        },
         {
           text: (value) => {
             host.cellWrites.push({
@@ -649,14 +686,45 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
               column,
               text: String(value),
             });
-            if (covered) fail("null object");
+            if (coveredCell(row, column)) fail("null object");
             queueWrite("cell", () => {
-              tableValues[row][column] = String(value);
+              if (!outside(row, column))
+                tableValues[row][column] = String(value);
             });
           },
         },
       );
-    };
+    const lines = (rows: boolean) => ({
+      add: (index?: number | null, count?: number) =>
+        queueWrite("table", () => {
+          const n = count || 1;
+          const along = rows
+            ? tableValues.length
+            : (tableValues[0]?.length ?? 0);
+          const at =
+            index === null || index === undefined || index < 0 || index > along
+              ? along
+              : index;
+          if (rows)
+            tableValues.splice(
+              at,
+              0,
+              ...Array.from({ length: n }, () =>
+                Array(tableValues[0]?.length ?? 0).fill(""),
+              ),
+            );
+          else
+            for (const values of tableValues)
+              values.splice(at, 0, ...Array(n).fill(""));
+        }),
+      getItemAt: (index: number) => ({
+        delete: () =>
+          queueWrite("table", () => {
+            if (rows) tableValues.splice(index, 1);
+            else for (const values of tableValues) values.splice(index, 1);
+          }),
+      }),
+    });
     return fake(
       state,
       {
@@ -698,7 +766,39 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
               columnCount: () => tableValues[0]?.length ?? 0,
               values: () => tableValues.map((row) => [...row]),
             },
-            { getCellOrNullObject: cell },
+            {
+              getCellOrNullObject: cell,
+              rows: lines(true),
+              columns: lines(false),
+              mergeCells: (
+                row: number,
+                column: number,
+                rows: number,
+                columns: number,
+              ) =>
+                queueWrite("table", () => {
+                  spec.areas = [
+                    ...(spec.areas ?? []),
+                    { row, column, rows, columns },
+                  ];
+                  for (let r = row; r < row + rows; r++)
+                    for (let c = column; c < column + columns; c++)
+                      if (r !== row || c !== column)
+                        spec.merged = [...(spec.merged ?? []), `${r}:${c}`];
+                }),
+              getMergedAreas: () =>
+                collection(
+                  state,
+                  (spec.areas ?? []).map((area) =>
+                    fake(state, {
+                      rowIndex: () => area.row,
+                      columnIndex: () => area.column,
+                      rowCount: () => area.rows,
+                      columnCount: () => area.columns,
+                    }),
+                  ),
+                ),
+            },
           );
         },
         get group() {
@@ -789,6 +889,29 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     const owner = { shapes: slide.shapes, proxies: shapeProxies };
     shapeProxies.push(...slide.shapes.map((shape) => shapeProxy(shape, owner)));
     const shapes = Object.assign(collection(state, shapeProxies), {
+      addTable: (
+        rows: number,
+        columns: number,
+        options: PowerPoint.TableAddOptions = {},
+      ) => {
+        host.shapeAdds.push({ slideId: slide.id, kind: "table" });
+        queueWrite("addShape", () => {
+          const added: FakeShape = {
+            id: String(nextShapeId++),
+            name: `Table ${slide.shapes.length + 1}`,
+            type: "Table",
+            table:
+              options.values?.map((row) => [...row]) ??
+              Array.from({ length: rows }, () => Array(columns).fill("")),
+            left: options.left ?? 100,
+            top: options.top ?? 100,
+            width: options.width ?? columns * 100,
+            height: options.height ?? rows * 30,
+          };
+          slide.shapes.push(added);
+          shapeProxies.push(shapeProxy(added, owner));
+        });
+      },
       getItem: (id: string) =>
         byIdOrFail(
           shapeProxies,

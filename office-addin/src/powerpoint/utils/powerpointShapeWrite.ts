@@ -217,6 +217,31 @@ export async function recheckShapes(
     const text = cellTexts[i];
     if (failed(text) || text !== cell.old) changed(op);
   });
+  const restructured = ops.filter(
+    (op) => op.op === "edit_table_structure" && targets.proxies.has(opKey(op)),
+  );
+  const tables = await readEach(context, restructured, (op) => {
+    const table = targets.proxies
+      .get(opKey(op))!
+      .getTable()
+      .load("rowCount,columnCount,values");
+    return () => ({
+      rows: table.rowCount,
+      columns: table.columnCount,
+      values: table.values,
+    });
+  });
+  restructured.forEach((op, i) => {
+    const read = tables[i];
+    if (
+      op.op === "edit_table_structure" &&
+      (failed(read) ||
+        read.rows !== op.before.rows ||
+        read.columns !== op.before.columns ||
+        JSON.stringify(read.values) !== JSON.stringify(op.before.values))
+    )
+      changed(op);
+  });
   return { leftOut: [...leftOut], targets };
 }
 
@@ -323,7 +348,95 @@ export function queueShapeWrites(
       table.getCellOrNullObject(cell.row, cell.column).text = cell.text;
     queued += 1;
   }
+  for (const op of shapeOps(draft)) {
+    const proxy = targets.proxies.get(opKey(op));
+    if (op.op !== "edit_table_structure" || !proxy) continue;
+    queueTableStructure(proxy.getTable(), op);
+    queued += 1;
+  }
   return queued;
+}
+
+type TableStructureOp = Extract<ShapeDraftOp, { op: "edit_table_structure" }>;
+
+function queueTableStructure(table: PowerPoint.Table, op: TableStructureOp) {
+  const { action, index, count, values, area, before } = op;
+  switch (action) {
+    case "add_rows":
+    case "add_columns": {
+      const rows = action === "add_rows";
+      const along = rows ? before.rows : before.columns;
+      // At the end by the documented null, not by an index one past the last.
+      (rows ? table.rows : table.columns).add(
+        index >= along ? null : index,
+        count,
+      );
+      values.forEach((list, k) =>
+        list.forEach((text, j) => {
+          if (!text) return;
+          const cell = rows
+            ? table.getCellOrNullObject(index + k, j)
+            : table.getCellOrNullObject(j, index + k);
+          cell.text = text;
+        }),
+      );
+      return;
+    }
+    case "delete_rows":
+    case "delete_columns":
+      // Last first, so the indices of the ones still to go stay put.
+      for (let k = index + count - 1; k >= index; k--)
+        (action === "delete_rows" ? table.rows : table.columns)
+          .getItemAt(k)
+          .delete();
+      return;
+    case "merge_cells":
+      table.mergeCells(area!.row, area!.column, area!.rows, area!.columns);
+      return;
+    case "split_cell":
+      table
+        .getCellOrNullObject(area!.row, area!.column)
+        .split(area!.rows, area!.columns);
+      return;
+  }
+}
+
+/** The values a table should read after a row or column change. */
+function expectedValues(op: TableStructureOp): string[][] | null {
+  const { action, index, count, values, before } = op;
+  const blank = (n: number) => Array.from({ length: n }, () => "");
+  const rows = before.values.map((row) => [...row]);
+  switch (action) {
+    case "add_rows":
+      rows.splice(
+        index,
+        0,
+        ...Array.from(
+          { length: count },
+          (_, k) => values[k] ?? blank(before.columns),
+        ),
+      );
+      return rows;
+    case "add_columns":
+      return rows.map((row, r) => {
+        row.splice(
+          index,
+          0,
+          ...Array.from({ length: count }, (_, k) => values[k]?.[r] ?? ""),
+        );
+        return row;
+      });
+    case "delete_rows":
+      rows.splice(index, count);
+      return rows;
+    case "delete_columns":
+      return rows.map((row) => {
+        row.splice(index, count);
+        return row;
+      });
+    default:
+      return null;
+  }
 }
 
 /**
@@ -522,6 +635,8 @@ export async function verifyShapes(
       );
   }
 
+  await verifyTables(context, ops, after, where, out);
+
   slideIds.forEach((slideId, i) => {
     const shapes = lists[i];
     const edited = draft.editedSlides.get(slideId);
@@ -545,6 +660,82 @@ export async function verifyShapes(
     });
   });
   return out;
+}
+
+async function verifyTables(
+  context: PowerPoint.RequestContext,
+  ops: readonly ShapeDraftOp[],
+  after: ReadonlyMap<string, ShapeRead>,
+  where: (slideId: string) => string,
+  out: ShapeVerification,
+) {
+  const tables = ops.flatMap((op) =>
+    op.op === "edit_table_structure" && after.has(opKey(op)) ? [op] : [],
+  );
+  const reads = await readEach(context, tables, (op) => {
+    const table = after.get(opKey(op))!.proxy.getTable();
+    table.load("rowCount,columnCount,values");
+    const merged = table
+      .getMergedAreas()
+      .load(
+        "items/rowIndex,items/columnIndex,items/rowCount,items/columnCount",
+      );
+    return () => ({
+      rows: table.rowCount,
+      columns: table.columnCount,
+      values: table.values,
+      merged: merged.items.map((cell) => ({
+        row: cell.rowIndex,
+        column: cell.columnIndex,
+        rows: cell.rowCount,
+        columns: cell.columnCount,
+      })),
+    });
+  });
+  const norm = (values: string[][]) =>
+    JSON.stringify(values.map((row) => row.map(normalizePowerPointText)));
+  const missing = ops.filter(
+    (op) => op.op === "edit_table_structure" && !after.has(opKey(op)),
+  );
+  for (const op of missing)
+    out.leftOut.push(`${where(op.slideId)}: “${op.shape.name}” is gone`);
+  tables.forEach((op, i) => {
+    const read = reads[i];
+    let right = false;
+    if (!failed(read)) {
+      const expected = expectedValues(op);
+      const area = op.area;
+      const at = (item: { row: number; column: number }) =>
+        !!area && item.row === area.row && item.column === area.column;
+      if (expected)
+        right =
+          read.rows === expected.length &&
+          read.columns === (expected[0]?.length ?? 0) &&
+          norm(read.values) === norm(expected);
+      else if (op.action === "merge_cells")
+        right = read.merged.some(
+          (item) =>
+            at(item) &&
+            item.rows === area!.rows &&
+            item.columns === area!.columns,
+        );
+      else {
+        // A merged cell splits back into its cells; any other cell takes new rows or columns.
+        const was = op.shape.table?.merged.find(at);
+        right = was
+          ? !read.merged.some(
+              (item) =>
+                at(item) &&
+                item.rows === was.rows &&
+                item.columns === was.columns,
+            )
+          : read.rows > op.before.rows || read.columns > op.before.columns;
+      }
+    }
+    const what = `${where(op.slideId)}: ${op.action.replace("_", " ")} in “${op.shape.name}”`;
+    if (right) out.changed.push(what);
+    else out.leftOut.push(`${what} not as intended`);
+  });
 }
 
 /** PowerPoint may add a trailing slash or change the case of the scheme. */

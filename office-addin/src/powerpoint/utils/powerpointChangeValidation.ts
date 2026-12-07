@@ -366,7 +366,22 @@ export type DraftOp =
   | { op: "delete_slide"; index: number; slideId: string }
   | { op: "move_slide"; index: number; slideId: string; anchor: string }
   | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef }
+  | AddShapeOp
   | ShapeDraftOp;
+
+/** A new shape on an existing slide; PowerPoint names it only once it is written. */
+export type AddShapeOp = {
+  op: "add_table";
+  index: number;
+  slideId: string;
+  rows: number;
+  columns: number;
+  values: string[][] | null;
+  box: Partial<Box>;
+};
+
+export const isAddShapeOp = (op: { op: string }): op is AddShapeOp =>
+  op.op === "add_table";
 
 /** The deck layouts an operation puts slides on. */
 export const opLayouts = (op: DraftOp): LayoutRef[] =>
@@ -403,6 +418,8 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "set_format":
     case "set_alt_text":
     case "set_link":
+    case "edit_table_structure":
+    case "add_table":
       return null;
   }
 }
@@ -602,6 +619,46 @@ export function validatePowerPointChanges({
       file.layouts.length === file.slideCount &&
       file.layouts.every((own) => !!own && sameLayoutTwin(own.twin, twin))
     );
+  };
+  /** A new shape's box as given; refused where it would reach past the slide's edges. */
+  const newShapeBox = (
+    change: {
+      left: number | null;
+      top: number | null;
+      width: number | null;
+      height: number | null;
+    },
+    path: string,
+  ): Partial<Box> | null => {
+    const box: Partial<Box> = {
+      ...(change.left !== null ? { left: change.left } : {}),
+      ...(change.top !== null ? { top: change.top } : {}),
+      ...(change.width !== null ? { width: change.width } : {}),
+      ...(change.height !== null ? { height: change.height } : {}),
+    };
+    for (const side of ["width", "height"] as const)
+      if (box[side] !== undefined && box[side] <= 0) {
+        add(`${path}/${side}`, "invalid", "Give a size above 0 points.");
+        return null;
+      }
+    const size = deck.slideSize;
+    const over = (start?: number, extent?: number, edge?: number) =>
+      start !== undefined &&
+      edge !== undefined &&
+      (start < -SAME_SIZE_PT || start + (extent ?? 0) > edge + SAME_SIZE_PT);
+    if (
+      size &&
+      (over(box.left, box.width, size.width) ||
+        over(box.top, box.height, size.height))
+    ) {
+      add(
+        path,
+        "box_off_slide",
+        `The new shape would reach past the edges of the ${size.width}×${size.height} pt slide: give another place or a smaller size.`,
+      );
+      return null;
+    }
+    return box;
   };
   const masterName = (id: string | undefined) =>
     `"${capText(deck.masters.get(id ?? "") ?? "", MAX_NAME_CHARACTERS)}"`;
@@ -965,6 +1022,33 @@ export function validatePowerPointChanges({
             slideId: change.slideId,
           });
         }
+        return;
+      }
+      case "add_table": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        if (
+          change.values !== null &&
+          (change.values.length !== change.rows ||
+            change.values.some((row) => row.length !== change.columns))
+        ) {
+          add(
+            `${path}/values`,
+            "invalid",
+            `Give ${change.rows} rows of ${change.columns} cell texts each, or null for an empty table.`,
+          );
+          return;
+        }
+        const box = newShapeBox(change, `${path}`);
+        if (box)
+          ops.push({
+            op: "add_table",
+            index,
+            slideId: change.slideId,
+            rows: change.rows,
+            columns: change.columns,
+            values: change.values,
+            box,
+          });
         return;
       }
     }

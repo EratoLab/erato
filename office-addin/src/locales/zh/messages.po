@@ -1236,6 +1236,36 @@ msgstr "{place}添加“{0}”（版式：{layout}）"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumns"
+msgstr "{count, plural, other {在第 {position} 张幻灯片上“{name}”的第 {at} 列前插入 # 列}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumnsEnd"
+msgstr "{count, plural, other {在第 {position} 张幻灯片上“{name}”的末尾添加 # 列}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRows"
+msgstr "{count, plural, other {在第 {position} 张幻灯片上“{name}”的第 {at} 行上方插入 # 行}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRowsEnd"
+msgstr "{count, plural, other {在第 {position} 张幻灯片上“{name}”的末尾添加 # 行}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTable"
+msgstr "在第 {position} 张幻灯片上添加一个 {rows} × {columns} 的空表格"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTableNamed"
+msgstr "在第 {position} 张幻灯片上添加一个 {rows} × {columns} 的表格（“{text}”等）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr "{place}添加一张幻灯片（版式：{layout}）"
 
@@ -1280,6 +1310,16 @@ msgstr "将第 {position} 张幻灯片上的“{name}”标记为装饰性"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.delete"
 msgstr "删除第 {position} 张幻灯片（“{0}”）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteColumns"
+msgstr "{count, plural, other {删除第 {position} 张幻灯片上“{name}”的第 {columns} 列}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteRows"
+msgstr "{count, plural, other {删除第 {position} 张幻灯片上“{name}”的第 {rows} 行}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1446,6 +1486,11 @@ msgstr "将第 {position} 张幻灯片上的“{what}”链接到 {address}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.mergeCells"
+msgstr "合并第 {position} 张幻灯片上“{name}”第 {rows} 行、第 {columns} 列的单元格"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "另有 {left} 项"
 
@@ -1589,6 +1634,11 @@ msgstr "将第 {position} 张幻灯片上的段落“{from}”改写为“{to}�
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
 msgstr "将第 {position} 张幻灯片上的“{from}”改写为“{to}”，缩进级别 {level}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.splitCell"
+msgstr "将第 {position} 张幻灯片上“{name}”第 {row} 行第 {column} 列的单元格拆分为 {rows} × {columns} 个单元格"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

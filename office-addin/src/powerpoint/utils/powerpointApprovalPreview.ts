@@ -391,6 +391,95 @@ function formatList(
   return parts.join(", ");
 }
 
+/** Rows and columns as the user counts them, from 1. */
+const span = (from: number, count: number) =>
+  count === 1 ? `${from + 1}` : `${from + 1}–${from + count}`;
+
+function tablePhrase(
+  op: Extract<DraftOp, { op: "edit_table_structure" }>,
+  position: number,
+): string {
+  const name = quote(op.shape.name);
+  const count = op.count;
+  const at = span(op.index, 1);
+  const end =
+    op.index >= (op.action === "add_rows" ? op.before.rows : op.before.columns);
+  switch (op.action) {
+    case "add_rows":
+      return end
+        ? t({
+            id: "officeAddin.powerpoint.changes.addRowsEnd",
+            message: plural(count, {
+              one: `on slide ${position} add # row at the end of “${name}”`,
+              other: `on slide ${position} add # rows at the end of “${name}”`,
+            }),
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.addRows",
+            message: plural(count, {
+              one: `on slide ${position} add # row above row ${at} of “${name}”`,
+              other: `on slide ${position} add # rows above row ${at} of “${name}”`,
+            }),
+          });
+    case "add_columns":
+      return end
+        ? t({
+            id: "officeAddin.powerpoint.changes.addColumnsEnd",
+            message: plural(count, {
+              one: `on slide ${position} add # column at the end of “${name}”`,
+              other: `on slide ${position} add # columns at the end of “${name}”`,
+            }),
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.addColumns",
+            message: plural(count, {
+              one: `on slide ${position} add # column before column ${at} of “${name}”`,
+              other: `on slide ${position} add # columns before column ${at} of “${name}”`,
+            }),
+          });
+    case "delete_rows": {
+      const rows = span(op.index, count);
+      return t({
+        id: "officeAddin.powerpoint.changes.deleteRows",
+        message: plural(count, {
+          one: `on slide ${position} delete row ${rows} of “${name}”`,
+          other: `on slide ${position} delete rows ${rows} of “${name}”`,
+        }),
+      });
+    }
+    case "delete_columns": {
+      const columns = span(op.index, count);
+      return t({
+        id: "officeAddin.powerpoint.changes.deleteColumns",
+        message: plural(count, {
+          one: `on slide ${position} delete column ${columns} of “${name}”`,
+          other: `on slide ${position} delete columns ${columns} of “${name}”`,
+        }),
+      });
+    }
+    case "merge_cells": {
+      const area = op.area!;
+      const rows = span(area.row, area.rows);
+      const columns = span(area.column, area.columns);
+      return t({
+        id: "officeAddin.powerpoint.changes.mergeCells",
+        message: `on slide ${position} merge the cells of rows ${rows}, columns ${columns} of “${name}”`,
+      });
+    }
+    case "split_cell": {
+      const area = op.area!;
+      const row = area.row + 1;
+      const column = area.column + 1;
+      const rows = area.rows;
+      const columns = area.columns;
+      return t({
+        id: "officeAddin.powerpoint.changes.splitCell",
+        message: `on slide ${position} split the cell in row ${row}, column ${column} of “${name}” into ${rows} × ${columns} cells`,
+      });
+    }
+  }
+}
+
 /** `short` leaves the titles out of the phrases for slides that go. */
 function phrase(
   op: DraftOp,
@@ -597,6 +686,25 @@ function phrase(
       return t({
         id: "officeAddin.powerpoint.changes.link",
         message: `on slide ${position} link “${what}” to ${address}`,
+      });
+    }
+    case "edit_table_structure":
+      return tablePhrase(op, positions.get(op.slideId) ?? 0);
+    case "add_table": {
+      const position = positions.get(op.slideId) ?? 0;
+      const rows = op.rows;
+      const columns = op.columns;
+      const first = op.values?.flat().find((text) => text.trim());
+      if (first) {
+        const text = quote(first.replace(/\s+/g, " "));
+        return t({
+          id: "officeAddin.powerpoint.changes.addTableNamed",
+          message: `on slide ${position} add a table of ${rows} × ${columns} cells (“${text}”, …)`,
+        });
+      }
+      return t({
+        id: "officeAddin.powerpoint.changes.addTable",
+        message: `on slide ${position} add an empty table of ${rows} × ${columns} cells`,
       });
     }
     case "fill_placeholder": {

@@ -1,3 +1,4 @@
+import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "./powerpointChanges";
 import { FOOTER_KINDS, overlapArea } from "./powerpointLayoutFrame";
 import { runPowerPoint } from "./powerpointRun";
 import {
@@ -19,6 +20,7 @@ import type {
   PowerPointAlignment,
   PowerPointChange,
   PowerPointChangeCode,
+  PowerPointTableAction,
 } from "./powerpointChanges";
 import type { Box, Zone } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis } from "./powerpointLayouts";
@@ -42,7 +44,6 @@ const MIN_OVERLAP_PT2 = 1;
 const OVERLAP_GROWTH = 1.1;
 const MAX_WARNED_OVERLAPS = 3;
 const NON_BMP = /[\uD800-\uDFFF]/;
-const CELL_BREAK = /[\r\n\v]/;
 
 export interface LiveTable {
   rows: number;
@@ -50,6 +51,15 @@ export interface LiveTable {
   values: string[][];
   /** Raw cell text by `row:column`; null for a cell covered by a merge; absent where unread. */
   cells: Map<string, string | null>;
+  /** Merged areas by their top-left cell; empty where PowerPoint did not hand them over. */
+  merged: MergedArea[];
+}
+
+export interface MergedArea {
+  row: number;
+  column: number;
+  rows: number;
+  columns: number;
 }
 
 /** A shape of a slide the change edits, as it was when the change was checked. */
@@ -183,7 +193,20 @@ export type ShapeDraftOp =
       /** Keys of the overlap and keep-out warnings the card's summary showed. */
       announced: string[];
     })
-  | (ShapeOpBase & { op: "edit_table"; cells: DraftCell[] });
+  | (ShapeOpBase & { op: "edit_table"; cells: DraftCell[] })
+  | (ShapeOpBase & {
+      op: "edit_table_structure";
+      action: PowerPointTableAction;
+      /** add_* and delete_*: the first new or deleted row or column, and how many. */
+      index: number;
+      count: number;
+      /** add_*: the new rows' or columns' cell texts; empty to leave them blank. */
+      values: string[][];
+      /** merge_cells and split_cell: the area. */
+      area: MergedArea | null;
+      /** The table as checked. */
+      before: { rows: number; columns: number; values: string[][] };
+    });
 
 export const isShapeDraftOp = (op: { op: string }): op is ShapeDraftOp =>
   "shape" in op;
@@ -307,6 +330,7 @@ const IN_GROUP_OPS = new Set([
   "set_alt_text",
   "set_link",
   "edit_table",
+  "edit_table_structure",
 ]);
 
 /**
@@ -478,9 +502,32 @@ async function readTables(
       values: table.values,
     });
   });
+  const areas = await readEach(context, tables, ({ proxy }) => {
+    const merged = proxy
+      .getTable()
+      .getMergedAreas()
+      .load(
+        "items/rowIndex,items/columnIndex,items/rowCount,items/columnCount",
+      );
+    return () =>
+      merged.items.map(
+        (cell): MergedArea => ({
+          row: cell.rowIndex,
+          column: cell.columnIndex,
+          rows: cell.rowCount,
+          columns: cell.columnCount,
+        }),
+      );
+  });
   tables.forEach(({ shape }, i) => {
     const read = reads[i];
-    if (!failed(read)) shape.table = { ...read, cells: new Map() };
+    const merged = areas[i];
+    if (!failed(read))
+      shape.table = {
+        ...read,
+        cells: new Map(),
+        merged: failed(merged) ? [] : merged,
+      };
   });
   const cells = tables.flatMap(({ slideId, proxy, shape }) => {
     const table = shape.table;
@@ -1008,7 +1055,9 @@ export function validateShapeChange(
     case "place_shape":
       return placeShape(change, index, shape, ctx, add, resolve, () => ok);
     case "edit_table":
-      return editTable(change, index, shape, add, () => ok);
+      return editTable(change, index, shape, add, ctx.warn, () => ok);
+    case "edit_table_structure":
+      return tableStructure(change, index, shape, add);
   }
 }
 
@@ -1417,8 +1466,19 @@ function editTable(
   index: number,
   shape: LiveShape,
   add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  warn: (warning: ValidationWarning) => void,
   ok: () => boolean,
 ): ShapeDraftOp | null {
+  let warned = false;
+  const warnLines = () => {
+    if (warned) return;
+    warned = true;
+    warn({
+      kind: "line_break_goes",
+      slideId: change.slideId,
+      shape: shape.name,
+    });
+  };
   const path = `/changes/${index}`;
   if (shape.type !== "Table" && shape.holds !== "Table") {
     add(`${path}/shapeId`, "invalid", "This shape is not a table.");
@@ -1457,10 +1517,19 @@ function editTable(
     }
     const live = table.cells.get(key);
     if (live === null) {
+      const area = table.merged.find(
+        (item) =>
+          cell.row >= item.row &&
+          cell.row < item.row + item.rows &&
+          cell.column >= item.column &&
+          cell.column < item.column + item.columns,
+      );
       add(
         at,
         "cell_merged",
-        "A merged cell covers this cell: change the merged area's top-left cell instead.",
+        area
+          ? `A merged cell covers this cell: change cell (${area.row}, ${area.column}), the merged area's top-left cell, instead.`
+          : "A merged cell covers this cell: change the merged area's top-left cell instead.",
       );
       return;
     }
@@ -1472,14 +1541,8 @@ function editTable(
       );
       return;
     }
-    if (CELL_BREAK.test(live)) {
-      add(
-        at,
-        "cell_has_lines",
-        `This cell holds several paragraphs or lines, and the pane can only replace a cell's whole text: ${LEAVE_OUT}`,
-      );
-      return;
-    }
+    if (live.includes("\v") && cell.text !== normalizePowerPointText(live))
+      warnLines();
     if (!cellShownByReads(table.values, cell.row, cell.column)) {
       add(
         at,
@@ -1488,7 +1551,7 @@ function editTable(
       );
       return;
     }
-    if (normalizePowerPointText(cell.old) !== live) {
+    if (normalizePowerPointText(cell.old) !== normalizePowerPointText(live)) {
       add(
         `${at}/old`,
         "cell_mismatch",
@@ -1500,6 +1563,219 @@ function editTable(
   });
   if (!ok()) return null;
   return { index, slideId: change.slideId, shape, op: "edit_table", cells };
+}
+
+const MAX_TABLE_STEP = 20;
+
+function tableStructure(
+  change: Extract<ShapeChange, { op: "edit_table_structure" }>,
+  index: number,
+  shape: LiveShape,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  if (shape.type !== "Table" && shape.holds !== "Table") {
+    add(`${path}/shapeId`, "invalid", "This shape is not a table.");
+    return null;
+  }
+  const table = shape.table;
+  if (!table) {
+    add(
+      `${path}/shapeId`,
+      "unsupported_text",
+      `PowerPoint did not hand over this table: ${LEAVE_OUT}`,
+    );
+    return null;
+  }
+  const { action } = change;
+  const rowsAction = action === "add_rows" || action === "delete_rows";
+  const along = rowsAction ? table.rows : table.columns;
+  const across = rowsAction ? table.columns : table.rows;
+  const unused = (fields: (keyof typeof change)[], why: string): boolean => {
+    const given = fields.filter((name) => change[name] !== null);
+    for (const name of given) add(`${path}/${name}`, "invalid", why);
+    return given.length === 0;
+  };
+  const before = {
+    rows: table.rows,
+    columns: table.columns,
+    values: table.values,
+  };
+  const base = {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "edit_table_structure" as const,
+    action,
+    before,
+  };
+  if (action === "merge_cells" || action === "split_cell") {
+    if (
+      !unused(
+        ["index", "count", "values"],
+        "Merging and splitting take row, column, rowCount and columnCount: leave this null.",
+      )
+    )
+      return null;
+    if (
+      change.row === null ||
+      change.column === null ||
+      change.rowCount === null ||
+      change.columnCount === null
+    ) {
+      add(path, "invalid", "Give row, column, rowCount and columnCount.");
+      return null;
+    }
+    const area: MergedArea = {
+      row: change.row,
+      column: change.column,
+      rows: change.rowCount,
+      columns: change.columnCount,
+    };
+    const existing = table.merged.find(
+      (item) => item.row === area.row && item.column === area.column,
+    );
+    if (action === "merge_cells") {
+      if (
+        area.row + area.rows > table.rows ||
+        area.column + area.columns > table.columns
+      ) {
+        add(
+          path,
+          "cell_out_of_range",
+          `The table has ${table.rows} rows and ${table.columns} columns, counted from 0.`,
+        );
+        return null;
+      }
+      if (area.rows * area.columns < 2) {
+        add(path, "invalid", "Merge at least two cells.");
+        return null;
+      }
+      const cuts = table.merged.some(
+        (item) =>
+          item.row < area.row + area.rows &&
+          area.row < item.row + item.rows &&
+          item.column < area.column + area.columns &&
+          area.column < item.column + item.columns &&
+          !(
+            item.row >= area.row &&
+            item.column >= area.column &&
+            item.row + item.rows <= area.row + area.rows &&
+            item.column + item.columns <= area.column + area.columns
+          ),
+      );
+      if (cuts) {
+        add(
+          path,
+          "cell_merged",
+          "This area cuts through a merged cell: take the whole merged cell in, or leave it out.",
+        );
+        return null;
+      }
+    } else {
+      if (area.row >= table.rows || area.column >= table.columns) {
+        add(
+          path,
+          "cell_out_of_range",
+          `The table has ${table.rows} rows and ${table.columns} columns, counted from 0.`,
+        );
+        return null;
+      }
+      if (area.rows * area.columns < 2 || area.rows * area.columns > 100) {
+        add(path, "invalid", "Split a cell into 2 to 100 cells.");
+        return null;
+      }
+      const covered = table.merged.some(
+        (item) =>
+          area.row >= item.row &&
+          area.row < item.row + item.rows &&
+          area.column >= item.column &&
+          area.column < item.column + item.columns &&
+          item !== existing,
+      );
+      if (covered) {
+        add(
+          path,
+          "cell_merged",
+          "A merged cell covers this cell: split that merged cell by its top-left cell.",
+        );
+        return null;
+      }
+    }
+    return { ...base, index: 0, count: 0, values: [], area };
+  }
+  if (
+    !unused(
+      ["row", "column", "rowCount", "columnCount"],
+      "Adding and deleting rows or columns take index, count and values: leave this null.",
+    )
+  )
+    return null;
+  const count = change.count ?? 1;
+  if (count > MAX_TABLE_STEP) {
+    add(
+      `${path}/count`,
+      "invalid",
+      `Add or delete at most ${MAX_TABLE_STEP} at a time.`,
+    );
+    return null;
+  }
+  if (action === "add_rows" || action === "add_columns") {
+    const at = change.index ?? along;
+    if (at > along) {
+      add(
+        `${path}/index`,
+        "cell_out_of_range",
+        `Give an index from 0 to ${along}, or null for the end.`,
+      );
+      return null;
+    }
+    const limit = rowsAction ? MAX_TABLE_ROWS : MAX_TABLE_COLUMNS;
+    if (along + count > limit) {
+      add(
+        `${path}/count`,
+        "invalid",
+        `A table takes at most ${limit} ${rowsAction ? "rows" : "columns"} here.`,
+      );
+      return null;
+    }
+    const values = change.values ?? [];
+    if (
+      change.values !== null &&
+      (values.length !== count || values.some((list) => list.length !== across))
+    ) {
+      add(
+        `${path}/values`,
+        "invalid",
+        `Give ${count} list${count === 1 ? "" : "s"} of ${across} cell texts each, one per new ${rowsAction ? "row" : "column"}, or null.`,
+      );
+      return null;
+    }
+    return { ...base, index: at, count, values, area: null };
+  }
+  if (!unused(["values"], "Deleting takes no values: leave this null."))
+    return null;
+  if (change.index === null) {
+    add(`${path}/index`, "invalid", "Give the first row or column to delete.");
+    return null;
+  }
+  if (change.index + count > along) {
+    add(
+      `${path}/index`,
+      "cell_out_of_range",
+      `The table has ${along} ${rowsAction ? "rows" : "columns"}, counted from 0.`,
+    );
+    return null;
+  }
+  if (count >= along) {
+    add(
+      `${path}/count`,
+      "invalid",
+      "A table keeps at least one row and one column: delete the table's shape instead.",
+    );
+    return null;
+  }
+  return { ...base, index: change.index, count, values: [], area: null };
 }
 
 /** The raw text ranges an operation rewrites; null for a whole new text. */
@@ -1600,7 +1876,25 @@ export function shapeConflicts(
           "conflict",
           "This shape is already placed by another operation of this change.",
         );
+    } else if (op.op === "edit_table_structure") {
+      if (
+        same.some(
+          (other) =>
+            other.op === "edit_table" || other.op === "edit_table_structure",
+        )
+      )
+        add(
+          path,
+          "conflict",
+          "Another operation of this change already changes this table: change its structure in a call of its own, and its cells in the next.",
+        );
     } else if (op.op === "edit_table") {
+      if (same.some((other) => other.op === "edit_table_structure"))
+        add(
+          path,
+          "conflict",
+          "Another operation of this change already changes this table's structure: change its cells in the next call.",
+        );
       const cells = new Set(
         same.flatMap((other) =>
           other.op === "edit_table"

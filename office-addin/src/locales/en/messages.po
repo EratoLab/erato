@@ -1510,6 +1510,36 @@ msgstr "add “{0}” {place} (layout {layout})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumns"
+msgstr "{count, plural, one {on slide {position} add # column before column {at} of “{name}”} other {on slide {position} add # columns before column {at} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumnsEnd"
+msgstr "{count, plural, one {on slide {position} add # column at the end of “{name}”} other {on slide {position} add # columns at the end of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRows"
+msgstr "{count, plural, one {on slide {position} add # row above row {at} of “{name}”} other {on slide {position} add # rows above row {at} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRowsEnd"
+msgstr "{count, plural, one {on slide {position} add # row at the end of “{name}”} other {on slide {position} add # rows at the end of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTable"
+msgstr "on slide {position} add an empty table of {rows} × {columns} cells"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTableNamed"
+msgstr "on slide {position} add a table of {rows} × {columns} cells (“{text}”, …)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr "add a slide {place} (layout {layout})"
 
@@ -1554,6 +1584,16 @@ msgstr "on slide {position} mark “{name}” as decorative"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.delete"
 msgstr "delete slide {position} (“{0}”)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteColumns"
+msgstr "{count, plural, one {on slide {position} delete column {columns} of “{name}”} other {on slide {position} delete columns {columns} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteRows"
+msgstr "{count, plural, one {on slide {position} delete row {rows} of “{name}”} other {on slide {position} delete rows {rows} of “{name}”}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1720,6 +1760,11 @@ msgstr "on slide {position} link “{what}” to {address}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.mergeCells"
+msgstr "on slide {position} merge the cells of rows {rows}, columns {columns} of “{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "and {left} more"
 
@@ -1863,6 +1908,11 @@ msgstr "on slide {position} rewrite “{from}” as “{to}”"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
 msgstr "on slide {position} rewrite “{from}” as “{to}” at indent level {level}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.splitCell"
+msgstr "on slide {position} split the cell in row {row}, column {column} of “{name}” into {rows} × {columns} cells"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

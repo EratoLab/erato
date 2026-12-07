@@ -1,4 +1,8 @@
-import { opLayouts, placementsOf } from "./powerpointChangeValidation";
+import {
+  isAddShapeOp,
+  opLayouts,
+  placementsOf,
+} from "./powerpointChangeValidation";
 import { END, START } from "./powerpointChanges";
 import {
   footerPlan,
@@ -16,6 +20,11 @@ import { powerpointLimit } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { fitWrites } from "./powerpointPlanFit";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
+import {
+  queueShapeAdds,
+  readShapeIdsBefore,
+  verifyShapeAdds,
+} from "./powerpointShapeAdds";
 import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
 import {
   failed,
@@ -49,6 +58,7 @@ import type {
   LayoutPlaceholder,
   ShapeRead,
 } from "./powerpointLayouts";
+import type { PowerPointNewShape } from "./powerpointShapeAdds";
 import type { ShapeTargets } from "./powerpointShapeWrite";
 
 export type PowerPointApplyStatus =
@@ -117,6 +127,8 @@ export interface PowerPointApplyResult {
   leftOff?: { slide: number; name: string; type: string }[];
   /** Changes the pane did not write, for the user to make by hand. */
   flags?: ReturnType<typeof flagOut>[];
+  /** Shapes the change added, with the ids later changes name them by. */
+  newShapes?: PowerPointNewShape[];
 }
 
 interface CreatedSlide {
@@ -278,6 +290,7 @@ export function predictedUndoSteps(
     ops.some(
       (op) =>
         isShapeDraftOp(op) ||
+        isAddShapeOp(op) ||
         op.op === "delete_slide" ||
         op.op === "replace_slide" ||
         op.op === "change_layout" ||
@@ -619,6 +632,10 @@ export async function writePowerPointChange(
                 targets: { proxies: new Map(), autoSize: new Map() },
               };
         leftOut.push(...recheck.leftOut);
+        const addBefore =
+          leftOut.length === 0
+            ? await readShapeIdsBefore(context, draft)
+            : new Map<string, Set<string>>();
         if (leftOut.length > 0)
           return {
             status: "stale",
@@ -838,6 +855,7 @@ export async function writePowerPointChange(
           queued += evened.queued;
           evenedOut = evened;
           queued += queueShapeWrites(draft, recheck.targets);
+          queued += queueShapeAdds(context, draft);
           for (const op of ops)
             if (op.op === "change_layout") {
               presentation.slides
@@ -892,6 +910,7 @@ export async function writePowerPointChange(
           writeError: failure.error,
           layoutInFlight,
           shapeTargets: recheck.targets,
+          addBefore,
           fitFlags,
           evened: evenedOut,
         });
@@ -942,6 +961,7 @@ async function verify(
     writeError,
     layoutInFlight,
     shapeTargets,
+    addBefore,
     fitFlags,
     evened,
   }: {
@@ -956,6 +976,8 @@ async function verify(
     /** The new slides and their layouts of a layout sync that failed. */
     layoutInFlight: { slideId: string; layoutId: string }[];
     shapeTargets: ShapeTargets;
+    /** Shape ids of the slides that get new shapes, as they were before the write. */
+    addBefore: ReadonlyMap<string, ReadonlySet<string>>;
     fitFlags: ReadonlyMap<string, string[]>;
     evened: ReturnType<typeof queueEvenOut> | null;
   },
@@ -981,6 +1003,7 @@ async function verify(
   const changed: string[] = [];
   const leftOut: string[] = [];
   const warnings: string[] = [];
+  let followUpFromAdds = false;
   const reports: PowerPointSlideReport[] = [];
   const checked: { slideId: string; layoutId: string }[] = [];
   const fills: { slideId: string; fill: DraftOp & { op: "add_slide" } }[] = [];
@@ -1146,6 +1169,26 @@ async function verify(
     if (moved) Object.assign(moved, report);
     else reports.push(report);
   }
+  const added = await verifyShapeAdds(context, draft, addBefore, {
+    slideSize,
+    position,
+    layoutName,
+  });
+  changed.push(...added.changed);
+  leftOut.push(...added.leftOut);
+  if (added.newShapes.length > 0) finalLanded = true;
+  followUpFromAdds = added.followUp;
+  for (const report of added.reports) {
+    const known = reports.find((item) => item.id === report.id);
+    if (!known) reports.push(report);
+    else if (known.checks && report.checks) {
+      known.checks.offSlide.push(...report.checks.offSlide);
+      known.checks.overlaps = [
+        ...(known.checks.overlaps ?? []),
+        ...(report.checks.overlaps ?? []),
+      ];
+    } else known.checks ??= report.checks;
+  }
 
   const orderOk =
     intended.length === order.length &&
@@ -1157,7 +1200,7 @@ async function verify(
     context,
     checked.map(({ slideId }) => presentation.slides.getItem(slideId)),
   );
-  let followUp = edited.followUp;
+  let followUp = edited.followUp || followUpFromAdds;
   checked.forEach(({ slideId, layoutId }, i) => {
     const read = reads[i];
     const report = reports.find(
@@ -1358,6 +1401,9 @@ async function verify(
     // The model names each flag to the user, so the answer goes on after a clean apply.
     needs_follow_up: !verified || followUp || flags.length > 0,
     ...(flags.length > 0 ? { flags: listed(flags).map(flagOut) } : {}),
+    ...(added.newShapes.length > 0
+      ? { newShapes: listed(added.newShapes) }
+      : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`
       : verified

@@ -456,7 +456,7 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     },
   );
 
-  it("checks table cells: old text, range, merges and cells with lines", async () => {
+  it("checks table cells: old text, range and merges, and takes cells of several paragraphs", async () => {
     const answer = await submit([
       cells("7", [
         { row: 0, column: 0, old: "Area", text: "Region" },
@@ -472,7 +472,6 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       ["/changes/0/cells/0/old", "cell_mismatch"],
       ["/changes/0/cells/1/row", "cell_out_of_range"],
       ["/changes/0/cells/2", "cell_merged"],
-      ["/changes/0/cells/3", "cell_has_lines"],
       ["/changes/0/cells/5", "invalid"],
       ["/changes/1/shapeId", "invalid"],
     ]);

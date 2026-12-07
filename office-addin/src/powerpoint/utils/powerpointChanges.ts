@@ -27,6 +27,8 @@ export const POWERPOINT_CHANGE_OPS = [
   "set_format",
   "set_alt_text",
   "set_link",
+  "edit_table_structure",
+  "add_table",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -53,6 +55,17 @@ export const MAX_INDENT_LEVEL = 9;
 const MAX_FONT_SIZE_PT = 400;
 const MAX_FONT_NAME_CHARACTERS = 64;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
+export const TABLE_ACTIONS = [
+  "add_rows",
+  "add_columns",
+  "delete_rows",
+  "delete_columns",
+  "merge_cells",
+  "split_cell",
+] as const;
+export type PowerPointTableAction = (typeof TABLE_ACTIONS)[number];
+export const MAX_TABLE_ROWS = 50;
+export const MAX_TABLE_COLUMNS = 20;
 const MAX_ALT_TITLE_CHARACTERS = 255;
 const MAX_ALT_DESCRIPTION_CHARACTERS = 4000;
 const MAX_ADDRESS_CHARACTERS = 2048;
@@ -174,6 +187,33 @@ export type PowerPointChange =
       /** null removes the phrase's links. */
       address: string | null;
       screenTip: string | null;
+    }
+  | {
+      op: "edit_table_structure";
+      slideId: string;
+      shapeId: string;
+      action: PowerPointTableAction;
+      /** add_*: where the new rows or columns go (null: at the end); delete_*: the first to go. */
+      index: number | null;
+      count: number | null;
+      /** merge_cells and split_cell: the area's or the cell's top-left. */
+      row: number | null;
+      column: number | null;
+      rowCount: number | null;
+      columnCount: number | null;
+      /** add_*: one list of cell texts per new row or column. */
+      values: string[][] | null;
+    }
+  | {
+      op: "add_table";
+      slideId: string;
+      rows: number;
+      columns: number;
+      values: string[][] | null;
+      left: number | null;
+      top: number | null;
+      width: number | null;
+      height: number | null;
     };
 
 export type PowerPointChangeCode =
@@ -296,7 +336,12 @@ type FieldKind =
   | "yOrNull"
   | "paragraphs"
   | "cells"
-  | "fill";
+  | "fill"
+  | "tableAction"
+  | "countOrNull"
+  | "tableRows"
+  | "tableColumns"
+  | "valuesOrNull";
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
@@ -314,6 +359,8 @@ const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "altDescriptionOrNull",
   "addressOrNull",
   "tipOrNull",
+  "countOrNull",
+  "valuesOrNull",
   "xOrNull",
   "yOrNull",
 ]);
@@ -387,6 +434,28 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
     address: "addressOrNull",
     screenTip: "tipOrNull",
   },
+  edit_table_structure: {
+    slideId: "id",
+    shapeId: "id",
+    action: "tableAction",
+    index: "indexOrNull",
+    count: "countOrNull",
+    row: "indexOrNull",
+    column: "indexOrNull",
+    rowCount: "countOrNull",
+    columnCount: "countOrNull",
+    values: "valuesOrNull",
+  },
+  add_table: {
+    slideId: "id",
+    rows: "tableRows",
+    columns: "tableColumns",
+    values: "valuesOrNull",
+    left: "pointsOrNull",
+    top: "pointsOrNull",
+    width: "pointsOrNull",
+    height: "pointsOrNull",
+  },
 };
 
 const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
@@ -413,6 +482,27 @@ class Issues {
           `${key} is not a field here; leave it out.`,
         );
   }
+}
+
+/** A table cell's text: paragraphs go with \n; no other breaks. */
+function cellText(
+  value: unknown,
+  path: string,
+  issues: Issues,
+): string | undefined {
+  if (typeof value !== "string") {
+    issues.add(path, "invalid", "Cell text must be a string.");
+    return undefined;
+  }
+  if (/[\r\v\u2028\u2029]/.test(value)) {
+    issues.add(
+      path,
+      "line_break",
+      "Separate a cell's paragraphs with \\n only.",
+    );
+    return undefined;
+  }
+  return value;
 }
 
 function newText(
@@ -603,12 +693,65 @@ function field(
           row: field("index", item.row, `${itemPath}/row`, issues),
           column: field("index", item.column, `${itemPath}/column`, issues),
           old: field("old", item.old, `${itemPath}/old`, issues),
-          text: field("newText", item.text, `${itemPath}/text`, issues),
+          text: cellText(item.text, `${itemPath}/text`, issues),
         };
         return Object.values(cell).every((v) => v !== undefined)
           ? (cell as PowerPointCellChange)
           : undefined;
       });
+    case "tableAction":
+      if (
+        typeof value === "string" &&
+        (TABLE_ACTIONS as readonly string[]).includes(value)
+      )
+        return value;
+      issues.add(path, "invalid", `Give one of ${TABLE_ACTIONS.join(", ")}.`);
+      return undefined;
+    case "countOrNull":
+      if (typeof value === "number" && Number.isInteger(value) && value >= 1)
+        return value;
+      issues.add(path, "invalid", "Give an integer from 1, or null.");
+      return undefined;
+    case "tableRows":
+    case "tableColumns": {
+      const max = kind === "tableRows" ? MAX_TABLE_ROWS : MAX_TABLE_COLUMNS;
+      if (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 1 &&
+        value <= max
+      )
+        return value;
+      issues.add(path, "invalid", `Give an integer from 1 to ${max}.`);
+      return undefined;
+    }
+    case "valuesOrNull": {
+      if (!Array.isArray(value)) {
+        issues.add(
+          path,
+          "invalid",
+          "values is a list of lists of cell texts, or null.",
+        );
+        return undefined;
+      }
+      const rows = value.map((row, i) => {
+        if (!Array.isArray(row)) {
+          issues.add(
+            `${path}/${i}`,
+            "invalid",
+            "Each entry is a list of cell texts.",
+          );
+          return undefined;
+        }
+        const texts = row.map((cell, j) =>
+          cellText(cell, `${path}/${i}/${j}`, issues),
+        );
+        return texts.every((text) => text !== undefined)
+          ? (texts)
+          : undefined;
+      });
+      return rows.every((row) => row !== undefined) ? rows : undefined;
+    }
     case "fill":
       return list(value, path, issues, "fill", (item, itemPath) => {
         issues.unknownFields(item, ["key", "paragraphs"], itemPath);

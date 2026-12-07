@@ -1510,6 +1510,36 @@ msgstr "„{0}“ {place} hinzufügen (Layout {layout})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumns"
+msgstr "{count, plural, one {auf Folie {position} # Spalte vor Spalte {at} von „{name}“ einfügen} other {auf Folie {position} # Spalten vor Spalte {at} von „{name}“ einfügen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumnsEnd"
+msgstr "{count, plural, one {auf Folie {position} # Spalte am Ende von „{name}“ anfügen} other {auf Folie {position} # Spalten am Ende von „{name}“ anfügen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRows"
+msgstr "{count, plural, one {auf Folie {position} # Zeile über Zeile {at} von „{name}“ einfügen} other {auf Folie {position} # Zeilen über Zeile {at} von „{name}“ einfügen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRowsEnd"
+msgstr "{count, plural, one {auf Folie {position} # Zeile am Ende von „{name}“ anfügen} other {auf Folie {position} # Zeilen am Ende von „{name}“ anfügen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTable"
+msgstr "auf Folie {position} eine leere Tabelle mit {rows} × {columns} Zellen einfügen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTableNamed"
+msgstr "auf Folie {position} eine Tabelle mit {rows} × {columns} Zellen einfügen („{text}“, …)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr "eine Folie {place} hinzufügen (Layout {layout})"
 
@@ -1554,6 +1584,16 @@ msgstr "auf Folie {position} „{name}“ als dekorativ markieren"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.delete"
 msgstr "Folie {position} löschen („{0}“)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteColumns"
+msgstr "{count, plural, one {auf Folie {position} Spalte {columns} von „{name}“ löschen} other {auf Folie {position} Spalten {columns} von „{name}“ löschen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteRows"
+msgstr "{count, plural, one {auf Folie {position} Zeile {rows} von „{name}“ löschen} other {auf Folie {position} Zeilen {rows} von „{name}“ löschen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1720,6 +1760,11 @@ msgstr "auf Folie {position} „{what}“ mit {address} verlinken"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.mergeCells"
+msgstr "auf Folie {position} die Zellen in Zeilen {rows}, Spalten {columns} von „{name}“ verbinden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr "und {left} weitere"
 
@@ -1863,6 +1908,11 @@ msgstr "auf Folie {position} „{from}“ zu „{to}“ umschreiben"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
 msgstr "auf Folie {position} „{from}“ als „{to}“ auf Gliederungsebene {level} neu schreiben"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.splitCell"
+msgstr "auf Folie {position} die Zelle in Zeile {row}, Spalte {column} von „{name}“ in {rows} × {columns} Zellen teilen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
