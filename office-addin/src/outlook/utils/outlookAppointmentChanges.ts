@@ -93,12 +93,27 @@ const read = <T>(
 const sameLocation = (a: ItemLocation, b: ItemLocation) =>
   a.type === b.type && a.id.trim().toLowerCase() === b.id.trim().toLowerCase();
 
-/** The user's zone as Windows names it, for a new series without one. */
+/**
+ * The zones a pattern can name: Office.js's RecurrenceTimeZone, which lacks some Windows zones
+ * (Yukon, Volgograd, ...); the Windows names known here where Office.js has no list.
+ */
+function recurrenceZones(): ReadonlySet<string> {
+  const zones = (
+    globalThis.Office as
+      | { MailboxEnums?: { RecurrenceTimeZone?: Record<string, string> } }
+      | undefined
+  )?.MailboxEnums?.RecurrenceTimeZone;
+  return new Set(zones ? Object.values(zones) : Object.keys(WINDOWS_TO_IANA));
+}
+
+/** The user's zone as a pattern can name it, for a new series without one; else none. */
 function runtimeWindowsZone(): string | null {
   const iana = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones = recurrenceZones();
   return (
-    Object.entries(WINDOWS_TO_IANA).find(([, zone]) => zone === iana)?.[0] ??
-    null
+    Object.entries(WINDOWS_TO_IANA).find(
+      ([windows, zone]) => zone === iana && zones.has(windows),
+    )?.[0] ?? null
   );
 }
 
@@ -224,12 +239,12 @@ export async function appointmentSteps(
           "This is one occurrence of a series; Outlook lets add-ins change the pattern only on the whole series.",
       });
     const zone = recurrence.change.recurrence.timeZone;
-    if (zone && !(zone in WINDOWS_TO_IANA))
+    if (zone && !recurrenceZones().has(zone))
       issues.push({
         path: `${recurrence.path}/recurrence/timeZone`,
         code: "unknown_time_zone",
         message:
-          'Use a Windows time zone name such as "W. Europe Standard Time", or null for the series\' own zone.',
+          'Use a Windows time zone name Outlook offers for a series, such as "W. Europe Standard Time", or null for the series\' own zone.',
       });
     steps.push({
       kind: "recurrence",

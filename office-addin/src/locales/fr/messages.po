@@ -1648,6 +1648,11 @@ msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "Réponse ouverte dans Outlook."
 
 #. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedCheckFiles"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.replyOpenedWithoutFiles"

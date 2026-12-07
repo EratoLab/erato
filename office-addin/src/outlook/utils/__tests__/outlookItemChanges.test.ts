@@ -1,5 +1,13 @@
 import { i18n } from "@lingui/core";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   fakeAppointmentCompose,
@@ -16,6 +24,8 @@ import {
   uninstallMockMailbox,
 } from "../../../test/mocks/outlook/mailbox";
 import { itemChangesAvailable } from "../../hooks/useOutlookItemChangeTools";
+import { attachmentName } from "../outlookChatAttachments";
+import { ITEM_CALL_TIMEOUT_MS } from "../outlookItemAccess";
 import {
   OUTLOOK_APPLY_CALLS_KEY,
   createOutlookItemChangeApply,
@@ -26,6 +36,7 @@ import {
 } from "../outlookItemChangeCheck";
 import { parseOutlookItemChanges } from "../outlookItemChanges";
 import schema from "../outlookItemChanges.schema.json";
+import { createOutlookProposalExecutor } from "../outlookProposalApply";
 import {
   createAttachToReplyExecutor,
   openReplyWithStagedFiles,
@@ -628,6 +639,100 @@ describe("attachments", () => {
     expect(atob(item.attachments.added[1].base64)).toBe("A".repeat(300));
   });
 
+  it("ends a name the model gives in the file's own extension", async () => {
+    expect(attachmentName("Report v1.2", "report.pdf")).toBe("Report v1.2.pdf");
+    expect(attachmentName("Q3 figures.pdf", "q3.xlsx")).toBe(
+      "Q3 figures.pdf.xlsx",
+    );
+    expect(attachmentName("FINAL.PDF", "report.pdf")).toBe("FINAL.PDF");
+
+    const item = open(fakeMessageCompose());
+    const checked = await check({
+      changes: [
+        {
+          op: "add_attachments",
+          files: [{ fileId: "file-sheet", name: "Q3 figures.pdf" }],
+        },
+      ],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: { summary: "Attach: Q3 figures.pdf.xlsx (300 B)" },
+    });
+    await approve();
+    expect(item.attachments.added.map(({ name }) => name)).toEqual([
+      "Q3 figures.pdf.xlsx",
+    ]);
+  });
+
+  it("answers unconfirmed for a file Outlook did not confirm in time, as it may still land", async () => {
+    const item = open(fakeMessageCompose({ to: [DANA] }));
+    await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "cc",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+        { op: "add_attachments", files: [{ fileId: "file-report" }] },
+      ],
+    });
+    // The upload never answers, as on a slow link.
+    item.addFileAttachmentFromBase64Async.mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    try {
+      const pending = approve();
+      await vi.advanceTimersByTimeAsync(ITEM_CALL_TIMEOUT_MS * 8);
+
+      expect(await pending).toEqual({
+        ok: true,
+        result: {
+          status: "unconfirmed",
+          reason: "host_timeout",
+          steps: [
+            { step: "cc recipients", status: "applied" },
+            {
+              step: "attachment report.pdf",
+              status: "unconfirmed",
+              error: expect.stringContaining("timed out"),
+            },
+          ],
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops downloading once the files exceed what one change takes", async () => {
+    open(fakeMessageCompose());
+    const fetched: string[] = [];
+    const large: ChatFileDownloader = (fileId) => {
+      fetched.push(fileId);
+      return Promise.resolve({
+        ok: true,
+        file: { name: `${fileId}.pdf`, bytes: new Uint8Array(15_000_000) },
+      });
+    };
+    const result = await createOutlookItemChangeSubmission({
+      download: large,
+    })(
+      {
+        changes: [
+          {
+            op: "add_attachments",
+            files: [{ fileId: "a" }, { fileId: "b" }, { fileId: "c" }],
+          },
+        ],
+      },
+      context("call-1"),
+    );
+
+    expect(!result.ok && result.validationErrors?.[0]?.code).toBe(
+      "files_too_large",
+    );
+    expect(fetched).toEqual(["a", "b"]);
+  });
+
   it("writes the size on the card with the user's decimal mark", async () => {
     open(fakeMessageCompose());
     i18n.loadAndActivate({ locale: "de", messages: {} });
@@ -708,7 +813,7 @@ describe("files for a reply", () => {
 
     expect(
       await openReplyWithStagedFiles("outlook.reply", "Hi", false, "answer-7"),
-    ).toBe("opened");
+    ).toBe("opened_with_files");
     expect(item.opened).toEqual([
       {
         htmlBody: "Hi",
@@ -722,6 +827,40 @@ describe("files for a reply", () => {
       },
     ]);
     expect(stagedReplyAttachments("answer-7")).toEqual([]);
+  });
+
+  it("reports a reply opened with files as applied but unverified", async () => {
+    installMailboxRequirements("1.15");
+    const item = open(fakeMessageRead());
+    await attach(
+      { files: [{ fileId: "file-report" }] },
+      context("attach-1", "answer-7"),
+    );
+    const execute = createOutlookProposalExecutor("open_reply", () => ({
+      itemIdentity: () => "read-item-1",
+      message: (messageId) =>
+        messageId === "answer-7"
+          ? {
+              content: [
+                { content_type: "text", text: "```erato-email\nHi\n```" },
+              ],
+              artifact: undefined,
+              sendItemIdentity: "read-item-1",
+              latest: true,
+            }
+          : undefined,
+    }));
+
+    const answer = await execute(
+      { proposal_call_id: "p1", action: "outlook.reply", item_identity: null },
+      context("p1.apply", "answer-7"),
+    );
+
+    expect(answer).toEqual({
+      ok: true,
+      result: { status: "applied", reason: "files_unverified" },
+    });
+    expect(item.opened).toHaveLength(1);
   });
 
   it("opens the reply without the files where the host refuses them", async () => {
@@ -1011,6 +1150,50 @@ describe("appointment fields", () => {
       recurrenceProperties: { interval: 2, days: ["tue", "thu"] },
       recurrenceTimeZone: { name: "W. Europe Standard Time" },
     });
+  });
+
+  it("names only zones Office.js offers for a series, also for the user's own", async () => {
+    (
+      Office as unknown as {
+        MailboxEnums: { RecurrenceTimeZone?: Record<string, string> };
+      }
+    ).MailboxEnums.RecurrenceTimeZone = {
+      WEurope: "W. Europe Standard Time",
+    };
+    open(fakeAppointmentCompose());
+    const refused = await check({
+      changes: [
+        {
+          op: "set_recurrence",
+          recurrence: { ...WEEKLY, timeZone: "Volgograd Standard Time" },
+        },
+      ],
+    });
+    expect(!refused.ok && refused.validationErrors?.[0]?.code).toBe(
+      "unknown_time_zone",
+    );
+
+    const userZone = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({
+        timeZone: "Europe/Volgograd",
+      } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      const item = open(fakeAppointmentCompose());
+      const checked = await check(
+        {
+          changes: [
+            { op: "set_recurrence", recurrence: { ...WEEKLY, timeZone: null } },
+          ],
+        },
+        "call-2",
+      );
+      expect(checked.ok).toBe(true);
+      await approve("call-2");
+      expect(item.state.recurrence).not.toHaveProperty("recurrenceTimeZone");
+    } finally {
+      userZone.mockRestore();
+    }
   });
 
   it("refuses a pattern Office.js would refuse, and one on an occurrence", async () => {

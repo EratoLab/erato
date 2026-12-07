@@ -471,6 +471,19 @@ describe("OutlookEratoEmailRenderer — where Erato's proposed reply stands", ()
     );
   });
 
+  it("asks the user to check the files a reply opened with, as Outlook does not confirm them", () => {
+    show(
+      proposed({
+        status: "success",
+        output: { result: { status: "applied", reason: "files_unverified" } },
+      }),
+    );
+
+    expect(screen.getByTestId("outlook-proposal-status")).toHaveTextContent(
+      "Reply opened in Outlook. Check there that the files are attached.",
+    );
+  });
+
   it("names another open email as why no reply opened", () => {
     show(
       proposed({

@@ -99,6 +99,12 @@ function outlookProposalStatusText(
   }
   switch (state.result.status) {
     case "applied":
+      if (reply && state.result.reason === "files_unverified")
+        return t({
+          id: "officeAddin.outlook.proposal.replyOpenedCheckFiles",
+          message:
+            "Reply opened in Outlook. Check there that the files are attached.",
+        });
       return reply
         ? t({
             id: "officeAddin.outlook.proposal.replyOpened",

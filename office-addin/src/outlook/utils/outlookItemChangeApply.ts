@@ -19,7 +19,10 @@ import {
 } from "./outlookItemChangeCheck";
 import { createApplyCallMarkers } from "../../core/clientActions/applyCallMarkers";
 import { bytesToBase64 } from "../../utils/chatFile";
-import { callOfficeAsync } from "../../utils/officeAsync";
+import {
+  OfficeAsyncTimeoutError,
+  callOfficeAsync,
+} from "../../utils/officeAsync";
 
 import type { LiveOutlookItem } from "./outlookItemAccess";
 import type {
@@ -45,7 +48,8 @@ export type ItemChangeApplyStatus =
 
 export interface ItemChangeStepOutcome {
   step: string;
-  status: "applied" | "failed";
+  /** unconfirmed: Outlook did not answer in time, and the write may still land. */
+  status: "applied" | "failed" | "unconfirmed";
   error?: string;
 }
 
@@ -144,7 +148,8 @@ async function writeChange(
       } catch (error) {
         outcomes.push({
           step: stepName(step),
-          status: "failed",
+          status:
+            error instanceof OfficeAsyncTimeoutError ? "unconfirmed" : "failed",
           error: errorText(error),
         });
       }
@@ -152,6 +157,9 @@ async function writeChange(
   const applied = outcomes.filter((outcome) => outcome.status === "applied");
   if (applied.length === outcomes.length)
     return { status: "applied", steps: outcomes };
+  // A file Outlook is still uploading may land: the change must be looked at, not made again.
+  if (outcomes.some((outcome) => outcome.status === "unconfirmed"))
+    return { status: "unconfirmed", reason: "host_timeout", steps: outcomes };
   if (applied.length === 0)
     return { status: "failed", reason: "host_error", steps: outcomes };
   return { status: "partial", reason: "some_failed", steps: outcomes };

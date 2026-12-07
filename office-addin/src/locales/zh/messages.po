@@ -552,187 +552,187 @@ msgstr "正在加载 Office 加载项..."
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.add"
-msgstr ""
+msgstr "添加 {added}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.attach"
-msgstr ""
+msgstr "附加：{files}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.categories"
-msgstr ""
+msgstr "类别"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.day.day"
-msgstr ""
+msgstr "日"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.day.weekday"
-msgstr ""
+msgstr "工作日"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.day.weekendDay"
-msgstr ""
+msgstr "周末日"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.dayOfMonth"
-msgstr ""
+msgstr "{day} 日"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.bcc"
-msgstr ""
+msgstr "密件抄送"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.cc"
-msgstr ""
+msgstr "抄送"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.optional"
-msgstr ""
+msgstr "可选与会者"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.required"
-msgstr ""
+msgstr "必需与会者"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.to"
-msgstr ""
+msgstr "收件人"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.location"
-msgstr ""
+msgstr "地点：{location}（原为 {was}）"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.locations"
-msgstr ""
+msgstr "会议室和地点"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.none"
-msgstr ""
+msgstr "无"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.nthDay"
-msgstr ""
+msgstr "{week}{day}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.remove"
-msgstr ""
+msgstr "移除 {removed}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeat.daily"
-msgstr ""
+msgstr "{every, plural, =1 {每天} other {每 # 天}}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeat.monthly"
-msgstr ""
+msgstr "{every, plural, =1 {每月的{day}} other {每 # 个月的{day}}}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeat.weekday"
-msgstr ""
+msgstr "每个工作日"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeat.weekly"
-msgstr ""
+msgstr "{every, plural, =1 {每周的{days}} other {每 # 周的{days}}}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeat.yearly"
-msgstr ""
+msgstr "{every, plural, =1 {每年{month}的{day}} other {每 # 年{month}的{day}}}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeatsOpen"
-msgstr ""
+msgstr "重复：{repeats}，{time} 开始，持续 {minutes} 分钟，自 {from} 起，无结束日期{zone}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeatsUntil"
-msgstr ""
+msgstr "重复：{repeats}，{time} 开始，持续 {minutes} 分钟，从 {from} 到 {until}{zone}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.sensitivity"
-msgstr ""
+msgstr "敏感度：{value}（原为 {was}）"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.sensitivity.confidential"
-msgstr ""
+msgstr "机密"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.sensitivity.normal"
-msgstr ""
+msgstr "普通"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.sensitivity.personal"
-msgstr ""
+msgstr "个人"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.sensitivity.private"
-msgstr ""
+msgstr "私人"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.time"
-msgstr ""
+msgstr "时间：{when}（原为 {was}）"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.titleAppointment"
-msgstr ""
+msgstr "更改此约会"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.titleEmail"
-msgstr ""
+msgstr "更改此邮件"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.week.first"
-msgstr ""
+msgstr "第一个"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.week.fourth"
-msgstr ""
+msgstr "第四个"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.week.last"
-msgstr ""
+msgstr "最后一个"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.week.second"
-msgstr ""
+msgstr "第二个"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.week.third"
-msgstr ""
+msgstr "第三个"
 
 #. js-lingui-explicit-id
 #: src/outlook/hooks/useOutlookContextItems.tsx
@@ -1374,10 +1374,15 @@ msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "已在 Outlook 中打开回复。"
 
 #. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedCheckFiles"
+msgstr "已在 Outlook 中打开回复。请在那里检查文件是否已附加。"
+
+#. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.replyOpenedWithoutFiles"
-msgstr ""
+msgstr "已在 Outlook 中打开回复，但未附加文件。请在那里附加它们。"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookProposalStatus.tsx
@@ -1930,7 +1935,7 @@ msgstr "这将在 Outlook 中打开上面的约会。在您执行操作之前，
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
-msgstr ""
+msgstr "附件：{files}"
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookApprovalItemCard.tsx

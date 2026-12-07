@@ -921,7 +921,7 @@ msgstr "{every, plural, one {every week on {days}} other {every # weeks on {days
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.repeat.yearly"
-msgstr "{every, plural, one {every year on {day} {month}} other {every # years on {day} {month}}}"
+msgstr "{every, plural, one {every year on {day} of {month}} other {every # years on {day} of {month}}}"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
@@ -1646,6 +1646,11 @@ msgstr "No reply was opened."
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "Reply opened in Outlook."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedCheckFiles"
+msgstr "Reply opened in Outlook. Check there that the files are attached."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx

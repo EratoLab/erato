@@ -816,7 +816,7 @@ msgstr "Office-Add-in wird geladen..."
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.add"
-msgstr "hinzufügen: {added}"
+msgstr "{added} hinzufügen"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
@@ -896,7 +896,7 @@ msgstr "{week} {day}"
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.remove"
-msgstr "entfernen: {removed}"
+msgstr "{removed} entfernen"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
@@ -1646,6 +1646,11 @@ msgstr "Es wurde keine Antwort geöffnet."
 #: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.replyOpened"
 msgstr "Antwort in Outlook geöffnet."
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedCheckFiles"
+msgstr "Antwort in Outlook geöffnet. Prüfen Sie dort, ob die Dateien angehängt sind."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookEratoEmailRenderer.tsx

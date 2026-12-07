@@ -92,7 +92,10 @@ export async function fillOpenItemAttachments(
       const bytes = contentAsBase64(content);
       if (!bytes) continue;
       target.contentBytes = bytes;
-      target.contentType ||= FORMAT_TYPES[content.format];
+      // EWS can leave a file's type out; the MIME path took it from the part, here Outlook's
+      // listing names it (by extension).
+      target.contentType ||=
+        FORMAT_TYPES[content.format] ?? (match.contentType || undefined);
     } catch {
       // The caller's fallback reads it.
     }

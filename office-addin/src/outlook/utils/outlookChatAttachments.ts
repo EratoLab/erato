@@ -29,14 +29,19 @@ export type FetchedAttachments =
 
 const extensionOf = (name: string) => /\.[A-Za-z0-9]{1,10}$/.exec(name)?.[0];
 
-/** The name Outlook shows: the model's, keeping the file's extension, without path characters. */
+/**
+ * The name Outlook shows: the model's, ending in the file's own extension, without path characters.
+ * A name with a dot of its own ("Report v1.2") or another extension still gets the file's, so the
+ * name never hides what the file is.
+ */
 export function attachmentName(
   requested: string | null,
   original: string,
 ): string {
   const extension = extensionOf(original);
   let name = (requested ?? original).trim() || original;
-  if (extension && !extensionOf(name)) name += extension;
+  if (extension && !name.toLowerCase().endsWith(extension.toLowerCase()))
+    name += extension;
   name = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
   return name.length > MAX_ATTACHMENT_NAME_CHARS
     ? name.slice(name.length - MAX_ATTACHMENT_NAME_CHARS)
@@ -92,12 +97,14 @@ export async function fetchChatAttachments(
       name: attachmentName(file.name, result.file.name),
       bytes: result.file.bytes,
     });
+    // The rest need not be downloaded: the change is refused anyway.
+    if (total > MAX_ATTACHMENTS_TOTAL_BYTES) break;
   }
   if (issues.length === 0 && total > MAX_ATTACHMENTS_TOTAL_BYTES)
     issues.push({
       path: wanted[0]?.path ?? "",
       code: "files_too_large",
-      message: `The files add up to ${modelSize(total)}; at most ${modelSize(MAX_ATTACHMENTS_TOTAL_BYTES)} can be attached at once.`,
+      message: `The files add up to at least ${modelSize(total)}; at most ${modelSize(MAX_ATTACHMENTS_TOTAL_BYTES)} can be attached at once.`,
     });
   return issues.length > 0
     ? { ok: false, issues, terminal }

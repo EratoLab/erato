@@ -63,6 +63,30 @@ describe("fillOpenItemAttachments", () => {
     });
   });
 
+  it("takes a file's type from Outlook's listing when EWS left it out", async () => {
+    installMockMailbox().item = {
+      itemId: "m1",
+      attachments: [
+        { id: "att-1", name: "Budget.pdf", contentType: "application/pdf" },
+      ],
+      getAttachmentContentAsync: (
+        _id: string,
+        callback: (result: Office.AsyncResult<unknown>) => void,
+      ) =>
+        callback(createMockAsyncResult({ format: "base64", content: "JVBE" })),
+    };
+    const attachments: GraphAttachment[] = [
+      { id: "att-1", name: "Budget.pdf" },
+    ];
+
+    await fillOpenItemAttachments("m1", attachments);
+
+    expect(attachments[0]).toMatchObject({
+      contentBytes: "JVBE",
+      contentType: "application/pdf",
+    });
+  });
+
   it("reads nothing once stopped", async () => {
     const read = openItem(() => undefined);
     const stop = new AbortController();

@@ -221,9 +221,12 @@ export function createOutlookProposalExecutor(
             draft.isHtml,
             context.messageId,
           );
-          return opened === "opened"
-            ? { status: "applied" }
-            : { status: "partial", reason: "attachments_not_added" };
+          if (opened === "opened_without_files")
+            return { status: "partial", reason: "attachments_not_added" };
+          // Outlook shows a file it could not attach in the form only, if at all.
+          return opened === "opened_with_files"
+            ? { status: "applied", reason: "files_unverified" }
+            : { status: "applied" };
         } catch (error) {
           unmark();
           return {

@@ -110,13 +110,20 @@ export function createAttachToReplyExecutor({
       result: {
         status: "staged",
         files: files.map(({ name, bytes }) => ({ name, size: bytes.length })),
-        note: "Outlook attaches them when the reply this answer proposes opens. Nothing is sent.",
+        note: "Outlook attaches them when the reply this answer proposes opens. They replace any files named earlier for this reply. Nothing is sent.",
       },
     };
   };
 }
 
-export type ReplyOpenOutcome = "opened" | "opened_without_files";
+/**
+ * `opened_with_files`: Outlook took the files, but it reports a file it then fails to attach only
+ * in the form, if at all, so whether they are attached is not known here.
+ */
+export type ReplyOpenOutcome =
+  | "opened"
+  | "opened_with_files"
+  | "opened_without_files";
 
 /**
  * Opens the reply with the files staged for this answer. A host that refuses base64 files in a
@@ -141,7 +148,7 @@ export async function openReplyWithStagedFiles(
       files.map(({ name, bytes }) => ({ name, base64: bytesToBase64(bytes) })),
     );
     staged.delete(messageId!);
-    return "opened";
+    return "opened_with_files";
   } catch (error) {
     if (error instanceof ReplyBodyTooLargeError) throw error;
     await openReplyForm(action, content, isHtml);
