@@ -137,8 +137,11 @@ export interface AddMenuSection {
   /** Optional group label rendered above the items. */
   header?: React.ReactNode;
   items: AddMenuSectionItem[];
-  /** Placement relative to the Tools group. Defaults to "aboveTools". */
-  placement?: "aboveTools" | "belowTools";
+  /**
+   * Placement relative to the Tools group, or `first`, above the file
+   * sources. Defaults to "aboveTools".
+   */
+  placement?: "first" | "aboveTools" | "belowTools";
   /**
    * Shows the section as one row, its header plus `summary` (e.g. the current
    * choice), that opens its items as a page of the same menu with a back row,
@@ -617,6 +620,13 @@ export function ChatInputAddMenu({
   // host actually supplies.
   const blocks: { key: string; node: React.ReactNode; empty?: boolean }[] = [];
 
+  for (const section of extraSections.filter((s) => s.placement === "first")) {
+    blocks.push({
+      key: `extra-${section.id}`,
+      node: renderExtraSection(section),
+    });
+  }
+
   if (hasFileSources) {
     blocks.push({
       key: "file-sources",
@@ -647,8 +657,8 @@ export function ChatInputAddMenu({
 
   for (const section of extraSections.filter(
     // Default placement is "aboveTools", so everything that isn't explicitly
-    // "belowTools" renders here.
-    (s) => s.placement !== "belowTools",
+    // "first" or "belowTools" renders here.
+    (s) => s.placement !== "first" && s.placement !== "belowTools",
   )) {
     blocks.push({
       key: `extra-${section.id}`,
