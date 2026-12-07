@@ -2017,6 +2017,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.formatStays"
 msgstr ""
 

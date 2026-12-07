@@ -198,6 +198,11 @@ export function powerpointWarningText(
         id: "officeAddin.powerpoint.changes.warning.replaceLosses",
         message: `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`,
       });
+    case "copy_losses":
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.copyLosses",
+        message: `Slide ${position}: the copy may lack the slide's speaker notes and comments.`,
+      });
     case "layout_leaves_text":
       return t({
         id: "officeAddin.powerpoint.changes.warning.layoutLeavesText",
@@ -909,6 +914,7 @@ const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 const GOES = new Set(["delete_slide", "replace_slide"]);
 const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   replace_losses: 0,
+  copy_losses: 0,
   overlap: 1,
   keep_out: 1,
   link_removed: 2,

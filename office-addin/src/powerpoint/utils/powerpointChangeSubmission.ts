@@ -79,6 +79,8 @@ export function powerpointModelWarning(
   switch (warning.kind) {
     case "replace_losses":
       return `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`;
+    case "copy_losses":
+      return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
     case "mixed_format":
@@ -415,6 +417,10 @@ export function createPowerPointSubmissionExecutor({
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides, flags } = validated;
+    if (!support.exportKeepsNotes)
+      for (const op of ops)
+        if (op.op === "duplicate_slide")
+          warnings.push({ kind: "copy_losses", slideId: op.slideId });
     // The layouts slides keep from their file are known only now; their analyses serve the checks.
     const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
     if (mapped.some((id) => !analyses.has(id)))

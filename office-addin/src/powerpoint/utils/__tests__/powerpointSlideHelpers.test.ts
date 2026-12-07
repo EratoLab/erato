@@ -96,6 +96,10 @@ describe("duplicate_slide", () => {
       "Change 2 slides: copy slide 2 (“Revenue”) after slide 4; copy slide 3 (“Order intake”) right after it.",
     );
     expect(receipt.undo_steps).toBe(2);
+    expect(receipt.warnings).toEqual([
+      "Slide 2: the copy may lack the slide's speaker notes and comments.",
+      "Slide 3: the copy may lack the slide's speaker notes and comments.",
+    ]);
     expect(host.exports).toBe(2);
     expect(host.inserts.map((insert) => insert.options)).toEqual([
       { formatting: "UseDestinationTheme", targetSlideId: S4 },
@@ -140,6 +144,25 @@ describe("duplicate_slide", () => {
       { op: "delete_slide", slideId: S2 },
     ]);
     expect(issueCodes(answer)).toEqual([["/changes/1", "conflict"]]);
+  });
+
+  it("refuses a copy of a slide the same call edits, which the copy would lack", async () => {
+    const { answer } = await submitChange(agendaDeck(), [
+      {
+        op: "replace_text",
+        slideId: S3,
+        shapeId: "2",
+        find: "Order intake",
+        replace: "Orders",
+        occurrence: null,
+      },
+      { op: "duplicate_slide", slideId: S3, afterSlideId: S4 },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/1", "conflict"]]);
+    expect(
+      (answer as { validationErrors: { message: string }[] })
+        .validationErrors[0].message,
+    ).toContain("copy the slide in a call of its own");
   });
 });
 

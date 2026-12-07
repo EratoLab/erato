@@ -2017,6 +2017,11 @@ msgstr "on slide {position} remove the link from “{what}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr "Slide {position}: the copy may lack the slide's speaker notes and comments."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.formatStays"
 msgstr "Slide {position}: the moved paragraphs of “{shape}” take the formatting of the places they move to."
 

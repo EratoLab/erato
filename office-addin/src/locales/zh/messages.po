@@ -1743,6 +1743,11 @@ msgstr "移除第 {position} 张幻灯片上“{what}”的链接"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr "第 {position} 张幻灯片：副本可能缺少该幻灯片的演讲者备注和批注。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.formatStays"
 msgstr "第 {position} 张幻灯片：“{shape}”中移动的段落将采用目标位置的格式。"
 

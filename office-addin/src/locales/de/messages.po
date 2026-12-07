@@ -2017,6 +2017,11 @@ msgstr "auf Folie {position} den Link von „{what}“ entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr "Folie {position}: Der Kopie fehlen möglicherweise die Sprechernotizen und Kommentare der Folie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.formatStays"
 msgstr "Folie {position}: Die verschobenen Absätze von „{shape}“ übernehmen die Formatierung der Stellen, an die sie rücken."
 
