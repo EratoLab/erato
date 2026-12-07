@@ -123,7 +123,9 @@ const clip = (text: string) =>
     : text;
 
 /** A call whose every change is a flag stages nothing: the flags come back for the model to name. */
-function nothingWritable(flags: readonly PowerPointFlag[]): ClientToolExecutionResult {
+function nothingWritable(
+  flags: readonly PowerPointFlag[],
+): ClientToolExecutionResult {
   return {
     ok: false,
     error:
