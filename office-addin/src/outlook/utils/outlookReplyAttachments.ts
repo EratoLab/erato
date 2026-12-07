@@ -9,23 +9,29 @@ import {
 } from "./outlookItemAccess";
 import { parseReplyAttachments } from "./outlookItemChanges";
 import { ReplyBodyTooLargeError, openReplyForm } from "./outlookReadReply";
+import { stageWithinBudget } from "../../core/clientActions/stagingBudget";
 import { bytesToBase64 } from "../../utils/chatFile";
 
 import type { OutlookEmailClientAction } from "./outlookClientActions";
 import type { LiveOutlookItem } from "./outlookItemAccess";
-import type { ReplyFormFile } from "./outlookReadReply";
 import type { ChatFileDownloader } from "../../utils/chatFile";
 import type { ClientToolExecutor } from "@erato/frontend/library";
 
 /** Model-facing name: frozen once a configuration package references it. */
 export const OUTLOOK_ATTACH_TO_REPLY_TOOL = "outlook_attach_to_reply";
 
-export interface ReplyAttachment extends ReplyFormFile {
-  size: number;
+interface StagedReplyFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+interface StagedReply {
+  item: object;
+  files: StagedReplyFile[];
 }
 
 const MAX_STAGED = 16;
-const staged = new Map<string, { item: object; files: ReplyAttachment[] }>();
+const staged = new Map<string, StagedReply>();
 
 export const resetReplyAttachmentsForTests = () => staged.clear();
 
@@ -34,13 +40,23 @@ export function replyAttachmentsAvailable(): boolean {
   return liveOutlookItem()?.kind === "message_read" && mailboxSupports("1.15");
 }
 
+function stagedFiles(
+  messageId: string | undefined,
+  openItem: unknown = globalThis.Office?.context?.mailbox?.item,
+): StagedReplyFile[] {
+  const entry = messageId ? staged.get(messageId) : undefined;
+  return entry && sameOutlookItem(entry.item, openItem) ? entry.files : [];
+}
+
 /** The files staged for the reply an answer opens, while the email they were staged on is open. */
 export function stagedReplyAttachments(
   messageId: string | undefined,
-  openItem: unknown = globalThis.Office?.context?.mailbox?.item,
-): ReplyAttachment[] {
-  const entry = messageId ? staged.get(messageId) : undefined;
-  return entry && sameOutlookItem(entry.item, openItem) ? entry.files : [];
+  openItem?: unknown,
+): { name: string; size: number }[] {
+  return stagedFiles(messageId, openItem).map(({ name, bytes }) => ({
+    name,
+    size: bytes.length,
+  }));
 }
 
 /**
@@ -81,19 +97,19 @@ export function createAttachToReplyExecutor({
         error: "Nothing was attached.",
         validationErrors: fetched.issues,
       };
-    const files = fetched.files.map(({ name, bytes }) => ({
-      name,
-      base64: bytesToBase64(bytes),
-      size: bytes.length,
-    }));
-    staged.delete(context.messageId);
-    staged.set(context.messageId, { item: open.item, files });
-    while (staged.size > MAX_STAGED) staged.delete(staged.keys().next().value!);
+    const files = fetched.files.map(({ name, bytes }) => ({ name, bytes }));
+    stageWithinBudget(
+      staged,
+      context.messageId,
+      { item: open.item, files },
+      MAX_STAGED,
+      (entry) => entry.files.reduce((sum, file) => sum + file.bytes.length, 0),
+    );
     return {
       ok: true,
       result: {
         status: "staged",
-        files: files.map(({ name, size }) => ({ name, size })),
+        files: files.map(({ name, bytes }) => ({ name, size: bytes.length })),
         note: "Outlook attaches them when the reply this answer proposes opens. Nothing is sent.",
       },
     };
@@ -112,13 +128,18 @@ export async function openReplyWithStagedFiles(
   isHtml: boolean,
   messageId: string | undefined,
 ): Promise<ReplyOpenOutcome> {
-  const files = stagedReplyAttachments(messageId);
+  const files = stagedFiles(messageId);
   if (files.length === 0) {
     await openReplyForm(action, content, isHtml);
     return "opened";
   }
   try {
-    await openReplyForm(action, content, isHtml, files);
+    await openReplyForm(
+      action,
+      content,
+      isHtml,
+      files.map(({ name, bytes }) => ({ name, base64: bytesToBase64(bytes) })),
+    );
     staged.delete(messageId!);
     return "opened";
   } catch (error) {

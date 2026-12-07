@@ -29,6 +29,7 @@ import {
   isAppointmentChange,
   parseOutlookItemChanges,
 } from "./outlookItemChanges";
+import { stageWithinBudget } from "../../core/clientActions/stagingBudget";
 
 import type { AppointmentStep } from "./outlookAppointmentChanges";
 import type {
@@ -88,10 +89,14 @@ export const forgetStagedItemChange = (callId: string) =>
   void staged.delete(callId);
 export const resetStagedItemChangesForTests = () => staged.clear();
 
+const stagedBytes = ({ steps }: StagedItemChange) =>
+  steps.reduce(
+    (sum, step) => sum + (step.kind === "attachment" ? step.bytes.length : 0),
+    0,
+  );
+
 function stage(change: StagedItemChange): void {
-  staged.delete(change.callId);
-  staged.set(change.callId, change);
-  while (staged.size > MAX_STAGED) staged.delete(staged.keys().next().value!);
+  stageWithinBudget(staged, change.callId, change, MAX_STAGED, stagedBytes);
 }
 
 type Recovery = "repair_arguments" | "read_current_context" | "cannot_continue";
