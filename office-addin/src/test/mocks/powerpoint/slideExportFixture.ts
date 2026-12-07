@@ -128,8 +128,8 @@ export function chartWorkbook(chart: FixtureChart): Uint8Array {
         const value = s.values[k];
         const ref = `${column(i + 1)}${r}`;
         if (i === chart.formulaSeries)
-          return `<c r="${ref}" s="1"><f>B${r}*2</f><v>${value ?? 0}</v></c>`;
-        return value === null ? "" : `<c r="${ref}" s="1"><v>${value}</v></c>`;
+          return `<c r="${ref}"><f>B${r}*2</f><v>${value ?? 0}</v></c>`;
+        return value === null ? "" : `<c r="${ref}"><v>${value}</v></c>`;
       }),
     ];
     rows.push(`<row r="${r}">${cells.join("")}</row>`);
