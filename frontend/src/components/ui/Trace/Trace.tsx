@@ -144,6 +144,7 @@ function liveActivityLabel(
   waitingCall: WaitingCall | undefined,
   latest: LogicalStep | undefined,
   latestLine: string | undefined,
+  maskReasoningText: boolean,
 ): { label: string; detail?: string } | undefined {
   if (
     waitingCall &&
@@ -178,6 +179,10 @@ function liveActivityLabel(
   }
   return {
     label: t({ id: "trace.thinking.placeholder", message: "Thinking…" }),
+    detail:
+      latest?.kind === "reasoning" && !maskReasoningText
+        ? latest.segment.title
+        : undefined,
   };
 }
 
@@ -306,11 +311,8 @@ export const Trace = ({
   const isTraceActive = isStreaming && !hasLaterContent;
   const collapsible = !(isStreaming && display === "detailed");
   const summary = useMemo(
-    () =>
-      collapsible && !isTraceActive
-        ? summarizeSteps(rows, toolDecisions)
-        : undefined,
-    [collapsible, isTraceActive, rows, toolDecisions],
+    () => (collapsible ? summarizeSteps(rows, toolDecisions) : undefined),
+    [collapsible, rows, toolDecisions],
   );
   const latest =
     collapsible && isTraceActive ? latestRunningStep(logicalSteps) : undefined;
@@ -335,7 +337,8 @@ export const Trace = ({
       waitingCall={waitingCall}
     />
   );
-  if (!collapsible) return timeline;
+  // A single live step stays open; the stretch folds once a second joins it.
+  if (!collapsible || (isTraceActive && rows.length < 2)) return timeline;
 
   const live = isStreaming
     ? liveActivityLabel(
@@ -344,6 +347,7 @@ export const Trace = ({
         waitingCall,
         latest,
         latestLine,
+        maskReasoningText,
       )
     : undefined;
   return (

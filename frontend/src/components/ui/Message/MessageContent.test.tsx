@@ -774,7 +774,8 @@ describe("MessageContent", () => {
         </ThemeProvider>
       );
       const reasoning = reasoningContent("Private reasoning");
-      const { rerender } = render(view([reasoning]));
+      const first = { ...toolUseContent({}), tool_call_id: "first" };
+      const { rerender } = render(view([reasoning, first]));
       const header = screen.getByRole("button", {
         name: "Thinking…",
         expanded: false,
@@ -782,7 +783,7 @@ describe("MessageContent", () => {
       header.focus();
       await act(() => userEvent.keyboard("{Enter}"));
       expect(header).toHaveAttribute("aria-expanded", "true");
-      rerender(view([reasoningContent("Private reasoning continued")]));
+      rerender(view([reasoningContent("Private reasoning continued"), first]));
       expect(header).toHaveAttribute("aria-expanded", "true");
       expect(screen.queryByText(/Private reasoning/)).toBeNull();
 
@@ -824,6 +825,7 @@ describe("MessageContent", () => {
           ...calls,
           answer,
           reasoningContent("More private reasoning"),
+          { ...toolUseContent({}), tool_call_id: "after" },
         ]),
       );
       expect(header).toHaveAccessibleName(
@@ -4049,12 +4051,13 @@ describe("one trace per visible boundary", () => {
         </ThemeProvider>
       </I18nProvider>
     );
-    const { rerender } = render(view([settled("a")]));
+    const { rerender } = render(view([settled("z"), settled("a")]));
     const header = screen.getAllByRole("button")[0];
 
-    rerender(view([settled("a"), request("b"), allowed("b")]));
+    rerender(view([settled("z"), settled("a"), request("b"), allowed("b")]));
     rerender(
       view([
+        settled("z"),
         settled("a"),
         request("b"),
         allowed("b"),
@@ -4067,6 +4070,7 @@ describe("one trace per visible boundary", () => {
     // so the card stays until then and the stretches join after it.
     rerender(
       view([
+        settled("z"),
         settled("a"),
         request("b"),
         allowed("b"),
