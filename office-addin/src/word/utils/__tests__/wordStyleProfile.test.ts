@@ -40,7 +40,7 @@ describe("the author style profile", () => {
     const snapshot = captureWordAuthoringSnapshot(ooxml, "d", "Off", true);
     const line = wordStyleProfile(snapshot);
     expect(line).toBe(
-      'Style: German (de-DE). Headings: typed "1" / "1.1", sentence case, no period, 2 words. Sentences: ~15 words. Numbers: "81,1 Mio. EUR", "5,1 %". Dates: "30.09.2026". Lists: "–" bullets, 1 level, items without period. Terms: „Gesellschaft“.',
+      'Style: German (de-DE). Headings: typed "1<space>" / "1.1<space>", sentence case, no period, 2 words. Sentences: ~15 words. Numbers: "81,1 Mio. EUR", "5,1 %". Dates: "30.09.2026". Lists: "–" bullets, 1 level, 8 words, items without period, "Label: text". Terms: „Gesellschaft“. Tone: impersonal.',
     );
     expect(estimateWordTokens(line)).toBeLessThanOrEqual(
       WORD_STYLE_PROFILE_MAX_TOKENS,
@@ -111,6 +111,7 @@ describe("the author style profile", () => {
       pattern: '"(a)"',
       levels: 2,
       ending: 'end with ";", last but one "; and"',
+      words: [2, 7],
     });
     expect(data.terms).toEqual(["Customer", "Supplier", "Business Day"]);
     expect(data.numbers).toMatchObject({
@@ -119,6 +120,59 @@ describe("the author style profile", () => {
       thousands: ",",
     });
     expect(data.dates).toEqual(['"14 January 2027"']);
+  });
+
+  it("carries the benchmark profile's signals: what follows a typed number, tone, 'shall', figures in words, item lengths and labels", () => {
+    const clause = (number: string, text: string) => para(`${number}\t${text}`);
+    const contract = partsSnapshot({
+      lang: "en-GB",
+      body: [
+        headingP("1. SCOPE"),
+        clause(
+          "1.1",
+          "The Supplier shall provide the services within thirty (30) days of the order.",
+        ),
+        clause(
+          "1.2",
+          "The Customer shall pay each invoice within ten (10) Business Days.",
+        ),
+        clause(
+          "1.3",
+          "Either party shall give sixty (60) days' notice, and the Supplier shall keep records.",
+        ),
+        headingP("2. TERM"),
+        clause("2.1", "This agreement shall run for one year."),
+      ].join(""),
+    });
+    const terms = wordStyleProfileData(contract);
+    expect(terms.headings?.numbering).toBe('typed "1.<space>"');
+    expect(terms.clauses).toBe('"1.1<TAB>"');
+    expect(terms.numbers?.inWords).toBe('"thirty (30)"');
+    expect(terms.tone).toEqual({ person: "impersonal", shall: true });
+    expect(wordStyleProfile(contract)).toContain('Clauses: typed "1.1<TAB>".');
+    expect(wordStyleProfile(contract)).toMatch(/Tone: impersonal, "shall"\.$/);
+
+    const report = partsSnapshot({
+      body: [
+        headingP("1 Überblick"),
+        para(
+          "Wir haben unsere Ziele erreicht, und unsere Kunden blieben uns treu.",
+        ),
+        headingP("2.1 Umsatz", 2),
+        para("• Umsatz: stieg im dritten Quartal deutlich"),
+        para("• Kosten: nahmen moderat zu"),
+        para(
+          "• Marge: verbesserte sich auf breiter Front im Vergleich zum Vorjahr",
+        ),
+      ].join(""),
+    });
+    const style = wordStyleProfileData(report);
+    expect(style.headings?.numbering).toBe('typed "1<space>" / "2.1<space>"');
+    expect(style.tone).toEqual({ person: "first person", shall: false });
+    expect(style.lists).toMatchObject({ words: [4, 10], label: true });
+    expect(wordStyleProfile(report)).toContain(
+      'Lists: "•" bullets, 1 level, 4–10 words, items without period, "Label: text".',
+    );
   });
 
   it("takes no defined term that is markup or a sentence", () => {

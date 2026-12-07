@@ -35,12 +35,20 @@ import {
 import { wordReadFreshness } from "./wordReadFreshness";
 import {
   enableWordReadParts,
+  noteWordBodyCapture,
+  noteWordCompleteReadWithoutParts,
+  wordBodyCaptureReason,
+  wordCompleteReadPartsNote,
   wordReadPartsOn,
   wordSnapshotParts,
 } from "./wordReadParts";
 import { captureWordDocumentForRequest } from "./wordRequestCapture";
 import { readWordSection } from "./wordSectionRead";
-import { wordStyleProfile, wordStyleProfileForRead } from "./wordStyleProfile";
+import {
+  keepWordStyleProfile,
+  wordStyleProfile,
+  wordStyleProfileForRead,
+} from "./wordStyleProfile";
 import { readWordTableCell } from "./wordTableCellRead";
 import { readWordTargets } from "./wordTargetRead";
 
@@ -113,6 +121,10 @@ interface WordSuccessor {
   budgetFor?: WordReadBudgetFor;
   /** The copy's reads list its parts, as the answer's first copy did. */
   readParts?: boolean;
+  /** Word for the web withheld the first copy's file: the later copy lacks parts for that reason. */
+  packageBlocked?: boolean;
+  /** The first copy's style profile: later copies hold the model's own edits. */
+  styleProfile?: string;
 }
 
 /** The paragraphs a request's copy numbers now; null until a changed document is read again. */
@@ -162,6 +174,8 @@ export class WordDocumentReadSession {
   private completeBudget?: Promise<string | undefined>;
   private budgetFor?: WordReadBudgetFor;
   private readParts = false;
+  /** The package advertises read_parts; kept across requests for a copy reserved after a reload. */
+  private readPartsAdvertised = false;
   private successor: WordSuccessor | null = null;
   private successorCapture?: Promise<boolean>;
   /** Copies of this answer an applied change used, by token, with the message they belong to. */
@@ -219,6 +233,11 @@ export class WordDocumentReadSession {
   get readAccess(): WordReadAccess {
     return this.access;
   }
+  /** What the pane's package advertises: a copy reserved for an answer whose own copy is gone (the
+   * pane reloaded) lists its parts when the package asks for them. */
+  advertiseReadParts(on: boolean): void {
+    this.readPartsAdvertised = on;
+  }
   /**
    * After an apply: the copy it used is void, and the next read of this answer takes a new one.
    * Nothing is read from Word now; an answer that ends here never reads again. Image assets and
@@ -255,6 +274,17 @@ export class WordDocumentReadSession {
     if (earlier) this.replaced.set(earlier.token, request.messageId);
     this.drafts.clear();
     const assetsFrom = own ?? earlier;
+    const readParts = own
+      ? this.readParts
+      : (earlier?.readParts ?? (this.readParts || this.readPartsAdvertised));
+    const styleProfile = own
+      ? this.readParts
+        ? wordStyleProfile(own)
+        : undefined
+      : earlier?.styleProfile;
+    const packageBlocked = own
+      ? wordBodyCaptureReason(own) === "package-blocked"
+      : earlier?.packageBlocked;
     this.successor = {
       token,
       chatId: request.chatId,
@@ -273,7 +303,9 @@ export class WordDocumentReadSession {
         (own ? this.budgetFor : undefined) ??
         earlier?.budgetFor ??
         request.budgetFor,
-      readParts: own ? this.readParts : (earlier?.readParts ?? this.readParts),
+      readParts,
+      ...(styleProfile !== undefined ? { styleProfile } : {}),
+      ...(packageBlocked ? { packageBlocked } : {}),
     };
     this.successorCapture = undefined;
     this.notify();
@@ -325,6 +357,11 @@ export class WordDocumentReadSession {
     }
     const { snapshot, capture } = taken;
     snapshot.token = successor.token;
+    // The host's reason outlasts the apply: Word for the web still withholds the file.
+    if (successor.packageBlocked && !snapshot.fullDocument)
+      noteWordBodyCapture(snapshot, "package-blocked");
+    if (successor.styleProfile !== undefined)
+      keepWordStyleProfile(snapshot, successor.styleProfile);
     if (!snapshot.issue) {
       snapshot.assets ??= successor.assets ?? captured?.assets;
       snapshot.imageAssetIssues ??=
@@ -464,62 +501,18 @@ export class WordDocumentReadSession {
     snapshot.readScopes = new Map();
     snapshot.readToken = undefined;
     snapshot.ownerMessageId = undefined;
-    // Measured with the parts: what a read sends must fit its limits.
+    // The limits hold for what today's read sends; the parts go along only where they fit, so a
+    // package that asks for them never takes the complete read away.
     const parts = this.readParts ? wordSnapshotParts(snapshot) : undefined;
-    const records: WordReadRecord[] = [
-      ...snapshot.blocks
-        .map(wordReadableSourceBlock)
-        .map(wordReadRecord)
-        .map((record) => {
-          const holds = parts?.holds.get(record.ref);
-          return holds ? { ...record, holds } : record;
-        }),
-      ...(snapshot.fullDocument
-        ? (snapshot.stories ?? []).map(
-            ({ xml, part: _part, nativeId: _nativeId, ...story }) => ({
-              ref: `story_${story.id}`,
-              type: "story" as const,
-              protected: false,
-              text: story.text,
-              runs: undefined,
-              ...parts?.stories.get(story.id),
-              structure: {
-                story,
-                ...wordReadableStoryDetails(xml, `story_${story.id}`),
-              },
-            }),
-          )
-        : []),
-      ...(snapshot.fullDocument && snapshot.sections?.length
-        ? [
-            {
-              ref: "document_sections",
-              type: "sections" as const,
-              protected: false,
-              text: "",
-              runs: undefined,
-              structure: {
-                sections: snapshot.sections.map(
-                  ({ xml: _xml, ...section }) => section,
-                ),
-              } as Record<string, unknown>,
-            },
-          ]
-        : []),
-    ];
-    if (
-      new TextEncoder().encode(JSON.stringify(records)).length >
-      MAX_SOURCE_BYTES
-    )
+    let layout = wordCompleteReadLayout(snapshot, parts);
+    if (parts && layout.tooLarge) {
+      const plain = wordCompleteReadLayout(snapshot, undefined);
+      if (!plain.tooLarge) noteWordCompleteReadWithoutParts(snapshot);
+      layout = plain;
+    }
+    const { pages } = layout;
+    if (layout.tooLarge || wordStyleNamesBytes(snapshot.styles) > 16384)
       snapshot.completeReadIssue = "too-large";
-    const fragments = records.flatMap(wordReadFragments);
-    const starts = wordReadPageStarts(fragments.map(wordReadJsonBytes));
-    const pages: WordReadFragment[][] = starts.length
-      ? starts.map((start, k) => fragments.slice(start, starts[k + 1]))
-      : [[]];
-    if (wordStyleNamesBytes(snapshot.styles) > 16384)
-      snapshot.completeReadIssue = "too-large";
-    if (pages.length > MAX_PAGES) snapshot.completeReadIssue = "too-large";
     this.session = {
       snapshot,
       pages,
@@ -734,7 +727,12 @@ export class WordDocumentReadSession {
   private partsHeader(snapshot: WordAuthoringSnapshot): Record<string, string> {
     if (!wordReadPartsOn(snapshot)) return {};
     const profile = wordStyleProfile(snapshot);
-    const note = wordSnapshotParts(snapshot).note;
+    const note = [
+      wordSnapshotParts(snapshot).note,
+      wordCompleteReadPartsNote(snapshot),
+    ]
+      .filter(Boolean)
+      .join(" ");
     return {
       ...(profile ? { styleProfile: profile } : {}),
       ...(note ? { partsNote: note } : {}),
@@ -936,6 +934,65 @@ export class WordDocumentReadSession {
       },
     };
   }
+}
+
+/** The complete read's pages, with the parts or without, and whether they exceed its limits. */
+function wordCompleteReadLayout(
+  snapshot: WordAuthoringSnapshot,
+  parts: ReturnType<typeof wordSnapshotParts> | undefined,
+): { pages: WordReadFragment[][]; tooLarge: boolean } {
+  const records: WordReadRecord[] = [
+    ...snapshot.blocks
+      .map(wordReadableSourceBlock)
+      .map(wordReadRecord)
+      .map((record) => {
+        const holds = parts?.holds.get(record.ref);
+        return holds ? { ...record, holds } : record;
+      }),
+    ...(snapshot.fullDocument
+      ? (snapshot.stories ?? []).map(
+          ({ xml, part: _part, nativeId: _nativeId, ...story }) => ({
+            ref: `story_${story.id}`,
+            type: "story" as const,
+            protected: false,
+            text: story.text,
+            runs: undefined,
+            ...parts?.stories.get(story.id),
+            structure: {
+              story,
+              ...wordReadableStoryDetails(xml, `story_${story.id}`),
+            },
+          }),
+        )
+      : []),
+    ...(snapshot.fullDocument && snapshot.sections?.length
+      ? [
+          {
+            ref: "document_sections",
+            type: "sections" as const,
+            protected: false,
+            text: "",
+            runs: undefined,
+            structure: {
+              sections: snapshot.sections.map(
+                ({ xml: _xml, ...section }) => section,
+              ),
+            } as Record<string, unknown>,
+          },
+        ]
+      : []),
+  ];
+  const fragments = records.flatMap(wordReadFragments);
+  const starts = wordReadPageStarts(fragments.map(wordReadJsonBytes));
+  const pages: WordReadFragment[][] = starts.length
+    ? starts.map((start, k) => fragments.slice(start, starts[k + 1]))
+    : [[]];
+  return {
+    pages,
+    tooLarge:
+      new TextEncoder().encode(JSON.stringify(records)).length >
+        MAX_SOURCE_BYTES || pages.length > MAX_PAGES,
+  };
 }
 
 export const wordDocumentReadSession = new WordDocumentReadSession();

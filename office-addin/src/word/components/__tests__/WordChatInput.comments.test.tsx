@@ -195,6 +195,7 @@ vi.mock("../../utils/wordDocumentReadTool", () => ({
   WORD_READ_TOOL: "read_document_blocks",
   wordDocumentReadSession: {
     activate: vi.fn(),
+    advertiseReadParts: vi.fn(),
     clear: vi.fn(),
     followCopies: () => () => {},
   },

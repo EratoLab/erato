@@ -7,8 +7,6 @@ import {
 import { wordAuthoringContract } from "./wordAuthoringContract";
 import { wordReadableSourceBlock } from "./wordAuthoringReadData";
 import { wordReadableStoryDetails } from "./wordFieldTypes";
-import { wordReadPartsOn, wordSnapshotParts } from "./wordReadParts";
-import { wordStyleProfile } from "./wordStyleProfile";
 
 import type { TokenUsageRequest } from "@erato/frontend/library";
 import type { WordAuthoringSnapshot } from "@erato/frontend/word-review";
@@ -42,27 +40,18 @@ export async function checkWordAuthoringBudget(
       issue: "budget-unavailable",
       details: ["estimate-invalid"],
     };
-  // The read lists parts where the package asks for them; the estimate counts what it sends.
-  const parts =
-    complete && snapshot && wordReadPartsOn(snapshot)
-      ? wordSnapshotParts(snapshot)
-      : undefined;
+  // Today's read, also where the package asks for parts: the parts are a few per cent of it, the
+  // estimate counts the source three times, and they must never take a complete read away.
   const source =
     complete && snapshot
       ? JSON.stringify({
           contract: wordAuthoringContract(),
           styles: snapshot.styles,
-          ...(parts ? { styleProfile: wordStyleProfile(snapshot) } : {}),
-          blocks: snapshot.blocks.map((block) => {
-            const readable = wordReadableSourceBlock(block);
-            const holds = parts?.holds.get(block.ref);
-            return holds ? { ...readable, holds } : readable;
-          }),
+          blocks: snapshot.blocks.map(wordReadableSourceBlock),
           stories: snapshot.fullDocument
             ? snapshot.stories?.map(
                 ({ xml, part: _part, nativeId: _nativeId, ...s }) => ({
                   ...s,
-                  ...parts?.stories.get(s.id),
                   ...wordReadableStoryDetails(xml, `story_${s.id}`),
                 }),
               )

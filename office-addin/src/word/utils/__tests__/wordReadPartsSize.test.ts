@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   fictiveReportPackageXml,
+  noteHeavyPackageXml,
   onPlatform,
 } from "../../../test/mocks/word/partsFixtures";
 import {
@@ -189,10 +190,25 @@ describe("what the parts cost on fictive reports", () => {
       expect(excerptParts.document_text).toMatch(/\[parts\] \d+ of \d+ sent/);
       // The parts add less than a tenth to the section reads.
       expect(sectionsParts).toBeLessThan(sectionsToday * 1.1);
+      // A document readable whole today stays readable whole with the parts, and the other way.
+      expect(!!parts).toBe(!!today);
       if (today && parts) {
         expect(parts.bytes).toBeLessThan(today.bytes * 1.1);
         expect(parts.bytes).toBeLessThan(MAX_SOURCE_BYTES * 1.5);
       }
     },
   );
+
+  it("keeps a document just under the complete read's limits readable whole with many footnotes", async () => {
+    const ooxml = noteHeavyPackageXml(400);
+    const today = await completeRead(ooxml, false);
+    const parts = await completeRead(ooxml, true);
+    expect(today).toBeDefined();
+    // The same pages, without the parts; page 1 adds the profile and why the parts are missing.
+    expect(parts?.pages).toBe(today?.pages);
+    // Past the limits it is too large either way.
+    const larger = noteHeavyPackageXml(450);
+    expect(await completeRead(larger, false)).toBeUndefined();
+    expect(await completeRead(larger, true)).toBeUndefined();
+  }, 30_000);
 });

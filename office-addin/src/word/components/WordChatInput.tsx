@@ -284,6 +284,12 @@ export function WordChatInput({
   const chipEnabled = isDocumentIncluded && chipAvailable;
 
   const availableFacetArgs = useAvailableActionFacetArgs();
+  // A copy an apply reserves after a reload lists its parts where the package asks for them.
+  useEffect(() => {
+    wordDocumentReadSession.advertiseReadParts(
+      wordReadPartsAdvertised(WORD_AUTHORING_FACET_ID, availableFacetArgs),
+    );
+  }, [availableFacetArgs]);
   const commentAdvertised = useMemo(
     () => wordCommentAdvertised(availableFacetIds, availableFacetArgs),
     [availableFacetIds, availableFacetArgs],

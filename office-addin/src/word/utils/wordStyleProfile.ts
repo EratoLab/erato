@@ -1,4 +1,4 @@
-import { wordPackageReader } from "./wordReadParts";
+import { wordNumberText, wordPackageReader } from "./wordPackageParts";
 
 import type { WordAuthoringSnapshot } from "@erato/frontend/word-review";
 
@@ -236,17 +236,7 @@ function casing(
 /** A numbering level's text as it reads for its first item: "%1.%2" reads "1.1". */
 const levelExample = (level: { text: string; format: string } | undefined) =>
   level?.text
-    ? level.text.replace(/%\d/g, () =>
-        level.format === "lowerLetter"
-          ? "a"
-          : level.format === "upperLetter"
-            ? "A"
-            : level.format === "lowerRoman"
-              ? "i"
-              : level.format === "upperRoman"
-                ? "I"
-                : "1",
-      )
+    ? level.text.replace(/%\d/g, () => wordNumberText(1, level.format) ?? "1")
     : undefined;
 
 export interface WordStyleProfileData {
@@ -257,12 +247,16 @@ export interface WordStyleProfileData {
     period: boolean;
     words: [number, number];
   };
+  /** Body paragraphs that start with a typed number such as "4.1", with what follows it. */
+  clauses?: string;
   sentenceWords?: number;
   numbers?: {
     amount?: string;
     percent?: string;
     pp?: string;
     thousands?: string;
+    /** A figure written in words with the digits after it, such as "thirty (30)". */
+    inWords?: string;
   };
   dates?: string[];
   lists?: {
@@ -270,9 +264,28 @@ export interface WordStyleProfileData {
     pattern?: string;
     levels: number;
     ending: string;
+    words?: [number, number];
+    /** Most items start with a label and a colon. */
+    label?: boolean;
   };
   terms?: string[];
+  tone?: { person: "first person" | "impersonal"; shall: boolean };
 }
+
+/** What follows a typed number: a tab or a space, as the benchmark's profile writes it. */
+const separatorOf = (prefix: string) =>
+  prefix.endsWith("\t") ? "<TAB>" : "<space>";
+const NUMBER_WORDS =
+  "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|eins|ein|eine|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig|hundert|tausend";
+const IN_WORDS = new RegExp(
+  `(?<![\\p{L}])(?:${NUMBER_WORDS})(?:[ -](?:and |und )?(?:${NUMBER_WORDS}))*[ \\u00A0]\\(\\d[\\d,.]*\\)`,
+  "giu",
+);
+const FIRST_PERSON =
+  /(?<![\p{L}])(?:we|our|us|wir|unser\p{L}*|uns)(?![\p{L}])/giu;
+const SHALL = /(?<![\p{L}])shall(?![\p{L}])/giu;
+const LABEL = /^\p{Lu}[\p{L}\p{N}_ &-]{2,30}:\s/u;
+const CLAUSE = /^\d{1,3}(\.\d{1,3})+[\t ]/u;
 
 /** What the profile line says, as data; the tests read it. */
 export function wordStyleProfileData(
@@ -360,14 +373,22 @@ export function wordStyleProfileData(
       if (kind && kind !== "none") {
         const rx = HEADING_NUMBERS.find(([name]) => name === kind)![1];
         const prefixes: string[] = [];
+        const separators: string[] = [];
         for (const [k, t] of titles.entries()) {
           const level = headings[k].level ?? headings[k].outlineLevel ?? 1;
           const match = rx.exec(t)?.[0].trim();
           if (match && !prefixes[level - 1]) prefixes[level - 1] = match;
+          // The flat title folds a tab into a space; the block text keeps it.
+          const raw = rx.exec(headings[k].text.trimStart())?.[0];
+          if (raw && /\s$/u.test(raw)) separators.push(separatorOf(raw));
         }
+        const separator = majority(separators) ?? "";
         numbering = `typed ${[prefixes[0], prefixes[1]]
           .filter(Boolean)
-          .map((p) => `"${Array.from(p).slice(0, EXAMPLE_CHARS).join("")}"`)
+          .map(
+            (p) =>
+              `"${Array.from(p).slice(0, EXAMPLE_CHARS).join("")}${separator}"`,
+          )
           .join(" / ")}`;
       }
     }
@@ -385,6 +406,18 @@ export function wordStyleProfileData(
         ? [percentile(counts, 0.1), percentile(counts, 0.9)]
         : [0, 0],
     };
+  }
+
+  // Numbered clauses: body paragraphs that start with a typed "4.1", and what follows it.
+  const clauses = blocks.flatMap((b) => {
+    if (b.type === "heading" || b.outlineLevel) return [];
+    const m = CLAUSE.exec(b.text.trimStart());
+    return m ? [m[0]] : [];
+  });
+  if (clauses.length >= 2) {
+    const separator = majority(clauses.map(separatorOf))!;
+    const first = clauses.find((c) => separatorOf(c) === separator)!;
+    data.clauses = `"${first.trim()}${separator}"`;
   }
 
   // Sentences.
@@ -447,6 +480,8 @@ export function wordStyleProfileData(
     ["", 0] as [string, number],
   );
   if (separator[1]) numbers.thousands = separator[0];
+  const inWords = all.match(IN_WORDS);
+  if (inWords && inWords.length >= 3) numbers.inWords = example(inWords[0]);
   if (Object.keys(numbers).length) data.numbers = numbers;
 
   // Dates.
@@ -490,6 +525,7 @@ export function wordStyleProfileData(
       ...(pattern ? { pattern } : {}),
       levels: Math.max(...items.map((b) => b.level ?? 0)) + 1,
       ending: listEnding(items.map((b) => flat(b.text))),
+      ...listItems(items.map((b) => flat(b.text))),
     };
   } else {
     const typed = blocks.filter((b) => /^[•\-–▪]\s/u.test(b.text));
@@ -499,8 +535,18 @@ export function wordStyleProfileData(
         pattern: `"${majority(typed.map((b) => b.text[0]))}"`,
         levels: 1,
         ending: listEnding(typed.map((b) => flat(b.text))),
+        ...listItems(typed.map((b) => flat(b.text).replace(/^\S+\s/u, ""))),
       };
   }
+
+  // Tone: the benchmark's thresholds.
+  data.tone = {
+    person:
+      (all.match(FIRST_PERSON)?.length ?? 0) >= 3
+        ? "first person"
+        : "impersonal",
+    shall: (all.match(SHALL)?.length ?? 0) >= 5,
+  };
 
   // Defined terms.
   const terms: string[] = [];
@@ -531,6 +577,24 @@ export function wordStyleProfileData(
   }
   if (terms.length) data.terms = terms;
   return data;
+}
+
+/** How long list items are, shortest to longest as the benchmark's profile measures them, and
+ * whether most start with "Label: ". */
+function listItems(
+  texts: readonly string[],
+): Pick<NonNullable<WordStyleProfileData["lists"]>, "words" | "label"> {
+  const filled = texts.filter(Boolean);
+  const counts = filled.map(words).filter((n) => n > 0);
+  return {
+    ...(counts.length
+      ? { words: [Math.min(...counts), Math.max(...counts)] }
+      : {}),
+    ...(filled.length &&
+    filled.filter((t) => LABEL.test(t)).length * 2 >= filled.length
+      ? { label: true }
+      : {}),
+  };
 }
 
 function listEnding(texts: readonly string[]): string {
@@ -567,6 +631,7 @@ function render(data: WordStyleProfileData, german: boolean): string {
       ].join(", ")}.`,
     );
   }
+  if (data.clauses) parts.push(`Clauses: typed ${data.clauses}.`);
   if (data.sentenceWords)
     parts.push(`Sentences: ~${data.sentenceWords} words.`);
   if (data.numbers) {
@@ -576,6 +641,7 @@ function render(data: WordStyleProfileData, german: boolean): string {
       n.percent,
       n.pp,
       n.thousands ? `thousands "${n.thousands}"` : undefined,
+      n.inWords,
     ].filter(Boolean);
     if (items.length) parts.push(`Numbers: ${items.join(", ")}.`);
   }
@@ -583,16 +649,36 @@ function render(data: WordStyleProfileData, german: boolean): string {
   if (data.lists) {
     const l = data.lists;
     parts.push(
-      `Lists: ${l.pattern ? `${l.kind === "bullets" ? `${l.pattern} bullets` : `numbered ${l.pattern}`}` : l.kind}, ${l.levels} level${l.levels === 1 ? "" : "s"}, items ${l.ending}.`,
+      `Lists: ${[
+        l.pattern
+          ? l.kind === "bullets"
+            ? `${l.pattern} bullets`
+            : `numbered ${l.pattern}`
+          : l.kind,
+        `${l.levels} level${l.levels === 1 ? "" : "s"}`,
+        ...(l.words
+          ? [
+              l.words[0] === l.words[1]
+                ? `${l.words[0]} word${l.words[0] === 1 ? "" : "s"}`
+                : `${l.words[0]}–${l.words[1]} words`,
+            ]
+          : []),
+        `items ${l.ending}`,
+        ...(l.label ? ['"Label: text"'] : []),
+      ].join(", ")}.`,
     );
   }
   if (data.terms?.length)
     parts.push(`Terms: ${data.terms.map(quote).join(", ")}.`);
+  if (data.tone)
+    parts.push(
+      `Tone: ${data.tone.person}${data.tone.shall ? ', "shall"' : ""}.`,
+    );
   return parts.join(" ");
 }
 
 /** Cuts the profile to WORD_STYLE_PROFILE_MAX_TOKENS: terms from the end, then the second date,
- * then percentage points, then the numbered list's pattern, then the heading length. */
+ * then percentage points, then the numbered list's pattern, then the heading and item lengths. */
 function capped(data: WordStyleProfileData, german: boolean): string {
   const fits = () =>
     estimateWordTokens(render(data, german)) <= WORD_STYLE_PROFILE_MAX_TOKENS;
@@ -605,6 +691,7 @@ function capped(data: WordStyleProfileData, german: boolean): string {
   if (!fits() && data.numbers?.pp) delete data.numbers.pp;
   if (!fits() && data.lists?.kind === "numbered") delete data.lists.pattern;
   if (!fits() && data.headings) data.headings.words = [0, 0];
+  if (!fits() && data.lists?.words) delete data.lists.words;
   let line = render(data, german);
   // Still over: whole sentences come off the end.
   while (estimateWordTokens(line) > WORD_STYLE_PROFILE_MAX_TOKENS) {
@@ -616,13 +703,25 @@ function capped(data: WordStyleProfileData, german: boolean): string {
 }
 
 const profiles = new WeakMap<WordAuthoringSnapshot, string>();
+const measured = new WeakMap<WordAuthoringSnapshot, WordStyleProfileData>();
+
+function measuredData(snapshot: WordAuthoringSnapshot): WordStyleProfileData {
+  let data = measured.get(snapshot);
+  if (!data) {
+    data = wordStyleProfileData(snapshot);
+    measured.set(snapshot, data);
+  }
+  return data;
+}
 
 /** The profile line of a capture, computed once; "" when there is nothing to say. */
 export function wordStyleProfile(snapshot: WordAuthoringSnapshot): string {
   let line = profiles.get(snapshot);
   if (line === undefined) {
     try {
-      const data = wordStyleProfileData(snapshot);
+      const data = JSON.parse(
+        JSON.stringify(measuredData(snapshot)),
+      ) as WordStyleProfileData;
       line = capped(data, data.language?.startsWith("German") ?? false);
     } catch {
       line = "";
@@ -630,6 +729,33 @@ export function wordStyleProfile(snapshot: WordAuthoringSnapshot): string {
     profiles.set(snapshot, line);
   }
   return line;
+}
+
+/** The language the profile reads the capture in, "de" or "en"; undefined when it reads neither. */
+export function wordStyleLanguage(
+  snapshot: WordAuthoringSnapshot,
+): "de" | "en" | undefined {
+  try {
+    const language = measuredData(snapshot).language ?? "";
+    return language.startsWith("German")
+      ? "de"
+      : language.startsWith("English")
+        ? "en"
+        : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Gives a later copy of the same answer the profile its first copy had: the later copy holds the
+ * model's own edits, and only a new request measures the author's style again.
+ */
+export function keepWordStyleProfile(
+  snapshot: WordAuthoringSnapshot,
+  line: string,
+): void {
+  profiles.set(snapshot, line);
 }
 
 const delivered = new WeakMap<WordAuthoringSnapshot, Set<string>>();

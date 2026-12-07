@@ -22,12 +22,12 @@ import type { WordAuthoringSnapshot } from "@erato/frontend/word-review";
 
 /**
  * The review excerpt (`document_text`) with the parts of the file beside Word's paragraphs: header
- * and footer lines per section, computed field results marked inline as `{REF: 84,2}` (never to be
- * typed), a table of contents as one range line, and note, picture, chart and text-box lines after
- * their paragraph. Only the review facet gets it, only on the Track Changes fallback, where the
- * capture has the file but no paragraph edits can be applied. The 60 KB budget still holds: part
- * lines have a budget of their own, long notes are cut with a marker, and a trailer says what was
- * not sent.
+ * and footer lines per section, a table of contents as one range line, and field, note, picture,
+ * chart and text-box lines after their paragraph. A paragraph's own line is Word's text as it is,
+ * so a comment can quote it exactly; a part line's anchor (`[2.f1|REF, ro]`) is never a paragraph
+ * number. Only the review facet gets it, only on the Track Changes fallback, where the capture has
+ * the file but no paragraph edits can be applied. The 60 KB budget still holds: part lines have a
+ * budget of their own, long notes are cut with a marker, and a trailer says what was not sent.
  */
 
 const TRAILER_BYTES = 256;
@@ -68,6 +68,23 @@ function aligned(
     )
   );
 }
+
+/** A part line's anchor after its paragraph's number: `2.f1`, `2.fn1`, `4.img1`. */
+const TAGS: Record<WordPartParagraph["lines"][number]["kind"], string> = {
+  field: "f",
+  "table-field": "f",
+  note: "fn",
+  image: "img",
+  chart: "chart",
+  "text-box": "box",
+  smartart: "art",
+  object: "obj",
+  control: "ctl",
+};
+const tagOf = (part: WordPartParagraph["lines"][number]) =>
+  part.kind === "note" && part.label.startsWith("endnote")
+    ? "en"
+    : TAGS[part.kind];
 
 const kindName = (label: string) =>
   /^(footnote|endnote)/.exec(label)?.[1] ??
@@ -193,15 +210,20 @@ export function wordExcerptWithParts(
       k += part.table.paragraphs - 1;
       continue;
     }
-    const normalized = normalizeParagraphText(
-      part?.marks ? part.marked : paragraph.text,
-    );
+    // Word's own text: a quote copied from it is found again when a comment is placed.
+    const normalized = normalizeParagraphText(paragraph.text);
     const own: string[] = [];
     const ownLabels: string[] = [];
     const over: string[] = [];
+    const counts = new Map<string, number>();
     let ownBytes = 0;
     for (const item of part?.lines ?? []) {
-      const line = partLine(String(paragraph.ordinal), item);
+      const tag = tagOf(item);
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      const line = partLine(
+        `${paragraph.ordinal}.${tag}${counts.get(tag)}`,
+        item,
+      );
       if (partBytes + ownBytes + utf8(line) + 1 > PART_LINE_BYTES) {
         over.push(item.label);
         continue;

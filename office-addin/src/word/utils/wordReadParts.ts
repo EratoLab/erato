@@ -14,6 +14,12 @@ import { isWordComputedField, wordFieldType } from "./wordFieldTypes";
 import { wordHostPlatform } from "./wordHostPlatform";
 import { isWordTrackingMode } from "./wordInPlaceSwitch";
 import {
+  parseWordXml,
+  wordNumberText,
+  wordPackageReader,
+} from "./wordPackageParts";
+import { wordStyleLanguage } from "./wordStyleProfile";
+import {
   CHART_URIS,
   DIAGRAM_URI,
   wordSnapshotBookmarks,
@@ -32,10 +38,11 @@ import type {
 /**
  * The parts a Word read used to hide: notes, computed field results, headers and footers, pictures,
  * charts, text boxes, SmartArt, embedded objects and locked controls. Each is named by the address
- * the write side and the plan flags use (field-N, image-N, drawing-N, story_footnote-<id>, ...) and
- * marked read-only ("ro") or changeable on the user's own request ("own"). The JSON block text never
- * changes: parts go into keys of their own. Computed once per capture, on the first read that asks
- * for them, and only for a package that advertises the facet argument read_parts.
+ * the write side and the plan flags use (field-N, image-N, drawing-N, story_footnote-<id>, ...; an
+ * embedded object, which has no such address, by its block) and marked read-only ("ro") as the
+ * write guard keeps it, or changeable on the user's own request ("own"). The JSON block text never
+ * changes: parts go into keys of their own. Computed once per capture, at Send, where the complete
+ * read is paged, and only for a package that advertises the facet argument read_parts.
  */
 
 /** The facet argument a package advertises when its prompt explains the parts. */
@@ -58,6 +65,9 @@ export const WORD_PART_LIMITS = {
   afterChars: 24,
   /** Header and footer lines of one read or excerpt. */
   headerFooterBytes: 1024,
+  /** Where notes and repeated fields stand is worked out for this long in all at Send; blocks
+   * after that go without. */
+  anchorMs: 250,
 } as const;
 
 export type WordPartAccess = "ro" | "own";
@@ -72,7 +82,7 @@ const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 const VML = "urn:schemas-microsoft-com:vml";
 const OFFICE = "urn:schemas-microsoft-com:office:office";
-const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /** Fields whose result Word works out at print or open: the read shows no stale value for them. */
 const NO_RESULT_FIELDS = new Set([
@@ -87,14 +97,20 @@ const TABLE_FIELDS: Record<string, string> = {
   TOF: "table of figures",
   TOA: "table of authorities",
 };
+/** Whole words only: "Grafiken", "Graphical" or "Landkreise" say nothing about a chart. */
 const CHART_WORDS =
-  /(chart|graph|diagram|diagramm|grafik|schaubild|säulen|balken|kreis|linien)/i;
-const TABLE_WORDS = /(table|tabelle)/i;
-const FIGURE_CAPTION = /^\s*(abbildung|abb\.|figure|fig\.|chart|grafik)\s/i;
+  /(?<!\p{L})(\p{L}*diagramm\p{L}*|charts?|graphs?|schaubild\p{L}*)(?!\p{L})/iu;
+const TABLE_WORDS = /(?<!\p{L})(tabelle\p{L}*|tables?)(?!\p{L})/iu;
+const FIGURE_CAPTION =
+  /^\s*(abbildung|abb\.|figure|fig\.|chart|grafik)\s+[\d.]+\s*[:.–-]?\s*(.*)$/iu;
 const TABLE_CAPTION = /^\s*(tabelle|table)\s/i;
-/** Blocks whose XML can hold a part; other blocks are plain paragraphs. */
+/** Word's own alt text for a picture: a guess, not the author's description. */
+const AUTOMATIC_ALT =
+  /(automatisch generierte beschreibung|description automatically generated)\.?\s*$/iu;
+/** Blocks whose XML can hold a part; other blocks are plain paragraphs. A note's own text names
+ * the "FootnoteReference" style, which is no reference. */
 const PART_MARKERS =
-  /fldChar|fldSimple|noteReference|<w:drawing|<w:pict|<w:object|w:lock\b|txbxContent/;
+  /fldChar|fldSimple|[<:](?:foot|end)noteReference\b|<w:drawing|<w:pict|<w:object|w:lock\b|txbxContent/;
 
 const encoder = new TextEncoder();
 const utf8 = (value: string) => encoder.encode(value).length;
@@ -102,16 +118,12 @@ const isW = (e: Element, local: string) =>
   e.namespaceURI === W && e.localName === local;
 const attr = (e: Element | undefined, name = "val") =>
   e?.getAttributeNS(W, name) ?? "";
+const child = (e: Element | undefined, local: string) =>
+  Array.from(e?.children ?? []).find((c) => isW(c, local));
 const flat = (text: string) => text.replace(/\s+/gu, " ").trim();
-const quoted = (text: string) => `"${text}"`;
-
-function parseXml(xml: string): Element | undefined {
-  if (!xml || /<!DOCTYPE|<!ENTITY/i.test(xml)) return undefined;
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
-  return doc.getElementsByTagName("parsererror").length
-    ? undefined
-    : doc.documentElement;
-}
+/** Author text in a phrase is quoted as JSON, so it cannot close the quote or start a phrase. */
+const quoted = (text: string) => JSON.stringify(text);
+const now = () => globalThis.performance?.now() ?? Date.now();
 
 /** A text cut to `maxBytes`, at a word where one is near, with a marker that says what was cut. */
 export function wordCutText(
@@ -128,7 +140,7 @@ export function wordCutText(
   return `${cut} …[+${rest} chars${readRef ? `; read ${readRef}` : ""}]`;
 }
 
-/** One part as a line: `[<anchor>|<kind>, <ro|own>] <text>`. */
+/** One part as a line: `[<anchor>|<kind>, <ro|own>] <text>`. The kind never holds author text. */
 export function wordPartLine(
   anchor: string,
   kind: string,
@@ -166,10 +178,32 @@ export function noteWordBodyCapture(
   bodyReasons.set(snapshot, reason);
 }
 
+export const wordBodyCaptureReason = (
+  snapshot: WordAuthoringSnapshot,
+): WordBodyCaptureReason | undefined => bodyReasons.get(snapshot);
+
+const completeWithoutParts = new WeakSet<WordAuthoringSnapshot>();
+
+/** The complete read of this capture goes without its parts: with them it would be too large. */
+export function noteWordCompleteReadWithoutParts(
+  snapshot: WordAuthoringSnapshot,
+): void {
+  completeWithoutParts.add(snapshot);
+}
+
+/** What a complete read says when it was sent without its parts. */
+export const wordCompleteReadPartsNote = (
+  snapshot: WordAuthoringSnapshot,
+): string | undefined =>
+  completeWithoutParts.has(snapshot)
+    ? "Notes, fields, pictures and other parts are not listed in this complete read: with them it would be too large. A section or target read of a block lists them."
+    : undefined;
+
 /**
  * Whether the user's own request may change this capture's notes, headers and footers: only on
  * Windows and Mac, with the whole file read, without Track Changes and with the import allowed,
- * because stories are written only by the import there. Everything else is read-only.
+ * because stories are written only by the import there. Everything else is read-only. Pictures,
+ * text boxes and content controls the write guard lets through follow the same rule.
  */
 export function wordStoryAccess(
   snapshot: WordAuthoringSnapshot,
@@ -182,83 +216,6 @@ export function wordStoryAccess(
     wordApplyPolicy(platform).wholeDocumentImport !== "off"
     ? "own"
     : "ro";
-}
-
-// ----------------------------------------------------------------------------- package parts
-
-export interface WordPackageReader {
-  part: (name: string) => Element | undefined;
-  relationships: (owner: string) => Map<string, string>;
-}
-
-/** Reads single parts of the flat package by name without parsing the whole file. */
-export function wordPackageReader(ooxml: string): WordPackageReader {
-  const cache = new Map<string, Element | undefined>();
-  let whole: Document | null | undefined;
-  const fromWhole = (name: string) => {
-    if (whole === undefined) {
-      const root = parseXml(ooxml);
-      whole = root ? root.ownerDocument : null;
-    }
-    const part = Array.from(
-      whole?.getElementsByTagNameNS(
-        "http://schemas.microsoft.com/office/2006/xmlPackage",
-        "part",
-      ) ?? [],
-    ).find(
-      (p) =>
-        p.getAttributeNS(
-          "http://schemas.microsoft.com/office/2006/xmlPackage",
-          "name",
-        ) === name,
-    );
-    return (
-      part?.getElementsByTagNameNS(
-        "http://schemas.microsoft.com/office/2006/xmlPackage",
-        "xmlData",
-      )[0]?.firstElementChild ?? undefined
-    );
-  };
-  const part = (name: string) => {
-    if (cache.has(name)) return cache.get(name);
-    let found: Element | undefined;
-    const at = ooxml.indexOf(`pkg:name="${name}"`);
-    if (at >= 0) {
-      const open = "<pkg:xmlData>";
-      const start = ooxml.indexOf(open, at);
-      const end = ooxml.indexOf("</pkg:xmlData>", start);
-      const next = ooxml.indexOf("<pkg:part ", at);
-      if (start >= 0 && end > start && (next < 0 || start < next))
-        found = parseXml(ooxml.slice(start + open.length, end));
-      found ??= fromWhole(name);
-    }
-    cache.set(name, found);
-    return found;
-  };
-  const relationships = (owner: string) => {
-    const slash = owner.lastIndexOf("/");
-    const root = part(
-      `${owner.slice(0, slash + 1)}_rels/${owner.slice(slash + 1)}.rels`,
-    );
-    const folder = owner.slice(0, slash + 1);
-    return new Map(
-      Array.from(root?.getElementsByTagNameNS(REL, "Relationship") ?? []).map(
-        (r) => {
-          const target = r.getAttribute("Target") ?? "";
-          const segments: string[] = [];
-          for (const segment of (target.startsWith("/")
-            ? target
-            : folder + target
-          ).split("/")) {
-            if (segment === "..") segments.pop();
-            else if (segment && segment !== ".") segments.push(segment);
-          }
-          return [r.getAttribute("Id") ?? "", `/${segments.join("/")}`];
-        },
-      ),
-    );
-  };
-  return { part, relationships };
 }
 
 // ----------------------------------------------------------------------------- analysis
@@ -299,8 +256,13 @@ interface Analysis {
   fields: FieldPart[];
   notes: NotePart[];
   media: MediaPart[];
-  objects: { target: string; progId: string; element: Element }[];
-  controls: { target: string; alias: string; text: string }[];
+  objects: { progId: string; element: Element }[];
+  controls: {
+    target: string;
+    alias: string;
+    text: string;
+    lock: "content" | "control" | "both";
+  }[];
   /** Lazily, the block's view text, as the plan validator counts offsets. */
   view?: string;
 }
@@ -333,6 +295,23 @@ function mediaOwner(element: Element): Element | undefined {
   return undefined;
 }
 
+/** The fallback copy of an object Word also has as a choice: a group, canvas or chart drawn again
+ * for older versions. It is the same object, listed once. */
+function inFallback(element: Element): boolean {
+  let below: Element = element;
+  for (let e = element.parentElement; e; below = e, e = e.parentElement) {
+    if (e.namespaceURI !== MC || e.localName !== "AlternateContent") continue;
+    return (
+      below.namespaceURI === MC &&
+      below.localName === "Fallback" &&
+      Array.from(e.children).some(
+        (c) => c.namespaceURI === MC && c.localName === "Choice",
+      )
+    );
+  }
+  return false;
+}
+
 /** Field starts in the order inventoryWordNativeStructures numbers fields (field-1, field-2, ...). */
 function fieldBounds(root: Element): { start: Element; end?: Element }[] {
   const spans: { start: Element; end?: Element }[] = [];
@@ -355,7 +334,7 @@ function fieldBounds(root: Element): { start: Element; end?: Element }[] {
 }
 
 function analyze(xml: string, ref: string): Analysis | undefined {
-  const root = parseXml(xml);
+  const root = parseWordXml(xml);
   if (!root) return undefined;
   const nodes = isW(root, "body") ? Array.from(root.children) : [root];
   const paragraphs = activeDescendants(root, W, "p").filter(
@@ -401,9 +380,12 @@ function analyze(xml: string, ref: string): Analysis | undefined {
     ...activeDescendants(root, W, "pict"),
   ];
   const objects = inventoryWordMedia(root, ref);
+  // Numbered as the inventory numbers them; a fallback copy keeps its number and is left out.
   const media =
     objects.length === mediaNodes.length
-      ? objects.map((object, k) => ({ object, node: mediaNodes[k] }))
+      ? objects
+          .map((object, k) => ({ object, node: mediaNodes[k] }))
+          .filter(({ node }) => !inFallback(node))
       : [];
   return {
     root,
@@ -413,17 +395,25 @@ function analyze(xml: string, ref: string): Analysis | undefined {
     fields,
     notes,
     media,
-    objects: activeDescendants(root, W, "object").map((element, k) => ({
-      target: `object-${k + 1}`,
-      progId:
-        element
-          .getElementsByTagNameNS(OFFICE, "OLEObject")[0]
-          ?.getAttribute("ProgID") ?? "",
-      element,
-    })),
+    objects: activeDescendants(root, W, "object")
+      .filter((element) => !inFallback(element))
+      .map((element) => ({
+        progId:
+          element
+            .getElementsByTagNameNS(OFFICE, "OLEObject")[0]
+            ?.getAttribute("ProgID") ?? "",
+        element,
+      })),
     controls: structures.flatMap((o) =>
       o.kind === "content-control" && o.lock && o.lock !== "none"
-        ? [{ target: o.target, alias: o.title ?? "", text: o.text ?? "" }]
+        ? [
+            {
+              target: o.target,
+              alias: o.title ?? "",
+              text: o.text ?? "",
+              lock: o.lock,
+            },
+          ]
         : [],
     ),
   };
@@ -442,13 +432,11 @@ function paragraphOf(analysis: Analysis, element: Element): number {
   return -1;
 }
 
-/** Where `marker` stands in the block's view text, in UTF-16 units as WordStoryAnchor counts; a
- * sentinel put there for the count is taken out again. Undefined for a hidden or deleted marker. */
-function viewOffset(analysis: Analysis, marker: Element): number | undefined {
-  analysis.view ??= wordNoteAnchorText(analysis.nodes);
+/** Puts a one-character sentinel just before `marker`; returns what to take out again. */
+function insertSentinel(marker: Element, char: string): Element {
   const doc = marker.ownerDocument;
   const sentinel = doc.createElementNS(W, "w:t");
-  sentinel.textContent = "\uE000";
+  sentinel.textContent = char;
   let inserted: Element = sentinel;
   if (isW(marker, "fldSimple")) {
     const run = doc.createElementNS(W, "w:r");
@@ -456,19 +444,74 @@ function viewOffset(analysis: Analysis, marker: Element): number | undefined {
     inserted = run;
   }
   marker.parentNode?.insertBefore(inserted, marker);
+  return inserted;
+}
+
+/** One marker at a time: the view is built again for each. */
+function viewOffset(analysis: Analysis, marker: Element): number | undefined {
+  const view = (analysis.view ??= wordNoteAnchorText(analysis.nodes));
+  const inserted = insertSentinel(marker, "");
   try {
     const marked = wordNoteAnchorText(analysis.nodes);
-    if (marked.length !== analysis.view.length + 1) return undefined;
+    if (marked.length !== view.length + 1) return undefined;
     let k = 0;
-    while (k < analysis.view.length && marked[k] === analysis.view[k]) k++;
+    while (k < view.length && marked[k] === view[k]) k++;
     return k;
   } finally {
     inserted.remove();
   }
 }
 
+/**
+ * Where each marker stands in the block's view text, in UTF-16 units as WordStoryAnchor counts,
+ * from one build of the view: each marker gets a sentinel of its own, and the sentinels are taken
+ * out again. A hidden or deleted marker has none.
+ */
+function viewOffsets(
+  analysis: Analysis,
+  markers: readonly Element[],
+): Map<Element, number> {
+  const offsets = new Map<Element, number>();
+  if (!markers.length) return offsets;
+  const view = (analysis.view ??= wordNoteAnchorText(analysis.nodes));
+  const used = new Set(view);
+  const chars: string[] = [];
+  for (
+    let code = 0xe000;
+    code <= 0xf8ff && chars.length < markers.length;
+    code++
+  )
+    if (!used.has(String.fromCharCode(code)))
+      chars.push(String.fromCharCode(code));
+  if (chars.length < markers.length) return offsets;
+  const owner = new Map(markers.map((m, k) => [chars[k], m]));
+  const inserted = markers.map((m, k) => insertSentinel(m, chars[k]));
+  let marked: string;
+  try {
+    marked = wordNoteAnchorText(analysis.nodes);
+  } finally {
+    for (const e of inserted) e.remove();
+  }
+  let plain = "";
+  for (let k = 0; k < marked.length; k++) {
+    const marker = owner.get(marked[k]);
+    if (marker) offsets.set(marker, plain.length);
+    else plain += marked[k];
+  }
+  if (plain === view) return offsets;
+  // A sentinel changed the view around it (a break at a paragraph's end): one marker at a time.
+  offsets.clear();
+  for (const marker of markers) {
+    const offset = viewOffset(analysis, marker);
+    if (offset !== undefined) offsets.set(marker, offset);
+  }
+  return offsets;
+}
+
 const afterText = (view: string, offset: number) => {
-  const before = flat(view.slice(0, offset));
+  // Only the text just before counts: a block of many paragraphs is not copied for each note.
+  const near = flat(view.slice(Math.max(0, offset - 400), offset));
+  const before = near || offset <= 400 ? near : flat(view.slice(0, offset));
   return before
     ? `after ${quoted(Array.from(before).slice(-WORD_PART_LIMITS.afterChars).join(""))}`
     : "at the start";
@@ -585,6 +628,99 @@ function paragraphText(
   };
 }
 
+/** A story's text as its lines show it: computed field results marked, never as typed text. */
+function storyText(
+  story: WordStorySource,
+  bookmarks: ReadonlySet<string>,
+): string {
+  const analysis = analysisOf(story, storyRoot(story));
+  return analysis
+    ? analysis.paragraphs
+        .map((p) => paragraphText(p, bookmarks, false).marked)
+        .filter(Boolean)
+        .join(" ")
+    : flat(story.text);
+}
+
+// ----------------------------------------------------------------------------- note numbers
+
+type NoteType = "footnote" | "endnote";
+interface NoteSettings {
+  format: string;
+  start: number;
+  restart: string;
+}
+
+/** A footnotePr or endnotePr over the settings it inherits. */
+function noteSettings(
+  element: Element | undefined,
+  base: NoteSettings,
+): NoteSettings {
+  const start = Number(attr(child(element, "numStart")));
+  return {
+    format: attr(child(element, "numFmt")) || base.format,
+    start:
+      Number.isSafeInteger(start) && start >= 0 && child(element, "numStart")
+        ? start
+        : base.start,
+    restart: attr(child(element, "numRestart")) || base.restart,
+  };
+}
+
+/**
+ * Notes numbered as Word shows them: the number format and start of the settings and of each
+ * section, restarting in each section where Word does. Endnotes are lower roman unless set
+ * otherwise. Where numbers restart on each page, or the format is one Word documents rarely use,
+ * a note is counted in document order instead of numbered.
+ */
+class NoteNumbers {
+  private readonly settings: Record<NoteType, NoteSettings[]>;
+  private readonly count = { footnote: 0, endnote: 0 };
+  private readonly ordinal = { footnote: 0, endnote: 0 };
+  private readonly section = { footnote: -1, endnote: -1 };
+  constructor(
+    settingsPart: Element | undefined,
+    sections: readonly WordSectionSource[],
+  ) {
+    const defaults: Record<NoteType, NoteSettings> = {
+      footnote: { format: "decimal", start: 1, restart: "continuous" },
+      endnote: { format: "lowerRoman", start: 1, restart: "continuous" },
+    };
+    const sectPrs = sections.map((s) => parseWordXml(s.xml));
+    this.settings = {
+      footnote: [],
+      endnote: [],
+    };
+    for (const type of ["footnote", "endnote"] as const) {
+      const document = noteSettings(
+        child(settingsPart, `${type}Pr`),
+        defaults[type],
+      );
+      this.settings[type] = sectPrs.length
+        ? sectPrs.map((sectPr) =>
+            noteSettings(child(sectPr, `${type}Pr`), document),
+          )
+        : [document];
+    }
+  }
+  /** The next note of `type` in the layout section `section`: its number, or none, and its label. */
+  next(type: NoteType, section: number): { number?: string; label: string } {
+    const all = this.settings[type];
+    const own = all[Math.min(Math.max(0, section), all.length - 1)];
+    this.ordinal[type]++;
+    if (own.restart === "eachSect" && section !== this.section[type])
+      this.count[type] = 0;
+    this.section[type] = section;
+    const value = own.start + this.count[type]++;
+    const number = all.some((s) => s.restart === "eachPage")
+      ? undefined
+      : wordNumberText(value, own.format);
+    return number === undefined
+      ? { label: `${type} #${this.ordinal[type]} in document order` }
+      : { number, label: `${type} ${number}` };
+  }
+}
+
 // ----------------------------------------------------------------------------- rendering
 
 /** One part of a block or story, before it is written as a phrase or an excerpt line. */
@@ -611,18 +747,21 @@ export interface WordPart {
   paragraph: number;
   /** A table field's last paragraph. */
   endParagraph?: number;
-  note?: { storyId: string; number: string; start?: number };
+  note?: { storyId: string; number?: string; start?: number };
 }
 
 interface RenderContext {
   snapshot: WordAuthoringSnapshot;
   bookmarks: ReadonlySet<string>;
   access: WordPartAccess;
-  counters: { footnote: number; endnote: number };
+  notes: NoteNumbers;
   stories: ReadonlyMap<string, WordStorySource>;
-  pkg: WordPackageReader;
+  pkg: ReturnType<typeof wordPackageReader>;
   charts: { read: number };
   owner: string;
+  /** Time spent working out where notes and fields stand, and whether some went without. */
+  anchors: { spent: number; cut: boolean };
+  decimal: () => string;
 }
 
 const centimetres = (points: number | undefined) =>
@@ -633,7 +772,7 @@ const centimetres = (points: number | undefined) =>
 function chartData(
   context: RenderContext,
   node: Element,
-): WordChartData | "limit" | undefined {
+): { chart: WordChartData; linked: boolean } | "limit" | undefined {
   const reference =
     node.getElementsByTagNameNS(C, "chart")[0] ??
     node.getElementsByTagNameNS(CX, "chart")[0];
@@ -644,7 +783,17 @@ function chartData(
   const target = context.pkg.relationships(context.owner).get(id);
   const space = target ? context.pkg.part(target) : undefined;
   try {
-    return space ? readWordChart(space) : undefined;
+    const chart = space
+      ? readWordChart(space, { decimal: context.decimal() })
+      : undefined;
+    if (!chart || !target) return undefined;
+    const data = Array.from(space!.children).find(
+      (e) => e.namespaceURI === C && e.localName === "externalData",
+    );
+    const linked =
+      !!data &&
+      context.pkg.external(target).has(data.getAttributeNS(R, "id") ?? "");
+    return { chart, linked };
   } catch {
     return undefined;
   }
@@ -652,6 +801,12 @@ function chartData(
 
 function chartValues(chart: WordChartData): string {
   const series = chart.series.map((s) => {
+    const about = [
+      ...(s.name ? [`series ${quoted(s.name)}`] : []),
+      ...(s.format ? [`values ${quoted(s.format)}`] : []),
+    ].join(", ");
+    if (s.uncached)
+      return `values not saved with the chart${about ? ` (${about})` : ""}`;
     const points = s.values.map((value, k) =>
       flat([s.categories[k] ?? "", value].join(" ")),
     );
@@ -664,7 +819,7 @@ function chartValues(chart: WordChartData): string {
             `(${points.length} points)`,
           ]
         : points;
-    return `${shown.join(" · ")}${s.name ? ` (series ${quoted(s.name)})` : ""}`;
+    return `${shown.join(" · ")}${about ? ` (${about})` : ""}`;
   });
   return `${chart.title ? `${quoted(chart.title)}: ` : ""}${series.join("; ")}`;
 }
@@ -684,30 +839,40 @@ function mediaPart(
   const docPr = owned(WP, "docPr")[0];
   // Word names every picture "Grafik 3" or "Picture 3"; only a name someone gave says anything.
   const name = docPr?.getAttribute("name") ?? "";
-  const label = [object.alt, object.title, /^\S+ \d+$/u.test(name) ? "" : name]
+  const alt = object.alt || object.title || "";
+  const automatic = AUTOMATIC_ALT.test(alt);
+  const label = [
+    automatic ? "" : object.alt,
+    object.title,
+    /^\S+ \d+$/u.test(name) ? "" : name,
+  ]
     .filter(Boolean)
     .join(" ");
   const size = `${centimetres(object.widthPt)}×${centimetres(object.heightPt)} cm`;
   const floating = object.wrap && object.wrap !== "inline" ? " floating" : "";
-  const base = { anchor: object.target, access: "ro" as const, paragraph };
+  // The write guard keeps charts, SmartArt and embedded objects as they are; pictures and text
+  // boxes it lets through, as far as stories go.
+  const base = { anchor: object.target, paragraph };
   if (uris.some((uri) => CHART_URIS.has(uri))) {
     const data = chartData(context, node);
     const text =
       data === "limit"
         ? `${quoted(object.title || object.alt || "chart")}, data not read (limit)`
         : data
-          ? chartValues(data)
+          ? `${chartValues(data.chart)}${data.linked ? "; linked to an Excel file, values as last saved" : ""}`
           : `${quoted(object.title || object.alt || "chart")}, data not readable`;
     return {
       ...base,
+      access: "ro",
       kind: "chart",
-      label: `chart${data && data !== "limit" ? ` ${data.type}` : ""} ${size}${floating}`,
+      label: `${data && data !== "limit" && data.linked ? "linked " : ""}chart${data && data !== "limit" ? ` ${data.chart.type}` : ""} ${size}${floating}`,
       text: wordCutText(text, WORD_PART_LIMITS.chartBytes),
     };
   }
   if (uris.includes(DIAGRAM_URI))
     return {
       ...base,
+      access: "ro",
       kind: "smartart",
       label: "SmartArt",
       text: "text not readable here",
@@ -721,17 +886,23 @@ function mediaPart(
     const text = boxes.map((box) => nativeVisibleText(box)).join(" ");
     return {
       ...base,
+      access: context.access,
       kind: "text-box",
       label: "text box",
       text: wordCutText(text, WORD_PART_LIMITS.textBoxBytes),
     };
   }
   if (object.kind !== "image") return undefined;
-  // The picture's own words count before a caption next to it, which may be another picture's.
+  // A caption next to the picture counts only when it names a chart; it may be another picture's.
+  const captions = neighbours.flatMap((t) => {
+    const m = FIGURE_CAPTION.exec(t);
+    return m ? [m[2]] : [];
+  });
+  // Word's own alt text says "Diagramm" only when it saw one.
   const chartLike =
-    CHART_WORDS.test(label) ||
+    CHART_WORDS.test(automatic ? alt : label) ||
     (!TABLE_WORDS.test(label) &&
-      neighbours.some((t) => FIGURE_CAPTION.test(t)));
+      captions.some((caption) => CHART_WORDS.test(caption)));
   const tableLike =
     !chartLike &&
     (TABLE_WORDS.test(label) || neighbours.some((t) => TABLE_CAPTION.test(t)));
@@ -740,26 +911,61 @@ function mediaPart(
     : tableLike
       ? "table picture"
       : "picture";
-  const alt = object.alt || object.title;
   return {
     ...base,
+    access: context.access,
     kind: "image",
     label: `${kind} ${size}${floating}`,
     text: `${alt ? `alt: ${quoted(wordCutText(alt, WORD_PART_LIMITS.altBytes))}` : "no alt text"}${chartLike || tableLike ? "; values not readable" : ""}`,
   };
 }
 
-/** Phrases for the fields, notes, pictures, objects and controls of a block or story. */
+/** Phrases for the fields, notes, pictures, objects and controls of a block or story. `owner` is
+ * the block or story ref; with `view`, where notes and repeated fields stand is worked out. */
 function partsOf(
   context: RenderContext,
   analysis: Analysis,
-  options: { blockRef?: string; view?: string; neighbours?: readonly string[] },
+  options: {
+    owner: string;
+    section?: number;
+    view?: string;
+    neighbours?: readonly string[];
+  },
 ): WordPart[] {
   const parts: WordPart[] = [];
   for (const field of analysis.fields)
     field.type ||= wordFieldType(field.instruction, context.bookmarks);
   const computed = analysis.fields.filter((f) => isWordComputedField(f.type));
   const tables = computed.filter((f) => TABLE_FIELDS[f.type]);
+  // A table's entries carry their own PAGEREF fields; the table is the one part to name.
+  const named = computed.filter(
+    (f) => !TABLE_FIELDS[f.type] && !(tables.length && f.type === "PAGEREF"),
+  );
+  // Where repeated field results and note references stand, worked out in one build of the view.
+  const view = options.view;
+  const repeated = (field: FieldPart) => {
+    const result = flat(field.result);
+    return (
+      view !== undefined &&
+      !NO_RESULT_FIELDS.has(field.type) &&
+      !!result &&
+      view.split(result).length > 2
+    );
+  };
+  let offsets = new Map<Element, number>();
+  if (view !== undefined) {
+    const markers = [
+      ...named.flatMap((f) => (repeated(f) && f.start ? [f.start] : [])),
+      ...analysis.notes.map((n) => n.element),
+    ];
+    if (markers.length && context.anchors.spent > WORD_PART_LIMITS.anchorMs)
+      context.anchors.cut = true;
+    else if (markers.length) {
+      const started = now();
+      offsets = viewOffsets(analysis, markers);
+      context.anchors.spent += now() - started;
+    }
+  }
   for (const field of tables) {
     const from = field.start ? paragraphOf(analysis, field.start) : -1;
     const to = field.end ? paragraphOf(analysis, field.end) : from;
@@ -780,10 +986,7 @@ function partsOf(
       endParagraph: to,
     });
   }
-  // A table's entries carry their own PAGEREF fields; the table is the one part to name.
-  for (const field of computed) {
-    if (TABLE_FIELDS[field.type] || (tables.length && field.type === "PAGEREF"))
-      continue;
+  for (const field of named) {
     const seq =
       field.type === "SEQ"
         ? /^\s*SEQ\s+([^\s\\]+)/i.exec(field.instruction)?.[1]
@@ -791,22 +994,17 @@ function partsOf(
     let text = NO_RESULT_FIELDS.has(field.type)
       ? ""
       : wordCutText(field.result, WORD_PART_LIMITS.fieldBytes);
-    const result = flat(field.result);
-    if (
-      text &&
-      options.view !== undefined &&
-      result &&
-      options.view.split(result).length > 2 &&
-      field.start
-    ) {
-      const offset = viewOffset(analysis, field.start);
-      if (offset !== undefined)
-        text += ` ${afterText(analysis.view ?? "", offset)}`;
-    }
+    const offset = field.start ? offsets.get(field.start) : undefined;
+    if (text && offset !== undefined)
+      text += ` ${afterText(analysis.view ?? "", offset)}`;
     parts.push({
       kind: "field",
       anchor: field.target,
-      label: seq ? `${field.type} ${seq}` : field.type,
+      // A sequence's name is the author's: only a plain identifier goes into the kind.
+      label:
+        seq && /^[\p{L}\p{N}_]{1,24}$/u.test(seq)
+          ? `${field.type} ${seq}`
+          : field.type,
       access: "ro",
       text,
       paragraph: field.start ? paragraphOf(analysis, field.start) : -1,
@@ -814,14 +1012,15 @@ function partsOf(
   }
   for (const note of analysis.notes) {
     const storyId = `${note.type}-${note.id}`;
-    const number = note.custom ?? String(++context.counters[note.type]);
-    const start =
-      options.blockRef !== undefined
-        ? viewOffset(analysis, note.element)
-        : undefined;
+    const numbered = note.custom
+      ? { number: note.custom, label: `${note.type} with its own mark` }
+      : context.notes.next(note.type, options.section ?? 0);
+    const start = offsets.get(note.element);
     const story = context.stories.get(storyId);
-    const where =
-      start === undefined ? "" : afterText(analysis.view ?? "", start);
+    const where = [
+      ...(note.custom ? [`mark ${quoted(note.custom)}`] : []),
+      ...(start === undefined ? [] : [afterText(analysis.view ?? "", start)]),
+    ].join("; ");
     const text = context.snapshot.fullDocument
       ? where
       : `${where}${where ? "; " : ""}${
@@ -832,34 +1031,46 @@ function partsOf(
     parts.push({
       kind: "note",
       anchor: `story_${storyId}`,
-      label: `${note.type} ${number}`,
+      label: numbered.label,
       access: context.access,
       text,
       excerpt: story ? story.text : "",
       paragraph: paragraphOf(analysis, note.element),
-      note: { storyId, number, ...(start !== undefined ? { start } : {}) },
+      note: {
+        storyId,
+        ...(numbered.number !== undefined ? { number: numbered.number } : {}),
+        ...(start !== undefined ? { start } : {}),
+      },
     });
   }
   for (const item of analysis.media) {
     const part = mediaPart(context, analysis, item, options.neighbours ?? []);
     if (part) parts.push(part);
   }
+  // The write side has no address for an embedded object; its block is where it stands.
   for (const object of analysis.objects)
     parts.push({
       kind: "object",
-      anchor: object.target,
-      label: `embedded object${object.progId ? ` ${object.progId}` : ""}`,
+      anchor: options.owner,
+      label: "embedded object",
       access: "ro",
-      text: "content not readable",
+      text: `${object.progId ? `${quoted(object.progId)}; ` : ""}content not readable`,
       paragraph: paragraphOf(analysis, object.element),
     });
+  // The write guard refuses new content in a control locked for content, and deleting one locked
+  // as a control; the content of a control locked only as a control is the user's to change.
   for (const control of analysis.controls)
     parts.push({
       kind: "control",
       anchor: control.target,
-      label: `locked content control${control.alias ? ` ${quoted(control.alias)}` : ""}`,
-      access: "ro",
-      text: wordCutText(control.text, WORD_PART_LIMITS.fieldBytes),
+      label: "locked content control",
+      access: control.lock === "control" ? context.access : "ro",
+      text: [
+        `${control.alias ? `${quoted(control.alias)}: ` : ""}${wordCutText(control.text, WORD_PART_LIMITS.fieldBytes)}`,
+        ...(control.lock === "control"
+          ? ["content editable, control cannot be deleted"]
+          : []),
+      ].join("; "),
       paragraph: -1,
     });
   return parts;
@@ -868,23 +1079,72 @@ function partsOf(
 const phrase = (part: WordPart) =>
   wordPartLine(part.anchor, part.label, part.access, part.text);
 
-/** At most phrasesPerBlock phrases; a cut always leaves a marker that says how many. */
+/** What a block's phrases show first: what a read cannot see elsewhere, fields last. */
+const PHRASE_ORDER: Record<WordPart["kind"], number> = {
+  note: 0,
+  chart: 1,
+  image: 2,
+  "text-box": 3,
+  smartart: 4,
+  object: 5,
+  control: 6,
+  "table-field": 7,
+  field: 8,
+};
+const kindNames = (part: WordPart): [string, string] =>
+  part.kind === "note"
+    ? part.label.startsWith("endnote")
+      ? ["endnote", "endnotes"]
+      : ["footnote", "footnotes"]
+    : part.kind === "image"
+      ? ["picture", "pictures"]
+      : part.kind === "text-box"
+        ? ["text box", "text boxes"]
+        : part.kind === "smartart"
+          ? ["SmartArt", "SmartArt"]
+          : part.kind === "object"
+            ? ["embedded object", "embedded objects"]
+            : part.kind === "control"
+              ? ["content control", "content controls"]
+              : part.kind === "chart"
+                ? ["chart", "charts"]
+                : ["field", "fields"];
+
+/** At most phrasesPerBlock phrases, notes and pictures before fields; a cut names each kind it
+ * left out and where to read it. */
 export function wordHoldsPhrases(parts: readonly WordPart[]): string[] {
   const max = WORD_PART_LIMITS.phrasesPerBlock;
-  const phrases = parts.map(phrase);
-  return phrases.length <= max
-    ? phrases
-    : [
-        ...phrases.slice(0, max),
-        `+${phrases.length - max} more: see this block's objects`,
-      ];
+  const ordered = parts
+    .map((part, k) => ({ part, k }))
+    .sort(
+      (a, b) =>
+        PHRASE_ORDER[a.part.kind] - PHRASE_ORDER[b.part.kind] || a.k - b.k,
+    )
+    .map(({ part }) => part);
+  if (ordered.length <= max) return ordered.map(phrase);
+  const left = new Map<string, { plural: string; anchors: string[] }>();
+  for (const part of ordered.slice(max)) {
+    const [one, many] = kindNames(part);
+    const entry = left.get(one) ?? { plural: many, anchors: [] };
+    entry.anchors.push(part.anchor);
+    left.set(one, entry);
+  }
+  const marker = [...left]
+    .map(([one, { plural, anchors }]) => {
+      const named = [...new Set(anchors)];
+      return `+${anchors.length} ${anchors.length === 1 ? one : plural}: ${
+        named.length <= 3 ? named.join(", ") : `${named[0]}…${named.at(-1)}`
+      }`;
+    })
+    .join("; ");
+  return [...ordered.slice(0, max).map(phrase), marker];
 }
 
 // ----------------------------------------------------------------------------- the snapshot's parts
 
 export interface WordStoryParts {
   access: WordPartAccess;
-  /** A note's number as Word shows it, or its custom mark. */
+  /** A note's number as Word shows it, or its custom mark; left out where it depends on the page. */
   number?: string;
   /** Where a note is referenced: the block and the UTF-16 offset in its text (WordStoryAnchor). */
   anchors?: { block: string; start?: number }[];
@@ -904,7 +1164,7 @@ export interface WordSectionStoryUse {
 export interface WordSnapshotParts {
   /** Block ref → phrases, only for blocks that hold a part. */
   holds: ReadonlyMap<string, readonly string[]>;
-  /** Block ref → its parts, in phrase order. */
+  /** Block ref → its parts, in document order. */
   blockParts: ReadonlyMap<string, readonly WordPart[]>;
   /** Story id → its keys; comments are left out. */
   stories: ReadonlyMap<string, WordStoryParts>;
@@ -919,6 +1179,8 @@ export interface WordSnapshotParts {
 
 const PARTS_UNAVAILABLE =
   "Notes, fields, pictures, headers and footers could not be listed for this copy.";
+const ANCHORS_CUT =
+  "Where some notes and repeated fields stand is left out: working it out took too long for this document.";
 
 /** Why a read of this capture lacks parts, as a fixed sentence; undefined when it lacks none. */
 export function wordPartsNote(
@@ -934,9 +1196,35 @@ export function wordPartsNote(
     reason === "package-blocked"
       ? "Word for the web did not share the whole file."
       : reason === "after-apply"
-        ? "it was taken from the body after the last change."
+        ? "it was taken from the body after the last change. Notes, headers and footers cannot be changed again in this answer; put story changes in the same submission as the body change."
         : "only the document body was read."
   }`;
+}
+
+/** The sections Word lays out: a section property kept only as a tracked change's old value
+ * (w:sectPrChange) ends no section, and is left out. */
+function layoutSections(snapshot: WordAuthoringSnapshot): WordSectionSource[] {
+  const all = snapshot.sections ?? [];
+  return all.filter((s, i) => i === all.length - 1 || !!s.afterBlock);
+}
+
+/** Block index → the layout section it starts in. A block that ends several sections (one
+ * bookmark or comment over a section break) moves past all of them. */
+function sectionOfBlocks(
+  snapshot: WordAuthoringSnapshot,
+  sections: readonly WordSectionSource[],
+): number[] {
+  const of: number[] = [];
+  let section = 0;
+  for (const block of snapshot.blocks) {
+    of.push(section);
+    while (
+      section < sections.length - 1 &&
+      sections[section].afterBlock === block.ref
+    )
+      section++;
+  }
+  return of;
 }
 
 /** For each section, the header and footer of each kind it shows, its own or the previous one's. */
@@ -969,16 +1257,25 @@ function storyRoot(story: WordStorySource): string {
   return `story_${story.id}`;
 }
 
-function contextFor(snapshot: WordAuthoringSnapshot): RenderContext {
+function contextFor(
+  snapshot: WordAuthoringSnapshot,
+  sections: readonly WordSectionSource[],
+): RenderContext {
+  const pkg = wordPackageReader(snapshot.ooxml);
+  let decimal: string | undefined;
   return {
     snapshot,
     bookmarks: wordSnapshotBookmarks(snapshot),
     access: wordStoryAccess(snapshot),
-    counters: { footnote: 0, endnote: 0 },
+    notes: new NoteNumbers(pkg.part("/word/settings.xml"), sections),
     stories: new Map((snapshot.stories ?? []).map((s) => [s.id, s])),
-    pkg: wordPackageReader(snapshot.ooxml),
+    pkg,
     charts: { read: 0 },
     owner: "/word/document.xml",
+    anchors: { spent: 0, cut: false },
+    // Chart values in the document's language, as the profile reads it.
+    decimal: () =>
+      (decimal ??= wordStyleLanguage(snapshot) === "de" ? "," : "."),
   };
 }
 
@@ -1017,8 +1314,19 @@ export function wordSnapshotParts(
   return parts;
 }
 
+const evenAndOddOf = (pkg: RenderContext["pkg"]) => {
+  const settings = pkg.part("/word/settings.xml");
+  return settings
+    ? Array.from(settings.getElementsByTagNameNS(W, "evenAndOddHeaders")).some(
+        (e) => !["0", "false", "off"].includes(attr(e)),
+      )
+    : false;
+};
+
 function collect(snapshot: WordAuthoringSnapshot): WordSnapshotParts {
-  const context = contextFor(snapshot);
+  const sections = snapshot.fullDocument ? layoutSections(snapshot) : [];
+  const sectionOfBlock = sectionOfBlocks(snapshot, sections);
+  const context = contextFor(snapshot, sections);
   const holds = new Map<string, readonly string[]>();
   const blockParts = new Map<string, readonly WordPart[]>();
   const anchors = new Map<string, { block: string; start?: number }[]>();
@@ -1028,7 +1336,8 @@ function collect(snapshot: WordAuthoringSnapshot): WordSnapshotParts {
     const analysis = analysisOf(block, block.ref);
     if (!analysis) return;
     const parts = partsOf(context, analysis, {
-      blockRef: block.ref,
+      owner: block.ref,
+      section: sectionOfBlock[index],
       view: block.text,
       neighbours: neighboursOf(snapshot, index),
     });
@@ -1040,21 +1349,14 @@ function collect(snapshot: WordAuthoringSnapshot): WordSnapshotParts {
         ...(part.note.start !== undefined ? { start: part.note.start } : {}),
       });
       anchors.set(part.note.storyId, list);
-      if (!numbers.has(part.note.storyId))
+      if (!numbers.has(part.note.storyId) && part.note.number !== undefined)
         numbers.set(part.note.storyId, part.note.number);
     }
     if (!parts.length) return;
     blockParts.set(block.ref, parts);
     holds.set(block.ref, wordHoldsPhrases(parts));
   });
-  const settings = context.pkg.part("/word/settings.xml");
-  const evenAndOdd = settings
-    ? Array.from(settings.getElementsByTagNameNS(W, "evenAndOddHeaders")).some(
-        (e) => !["0", "false", "off"].includes(attr(e)),
-      )
-    : false;
-  const sections = snapshot.fullDocument ? (snapshot.sections ?? []) : [];
-  const sectionStories = sectionStoryUses(sections, evenAndOdd);
+  const sectionStories = sectionStoryUses(sections, evenAndOddOf(context.pkg));
   const stories = new Map<string, WordStoryParts>();
   if (snapshot.fullDocument)
     for (const story of snapshot.stories ?? []) {
@@ -1067,10 +1369,10 @@ function collect(snapshot: WordAuthoringSnapshot): WordSnapshotParts {
             {
               ...context,
               owner: story.part,
-              counters: { footnote: 0, endnote: 0 },
+              notes: new NoteNumbers(undefined, []),
             },
             analysis,
-            {},
+            { owner: storyRoot(story) },
           ).filter((p) => p.kind !== "note")
         : [];
       const uses = sectionStories
@@ -1096,18 +1398,13 @@ function collect(snapshot: WordAuthoringSnapshot): WordSnapshotParts {
         ...(storyParts.length ? { holds: wordHoldsPhrases(storyParts) } : {}),
       });
     }
-  const sectionOfBlock: number[] = [];
-  let section = 0;
-  for (const block of snapshot.blocks) {
-    sectionOfBlock.push(section);
-    if (
-      section < sections.length - 1 &&
-      sections[section].afterBlock === block.ref
-    )
-      section++;
-  }
   const notesRead = [...anchors.keys()].every((id) => context.stories.has(id));
-  const note = wordPartsNote(snapshot, notesRead);
+  const note = [
+    wordPartsNote(snapshot, notesRead),
+    context.anchors.cut ? ANCHORS_CUT : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return {
     holds,
     blockParts,
@@ -1146,7 +1443,8 @@ export function wordNoteLines(
 }
 
 /** Header and footer lines for the layout sections of blocks [from, to), each story once, within
- * headerFooterBytes; what does not fit is named in a last line. */
+ * headerFooterBytes; what does not fit is named in a last line. Field results are marked as
+ * fields, never shown as text to type. */
 export function wordHeaderFooterLines(
   snapshot: WordAuthoringSnapshot,
   from: number,
@@ -1157,6 +1455,7 @@ export function wordHeaderFooterLines(
   const first = parts.sectionOfBlock[from] ?? 0;
   const last = parts.sectionOfBlock[Math.max(from, to - 1)] ?? first;
   const stories = new Map((snapshot.stories ?? []).map((s) => [s.id, s]));
+  const bookmarks = wordSnapshotBookmarks(snapshot);
   const seen = new Set<string>();
   const lines: string[] = [];
   const left: string[] = [];
@@ -1173,7 +1472,7 @@ export function wordHeaderFooterLines(
         kind,
         parts.access,
         wordCutText(
-          story.text,
+          storyText(story, bookmarks),
           WORD_PART_LIMITS.storyBytes,
           `story_${story.id}`,
         ),
@@ -1197,10 +1496,9 @@ export function wordHeaderFooterLines(
 /** One body paragraph as the excerpt pairs it with Word's paragraph of the same position. */
 export interface WordPartParagraph {
   letters: string;
-  marked: string;
   marks: number;
   sectionEnd: boolean;
-  /** Excerpt lines: notes, pictures, charts and text boxes in this paragraph. */
+  /** Excerpt lines: fields, notes, pictures, charts and text boxes in this paragraph. */
   lines: { label: string; text: string; kind: WordPart["kind"] }[];
   /** A table of contents, figures or authorities starts here and spans this many paragraphs. */
   table?: { label: string; text: string; paragraphs: number };
@@ -1241,7 +1539,9 @@ export function wordParagraphParts(
 function collectParagraphs(
   snapshot: WordAuthoringSnapshot,
 ): WordParagraphParts {
-  const context = contextFor(snapshot);
+  const sections = layoutSections(snapshot);
+  const sectionOfBlock = sectionOfBlocks(snapshot, sections);
+  const context = contextFor(snapshot, sections);
   const paragraphs: WordPartParagraph[] = [];
   snapshot.blocks.forEach((block, index) => {
     const analysis =
@@ -1253,7 +1553,6 @@ function collectParagraphs(
         letters: Array.from(block.text.matchAll(/\p{L}/gu), (m) => m[0])
           .slice(0, 64)
           .join(""),
-        marked: flat(block.text),
         marks: 0,
         sectionEnd: false,
         lines: [],
@@ -1261,10 +1560,12 @@ function collectParagraphs(
       return;
     }
     const parts = partsOf(context, analysis, {
+      owner: block.ref,
+      section: sectionOfBlock[index],
       neighbours: neighboursOf(snapshot, index),
     });
-    const own: WordPartParagraph[] = analysis.paragraphs.map((p) => ({
-      ...paragraphText(
+    const own: WordPartParagraph[] = analysis.paragraphs.map((p) => {
+      const { marked: _marked, ...text } = paragraphText(
         p,
         context.bookmarks,
         Array.from(p.children).some(
@@ -1272,9 +1573,9 @@ function collectParagraphs(
             isW(c, "pPr") &&
             Array.from(c.children).some((e) => isW(e, "sectPr")),
         ),
-      ),
-      lines: [],
-    }));
+      );
+      return { ...text, lines: [] };
+    });
     for (const part of parts) {
       const at = own[part.paragraph];
       if (!at) continue;
@@ -1289,14 +1590,7 @@ function collectParagraphs(
         };
         continue;
       }
-      if (
-        part.kind === "note" ||
-        part.kind === "image" ||
-        part.kind === "chart" ||
-        part.kind === "text-box" ||
-        part.kind === "smartart" ||
-        part.kind === "object"
-      )
+      if (part.kind !== "control")
         at.lines.push({
           kind: part.kind,
           label: part.label,
@@ -1305,37 +1599,26 @@ function collectParagraphs(
     }
     paragraphs.push(...own);
   });
-  const settings = context.pkg.part("/word/settings.xml");
-  const evenAndOdd = settings
-    ? Array.from(settings.getElementsByTagNameNS(W, "evenAndOddHeaders")).some(
-        (e) => !["0", "false", "off"].includes(attr(e)),
-      )
-    : false;
   const stories = context.stories;
-  const sections = sectionStoryUses(snapshot.sections ?? [], evenAndOdd).map(
-    (uses) =>
-      uses.flatMap((use) => {
-        const story = stories.get(use.storyId);
-        if (!story) return [];
-        const analysis = analysisOf(story, storyRoot(story));
-        const text = analysis
-          ? analysis.paragraphs
-              .map((p) => paragraphText(p, context.bookmarks, false).marked)
-              .filter(Boolean)
-              .join(" ")
-          : flat(story.text);
-        return [
-          {
-            label: `${use.type === "default" ? "" : `${use.type}-page `}${use.slot}`,
-            storyId: story.id,
-            text,
-          },
-        ];
-      }),
+  const sectionLines = sectionStoryUses(
+    sections,
+    evenAndOddOf(context.pkg),
+  ).map((uses) =>
+    uses.flatMap((use) => {
+      const story = stories.get(use.storyId);
+      if (!story) return [];
+      return [
+        {
+          label: `${use.type === "default" ? "" : `${use.type}-page `}${use.slot}`,
+          storyId: story.id,
+          text: storyText(story, context.bookmarks),
+        },
+      ];
+    }),
   );
   return {
     paragraphs,
-    sections,
+    sections: sectionLines,
     ...(snapshot.fullDocument ? {} : { note: wordPartsNote(snapshot) }),
   };
 }

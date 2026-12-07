@@ -68,10 +68,23 @@ function view(nodes: readonly Element[]): ViewChar[] {
       });
     } else if (isW(e, "p")) out.push({ char: "\n", kind: "end", paragraph: e });
   };
+  // The last paragraph before each node and the first from it on, found once: a block of many
+  // nodes (a bookmark or comment over a chapter) is read in one pass, not once per node.
+  const own = nodes.map(paragraphsOf);
+  const lastBefore: (Element | undefined)[] = [];
+  const firstFrom: (Element | undefined)[] = [];
+  for (let i = 0, last: Element | undefined; i < nodes.length; i++) {
+    lastBefore.push(last);
+    last = own[i].at(-1) ?? last;
+  }
+  for (let i = nodes.length - 1, first: Element | undefined; i >= 0; i--) {
+    first = own[i][0] ?? first;
+    firstFrom[i] = first;
+  }
   nodes.forEach((node, i) => {
     if (i) {
-      const before = nodes.slice(0, i).flatMap(paragraphsOf).at(-1);
-      const after = nodes.slice(i).flatMap(paragraphsOf)[0];
+      const before = lastBefore[i];
+      const after = firstFrom[i];
       if (before) out.push({ char: "\n", kind: "end", paragraph: before });
       else if (after) out.push({ char: "\n", kind: "start", paragraph: after });
     }

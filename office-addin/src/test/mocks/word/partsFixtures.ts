@@ -125,7 +125,7 @@ export const textBox = (text: string) =>
 export const smartArt = () =>
   `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${extent(12, 6)}${docPr("Diagram 1")}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 export const oleObject = (progId = "Excel.Sheet.12") =>
-  `<w:r><w:object><v:shape id="_x0000_i1025" type="#_x0000_t75" style="width:120pt;height:60pt"/><o:OLEObject Type="Embed" ProgID="${progId}" ShapeID="_x0000_i1025" DrawAspect="Content" ObjectID="_1700000001"/></w:object></w:r>`;
+  `<w:r><w:object><v:shape id="_x0000_i1025" type="#_x0000_t75" style="width:120pt;height:60pt"/><o:OLEObject Type="Embed" ProgID="${escapeXml(progId)}" ShapeID="_x0000_i1025" DrawAspect="Content" ObjectID="_1700000001"/></w:object></w:r>`;
 export const lockedControl = (alias: string, text: string) =>
   `<w:sdt><w:sdtPr><w:alias w:val="${escapeXml(alias)}"/><w:tag w:val="locked"/><w:id w:val="4711"/><w:lock w:val="sdtContentLocked"/></w:sdtPr><w:sdtContent>${para(text)}</w:sdtContent></w:sdt>`;
 /** A paragraph that ends a section, with the section's own header and footer references. */
@@ -162,11 +162,16 @@ export interface PartsPackage {
   footers?: Record<string, string>;
   footnotes?: Record<number, string>;
   endnotes?: Record<number, string>;
-  charts?: Record<string, ChartSpec>;
+  /** Relationship id → a chart built from its spec, or a chart part's own XML. */
+  charts?: Record<string, ChartSpec | string>;
+  /** Charts whose workbook is a file outside the document (a linked chart). */
+  linkedCharts?: string[];
   images?: string[];
   lang?: string;
   numbering?: string;
   evenAndOddHeaders?: boolean;
+  /** More settings, such as footnotePr or endnotePr. */
+  settings?: string;
 }
 
 const part = (name: string, contentType: string, xml: string) =>
@@ -246,9 +251,17 @@ export function partsPackageXml(spec: PartsPackage): string {
       part(
         `/word/charts/chart${n}.xml`,
         "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
-        chartPartXml(chart),
+        typeof chart === "string" ? chart : chartPartXml(chart),
       ),
     );
+    if (spec.linkedCharts?.includes(id))
+      parts.push(
+        part(
+          `/word/charts/_rels/chart${n}.xml.rels`,
+          RELS,
+          `<Relationships xmlns="${REL}"><Relationship Id="rIdWorkbook" Type="${R}/oleObject" Target="file:///C:/Berichte/Kennzahlen.xlsx" TargetMode="External"/></Relationships>`,
+        ),
+      );
   }
   for (const id of spec.images ?? ["rIdImg1"]) {
     const n = id.replace(/\D/g, "");
@@ -272,7 +285,7 @@ export function partsPackageXml(spec: PartsPackage): string {
     .join(
       "",
     )}<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/></w:style><w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/></w:style></w:styles>`;
-  const settings = `<w:settings ${NS}>${spec.evenAndOddHeaders ? "<w:evenAndOddHeaders/>" : ""}<w:defaultTabStop w:val="708"/></w:settings>`;
+  const settings = `<w:settings ${NS}>${spec.evenAndOddHeaders ? "<w:evenAndOddHeaders/>" : ""}<w:defaultTabStop w:val="708"/>${spec.settings ?? ""}</w:settings>`;
   const document = `<w:document ${NS}><w:body>${spec.body}${spec.finalSection ?? '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>'}</w:body></w:document>`;
   return `<pkg:package xmlns:pkg="${PKG}">${[
     part(
@@ -409,6 +422,29 @@ export const partsReport: PartsPackage = {
     },
   },
 };
+
+/** A body of long paragraphs, every third with a cross-reference and a footnote: about 400 of
+ * them come just under the complete read's limits. */
+export function noteHeavyPackageXml(paragraphs: number): string {
+  const body: string[] = [];
+  const footnotes: Record<number, string> = {};
+  for (let k = 0; k < paragraphs; k++) {
+    const text = `Absatz ${k}: Der Umsatz der Gesellschaft stieg im Berichtszeitraum deutlich, getragen von der Region Nord und höheren Preisen im Transportgeschäft, während die Kosten moderat zunahmen und die Marge sich verbesserte.`;
+    if (k % 3) {
+      body.push(p(run(text)));
+      continue;
+    }
+    const n = k / 3 + 1;
+    footnotes[n] =
+      `Fußnote ${n}: ohne Sondereffekte aus der Übernahme; einschließlich betrug der Wert 90,0 Mio. EUR.`;
+    body.push(
+      p(
+        `${run(text)}${complexField(`REF _Ref${k} \\h`, `${k}.1`)}${footnoteRef(n)}`,
+      ),
+    );
+  }
+  return partsPackageXml({ body: body.join(""), footnotes });
+}
 
 // ----------------------------------------------------------------------------- fictive reports
 
