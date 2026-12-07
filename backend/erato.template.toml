@@ -1125,6 +1125,33 @@ chat_provider_ids = ["test-token-limit"]
 # returned data in the user's local time zone, present valid free slots, and on
 # a pick emit one erato-appointment JSON block + one propose_client_action call>
 # """
+#
+# Changes to the open Outlook draft or appointment besides its body (the Office
+# add-in's ARCHITECTURE.md lists the ops) are a checked submission with a
+# server-called apply. Copy `parameters` unchanged from the add-in's
+# outlook/utils/outlookItemChanges.schema.json. A facet reaches the submission
+# through `outlook/*`; listing an action in its client_actions_always_ask (and
+# client_actions) makes every change that uses it ask. Nothing is sent or saved.
+#
+# [client_tools.tools.outlook_submit_item_changes]
+# name = "outlook_submit_item_changes"
+# namespace = "outlook"
+# requires_client_registration = true
+# description = "<what the model may change, and that the user decides>"
+# parameters = '''<outlookItemChanges.schema.json>'''
+#
+# [client_tools.tools.outlook_submit_item_changes.submission]
+# max_attempts = 3
+#
+# [client_tools.tools.outlook_apply_item_changes]
+# name = "outlook_apply_item_changes"
+# namespace = "outlook"
+# description = "Change the open Outlook item"
+# parameters = '{"type":"object"}'
+# called_by = "server"
+# requires_client_registration = true
+# follows_tool = "outlook/outlook_submit_item_changes"
+# client_actions = ["outlook.change_recipients"]
 
 # Facets feature configuration
 # [facets]

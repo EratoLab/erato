@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["changes"],
+  "properties": {
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "field", "recipients"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": ["set_recipients", "add_recipients"]
+              },
+              "field": { "$ref": "#/$defs/recipientField" },
+              "recipients": {
+                "type": "array",
+                "maxItems": 100,
+                "items": { "$ref": "#/$defs/recipient" }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "field", "emails"],
+            "properties": {
+              "op": { "type": "string", "const": "remove_recipients" },
+              "field": { "$ref": "#/$defs/recipientField" },
+              "emails": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": { "type": "string", "maxLength": 320 }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "recipientField": {
+      "type": "string",
+      "enum": ["to", "cc", "bcc", "required_attendees", "optional_attendees"]
+    },
+    "recipient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email"],
+      "properties": {
+        "email": { "type": "string", "maxLength": 320 },
+        "name": { "type": ["string", "null"], "maxLength": 255 }
+      }
+    }
+  }
+}

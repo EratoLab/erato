@@ -385,6 +385,29 @@ there, so "Sent as before" keeps its room; the detail holds the passage.
 - Only one host SDK per loaded document: host SDKs patch globals, and the
   component registry holds exactly one host's overrides.
 
+## Outlook item changes
+
+Changes to the open draft or appointment other than its body go through the
+chained apply, like Word plans and PowerPoint changes: the model calls
+`outlook/outlook_submit_item_changes`, the pane checks the change against the
+open item and stages it, and the server calls `outlook/outlook_apply_item_changes`
+(`called_by = "server"`, `follows_tool` the submission) through the user's Ask,
+Always or Never. The receipt's `approval_preview` names the facet actions the
+change uses, so a facet's `client_actions_always_ask` can make any of them ask
+every time. Nothing is ever sent or saved.
+
+- Parameters: `outlook/utils/outlookItemChanges.schema.json`; a configuration
+  package copies it unchanged into the submission's `parameters`. The pane
+  parses the same shape and refuses unknown fields.
+- Writes land only on the host item object the check saw (it changes only on
+  ItemChanged), once per call id, also across a reload
+  (`erato.addin.outlook.applyCalls`). Recipient steps are diffs against the
+  field at apply time, so an address the user typed meanwhile stays.
+
+| Op                                                      | Items                                                           | Mailbox | Action                      |
+| ------------------------------------------------------- | --------------------------------------------------------------- | ------- | --------------------------- |
+| `set_recipients`, `add_recipients`, `remove_recipients` | draft (to, cc, bcc); appointment (required, optional attendees) | 1.1     | `outlook.change_recipients` |
+
 ## The Word host
 
 `WordApp` composes the shared shell, Office.js providers and document sign-in

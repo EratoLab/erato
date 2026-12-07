@@ -1,0 +1,373 @@
+import { t } from "@lingui/core/macro";
+
+import {
+  APPOINTMENT_RECIPIENT_FIELDS,
+  MESSAGE_RECIPIENT_FIELDS,
+  liveOutlookItem,
+  readRecipients,
+  recipientLabel,
+  recipientsOf,
+  sameAddress,
+} from "./outlookItemAccess";
+import {
+  OUTLOOK_ITEM_CHANGE_ACTIONS,
+  parseOutlookItemChanges,
+} from "./outlookItemChanges";
+
+import type {
+  ItemRecipient,
+  LiveOutlookItem,
+  OutlookItemKind,
+  RecipientField,
+} from "./outlookItemAccess";
+import type {
+  ItemChangeIssue,
+  OutlookItemChange,
+  OutlookItemChangeAction,
+} from "./outlookItemChanges";
+import type {
+  ClientToolCallContext,
+  ClientToolExecutionResult,
+  ClientToolExecutor,
+} from "@erato/frontend/library";
+
+/** One write the apply makes, as the check resolved it against the open item. */
+export type ItemChangeStep = {
+  kind: "recipients";
+  field: RecipientField;
+  add: ItemRecipient[];
+  remove: ItemRecipient[];
+};
+
+export interface StagedItemChange {
+  callId: string;
+  messageId: string;
+  /** The host's item object the change was checked on; it changes only when the item does. */
+  item: object;
+  kind: OutlookItemKind;
+  steps: ItemChangeStep[];
+}
+
+export const OUTLOOK_NOTHING_CHANGED_YET =
+  "Nothing is changed until the user decides.";
+const MAX_STAGED = 16;
+const MAX_SUMMARY_CHARS = 480;
+const MAX_LISTED_RECIPIENTS = 6;
+
+const staged = new Map<string, StagedItemChange>();
+
+export const stagedItemChange = (callId: string) => staged.get(callId);
+export const forgetStagedItemChange = (callId: string) =>
+  void staged.delete(callId);
+export const resetStagedItemChangesForTests = () => staged.clear();
+
+function stage(change: StagedItemChange): void {
+  staged.delete(change.callId);
+  staged.set(change.callId, change);
+  while (staged.size > MAX_STAGED) staged.delete(staged.keys().next().value!);
+}
+
+type Recovery = "repair_arguments" | "read_current_context" | "cannot_continue";
+
+const reject = (
+  issues: ItemChangeIssue[],
+  recovery: Recovery = "repair_arguments",
+): ClientToolExecutionResult => ({
+  ok: false,
+  error:
+    recovery === "cannot_continue"
+      ? "The change cannot be made here and nothing was changed."
+      : "The change was rejected and nothing was changed: fix what the errors name and send the whole call again.",
+  validationErrors: issues.slice(0, 16),
+  submissionFeedback: {
+    terminal: recovery === "cannot_continue",
+    recovery,
+  },
+});
+
+const issue = (path: string, code: string, message: string) => ({
+  path,
+  code,
+  message,
+});
+
+const KIND_NAMES: Record<OutlookItemKind, string> = {
+  message_compose: "an email being written",
+  message_read: "a received email",
+  appointment_compose: "an appointment being edited",
+};
+
+function fieldsFor(kind: OutlookItemKind): readonly RecipientField[] {
+  if (kind === "message_compose") return MESSAGE_RECIPIENT_FIELDS;
+  if (kind === "appointment_compose") return APPOINTMENT_RECIPIENT_FIELDS;
+  return [];
+}
+
+/** Why the open item cannot take this change, or null when it can. */
+function refusal(
+  change: OutlookItemChange,
+  live: LiveOutlookItem,
+  path: string,
+): ItemChangeIssue | null {
+  const fields = fieldsFor(live.kind);
+  if (fields.length === 0)
+    return issue(
+      path,
+      "not_compose",
+      `Recipients change only while the user writes an email or edits an appointment; the open item is ${KIND_NAMES[live.kind]}.`,
+    );
+  if (!fields.includes(change.field))
+    return issue(
+      `${path}/field`,
+      "wrong_field",
+      `The open item is ${KIND_NAMES[live.kind]}; use one of: ${fields.join(", ")}.`,
+    );
+  return null;
+}
+
+const holds = (list: readonly ItemRecipient[], email: string) =>
+  list.some((entry) => sameAddress(entry.email, email));
+
+/**
+ * The field after the changes in order, from what it holds now: one step per field, with only
+ * what is added and what is removed, so a later edit by the user survives the apply.
+ */
+function recipientSteps(
+  changes: readonly OutlookItemChange[],
+  current: ReadonlyMap<RecipientField, ItemRecipient[]>,
+): ItemChangeStep[] {
+  const steps: ItemChangeStep[] = [];
+  for (const [field, before] of current) {
+    let after = [...before];
+    for (const change of changes) {
+      if (change.field !== field) continue;
+      if (change.op === "remove_recipients")
+        after = after.filter(
+          (entry) =>
+            !change.emails.some((email) => sameAddress(email, entry.email)),
+        );
+      else {
+        if (change.op === "set_recipients")
+          after = after.filter((entry) =>
+            change.recipients.some((kept) =>
+              sameAddress(kept.email, entry.email),
+            ),
+          );
+        for (const entry of change.recipients)
+          if (!holds(after, entry.email)) after.push(entry);
+      }
+    }
+    const add = after.filter((entry) => !holds(before, entry.email));
+    const remove = before.filter((entry) => !holds(after, entry.email));
+    if (add.length > 0 || remove.length > 0)
+      steps.push({ kind: "recipients", field, add, remove });
+  }
+  return steps;
+}
+
+function fieldLabel(field: RecipientField): string {
+  switch (field) {
+    case "to":
+      return t({ id: "officeAddin.outlook.changes.field.to", message: "To" });
+    case "cc":
+      return t({ id: "officeAddin.outlook.changes.field.cc", message: "Cc" });
+    case "bcc":
+      return t({ id: "officeAddin.outlook.changes.field.bcc", message: "Bcc" });
+    case "required_attendees":
+      return t({
+        id: "officeAddin.outlook.changes.field.required",
+        message: "Required attendees",
+      });
+    case "optional_attendees":
+      return t({
+        id: "officeAddin.outlook.changes.field.optional",
+        message: "Optional attendees",
+      });
+  }
+}
+
+function listed(entries: readonly ItemRecipient[]): string {
+  const shown = entries.slice(0, MAX_LISTED_RECIPIENTS).map(recipientLabel);
+  const more = entries.length - shown.length;
+  return more > 0
+    ? `${shown.join(", ")} ${t({ id: "officeAddin.outlook.changes.more", message: `(+${more} more)` })}`
+    : shown.join(", ");
+}
+
+function stepPhrase(step: ItemChangeStep): string {
+  const label = fieldLabel(step.field);
+  const parts: string[] = [];
+  if (step.add.length > 0) {
+    const added = listed(step.add);
+    parts.push(
+      t({
+        id: "officeAddin.outlook.changes.recipientsAdd",
+        message: `add ${added}`,
+      }),
+    );
+  }
+  if (step.remove.length > 0) {
+    const removed = listed(step.remove);
+    parts.push(
+      t({
+        id: "officeAddin.outlook.changes.recipientsRemove",
+        message: `remove ${removed}`,
+      }),
+    );
+  }
+  return `${label}: ${parts.join(", ")}`;
+}
+
+const STEP_ACTIONS: Record<ItemChangeStep["kind"], OutlookItemChangeAction> = {
+  recipients: OUTLOOK_ITEM_CHANGE_ACTIONS.recipients,
+};
+
+export interface ItemChangePreview {
+  title: string;
+  summary: string;
+  actions: OutlookItemChangeAction[];
+}
+
+export function itemChangePreview(
+  kind: OutlookItemKind,
+  steps: readonly ItemChangeStep[],
+): ItemChangePreview {
+  const title =
+    kind === "appointment_compose"
+      ? t({
+          id: "officeAddin.outlook.changes.titleAppointment",
+          message: "Change this appointment",
+        })
+      : t({
+          id: "officeAddin.outlook.changes.titleEmail",
+          message: "Change this email",
+        });
+  let summary = steps.map(stepPhrase).join("; ");
+  if (summary.length > MAX_SUMMARY_CHARS)
+    summary = `${summary.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`;
+  return {
+    title,
+    summary,
+    actions: [...new Set(steps.map((step) => STEP_ACTIONS[step.kind]))],
+  };
+}
+
+export interface ItemChangeCheckDeps {
+  live?: () => LiveOutlookItem | null;
+}
+
+/**
+ * The model's call that proposes a change to the open email or appointment: it checks the change
+ * against the item as it is now and stages it. Nothing changes until the server's apply call, which
+ * the user approves on the card.
+ */
+export function createOutlookItemChangeSubmission({
+  live = liveOutlookItem,
+}: ItemChangeCheckDeps = {}): ClientToolExecutor {
+  const answers = new Map<
+    string,
+    { input: string; answer: Promise<ClientToolExecutionResult> }
+  >();
+  const check = async (
+    input: unknown,
+    context: ClientToolCallContext,
+  ): Promise<ClientToolExecutionResult> => {
+    const parsed = parseOutlookItemChanges(input);
+    if (!parsed.ok) return reject(parsed.issues);
+    const open = live();
+    if (!open)
+      return reject(
+        [
+          issue(
+            "",
+            "no_item",
+            "No email or appointment the pane can change is open. Tell the user to open the draft or appointment and ask again.",
+          ),
+        ],
+        "cannot_continue",
+      );
+    const issues = parsed.changes.flatMap((change, index) => {
+      const refused = refusal(change, open, `/changes/${index}`);
+      return refused ? [refused] : [];
+    });
+    if (issues.length > 0) return reject(issues);
+
+    const current = new Map<RecipientField, ItemRecipient[]>();
+    try {
+      for (const change of parsed.changes)
+        if (!current.has(change.field)) {
+          const recipients = recipientsOf(open, change.field);
+          if (!recipients) throw new Error(change.field);
+          current.set(change.field, await readRecipients(recipients));
+        }
+    } catch {
+      return reject(
+        [
+          issue(
+            "",
+            "item_unreadable",
+            "Outlook did not answer while the change was checked. Nothing was changed; tell the user to try again.",
+          ),
+        ],
+        "cannot_continue",
+      );
+    }
+    if (context.signal?.aborted) return { ok: false, error: "Stopped." };
+
+    const steps = recipientSteps(parsed.changes, current);
+    if (steps.length === 0)
+      return reject(
+        [
+          issue(
+            "/changes",
+            "no_change",
+            "The item already looks like this, so there is nothing to change. Tell the user.",
+          ),
+        ],
+        "cannot_continue",
+      );
+    stage({
+      callId: context.toolCallId,
+      messageId: context.messageId,
+      item: open.item,
+      kind: open.kind,
+      steps,
+    });
+    return {
+      ok: true,
+      result: {
+        draft_id: context.toolCallId,
+        status: "awaiting_user",
+        changes: steps.length,
+        note: OUTLOOK_NOTHING_CHANGED_YET,
+        approval_preview: itemChangePreview(open.kind, steps),
+      },
+    };
+  };
+  return (input, context) => {
+    if (!context)
+      return Promise.resolve({
+        ok: false,
+        error: "No request to check this change for.",
+      });
+    const serialized = JSON.stringify(input ?? null);
+    const earlier = answers.get(context.toolCallId);
+    if (earlier && earlier.input === serialized) return earlier.answer;
+    const answer = check(input, context).catch(() =>
+      reject(
+        [
+          issue(
+            "",
+            "host_error",
+            "Outlook failed while the change was checked. Nothing was changed; tell the user to try again.",
+          ),
+        ],
+        "cannot_continue",
+      ),
+    );
+    answers.set(context.toolCallId, { input: serialized, answer });
+    while (answers.size > MAX_STAGED)
+      answers.delete(answers.keys().next().value!);
+    return answer;
+  };
+}

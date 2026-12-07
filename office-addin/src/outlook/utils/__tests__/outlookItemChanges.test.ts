@@ -1,0 +1,399 @@
+import { i18n } from "@lingui/core";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  fakeAppointmentCompose,
+  fakeMessageCompose,
+  fakeMessageRead,
+  installMailboxRequirements,
+  uninstallMailboxRequirements,
+} from "../../../test/mocks/outlook/fakeItem";
+import {
+  installMockMailbox,
+  uninstallMockMailbox,
+} from "../../../test/mocks/outlook/mailbox";
+import { itemChangesAvailable } from "../../hooks/useOutlookItemChangeTools";
+import {
+  OUTLOOK_APPLY_CALLS_KEY,
+  createOutlookItemChangeApply,
+} from "../outlookItemChangeApply";
+import {
+  createOutlookItemChangeSubmission,
+  resetStagedItemChangesForTests,
+} from "../outlookItemChangeCheck";
+import { parseOutlookItemChanges } from "../outlookItemChanges";
+import schema from "../outlookItemChanges.schema.json";
+
+import type { ClientToolCallContext } from "@erato/frontend/library";
+
+const DANA = {
+  emailAddress: "dana.park@example.com",
+  displayName: "Dana Park",
+};
+const LEE = { emailAddress: "lee@example.org", displayName: "Lee Ortiz" };
+const SAM = { emailAddress: "sam@example.net", displayName: "Sam Ito" };
+
+let mailbox: ReturnType<typeof installMockMailbox>;
+
+beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
+beforeEach(() => {
+  mailbox = installMockMailbox();
+  installMailboxRequirements("1.8");
+  localStorage.clear();
+  resetStagedItemChangesForTests();
+});
+afterEach(() => {
+  uninstallMockMailbox();
+  uninstallMailboxRequirements();
+});
+
+const context = (
+  toolCallId: string,
+  messageId = "answer-1",
+): ClientToolCallContext => ({ toolCallId, messageId, chatId: "chat-1" });
+
+function open<T>(item: T): T {
+  mailbox.item = item;
+  return item;
+}
+
+async function check(input: unknown, callId = "call-1") {
+  return createOutlookItemChangeSubmission()(input, context(callId));
+}
+
+const approve = (callId = "call-1", messageId = "answer-1") =>
+  createOutlookItemChangeApply()(
+    { proposal_call_id: callId, draft_id: callId, confirmation: null },
+    context(`${callId}.apply`, messageId),
+  );
+
+describe("parseOutlookItemChanges", () => {
+  it("reads every op the schema offers", () => {
+    const samples: Record<string, unknown> = {
+      set_recipients: {
+        op: "set_recipients",
+        field: "to",
+        recipients: [{ email: "dana.park@example.com", name: "Dana Park" }],
+      },
+      add_recipients: {
+        op: "add_recipients",
+        field: "cc",
+        recipients: [{ email: "lee@example.org" }],
+      },
+      remove_recipients: {
+        op: "remove_recipients",
+        field: "bcc",
+        emails: ["sam@example.net"],
+      },
+    };
+    const schemaOps = schema.properties.changes.items.anyOf.flatMap(
+      (option) => {
+        const op = option.properties.op as { enum?: string[]; const?: string };
+        return op.enum ?? [op.const!];
+      },
+    );
+    expect(schemaOps.sort()).toEqual(Object.keys(samples).sort());
+    expect(
+      parseOutlookItemChanges({ changes: Object.values(samples) }).ok,
+    ).toBe(true);
+  });
+
+  it("names the path of each problem", () => {
+    const parsed = parseOutlookItemChanges({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "cc",
+          recipients: [{ email: "not an address" }],
+        },
+        { op: "add_recipients", field: "fax", recipients: [], extra: 1 },
+        { op: "forward" },
+      ],
+    });
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.issues.map(({ path, code }) => [path, code])).toEqual([
+      ["/changes/0/recipients/0/email", "invalid_email"],
+      ["/changes/1/extra", "unknown_field"],
+      ["/changes/1/field", "invalid"],
+      ["/changes/1/recipients", "too_few"],
+      ["/changes/2/op", "unknown_op"],
+    ]);
+  });
+});
+
+describe("the check", () => {
+  it("stages an added Cc and shows it on the card with its address", async () => {
+    open(fakeMessageCompose({ to: [DANA] }));
+
+    const result = await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "cc",
+          recipients: [{ email: LEE.emailAddress, name: LEE.displayName }],
+        },
+      ],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      result: {
+        draft_id: "call-1",
+        status: "awaiting_user",
+        changes: 1,
+        note: "Nothing is changed until the user decides.",
+        approval_preview: {
+          title: "Change this email",
+          summary: "Cc: add Lee Ortiz <lee@example.org>",
+          actions: ["outlook.change_recipients"],
+        },
+      },
+    });
+  });
+
+  it("shows who a set removes", async () => {
+    open(fakeMessageCompose({ to: [DANA, LEE] }));
+
+    const result = await check({
+      changes: [
+        {
+          op: "set_recipients",
+          field: "to",
+          recipients: [
+            { email: "DANA.PARK@example.com" },
+            { email: SAM.emailAddress },
+          ],
+        },
+      ],
+    });
+
+    expect(result.ok && result.result).toMatchObject({
+      approval_preview: {
+        summary: "To: add sam@example.net, remove Lee Ortiz <lee@example.org>",
+      },
+    });
+  });
+
+  it("refuses recipients on a received email and fields of the other kind of item", async () => {
+    open(fakeMessageRead());
+    const onRead = await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "to",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+      ],
+    });
+    expect(!onRead.ok && onRead.validationErrors?.[0]?.code).toBe(
+      "not_compose",
+    );
+
+    open(fakeAppointmentCompose());
+    const wrongField = await check(
+      {
+        changes: [
+          {
+            op: "add_recipients",
+            field: "cc",
+            recipients: [{ email: SAM.emailAddress }],
+          },
+        ],
+      },
+      "call-2",
+    );
+    expect(!wrongField.ok && wrongField.validationErrors?.[0]).toMatchObject({
+      path: "/changes/0/field",
+      code: "wrong_field",
+    });
+  });
+
+  it("ends the attempt when the item already looks like that", async () => {
+    open(fakeMessageCompose({ cc: [LEE] }));
+
+    const result = await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "cc",
+          recipients: [{ email: "Lee@Example.org" }],
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      validationErrors: [{ code: "no_change" }],
+      submissionFeedback: { terminal: true },
+    });
+  });
+
+  it("refuses when nothing is open", async () => {
+    const result = await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "cc",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+      ],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      validationErrors: [{ code: "no_item" }],
+      submissionFeedback: { terminal: true, recovery: "cannot_continue" },
+    });
+  });
+
+  it("is offered only while an email or appointment is being written", () => {
+    expect(itemChangesAvailable()).toBe(false);
+    open(fakeMessageRead());
+    expect(itemChangesAvailable()).toBe(false);
+    open(fakeMessageCompose());
+    expect(itemChangesAvailable()).toBe(true);
+    open(fakeAppointmentCompose());
+    expect(itemChangesAvailable()).toBe(true);
+  });
+});
+
+describe("the apply", () => {
+  it("adds without touching the rest of the field", async () => {
+    const item = open(fakeMessageCompose({ cc: [DANA] }));
+    await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "cc",
+          recipients: [{ email: LEE.emailAddress, name: LEE.displayName }],
+        },
+      ],
+    });
+
+    const result = await approve();
+
+    expect(result).toEqual({
+      ok: true,
+      result: {
+        status: "applied",
+        steps: [{ step: "cc recipients", status: "applied" }],
+      },
+    });
+    expect(item.cc.current()).toEqual([DANA, LEE]);
+    expect(item.cc.setAsync).not.toHaveBeenCalled();
+  });
+
+  it("keeps a recipient the user added after the check when it removes another", async () => {
+    const item = open(fakeAppointmentCompose({ required: [DANA, LEE] }));
+    await check({
+      changes: [
+        {
+          op: "remove_recipients",
+          field: "required_attendees",
+          emails: [LEE.emailAddress],
+        },
+      ],
+    });
+    item.requiredAttendees.edit([DANA, LEE, SAM]);
+
+    await approve();
+
+    expect(item.requiredAttendees.current()).toEqual([DANA, SAM]);
+  });
+
+  it("writes nothing on another item and answers which", async () => {
+    const item = open(fakeMessageCompose());
+    await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "to",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+      ],
+    });
+    open(fakeMessageCompose());
+
+    expect(await approve()).toEqual({
+      ok: true,
+      result: { status: "unavailable", reason: "other_item" },
+    });
+    expect(item.to.addAsync).not.toHaveBeenCalled();
+  });
+
+  it("writes once per call, also after a reload", async () => {
+    const item = open(fakeMessageCompose());
+    await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "to",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+      ],
+    });
+    const first = await approve();
+    const replay = await approve();
+
+    expect(replay).toEqual(first);
+    expect(item.to.addAsync).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(OUTLOOK_APPLY_CALLS_KEY)).toContain(
+      "call-1.apply",
+    );
+  });
+
+  it("answers stale for a change of another answer", async () => {
+    open(fakeMessageCompose());
+    await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "to",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+      ],
+    });
+
+    expect(await approve("call-1", "answer-2")).toEqual({
+      ok: true,
+      result: { status: "stale", reason: "draft_lost" },
+    });
+  });
+
+  it("reports which field failed when Outlook refuses one", async () => {
+    const item = open(fakeMessageCompose({ to: [DANA] }));
+    await check({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "to",
+          recipients: [{ email: SAM.emailAddress }],
+        },
+        {
+          op: "add_recipients",
+          field: "bcc",
+          recipients: [{ email: LEE.emailAddress }],
+        },
+      ],
+    });
+    item.bcc.failWrites("Recipient limit reached");
+
+    const result = await approve();
+
+    expect(result).toEqual({
+      ok: true,
+      result: {
+        status: "partial",
+        reason: "some_failed",
+        steps: [
+          { step: "to recipients", status: "applied" },
+          {
+            step: "bcc recipients",
+            status: "failed",
+            error: "Recipient limit reached",
+          },
+        ],
+      },
+    });
+  });
+});

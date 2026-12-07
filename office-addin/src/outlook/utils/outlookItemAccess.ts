@@ -1,0 +1,137 @@
+import { callOfficeAsync } from "../../utils/officeAsync";
+import {
+  isAppointmentCompose,
+  isMessageRead,
+  resolveSupportedMailboxItem,
+  type SupportedOutlookItem,
+} from "../sessionPolicy";
+
+/** A wedged host must fail the call instead of holding the turn (ERMAIN-431). */
+export const ITEM_CALL_TIMEOUT_MS = 15_000;
+
+export type OutlookItemKind =
+  | "message_compose"
+  | "message_read"
+  | "appointment_compose";
+
+export interface LiveOutlookItem {
+  item: SupportedOutlookItem;
+  kind: OutlookItemKind;
+}
+
+/** The open item the pane supports; appointments open as an attendee stay out. */
+export function liveOutlookItem(): LiveOutlookItem | null {
+  const item = resolveSupportedMailboxItem(
+    globalThis.Office?.context?.mailbox?.item,
+  );
+  if (!item) return null;
+  if (isMessageRead(item)) return { item, kind: "message_read" };
+  if (isAppointmentCompose(item)) return { item, kind: "appointment_compose" };
+  return { item, kind: "message_compose" };
+}
+
+export function mailboxSupports(version: string): boolean {
+  return (
+    globalThis.Office?.context?.requirements?.isSetSupported?.(
+      "Mailbox",
+      version,
+    ) ?? false
+  );
+}
+
+/** Outlook on the web and new Outlook on Windows, which run the web build of Office.js. */
+export function isWebOutlook(): boolean {
+  const hostName = globalThis.Office?.context?.mailbox?.diagnostics?.hostName;
+  return hostName === "OutlookWebApp" || hostName === "newOutlookWindows";
+}
+
+export type RecipientField =
+  | "to"
+  | "cc"
+  | "bcc"
+  | "required_attendees"
+  | "optional_attendees";
+
+export const MESSAGE_RECIPIENT_FIELDS: readonly RecipientField[] = [
+  "to",
+  "cc",
+  "bcc",
+];
+export const APPOINTMENT_RECIPIENT_FIELDS: readonly RecipientField[] = [
+  "required_attendees",
+  "optional_attendees",
+];
+
+export interface ItemRecipient {
+  email: string;
+  name: string | null;
+}
+
+/** The field's Recipients object, or null where this kind of item has no such field. */
+export function recipientsOf(
+  live: LiveOutlookItem,
+  field: RecipientField,
+): Office.Recipients | null {
+  if (live.kind === "message_compose") {
+    const item = live.item as Office.MessageCompose;
+    if (field === "to") return item.to;
+    if (field === "cc") return item.cc;
+    if (field === "bcc") return item.bcc ?? null;
+    return null;
+  }
+  if (live.kind === "appointment_compose") {
+    const item = live.item as Office.AppointmentCompose;
+    if (field === "required_attendees") return item.requiredAttendees;
+    if (field === "optional_attendees") return item.optionalAttendees;
+  }
+  return null;
+}
+
+export async function readRecipients(
+  recipients: Office.Recipients,
+): Promise<ItemRecipient[]> {
+  const details = await callOfficeAsync<Office.EmailAddressDetails[] | null>(
+    (callback) => recipients.getAsync(callback),
+    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+  );
+  return (details ?? []).map(({ emailAddress, displayName }) => ({
+    email: emailAddress,
+    name: displayName || null,
+  }));
+}
+
+const asEmailUser = ({ email, name }: ItemRecipient): Office.EmailUser => ({
+  emailAddress: email,
+  displayName: name ?? email,
+});
+
+export function addRecipients(
+  recipients: Office.Recipients,
+  add: readonly ItemRecipient[],
+): Promise<void> {
+  return callOfficeAsync<void>(
+    (callback) => recipients.addAsync(add.map(asEmailUser), callback),
+    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+  );
+}
+
+export function setRecipients(
+  recipients: Office.Recipients,
+  next: readonly ItemRecipient[],
+): Promise<void> {
+  return callOfficeAsync<void>(
+    (callback) => recipients.setAsync(next.map(asEmailUser), callback),
+    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+  );
+}
+
+export const sameAddress = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The address is always shown: a display name could pose as another address. */
+export function recipientLabel({ email, name }: ItemRecipient): string {
+  const trimmed = name?.trim();
+  return trimmed && !sameAddress(trimmed, email)
+    ? `${trimmed} <${email}>`
+    : email;
+}
