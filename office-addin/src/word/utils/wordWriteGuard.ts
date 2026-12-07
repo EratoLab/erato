@@ -551,29 +551,38 @@ function rewrittenCellHazards(
   return hazards;
 }
 
-/** The field types new content writes as fields: field blocks and cross-reference runs. */
-export function wordPlanFieldTypes(blocks: readonly WordPlanBlock[]): string[] {
+/** The instructions of the fields new content writes: field blocks and cross-reference runs. */
+export function wordPlanFieldInstructions(
+  blocks: readonly WordPlanBlock[],
+): string[] {
   return blocks.flatMap((block): string[] => {
     switch (block.type) {
       case "field":
-        return [wordFieldType(block.field.instruction)];
+        return [block.field.instruction];
       case "bookmark":
-        return wordPlanFieldTypes(block.bookmark.children);
+        return wordPlanFieldInstructions(block.bookmark.children);
       case "content-control":
-        return wordPlanFieldTypes(block.control.children);
+        return wordPlanFieldInstructions(block.control.children);
       case "table":
         return block.rows.flatMap((row) =>
-          row.cells.flatMap((cell) => wordPlanFieldTypes(cell.blocks ?? [])),
+          row.cells.flatMap((cell) =>
+            wordPlanFieldInstructions(cell.blocks ?? []),
+          ),
         );
       case "native-edit":
         return [];
       default:
         return (block.runs ?? []).flatMap((run) =>
-          run.field ? [wordFieldType(run.field.instruction)] : [],
+          run.field ? [run.field.instruction] : [],
         );
     }
   });
 }
+
+export const wordPlanFieldTypes = (blocks: readonly WordPlanBlock[]) =>
+  wordPlanFieldInstructions(blocks).map((instruction) =>
+    wordFieldType(instruction),
+  );
 
 /** `refs` back in the output as kept blocks, each after the last entry that precedes it. */
 function withKept(

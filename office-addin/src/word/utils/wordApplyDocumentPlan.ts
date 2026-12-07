@@ -49,8 +49,7 @@ import {
 import { finishWordEmptyDocumentImport } from "./wordEmptyDocumentImport";
 import {
   updateWordStructureFields,
-  WORD_STRUCTURE_FIELDS,
-  wordPlanStaleFieldTypes,
+  wordPlanStaleFields,
 } from "./wordFieldUpdate";
 import {
   wordInPlaceCapabilities,
@@ -308,12 +307,7 @@ export async function applyWordDocumentPlan(
   }
 }
 
-/** The threads before the write and those the plan deletes, for documents that have comments. */
-/**
- * Lets Word recalculate the fields an applied plan left stale, then fingerprints the document again
- * so Revert still recognises the write. Under Track Changes the update would be recorded as the
- * user's revisions, so the fields are left to the user there, as on the web.
- */
+/** The update changes the document after the write, so Revert needs a new fingerprint of it. */
 async function withFieldUpdate(
   result: WordDocumentApplyResult,
   content: string,
@@ -323,14 +317,25 @@ async function withFieldUpdate(
     return result;
   const parsed = parseWordDocumentPlan(content);
   const plan = parsed && normalizeWordDocumentPlan(parsed, snapshot);
-  const types = plan ? wordPlanStaleFieldTypes(plan, snapshot) : [];
+  const { types, inStories } = plan
+    ? wordPlanStaleFields(plan, snapshot)
+    : { types: [], inStories: [] };
   if (!types.length) return result;
-  const fields: WordFieldUpdateOutcome = result.outcome.tracked
+  // Under Track Changes the update would be recorded as the user's revisions.
+  const updated: WordFieldUpdateOutcome = result.outcome.tracked
     ? { updated: 0, stale: types }
     : await updateWordStructureFields(types);
+  const fields = {
+    ...updated,
+    stale: [...new Set([...updated.stale, ...inStories])].sort(),
+  };
   const outcome = { ...result.outcome, fields };
   if (!fields.updated || !result.before) return { ...result, outcome };
-  const observed = await observeWrite(result.outcome.route, result.before);
+  const observed = await observeWrite(
+    result.outcome.route,
+    result.before,
+    types,
+  );
   return {
     ...result,
     outcome,
@@ -343,9 +348,11 @@ async function withFieldUpdate(
 async function observeWrite(
   route: WordApplyOutcome["route"],
   before: string,
+  fields: readonly string[],
 ): Promise<{ before?: string; afterFingerprint?: string } | undefined> {
   try {
-    if (route === "in-place") return await observeWordInPlaceWrite(before);
+    if (route === "in-place")
+      return await observeWordInPlaceWrite(before, fields);
     if (route === "body")
       return { afterFingerprint: await observeAfterFailure() };
     const original = decodeWordDocumentBackup(before);
@@ -361,6 +368,7 @@ async function observeWrite(
   }
 }
 
+/** The threads before the write and those the plan deletes, for documents that have comments. */
 interface CommentWatch {
   before?: WordCommentThreadState[] | null;
   planned?: readonly WordPlanCommentThread[];
@@ -851,21 +859,21 @@ export function wordRevertImportRefusal(
       : "import-needs-confirmation";
 }
 
-/** An in-place Revert restores only the paragraphs the write touched, so fields the write had Word
- * update elsewhere follow the restored document once more. */
+/** An in-place Revert restores only the paragraphs the write touched, so the field types the write
+ * had Word update elsewhere are updated once more, not restored. */
 async function revertInPlace(
   before: string,
   expectedAfter: string,
 ): Promise<WordDocumentRevertResult> {
   const result = await revertWordPlanInPlace(before, expectedAfter);
-  let updated = false;
+  let types: readonly string[] = [];
   try {
-    updated = !!decodeWordInPlaceBackup(before).inPlace?.fields;
+    types = decodeWordInPlaceBackup(before).inPlace?.fields ?? [];
   } catch {
-    updated = false;
+    types = [];
   }
-  if (result.status !== "reverted" || !updated) return result;
-  const fields = await updateWordStructureFields([...WORD_STRUCTURE_FIELDS]);
+  if (result.status !== "reverted" || !types.length) return result;
+  const fields = await updateWordStructureFields(types);
   return result.outcome
     ? { ...result, outcome: { ...result.outcome, fields } }
     : result;

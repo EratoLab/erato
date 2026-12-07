@@ -233,7 +233,7 @@ function mapPlanResult(
         verified: true,
         changed: base.changed,
         left_out: leftOut,
-        undo_steps: (result.before ? 1 : 0) + (fields?.updated ? 1 : 0),
+        undo_steps: (result.before ? 1 : 0) + (fields?.writes ?? 0),
         ...(fields?.updated ? { fields_updated: fields.updated } : {}),
         ...(fields?.stale.length ? { fields_to_update: fields.stale } : {}),
       };

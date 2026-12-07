@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  heading,
   packageXml,
   paragraph,
   readySnapshot,
@@ -19,6 +20,7 @@ import {
 } from "../wordApplyDocumentPlan";
 import {
   updateWordStructureFields,
+  wordPlanStaleFields,
   wordPlanStaleFieldTypes,
   wordTocListsHeadings,
 } from "../wordFieldUpdate";
@@ -133,6 +135,99 @@ describe("which fields a plan leaves stale", () => {
   });
 });
 
+describe("which edits count as structural", () => {
+  const table = `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Q1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+
+  it("names none for a one-cell edit of a table in a document with a cross-reference", () => {
+    const s = readySnapshot(packageXml([crossReference, table].join("")));
+    const ref = s.blocks[1].ref;
+    expect(s.blocks[1].type).toBe("native");
+    expect(
+      wordPlanStaleFieldTypes(
+        planOf(s, [
+          { kind: "keep", source: [s.blocks[0].ref] },
+          {
+            kind: "replace",
+            source: [ref],
+            blocks: [
+              {
+                id: "t1",
+                type: "table",
+                text: "",
+                sourceRef: ref,
+                rows: [
+                  {
+                    sourceIndex: 0,
+                    cells: [
+                      {
+                        sourceIndex: 0,
+                        blocks: [{ id: "c", type: "paragraph", text: "Q2" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+        s,
+      ),
+    ).toEqual([]);
+  });
+
+  it("names the document's fields when a heading is retitled, not when it is kept", () => {
+    const s = readySnapshot(
+      packageXml([heading("Rollout"), crossReference].join("")),
+    );
+    const retitle = (text: string) =>
+      wordPlanStaleFieldTypes(
+        planOf(s, [
+          {
+            kind: "replace",
+            source: ["b1"],
+            blocks: [{ id: "h", type: "heading", text, level: 1 }],
+          },
+          { kind: "keep", source: ["b2"] },
+        ]),
+        s,
+      );
+    expect(retitle("Rollout plan")).toEqual(["REF"]);
+    expect(retitle("Rollout")).toEqual([]);
+  });
+
+  it("names a cross-reference a footnote adds as one the update cannot reach", () => {
+    const s = readySnapshot(packageXml(paragraph("Intro")));
+    expect(
+      wordPlanStaleFields(
+        {
+          ...planOf(s, [{ kind: "keep", source: ["b1"] }]),
+          scope: "document",
+          stories: [
+            {
+              kind: "upsert",
+              type: "footnote",
+              id: "n1",
+              anchor: { block: "b1" },
+              blocks: [
+                {
+                  id: "f",
+                  type: "paragraph",
+                  text: "See 1",
+                  runs: [
+                    { text: "See " },
+                    { text: "1", field: { instruction: "REF _Ref101 \\h" } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        s,
+      ),
+    ).toEqual({ types: ["REF"], inStories: ["REF"] });
+  });
+});
+
 describe("table of contents check", () => {
   const headings = [
     { text: "Rollout", level: 1 },
@@ -152,30 +247,53 @@ describe("table of contents check", () => {
       wordTocListsHeadings("Budget\t5\nRollout\t3\n", headings, [1, 3]),
     ).toBe(false);
   });
+
+  it("fails when an entry of a deleted heading is left, and allows a numbered entry", () => {
+    expect(
+      wordTocListsHeadings("Rollout\t3\nRisks\t4\nBudget\t5", headings, [1, 3]),
+    ).toBe(false);
+    expect(
+      wordTocListsHeadings(
+        "1\tRollout\t3\r1.1\tBudget\tiv\r",
+        headings,
+        [1, 3],
+      ),
+    ).toBe(true);
+  });
 });
 
-/** A Word host with fields, tables of contents and headings only. */
+/** A Word host with fields, bookmarks, tables of contents and headings only. */
 function fakeWord({
   fields,
   headings = [],
+  bookmarks = ["_Ref101", "_Ref1"],
   failSync = false,
+  failAfterUpdate = false,
 }: {
   fields: { type: string; code: string; result: string }[];
   headings?: { text: string; outlineLevel: number }[];
+  bookmarks?: string[];
   failSync?: boolean;
+  failAfterUpdate?: boolean;
 }) {
   const updated: string[] = [];
   const pageNumbers = vi.fn();
+  const fieldLoads = vi.fn();
+  let requested = false;
   const items = fields.map((f) => ({
     type: f.type,
     code: f.code,
     result: { load: vi.fn(), text: f.result },
-    updateResult: () => updated.push(f.code),
+    updateResult: () => {
+      requested = true;
+      updated.push(f.code);
+    },
   }));
   const context = {
     document: {
       body: {
-        fields: { load: vi.fn(), items },
+        fields: { load: fieldLoads, items },
+        getRange: () => ({ getBookmarks: () => ({ value: bookmarks }) }),
         paragraphs: { load: vi.fn(), items: headings },
       },
       tablesOfContents: {
@@ -186,7 +304,7 @@ function fakeWord({
       },
     },
     sync: vi.fn(() =>
-      failSync
+      failSync || (failAfterUpdate && requested)
         ? Promise.reject(new Error("GeneralException"))
         : Promise.resolve(),
     ),
@@ -195,7 +313,7 @@ function fakeWord({
     run: (callback: (c: typeof context) => Promise<unknown>) =>
       callback(context),
   });
-  return { updated, pageNumbers };
+  return { updated, pageNumbers, fieldLoads };
 }
 
 function officeOn(platform: string, sets: string[] = ["WordApi 1.5"]) {
@@ -233,12 +351,83 @@ describe("updating structure fields", () => {
       updated: 2,
       stale: [],
       tableOfContents: "rebuilt",
+      writes: 3,
     });
     expect(word.updated).toEqual([
       ' TOC \\o "1-2" \\h ',
       " REF _Ref101 \\r \\h ",
     ]);
     expect(word.pageNumbers).toHaveBeenCalledTimes(1);
+    expect(word.fieldLoads).toHaveBeenCalledTimes(2);
+  });
+
+  it("updates only the types the plan left stale", async () => {
+    officeOn("PC");
+    const word = fakeWord({
+      fields: [
+        { type: "Ref", code: " REF _Ref101 \\h ", result: "3" },
+        { type: "Seq", code: " SEQ Table ", result: "1" },
+      ],
+    });
+    expect(await updateWordStructureFields(["SEQ"])).toEqual({
+      updated: 1,
+      stale: [],
+      writes: 1,
+    });
+    expect(word.updated).toEqual([" SEQ Table "]);
+  });
+
+  it("leaves a cross-reference to a missing bookmark as it is, and a type without a body field to the user", async () => {
+    officeOn("PC");
+    const word = fakeWord({
+      fields: [
+        { type: "Ref", code: " REF _Ref404 \\h ", result: "2.1" },
+        { type: "PageRef", code: " PAGEREF _Ref101 ", result: "7" },
+      ],
+    });
+    expect(
+      await updateWordStructureFields(["REF", "PAGEREF", "STYLEREF"]),
+    ).toEqual({ updated: 1, stale: ["REF", "STYLEREF"], writes: 1 });
+    expect(word.updated).toEqual([" PAGEREF _Ref101 "]);
+  });
+
+  it("counts an update Word took before failing, so the caller fingerprints the document again", async () => {
+    officeOn("PC");
+    fakeWord({
+      fields: [{ type: "Ref", code: " REF _Ref101 ", result: "3" }],
+      failAfterUpdate: true,
+    });
+    expect(await updateWordStructureFields(["REF"])).toEqual({
+      updated: 1,
+      stale: ["REF"],
+      writes: 1,
+    });
+  });
+
+  it("cannot vouch for several tables of contents or one built from styles or a bookmark", async () => {
+    officeOn("PC");
+    const headings = [{ text: "Rollout", outlineLevel: 1 }];
+    fakeWord({
+      fields: [
+        { type: "TOC", code: ' TOC \\t "Annex,1" ', result: "Rollout\t3" },
+      ],
+      headings,
+    });
+    expect(await updateWordStructureFields(["TOC"])).toMatchObject({
+      updated: 1,
+      stale: ["TOC"],
+      tableOfContents: "unverified",
+    });
+    fakeWord({
+      fields: [
+        { type: "TOC", code: " TOC ", result: "Rollout\t3" },
+        { type: "TOC", code: " TOC ", result: "Rollout\t3" },
+      ],
+      headings,
+    });
+    expect(await updateWordStructureFields(["TOC"])).toMatchObject({
+      tableOfContents: "unverified",
+    });
   });
 
   it("leaves a table of contents that still misses a heading to the user", async () => {
@@ -254,6 +443,7 @@ describe("updating structure fields", () => {
       updated: 1,
       stale: ["TOC"],
       tableOfContents: "not-rebuilt",
+      writes: 1,
     });
     expect(word.pageNumbers).not.toHaveBeenCalled();
   });
@@ -289,6 +479,14 @@ describe("field updates around Apply and Revert", { timeout: 30_000 }, () => {
   function install(result: { value: string }) {
     const xml = editWordPackage(realisticWordPackageXml(), (doc) => {
       const body = doc.getElementsByTagNameNS(W, "body")[0];
+      const target = body.getElementsByTagNameNS(W, "p")[0];
+      for (const name of ["bookmarkStart", "bookmarkEnd"]) {
+        const mark = doc.createElementNS(W, `w:${name}`);
+        mark.setAttributeNS(W, "w:id", "901");
+        if (name === "bookmarkStart")
+          mark.setAttributeNS(W, "w:name", "_Ref101");
+        target.append(mark);
+      }
       const reference = new DOMParser().parseFromString(
         `<w:body xmlns:w="${W}">${crossReference}</w:body>`,
         "application/xml",

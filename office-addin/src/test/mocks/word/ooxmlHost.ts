@@ -2524,6 +2524,15 @@ export function installWordOoxmlHost(
         };
         return collection;
       },
+      /** Only Range.getBookmarks (WordApi 1.4), with hidden bookmarks, over the whole body. */
+      getRange: () => ({
+        getBookmarks: () =>
+          result(() =>
+            elements(mainBody(live())!, W, "bookmarkStart").map(
+              (mark) => mark.getAttributeNS(W, "name") ?? "",
+            ),
+          ),
+      }),
       get paragraphs() {
         return paragraphCollection();
       },
