@@ -6948,6 +6948,41 @@ msgid "officeAddin.word.review.writeFailed"
 msgstr "Word stopped while applying. Some changes may already be in the document. Inspect the document before continuing."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.accept"
+msgstr "{n, plural, one {Accept # tracked change} other {Accept # tracked changes}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.changed"
+msgstr "changed"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.deleted"
+msgstr "deleted"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.formatted"
+msgstr "formatted"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.inserted"
+msgstr "inserted"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.more"
+msgstr "{rest, plural, one {and # more} other {and # more}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.reject"
+msgstr "{n, plural, one {Reject # tracked change} other {Reject # tracked changes}}"
+
+#. js-lingui-explicit-id
 #: src/word/components/WordRichBlockPreview.tsx
 #~ msgid "officeAddin.word.rich.after"
 #~ msgstr "After:"

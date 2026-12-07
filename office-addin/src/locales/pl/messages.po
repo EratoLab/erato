@@ -6948,6 +6948,41 @@ msgid "officeAddin.word.review.writeFailed"
 msgstr "Word przerwał stosowanie zmian. Niektóre mogą już znajdować się w dokumencie. Sprawdź dokument przed kontynuowaniem."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.accept"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.changed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.deleted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.formatted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.inserted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.more"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.reject"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/word/components/WordRichBlockPreview.tsx
 #~ msgid "officeAddin.word.rich.after"
 #~ msgstr ""
