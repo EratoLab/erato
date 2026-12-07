@@ -1130,8 +1130,8 @@ chat_provider_ids = ["test-token-limit"]
 # add-in's ARCHITECTURE.md lists the ops) are a checked submission with a
 # server-called apply. Copy `parameters` unchanged from the add-in's
 # outlook/utils/outlookItemChanges.schema.json. A facet reaches the submission
-# through `outlook/*`; listing an action in its client_actions_always_ask (and
-# client_actions) makes every change that uses it ask. Nothing is sent or saved.
+# through `outlook/*`. Nothing is sent; a draft or appointment is not saved,
+# while a received email's categories are saved with it.
 #
 # [client_tools.tools.outlook_submit_item_changes]
 # name = "outlook_submit_item_changes"
@@ -1139,9 +1139,17 @@ chat_provider_ids = ["test-token-limit"]
 # requires_client_registration = true
 # description = "<what the model may change, and that the user decides>"
 # parameters = '''<outlookItemChanges.schema.json>'''
+# # The check downloads the files it attaches (up to 25 MB).
+# timeout_ms = 120000
 #
 # [client_tools.tools.outlook_submit_item_changes.submission]
 # max_attempts = 3
+#
+# A user's Always is stored for the apply tool, not per action, so an Always
+# given for a category would also cover a later Bcc or file. approval =
+# "every_call" asks for every change, whatever the facet, and needs none of
+# these ids in a facet's client_actions (which would offer them to
+# propose_client_action). The receipt still names the actions a change uses.
 #
 # [client_tools.tools.outlook_apply_item_changes]
 # name = "outlook_apply_item_changes"
@@ -1152,18 +1160,16 @@ chat_provider_ids = ["test-token-limit"]
 # requires_client_registration = true
 # follows_tool = "outlook/outlook_submit_item_changes"
 # client_actions = ["outlook.change_recipients", "outlook.add_attachments", "outlook.change_categories", "outlook.change_appointment"]
-# # Files upload while the call runs.
-# timeout_ms = 180000
-#
-# A user's Always is stored for the apply tool, not per action, so an Always
-# given for a category also covers a later Bcc or file. We recommend that
-# every facet selecting `outlook/*` asks for these two every time (list them
-# in its client_actions as well):
-# client_actions_always_ask = ["outlook.change_recipients", "outlook.add_attachments"]
+# approval = "every_call"
+# # Files upload while the call runs; one that Outlook does not confirm within
+# # 120 s answers unconfirmed.
+# timeout_ms = 300000
 #
 # Files for a reply opened from a received email: the add-in stages chat files
 # for the answer, and the reply form the server's open_reply call opens takes
-# them (Mailbox 1.15). It changes nothing in Outlook by itself.
+# them (Mailbox 1.15). It changes nothing in Outlook by itself, so the reply's
+# own approval is where the user sees the files: under a stored Always for
+# outlook.reply the form opens with them without a card.
 #
 # [client_tools.tools.outlook_attach_to_reply]
 # name = "outlook_attach_to_reply"
@@ -1171,6 +1177,7 @@ chat_provider_ids = ["test-token-limit"]
 # requires_client_registration = true
 # description = "<which files go with the reply, before proposing it>"
 # parameters = '''<outlookReplyAttachments.schema.json>'''
+# timeout_ms = 120000
 
 # Facets feature configuration
 # [facets]
