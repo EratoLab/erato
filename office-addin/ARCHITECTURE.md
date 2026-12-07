@@ -99,8 +99,8 @@ implement the seams listed below, and never modify the core itself.
   `src/utils`: `OfficeProvider`, `OfficeThemeProvider`,
   `OfficeDocumentAuthProvider` and `OfficeDocumentFeatureConfig` (sign-in and
   feature overrides of the three document panes), `useOfficeTheme`,
-  `utils/officeXml.ts` and `utils/officeZipReader.ts` (package parts for Word
-  and PowerPoint),
+  `utils/officeXml.ts`, `utils/officeZipReader.ts` and `utils/officePackage.ts`
+  (package parts for Word and PowerPoint),
   `utils/officeTheme/`, `officeAsync.ts`, the drag-drop broker
   (`officeDragAndDropBroker.ts` + `useOfficeDragAndDrop.ts`), and
   `detectExchangeOnPrem.ts`. This ring is office.js-generic and is planned to

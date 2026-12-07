@@ -29,6 +29,20 @@ export function officeXmlText(bytes: Uint8Array): string {
   return new TextDecoder(utf16, { fatal: true }).decode(bytes);
 }
 
+/** The target as Office writes it: relative to the owner's folder. */
+export function officeRelativeTarget(owner: string, target: string): string {
+  const from = owner.split("/").slice(0, -1);
+  const to = target.split("/");
+  let common = 0;
+  while (
+    common < from.length &&
+    common < to.length - 1 &&
+    from[common] === to[common]
+  )
+    common++;
+  return [...from.slice(common).map(() => ".."), ...to.slice(common)].join("/");
+}
+
 export function officeRelationshipTarget(
   owner: string,
   target: string,

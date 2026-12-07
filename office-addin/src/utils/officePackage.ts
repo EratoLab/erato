@@ -1,5 +1,6 @@
 import {
   officeRelationshipTarget,
+  officeRelativeTarget,
   officeXmlText,
   parseOfficeXml,
 } from "./officeXml";
@@ -139,19 +140,6 @@ const relationshipsPart = (owner: string) => {
   return `${owner.slice(0, slash + 1)}_rels/${owner.slice(slash + 1)}.rels`;
 };
 
-function relativeTarget(owner: string, target: string): string {
-  const from = owner.split("/").slice(0, -1);
-  const to = target.split("/");
-  let common = 0;
-  while (
-    common < from.length &&
-    common < to.length - 1 &&
-    from[common] === to[common]
-  )
-    common++;
-  return [...from.slice(common).map(() => ".."), ...to.slice(common)].join("/");
-}
-
 /**
  * An Office package opened for editing. Parts are unpacked when read; on save, parts nobody wrote
  * are copied as stored, so a slide with large pictures costs a copy, not a second compression.
@@ -277,7 +265,7 @@ export class EditablePackage {
     const rel = doc.createElementNS(OOXML.rels, "Relationship");
     rel.setAttribute("Id", `rId${n}`);
     rel.setAttribute("Type", type);
-    rel.setAttribute("Target", relativeTarget(owner, target));
+    rel.setAttribute("Target", officeRelativeTarget(owner, target));
     doc.documentElement.appendChild(rel);
     this.touch(part);
     return `rId${n}`;
