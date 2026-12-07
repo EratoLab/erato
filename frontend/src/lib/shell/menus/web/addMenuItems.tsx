@@ -98,7 +98,10 @@ export function addMenuItems(
     },
     ...(entry.web?.ticked ? { checked: true } : {}),
   });
-  const section = (entry: MenuEntry): AddMenuSection => {
+  const section = (
+    entry: MenuEntry,
+    placement: AddMenuSection["placement"],
+  ): AddMenuSection => {
     const children = entry.children ?? [];
     const [only] = children;
     // A section holding one sub-menu opens it as a page of the menu.
@@ -108,8 +111,7 @@ export function addMenuItems(
         // row is named after the model.
         id: webId(only),
         header: only.label,
-        // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
-        placement: "belowTools",
+        placement,
         submenu: { summary: only.web?.subtitle ?? only.subtitle },
         items: only.children.map(row),
       };
@@ -117,21 +119,27 @@ export function addMenuItems(
     return {
       id: entry.id,
       header: entry.label,
-      // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
-      placement: "belowTools",
+      placement,
       items: children.map(row),
     };
   };
 
   const items: AddMenuItems = { fileSources: [], tools: [], extraSections: [] };
+  // A section before the uploads and tools stays before them.
+  let reachedFiles = false;
   for (const entry of entries) {
     const children = entry.children ?? [];
     if (entry.id === ADD_MENU_SECTION.uploads) {
       items.fileSources = children.map(action);
+      reachedFiles = true;
     } else if (entry.id === ADD_MENU_SECTION.tools) {
       items.tools = children.map((child) => ticked(child, false));
+      reachedFiles = true;
     } else {
-      items.extraSections.push(section(entry));
+      items.extraSections.push(
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
+        section(entry, reachedFiles ? "belowTools" : "first"),
+      );
     }
   }
   return items;
