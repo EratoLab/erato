@@ -2207,7 +2207,7 @@ msgstr "This opens the appointment above in Outlook. Nothing is saved or sent un
 #~ msgstr "This opens a prefilled appointment. Nothing is saved or sent until you do it in Outlook."
 
 #. js-lingui-explicit-id
-#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
 msgstr "Attaches: {files}"
 

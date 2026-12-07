@@ -2207,7 +2207,7 @@ msgstr "Dies öffnet den Termin oben in Outlook. Nichts wird gespeichert oder ge
 #~ msgstr "Dies öffnet einen vorausgefüllten Termin. Nichts wird gespeichert oder gesendet, bis Sie es in Outlook tun."
 
 #. js-lingui-explicit-id
-#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
 msgstr "Mit Anhängen: {files}"
 

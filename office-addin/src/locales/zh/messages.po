@@ -1928,7 +1928,7 @@ msgid "officeAddin.proposal.appointmentFromDraft"
 msgstr "这将在 Outlook 中打开上面的约会。在您执行操作之前，不会保存或发送任何内容。"
 
 #. js-lingui-explicit-id
-#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
 msgstr ""
 

@@ -2207,7 +2207,7 @@ msgstr "Cela ouvre le rendez-vous ci-dessus dans Outlook. Rien n’est enregistr
 #~ msgstr ""
 
 #. js-lingui-explicit-id
-#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
 msgstr ""
 

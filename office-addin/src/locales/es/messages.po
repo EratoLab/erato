@@ -2207,7 +2207,7 @@ msgstr "Esto abre la cita de arriba en Outlook. No se guarda ni se envía nada h
 #~ msgstr ""
 
 #. js-lingui-explicit-id
-#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
 msgstr ""
 

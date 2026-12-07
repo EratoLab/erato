@@ -2207,7 +2207,7 @@ msgstr "Otwiera powyższe spotkanie w Outlooku. Nic nie zostanie zapisane ani wy
 #~ msgstr ""
 
 #. js-lingui-explicit-id
-#: src/outlook/components/OutlookApprovalItemCard.tsx
+#: src/outlook/components/OutlookReplyFiles.tsx
 msgid "officeAddin.proposal.replyFiles"
 msgstr ""
 

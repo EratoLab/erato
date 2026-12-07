@@ -1,10 +1,8 @@
-import {
-  formatFileSize,
-  useConversationMessage,
-} from "@erato/frontend/library";
+import { useConversationMessage } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
 import { useMemo } from "react";
 
+import { OutlookReplyFiles } from "./OutlookReplyFiles";
 import {
   parseProposalApplyInput,
   sameItem,
@@ -18,7 +16,6 @@ import {
   outlookReplyItem,
 } from "../utils/outlookProposalApply";
 import { getReadModeRecipientSummary } from "../utils/outlookReadReply";
-import { stagedReplyAttachments } from "../utils/outlookReplyAttachments";
 
 import type { ApprovalItemCardProps } from "@erato/frontend/library";
 
@@ -125,9 +122,6 @@ function ReplyNote({
         ...(replyAll ? summary.recipients : []),
       ]
     : [];
-  const files = stagedReplyAttachments(messageId)
-    .map(({ name, size }) => `${name} (${formatFileSize(size)})`)
-    .join(", ");
   return (
     <div className="space-y-1" data-testid="outlook-proposal-reply">
       {entries.length > 0 && (
@@ -136,17 +130,10 @@ function ReplyNote({
           {entries.join(", ")}
         </p>
       )}
-      {files && (
-        <p
-          className="break-words text-xs text-theme-fg-secondary"
-          data-testid="outlook-proposal-reply-files"
-        >
-          {t({
-            id: "officeAddin.proposal.replyFiles",
-            message: `Attaches: ${files}`,
-          })}
-        </p>
-      )}
+      <OutlookReplyFiles
+        messageId={messageId}
+        className="break-words text-xs text-theme-fg-secondary"
+      />
       <p className="text-xs text-theme-fg-secondary">
         {t({
           id: "officeAddin.proposal.replyFromDraft",

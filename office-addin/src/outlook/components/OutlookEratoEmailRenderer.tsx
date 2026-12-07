@@ -11,6 +11,7 @@ import {
   OutlookProposalStatus,
   useOutlookProposalState,
 } from "./OutlookProposalStatus";
+import { OutlookReplyFiles } from "./OutlookReplyFiles";
 import { useNeverAllowedActions } from "../../core/clientActions/useNeverAllowedActions";
 import { useComposeSelectionSnapshot } from "../hooks/composeSelectionStore";
 import { useOutlookMailItem } from "../providers/OutlookMailItemProvider";
@@ -457,6 +458,12 @@ export function OutlookEratoEmailRenderer({
               })}
         </Button>
       </div>
+      {showReadReplyActions && (
+        <OutlookReplyFiles
+          messageId={artifact?.messageId}
+          className="mt-1 break-words text-xs text-theme-fg-secondary"
+        />
+      )}
       {ownProposal && (
         <OutlookProposalStatus
           state={ownProposal}

@@ -12,6 +12,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createMockAsyncResult } from "../../../test/helpers/asyncResult";
 import { createMockMessageCompose } from "../../../test/mocks/outlook/composeMail";
 import {
+  fakeMessageRead,
+  installMailboxRequirements,
+  uninstallMailboxRequirements,
+} from "../../../test/mocks/outlook/fakeItem";
+import {
   installMockMailbox,
   uninstallMockMailbox,
 } from "../../../test/mocks/outlook/mailbox";
@@ -24,6 +29,10 @@ import {
   markOutlookFormOpened,
   outlookFormOpened,
 } from "../../utils/outlookProposalApply";
+import {
+  createAttachToReplyExecutor,
+  resetReplyAttachmentsForTests,
+} from "../../utils/outlookReplyAttachments";
 import { OutlookEratoEmailRenderer } from "../OutlookEratoEmailRenderer";
 
 import type * as ComposeSelectionStore from "../../hooks/composeSelectionStore";
@@ -57,6 +66,7 @@ vi.mock("@erato/frontend/library", async () => ({
     <button type="button" {...props} />
   ),
   isEmailDraftHtml: realLibrary.isEmailDraftHtml,
+  formatFileSize: realLibrary.formatFileSize,
   sanitizeHtmlPreview: realLibrary.sanitizeHtmlPreview,
   emailDraftHtmlToText: realLibrary.emailDraftHtmlToText,
   copyEmailToClipboard: (...args: unknown[]) =>
@@ -405,6 +415,47 @@ describe("OutlookEratoEmailRenderer — where Erato's proposed reply stands", ()
       "Denied. No reply was opened.",
     );
     expect(screen.getByRole("button", { name: "Reply" })).toBeEnabled();
+  });
+
+  it("names the files a Reply click attaches after the user denied the card", async () => {
+    const mailbox = installMockMailbox();
+    installMailboxRequirements("1.15");
+    mailbox.item = fakeMessageRead();
+    try {
+      const artifact = makeArtifact({ proposedClientAction: REPLY });
+      await createAttachToReplyExecutor({
+        live: () => ({ item: mailbox.item as never, kind: "message_read" }),
+        download: async () => ({
+          ok: true,
+          file: { name: "offer.pdf", bytes: new Uint8Array(2048) },
+        }),
+      })(
+        { files: [{ fileId: "file-offer" }] },
+        {
+          toolCallId: "attach-1",
+          messageId: artifact.messageId,
+          chatId: "chat-1",
+        },
+      );
+      prime({
+        artifact,
+        currentItemIdentity: "item-a",
+        content: proposed({
+          status: "error",
+          output: { status: "rejected", reason: "user_rejected" },
+        }),
+      });
+      render(<OutlookEratoEmailRenderer content="Draft body" isHtml={false} />);
+
+      expect(screen.getByTestId("outlook-reply-files")).toHaveTextContent(
+        "Attaches: offer.pdf (2 KB)",
+      );
+      expect(screen.getByRole("button", { name: "Reply" })).toBeEnabled();
+    } finally {
+      resetReplyAttachmentsForTests();
+      uninstallMailboxRequirements();
+      uninstallMockMailbox();
+    }
   });
 
   it("says the reply opened once the server's call did", () => {
