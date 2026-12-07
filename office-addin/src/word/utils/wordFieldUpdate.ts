@@ -9,6 +9,7 @@ import { isWordTrackingMode } from "./wordInPlaceSwitch";
 import {
   wordFieldType,
   wordPlanFieldInstructions,
+  wordSnapshotBookmarks,
   wordSourceHazards,
 } from "./wordWriteGuard";
 import { wordWriteHost } from "./wordWriteHost";
@@ -52,8 +53,11 @@ export interface WordFieldUpdateOutcome {
 
 const normalized = (text: string) => text.replace(/\s+/g, " ").trim();
 
-const structureFieldsIn = (xml: string, text = ""): string[] =>
-  wordSourceHazards(xml, text).flatMap((hazard) =>
+const structureFieldsIn = (
+  { xml, text }: { xml: string; text: string },
+  bookmarks: ReadonlySet<string>,
+): string[] =>
+  wordSourceHazards(xml, text, bookmarks).flatMap((hazard) =>
     hazard.kind === "field-result" &&
     WORD_STRUCTURE_FIELDS.has(hazard.field ?? "")
       ? [hazard.field!]
@@ -120,6 +124,7 @@ export function wordPlanStaleFields(
   snapshot: WordAuthoringSnapshot,
 ): WordStaleFields {
   const sources = new Map(snapshot.blocks.map((b) => [b.ref, b]));
+  const bookmarks = wordSnapshotBookmarks(snapshot);
   const addedInBody = newFieldTypes(
     plan.entries.flatMap((entry) =>
       entry.kind === "keep" ? [] : entry.blocks,
@@ -151,11 +156,11 @@ export function wordPlanStaleFields(
             ))),
     );
   const inStoryXml = structural
-    ? (snapshot.stories ?? []).flatMap((s) => structureFieldsIn(s.xml, s.text))
+    ? (snapshot.stories ?? []).flatMap((s) => structureFieldsIn(s, bookmarks))
     : [];
   const existing = structural
     ? [
-        ...snapshot.blocks.flatMap((b) => structureFieldsIn(b.xml, b.text)),
+        ...snapshot.blocks.flatMap((b) => structureFieldsIn(b, bookmarks)),
         ...inStoryXml,
       ]
     : [];
@@ -186,9 +191,10 @@ export function wordStaleFieldFlags(
     ...snapshot.blocks,
     ...(snapshot.stories ?? []).map((s) => ({ ...s, ref: `story_${s.id}` })),
   ];
+  const bookmarks = wordSnapshotBookmarks(snapshot);
   return wordPlanStaleFieldTypes(plan, snapshot).map((field) => {
     const holder = sources.find((s) =>
-      structureFieldsIn(s.xml, s.text).includes(field),
+      structureFieldsIn(s, bookmarks).includes(field),
     );
     const text =
       holder?.text && wordFlagText(holder.text, MAX_WORD_PLAN_FLAG_EXCERPT);
@@ -211,11 +217,18 @@ const OFFICE_FIELD_TYPES: Readonly<Record<string, string>> = {
   styleref: "STYLEREF",
 };
 
-/** A field's type from Office.js, or from its code where Office.js says only "Others". */
-function officeFieldType(field: { type: string; code: string }): string {
-  const known = OFFICE_FIELD_TYPES[field.type.toLowerCase()];
-  const type = known ?? wordFieldType(field.code);
-  return type === "TOC" ? wordFieldType(field.code) : type;
+const UNNAMED_OFFICE_TYPES = new Set(["others", "undefined", "empty", ""]);
+
+/** A field's type from Office.js, or from its code where Office.js names none. */
+function officeFieldType(
+  field: { type: string; code: string },
+  bookmarks: ReadonlySet<string> | null,
+): string {
+  const name = String(field.type ?? "").toLowerCase();
+  if (name === "toc") return wordFieldType(field.code);
+  if (!UNNAMED_OFFICE_TYPES.has(name))
+    return OFFICE_FIELD_TYPES[name] ?? name.toUpperCase();
+  return wordFieldType(field.code, bookmarks ?? undefined);
 }
 
 /** The bookmark a REF, PAGEREF or NOTEREF field names; a bare bookmark field names itself. */
@@ -272,7 +285,7 @@ interface Target {
   type: string;
 }
 
-/** Hidden bookmarks included; null when Word did not say. */
+/** Hidden bookmarks included, in lower case; null when Word did not say. */
 async function bodyBookmarks(
   context: Word.RequestContext,
 ): Promise<ReadonlySet<string> | null> {
@@ -281,7 +294,7 @@ async function bodyBookmarks(
       .getRange("Whole")
       .getBookmarks(true, true);
     await context.sync();
-    return new Set(names.value);
+    return new Set(names.value.map((name) => name.toLowerCase()));
   } catch {
     return null;
   }
@@ -354,21 +367,21 @@ export async function updateWordStructureFields(
   let tableOfContents: WordFieldUpdateOutcome["tableOfContents"];
   try {
     await host.run(async (context) => {
+      const bookmarks = [...wanted].some((type) => REFERENCE_FIELDS.has(type))
+        ? await bodyBookmarks(context)
+        : null;
       const load = async (): Promise<Target[]> => {
         const fields = context.document.body.fields;
         fields.load("items/type,items/code");
         await context.sync();
         return fields.items
-          .map((field) => ({ field, type: officeFieldType(field) }))
+          .map((field) => ({ field, type: officeFieldType(field, bookmarks) }))
           .filter(({ type }) => wanted.has(type));
       };
       let found = await load();
-      const bookmarks = found.some(({ type }) => REFERENCE_FIELDS.has(type))
-        ? await bodyBookmarks(context)
-        : null;
       const reachable = ({ field, type }: Target) =>
         !REFERENCE_FIELDS.has(type) ||
-        !!bookmarks?.has(referenceTarget(field.code));
+        !!bookmarks?.has(referenceTarget(field.code).toLowerCase());
       const covered = new Set<string>();
       const update = async (targets: readonly Target[]) => {
         if (!targets.length) return;

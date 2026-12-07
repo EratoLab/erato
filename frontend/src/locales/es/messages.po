@@ -5729,7 +5729,32 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.hostUnsupported"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.lockedControl"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.document"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.layout"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.newText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.story"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -5760,6 +5785,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.revision"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.tableOfContentsUpdate"
 msgstr ""
 
 #. js-lingui-explicit-id

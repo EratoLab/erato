@@ -14,6 +14,7 @@ import {
   wordCrossReferenceIssues,
   wordFieldType,
   wordGuardRefusal,
+  wordSourceHazards,
 } from "../wordWriteGuard";
 
 import type {
@@ -88,6 +89,8 @@ describe("field types", () => {
   it.each([
     ["REF _Ref101 \\h", "REF"],
     [" _Ref101 \\h ", "REF"],
+    ["SHAPE \\* MERGEFORMAT", "SHAPE"],
+    ["MACROBUTTON Run Click here", "MACROBUTTON"],
     ['TOC \\o "1-3" \\h', "TOC"],
     ['TOC \\h \\c "Figure"', "TOF"],
     ['HYPERLINK "https://example.test"', "HYPERLINK"],
@@ -95,7 +98,21 @@ describe("field types", () => {
     ["= 2 + 2", "="],
     ["SEQ Table \\* ARABIC", "SEQ"],
   ])("reads %s as %s", (instruction, type) => {
-    expect(wordFieldType(instruction)).toBe(type);
+    expect(wordFieldType(instruction, new Set(["_ref101"]))).toBe(type);
+  });
+
+  it("reads a bare name as a REF only when the document has that bookmark", () => {
+    expect(wordFieldType(" _Ref404 \\h ", new Set(["_ref101"]))).toBe(
+      "_REF404",
+    );
+    expect(wordFieldType("CONTROL Forms.CheckBox.1")).toBe("CONTROL");
+  });
+
+  it("treats a pending section-property change as a revision", () => {
+    const section = `<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:sectPrChange w:id="3" w:author="Reviewer A" w:date="2026-11-01T00:00:00Z"><w:sectPr/></w:sectPrChange></w:sectPr></w:pPr></w:p>`;
+    expect(
+      wordSourceHazards(`<w:body xmlns:w="${W}">${section}</w:body>`, ""),
+    ).toEqual([expect.objectContaining({ kind: "revision" })]);
   });
 });
 
@@ -412,6 +429,38 @@ describe("the Word write guard", () => {
   });
 });
 
+describe("field results kept as fields", () => {
+  it("flags the second of two cross-references when the rewrite keeps only one", () => {
+    const twoReferences = `<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r>${field("REF _Ref101 \\h", "4.2")}<w:r><w:t xml:space="preserve"> and </w:t></w:r>${field("REF _Ref102 \\h", "5.1")}</w:p>`;
+    const snapshot = snapshotOf(twoReferences);
+    const { plan, flags } = guardWordDocumentPlan(
+      planOf(snapshot, [
+        {
+          kind: "replace",
+          source: ["b1"],
+          blocks: [
+            {
+              id: "n1",
+              type: "paragraph",
+              text: "See 4.2.",
+              runs: [
+                { text: "See " },
+                { text: "4.2", field: { instruction: "REF _Ref101 \\h" } },
+                { text: "." },
+              ],
+            },
+          ],
+        },
+      ]),
+      snapshot,
+    );
+    expect(flags).toEqual([
+      expect.objectContaining({ kind: "field-result", field: "REF" }),
+    ]);
+    expect(plan.entries).toEqual([{ kind: "keep", source: ["b1"] }]);
+  });
+});
+
 describe("cross-reference runs", () => {
   const bookmarked = `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="_Toc101"/><w:r><w:t>Rollout</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>`;
   const withReference = (instruction: string): WordPlanBlock => ({
@@ -455,6 +504,24 @@ describe("cross-reference runs", () => {
         path: "/entries/1/blocks/0/runs/1/field",
         code: "cross-reference-target",
       }),
+    ]);
+  });
+
+  it("refuses a cross-reference to a bookmark the same plan deletes", () => {
+    const snapshot = snapshotOf(bookmarked, paragraph("Body"));
+    const plan = planOf(
+      snapshot,
+      [
+        {
+          kind: "replace",
+          source: ["b2"],
+          blocks: [withReference("REF _Toc101 \\h")],
+        },
+      ],
+      [{ source: ["b1"], reason: "Not needed." }],
+    );
+    expect(wordCrossReferenceIssues(plan, snapshot)).toEqual([
+      expect.objectContaining({ code: "cross-reference-target" }),
     ]);
   });
 

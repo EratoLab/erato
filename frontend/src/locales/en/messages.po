@@ -5725,12 +5725,37 @@ msgstr "{where}: Word works out this {field} field itself, so the new text was n
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.fieldUpdate"
-msgstr "{where}: this {field} field may be out of date. Update it in Word (select it and press F9)."
+msgstr "{where}: this {field} field may be out of date. Update it in Word (on Windows or Mac: select it and press F9)."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.hostUnsupported"
+msgstr "{where}: this version of Word cannot make this change without replacing the whole document, so it was left out."
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.lockedControl"
 msgstr "{where}: a locked content control."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.document"
+msgstr "This document"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.layout"
+msgstr "Page layout"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.newText"
+msgstr "New text"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.story"
+msgstr "A header, footer or note"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
@@ -5761,6 +5786,11 @@ msgstr "Proposed: move it"
 #: src/components/ui/WordReview/WordReviewCardParts.tsx
 msgid "officeAddin.word.checkThis.revision"
 msgstr "{where}: has tracked changes that are not accepted or rejected yet."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.tableOfContentsUpdate"
+msgstr "{where}: this table of contents may be out of date. Update it in Word (References > Update Table)."
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordReviewCardParts.tsx

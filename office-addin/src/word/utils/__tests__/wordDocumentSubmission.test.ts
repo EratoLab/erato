@@ -4,7 +4,7 @@ import {
   parseWordDocumentPlan,
   wordPlanContentJson,
 } from "@erato/frontend/word-review";
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   readySnapshot,
@@ -200,6 +200,69 @@ describe("structured Word submissions", () => {
     expect(receipt.plan).toBeUndefined();
   });
 
+  it("stages rewordings on Word for the web and flags an insert it could only write by replacing the document", async () => {
+    vi.stubGlobal("Office", {
+      context: {
+        diagnostics: { platform: "OfficeOnline" },
+        requirements: { isSetSupported: () => true },
+        document: { getFileAsync: () => {} },
+      },
+    });
+    const session = new WordDocumentReadSession();
+    const snapshot = readySnapshot(
+      packageXml(
+        ["Context", "Pilot in October.", "Review at month end."]
+          .map(paragraph)
+          .join(""),
+      ),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const reword = (ref: string, text: string) => ({
+      kind: "replace",
+      source: [ref],
+      blocks: [{ id: `n-${ref}`, type: "paragraph", text }],
+    });
+    const result = await createWordDocumentSubmissionExecutor(session)(
+      {
+        version: 1,
+        snapshot: snapshot.token,
+        readToken: snapshot.readToken,
+        scope: "body",
+        entries: [
+          reword("b1", "Background"),
+          reword("b2", "Pilot in November."),
+          {
+            kind: "insert",
+            contextRefs: ["b2"],
+            blocks: [{ id: "new", type: "paragraph", text: "Budget agreed." }],
+          },
+          reword("b3", "Review every month."),
+        ],
+        deleted: [],
+      },
+      context,
+    );
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      expect.objectContaining({
+        kind: "host-unsupported",
+        change: "insert",
+        proposed: "Budget agreed.",
+      }),
+    ]);
+    const staged = parseWordDocumentPlan(JSON.stringify(receipt.plan))!;
+    expect(staged.entries.map((e) => e.kind)).toEqual([
+      "replace",
+      "replace",
+      "replace",
+    ]);
+  });
+
   it("classifies oversized full plans for scoped-read recovery", async () => {
     const { snapshot, submit, plan } = await setup();
     snapshot.completeReadIssue = "too-large";
@@ -258,49 +321,80 @@ describe("structured Word submissions", () => {
     ).toMatchObject({ ok: false });
   });
 
-  it("accepts full plans on Word for the web unchanged, leaving the confirmation to the card", async () => {
-    installWordOoxmlHost(realisticWordPackageXml());
-    const snapshot = await captureRealisticSnapshot(context.messageId);
-    const session = new WordDocumentReadSession();
-    session.activate(snapshot, context);
-    expect(
-      (
-        await session.execute(
-          { snapshot: snapshot.token },
-          { ...context, toolCallId: "read-A" },
-        )
-      ).ok,
-    ).toBe(true);
-    const plan = {
-      ...statusRewritePlan(snapshot, "Status: revised."),
-      readToken: snapshot.readToken!,
-      sections: [
-        {
-          id: "final",
-          source: "section-1",
-          layout: { orientation: "landscape" as const },
+  describe("a full plan on Word for the web", () => {
+    async function submitLayoutChange() {
+      installWordOoxmlHost(realisticWordPackageXml());
+      const snapshot = await captureRealisticSnapshot(context.messageId);
+      const session = new WordDocumentReadSession();
+      session.activate(snapshot, context);
+      expect(
+        (
+          await session.execute(
+            { snapshot: snapshot.token },
+            { ...context, toolCallId: "read-A" },
+          )
+        ).ok,
+      ).toBe(true);
+      const plan = {
+        ...statusRewritePlan(snapshot, "Status: revised."),
+        readToken: snapshot.readToken!,
+        sections: [
+          {
+            id: "final",
+            source: "section-1",
+            layout: { orientation: "landscape" as const },
+          },
+        ],
+      };
+      return {
+        snapshot,
+        result: await createWordDocumentSubmissionExecutor(session)(
+          plan,
+          context,
+        ),
+      };
+    }
+
+    it("flags a layout change it cannot write without the import and stages the rest", async () => {
+      const { result } = await submitLayoutChange();
+      expect(result).toMatchObject({
+        ok: true,
+        result: {
+          flags: [{ kind: "host-unsupported", ref: "final", change: "layout" }],
+          plan: { scope: "body" },
         },
-      ],
-    };
-    expect(
-      await createWordDocumentSubmissionExecutor(session)(plan, context),
-    ).toEqual({
-      ok: true,
-      result: {
-        draft_id: "submit-A",
-        snapshot: snapshot.token,
-        action: "word.apply_document_plan",
-        approval_preview: expect.objectContaining({
-          actions: ["word.apply_document_plan"],
-        }),
-      },
+      });
+      expect(
+        (result as { result: { plan: Record<string, unknown> } }).result.plan
+          .sections,
+      ).toBeUndefined();
     });
 
-    vi.stubGlobal("Office", {
-      context: { diagnostics: { platform: "OfficeOnline" } },
+    it("is accepted unchanged where the deployment asks first, leaving the confirmation to the card", async () => {
+      window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = {
+        word_apply: { web: { whole_document_import: "confirm" } },
+      };
+      onTestFinished(() => {
+        delete window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+      });
+      const { snapshot, result } = await submitLayoutChange();
+      expect(result).toEqual({
+        ok: true,
+        result: {
+          draft_id: "submit-A",
+          snapshot: snapshot.token,
+          action: "word.apply_document_plan",
+          approval_preview: expect.objectContaining({
+            actions: ["word.apply_document_plan"],
+          }),
+        },
+      });
+      vi.stubGlobal("Office", {
+        context: { diagnostics: { platform: "OfficeOnline" } },
+      });
+      const body = await setup();
+      expect((await body.submit(body.plan, context)).ok).toBe(true);
     });
-    const body = await setup();
-    expect((await body.submit(body.plan, context)).ok).toBe(true);
   });
 
   it("corrects a bad style using the parser's path, then accepts the same draft", async () => {

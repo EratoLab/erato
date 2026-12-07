@@ -20,6 +20,7 @@ import { storyLabel, wordNotChangedText } from "./wordPlanLabels";
 
 import type { WordPlanFlag } from "@/lib/wordReview/wordPlanFlags";
 import type { WordPlanRisk } from "@/lib/wordReview/wordPlanReview";
+import type { WordStoryType } from "@/lib/wordReview/wordStories";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 
 /** The set with `key` added or removed, as the reviews keep their open rows. */
@@ -264,8 +265,37 @@ export function WordCheckFirst({
   );
 }
 
+const STORY_REF = /^story_(header|footer|footnote|endnote|comment)?/;
+
+/** Where a flag points, in words: its excerpt, a story's kind or a generic place, never a ref. */
+function wordPlanFlagPlace(flag: WordPlanFlag): string {
+  if (flag.excerpt) return `“${flag.excerpt}”`;
+  const story = STORY_REF.exec(flag.ref);
+  if (story)
+    return story[1]
+      ? storyLabel(story[1] as WordStoryType)
+      : t({
+          id: "officeAddin.word.checkThis.place.story",
+          message: "A header, footer or note",
+        });
+  if (flag.change === "layout")
+    return t({
+      id: "officeAddin.word.checkThis.place.layout",
+      message: "Page layout",
+    });
+  if (flag.change === "insert")
+    return t({
+      id: "officeAddin.word.checkThis.place.newText",
+      message: "New text",
+    });
+  return t({
+    id: "officeAddin.word.checkThis.place.document",
+    message: "This document",
+  });
+}
+
 export function wordPlanFlagLabel(flag: WordPlanFlag): string {
-  const where = flag.excerpt ? `“${flag.excerpt}”` : flag.ref;
+  const where = wordPlanFlagPlace(flag);
   const field = flag.field ?? "";
   switch (flag.kind) {
     case "field-result":
@@ -274,9 +304,19 @@ export function wordPlanFlagLabel(flag: WordPlanFlag): string {
         message: `${where}: Word works out this ${field} field itself, so the new text was not typed in.`,
       });
     case "field-update":
+      return field === "TOC"
+        ? t({
+            id: "officeAddin.word.checkThis.tableOfContentsUpdate",
+            message: `${where}: this table of contents may be out of date. Update it in Word (References > Update Table).`,
+          })
+        : t({
+            id: "officeAddin.word.checkThis.fieldUpdate",
+            message: `${where}: this ${field} field may be out of date. Update it in Word (on Windows or Mac: select it and press F9).`,
+          });
+    case "host-unsupported":
       return t({
-        id: "officeAddin.word.checkThis.fieldUpdate",
-        message: `${where}: this ${field} field may be out of date. Update it in Word (select it and press F9).`,
+        id: "officeAddin.word.checkThis.hostUnsupported",
+        message: `${where}: this version of Word cannot make this change without replacing the whole document, so it was left out.`,
       });
     case "chart":
       return t({

@@ -122,6 +122,37 @@ describe("WordProposalCard", () => {
     expect(list).toHaveTextContent("Proposed: delete it");
   });
 
+  it("names a place in words where a change has no excerpt, never its ref", () => {
+    render(
+      <WordProposalCard
+        plan={plan}
+        snapshot={snapshot()}
+        flags={[
+          { kind: "tracked-change", ref: "story_header1", change: "story" },
+          { kind: "host-unsupported", ref: "s2", change: "layout" },
+          { kind: "field-update", ref: "", field: "TOC" },
+          { kind: "field-update", ref: "", field: "REF" },
+        ]}
+      />,
+      { wrapper },
+    );
+
+    const list = screen.getByTestId("word-plan-check-this");
+    expect(list).toHaveTextContent(
+      "Header: Track Changes is on, and this change cannot be recorded",
+    );
+    expect(list).toHaveTextContent(
+      "Page layout: this version of Word cannot make this change",
+    );
+    expect(list).toHaveTextContent(
+      "This document: this table of contents may be out of date. Update it in Word (References > Update Table).",
+    );
+    expect(list).toHaveTextContent(
+      "This document: this REF field may be out of date. Update it in Word (on Windows or Mac: select it and press F9).",
+    );
+    expect(list).not.toHaveTextContent("story_header1");
+  });
+
   it("reviews a plan from its own data when the document is not available", () => {
     render(<WordProposalCard plan={plan} />, { wrapper });
 

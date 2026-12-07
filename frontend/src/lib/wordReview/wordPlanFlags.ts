@@ -9,6 +9,7 @@ export const WORD_PLAN_FLAG_KINDS = [
   "locked-control",
   "embedded-object",
   "tracked-change",
+  "host-unsupported",
   "field-update",
 ] as const;
 export type WordPlanFlagKind = (typeof WORD_PLAN_FLAG_KINDS)[number];

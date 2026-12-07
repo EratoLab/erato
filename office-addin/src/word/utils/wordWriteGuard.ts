@@ -4,20 +4,23 @@ import {
   isWordMediaElementActive,
   MAX_WORD_PLAN_FLAG_EXCERPT,
   MAX_WORD_PLAN_FLAG_PROPOSED,
-  MAX_WORD_PLAN_FLAGS,
   validateWordDocumentPlan,
   wordCrossReferenceTarget,
   wordFlagText,
   wordSourceDetails,
 } from "@erato/frontend/word-review";
 
+import { wordApplyPolicy } from "./wordApplyPolicy";
+import { wordInPlaceCapabilities } from "./wordInPlaceCapabilities";
 import { wordInPlaceFallbacks } from "./wordInPlacePlan";
 import {
   isWordTrackingMode,
   wordInPlaceAvailability,
   wordInPlaceCapabilitiesUnder,
 } from "./wordInPlaceSwitch";
+import { WORD_REVISION_ELEMENTS } from "./wordRevisionViews";
 
+import type { WordInPlaceCapabilities } from "./wordInPlaceCapabilities";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 import type {
   WordAuthoringSnapshot,
@@ -71,36 +74,24 @@ const OTHER_FIELDS = new Set([
   "INCLUDETEXT",
   "LINK",
 ]);
-const REVISIONS = new Set([
-  "ins",
-  "del",
-  "moveFrom",
-  "moveTo",
-  "rPrChange",
-  "pPrChange",
-  "sectPrChange",
-  "tblPrChange",
-  "tblPrExChange",
-  "tblGridChange",
-  "trPrChange",
-  "tcPrChange",
-  "numberingChange",
-  "cellIns",
-  "cellDel",
-  "cellMerge",
-]);
+const REVISIONS = new Set<string>(WORD_REVISION_ELEMENTS);
 
-/** A field's type as Word names it; a bare bookmark name is a REF, and TOC \c is a table of figures. */
-export function wordFieldType(instruction: string): string {
+/** A field's type as Word names it; TOC \c is a table of figures, and a bare name is a REF only when
+ * it names one of `bookmarks` (lower case), as SHAPE, CONTROL and other codes are bare too. */
+export function wordFieldType(
+  instruction: string,
+  bookmarks?: ReadonlySet<string>,
+): string {
   const trimmed = instruction.trim();
   if (trimmed.startsWith("=")) return "=";
-  const token = (/^[^\s\\]+/.exec(trimmed)?.[0] ?? "").toUpperCase();
+  const raw = /^[^\s\\]+/.exec(trimmed)?.[0] ?? "";
+  const token = raw.toUpperCase();
   if (token === "TOC" && /\\c\b/i.test(trimmed)) return "TOF";
   if (
     token &&
     !isWordFieldInstruction(token) &&
     !OTHER_FIELDS.has(token) &&
-    /^[A-Z_][A-Z0-9_]*$/.test(token)
+    bookmarks?.has(raw.toLowerCase())
   )
     return "REF";
   return token;
@@ -110,7 +101,10 @@ const isComputedField = (type: string) =>
   type === "TOF" || WORD_COMPUTED_FIELDS.has(type);
 
 interface Hazard {
-  kind: Exclude<WordPlanFlagKind, "tracked-change" | "field-update">;
+  kind: Exclude<
+    WordPlanFlagKind,
+    "tracked-change" | "host-unsupported" | "field-update"
+  >;
   target?: string;
   field?: string;
   excerpt: string;
@@ -122,6 +116,31 @@ interface Hazard {
 
 const parse = (xml: string) =>
   new DOMParser().parseFromString(xml, "application/xml").documentElement;
+const BOOKMARK_START =
+  /<(?:\w+:)?bookmarkStart\b[^>]*?\s(?:\w+:)?name="([^"]+)"/g;
+const bookmarkNames = (xml: string): string[] =>
+  [...xml.matchAll(BOOKMARK_START)].map((match) => match[1]);
+
+const snapshotBookmarks = new WeakMap<
+  WordAuthoringSnapshot,
+  ReadonlySet<string>
+>();
+
+/** Every bookmark name the read returned, in lower case as Word compares them. */
+export function wordSnapshotBookmarks(
+  snapshot: WordAuthoringSnapshot,
+): ReadonlySet<string> {
+  let names = snapshotBookmarks.get(snapshot);
+  if (!names) {
+    names = new Set(
+      [...snapshot.blocks, ...(snapshot.stories ?? [])].flatMap((source) =>
+        bookmarkNames(source.xml).map((name) => name.toLowerCase()),
+      ),
+    );
+    snapshotBookmarks.set(snapshot, names);
+  }
+  return names;
+}
 const all = (root: Element, ns: string, name: string) =>
   Array.from(root.getElementsByTagNameNS(ns, name)).filter(
     isWordMediaElementActive,
@@ -168,7 +187,11 @@ function mediaHazards(root: Element, fallback: string): Hazard[] {
 }
 
 /** What a source fragment holds that a plan must not retype, delete silently or edit blindly. */
-export function wordSourceHazards(xml: string, text: string): Hazard[] {
+export function wordSourceHazards(
+  xml: string,
+  text: string,
+  bookmarks?: ReadonlySet<string>,
+): Hazard[] {
   let root: Element;
   try {
     root = parse(xml);
@@ -179,7 +202,7 @@ export function wordSourceHazards(xml: string, text: string): Hazard[] {
   const hazards: Hazard[] = [];
   for (const object of inventoryWordNativeStructures(root)) {
     if (object.kind === "field") {
-      const field = wordFieldType(object.instruction ?? "");
+      const field = wordFieldType(object.instruction ?? "", bookmarks);
       if (isComputedField(field))
         hazards.push({
           kind: "field-result",
@@ -276,6 +299,7 @@ export function guardWordDocumentPlan(
 ): WordGuardedPlan {
   const flags: WordPlanFlag[] = [];
   const sources = new Map(snapshot.blocks.map((b) => [b.ref, b]));
+  const bookmarks = wordSnapshotBookmarks(snapshot);
   const cache = new Map<string, Hazard[]>();
   const hazardsOf = (ref: string): Hazard[] => {
     let found = cache.get(ref);
@@ -283,10 +307,25 @@ export function guardWordDocumentPlan(
       const source =
         sources.get(ref) ??
         snapshot.stories?.find((story) => `story_${story.id}` === ref);
-      found = source ? wordSourceHazards(source.xml, source.text) : [];
+      found = source
+        ? wordSourceHazards(source.xml, source.text, bookmarks)
+        : [];
       cache.set(ref, found);
     }
     return found;
+  };
+  /** Field results the replacement writes as fields again, counted per type: Word works them out
+   * after the write. Each one covers one source field of its type, no more. */
+  const keptAsFields = (blocks: readonly WordPlanBlock[]) => {
+    const left = new Map<string, number>();
+    for (const type of wordPlanFieldTypes(blocks))
+      left.set(type, (left.get(type) ?? 0) + 1);
+    return (hazard: Hazard) => {
+      if (hazard.kind !== "field-result") return false;
+      const count = left.get(hazard.field ?? "") ?? 0;
+      if (count) left.set(hazard.field!, count - 1);
+      return count > 0;
+    };
   };
   const flag = (
     ref: string,
@@ -411,8 +450,7 @@ export function guardWordDocumentPlan(
       const guarded = guardBlock(block, retained);
       return guarded ? [guarded] : [];
     });
-    // A field block keeps a field a field; Word works out its result after the write.
-    const retyped = new Set(wordPlanFieldTypes(entry.blocks));
+    const kept = keptAsFields(entry.blocks);
     const lost = entry.source.flatMap((ref) => {
       if (retained.has(ref)) return [];
       const table = entry.blocks.find(
@@ -420,13 +458,9 @@ export function guardWordDocumentPlan(
           b.type === "table" && b.sourceRef === ref,
       );
       const hazards = table
-        ? rewrittenCellHazards(sources.get(ref)?.xml ?? "", table)
+        ? rewrittenCellHazards(sources.get(ref)?.xml ?? "", table, bookmarks)
         : hazardsOf(ref);
-      return hazards
-        .filter(
-          (h) => !(h.kind === "field-result" && retyped.has(h.field ?? "")),
-        )
-        .map((hazard) => ({ ref, hazard }));
+      return hazards.filter((h) => !kept(h)).map((hazard) => ({ ref, hazard }));
     });
     if (lost.length) {
       const proposed = proposedText(blocksText(entry.blocks));
@@ -465,12 +499,10 @@ export function guardWordDocumentPlan(
           const kept = guardBlock(block, retained);
           return kept ? [kept] : [];
         });
-        const retyped = new Set(wordPlanFieldTypes(story.blocks));
+        const keptField = keptAsFields(story.blocks);
         const lost = retained.has(ref)
           ? []
-          : hazardsOf(ref).filter(
-              (h) => !(h.kind === "field-result" && retyped.has(h.field ?? "")),
-            );
+          : hazardsOf(ref).filter((h) => !keptField(h));
         for (const hazard of lost)
           flag(ref, hazard, {
             proposed: proposedText(blocksText(story.blocks)),
@@ -479,7 +511,26 @@ export function guardWordDocumentPlan(
       }),
     };
   if (isWordTrackingMode(snapshot.trackingMode))
-    guarded = guardTracked(guarded, snapshot, flags);
+    guarded = guardInPlaceOnly(
+      guarded,
+      snapshot,
+      flags,
+      wordInPlaceCapabilitiesUnder(snapshot.trackingMode),
+      "tracked-change",
+    );
+  else if (wordApplyPolicy().wholeDocumentImport === "off") {
+    const before = flags.length;
+    const inPlace = guardInPlaceOnly(
+      guarded,
+      snapshot,
+      flags,
+      wordInPlaceCapabilities(),
+      "host-unsupported",
+    );
+    // With nothing left to write in place, the existing refusal says why and names the host.
+    if (wordPlanChangesDocument(inPlace, snapshot)) guarded = inPlace;
+    else flags.splice(before);
+  }
   const seen = new Set<string>();
   const unique = flags.filter((f) => {
     const key = [f.kind, f.ref, f.target, f.field, f.change].join("\u0000");
@@ -487,7 +538,7 @@ export function guardWordDocumentPlan(
     seen.add(key);
     return true;
   });
-  return { plan: guarded, flags: unique.slice(0, MAX_WORD_PLAN_FLAGS) };
+  return { plan: guarded, flags: unique };
 
   function wrap(
     ref: string,
@@ -507,6 +558,7 @@ const serialize = (e: Element) => new XMLSerializer().serializeToString(e);
 function rewrittenCellHazards(
   xml: string,
   table: Extract<WordPlanBlock, { type: "table" }>,
+  bookmarks: ReadonlySet<string>,
 ): Hazard[] {
   let root: Element;
   try {
@@ -520,7 +572,7 @@ function rewrittenCellHazards(
       : root.getElementsByTagNameNS(W, "tbl")[0];
   if (!tbl) return [];
   const of = (e: Element, dropped: boolean) =>
-    wordSourceHazards(serialize(e), "")
+    wordSourceHazards(serialize(e), "", bookmarks)
       .filter((h) => !dropped || h.keepOnDelete)
       .map(({ target: _target, ...hazard }) => hazard);
   const rows = directChildren(tbl, "tr");
@@ -614,18 +666,19 @@ const entryRefs = (entry: WordPlanEntry) =>
   entry.kind === "insert" ? [] : entry.source;
 
 /**
- * Under Track Changes the in-place writer records text and cell rewrites as revisions; what it
- * cannot record (inserts, deletes, splits, restyles, lists, moves, sections, stories, objects,
- * formatting) is flagged with the proposed change instead of refusing the whole plan. A plan that
- * still fails as a whole is refused as before.
+ * Where a plan must be written in place, under Track Changes or with the whole-document import off
+ * (Word for the web), what the in-place writer cannot do (inserts, deletes, splits, restyles, lists,
+ * moves, sections, stories, objects, formatting, as `caps` allow) is flagged as `kind` with the
+ * proposed change instead of refusing the whole plan. A plan that still fails is refused as before.
  */
-function guardTracked(
+function guardInPlaceOnly(
   plan: WordDocumentPlan,
   snapshot: WordAuthoringSnapshot,
   flags: WordPlanFlag[],
+  caps: WordInPlaceCapabilities,
+  kind: "tracked-change" | "host-unsupported",
 ): WordDocumentPlan {
   if (!wordInPlaceAvailability().enabled) return plan;
-  const caps = wordInPlaceCapabilitiesUnder(snapshot.trackingMode);
   const fails = (candidate: WordDocumentPlan) => {
     try {
       return wordInPlaceFallbacks(candidate, snapshot, caps).length > 0;
@@ -642,7 +695,7 @@ function guardTracked(
     proposed?: string,
   ) =>
     flags.push({
-      kind: "tracked-change",
+      kind,
       ref,
       ...(text(ref) ? { excerpt: text(ref) } : {}),
       ...(change ? { change } : {}),
@@ -651,13 +704,13 @@ function guardTracked(
   let current = plan;
   if (current.sections?.length) {
     for (const section of current.sections)
-      flags.push({ kind: "tracked-change", ref: section.id, change: "layout" });
+      flags.push({ kind, ref: section.id, change: "layout" });
     current = { ...current, sections: undefined };
   }
   if (current.stories?.length) {
     for (const story of current.stories)
       flags.push({
-        kind: "tracked-change",
+        kind,
         ref: `story_${story.id}`,
         change: "story",
         ...(story.blocks
@@ -832,24 +885,34 @@ export function wordGuardRefusal(
   };
 }
 
-const bookmarkNames = (xml: string): string[] => {
-  try {
-    return Array.from(parse(xml).getElementsByTagNameNS(W, "bookmarkStart"))
-      .map((b) => b.getAttributeNS(W, "name") ?? "")
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-};
-
 /** Cross-reference runs must point at a bookmark the document or the plan has. */
 export function wordCrossReferenceIssues(
   plan: WordDocumentPlan,
   snapshot: WordAuthoringSnapshot,
 ): WordPlanDiagnostics {
+  const kept = (ref: string, blocks: readonly WordPlanBlock[]) =>
+    blocks.some((b) => "sourceRef" in b && b.sourceRef === ref);
+  const gone = new Set([
+    ...plan.deleted.flatMap((d) => d.source),
+    ...plan.entries.flatMap((entry) =>
+      entry.kind === "replace"
+        ? entry.source.filter((ref) => !kept(ref, entry.blocks))
+        : [],
+    ),
+    ...(plan.stories ?? []).flatMap((story) => {
+      const ref = `story_${story.id}`;
+      return story.kind === "delete" || !kept(ref, story.blocks ?? [])
+        ? [ref]
+        : [];
+    }),
+  ]);
   const known = new Set([
-    ...snapshot.blocks.flatMap((b) => bookmarkNames(b.xml)),
-    ...(snapshot.stories ?? []).flatMap((s) => bookmarkNames(s.xml)),
+    ...snapshot.blocks
+      .filter((b) => !gone.has(b.ref))
+      .flatMap((b) => bookmarkNames(b.xml)),
+    ...(snapshot.stories ?? [])
+      .filter((s) => !gone.has(`story_${s.id}`))
+      .flatMap((s) => bookmarkNames(s.xml)),
   ]);
   const visit = (
     blocks: readonly WordPlanBlock[],

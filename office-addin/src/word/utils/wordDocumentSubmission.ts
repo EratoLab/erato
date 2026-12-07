@@ -1,5 +1,6 @@
 import {
   MAX_PLAN_BYTES,
+  MAX_WORD_PLAN_FLAGS,
   MAX_WORD_SCOPE_BYTES,
   wordSourceReadRefs,
   normalizeWordDocumentPlan,
@@ -814,7 +815,11 @@ export async function prepareWordDocumentSubmission(
     ? wordGuardRefusal(plan, snapshot, guarded)
     : null;
   if (refusal) return refusal;
-  const flags = [...guarded, ...wordStaleFieldFlags(plan, snapshot)];
+  const fieldFlags = wordStaleFieldFlags(plan, snapshot);
+  const flags = [
+    ...guarded.slice(0, MAX_WORD_PLAN_FLAGS - fieldFlags.length),
+    ...fieldFlags,
+  ].slice(0, MAX_WORD_PLAN_FLAGS);
   try {
     const compiled = compileWordDocumentPlan(plan, snapshot);
     const prepared = captureWordAuthoringSnapshot(
