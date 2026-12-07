@@ -187,7 +187,8 @@ export function fakeAppointmentCompose(
     end: new Date("2026-12-09T09:30:00Z"),
     location: "",
     rooms: [],
-    recurrence: null,
+    // Office.js returns the series' pattern on an occurrence too.
+    recurrence: fields.seriesId ? { recurrenceType: "weekly" } : null,
     sensitivity: "normal",
     ...fields.state,
   };

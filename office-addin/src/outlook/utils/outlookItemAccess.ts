@@ -63,6 +63,14 @@ export function isWebOutlook(): boolean {
   return hostName === "OutlookWebApp" || hostName === "newOutlookWindows";
 }
 
+/** Classic Outlook on Windows; Mac reports the same host name. */
+export function isClassicWindowsOutlook(): boolean {
+  return (
+    globalThis.Office?.context?.mailbox?.diagnostics?.hostName === "Outlook" &&
+    String(globalThis.Office?.context?.diagnostics?.platform) === "PC"
+  );
+}
+
 export type RecipientField =
   | "to"
   | "cc"

@@ -2,7 +2,11 @@ import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 
 import { appointmentWhenText } from "./outlookCreateAppointment";
-import { ITEM_CALL_TIMEOUT_MS, mailboxSupports } from "./outlookItemAccess";
+import {
+  ITEM_CALL_TIMEOUT_MS,
+  isClassicWindowsOutlook,
+  mailboxSupports,
+} from "./outlookItemAccess";
 import { WEEKDAYS, MONTHS } from "./outlookItemChanges";
 import { WINDOWS_TO_IANA } from "./windowsZones";
 import { callOfficeAsync } from "../../utils/officeAsync";
@@ -59,13 +63,25 @@ export function appointmentRefusal(
         "Appointment fields change only while the user edits an appointment as its organizer.",
     };
   const [version, what] = NEEDS[change.op];
-  return mailboxSupports(version)
-    ? null
-    : {
-        path,
-        code: "not_supported",
-        message: `This Outlook version cannot ${what} from the pane (it lacks Mailbox ${version}). Tell the user to do it in Outlook.`,
-      };
+  if (!mailboxSupports(version))
+    return {
+      path,
+      code: "not_supported",
+      message: `This Outlook version cannot ${what} from the pane (it lacks Mailbox ${version}). Tell the user to do it in Outlook.`,
+    };
+  if (
+    change.op === "set_sensitivity" &&
+    (change.sensitivity === "personal" ||
+      change.sensitivity === "confidential") &&
+    !isClassicWindowsOutlook()
+  )
+    return {
+      path: `${path}/sensitivity`,
+      code: "not_supported_here",
+      message:
+        "Only normal and private work on this Outlook; personal and confidential exist only in classic Outlook on Windows.",
+    };
+  return null;
 }
 
 type Appointment = Office.AppointmentCompose;
@@ -117,7 +133,8 @@ export async function appointmentSteps(
 
   const time = last("set_time");
   if (time) {
-    if (series)
+    // An occurrence also has a pattern; its time moves that occurrence only.
+    if (series && !item.seriesId)
       issues.push({
         path: time.path,
         code: "series_time",

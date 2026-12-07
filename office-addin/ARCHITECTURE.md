@@ -412,7 +412,7 @@ every time. Nothing is ever sent or saved.
 | `set_time`, `set_location`                                             | appointment                                                                                   | 1.1     | `outlook.change_appointment` |
 | `add_locations`, `remove_locations` (rooms by address, places by name) | appointment                                                                                   | 1.8     | `outlook.change_appointment` |
 | `set_recurrence`                                                       | appointment, not one occurrence of a series                                                   | 1.7     | `outlook.change_appointment` |
-| `set_sensitivity`                                                      | appointment                                                                                   | 1.14    | `outlook.change_appointment` |
+| `set_sensitivity` (personal, confidential: classic Outlook on Windows) | appointment                                                                                   | 1.14    | `outlook.change_appointment` |
 
 Categories must be in the mailbox's category list (the check names the list
 when one is not; the pane never adds to it). Microsoft documents that Outlook on
@@ -423,7 +423,10 @@ everywhere, and it is the only change the check offers on one.
 Times are ISO 8601 with their offset; moving only the start keeps the
 duration, as Outlook does. `set_time` is refused on a series (classic Outlook
 on Windows cannot move a series with `Time.setAsync`): the pattern's
-`startDate`, `startTime` and `durationMinutes` move it instead. A pattern is
+`startDate`, `startTime` and `durationMinutes` move it instead. On one
+occurrence (`seriesId` set) it moves that occurrence only. The check knows a
+series from `recurrence.getAsync` (Mailbox 1.7), so below 1.7 it does not
+refuse `set_time` on a series. A pattern is
 written through `new Office.SeriesTime()`, since `Recurrence.setAsync` refuses
 any other object; its `timeZone` is a Windows zone name, and null keeps the
 series' zone or uses the user's. The parser refuses the pattern fields Office.js

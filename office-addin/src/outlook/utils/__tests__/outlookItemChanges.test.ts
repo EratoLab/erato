@@ -56,7 +56,15 @@ beforeEach(() => {
 afterEach(() => {
   uninstallMockMailbox();
   uninstallMailboxRequirements();
+  delete (Office.context as unknown as Record<string, unknown>).diagnostics;
 });
+
+function onHost(hostName: string, platform: string) {
+  (mailbox as unknown as Record<string, unknown>).diagnostics = { hostName };
+  (Office.context as unknown as Record<string, unknown>).diagnostics = {
+    platform,
+  };
+}
 
 const context = (
   toolCallId: string,
@@ -796,6 +804,26 @@ describe("appointment fields", () => {
     );
   });
 
+  it("moves one occurrence of a series", async () => {
+    const item = open(
+      fakeAppointmentCompose({
+        seriesId: "series-1",
+        state: { recurrence: { recurrenceType: "weekly" } },
+      }),
+    );
+    const checked = await check({
+      changes: [{ op: "set_time", start: "2026-12-09T15:00:00Z" }],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: { summary: expect.stringMatching(/^Time: /) },
+    });
+
+    await approve();
+
+    expect(item.state.start.toISOString()).toBe("2026-12-09T15:00:00.000Z");
+    expect(item.state.end.toISOString()).toBe("2026-12-09T15:30:00.000Z");
+  });
+
   it("sets the location and rooms", async () => {
     const item = open(
       fakeAppointmentCompose({
@@ -919,6 +947,33 @@ describe("appointment fields", () => {
     });
     await approve("call-2");
     expect(item.state.sensitivity).toBe("private");
+  });
+
+  it("offers personal and confidential only in classic Outlook on Windows", async () => {
+    installMailboxRequirements("1.14");
+    const change = {
+      changes: [{ op: "set_sensitivity", sensitivity: "confidential" }],
+    };
+    const hosts: [string, string][] = [
+      ["OutlookWebApp", "OfficeOnline"],
+      ["newOutlookWindows", "OfficeOnline"],
+      ["Outlook", "Mac"],
+    ];
+    for (const [hostName, platform] of hosts) {
+      onHost(hostName, platform);
+      open(fakeAppointmentCompose());
+      const refused = await check(change, `call-${hostName}`);
+      expect(!refused.ok && refused.validationErrors?.[0]).toMatchObject({
+        path: "/changes/0/sensitivity",
+        code: "not_supported_here",
+      });
+    }
+
+    onHost("Outlook", "PC");
+    const item = open(fakeAppointmentCompose());
+    expect((await check(change, "call-classic")).ok).toBe(true);
+    await approve("call-classic");
+    expect(item.state.sensitivity).toBe("confidential");
   });
 
   it("refuses appointment fields on an email", async () => {
