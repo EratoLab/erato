@@ -6,6 +6,7 @@ import {
   MAX_WORD_PLAN_FLAG_PROPOSED,
   MAX_WORD_PLAN_FLAGS,
   validateWordDocumentPlan,
+  wordCrossReferenceTarget,
   wordFlagText,
   wordSourceDetails,
 } from "@erato/frontend/word-review";
@@ -411,9 +412,7 @@ export function guardWordDocumentPlan(
       return guarded ? [guarded] : [];
     });
     // A field block keeps a field a field; Word works out its result after the write.
-    const retyped = new Set(
-      fieldBlocks(entry.blocks).map((b) => wordFieldType(b.field.instruction)),
-    );
+    const retyped = new Set(wordPlanFieldTypes(entry.blocks));
     const lost = entry.source.flatMap((ref) => {
       if (retained.has(ref)) return [];
       const table = entry.blocks.find(
@@ -466,11 +465,7 @@ export function guardWordDocumentPlan(
           const kept = guardBlock(block, retained);
           return kept ? [kept] : [];
         });
-        const retyped = new Set(
-          fieldBlocks(story.blocks).map((b) =>
-            wordFieldType(b.field.instruction),
-          ),
-        );
+        const retyped = new Set(wordPlanFieldTypes(story.blocks));
         const lost = retained.has(ref)
           ? []
           : hazardsOf(ref).filter(
@@ -556,18 +551,28 @@ function rewrittenCellHazards(
   return hazards;
 }
 
-function fieldBlocks(
-  blocks: readonly WordPlanBlock[],
-): Extract<WordPlanBlock, { type: "field" }>[] {
-  return blocks.flatMap((block) =>
-    block.type === "field"
-      ? [block]
-      : block.type === "bookmark"
-        ? fieldBlocks(block.bookmark.children)
-        : block.type === "content-control"
-          ? fieldBlocks(block.control.children)
-          : [],
-  );
+/** The field types new content writes as fields: field blocks and cross-reference runs. */
+export function wordPlanFieldTypes(blocks: readonly WordPlanBlock[]): string[] {
+  return blocks.flatMap((block): string[] => {
+    switch (block.type) {
+      case "field":
+        return [wordFieldType(block.field.instruction)];
+      case "bookmark":
+        return wordPlanFieldTypes(block.bookmark.children);
+      case "content-control":
+        return wordPlanFieldTypes(block.control.children);
+      case "table":
+        return block.rows.flatMap((row) =>
+          row.cells.flatMap((cell) => wordPlanFieldTypes(cell.blocks ?? [])),
+        );
+      case "native-edit":
+        return [];
+      default:
+        return (block.runs ?? []).flatMap((run) =>
+          run.field ? [wordFieldType(run.field.instruction)] : [],
+        );
+    }
+  });
 }
 
 /** `refs` back in the output as kept blocks, each after the last entry that precedes it. */
@@ -816,4 +821,73 @@ export function wordGuardRefusal(
       },
     ],
   };
+}
+
+const bookmarkNames = (xml: string): string[] => {
+  try {
+    return Array.from(parse(xml).getElementsByTagNameNS(W, "bookmarkStart"))
+      .map((b) => b.getAttributeNS(W, "name") ?? "")
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+};
+
+/** Cross-reference runs must point at a bookmark the document or the plan has. */
+export function wordCrossReferenceIssues(
+  plan: WordDocumentPlan,
+  snapshot: WordAuthoringSnapshot,
+): WordPlanDiagnostics {
+  const known = new Set([
+    ...snapshot.blocks.flatMap((b) => bookmarkNames(b.xml)),
+    ...(snapshot.stories ?? []).flatMap((s) => bookmarkNames(s.xml)),
+  ]);
+  const visit = (
+    blocks: readonly WordPlanBlock[],
+    path: string,
+    found: { path: string; target: string }[],
+  ) =>
+    blocks.forEach((block, i) => {
+      const at = `${path}/${i}`;
+      if (block.type === "bookmark") {
+        known.add(block.bookmark.name);
+        visit(block.bookmark.children, `${at}/bookmark/children`, found);
+      } else if (block.type === "content-control")
+        visit(block.control.children, `${at}/control/children`, found);
+      else if (block.type === "table")
+        block.rows.forEach((row, r) =>
+          row.cells.forEach((cell, c) =>
+            visit(
+              cell.blocks ?? [],
+              `${at}/rows/${r}/cells/${c}/blocks`,
+              found,
+            ),
+          ),
+        );
+      else if (block.type !== "native-edit")
+        block.runs?.forEach((run, k) => {
+          if (run.field)
+            found.push({
+              path: `${at}/runs/${k}/field`,
+              target: wordCrossReferenceTarget(run.field),
+            });
+        });
+    });
+  const references: { path: string; target: string }[] = [];
+  plan.entries.forEach((entry, i) => {
+    if (entry.kind !== "keep")
+      visit(entry.blocks, `/entries/${i}/blocks`, references);
+  });
+  plan.stories?.forEach((story, i) =>
+    visit(story.blocks ?? [], `/stories/${i}/blocks`, references),
+  );
+  return references
+    .filter(({ target }) => !known.has(target))
+    .slice(0, 16)
+    .map(({ path }) => ({
+      path,
+      code: "cross-reference-target",
+      message:
+        "A cross-reference must name a bookmark the read returned (objects of kind bookmark, such as a heading's _Toc or _Ref bookmark) or one this plan creates.",
+    }));
 }

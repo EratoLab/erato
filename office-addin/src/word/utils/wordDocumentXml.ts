@@ -60,6 +60,7 @@ import type {
 import type {
   WordAuthoringSnapshot,
   WordBodyReadHousekeeping,
+  WordCrossReference,
   WordDocumentPlan,
   WordHousekeepingCounts,
   WordPlanBlock,
@@ -804,7 +805,7 @@ export function compileWordDocumentPlan(
         }
         if (b.format) applyWordParagraphFormatting(props, b.format);
         p.append(props);
-        for (const run of b.runs ?? [{ text: b.text }]) {
+        for (const { field, ...run } of b.runs ?? [{ text: b.text }]) {
           const r = make(doc, "r"),
             rp = make(doc, "rPr");
           applyWordRunFormatting(rp, { ...b.format?.font, ...run });
@@ -820,7 +821,8 @@ export function compileWordDocumentPlan(
             t.textContent = piece;
             r.append(t);
           });
-          p.append(r);
+          if (field) p.append(...crossReferenceRuns(doc, field, r, rp));
+          else p.append(r);
         }
         made = [p];
       }
@@ -1217,4 +1219,39 @@ function runSignature(block: {
     else merged.push({ text: run.text, marks });
   }
   return JSON.stringify(merged.filter((r) => r.text));
+}
+
+/** A cross-reference as Word writes one: begin, instruction, separator, the result run, end. The
+ * result is a placeholder Word replaces when the field is updated after the write. */
+function crossReferenceRuns(
+  doc: Document,
+  field: WordCrossReference,
+  result: Element,
+  properties: Element,
+): Element[] {
+  const run = (child: Element) => {
+    const r = make(doc, "r");
+    if (properties.children.length) r.append(properties.cloneNode(true));
+    r.append(child);
+    return r;
+  };
+  const marker = (type: string) => {
+    const mark = make(doc, "fldChar");
+    mark.setAttributeNS(W, "w:fldCharType", type);
+    return run(mark);
+  };
+  const code = make(doc, "instrText");
+  code.setAttributeNS(
+    "http://www.w3.org/XML/1998/namespace",
+    "xml:space",
+    "preserve",
+  );
+  code.textContent = ` ${field.instruction.trim()} `;
+  return [
+    marker("begin"),
+    run(code),
+    marker("separate"),
+    result,
+    marker("end"),
+  ];
 }

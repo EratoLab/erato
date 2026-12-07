@@ -1,7 +1,11 @@
 import { wordApplyHost } from "./wordApplyPolicy";
 import { wordHostPlatform } from "./wordHostPlatform";
 import { isWordTrackingMode } from "./wordInPlaceSwitch";
-import { wordFieldType, wordSourceHazards } from "./wordWriteGuard";
+import {
+  wordFieldType,
+  wordPlanFieldTypes,
+  wordSourceHazards,
+} from "./wordWriteGuard";
 import { wordWriteHost } from "./wordWriteHost";
 
 import type {
@@ -44,28 +48,18 @@ const fieldTypesIn = (xml: string, text = "") =>
   );
 
 function newFieldTypes(blocks: readonly WordPlanBlock[]): string[] {
-  return blocks.flatMap((block) => {
-    switch (block.type) {
-      case "field":
-        return [wordFieldType(block.field.instruction)];
-      case "bookmark":
-        return newFieldTypes(block.bookmark.children);
-      case "content-control":
-        return newFieldTypes(block.control.children);
-      case "native-edit":
-        return block.edits.flatMap((edit) =>
-          edit.kind === "field" && edit.instruction
-            ? [wordFieldType(edit.instruction)]
-            : [],
-        );
-      case "table":
-        return block.rows.flatMap((row) =>
-          row.cells.flatMap((cell) => newFieldTypes(cell.blocks ?? [])),
-        );
-      default:
-        return [];
-    }
-  });
+  return [
+    ...wordPlanFieldTypes(blocks),
+    ...blocks.flatMap((block) =>
+      block.type === "native-edit"
+        ? block.edits.flatMap((edit) =>
+            edit.kind === "field" && edit.instruction
+              ? [wordFieldType(edit.instruction)]
+              : [],
+          )
+        : [],
+    ),
+  ];
 }
 
 /**

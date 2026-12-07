@@ -372,6 +372,59 @@ describe("field updates around Apply and Revert", { timeout: 30_000 }, () => {
     expect(host.ooxml()).toContain("<w:t>4.2</w:t>");
   });
 
+  it("writes a cross-reference as a field and lets Word fill in its result", async () => {
+    const host = install({ value: "3.2" });
+    const snapshot = await captureRealisticSnapshot();
+    const status = snapshot.blocks.find((b) => b.text.startsWith("Status"))!;
+    const applied = await applyWordDocumentPlan(
+      JSON.stringify(
+        planOf(
+          snapshot,
+          snapshot.blocks.map((b) =>
+            b === status
+              ? {
+                  kind: "replace",
+                  source: [b.ref],
+                  blocks: [
+                    {
+                      id: "s",
+                      type: "paragraph",
+                      text: "Status: see section 0.",
+                      runs: [
+                        { text: "Status: see section " },
+                        {
+                          text: "0",
+                          field: { instruction: "REF _Ref101 \\r \\h" },
+                        },
+                        { text: "." },
+                      ],
+                    },
+                  ],
+                }
+              : { kind: "keep", source: [b.ref] },
+          ),
+        ),
+      ),
+      snapshot,
+      snapshot.ownerMessageId,
+    );
+    expect(applied.status).toBe("applied");
+    expect(applied.outcome).toMatchObject({
+      route: "import",
+      fields: { updated: 2, stale: [] },
+    });
+    const body = new DOMParser().parseFromString(
+      host.ooxml(),
+      "application/xml",
+    );
+    const written = Array.from(body.getElementsByTagNameNS(W, "p")).find((p) =>
+      p.textContent?.startsWith("Status: see section"),
+    )!;
+    expect(written.textContent).toBe(
+      "Status: see section  REF _Ref101 \\r \\h 3.2.",
+    );
+  });
+
   it("does not touch fields after a rewrite of plain paragraphs", async () => {
     const host = install({ value: "9.9" });
     const snapshot = await captureRealisticSnapshot();

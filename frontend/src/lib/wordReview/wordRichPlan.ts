@@ -3,6 +3,7 @@ import {
   parseWordRunFormatting,
 } from "./wordBlockFormatting";
 import {
+  isWordCrossReference,
   isWordFieldSpec,
   isWordBookmarkSpec,
   isWordContentControlSpec,
@@ -217,13 +218,14 @@ export function parseWordBlock(
         (r) =>
           object(r) &&
           text(r.text) &&
-          parseWordRunFormatting(r, ["text"]) !== null,
+          parseWordRunFormatting(r, ["text", "field"]) !== null &&
+          (r.field === undefined || isWordCrossReference(r.field)),
       ) ||
       value.runs.map((r: WordPlanRun) => r.text).join("") !== value.text)
   )
     return fail(
       "runs-shape",
-      "Runs must use supported formatting and concatenate exactly to text.",
+      "Runs must use supported formatting and concatenate exactly to text; a run's field is a REF, PAGEREF or NOTEREF instruction to a bookmark.",
       `${path}/runs`,
     );
   if (value.format !== undefined && !parseWordParagraphFormatting(value.format))

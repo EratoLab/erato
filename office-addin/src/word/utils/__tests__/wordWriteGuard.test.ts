@@ -1,4 +1,7 @@
-import { validateWordDocumentPlan } from "@erato/frontend/word-review";
+import {
+  parseWordDocumentPlan,
+  validateWordDocumentPlan,
+} from "@erato/frontend/word-review";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +11,7 @@ import {
 } from "../../../test/mocks/word/authoringFixtures";
 import {
   guardWordDocumentPlan,
+  wordCrossReferenceIssues,
   wordFieldType,
   wordGuardRefusal,
 } from "../wordWriteGuard";
@@ -405,5 +409,76 @@ describe("the Word write guard", () => {
       },
     ]);
     expect(staged.stories).toEqual([]);
+  });
+});
+
+describe("cross-reference runs", () => {
+  const bookmarked = `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="1" w:name="_Toc101"/><w:r><w:t>Rollout</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>`;
+  const withReference = (instruction: string): WordPlanBlock => ({
+    id: "n1",
+    type: "paragraph",
+    text: "See section 3.2 for the rollout.",
+    runs: [
+      { text: "See section " },
+      { text: "3.2", field: { instruction } },
+      { text: " for the rollout." },
+    ],
+  });
+
+  it("lets a paragraph keep its cross-reference as a field while its words change", () => {
+    const snapshot = snapshotOf(bookmarked, crossReference);
+    const plan = planOf(snapshot, [
+      { kind: "keep", source: ["b1"] },
+      {
+        kind: "replace",
+        source: ["b2"],
+        blocks: [withReference("REF _Toc101 \\r \\h")],
+      },
+    ]);
+    expect(guardWordDocumentPlan(plan, snapshot).flags).toEqual([]);
+    expect(wordCrossReferenceIssues(plan, snapshot)).toEqual([]);
+    expect(validateWordDocumentPlan(plan, snapshot)).toBeNull();
+  });
+
+  it("refuses a cross-reference to a bookmark nobody has", () => {
+    const snapshot = snapshotOf(bookmarked, paragraph("Body"));
+    const plan = planOf(snapshot, [
+      { kind: "keep", source: ["b1"] },
+      {
+        kind: "replace",
+        source: ["b2"],
+        blocks: [withReference("PAGEREF _Ref999 \\h")],
+      },
+    ]);
+    expect(wordCrossReferenceIssues(plan, snapshot)).toEqual([
+      expect.objectContaining({
+        path: "/entries/1/blocks/0/runs/1/field",
+        code: "cross-reference-target",
+      }),
+    ]);
+  });
+
+  it("accepts only REF, PAGEREF and NOTEREF to a bookmark name", () => {
+    const parse = (instruction: string) =>
+      parseWordDocumentPlan(
+        JSON.stringify(
+          planOf(snapshotOf(paragraph("Body")), [
+            {
+              kind: "replace",
+              source: ["b1"],
+              blocks: [withReference(instruction)],
+            },
+          ]),
+        ),
+      );
+    expect(parse("NOTEREF _Ref7 \\f \\h")).not.toBeNull();
+    expect(parse("REF _Ref7 \\* MERGEFORMAT")).not.toBeNull();
+    for (const instruction of [
+      'HYPERLINK "https://example.test"',
+      "REF",
+      "REF _Ref7 { INCLUDETEXT x }",
+      'INCLUDETEXT "c:\\\\x.docx"',
+    ])
+      expect(parse(instruction)).toBeNull();
   });
 });

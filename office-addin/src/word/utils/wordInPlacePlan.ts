@@ -710,7 +710,8 @@ function listMember(
 function newParagraphIssue(
   block: WordPlanBlock,
 ): WordInPlaceFallback | undefined {
-  if (!TYPED.has(block.type)) return "rich-block";
+  if (!TYPED.has(block.type) || block.runs?.some((run) => run.field))
+    return "rich-block";
   if (block.type === "list-item" && !block.list?.startsWith("existing-"))
     return "new-list";
   const format = paragraphFormat(block);
@@ -736,7 +737,8 @@ function textOp(
   ctx: Context,
 ): OpResult {
   const { snapshot, caps } = ctx;
-  if (!TYPED.has(block.type)) return "rich-block";
+  if (!TYPED.has(block.type) || block.runs?.some((run) => run.field))
+    return "rich-block";
   const from = sourceTyped(source);
   const to = blockTyped(block, snapshot);
   if (block.type === "list-item") {

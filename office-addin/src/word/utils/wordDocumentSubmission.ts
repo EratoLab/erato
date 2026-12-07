@@ -68,7 +68,11 @@ import {
   wordScopedIssues,
   WordScopedSubmissionError,
 } from "./wordScopedSubmission";
-import { guardWordDocumentPlan, wordGuardRefusal } from "./wordWriteGuard";
+import {
+  guardWordDocumentPlan,
+  wordCrossReferenceIssues,
+  wordGuardRefusal,
+} from "./wordWriteGuard";
 
 import type { WordPartsAssembly, WordPartsDraft } from "./wordDocumentParts";
 import type { WordDocumentReadSession } from "./wordDocumentReadTool";
@@ -795,6 +799,15 @@ export async function prepareWordDocumentSubmission(
       ok: false,
       error: "Document plan validation failed.",
       validationErrors: origins ? wordScopedIssues(issues, origins) : issues,
+    };
+  const references = wordCrossReferenceIssues(submitted, snapshot);
+  if (references.length)
+    return {
+      ok: false,
+      error: "Document plan validation failed.",
+      validationErrors: origins
+        ? wordScopedIssues(references, origins)
+        : references,
     };
   const { plan, flags: guarded } = guardWordDocumentPlan(submitted, snapshot);
   const refusal = guarded.length
