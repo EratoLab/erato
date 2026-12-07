@@ -25,6 +25,7 @@ import {
   validateWordDocumentPlan,
   wordHistoryProposal,
   wordPartsReorders,
+  wordPlanFlags,
   wordPlanNotInProposal,
 } from "@erato/frontend/word-review";
 import { t } from "@lingui/core/macro";
@@ -194,6 +195,10 @@ export function WordDocumentPlanCard({
   );
   const notInProposal = useMemo(
     () => wordPlanNotInProposal(lineage.at(-1)?.content),
+    [lineage],
+  );
+  const flags = useMemo(
+    () => wordPlanFlags(lineage.at(-1)?.content),
     [lineage],
   );
   const shown = liveMatches ? snapshot : (history?.snapshot ?? snapshot);
@@ -894,6 +899,7 @@ export function WordDocumentPlanCard({
       review={planReview}
       showSavedPlan={!!artifact?.submittedCard}
       notInProposal={parts ? undefined : notInProposal}
+      flags={flags}
       body={
         parts && (
           <WordPartsReview

@@ -9,6 +9,7 @@ import {
 
 import { WordDocumentPlanReview } from "./WordDocumentPlanReview";
 import {
+  WordCheckThis,
   WordNotChangedLine,
   WordReviewCard,
   WordReviewDetailsToggle,
@@ -18,6 +19,7 @@ import type {
   WordAuthoringSnapshot,
   WordDocumentPlan,
 } from "@/lib/wordReview/wordDocumentPlan";
+import type { WordPlanFlag } from "@/lib/wordReview/wordPlanFlags";
 import type { WordPlanReview } from "@/lib/wordReview/wordPlanReview";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -68,6 +70,8 @@ export interface WordProposalCardProps {
   showSavedPlan?: boolean;
   /** Parts the request meant to change that this plan leaves as they were, by title. */
   notInProposal?: readonly string[];
+  /** Changes the add-in did not stage, listed under "Check this". */
+  flags?: readonly WordPlanFlag[];
   adapter?: WordProposalAdapter;
   /** Drawn in place of the plan review, such as a change in parts by its rows; it then carries
    * the adapter's apply control itself, on top. */
@@ -84,6 +88,7 @@ export function WordProposalCard({
   cardRef,
   showSavedPlan = true,
   notInProposal,
+  flags,
   adapter,
   body,
 }: WordProposalCardProps) {
@@ -150,6 +155,7 @@ export function WordProposalCard({
           />
         ))}
       {notInProposal && <WordNotChangedLine names={notInProposal} />}
+      {flags && !collapsed && <WordCheckThis flags={flags} />}
       {status?.notice}
     </WordReviewCard>
   );

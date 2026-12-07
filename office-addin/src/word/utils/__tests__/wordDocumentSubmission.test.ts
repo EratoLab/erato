@@ -102,6 +102,66 @@ describe("structured Word submissions", () => {
     expect(stored(plan)).toBe(content);
   });
 
+  it("stages what it may write and flags a retyped cross-reference for the card", async () => {
+    const session = new WordDocumentReadSession();
+    const field = `<w:p><w:r><w:t xml:space="preserve">See section </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref101 \\r \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4.2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+    const snapshot = readySnapshot(
+      packageXml([paragraph("Intro"), field].join("")),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const submit = createWordDocumentSubmissionExecutor(session);
+    const sent = {
+      version: 1,
+      snapshot: snapshot.token,
+      readToken: snapshot.readToken,
+      scope: "body",
+      entries: [
+        {
+          kind: "replace",
+          source: ["b1"],
+          blocks: [{ id: "n1", type: "paragraph", text: "Opening" }],
+        },
+        {
+          kind: "replace",
+          source: ["b2"],
+          blocks: [{ id: "n2", type: "paragraph", text: "See section 3.2" }],
+        },
+      ],
+    };
+    const result = await submit(sent, context);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      expect.objectContaining({
+        kind: "field-result",
+        ref: "b2",
+        field: "REF",
+        proposed: "See section 3.2",
+      }),
+    ]);
+    const [stored] = acceptedWordPlansFromHistory([
+      {
+        content_type: "tool_use",
+        tool_call_id: "submit-A",
+        tool_name: WORD_SUBMIT_PLAN_TOOL,
+        status: "success",
+        input: sent,
+        output: {
+          status: "success",
+          submission: { status: "accepted" },
+          result: receipt,
+        },
+      } as unknown as ContentPart,
+    ]);
+    expect(stored.plan.entries[1]).toEqual({ kind: "keep", source: ["b2"] });
+    expect(stored.flags).toMatchObject([{ kind: "field-result", ref: "b2" }]);
+    expect(wordAcceptedPlan("submit-A")?.content).toBe(stored.content);
+  });
+
   it("classifies oversized full plans for scoped-read recovery", async () => {
     const { snapshot, submit, plan } = await setup();
     snapshot.completeReadIssue = "too-large";

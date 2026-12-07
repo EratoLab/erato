@@ -85,6 +85,7 @@ export function WordHistoryPlanCard({
         documentName={documentName ?? proposal.documentName}
         testId="word-history-plan"
         notInProposal={proposal.notInProposal}
+        flags={proposal.flags}
       />
     );
   if (isStreaming || !content.some(isRejectedWordSubmission)) return null;

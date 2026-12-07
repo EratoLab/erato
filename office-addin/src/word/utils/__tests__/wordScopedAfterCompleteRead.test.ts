@@ -581,7 +581,10 @@ describe("sparse changes after a complete read", () => {
     const { after } = accepted(
       await s.sparse(readToken, {
         objects: [
-          { ref: field.ref, edit: { operation: "update", text: "Tomorrow" } },
+          {
+            ref: field.ref,
+            edit: { operation: "update", instruction: 'DATE \\@ "yyyy"' },
+          },
         ],
       }),
       snapshot,
@@ -690,7 +693,7 @@ describe("sparse changes after a complete read under Track Changes", () => {
     vi.unstubAllGlobals();
   });
 
-  it("refuses a change that needs a full rewrite and accepts a reword", async () => {
+  it("refuses a change Track Changes cannot record and accepts a reword", async () => {
     const host = installWordOoxmlHost(realisticWordPackageXml(), {
       profile: "word-pc-16.0.20326",
       trackChanges: true,
@@ -709,12 +712,7 @@ describe("sparse changes after a complete read under Track Changes", () => {
       }),
     ).toMatchObject({
       ok: false,
-      validationErrors: [
-        expect.objectContaining({
-          code: "tracking-needs-import",
-          message: expect.stringContaining("because of: sections."),
-        }),
-      ],
+      validationErrors: [expect.objectContaining({ code: "not-writable" })],
     });
     const status = s.snapshot.blocks.find((b) => b.text.startsWith("Status"))!;
     expect(

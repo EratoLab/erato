@@ -18,6 +18,7 @@ import "./wordReview.css";
 
 import { storyLabel, wordNotChangedText } from "./wordPlanLabels";
 
+import type { WordPlanFlag } from "@/lib/wordReview/wordPlanFlags";
 import type { WordPlanRisk } from "@/lib/wordReview/wordPlanReview";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 
@@ -255,6 +256,113 @@ export function WordCheckFirst({
               </Button>
             ) : (
               wordPlanRiskLabel(risk)
+            )}
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
+export function wordPlanFlagLabel(flag: WordPlanFlag): string {
+  const where = flag.excerpt ? `“${flag.excerpt}”` : flag.ref;
+  const field = flag.field ?? "";
+  switch (flag.kind) {
+    case "field-result":
+      return t({
+        id: "officeAddin.word.checkThis.fieldResult",
+        message: `${where}: Word works out this ${field} field itself, so the new text was not typed in.`,
+      });
+    case "field-update":
+      return t({
+        id: "officeAddin.word.checkThis.fieldUpdate",
+        message: `${where}: this ${field} field may be out of date. Update it in Word (select it and press F9).`,
+      });
+    case "chart":
+      return t({
+        id: "officeAddin.word.checkThis.chart",
+        message: `${where}: a chart or a picture of one. Change its data in Word.`,
+      });
+    case "revision":
+      return t({
+        id: "officeAddin.word.checkThis.revision",
+        message: `${where}: has tracked changes that are not accepted or rejected yet.`,
+      });
+    case "locked-control":
+      return t({
+        id: "officeAddin.word.checkThis.lockedControl",
+        message: `${where}: a locked content control.`,
+      });
+    case "embedded-object":
+      return t({
+        id: "officeAddin.word.checkThis.embeddedObject",
+        message: `${where}: SmartArt, an embedded object or text inside a picture.`,
+      });
+    case "tracked-change":
+      return t({
+        id: "officeAddin.word.checkThis.trackedChange",
+        message: `${where}: Track Changes is on, and this change cannot be recorded as a tracked change.`,
+      });
+  }
+}
+
+function wordPlanFlagProposal(flag: WordPlanFlag): string | undefined {
+  const proposed = flag.proposed ?? "";
+  switch (flag.change) {
+    case "delete":
+      return t({
+        id: "officeAddin.word.checkThis.proposedDelete",
+        message: "Proposed: delete it",
+      });
+    case "move":
+      return t({
+        id: "officeAddin.word.checkThis.proposedMove",
+        message: "Proposed: move it",
+      });
+    case "insert":
+      return proposed
+        ? t({
+            id: "officeAddin.word.checkThis.proposedInsert",
+            message: `Proposed new text: ${proposed}`,
+          })
+        : undefined;
+    case "layout":
+      return t({
+        id: "officeAddin.word.checkThis.proposedLayout",
+        message: "Proposed: change the page layout",
+      });
+    default:
+      return proposed
+        ? t({
+            id: "officeAddin.word.checkThis.proposed",
+            message: `Proposed: ${proposed}`,
+          })
+        : undefined;
+  }
+}
+
+/** Changes the add-in did not stage, with what was proposed, for the user to make in Word. */
+export function WordCheckThis({ flags }: { flags: readonly WordPlanFlag[] }) {
+  if (flags.length === 0) return null;
+  return (
+    <Alert
+      type="info"
+      role="status"
+      title={t({
+        id: "officeAddin.word.checkThis.title",
+        message: "Check this",
+      })}
+      className="word-review__aside my-3 [overflow-wrap:anywhere]"
+      data-testid="word-plan-check-this"
+    >
+      <ul className="word-review__risks">
+        {flags.map((flag, i) => (
+          <li key={`${flag.ref}:${flag.target ?? ""}:${i}`}>
+            {wordPlanFlagLabel(flag)}
+            {wordPlanFlagProposal(flag) && (
+              <span className="block text-theme-fg-muted">
+                {wordPlanFlagProposal(flag)}
+              </span>
             )}
           </li>
         ))}

@@ -1,0 +1,819 @@
+import {
+  inventoryWordNativeStructures,
+  isWordFieldInstruction,
+  isWordMediaElementActive,
+  MAX_WORD_PLAN_FLAG_EXCERPT,
+  MAX_WORD_PLAN_FLAG_PROPOSED,
+  MAX_WORD_PLAN_FLAGS,
+  validateWordDocumentPlan,
+  wordFlagText,
+  wordSourceDetails,
+} from "@erato/frontend/word-review";
+
+import { wordInPlaceFallbacks } from "./wordInPlacePlan";
+import {
+  isWordTrackingMode,
+  wordInPlaceAvailability,
+  wordInPlaceCapabilitiesUnder,
+} from "./wordInPlaceSwitch";
+
+import type { ClientToolExecutionResult } from "@erato/frontend/library";
+import type {
+  WordAuthoringSnapshot,
+  WordDocumentPlan,
+  WordNativeStructureEdit,
+  WordPlanBlock,
+  WordPlanDiagnostics,
+  WordPlanEntry,
+  WordPlanFlag,
+  WordPlanFlagKind,
+  WordStoryChange,
+} from "@erato/frontend/word-review";
+
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const VML = "urn:schemas-microsoft-com:vml";
+const OFFICE = "urn:schemas-microsoft-com:office:office";
+const CHART_URIS = new Set([
+  "http://schemas.openxmlformats.org/drawingml/2006/chart",
+  "http://schemas.microsoft.com/office/drawing/2014/chartex",
+]);
+const DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+
+/** Fields whose result Word computes; a typed result is wrong as soon as Word updates it. */
+export const WORD_COMPUTED_FIELDS = new Set([
+  "TOC",
+  "TOA",
+  "REF",
+  "PAGEREF",
+  "NOTEREF",
+  "SEQ",
+  "STYLEREF",
+  "PAGE",
+  "NUMPAGES",
+  "SECTIONPAGES",
+  "DATE",
+  "TIME",
+  "DOCPROPERTY",
+]);
+const OTHER_FIELDS = new Set([
+  "ADDIN",
+  "AUTOTEXT",
+  "AUTOTEXTLIST",
+  "BIBLIOGRAPHY",
+  "CITATION",
+  "DDE",
+  "DDEAUTO",
+  "EMBED",
+  "HYPERLINK",
+  "INCLUDEPICTURE",
+  "INCLUDETEXT",
+  "LINK",
+]);
+const REVISIONS = new Set([
+  "ins",
+  "del",
+  "moveFrom",
+  "moveTo",
+  "rPrChange",
+  "pPrChange",
+  "sectPrChange",
+  "tblPrChange",
+  "tblPrExChange",
+  "tblGridChange",
+  "trPrChange",
+  "tcPrChange",
+  "numberingChange",
+  "cellIns",
+  "cellDel",
+  "cellMerge",
+]);
+
+/** A field's type as Word names it; a bare bookmark name is a REF, and TOC \c is a table of figures. */
+export function wordFieldType(instruction: string): string {
+  const trimmed = instruction.trim();
+  if (trimmed.startsWith("=")) return "=";
+  const token = (/^[^\s\\]+/.exec(trimmed)?.[0] ?? "").toUpperCase();
+  if (token === "TOC" && /\\c\b/i.test(trimmed)) return "TOF";
+  if (
+    token &&
+    !isWordFieldInstruction(token) &&
+    !OTHER_FIELDS.has(token) &&
+    /^[A-Z_][A-Z0-9_]*$/.test(token)
+  )
+    return "REF";
+  return token;
+}
+
+const isComputedField = (type: string) =>
+  type === "TOF" || WORD_COMPUTED_FIELDS.has(type);
+
+interface Hazard {
+  kind: Exclude<WordPlanFlagKind, "tracked-change" | "field-update">;
+  target?: string;
+  field?: string;
+  excerpt: string;
+  /** Word refuses or loses something when the passage is deleted. */
+  keepOnDelete: boolean;
+  /** For a locked control: what the lock forbids. */
+  lock?: "content" | "control" | "both";
+}
+
+const parse = (xml: string) =>
+  new DOMParser().parseFromString(xml, "application/xml").documentElement;
+const all = (root: Element, ns: string, name: string) =>
+  Array.from(root.getElementsByTagNameNS(ns, name)).filter(
+    isWordMediaElementActive,
+  );
+const textOf = (root: Element) =>
+  all(root, W, "t")
+    .map((t) => t.textContent ?? "")
+    .join("");
+const excerpt = (text: string) =>
+  wordFlagText(text, MAX_WORD_PLAN_FLAG_EXCERPT);
+
+function mediaHazards(root: Element, fallback: string): Hazard[] {
+  const counts = { image: 0, drawing: 0 };
+  const nodes = [...all(root, W, "drawing"), ...all(root, W, "pict")];
+  return nodes.flatMap((node): Hazard[] => {
+    const image =
+      node.getElementsByTagNameNS(A, "blip").length > 0 ||
+      node.getElementsByTagNameNS(VML, "imagedata").length > 0;
+    const kind = image ? "image" : "drawing";
+    const target = `${kind}-${++counts[kind]}`;
+    const uris = Array.from(node.getElementsByTagNameNS(A, "graphicData")).map(
+      (data) => data.getAttribute("uri") ?? "",
+    );
+    const name = node.getElementsByTagNameNS(
+      "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+      "docPr",
+    )[0];
+    const label = excerpt(
+      name?.getAttribute("descr") || name?.getAttribute("title") || fallback,
+    );
+    if (uris.some((uri) => CHART_URIS.has(uri)))
+      return [{ kind: "chart", target, excerpt: label, keepOnDelete: false }];
+    if (uris.includes(DIAGRAM_URI))
+      return [
+        {
+          kind: "embedded-object",
+          target,
+          excerpt: label,
+          keepOnDelete: false,
+        },
+      ];
+    return [];
+  });
+}
+
+/** What a source fragment holds that a plan must not retype, delete silently or edit blindly. */
+export function wordSourceHazards(xml: string, text: string): Hazard[] {
+  let root: Element;
+  try {
+    root = parse(xml);
+  } catch {
+    return [];
+  }
+  const fallback = text || "";
+  const hazards: Hazard[] = [];
+  for (const object of inventoryWordNativeStructures(root)) {
+    if (object.kind === "field") {
+      const field = wordFieldType(object.instruction ?? "");
+      if (isComputedField(field))
+        hazards.push({
+          kind: "field-result",
+          target: object.target,
+          field,
+          excerpt: excerpt(object.text || fallback),
+          keepOnDelete: false,
+        });
+    } else if (
+      object.kind === "content-control" &&
+      object.lock &&
+      object.lock !== "none"
+    )
+      hazards.push({
+        kind: "locked-control",
+        target: object.target,
+        excerpt: excerpt(object.title || object.text || fallback),
+        keepOnDelete: object.lock !== "content",
+        lock: object.lock,
+      });
+  }
+  // A table's entries carry their own PAGEREF fields; the table is the one thing to flag.
+  if (hazards.some((h) => ["TOC", "TOF", "TOA"].includes(h.field ?? "")))
+    hazards.splice(
+      0,
+      hazards.length,
+      ...hazards.filter((h) => h.field !== "PAGEREF"),
+    );
+  hazards.push(...mediaHazards(root, fallback));
+  if (
+    all(root, W, "object").length > 0 ||
+    root.getElementsByTagNameNS(OFFICE, "OLEObject").length > 0
+  )
+    hazards.push({
+      kind: "embedded-object",
+      excerpt: excerpt(fallback),
+      keepOnDelete: false,
+    });
+  const revised = [root, ...Array.from(root.getElementsByTagName("*"))].some(
+    (e) => e.namespaceURI === W && REVISIONS.has(e.localName),
+  );
+  if (revised)
+    hazards.push({
+      kind: "revision",
+      excerpt: excerpt(textOf(root) || fallback),
+      keepOnDelete: true,
+    });
+  return hazards;
+}
+
+export interface WordGuardedPlan {
+  plan: WordDocumentPlan;
+  flags: WordPlanFlag[];
+}
+
+const proposedText = (text: string) =>
+  wordFlagText(text, MAX_WORD_PLAN_FLAG_PROPOSED);
+
+function blocksText(blocks: readonly WordPlanBlock[]): string {
+  return blocks
+    .map((block) =>
+      block.type === "table"
+        ? block.rows
+            .flatMap((row) =>
+              row.cells.flatMap((cell) =>
+                cell.blocks ? [blocksText(cell.blocks)] : [],
+              ),
+            )
+            .join(" ")
+        : block.type === "native-edit"
+          ? block.edits
+              .map((edit) => ("text" in edit && edit.text) || "")
+              .join(" ")
+          : block.text,
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
+const DIGITS = /\d+(?:[.,]\d+)*/g;
+const figures = (text: string | undefined) =>
+  [...((text ?? "").match(DIGITS) ?? [])].sort().join("|");
+
+/**
+ * Turns writes the add-in must not make into flags with the proposed value, and keeps the sources
+ * they touched as they are: typed results of computed fields (also a replacement that retypes a
+ * field's paragraph), charts and chart pictures, passages with pending revisions, locked content
+ * controls, SmartArt and embedded objects. Under Track Changes a change the tracked writer cannot
+ * record is flagged as well. The plan that remains is what the card stages.
+ */
+export function guardWordDocumentPlan(
+  plan: WordDocumentPlan,
+  snapshot: WordAuthoringSnapshot,
+): WordGuardedPlan {
+  const flags: WordPlanFlag[] = [];
+  const sources = new Map(snapshot.blocks.map((b) => [b.ref, b]));
+  const cache = new Map<string, Hazard[]>();
+  const hazardsOf = (ref: string): Hazard[] => {
+    let found = cache.get(ref);
+    if (!found) {
+      const source =
+        sources.get(ref) ??
+        snapshot.stories?.find((story) => `story_${story.id}` === ref);
+      found = source ? wordSourceHazards(source.xml, source.text) : [];
+      cache.set(ref, found);
+    }
+    return found;
+  };
+  const flag = (
+    ref: string,
+    hazard: Pick<Hazard, "kind" | "target" | "field" | "excerpt">,
+    extra: Pick<WordPlanFlag, "change" | "proposed"> = {},
+  ) =>
+    flags.push({
+      kind: hazard.kind,
+      ref,
+      ...(hazard.target ? { target: hazard.target } : {}),
+      ...(hazard.field ? { field: hazard.field } : {}),
+      ...(hazard.excerpt ? { excerpt: hazard.excerpt } : {}),
+      ...extra,
+    });
+
+  const guardEdits = (
+    ref: string,
+    edits: WordNativeStructureEdit<WordPlanBlock>[],
+  ): WordNativeStructureEdit<WordPlanBlock>[] => {
+    const hazards = hazardsOf(ref);
+    const at = (target: string) => hazards.find((h) => h.target === target);
+    const media = source(ref);
+    return edits.flatMap((edit) => {
+      const hazard = at(edit.target);
+      if (hazards.some((h) => h.kind === "revision")) {
+        flag(ref, hazards.find((h) => h.kind === "revision")!, {
+          proposed: proposedText(blocksText([wrap(ref, [edit])])),
+        });
+        return [];
+      }
+      if (edit.kind === "field" && hazard?.kind === "field-result") {
+        if (edit.operation !== "update" || edit.text === undefined)
+          return [edit];
+        flag(ref, hazard, { proposed: proposedText(edit.text) });
+        const { text: _typed, ...rest } = edit;
+        return rest.instruction !== undefined || rest.locked !== undefined
+          ? [rest]
+          : [];
+      }
+      if (
+        edit.kind === "content-control" &&
+        hazard?.kind === "locked-control"
+      ) {
+        const blocked =
+          edit.operation === "delete"
+            ? hazard.lock !== "content"
+            : edit.operation === "update" &&
+              edit.children !== undefined &&
+              hazard.lock !== "control";
+        if (!blocked) return [edit];
+        flag(ref, hazard, {
+          ...(edit.operation === "delete" ? { change: "delete" } : {}),
+          ...(edit.children
+            ? { proposed: proposedText(blocksText(edit.children)) }
+            : {}),
+        });
+        return [];
+      }
+      if (
+        (edit.kind === "image" || edit.kind === "drawing") &&
+        hazard &&
+        (hazard.kind === "chart" || hazard.kind === "embedded-object") &&
+        edit.operation === "update"
+      ) {
+        flag(ref, hazard);
+        return [];
+      }
+      if (edit.kind === "image" && edit.operation === "update" && edit.image) {
+        const current = media(edit.target);
+        const alt = edit.image.alt ?? edit.image.title;
+        if (
+          current &&
+          alt !== undefined &&
+          figures(alt) !== figures(current.alt ?? current.title)
+        ) {
+          flag(
+            ref,
+            {
+              kind: "chart",
+              target: edit.target,
+              excerpt: excerpt(current.alt || current.title || ""),
+            },
+            { proposed: proposedText(alt) },
+          );
+          return [];
+        }
+      }
+      return [edit];
+    });
+  };
+  const source = (ref: string) => {
+    const block = sources.get(ref);
+    let objects: Record<string, unknown>[] | undefined;
+    return (target: string) => {
+      objects ??= block
+        ? (wordSourceDetails(block.xml, block.ref).objects ?? [])
+        : [];
+      return objects.find((o) => o.target === target) as
+        | { alt?: string; title?: string }
+        | undefined;
+    };
+  };
+
+  const guardBlock = (
+    block: WordPlanBlock,
+    retained: Set<string>,
+  ): WordPlanBlock | undefined => {
+    if (block.type !== "native-edit") return block;
+    retained.add(block.sourceRef);
+    const edits = guardEdits(block.sourceRef, block.edits);
+    return edits.length ? { ...block, edits } : undefined;
+  };
+
+  const entries: WordPlanEntry[] = [];
+  for (const entry of plan.entries) {
+    if (entry.kind !== "replace") {
+      entries.push(entry);
+      continue;
+    }
+    const retained = new Set<string>();
+    const blocks = entry.blocks.flatMap((block) => {
+      const guarded = guardBlock(block, retained);
+      return guarded ? [guarded] : [];
+    });
+    // A field block keeps a field a field; Word works out its result after the write.
+    const retyped = new Set(
+      fieldBlocks(entry.blocks).map((b) => wordFieldType(b.field.instruction)),
+    );
+    const lost = entry.source.flatMap((ref) => {
+      if (retained.has(ref)) return [];
+      const table = entry.blocks.find(
+        (b): b is Extract<WordPlanBlock, { type: "table" }> =>
+          b.type === "table" && b.sourceRef === ref,
+      );
+      const hazards = table
+        ? rewrittenCellHazards(sources.get(ref)?.xml ?? "", table)
+        : hazardsOf(ref);
+      return hazards
+        .filter(
+          (h) => !(h.kind === "field-result" && retyped.has(h.field ?? "")),
+        )
+        .map((hazard) => ({ ref, hazard }));
+    });
+    if (lost.length) {
+      const proposed = proposedText(blocksText(entry.blocks));
+      for (const { ref, hazard } of lost) flag(ref, hazard, { proposed });
+      entries.push({ kind: "keep", source: entry.source });
+      continue;
+    }
+    entries.push(
+      blocks.length
+        ? { ...entry, blocks }
+        : { kind: "keep", source: entry.source },
+    );
+  }
+  let guarded: WordDocumentPlan = { ...plan, entries };
+  const kept: string[] = [];
+  const deleted = plan.deleted.flatMap((deletion) => {
+    const blocked = deletion.source.filter((ref) =>
+      hazardsOf(ref).some((h) => h.keepOnDelete),
+    );
+    for (const ref of blocked)
+      for (const hazard of hazardsOf(ref).filter((h) => h.keepOnDelete))
+        flag(ref, hazard, { change: "delete" });
+    kept.push(...blocked);
+    const rest = deletion.source.filter((ref) => !blocked.includes(ref));
+    return rest.length ? [{ ...deletion, source: rest }] : [];
+  });
+  guarded = withKept({ ...guarded, deleted }, kept, snapshot);
+  if (plan.stories?.length)
+    guarded = {
+      ...guarded,
+      stories: plan.stories.flatMap((story): WordStoryChange[] => {
+        if (story.kind !== "upsert" || !story.blocks) return [story];
+        const ref = `story_${story.id}`;
+        const retained = new Set<string>();
+        const blocks = story.blocks.flatMap((block) => {
+          const kept = guardBlock(block, retained);
+          return kept ? [kept] : [];
+        });
+        const retyped = new Set(
+          fieldBlocks(story.blocks).map((b) =>
+            wordFieldType(b.field.instruction),
+          ),
+        );
+        const lost = retained.has(ref)
+          ? []
+          : hazardsOf(ref).filter(
+              (h) => !(h.kind === "field-result" && retyped.has(h.field ?? "")),
+            );
+        for (const hazard of lost)
+          flag(ref, hazard, {
+            proposed: proposedText(blocksText(story.blocks)),
+          });
+        return lost.length || !blocks.length ? [] : [{ ...story, blocks }];
+      }),
+    };
+  if (isWordTrackingMode(snapshot.trackingMode))
+    guarded = guardTracked(guarded, snapshot, flags);
+  const seen = new Set<string>();
+  const unique = flags.filter((f) => {
+    const key = [f.kind, f.ref, f.target, f.field, f.change].join("\u0000");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { plan: guarded, flags: unique.slice(0, MAX_WORD_PLAN_FLAGS) };
+
+  function wrap(
+    ref: string,
+    edits: WordNativeStructureEdit<WordPlanBlock>[],
+  ): WordPlanBlock {
+    return { id: ref, type: "native-edit", sourceRef: ref, text: "", edits };
+  }
+}
+
+const directChildren = (e: Element, name: string) =>
+  Array.from(e.children).filter(
+    (c) => c.namespaceURI === W && c.localName === name,
+  );
+const serialize = (e: Element) => new XMLSerializer().serializeToString(e);
+
+/** What a table that keeps its source loses in the cells it rewrites or leaves out. */
+function rewrittenCellHazards(
+  xml: string,
+  table: Extract<WordPlanBlock, { type: "table" }>,
+): Hazard[] {
+  let root: Element;
+  try {
+    root = parse(xml);
+  } catch {
+    return [];
+  }
+  const tbl =
+    root.namespaceURI === W && root.localName === "tbl"
+      ? root
+      : root.getElementsByTagNameNS(W, "tbl")[0];
+  if (!tbl) return [];
+  const of = (e: Element, dropped: boolean) =>
+    wordSourceHazards(serialize(e), "")
+      .filter((h) => !dropped || h.keepOnDelete)
+      .map(({ target: _target, ...hazard }) => hazard);
+  const rows = directChildren(tbl, "tr");
+  const keptRows = new Set<number>();
+  const hazards: Hazard[] = [];
+  for (const row of table.rows) {
+    const tr =
+      row.sourceIndex === undefined ? undefined : rows[row.sourceIndex];
+    if (!tr) continue;
+    keptRows.add(row.sourceIndex!);
+    const cells = directChildren(tr, "tc");
+    const keptCells = new Set<number>();
+    for (const cell of row.cells) {
+      const tc =
+        cell.sourceIndex === undefined ? undefined : cells[cell.sourceIndex];
+      if (!tc) continue;
+      keptCells.add(cell.sourceIndex!);
+      if (cell.blocks !== undefined || cell.textEdit)
+        hazards.push(...of(tc, false));
+    }
+    cells.forEach((tc, i) => {
+      if (!keptCells.has(i)) hazards.push(...of(tc, true));
+    });
+  }
+  rows.forEach((tr, i) => {
+    if (!keptRows.has(i)) hazards.push(...of(tr, true));
+  });
+  return hazards;
+}
+
+function fieldBlocks(
+  blocks: readonly WordPlanBlock[],
+): Extract<WordPlanBlock, { type: "field" }>[] {
+  return blocks.flatMap((block) =>
+    block.type === "field"
+      ? [block]
+      : block.type === "bookmark"
+        ? fieldBlocks(block.bookmark.children)
+        : block.type === "content-control"
+          ? fieldBlocks(block.control.children)
+          : [],
+  );
+}
+
+/** `refs` back in the output as kept blocks, each after the last entry that precedes it. */
+function withKept(
+  plan: WordDocumentPlan,
+  refs: readonly string[],
+  snapshot: WordAuthoringSnapshot,
+): WordDocumentPlan {
+  if (!refs.length) return plan;
+  const order = new Map(snapshot.blocks.map((b, i) => [b.ref, i]));
+  const entries = [...plan.entries];
+  for (const ref of [...refs].sort(
+    (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0),
+  )) {
+    const position = order.get(ref) ?? 0;
+    let at = 0;
+    entries.forEach((entry, i) => {
+      if (
+        entry.kind !== "insert" &&
+        entry.source.some((s) => (order.get(s) ?? 0) < position)
+      )
+        at = i + 1;
+    });
+    entries.splice(at, 0, { kind: "keep", source: [ref] });
+  }
+  return { ...plan, entries };
+}
+
+const entryRefs = (entry: WordPlanEntry) =>
+  entry.kind === "insert" ? [] : entry.source;
+
+/**
+ * Under Track Changes the in-place writer records text and cell rewrites as revisions; what it
+ * cannot record (inserts, deletes, splits, restyles, lists, moves, sections, stories, objects,
+ * formatting) is flagged with the proposed change instead of refusing the whole plan. A plan that
+ * still fails as a whole is refused as before.
+ */
+function guardTracked(
+  plan: WordDocumentPlan,
+  snapshot: WordAuthoringSnapshot,
+  flags: WordPlanFlag[],
+): WordDocumentPlan {
+  if (!wordInPlaceAvailability().enabled) return plan;
+  const caps = wordInPlaceCapabilitiesUnder(snapshot.trackingMode);
+  const fails = (candidate: WordDocumentPlan) => {
+    try {
+      return wordInPlaceFallbacks(candidate, snapshot, caps).length > 0;
+    } catch {
+      return true;
+    }
+  };
+  if (!fails(plan)) return plan;
+  const sources = new Map(snapshot.blocks.map((b) => [b.ref, b]));
+  const text = (ref: string) => excerpt(sources.get(ref)?.text ?? "");
+  const tracked = (
+    ref: string,
+    change: WordPlanFlag["change"],
+    proposed?: string,
+  ) =>
+    flags.push({
+      kind: "tracked-change",
+      ref,
+      ...(text(ref) ? { excerpt: text(ref) } : {}),
+      ...(change ? { change } : {}),
+      ...(proposed ? { proposed: proposedText(proposed) } : {}),
+    });
+  let current = plan;
+  if (current.sections?.length) {
+    for (const section of current.sections)
+      flags.push({ kind: "tracked-change", ref: section.id, change: "layout" });
+    current = { ...current, sections: undefined };
+  }
+  if (current.stories?.length) {
+    for (const story of current.stories)
+      flags.push({
+        kind: "tracked-change",
+        ref: `story_${story.id}`,
+        change: "story",
+        ...(story.blocks
+          ? { proposed: proposedText(blocksText(story.blocks)) }
+          : {}),
+      });
+    current = { ...current, stories: undefined };
+  }
+  if (!current.sections && !current.stories && current.scope === "document")
+    current = { ...current, scope: "body" };
+  current = unmoved(current, snapshot, (ref) => tracked(ref, "move"));
+  const keepAllBut = (keep: (index: number) => boolean, deletion?: number) => {
+    const entries = current.entries.flatMap((entry, i): WordPlanEntry[] =>
+      keep(i) || entry.kind === "keep"
+        ? [entry]
+        : entry.kind === "insert"
+          ? []
+          : [{ kind: "keep", source: entry.source }],
+    );
+    const restored = current.deleted.flatMap((d, j) =>
+      j === deletion ? [] : d.source,
+    );
+    return withKept(
+      {
+        ...current,
+        entries,
+        deleted: deletion === undefined ? [] : [current.deleted[deletion]],
+      },
+      restored,
+      snapshot,
+    );
+  };
+  const failing = new Set<number>();
+  current.entries.forEach((entry, i) => {
+    if (entry.kind !== "keep" && fails(keepAllBut((k) => k === i)))
+      failing.add(i);
+  });
+  const failingDeletions = new Set<number>();
+  current.deleted.forEach((_, j) => {
+    if (fails(keepAllBut(() => false, j))) failingDeletions.add(j);
+  });
+  for (const i of failing) {
+    const entry = current.entries[i];
+    if (entry.kind === "insert")
+      tracked(entry.contextRefs?.[0] ?? "", "insert", blocksText(entry.blocks));
+    else if (entry.kind === "replace")
+      tracked(entry.source[0], "replace", blocksText(entry.blocks));
+  }
+  for (const j of failingDeletions)
+    for (const ref of current.deleted[j].source) tracked(ref, "delete");
+  const restored = current.deleted.flatMap((d, j) =>
+    failingDeletions.has(j) ? d.source : [],
+  );
+  return withKept(
+    {
+      ...current,
+      entries: current.entries.flatMap((entry, i): WordPlanEntry[] =>
+        !failing.has(i)
+          ? [entry]
+          : entry.kind === "insert"
+            ? []
+            : [{ kind: "keep", source: entryRefs(entry) }],
+      ),
+      deleted: current.deleted.filter((_, j) => !failingDeletions.has(j)),
+    },
+    restored,
+    snapshot,
+  );
+}
+
+/**
+ * The plan with its sources back in document order. An insert travels with the entry before it;
+ * `moved` names the first source of every entry that changed place.
+ */
+function unmoved(
+  plan: WordDocumentPlan,
+  snapshot: WordAuthoringSnapshot,
+  moved: (ref: string) => void,
+): WordDocumentPlan {
+  const order = new Map(snapshot.blocks.map((b, i) => [b.ref, i]));
+  const segments: { position: number; entries: WordPlanEntry[] }[] = [];
+  for (const entry of plan.entries) {
+    const refs = entryRefs(entry);
+    if (!refs.length && segments.length) segments.at(-1)!.entries.push(entry);
+    else
+      segments.push({
+        position: refs.length
+          ? Math.min(...refs.map((r) => order.get(r) ?? 0))
+          : -1,
+        entries: [entry],
+      });
+  }
+  const sorted = [...segments].sort((a, b) => a.position - b.position);
+  if (sorted.every((segment, i) => segment === segments[i])) return plan;
+  const longest = increasingRun(segments.map((s) => s.position));
+  segments.forEach((segment, i) => {
+    const first = entryRefs(
+      segment.entries.find((e) => entryRefs(e).length)!,
+    )[0];
+    if (!longest.has(i) && first) moved(first);
+  });
+  return { ...plan, entries: sorted.flatMap((s) => s.entries) };
+}
+
+/** Indexes of one longest increasing run: the segments that stayed while the others moved. */
+function increasingRun(values: readonly number[]): Set<number> {
+  const length = values.map(() => 1);
+  const previous = values.map(() => -1);
+  values.forEach((value, i) => {
+    for (let j = 0; j < i; j++)
+      if (values[j] < value && length[j] + 1 > length[i]) {
+        length[i] = length[j] + 1;
+        previous[i] = j;
+      }
+  });
+  let end = length.indexOf(Math.max(...length, 0));
+  const run = new Set<number>();
+  while (end >= 0) {
+    run.add(end);
+    end = previous[end];
+  }
+  return run;
+}
+
+/** Whether `plan` still changes the document once its flagged changes are kept as they were. */
+export function wordPlanChangesDocument(
+  plan: WordDocumentPlan,
+  snapshot: WordAuthoringSnapshot,
+): boolean {
+  if (plan.deleted.length || plan.stories?.length || plan.sections?.length)
+    return true;
+  const order = new Map(snapshot.blocks.map((b, i) => [b.ref, i]));
+  let last = -1;
+  for (const entry of plan.entries) {
+    if (entry.kind !== "keep") return true;
+    for (const ref of entry.source) {
+      const position = order.get(ref) ?? -1;
+      if (position <= last) return true;
+      last = position;
+    }
+  }
+  return false;
+}
+
+/** A guarded plan that is left with nothing to stage is refused, and so is one the guard broke. */
+export function wordGuardRefusal(
+  plan: WordDocumentPlan,
+  snapshot: WordAuthoringSnapshot,
+  flags: readonly WordPlanFlag[],
+): ClientToolExecutionResult | null {
+  if (wordPlanChangesDocument(plan, snapshot)) {
+    const issues: WordPlanDiagnostics = [];
+    return validateWordDocumentPlan(plan, snapshot, issues)
+      ? {
+          ok: false,
+          error: "Document plan validation failed.",
+          validationErrors: issues,
+        }
+      : null;
+  }
+  const kinds = [...new Set(flags.map((flag) => flag.kind))].join(", ");
+  return {
+    ok: false,
+    error: "Nothing in this change can be written.",
+    validationErrors: [
+      {
+        path: "",
+        code: "not-writable",
+        message: `Every change touches content the add-in does not write (${kinds}), so nothing was staged. Give the user the values you proposed so they can make the change in Word.`,
+      },
+    ],
+  };
+}

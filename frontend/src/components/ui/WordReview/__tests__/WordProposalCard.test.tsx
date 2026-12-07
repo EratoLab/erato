@@ -94,6 +94,34 @@ describe("WordProposalCard", () => {
     expect(await screen.findByText("Text copied.")).toBeInTheDocument();
   });
 
+  it("lists the changes it did not stage under Check this, with what was proposed", () => {
+    render(
+      <WordProposalCard
+        plan={plan}
+        snapshot={snapshot()}
+        flags={[
+          {
+            kind: "field-result",
+            ref: "b2",
+            field: "REF",
+            excerpt: "4.2",
+            proposed: "See section 3.2",
+          },
+          { kind: "tracked-change", ref: "b1", change: "delete" },
+        ]}
+      />,
+      { wrapper },
+    );
+
+    const list = screen.getByTestId("word-plan-check-this");
+    expect(list).toHaveTextContent("Check this");
+    expect(list).toHaveTextContent(
+      "“4.2”: Word works out this REF field itself, so the new text was not typed in.",
+    );
+    expect(list).toHaveTextContent("Proposed: See section 3.2");
+    expect(list).toHaveTextContent("Proposed: delete it");
+  });
+
   it("reviews a plan from its own data when the document is not available", () => {
     render(<WordProposalCard plan={plan} />, { wrapper });
 

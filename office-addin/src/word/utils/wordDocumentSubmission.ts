@@ -67,6 +67,7 @@ import {
   wordScopedIssues,
   WordScopedSubmissionError,
 } from "./wordScopedSubmission";
+import { guardWordDocumentPlan, wordGuardRefusal } from "./wordWriteGuard";
 
 import type { WordPartsAssembly, WordPartsDraft } from "./wordDocumentParts";
 import type { WordDocumentReadSession } from "./wordDocumentReadTool";
@@ -179,7 +180,10 @@ function accepted(
   const receipt = result.result;
   const snapshot = session.snapshotForSubmission(context);
   const expanded =
-    "draft_id" in input || "table_cell" in input || "scoped_edit" in input;
+    "draft_id" in input ||
+    "table_cell" in input ||
+    "scoped_edit" in input ||
+    "plan" in receipt;
   const complete = expanded ? receipt.plan : input;
   if (!snapshot || !object(complete) || complete.snapshot !== snapshot.token)
     return result;
@@ -580,7 +584,11 @@ function createSubmissionExecutor(
             ...prepared,
             result: {
               ...(prepared.result as object),
-              ...(expanded ? { plan: value } : {}),
+              ...(expanded
+                ? {
+                    plan: (prepared.result as { plan?: unknown }).plan ?? value,
+                  }
+                : {}),
               ...(finish
                 ? {
                     rows: wordPartRows(finish.draft, snapshot, {
@@ -778,14 +786,18 @@ export async function prepareWordDocumentSubmission(
     return { ok: false, error: "Expected JSON plan arguments." };
   }
   const parsed = parseWordDocumentPlan(content, issues);
-  const plan = parsed && normalizeWordDocumentPlan(parsed, snapshot);
-  const invalid = !plan || validateWordDocumentPlan(plan, snapshot, issues);
+  const submitted = parsed && normalizeWordDocumentPlan(parsed, snapshot);
+  const invalid =
+    !submitted || validateWordDocumentPlan(submitted, snapshot, issues);
   if (invalid)
     return {
       ok: false,
       error: "Document plan validation failed.",
       validationErrors: origins ? wordScopedIssues(issues, origins) : issues,
     };
+  const { plan, flags } = guardWordDocumentPlan(submitted, snapshot);
+  const refusal = flags.length ? wordGuardRefusal(plan, snapshot, flags) : null;
+  if (refusal) return refusal;
   try {
     const compiled = compileWordDocumentPlan(plan, snapshot);
     const prepared = captureWordAuthoringSnapshot(
@@ -883,9 +895,18 @@ export async function prepareWordDocumentSubmission(
       draft_id: context.toolCallId,
       snapshot: plan.snapshot,
       action: WORD_SUBMIT_PLAN_ACTION,
+      ...(flags.length
+        ? { flags, flags_note: WORD_FLAGS_NOTE, plan: wordPlanJson(plan) }
+        : {}),
     },
   };
 }
+
+const WORD_FLAGS_NOTE =
+  "Not staged: these changes touch content Word computes or cannot record here. The card lists them under Check this with what you proposed; the rest is staged.";
+
+const wordPlanJson = (plan: WordDocumentPlan): unknown =>
+  JSON.parse(wordPlanContentJson(plan));
 
 interface WordScopedWholeDocument {
   reasons: string[];
