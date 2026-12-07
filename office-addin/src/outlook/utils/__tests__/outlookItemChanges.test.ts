@@ -6,6 +6,7 @@ import {
   fakeMessageCompose,
   fakeMessageRead,
   installMailboxRequirements,
+  installMasterCategories,
   uninstallMailboxRequirements,
 } from "../../../test/mocks/outlook/fakeItem";
 import {
@@ -123,6 +124,8 @@ describe("parseOutlookItemChanges", () => {
         op: "add_attachments",
         files: [{ fileId: "erato-file://file-report", name: null }],
       },
+      add_categories: { op: "add_categories", categories: ["Follow up"] },
+      remove_categories: { op: "remove_categories", categories: ["Done"] },
     };
     const schemaOps = schema.properties.changes.items.anyOf.flatMap(
       (option) => {
@@ -284,10 +287,13 @@ describe("the check", () => {
     });
   });
 
-  it("is offered only while an email or appointment is being written", () => {
+  it("is offered on drafts, appointments and, for categories, received email", () => {
     expect(itemChangesAvailable()).toBe(false);
     open(fakeMessageRead());
+    expect(itemChangesAvailable()).toBe(true);
+    installMailboxRequirements("1.7");
     expect(itemChangesAvailable()).toBe(false);
+    installMailboxRequirements("1.8");
     open(fakeMessageCompose());
     expect(itemChangesAvailable()).toBe(true);
     open(fakeAppointmentCompose());
@@ -582,5 +588,86 @@ describe("files for a reply", () => {
       context("attach-1", "answer-7"),
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("categories", () => {
+  beforeEach(() =>
+    installMasterCategories(mailbox as unknown as Record<string, unknown>, [
+      "Follow up",
+      "Finance",
+      "Done",
+    ]),
+  );
+
+  it("categorizes a received email with the list's own spelling", async () => {
+    const item = open(fakeMessageRead(["Done"]));
+    const checked = await check({
+      changes: [
+        { op: "add_categories", categories: ["follow UP", "Finance"] },
+        { op: "remove_categories", categories: ["done"] },
+      ],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: {
+        title: "Change this email",
+        summary: "Categories: add Follow up, Finance, remove Done",
+        actions: ["outlook.change_categories"],
+      },
+    });
+
+    await approve();
+
+    expect(item.categories.current()).toEqual(["Follow up", "Finance"]);
+  });
+
+  it("names the list when a category is not in it", async () => {
+    open(fakeMessageRead());
+    const result = await check({
+      changes: [{ op: "add_categories", categories: ["Urgent"] }],
+    });
+    expect(!result.ok && result.validationErrors?.[0]).toMatchObject({
+      path: "/changes/0/categories/0",
+      code: "unknown_category",
+      message: expect.stringContaining("Available: Follow up, Finance, Done."),
+    });
+  });
+
+  it("refuses categories on a draft in Outlook on the web and new Outlook", async () => {
+    (mailbox as unknown as Record<string, unknown>).diagnostics = {
+      hostName: "newOutlookWindows",
+    };
+    open(fakeMessageCompose());
+    const onDraft = await check({
+      changes: [{ op: "add_categories", categories: ["Finance"] }],
+    });
+    expect(!onDraft.ok && onDraft.validationErrors?.[0]?.code).toBe(
+      "not_supported_here",
+    );
+
+    open(fakeMessageRead());
+    expect(
+      (
+        await check(
+          {
+            changes: [{ op: "add_categories", categories: ["Finance"] }],
+          },
+          "call-2",
+        )
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("still refuses recipients and files on a received email", async () => {
+    open(fakeMessageRead());
+    const result = await check({
+      changes: [
+        { op: "add_categories", categories: ["Finance"] },
+        { op: "add_attachments", files: [{ fileId: "file-report" }] },
+      ],
+    });
+    expect(
+      !result.ok && result.validationErrors?.map(({ code }) => code),
+    ).toEqual(["not_compose"]);
   });
 });

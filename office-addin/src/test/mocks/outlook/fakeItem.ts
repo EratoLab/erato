@@ -67,6 +67,42 @@ export function fakeRecipients(initial: FakeAddress[] = []) {
 
 export type FakeRecipients = ReturnType<typeof fakeRecipients>;
 
+/** An item's categories (Mailbox 1.8); the host refuses names outside the master list. */
+export function fakeCategories(initial: string[] = []) {
+  let names = [...initial];
+  const details = (list: string[]) =>
+    list.map((displayName) => ({ displayName, color: "Preset0" }));
+  return {
+    current: () => names,
+    getAsync: vi.fn((...args: unknown[]) =>
+      succeed(lastCallback(args), details(names)),
+    ),
+    addAsync: vi.fn((add: string[], ...args: unknown[]) => {
+      names = [...names, ...add.filter((name) => !names.includes(name))];
+      succeed(lastCallback<void>(args), undefined);
+    }),
+    removeAsync: vi.fn((remove: string[], ...args: unknown[]) => {
+      names = names.filter((name) => !remove.includes(name));
+      succeed(lastCallback<void>(args), undefined);
+    }),
+  };
+}
+
+/** The mailbox's category list. */
+export function installMasterCategories(
+  mailbox: Record<string, unknown>,
+  names: string[],
+) {
+  mailbox.masterCategories = {
+    getAsync: vi.fn((...args: unknown[]) =>
+      succeed(
+        lastCallback(args),
+        names.map((displayName) => ({ displayName, color: "Preset1" })),
+      ),
+    ),
+  };
+}
+
 /** Compose attachments: what was added from base64, by name. */
 export function fakeAttachments() {
   const added: { name: string; base64: string }[] = [];
@@ -97,6 +133,7 @@ export function fakeMessageCompose(
     to: fakeRecipients(fields.to),
     cc: fakeRecipients(fields.cc),
     bcc: fakeRecipients(fields.bcc),
+    categories: fakeCategories(),
     attachments,
     addFileAttachmentFromBase64Async:
       attachments.addFileAttachmentFromBase64Async,
@@ -112,13 +149,14 @@ export function fakeAppointmentCompose(
     subject: { getAsync: vi.fn(), setAsync: vi.fn() },
     requiredAttendees: fakeRecipients(fields.required),
     optionalAttendees: fakeRecipients(fields.optional),
+    categories: fakeCategories(),
     attachments,
     addFileAttachmentFromBase64Async:
       attachments.addFileAttachmentFromBase64Async,
   };
 }
 
-export function fakeMessageRead() {
+export function fakeMessageRead(categories: string[] = []) {
   let refuseFiles = false;
   const opened: unknown[] = [];
   const display = vi.fn((formData: unknown, ...args: unknown[]) => {
@@ -138,6 +176,7 @@ export function fakeMessageRead() {
     from: { emailAddress: "dana.park@example.com", displayName: "Dana Park" },
     to: [],
     cc: [],
+    categories: fakeCategories(categories),
     opened,
     refuseFilesInReplies: () => {
       refuseFiles = true;

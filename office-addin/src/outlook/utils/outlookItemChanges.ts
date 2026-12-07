@@ -13,6 +13,7 @@ export const OUTLOOK_APPLY_ITEM_CHANGES_TOOL = "outlook_apply_item_changes";
 export const OUTLOOK_ITEM_CHANGE_ACTIONS = {
   recipients: "outlook.change_recipients",
   attachments: "outlook.add_attachments",
+  categories: "outlook.change_categories",
 } as const;
 
 export type OutlookItemChangeAction =
@@ -25,7 +26,8 @@ export type OutlookItemChange =
       recipients: ItemRecipient[];
     }
   | { op: "remove_recipients"; field: RecipientField; emails: string[] }
-  | { op: "add_attachments"; files: ChatFileRef[] };
+  | { op: "add_attachments"; files: ChatFileRef[] }
+  | { op: "add_categories" | "remove_categories"; categories: string[] };
 
 /** A file of the chat, by the id the chat shows, and the name it gets in Outlook. */
 export interface ChatFileRef {
@@ -41,6 +43,7 @@ const MAX_EMAIL_CHARS = 320;
 const MAX_NAME_CHARS = 255;
 export const MAX_FILES = 10;
 const MAX_FILE_ID_CHARS = 200;
+const MAX_CATEGORIES = 20;
 const EMAIL_PATTERN = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
 const RECIPIENT_FIELDS: readonly RecipientField[] = [
   "to",
@@ -207,6 +210,23 @@ function readChange(
       if (!change) return null;
       const files = reader.files(change.files, `${path}/files`);
       return files ? { op, files } : null;
+    }
+    case "add_categories":
+    case "remove_categories": {
+      const change = reader.object(value, path, ["op", "categories"]);
+      if (!change) return null;
+      const list = reader.array(
+        change.categories,
+        `${path}/categories`,
+        1,
+        MAX_CATEGORIES,
+      );
+      const categories = (list ?? []).map((entry, index) =>
+        reader.text(entry, `${path}/categories/${index}`, MAX_NAME_CHARS),
+      );
+      return list && categories.every((entry) => entry !== null)
+        ? { op, categories }
+        : null;
     }
     default:
       return reader.fail(

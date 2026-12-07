@@ -551,7 +551,17 @@ msgstr "正在加载 Office 加载项..."
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.add"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.attach"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.categories"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -586,12 +596,7 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
-msgid "officeAddin.outlook.changes.recipientsAdd"
-msgstr ""
-
-#. js-lingui-explicit-id
-#: src/outlook/utils/outlookItemChangeCheck.ts
-msgid "officeAddin.outlook.changes.recipientsRemove"
+msgid "officeAddin.outlook.changes.remove"
 msgstr ""
 
 #. js-lingui-explicit-id

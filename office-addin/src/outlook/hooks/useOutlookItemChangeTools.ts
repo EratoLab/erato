@@ -17,7 +17,9 @@ import {
 /** Whether the open item can take any change the check knows, on this host. */
 export function itemChangesAvailable(): boolean {
   const live = liveOutlookItem();
-  return !!live && live.kind !== "message_read" && mailboxSupports("1.1");
+  if (!live) return false;
+  // A received email takes categories only.
+  return mailboxSupports(live.kind === "message_read" ? "1.8" : "1.1");
 }
 
 /**

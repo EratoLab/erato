@@ -1151,7 +1151,7 @@ chat_provider_ids = ["test-token-limit"]
 # called_by = "server"
 # requires_client_registration = true
 # follows_tool = "outlook/outlook_submit_item_changes"
-# client_actions = ["outlook.change_recipients", "outlook.add_attachments"]
+# client_actions = ["outlook.change_recipients", "outlook.add_attachments", "outlook.change_categories"]
 # # Files upload while the call runs.
 # timeout_ms = 180000
 #

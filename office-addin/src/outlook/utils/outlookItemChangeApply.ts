@@ -2,6 +2,7 @@ import { withPausedSelectionPolling } from "./outlookComposeWrite";
 import {
   ITEM_CALL_TIMEOUT_MS,
   addRecipients,
+  changeItemCategories,
   readRecipients,
   recipientsOf,
   sameAddress,
@@ -54,15 +55,27 @@ const answer = (result: ItemChangeApplyResult): ClientToolExecutionResult => ({
   result,
 });
 
-const stepName = (step: ItemChangeStep): string =>
-  step.kind === "recipients"
-    ? `${step.field} recipients`
-    : `attachment ${step.name}`;
+function stepName(step: ItemChangeStep): string {
+  switch (step.kind) {
+    case "recipients":
+      return `${step.field} recipients`;
+    case "attachment":
+      return `attachment ${step.name}`;
+    case "categories":
+      return "categories";
+  }
+}
 
 async function writeStep(
   live: LiveOutlookItem,
   step: ItemChangeStep,
 ): Promise<void> {
+  if (step.kind === "categories") {
+    if (step.add.length > 0) await changeItemCategories(live, "add", step.add);
+    if (step.remove.length > 0)
+      await changeItemCategories(live, "remove", step.remove);
+    return;
+  }
   if (step.kind === "attachment") {
     const item = live.item as Office.MessageCompose | Office.AppointmentCompose;
     await callOfficeAsync<string>(

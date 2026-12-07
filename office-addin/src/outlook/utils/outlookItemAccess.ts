@@ -135,3 +135,40 @@ export function recipientLabel({ email, name }: ItemRecipient): string {
     ? `${trimmed} <${email}>`
     : email;
 }
+
+type WithCategories = { categories: Office.Categories };
+
+/** The names in the mailbox's category list (Mailbox 1.8); only these can go on an item. */
+export async function readMasterCategories(): Promise<string[]> {
+  const master = await callOfficeAsync<Office.CategoryDetails[] | null>(
+    (callback) => Office.context.mailbox.masterCategories.getAsync(callback),
+    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+  );
+  return (master ?? []).map(({ displayName }) => displayName);
+}
+
+export async function readItemCategories(
+  live: LiveOutlookItem,
+): Promise<string[]> {
+  const categories = await callOfficeAsync<Office.CategoryDetails[] | null>(
+    (callback) =>
+      (live.item as unknown as WithCategories).categories.getAsync(callback),
+    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+  );
+  return (categories ?? []).map(({ displayName }) => displayName);
+}
+
+export function changeItemCategories(
+  live: LiveOutlookItem,
+  change: "add" | "remove",
+  names: readonly string[],
+): Promise<void> {
+  const categories = (live.item as unknown as WithCategories).categories;
+  return callOfficeAsync<void>(
+    (callback) =>
+      change === "add"
+        ? categories.addAsync([...names], callback)
+        : categories.removeAsync([...names], callback),
+    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+  );
+}

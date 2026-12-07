@@ -404,10 +404,17 @@ every time. Nothing is ever sent or saved.
   (`erato.addin.outlook.applyCalls`). Recipient steps are diffs against the
   field at apply time, so an address the user typed meanwhile stays.
 
-| Op                                                      | Items                                                           | Mailbox | Action                      |
-| ------------------------------------------------------- | --------------------------------------------------------------- | ------- | --------------------------- |
-| `set_recipients`, `add_recipients`, `remove_recipients` | draft (to, cc, bcc); appointment (required, optional attendees) | 1.1     | `outlook.change_recipients` |
-| `add_attachments`                                       | draft, appointment                                              | 1.8     | `outlook.add_attachments`   |
+| Op                                                      | Items                                                                                         | Mailbox | Action                      |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------- | --------------------------- |
+| `set_recipients`, `add_recipients`, `remove_recipients` | draft (to, cc, bcc); appointment (required, optional attendees)                               | 1.1     | `outlook.change_recipients` |
+| `add_attachments`                                       | draft, appointment                                                                            | 1.8     | `outlook.add_attachments`   |
+| `add_categories`, `remove_categories`                   | received email; draft and appointment except in Outlook on the web and new Outlook on Windows | 1.8     | `outlook.change_categories` |
+
+Categories must be in the mailbox's category list (the check names the list
+when one is not; the pane never adds to it). Microsoft documents that Outlook on
+the web and new Outlook on Windows do not let add-ins change categories in
+compose, so the check refuses that there; a received email takes them
+everywhere, and it is the only change the check offers on one.
 
 Files go in as base64: the pane downloads the chat file at the check (at most
 20 MB each, the Mac build's base64 limit, and 25 MB per change) and the card

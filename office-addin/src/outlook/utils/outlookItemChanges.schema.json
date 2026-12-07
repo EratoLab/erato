@@ -66,6 +66,26 @@
                 "$ref": "#/$defs/chatFiles"
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "categories"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": ["add_categories", "remove_categories"]
+              },
+              "categories": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 255
+                }
+              }
+            }
           }
         ]
       }

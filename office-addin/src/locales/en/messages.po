@@ -815,8 +815,18 @@ msgstr "Loading Office Add-in..."
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.add"
+msgstr "add {added}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.attach"
 msgstr "Attach: {files}"
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.categories"
+msgstr "Categories"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
@@ -850,12 +860,7 @@ msgstr "(+{more} more)"
 
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
-msgid "officeAddin.outlook.changes.recipientsAdd"
-msgstr "add {added}"
-
-#. js-lingui-explicit-id
-#: src/outlook/utils/outlookItemChangeCheck.ts
-msgid "officeAddin.outlook.changes.recipientsRemove"
+msgid "officeAddin.outlook.changes.remove"
 msgstr "remove {removed}"
 
 #. js-lingui-explicit-id

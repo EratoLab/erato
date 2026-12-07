@@ -8,8 +8,11 @@ import {
 import {
   APPOINTMENT_RECIPIENT_FIELDS,
   MESSAGE_RECIPIENT_FIELDS,
+  isWebOutlook,
   liveOutlookItem,
   mailboxSupports,
+  readItemCategories,
+  readMasterCategories,
   readRecipients,
   recipientLabel,
   recipientsOf,
@@ -46,7 +49,8 @@ export type ItemChangeStep =
       add: ItemRecipient[];
       remove: ItemRecipient[];
     }
-  | { kind: "attachment"; name: string; bytes: Uint8Array };
+  | { kind: "attachment"; name: string; bytes: Uint8Array }
+  | { kind: "categories"; add: string[]; remove: string[] };
 
 type RecipientChange = Extract<OutlookItemChange, { field: RecipientField }>;
 
@@ -106,6 +110,12 @@ const issue = (path: string, code: string, message: string) => ({
   message,
 });
 
+const unreadable = issue(
+  "",
+  "item_unreadable",
+  "Outlook did not answer while the change was checked. Nothing was changed; tell the user to try again.",
+);
+
 const KIND_NAMES: Record<OutlookItemKind, string> = {
   message_compose: "an email being written",
   message_read: "a received email",
@@ -134,6 +144,17 @@ function refusal(
   live: LiveOutlookItem,
   path: string,
 ): ItemChangeIssue | null {
+  if (change.op === "add_categories" || change.op === "remove_categories") {
+    if (!mailboxSupports("1.8"))
+      return notSupported(path, "change categories", "1.8");
+    if (live.kind !== "message_read" && isWebOutlook())
+      return issue(
+        path,
+        "not_supported_here",
+        "Outlook on the web and new Outlook on Windows do not let add-ins change the categories of an item being written. Tell the user to set them in Outlook.",
+      );
+    return null;
+  }
   if (change.op === "add_attachments") {
     if (live.kind === "message_read")
       return issue(
@@ -145,6 +166,7 @@ function refusal(
       ? null
       : notSupported(path, "attach files", "1.8");
   }
+  if (!isRecipientChange(change)) return null;
   const fields = fieldsFor(live.kind);
   if (fields.length === 0)
     return issue(
@@ -201,6 +223,48 @@ function recipientSteps(
   return steps;
 }
 
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Only names of the mailbox's category list go on an item, spelled as the list has them. */
+function categoryStep(
+  changes: readonly OutlookItemChange[],
+  master: readonly string[],
+  before: readonly string[],
+): { step: ItemChangeStep | null; issues: ItemChangeIssue[] } {
+  const issues: ItemChangeIssue[] = [];
+  let after = [...before];
+  changes.forEach((change, index) => {
+    if (change.op === "remove_categories")
+      after = after.filter(
+        (name) => !change.categories.some((gone) => sameName(gone, name)),
+      );
+    if (change.op !== "add_categories") return;
+    change.categories.forEach((wanted, at) => {
+      const name = master.find((known) => sameName(known, wanted));
+      if (!name) {
+        const available = master.slice(0, 30).join(", ") || "none";
+        issues.push(
+          issue(
+            `/changes/${index}/categories/${at}`,
+            "unknown_category",
+            `"${wanted}" is not in this mailbox's category list, and the pane does not add to that list. Available: ${available}.`,
+          ),
+        );
+      } else if (!after.some((held) => sameName(held, name))) after.push(name);
+    });
+  });
+  const add = after.filter((name) => !before.includes(name));
+  const remove = before.filter((name) => !after.includes(name));
+  return {
+    step:
+      add.length > 0 || remove.length > 0
+        ? { kind: "categories", add, remove }
+        : null,
+    issues,
+  };
+}
+
 function fieldLabel(field: RecipientField): string {
   switch (field) {
     case "to":
@@ -230,30 +294,30 @@ function listed(entries: readonly ItemRecipient[]): string {
     : shown.join(", ");
 }
 
-function recipientPhrase(
-  step: Extract<ItemChangeStep, { kind: "recipients" }>,
-): string {
-  const label = fieldLabel(step.field);
+function addRemovePhrase(label: string, added: string, removed: string) {
   const parts: string[] = [];
-  if (step.add.length > 0) {
-    const added = listed(step.add);
+  if (added)
     parts.push(
-      t({
-        id: "officeAddin.outlook.changes.recipientsAdd",
-        message: `add ${added}`,
-      }),
+      t({ id: "officeAddin.outlook.changes.add", message: `add ${added}` }),
     );
-  }
-  if (step.remove.length > 0) {
-    const removed = listed(step.remove);
+  if (removed)
     parts.push(
       t({
-        id: "officeAddin.outlook.changes.recipientsRemove",
+        id: "officeAddin.outlook.changes.remove",
         message: `remove ${removed}`,
       }),
     );
-  }
   return `${label}: ${parts.join(", ")}`;
+}
+
+function recipientPhrase(
+  step: Extract<ItemChangeStep, { kind: "recipients" }>,
+): string {
+  return addRemovePhrase(
+    fieldLabel(step.field),
+    listed(step.add),
+    listed(step.remove),
+  );
 }
 
 function attachmentPhrase(
@@ -274,6 +338,17 @@ function stepPhrases(steps: readonly ItemChangeStep[]): string[] {
   const files: Extract<ItemChangeStep, { kind: "attachment" }>[] = [];
   for (const step of steps)
     if (step.kind === "recipients") phrases.push(recipientPhrase(step));
+    else if (step.kind === "categories")
+      phrases.push(
+        addRemovePhrase(
+          t({
+            id: "officeAddin.outlook.changes.categories",
+            message: "Categories",
+          }),
+          step.add.join(", "),
+          step.remove.join(", "),
+        ),
+      );
     else files.push(step);
   if (files.length > 0) phrases.push(attachmentPhrase(files));
   return phrases;
@@ -282,6 +357,7 @@ function stepPhrases(steps: readonly ItemChangeStep[]): string[] {
 const STEP_ACTIONS: Record<ItemChangeStep["kind"], OutlookItemChangeAction> = {
   recipients: OUTLOOK_ITEM_CHANGE_ACTIONS.recipients,
   attachment: OUTLOOK_ITEM_CHANGE_ACTIONS.attachments,
+  categories: OUTLOOK_ITEM_CHANGE_ACTIONS.categories,
 };
 
 export interface ItemChangePreview {
@@ -366,18 +442,29 @@ export function createOutlookItemChangeSubmission({
           current.set(change.field, await readRecipients(recipients));
         }
     } catch {
-      return reject(
-        [
-          issue(
-            "",
-            "item_unreadable",
-            "Outlook did not answer while the change was checked. Nothing was changed; tell the user to try again.",
-          ),
-        ],
-        "cannot_continue",
-      );
+      return reject([unreadable], "cannot_continue");
     }
     const steps = recipientSteps(recipientChanges, current);
+    if (
+      parsed.changes.some(
+        (change) =>
+          change.op === "add_categories" || change.op === "remove_categories",
+      )
+    ) {
+      let master: string[];
+      let held: string[];
+      try {
+        [master, held] = await Promise.all([
+          readMasterCategories(),
+          readItemCategories(open),
+        ]);
+      } catch {
+        return reject([unreadable], "cannot_continue");
+      }
+      const categories = categoryStep(parsed.changes, master, held);
+      if (categories.issues.length > 0) return reject(categories.issues);
+      if (categories.step) steps.push(categories.step);
+    }
     const wantedFiles = parsed.changes.flatMap((change, index) =>
       change.op === "add_attachments"
         ? change.files.map((file, at) => ({
