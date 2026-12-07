@@ -36,10 +36,15 @@ import {
   toolCallSentence,
 } from "@/lib/toolCallGist/gistLabels";
 import { SCROLL_BOX_CLASS, scrollBoxProps } from "@/lib/toolCallGist/scrollBox";
+import {
+  clientNamespaceLabel,
+  displayTitleOf,
+  friendlyToolName,
+} from "@/lib/toolCallGist/toolName";
 import { headlineClass } from "@/lib/toolCallGist/valueStyle";
 
-import { ComputerIcon, ResolvedIcon } from "../icons";
 import { ApprovalToolHeading } from "./ApprovalToolHeading";
+import { ToolSourceIcon } from "../Trace/ToolSourceIcon";
 
 import type { ToolDisplayMetadata } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { CardSource } from "@/lib/toolCallGist/cardLayout";
@@ -62,15 +67,12 @@ interface ApprovalReferentProps {
   className?: string;
 }
 
-const referentIcon = (isClientTool: boolean) =>
-  isClientTool ? (
-    <ComputerIcon className="size-4 shrink-0 text-theme-fg-secondary" />
-  ) : (
-    <ResolvedIcon
-      iconId="simpleicons-modelcontextprotocol"
-      className="size-4 shrink-0 text-theme-fg-secondary"
-    />
-  );
+const referentIcon = (isClientTool: boolean) => (
+  <ToolSourceIcon
+    kind={isClientTool ? "client" : "mcp"}
+    className="size-4 text-theme-fg-secondary"
+  />
+);
 
 const referentSource = (
   display: ToolDisplayMetadata | null,
@@ -78,7 +80,7 @@ const referentSource = (
   isClientTool: boolean,
 ) =>
   isClientTool
-    ? t({ id: "clientToolApproval.thisDevice", message: "This device" })
+    ? clientNamespaceLabel(display?.client_namespace ?? serverId)
     : (display?.server_name ?? serverId);
 
 /**
@@ -260,7 +262,7 @@ const CallSentence = ({
   rows?: number;
   belowHeading?: boolean;
 }) => {
-  const title = display?.title ?? toolName;
+  const title = friendlyToolName({ tool_name: toolName, display });
   const server = referentSource(display, serverId, false);
   return (
     <div
@@ -351,7 +353,7 @@ const LabelledReferent = (props: ResolvedReferentProps) => {
           phase="ask"
           notes={<CardRisk notes={card.notes} />}
           footnotes={cardFootnoteLines(card.notes, false)}
-          toolTitle={display?.title ?? props.toolName}
+          toolTitle={displayTitleOf(display, props.toolName)}
           placeInSource
           belowHeading={props.belowHeading}
         />
@@ -573,6 +575,7 @@ const LabelledTechnicalDetails = ({
   const card = useToolCallCard(display?.label, input);
   if (!display || card.kind === "legacy") return null;
   const isGist = card.kind === "gist";
+  const title = displayTitleOf(display);
   return (
     <Disclosure
       className="mt-1"
@@ -590,12 +593,12 @@ const LabelledTechnicalDetails = ({
         }
       />
       {/* The generic card shows the descriptor in its heading already. */}
-      {isGist && display.title !== toolName && (
+      {isGist && title !== toolName && (
         <p
           dir="auto"
           className="text-xs text-theme-fg-secondary [unicode-bidi:isolate]"
         >
-          {display.title}
+          {title}
         </p>
       )}
       {/*

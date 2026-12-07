@@ -320,6 +320,42 @@ describe("tool call cards for Adaptive Card surfaces", () => {
     expect(card.allowOnce).toBe("仅允许一次");
   });
 
+  it("titles a card by a configured title, translated only when a catalog has it", () => {
+    const request = {
+      locale: "en",
+      toolName: "search",
+      input: { q: "x" },
+      display: {
+        title: "Search records",
+        title_translation_id: "mcp_servers.crm.tools.search.title",
+        description_truncated: false,
+      },
+    };
+    // The bundle carries no configured ids, so a Teams card shows the
+    // configured text.
+    expect(approvalItem(request).summary).toBe("Search records");
+    i18n.load("en", { "mcp_servers.crm.tools.search.title": "Find customers" });
+    try {
+      expect(approvalItem(request).summary).toBe("Find customers");
+    } finally {
+      i18n.load("en", { "mcp_servers.crm.tools.search.title": "" });
+    }
+  });
+
+  it("titles a card without a title of its own by the tidied tool name", () => {
+    expect(
+      approvalItem({
+        locale: "en",
+        toolName: "render_chart",
+        input: {},
+        display: {
+          title: "render_chart",
+          description_truncated: false,
+        },
+      }).summary,
+    ).toBe("Render chart");
+  });
+
   it("keeps a label-less call on the surface's own card", () => {
     const card = approvalItem({
       locale: "en",

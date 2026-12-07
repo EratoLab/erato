@@ -1667,9 +1667,11 @@ mod tests {
         };
         request.display = Some(crate::models::message::ToolDisplayMetadata {
             title: "Search desktop".into(),
+            title_translation_id: None,
             description: Some("Description".into()),
             description_truncated: true,
             server_name: None,
+            client_namespace: None,
             tool_name: None,
             label: None,
             read_only: false,
@@ -1720,9 +1722,11 @@ mod tests {
         mixed.approvals[1].child.as_mut().unwrap().display =
             Some(crate::models::message::ToolDisplayMetadata {
                 title: "Publish page".into(),
+                title_translation_id: None,
                 description: None,
                 description_truncated: false,
                 server_name: Some("Team Wiki".into()),
+                client_namespace: None,
                 tool_name: None,
                 label: None,
                 read_only: false,
@@ -2037,9 +2041,11 @@ mod tests {
                 tool_name: "crm_eu__search".into(),
                 display: Some(crate::models::message::ToolDisplayMetadata {
                     title: "Search".into(),
+                    title_translation_id: None,
                     description: None,
                     description_truncated: false,
                     server_name: Some("CRM EU".into()),
+                    client_namespace: None,
                     tool_name: Some("search".into()),
                     label: None,
                     read_only: false,

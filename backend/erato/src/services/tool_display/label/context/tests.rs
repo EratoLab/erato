@@ -21,9 +21,11 @@ const SERVER: &str = "CRM";
 fn on(server: Option<&str>) -> Option<ToolDisplayMetadata> {
     Some(ToolDisplayMetadata {
         title: "A tool".into(),
+        title_translation_id: None,
         description: None,
         description_truncated: false,
         server_name: server.map(str::to_string),
+        client_namespace: None,
         tool_name: None,
         label: None,
         read_only: false,
@@ -362,9 +364,11 @@ fn a_create_names_the_one_id_in_its_short_result_from_its_own_arguments() {
     label.action = ToolCallAction::Create;
     labelled.display = Some(ToolDisplayMetadata {
         title: "Add note".into(),
+        title_translation_id: None,
         description: None,
         description_truncated: false,
         server_name: Some(SERVER.into()),
+        client_namespace: None,
         tool_name: None,
         label: Some(label),
         read_only: false,

@@ -2253,6 +2253,8 @@ mod tests {
     fn tool(namespace: &str, name: &str) -> ClientToolConfig {
         ClientToolConfig {
             name: name.to_string(),
+            title: None,
+            read_only: false,
             namespace: Some(namespace.to_string()),
             description: "d".to_string(),
             parameters: r#"{ "type": "object" }"#.to_string(),

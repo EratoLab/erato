@@ -150,9 +150,15 @@ async fn check_streaming(pool: Pool<Postgres>, responses: bool, abort: bool) {
                             status: ToolCallStatus::Preparing,
                             input,
                             progress,
+                            display,
                             ..
                         } if phases < 2 => {
                             assert!(!provider_state.completed.load(Ordering::SeqCst));
+                            let display = display
+                                .as_ref()
+                                .expect("a preparing client call names itself");
+                            assert_eq!(display.title, "submit_draft");
+                            assert_eq!(display.client_namespace.as_deref(), Some("client"));
                             let expected = if phases == 0 {
                                 "{\"title\":\""
                             } else {

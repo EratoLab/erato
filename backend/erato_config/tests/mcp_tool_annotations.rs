@@ -133,3 +133,46 @@ fn annotation_sections_reject_typos_and_wrong_types_at_startup_and_reload() {
     assert!(parse_startup(&source).is_err());
     assert!(parse_runtime(&source).is_err());
 }
+
+/// Startup validation runs in `migrate`, which needs a chat provider.
+fn migrate_startup(source: &str) -> AppConfig {
+    let source =
+        format!("[chat_provider]\nprovider_kind = 'openai'\nmodel_name = 'gpt-4o'\n{source}");
+    parse_startup(&source).unwrap().migrate()
+}
+
+const BAD_TITLES: [&str; 5] = [
+    "'   '",
+    "\"bad\\nname\"",
+    "\"Search\\u202Eevil\"",
+    "\"S\\u200Bearch\"",
+    "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
+];
+
+#[test]
+fn a_tool_title_is_optional_and_parses_at_startup_and_reload() {
+    let source = format!(
+        "{SERVER}\n[mcp_servers.search.tools.find]\ntitle = 'Find records'\n[mcp_servers.search.tools.other.default_tool_annotations]\n"
+    );
+    let startup = migrate_startup(&source);
+    let runtime = parse_runtime(&source).unwrap();
+    assert_eq!(McpRuntimeConfig::from_app_config(&startup), runtime);
+    let tools = &runtime.mcp_servers["search"].tools;
+    assert_eq!(tools["find"].title.as_deref(), Some("Find records"));
+    assert_eq!(tools["other"].title, None);
+}
+
+#[test]
+fn a_bad_tool_title_is_rejected_at_startup_and_reload() {
+    assert_eq!(BAD_TITLES[4].len() - 2, 129);
+    for title in BAD_TITLES {
+        let source = format!("{SERVER}\n[mcp_servers.search.tools.find]\ntitle = {title}\n");
+        let error = parse_runtime(&source).expect_err(title).to_string();
+        assert!(error.contains("tool 'find': title"), "{error}");
+        let rejected = std::panic::catch_unwind(|| migrate_startup(&source))
+            .expect_err(title)
+            .downcast::<String>()
+            .unwrap();
+        assert!(rejected.contains("tool 'find': title"), "{rejected}");
+    }
+}

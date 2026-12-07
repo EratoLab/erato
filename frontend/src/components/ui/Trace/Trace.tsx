@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
-import { memo, useState } from "react";
+import { plural, t } from "@lingui/core/macro";
+import { memo, useMemo, useState } from "react";
 
 import { useActivityDisplay } from "@/hooks/useActivityDisplay";
 import {
@@ -7,11 +7,17 @@ import {
   parseDelegationEnvelope,
 } from "@/lib/delegation/delegationEnvelope";
 import { waitingForHostLabel } from "@/lib/delegation/delegationLabels";
-import { shownToolName } from "@/lib/toolCallGist/toolName";
+import { isSidecarTraceResultTool } from "@/lib/desktopSidecar/localTraceStore";
+import { resultLinkOf } from "@/lib/toolCallGist/resultLink";
+import { progressText } from "@/lib/toolCallGist/serverText";
+import { stepLine } from "@/lib/toolCallGist/stepLine";
+import { counterSourceOf, rowSourceName } from "@/lib/toolCallGist/toolName";
+import { groupRepeatedReads } from "@/lib/trace/repeatedReads";
 import {
   groupSubmissionSteps,
   submissionSpan,
 } from "@/lib/trace/submissionSteps";
+import { toolDecisionLabel } from "@/lib/trace/toolDecisionLabel";
 import { useTraceFeature } from "@/providers/FeatureConfigProvider";
 import { shallowEqual } from "@/utils/chat/stableValues";
 
@@ -19,13 +25,14 @@ import { TraceClusterHeader } from "./TraceClusterHeader";
 import { TraceCollapse } from "./TraceCollapse";
 import { TraceConnector } from "./TraceConnector";
 import { TraceDoneMarker } from "./TraceDoneMarker";
-import { TraceStep } from "./TraceStep";
+import { TraceStep, TraceStepAside } from "./TraceStep";
 import { TraceThinkingPlaceholder } from "./TraceThinkingPlaceholder";
 import { parseReasoningSegments } from "./hooks/useReasoningSegments";
 import { useThinkingGap } from "./hooks/useThinkingGap";
 import { stepStatus, useIsCurrentChatBusy } from "./hooks/useTraceState";
 import { railIconFor } from "./icons";
 import { ReasoningStep } from "./steps/ReasoningStep";
+import { notRunOf, refusedWithoutDecision } from "./steps/ToolDecisionRow";
 import { ToolStatusPill } from "./steps/ToolStatusPill";
 import { ToolUseStep } from "./steps/ToolUseStep";
 import {
@@ -36,12 +43,14 @@ import {
 } from "./types";
 import { approvalStopState } from "../Message/approvalItems";
 
+import type { TraceSummary } from "./TraceClusterHeader";
 import type { SidecarReviewLink } from "@/lib/desktopSidecar/sidecarReviewLinks";
 import type {
   ApprovalScopeCovers,
   ContentPart,
   ToolUse,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { RepeatedReads } from "@/lib/trace/repeatedReads";
 import type { ReactNode } from "react";
 
 interface TraceProps {
@@ -118,11 +127,24 @@ const TraceToolUseStep = memo(
     shallowEqual({ ...previous, decision: null }, { ...next, decision: null }),
 );
 
+/** A row of the timeline: a step, or reads of one tool merged into one row. */
+type TraceRow = LogicalStep | RepeatedReads;
+
+const NO_DECISIONS: Record<string, ToolDecision> = Object.freeze({});
+
+const latestRunningStep = (steps: LogicalStep[]) =>
+  steps.findLast(
+    (step, index) =>
+      stepStatus(step, index === steps.length - 1, true) === "running",
+  );
+
 function liveActivityLabel(
   steps: LogicalStep[],
   hasLaterContent: boolean,
-  waitingCall?: WaitingCall,
-) {
+  waitingCall: WaitingCall | undefined,
+  latest: LogicalStep | undefined,
+  latestLine: string | undefined,
+): { label: string; detail?: string } | undefined {
   if (
     waitingCall &&
     steps.some(
@@ -131,28 +153,123 @@ function liveActivityLabel(
         "waiting",
     )
   ) {
-    return waitingForHostLabel(undefined);
+    return { label: waitingForHostLabel(undefined) };
   }
   if (hasLaterContent) return undefined;
 
-  const latest = steps.findLast(
-    (step, index) =>
-      stepStatus(step, index === steps.length - 1, true) === "running",
-  );
   if (latest?.kind === "tool_use") {
-    const tool = shownToolName(latest.part);
-    return tool
-      ? t({ id: "trace.header.using_tool", message: `Using ${tool}…` })
-      : t({ id: "trace.header.using_unnamed_tool", message: "Using a tool…" });
+    return {
+      label: latestLine
+        ? t({ id: "trace.header.current_step", message: `${latestLine}…` })
+        : t({
+            id: "trace.header.using_unnamed_tool",
+            message: "Using a tool…",
+          }),
+      detail: progressText(latest.part.progress_message),
+    };
   }
   if (latest?.kind === "submission") {
-    return t({
-      id: "trace.submission.writing",
-      message: "Writing the changes",
-    });
+    return {
+      label: t({
+        id: "trace.submission.writing",
+        message: "Writing the changes",
+      }),
+    };
   }
-  return t({ id: "trace.thinking.placeholder", message: "Thinking…" });
+  return {
+    label: t({ id: "trace.thinking.placeholder", message: "Thinking…" }),
+  };
 }
+
+/**
+ * What merges a finished read with the reads of the same tool next to it:
+ * the tool and the line its row shows. `undefined` for a call that keeps its
+ * own row, because it writes, carries a decision, links a result or shows
+ * steps it ran on the device. Files do not stop a merge: each read keeps its
+ * own files inside the merged row.
+ */
+const readMergeKey = (
+  part: ToolUse & { content_type: "tool_use" },
+  decisions: Record<string, ToolDecision>,
+): string | undefined => {
+  if (
+    part.display?.read_only !== true ||
+    isSidecarTraceResultTool(part.tool_name)
+  ) {
+    return undefined;
+  }
+  const decision = decisionForStep(part, decisions);
+  if (
+    toolDecisionLabel(
+      part,
+      decision,
+      refusedWithoutDecision(part, decision),
+    ) !== undefined ||
+    resultLinkOf(part.result_details) !== undefined
+  ) {
+    return undefined;
+  }
+  return JSON.stringify([part.tool_name ?? "", stepLine(part, "done")]);
+};
+
+/** The counters a finished stretch's header shows. */
+const summarizeSteps = (
+  rows: TraceRow[],
+  decisions: Record<string, ToolDecision>,
+): TraceSummary => {
+  const sources = new Map<string, TraceSummary["sources"][number]>();
+  let thinking = 0;
+  let steps = 0;
+  let failed = 0;
+  const count = (part: ToolUse) => {
+    const source = counterSourceOf(part);
+    const key = JSON.stringify([source.kind, source.name ?? ""]);
+    const entry = sources.get(key);
+    if (entry) {
+      entry.count += 1;
+    } else {
+      sources.set(key, { key, kind: source.kind, name: source.name, count: 1 });
+    }
+    steps += 1;
+  };
+  const add = (row: TraceRow) => {
+    switch (row.kind) {
+      case "reasoning":
+        thinking += 1;
+        steps += 1;
+        break;
+      case "tool_use":
+        count(row.part);
+        if (
+          row.part.status === "error" &&
+          !notRunOf(row.part, decisionForStep(row.part, decisions))
+        ) {
+          failed += 1;
+        }
+        break;
+      case "repeated":
+        row.steps.forEach((step) => count(step.part));
+        break;
+      case "submission": {
+        // The line says what the writing step holds: its thinking, reads and
+        // part calls. A part sent again is already left out of its steps.
+        const failedBefore = failed;
+        row.steps.forEach(add);
+        if (
+          failed === failedBefore &&
+          stepStatus(row, false, false) === "error"
+        ) {
+          failed += 1;
+        }
+        break;
+      }
+      case "tool_budget_approval":
+        break;
+    }
+  };
+  rows.forEach(add);
+  return { sources: [...sources.values()], thinking, steps, failed };
+};
 
 export const Trace = ({
   parts,
@@ -161,11 +278,22 @@ export const Trace = ({
   renderMarkdown,
   durationMs = null,
   hasError = false,
-  toolDecisions = {},
+  toolDecisions = NO_DECISIONS,
   waitingCall,
 }: TraceProps) => {
   const [display] = useActivityDisplay();
-  const logicalSteps = flattenToLogicalSteps(parts);
+  const logicalSteps = useMemo(() => flattenToLogicalSteps(parts), [parts]);
+  // Merged only once the message is finished, where the timeline remounts
+  // anyway: a live row never turns into a growing "×N" row.
+  const rows = useMemo<TraceRow[]>(
+    () =>
+      isStreaming
+        ? logicalSteps
+        : groupRepeatedReads(logicalSteps, (part) =>
+            readMergeKey(part, toolDecisions),
+          ),
+    [logicalSteps, isStreaming, toolDecisions],
+  );
   const { maskReasoningText } = useTraceFeature();
   // Hooks must run on every render path. The gap detector is internally
   // gated on streaming/hasLaterContent, so it returns false when irrelevant.
@@ -175,12 +303,28 @@ export const Trace = ({
     hasLaterContent,
   );
 
+  const isTraceActive = isStreaming && !hasLaterContent;
+  const collapsible = !(isStreaming && display === "detailed");
+  const summary = useMemo(
+    () =>
+      collapsible && !isTraceActive
+        ? summarizeSteps(rows, toolDecisions)
+        : undefined,
+    [collapsible, isTraceActive, rows, toolDecisions],
+  );
+  const latest =
+    collapsible && isTraceActive ? latestRunningStep(logicalSteps) : undefined;
+  const latestTool = latest?.kind === "tool_use" ? latest.part : undefined;
+  const latestLine = useMemo(
+    () => (latestTool ? stepLine(latestTool, "ask") : undefined),
+    [latestTool],
+  );
+
   if (logicalSteps.length === 0) return null;
 
-  const isTraceActive = isStreaming && !hasLaterContent;
   const timeline = (
     <TraceTimeline
-      logicalSteps={logicalSteps}
+      logicalSteps={rows}
       isTraceActive={isTraceActive}
       hasLaterContent={hasLaterContent}
       renderMarkdown={renderMarkdown}
@@ -191,18 +335,25 @@ export const Trace = ({
       waitingCall={waitingCall}
     />
   );
-  if (isStreaming && display === "detailed") return timeline;
+  if (!collapsible) return timeline;
 
+  const live = isStreaming
+    ? liveActivityLabel(
+        logicalSteps,
+        hasLaterContent,
+        waitingCall,
+        latest,
+        latestLine,
+      )
+    : undefined;
   return (
     <CollapsibleTrace
       key={isStreaming ? "streaming" : "finished"}
       durationMs={isStreaming ? null : durationMs}
       hasError={!isStreaming && hasError}
-      liveLabel={
-        isStreaming
-          ? liveActivityLabel(logicalSteps, hasLaterContent, waitingCall)
-          : undefined
-      }
+      liveLabel={live?.label}
+      liveDetail={live?.detail}
+      summary={summary}
     >
       {timeline}
     </CollapsibleTrace>
@@ -214,11 +365,15 @@ function CollapsibleTrace({
   durationMs,
   hasError,
   liveLabel,
+  liveDetail,
+  summary,
 }: {
   children: ReactNode;
   durationMs: number | null;
   hasError: boolean;
   liveLabel?: string;
+  liveDetail?: string;
+  summary?: TraceSummary;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -228,6 +383,8 @@ function CollapsibleTrace({
         durationMs={durationMs}
         hasError={hasError}
         liveLabel={liveLabel}
+        liveDetail={liveDetail}
+        summary={summary}
         isOpen={isOpen}
         onToggle={() => setIsOpen((prev) => !prev)}
       />
@@ -241,7 +398,7 @@ function CollapsibleTrace({
 }
 
 interface TraceTimelineProps {
-  logicalSteps: LogicalStep[];
+  logicalSteps: TraceRow[];
   isTraceActive: boolean;
   hasLaterContent: boolean;
   renderMarkdown: (text: string) => ReactNode;
@@ -273,14 +430,17 @@ const TraceTimeline = ({
   // the cold-load branch render this timeline, and only the cold-load one
   // could ever show an orphan — a prop would have to cross both for one.
   const isChatBusy = useIsCurrentChatBusy();
+  // Merged reads are all finished successes.
   const statuses = logicalSteps.map((step, index) =>
-    stepStatus(
-      step,
-      index === logicalSteps.length - 1,
-      isTraceActive,
-      isChatBusy,
-      waitingCall?.toolCallId,
-    ),
+    step.kind === "repeated"
+      ? "done"
+      : stepStatus(
+          step,
+          index === logicalSteps.length - 1,
+          isTraceActive,
+          isChatBusy,
+          waitingCall?.toolCallId,
+        ),
   );
   // A trace whose call the turn waits on has not ended, so it is not Done.
   const showDoneMarker = wantsDoneMarker && !statuses.includes("waiting");
@@ -399,26 +559,31 @@ const stepsOf = (parts: TraceablePart[]): LogicalStep[] => {
 };
 
 /**
- * One submission written in parts, as one row: its card shows the progress, so the row only says
- * that Erato writes the changes and how that ended. Once ended, the user can open it to the calls
- * it is made of.
+ * A row that opens to the rows it groups: a submission written in parts, or
+ * reads of one tool merged into one.
  */
-const SubmissionStep = ({
+const GroupStep = ({
+  title,
+  titleAfter,
+  testId,
   status,
   isStreaming,
   isCollapsed,
   isLastStep,
   children,
-}: BaseStepProps & { children?: ReactNode }) => (
-  <div data-testid="trace-submission-step" data-step-status={status}>
+}: BaseStepProps & {
+  title: ReactNode;
+  titleAfter?: ReactNode;
+  testId: string;
+  children?: ReactNode;
+}) => (
+  <div data-testid={testId} data-step-status={status}>
     <TraceStep
       // eslint-disable-next-line lingui/no-unlocalized-strings -- content discriminator
       railIcon={railIconFor("tool_use", status)}
       hasTrailingRailLine={!isLastStep}
-      title={t({
-        id: "trace.submission.writing",
-        message: "Writing the changes",
-      })}
+      title={title}
+      titleAfter={titleAfter}
       titleSlot={<ToolStatusPill status={status} />}
       autoCollapse={isCollapsed}
       isActive={status === "running" && isStreaming}
@@ -428,8 +593,42 @@ const SubmissionStep = ({
   </div>
 );
 
+const nestedTimeline = (args: RenderStepArgs, steps: LogicalStep[]) => (
+  <TraceTimeline
+    logicalSteps={steps}
+    isTraceActive={args.isStreaming}
+    hasLaterContent={args.hasLaterContent}
+    renderMarkdown={args.renderMarkdown}
+    showDoneMarker={false}
+    showThinkingPlaceholder={false}
+    maskReasoningText={args.maskReasoningText}
+    toolDecisions={args.toolDecisions}
+    waitingCall={args.waitingCall}
+  />
+);
+
+/** How many times a merged row's tool ran, and where. */
+const RepeatCount = ({ step }: { step: RepeatedReads }) => {
+  const count = step.steps.length;
+  const source = rowSourceName(step.steps[0].part);
+  return (
+    <span className="font-normal text-theme-fg-muted">
+      <span aria-hidden="true">
+        {t({ id: "trace.step.repeat_count", message: `×${count}` })}
+      </span>
+      <span className="sr-only">
+        {t({
+          id: "trace.step.repeat_count.aria",
+          message: plural(count, { one: "# call", other: "# calls" }),
+        })}
+      </span>
+      {source && <TraceStepAside>{source}</TraceStepAside>}
+    </span>
+  );
+};
+
 interface RenderStepArgs {
-  step: LogicalStep;
+  step: TraceRow;
   status: ReturnType<typeof stepStatus>;
   isStreaming: boolean;
   isCollapsed: boolean;
@@ -503,27 +702,35 @@ const renderStep = (args: RenderStepArgs): ReactNode => {
     case "submission":
       // While Erato writes, the step is only its line: the card shows the progress.
       return (
-        <SubmissionStep
+        <GroupStep
+          title={t({
+            id: "trace.submission.writing",
+            message: "Writing the changes",
+          })}
+          testId="trace-submission-step"
           status={args.status}
           isStreaming={args.isStreaming}
           isCollapsed={args.isCollapsed}
           isLastStep={args.isLastStep}
         >
-          {args.status === "running" ||
-          args.status === "waiting" ? undefined : (
-            <TraceTimeline
-              logicalSteps={args.step.steps}
-              isTraceActive={args.isStreaming}
-              hasLaterContent={args.hasLaterContent}
-              renderMarkdown={args.renderMarkdown}
-              showDoneMarker={false}
-              showThinkingPlaceholder={false}
-              maskReasoningText={args.maskReasoningText}
-              toolDecisions={args.toolDecisions}
-              waitingCall={args.waitingCall}
-            />
-          )}
-        </SubmissionStep>
+          {args.status === "running" || args.status === "waiting"
+            ? undefined
+            : nestedTimeline(args, args.step.steps)}
+        </GroupStep>
+      );
+    case "repeated":
+      return (
+        <GroupStep
+          title={stepLine(args.step.steps[0].part, "done")}
+          titleAfter={<RepeatCount step={args.step} />}
+          testId="trace-repeated-step"
+          status={args.status}
+          isStreaming={args.isStreaming}
+          isCollapsed={args.isCollapsed}
+          isLastStep={args.isLastStep}
+        >
+          {nestedTimeline(args, args.step.steps)}
+        </GroupStep>
       );
     case "tool_use":
       return (
@@ -564,8 +771,27 @@ export type TraceCluster =
     }
   | { kind: "passthrough"; part: ContentPart; index: number };
 
+export type TraceClusterOptions = {
+  /** Content indices of parts that render nothing. */
+  hidden?: ReadonlySet<number>;
+  /** Content indices of tool_use parts that draw something after their stretch. */
+  pinned?: ReadonlySet<number>;
+};
+
+const isSettledCall = (part: TraceablePart) =>
+  part.content_type !== "tool_use" ||
+  part.status === "success" ||
+  part.status === "error";
+
+/**
+ * Without options every part outside a trace ends its stretch. With them, a
+ * hidden part joins the stretch before it, so only something drawn splits
+ * the trace, except where the stretch draws something after itself or still
+ * has a call running.
+ */
 export const groupIntoTraceClusters = (
   content: ContentPart[],
+  { hidden, pinned }: TraceClusterOptions = {},
 ): TraceCluster[] => {
   const out: TraceCluster[] = [];
   const budgetRequestIds = new Set(
@@ -582,6 +808,12 @@ export const groupIntoTraceClusters = (
   let buffer: TraceablePart[] = [];
   let bufferStart = 0;
   let bufferEnd = 0;
+  // A pin arrives with a call's result, so a hidden part joins only a settled
+  // stretch: a stretch already drawn never splits when a pin lands. The price
+  // is that an unsettled stretch splits at hidden parts and may merge back
+  // once its calls settle without a pin.
+  let bufferPinned = false;
+  let bufferSettled = true;
 
   const flush = () => {
     if (buffer.length > 0) {
@@ -595,6 +827,8 @@ export const groupIntoTraceClusters = (
             : bufferEnd,
       });
       buffer = [];
+      bufferPinned = false;
+      bufferSettled = true;
     }
     out.push(...deferred);
     deferred = [];
@@ -619,6 +853,17 @@ export const groupIntoTraceClusters = (
       if (buffer.length === 0) bufferStart = index;
       bufferEnd = index;
       buffer.push(part);
+      bufferPinned ||= pinned?.has(index) === true;
+      bufferSettled &&= isSettledCall(part);
+      return;
+    }
+    if (
+      hidden?.has(index) &&
+      buffer.length > 0 &&
+      !bufferPinned &&
+      bufferSettled
+    ) {
+      bufferEnd = index;
       return;
     }
     if (span && index > span.from && index <= span.to) {

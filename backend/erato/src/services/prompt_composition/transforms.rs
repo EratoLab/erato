@@ -1025,9 +1025,11 @@ fn strip_ui_only_tool_output(
         .filter(|display| display.label.is_some() || display.server_name.is_some())
         .map(|display| crate::models::message::ToolDisplayMetadata {
             title: String::new(),
+            title_translation_id: None,
             description: None,
             description_truncated: false,
             server_name: display.server_name,
+            client_namespace: None,
             tool_name: None,
             read_only: false,
             closed_world: false,

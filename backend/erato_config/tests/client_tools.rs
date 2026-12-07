@@ -68,3 +68,106 @@ fn tools_without_durable_serialize_as_before() {
     assert_eq!(value["durable"]["attempt_expiry_secs"], 3600);
     assert_eq!(value["durable"]["claim_lease_secs"], 120);
 }
+
+fn migrate_client_tool(settings: &str) -> erato_config::config::AppConfig {
+    let source = format!(
+        r#"
+[chat_provider]
+provider_kind = "openai"
+model_name = "gpt-4o"
+
+[client_tools.tools.read]
+name = "get_x"
+namespace = "desktop"
+description = "Reads x."
+parameters = '{{"type":"object"}}'
+{settings}
+"#
+    );
+    let config: erato_config::config::AppConfig = config::Config::builder()
+        .add_source(config::File::from_str(&source, config::FileFormat::Toml))
+        .set_override("database_url", "postgres://localhost/test")
+        .and_then(|builder| builder.set_override("environment", "test"))
+        .and_then(|builder| builder.set_override("http_host", "127.0.0.1"))
+        .and_then(|builder| builder.set_override("http_port", 3130))
+        .and_then(|builder| builder.set_override("cleanup_enabled", false))
+        .and_then(|builder| builder.set_override("cleanup_archived_max_age_days", 30))
+        .and_then(|builder| {
+            builder.set_override(
+                "file_storage_providers",
+                std::collections::HashMap::<String, String>::new(),
+            )
+        })
+        .unwrap()
+        .build()
+        .unwrap()
+        .try_deserialize()
+        .unwrap();
+    config.migrate()
+}
+
+#[test]
+fn a_client_tool_title_is_optional() {
+    assert_eq!(
+        migrate_client_tool("").client_tools.tools["read"].title,
+        None
+    );
+    assert_eq!(
+        migrate_client_tool("title = 'Get x'").client_tools.tools["read"]
+            .title
+            .as_deref(),
+        Some("Get x")
+    );
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_blank_client_tool_title_is_rejected() {
+    migrate_client_tool("title = '   '");
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_client_tool_title_with_a_control_character_is_rejected() {
+    migrate_client_tool("title = \"Get\\nx\"");
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_client_tool_title_with_a_bidi_control_is_rejected() {
+    migrate_client_tool("title = \"Get\\u202Ex\"");
+}
+
+#[test]
+#[should_panic(expected = "Client tool 'desktop/get_x': title must not be blank")]
+fn a_client_tool_title_over_128_bytes_is_rejected() {
+    migrate_client_tool(&format!("title = '{}'", "a".repeat(129)));
+}
+
+#[test]
+fn a_client_tool_reads_only_when_its_config_says_so() {
+    assert!(!migrate_client_tool("").client_tools.tools["read"].read_only);
+    assert!(migrate_client_tool("read_only = true").client_tools.tools["read"].read_only);
+}
+
+#[test]
+fn a_writing_client_tool_cannot_be_read_only() {
+    for settings in [
+        "read_only = true\ncalled_by = 'server'\nrequires_client_registration = true",
+        "read_only = true\n[client_tools.tools.read.submission]",
+        "read_only = true\nclient_actions = ['word.apply_document_plan']",
+        "read_only = true\napproval = 'every_call'",
+        "read_only = true\napproval = 'none'",
+        "read_only = true\n[client_tools.tools.read.label]\naction = 'update'\nobject_kind = 'document'",
+    ] {
+        let result = std::panic::catch_unwind(|| migrate_client_tool(settings));
+        let message = result
+            .err()
+            .and_then(|panic| panic.downcast::<String>().ok())
+            .unwrap_or_else(|| panic!("{settings} loaded"));
+        assert!(
+            message.contains("Client tool 'desktop/get_x': read_only is not allowed"),
+            "{settings}: {message}"
+        );
+    }
+}

@@ -11,6 +11,7 @@ import {
   MAX_SERVER_DESCRIPTION_CHARS,
   MAX_SERVER_TEXT_CHARS,
 } from "@/lib/toolCallGist/serverText";
+import { displayTitleOf } from "@/lib/toolCallGist/toolName";
 
 import { approvalItemsOf } from "./approvalItems";
 
@@ -256,7 +257,7 @@ export function chainedApplyOutcomesOf(
     const title =
       textOf(shown?.title, MAX_SERVER_TEXT_CHARS) ??
       textOf(preview?.title, MAX_SERVER_TEXT_CHARS) ??
-      textOf(call.display?.title, MAX_SERVER_TEXT_CHARS) ??
+      textOf(displayTitleOf(call.display), MAX_SERVER_TEXT_CHARS) ??
       call.tool_name ??
       callId;
     const summary =

@@ -145,42 +145,108 @@ describe("messageAttachmentFileIds", () => {
     ]);
   });
 
-  it.each([
-    ["links none of them", "Three attachments arrived."],
-    ["links one of them", "See [the invoice](erato-file://invoice)."],
-  ])(
-    "offers every file a client tool fetched when the answer %s",
-    (_label, answer) => {
-      const message = assistant(
-        {
-          content_type: "tool_use",
-          tool_call_id: "mail",
-          tool_name: "read_sidecar_conversation",
-          status: "success",
-          output: {
-            result: {},
-            files: [
-              { fileId: "invoice", filename: "invoice.pdf", text: "..." },
-              {
-                fileId: "contract",
-                filename: "contract.pdf",
-                fileReference: "erato-file://contract",
-              },
-              { fileId: "scan", filename: "scan.pdf", text: "..." },
-            ],
-          },
-        } as unknown as Part,
-        ...["invoice", "contract", "scan"].map(pointer),
-        text(answer),
-      );
+  const fetchedMail = (answer: string) =>
+    assistant(
+      {
+        content_type: "tool_use",
+        tool_call_id: "mail",
+        tool_name: "read_sidecar_conversation",
+        status: "success",
+        output: {
+          result: {},
+          files: [
+            { fileId: "invoice", filename: "invoice.pdf", text: "..." },
+            {
+              fileId: "contract",
+              filename: "contract.pdf",
+              fileReference: "erato-file://contract",
+            },
+            { fileId: "scan", filename: "scan.pdf", text: "..." },
+          ],
+        },
+      } as unknown as Part,
+      ...["invoice", "contract", "scan"].map(pointer),
+      text(answer),
+    );
 
-      expect(messageAttachmentFileIds(message, filesById)).toEqual([
+  it.each([
+    ["links none of them", "Three attachments arrived.", []],
+    [
+      "links one of them",
+      "See [the invoice](erato-file://invoice).",
+      ["invoice"],
+    ],
+  ])(
+    "offers only the files a client tool fetched that the answer %s",
+    (_label, answer, offered) => {
+      const message = fetchedMail(answer);
+
+      expect(messageAttachmentFileIds(message, filesById)).toEqual(offered);
+      expect(toolCallFileIds(message.content).get("mail")).toEqual([
         "invoice",
         "contract",
         "scan",
       ]);
     },
   );
+
+  const readDocument = (id: string, fileId: string): Part[] => [
+    {
+      content_type: "tool_use",
+      tool_call_id: id,
+      tool_name: "get_sidecar_document",
+      status: "success",
+      output: { result: {}, files: [{ fileId, filename: "notes.md" }] },
+    } as unknown as Part,
+    pointer(fileId),
+  ];
+
+  it("offers no file when the only one was fetched, and keeps it on its call", () => {
+    const message = assistant(
+      ...readDocument("read", "minutes"),
+      text("The notes say the meeting moved."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
+    expect(toolCallFileIds(message.content).get("read")).toEqual(["minutes"]);
+  });
+
+  it("offers a fetched file the answer links to", () => {
+    const message = assistant(
+      ...readDocument("read", "minutes"),
+      text("Here are [the notes](erato-file://minutes)."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["minutes"]);
+  });
+
+  it("keeps offering a file a tool made when a client tool reads it back", () => {
+    const message = assistant(
+      ...call("make", "deck-1"),
+      {
+        content_type: "tool_use",
+        tool_call_id: "reread",
+        tool_name: "get_sidecar_document",
+        status: "success",
+        output: { files: [{ fileId: "deck-1" }] },
+      } as unknown as Part,
+      text("The deck is ready."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
+  });
+
+  it("does not keep a fetched file for a link in narration between calls", () => {
+    const message = assistant(
+      ...readDocument("read", "minutes"),
+      text("Reading [the notes](erato-file://minutes) first."),
+      ...readDocument("read-2", "invoice"),
+      ...call("make", "deck-1"),
+      text("The deck is ready."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
+  });
 
   it("never collapses the files one call returned", () => {
     const message = assistant(

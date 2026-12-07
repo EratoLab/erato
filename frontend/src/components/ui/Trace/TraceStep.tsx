@@ -157,6 +157,23 @@ const TraceStepTitle = ({
   );
 };
 
+/** Muted text beside a step's title, such as where the call ran. */
+export const TraceStepAside = ({
+  children,
+  title,
+}: {
+  children: ReactNode;
+  title?: string;
+}) => (
+  <span
+    dir="auto"
+    className="pl-2 font-normal text-theme-fg-muted [unicode-bidi:isolate]"
+    title={title}
+  >
+    {children}
+  </span>
+);
+
 /**
  * Visual primitive for a single trace row: rail (icon + connecting line) +
  * collapsible body. Stateless about content type — just a layout shell.

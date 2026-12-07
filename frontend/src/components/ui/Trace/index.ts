@@ -1,5 +1,5 @@
 export { Trace, groupIntoTraceClusters } from "./Trace";
-export type { TraceCluster } from "./Trace";
+export type { TraceCluster, TraceClusterOptions } from "./Trace";
 export { isTraceablePart } from "./types";
 export type {
   TraceablePart,

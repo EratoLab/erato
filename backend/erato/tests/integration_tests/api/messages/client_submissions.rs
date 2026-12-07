@@ -1605,7 +1605,14 @@ async fn ordinary_client_tools_still_continue_after_success(pool: Pool<Postgres>
             .iter()
             .any(|event| event["output"].get("submission").is_some())
     );
-    assert!(events.iter().all(|event| event.get("display").is_none()));
+    assert!(
+        events
+            .iter()
+            .filter_map(|event| event.get("display"))
+            .all(
+                |display| display.get("label").is_none() && display["client_namespace"] == "client"
+            )
+    );
 }
 
 fn plan_sections(id: &'static str) -> ModelStep {

@@ -97,11 +97,22 @@ pub fn validate_mcp_server_ids(
         if server
             .display_name
             .as_deref()
-            .is_some_and(|name| !is_valid_display_name(name) || has_hidden_chars(name))
+            .is_some_and(|name| !is_valid_shown_name(name))
         {
             return Err(eyre!(
                 "MCP server '{id}': display_name must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters"
             ));
+        }
+        for (tool, settings) in &server.tools {
+            if settings
+                .title
+                .as_deref()
+                .is_some_and(|title| !is_valid_shown_name(title))
+            {
+                return Err(eyre!(
+                    "MCP server '{id}' tool '{tool}': title must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters"
+                ));
+            }
         }
         if let McpServerAuthenticationConfig::Forwarded { forwarded } = &server.authentication
             && let Some(exchange) = &forwarded.custom_token_exchange
@@ -117,6 +128,12 @@ pub fn validate_mcp_server_ids(
 
 fn is_valid_display_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
+}
+
+/// A name the operator writes for the chat to show next to tool text, such as
+/// a server's `display_name` or a tool's `title`.
+fn is_valid_shown_name(name: &str) -> bool {
+    is_valid_display_name(name) && !has_hidden_chars(name)
 }
 
 /// Unicode's default-ignorable code points (as of Unicode 16): bidi controls,
@@ -2474,6 +2491,13 @@ impl AppConfig {
         let mut seen_qualified_names = std::collections::HashSet::new();
         let mut replay_by_name = HashMap::new();
         let mut child_context_arg_by_host: HashMap<&str, (String, String)> = HashMap::new();
+        let part_tool_names: std::collections::HashSet<String> = config
+            .client_tools
+            .tools
+            .values()
+            .filter_map(|tool| tool.submission.as_ref())
+            .flat_map(|submission| submission.part_tools.iter().cloned())
+            .collect();
         for tool in config.client_tools.tools.values() {
             let name = tool.name.trim();
             if name.is_empty() {
@@ -2506,6 +2530,29 @@ impl AppConfig {
             let qualified = format!("{}/{}", namespace, name);
             if !seen_qualified_names.insert(qualified.clone()) {
                 panic!("Duplicate client tool '{}'.", qualified);
+            }
+            if tool
+                .title
+                .as_deref()
+                .is_some_and(|title| !is_valid_shown_name(title))
+            {
+                panic!(
+                    "Client tool '{}': title must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters",
+                    qualified
+                );
+            }
+            if tool.read_only
+                && (!tool.called_by.is_model()
+                    || !tool.approval.is_user_decision()
+                    || tool.submission.is_some()
+                    || part_tool_names.contains(&qualified)
+                    || tool.label.is_some()
+                    || !tool.client_actions.is_empty())
+            {
+                panic!(
+                    "Client tool '{}': read_only is not allowed on a server-called tool, a tool approved on every call or never asked about, a submission tool or one of its part tools, a tool with a label or one with client_actions",
+                    qualified
+                );
             }
             // Portable-name check is a WARNING, not an error: the pattern is
             // the OpenAI/Azure + Anthropic intersection, but Gemini accepts
@@ -5490,6 +5537,12 @@ pub struct McpToolConfig {
     pub default_tool_annotations: McpToolAnnotationsConfig,
     #[serde(default)]
     pub override_tool_annotations: McpToolAnnotationsConfig,
+    /// Name the chat shows for calls of this tool instead of the tool's own
+    /// title. Translatable through the frontend message id
+    /// `mcp_servers.<server-id>.tools.<tool-name>.title`.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, Default, HeapSize)]
@@ -8480,6 +8533,21 @@ pub struct ClientToolConfig {
     /// a startup warning, not an error.
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     pub name: String,
+
+    /// Name the chat shows for calls of this tool instead of `name`.
+    /// Translatable through the frontend message id
+    /// `client_tools.<namespace>/<name>.title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub title: Option<String>,
+
+    /// The tool only reads. The chat then treats its calls like a read-only
+    /// MCP tool's, for example folding consecutive identical calls into one
+    /// row. Not allowed on a server-called tool, a submission tool, a tool
+    /// with a `label` or one with `client_actions`, which all write.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    pub read_only: bool,
 
     /// Namespace used for `tool_call_allowlist` selection (e.g. `outlook` →
     /// selectable as `outlook/<name>` and in bulk via `outlook/*`). Defaults to
