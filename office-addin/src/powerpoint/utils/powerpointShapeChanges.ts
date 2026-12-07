@@ -44,6 +44,7 @@ export const NO_TEXT_TYPES = new Set([
 
 export const GROW_TO_FIT = "AutoSizeShapeToFitText";
 const DEFAULT_GAP_PT = 12;
+/** As far past the slide's edge as the checks after the write let pass (MIN_OFF_SLIDE_PT). */
 const EDGE_TOLERANCE_PT = 0.5;
 const MIN_OVERLAP_PT2 = 1;
 /** An overlap that was there before counts again once it grows by more than this share. */
@@ -826,6 +827,42 @@ const READ_SLIDE = "Read the slide again for the current ids and text.";
 const LEAVE_OUT =
   "leave this operation out and give the new wording to the user as text.";
 
+/** Where `find` starts in the raw text, as `occurrence` picks it; null after reporting why not. */
+function resolveFind(
+  raw: string,
+  find: string,
+  occurrence: number | null,
+  path: string,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+): number | null {
+  const found = occurrences(raw, find);
+  if (found.length === 0) {
+    add(
+      `${path}/find`,
+      "text_not_found",
+      `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
+    );
+    return null;
+  }
+  if (occurrence === null && found.length > 1) {
+    add(
+      `${path}/find`,
+      "text_ambiguous",
+      `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
+    );
+    return null;
+  }
+  if (occurrence !== null && occurrence > found.length) {
+    add(
+      `${path}/occurrence`,
+      "text_not_found",
+      `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
+    );
+    return null;
+  }
+  return found[(occurrence ?? 1) - 1];
+}
+
 export function zonesOf(
   analyses: ReadonlyMap<string, LayoutAnalysis>,
   layoutId: string | undefined,
@@ -1037,32 +1074,8 @@ export function validateShapeChange(
         );
         return null;
       }
-      const found = occurrences(raw, change.find);
-      if (found.length === 0) {
-        add(
-          `${path}/find`,
-          "text_not_found",
-          `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
-        );
-        return null;
-      }
-      if (change.occurrence === null && found.length > 1) {
-        add(
-          `${path}/find`,
-          "text_ambiguous",
-          `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-        );
-        return null;
-      }
-      if (change.occurrence !== null && change.occurrence > found.length) {
-        add(
-          `${path}/occurrence`,
-          "text_not_found",
-          `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
-        );
-        return null;
-      }
-      const start = found[(change.occurrence ?? 1) - 1];
+      const start = resolveFind(raw, change.find, change.occurrence, path, add);
+      if (start === null) return null;
       const length = change.find.length;
       rangeChecks(raw, start, length, `${path}/find`);
       if (!ok) return null;
@@ -1335,32 +1348,8 @@ function setFormat(
   const spans = powerpointParagraphSpans(raw);
   let range: Span;
   if (change.find !== null) {
-    const found = occurrences(raw, change.find);
-    if (found.length === 0) {
-      add(
-        `${path}/find`,
-        "text_not_found",
-        `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
-      );
-      return null;
-    }
-    if (change.occurrence === null && found.length > 1) {
-      add(
-        `${path}/find`,
-        "text_ambiguous",
-        `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-      );
-      return null;
-    }
-    const start = found[(change.occurrence ?? 1) - 1];
-    if (start === undefined) {
-      add(
-        `${path}/occurrence`,
-        "text_not_found",
-        `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
-      );
-      return null;
-    }
+    const start = resolveFind(raw, change.find, change.occurrence, path, add);
+    if (start === null) return null;
     range = { start, length: change.find.length };
   } else if (change.paragraph !== null) {
     const span = spans[change.paragraph];
@@ -1555,23 +1544,8 @@ function setLink(
     );
     return null;
   }
-  const found = occurrences(raw, change.find);
-  const start =
-    change.occurrence === null && found.length > 1
-      ? undefined
-      : found[(change.occurrence ?? 1) - 1];
-  if (start === undefined) {
-    add(
-      `${path}/find`,
-      found.length > 1 && change.occurrence === null
-        ? "text_ambiguous"
-        : "text_not_found",
-      found.length === 0
-        ? `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`
-        : `find occurs ${found.length} time${found.length === 1 ? "" : "s"} in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
-    );
-    return null;
-  }
+  const start = resolveFind(raw, change.find, change.occurrence, path, add);
+  if (start === null) return null;
   const length = change.find.length;
   rangeChecks(raw, start, length, `${path}/find`);
   if (!ok()) return null;
@@ -1705,10 +1679,8 @@ function placeShape(
   const reach = rotatedBounds(box, change.rotation ?? shape.rotation);
   if (
     size &&
-    (reach.left < -EDGE_TOLERANCE_PT ||
-      reach.top < -EDGE_TOLERANCE_PT ||
-      reach.left + reach.width > size.width + EDGE_TOLERANCE_PT ||
-      reach.top + reach.height > size.height + EDGE_TOLERANCE_PT)
+    (pastEdge(reach.left, reach.width, size.width) ||
+      pastEdge(reach.top, reach.height, size.height))
   ) {
     add(
       path,
@@ -1792,6 +1764,10 @@ function placeShape(
     announced: [],
   };
 }
+
+/** Whether a span along one side of the slide reaches past its edges. */
+export const pastEdge = (start: number, extent: number, edge: number) =>
+  start < -EDGE_TOLERANCE_PT || start + extent > edge + EDGE_TOLERANCE_PT;
 
 /** Degrees in [0, 360). */
 export const normalizedDegrees = (degrees: number) =>

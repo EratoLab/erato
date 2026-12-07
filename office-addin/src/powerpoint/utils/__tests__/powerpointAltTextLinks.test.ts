@@ -147,6 +147,18 @@ describe("set_link", () => {
       ])
     ).answer;
     expect(issueCodes(parsed)).toEqual([["/changes/0/address", "invalid"]]);
+    const past = (
+      await submitChange(linkDeck(), [
+        { ...link("4", "services", "https://intranet.example"), occurrence: 2 },
+      ])
+    ).answer;
+    expect(issueCodes(past)).toEqual([
+      ["/changes/0/occurrence", "text_not_found"],
+    ]);
+    expect(
+      (past as { validationErrors: { message: string }[] }).validationErrors[0]
+        .message,
+    ).toBe("find occurs only 1 time in this shape.");
     const { answer } = await submitChange(linkDeck(), [
       link("4", "Asia", null),
       link("30", null, null),

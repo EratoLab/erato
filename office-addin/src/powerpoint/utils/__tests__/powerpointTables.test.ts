@@ -354,10 +354,22 @@ describe("add_table", () => {
         width: null,
         height: null,
       },
+      {
+        op: "add_table",
+        slideId: S2,
+        rows: 1,
+        columns: 2,
+        values: null,
+        left: 760,
+        top: 20,
+        width: 200.8,
+        height: 30,
+      },
     ]);
     expect(issueCodes(answer)).toEqual([
       ["/changes/0", "box_off_slide"],
       ["/changes/1/values", "invalid"],
+      ["/changes/2", "box_off_slide"],
     ]);
   });
 });

@@ -22,6 +22,7 @@ import { runPowerPoint } from "./powerpointRun";
 import {
   isShapeChange,
   NO_TEXT_TYPES,
+  pastEdge,
   shapeConflicts,
   validateShapeChange,
 } from "./powerpointShapeChanges";
@@ -670,10 +671,12 @@ export function validatePowerPointChanges({
         return null;
       }
     const size = deck.slideSize;
-    const over = (start?: number, extent?: number, edge?: number) =>
-      start !== undefined &&
-      edge !== undefined &&
-      (start < -SAME_SIZE_PT || start + (extent ?? 0) > edge + SAME_SIZE_PT);
+    // A size left to PowerPoint is unknown here: only the given edge is checked.
+    const over = (
+      start: number | undefined,
+      extent: number | undefined,
+      edge: number,
+    ) => start !== undefined && pastEdge(start, extent ?? 0, edge);
     if (
       size &&
       (over(box.left, box.width, size.width) ||
