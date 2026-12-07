@@ -389,7 +389,7 @@ describe("set_notes through the slide round trip", () => {
     expect(issueCodes(mixed.answer)).toEqual([["/changes/1", "conflict"]]);
   });
 
-  it("stays a flag where the host has no round trip, refused when nothing else is written", async () => {
+  it("stays a flag where the host has no round trip, a receipt that writes nothing when nothing else is written", async () => {
     const host = installFakePowerPoint(roundTripDeck());
     const executor = createPowerPointSubmissionExecutor({
       support: { ...CHANGE_SUPPORT, roundTrip: false },
@@ -412,17 +412,18 @@ describe("set_notes through the slide round trip", () => {
       },
       { toolCallId: "flag-1", messageId: "m1", chatId: "c1" },
     );
-    expect(answer).toMatchObject({
-      ok: false,
-      validationErrors: [
-        {
-          path: "/changes/0",
-          code: "not_writable",
-          message:
-            "slide 2, speaker notes: “Lead with the West.” → “Close with the outlook.”",
-        },
-      ],
-    });
+    // A call of flags alone is an accepted receipt that writes nothing (no correction attempt).
+    const result = receiptOf(answer);
+    expect(result).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(result.flags).toEqual([
+      expect.objectContaining({
+        from: "/changes/0",
+        slide: 2,
+        kind: "speaker_notes",
+        excerpt: "Lead with the West.",
+        proposed: "Close with the outlook.",
+      }),
+    ]);
     expect(host.writeSyncs).toEqual([]);
   });
 });
@@ -488,7 +489,7 @@ describe("set_chart_data through the slide round trip", () => {
     expect(result.status).toBe("applied");
   });
 
-  it("flags a linked chart and says why, refused when nothing else is written", async () => {
+  it("flags a linked chart and says why, a receipt that writes nothing when nothing else is written", async () => {
     const deck = roundTripDeck();
     const { answer, host } = await submitChange(deck, [
       {
@@ -498,18 +499,20 @@ describe("set_chart_data through the slide round trip", () => {
         title: "Pipeline 2026",
       },
     ]);
-    expect(answer).toMatchObject({
-      ok: false,
-      error:
-        "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand. Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
-      validationErrors: [
-        {
-          path: "/changes/0",
-          code: "not_writable",
-          message: "slide 4, chart, “Chart 3”: “title: Pipeline 2026”",
-        },
-      ],
-    });
+    const result = receiptOf(answer);
+    expect(result).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(result.warnings).toContain(
+      "Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
+    );
+    expect(result.flags).toEqual([
+      expect.objectContaining({
+        from: "/changes/0",
+        slide: 4,
+        kind: "chart",
+        shape: "Chart 3",
+        proposed: "title: Pipeline 2026",
+      }),
+    ]);
     expect(host.writeSyncs).toEqual([]);
   });
 
@@ -707,12 +710,14 @@ describe("what a round trip refuses, and what it keeps when the slide changes me
       charts: [PIPELINE],
     });
     const mac = await submitChange(deck, [{ op: "hide_slide", slideId: S2 }]);
-    expect(mac.answer).toMatchObject({
-      ok: false,
-      error:
-        "Nothing in this change can be written from the pane, so nothing was staged: give the user each change below to make by hand. Slide 2: PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose, so its notes, chart data or hidden state are flagged, not written.",
-      validationErrors: [{ path: "/changes/0", code: "not_writable" }],
-    });
+    const macResult = receiptOf(mac.answer);
+    expect(macResult).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(macResult.warnings).toContain(
+      "Slide 2: PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose, so its notes, chart data or hidden state are flagged, not written.",
+    );
+    expect(macResult.flags).toEqual([
+      expect.objectContaining({ from: "/changes/0", slide: 2 }),
+    ]);
     expect(mac.host.writeSyncs).toEqual([]);
 
     // Where exports are known to keep notes, the same export means the slide has none.
@@ -730,12 +735,12 @@ describe("what a round trip refuses, and what it keeps when the slide changes me
     const exported = await submitChange(commented, [
       { op: "hide_slide", slideId: S2 },
     ]);
-    expect(exported.answer).toMatchObject({
-      ok: false,
-      error: expect.stringContaining(
-        "Slide 2: it has comments, and the updated copy that would replace it keeps no comment thread, so its notes, chart data or hidden state are flagged, not written.",
-      ),
-    });
+    const exportedResult = receiptOf(exported.answer);
+    expect(exportedResult).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(exportedResult.warnings).toContain(
+      "Slide 2: it has comments, and the updated copy that would replace it keeps no comment thread, so its notes, chart data or hidden state are flagged, not written.",
+    );
+    expect(exported.host.writeSyncs).toEqual([]);
     expect(exported.host.exports).toBe(1);
 
     // The export drops the comments; the current file shows them.
@@ -752,10 +757,10 @@ describe("what a round trip refuses, and what it keeps when the slide changes me
     const file = await submitWith(PC, dropped, [
       { op: "hide_slide", slideId: S2 },
     ]);
-    expect(file.answer).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("Slide 2: it has comments"),
-    });
+    const fileResult = receiptOf(file.answer);
+    expect(fileResult).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(fileResult.warnings.join(" ")).toContain("Slide 2: it has comments");
+    expect(file.host.writeSyncs).toEqual([]);
 
     // Where the current file shows none, the card does not warn about comments.
     const clean = roundTripDeck();
