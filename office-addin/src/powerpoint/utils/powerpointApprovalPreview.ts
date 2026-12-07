@@ -7,6 +7,8 @@ import type {
   DraftOp,
   ValidationWarning,
 } from "./powerpointChangeValidation";
+import type { PowerPointAlignment } from "./powerpointChanges";
+import type { FontWrite } from "./powerpointShapeChanges";
 
 /** What a change does to the slides it creates beyond their phrases. */
 export type CardNote =
@@ -291,6 +293,104 @@ function ofMaster(
   });
 }
 
+function alignmentText(alignment: PowerPointAlignment): string {
+  switch (alignment) {
+    case "left":
+      return t({
+        id: "officeAddin.powerpoint.changes.format.left",
+        message: "aligned left",
+      });
+    case "center":
+      return t({
+        id: "officeAddin.powerpoint.changes.format.center",
+        message: "centred",
+      });
+    case "right":
+      return t({
+        id: "officeAddin.powerpoint.changes.format.right",
+        message: "aligned right",
+      });
+    case "justify":
+      return t({
+        id: "officeAddin.powerpoint.changes.format.justify",
+        message: "justified",
+      });
+  }
+}
+
+/** What a format operation changes, in the card's words. */
+function formatList(
+  font: FontWrite,
+  alignment: PowerPointAlignment | null,
+): string {
+  const parts: string[] = [];
+  if (font.bold !== undefined)
+    parts.push(
+      font.bold
+        ? t({
+            id: "officeAddin.powerpoint.changes.format.bold",
+            message: "bold",
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.format.notBold",
+            message: "not bold",
+          }),
+    );
+  if (font.italic !== undefined)
+    parts.push(
+      font.italic
+        ? t({
+            id: "officeAddin.powerpoint.changes.format.italic",
+            message: "italic",
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.format.notItalic",
+            message: "not italic",
+          }),
+    );
+  if (font.underline !== undefined)
+    parts.push(
+      font.underline
+        ? t({
+            id: "officeAddin.powerpoint.changes.format.underlined",
+            message: "underlined",
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.format.notUnderlined",
+            message: "not underlined",
+          }),
+    );
+  if (font.name !== undefined) {
+    const name = quote(font.name);
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.format.font",
+        message: `font ${name}`,
+      }),
+    );
+  }
+  if (font.size !== undefined) {
+    const size = font.size;
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.format.size",
+        message: `${size} pt`,
+      }),
+    );
+  }
+  if (font.color !== undefined) {
+    const color = font.color;
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.format.color",
+        message: `colour ${color}`,
+      }),
+    );
+  }
+  if (alignment !== null) parts.push(alignmentText(alignment));
+  return parts.join(", ");
+}
+
 /** `short` leaves the titles out of the phrases for slides that go. */
 function phrase(
   op: DraftOp,
@@ -422,6 +522,17 @@ function phrase(
       const position = positions.get(op.slideId) ?? 0;
       const from = quote(op.old.replace(/[\r\n\v]+/g, " "));
       const to = quote(op.text.replace(/\n+/g, " "));
+      const level = op.level ?? 0;
+      if (!op.rewrite)
+        return t({
+          id: "officeAddin.powerpoint.changes.levelParagraph",
+          message: `on slide ${position} put “${from}” at indent level ${level}`,
+        });
+      if (op.level !== null)
+        return t({
+          id: "officeAddin.powerpoint.changes.rewriteParagraphLevel",
+          message: `on slide ${position} rewrite “${from}” as “${to}” at indent level ${level}`,
+        });
       return op.text
         ? t({
             id: "officeAddin.powerpoint.changes.rewriteParagraph",
@@ -431,6 +542,22 @@ function phrase(
             id: "officeAddin.powerpoint.changes.emptyParagraph",
             message: `on slide ${position} empty the paragraph “${from}”`,
           });
+    }
+    case "set_format": {
+      const position = positions.get(op.slideId) ?? 0;
+      const looks = formatList(op.font, op.alignment);
+      if (op.scope === "shape") {
+        const name = quote(op.shape.name);
+        return t({
+          id: "officeAddin.powerpoint.changes.formatShape",
+          message: `on slide ${position} format the text of “${name}”: ${looks}`,
+        });
+      }
+      const text = quote(op.old.replace(/[\r\n\v]+/g, " "));
+      return t({
+        id: "officeAddin.powerpoint.changes.formatText",
+        message: `on slide ${position} format “${text}”: ${looks}`,
+      });
     }
     case "fill_placeholder": {
       const position = positions.get(op.slideId) ?? 0;

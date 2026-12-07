@@ -1302,6 +1302,81 @@ msgid "officeAddin.powerpoint.changes.flags"
 msgstr "{count, plural, other {PowerPoint 无法在此处进行 # 项更改：请手动检查。}}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.bold"
+msgstr "加粗"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.center"
+msgstr "居中"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.color"
+msgstr "颜色 {color}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.font"
+msgstr "字体 {name}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.italic"
+msgstr "倾斜"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.justify"
+msgstr "两端对齐"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.left"
+msgstr "左对齐"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.notBold"
+msgstr "取消加粗"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.notItalic"
+msgstr "取消倾斜"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.notUnderlined"
+msgstr "取消下划线"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.right"
+msgstr "右对齐"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.size"
+msgstr "{size} 磅"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.underlined"
+msgstr "下划线"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.formatShape"
+msgstr "设置第 {position} 张幻灯片上“{name}”的文本格式：{looks}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.formatText"
+msgstr "设置第 {position} 张幻灯片上“{text}”的格式：{looks}"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertMany"
@@ -1343,6 +1418,11 @@ msgstr "将第 {position} 张幻灯片的版式设为 {layout}"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.layoutsOfMaster"
 msgstr "{layouts}（母版 {master}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.levelParagraph"
+msgstr "将第 {position} 张幻灯片上的“{from}”设为第 {level} 级缩进"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1479,6 +1559,11 @@ msgstr "调整第 {position} 张幻灯片上“{name}”的大小"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.rewriteParagraph"
 msgstr "将第 {position} 张幻灯片上的段落“{from}”改写为“{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
+msgstr "将第 {position} 张幻灯片上的“{from}”改写为“{to}”，缩进级别 {level}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

@@ -16,6 +16,7 @@ import type {
   ValidationWarning,
 } from "./powerpointChangeValidation";
 import type {
+  PowerPointAlignment,
   PowerPointChange,
   PowerPointChangeCode,
 } from "./powerpointChanges";
@@ -107,14 +108,51 @@ interface ShapeOpBase {
   shape: LiveShape;
 }
 
+export interface Span {
+  start: number;
+  length: number;
+}
+
+/** The font properties a format operation writes; absent ones stay as they are. */
+export interface FontWrite {
+  name?: string;
+  size?: number;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 /** An accepted shape operation; offsets are into `shape.raw` as it was checked. */
 export type ShapeDraftOp =
   | (ShapeOpBase & {
-      op: "replace_text" | "set_paragraph";
+      op: "replace_text";
       start: number;
       length: number;
       old: string;
       text: string;
+    })
+  | (ShapeOpBase & {
+      op: "set_paragraph";
+      start: number;
+      length: number;
+      old: string;
+      text: string;
+      level: number | null;
+      /** The text changes; false for a change of level alone. */
+      rewrite: boolean;
+    })
+  | (ShapeOpBase & {
+      op: "set_format";
+      start: number;
+      length: number;
+      /** The raw text of the range, as checked. */
+      old: string;
+      /** The paragraphs the range lies in, which an alignment applies to. */
+      paragraphs: Span[];
+      font: FontWrite;
+      alignment: PowerPointAlignment | null;
+      scope: "shape" | "paragraph" | "phrase";
     })
   | (ShapeOpBase & { op: "fill_placeholder"; text: string })
   | (ShapeOpBase & {
@@ -164,16 +202,26 @@ function locate(
   change: ShapeChange,
   raw: string,
 ): { start: number; length: number } | null {
-  if (change.op === "replace_text") {
-    const found = occurrences(raw, change.find);
-    if (change.occurrence === null && found.length > 1) return null;
-    const start = found[(change.occurrence ?? 1) - 1];
-    return start === undefined ? null : { start, length: change.find.length };
+  const { find, occurrence } =
+    change.op === "replace_text" || change.op === "set_format"
+      ? change
+      : { find: null, occurrence: null };
+  if (find !== null) {
+    const found = occurrences(raw, find);
+    if (occurrence === null && found.length > 1) return null;
+    const start = found[(occurrence ?? 1) - 1];
+    return start === undefined ? null : { start, length: find.length };
   }
-  if (change.op === "set_paragraph") {
-    const span = powerpointParagraphSpans(raw)[change.paragraph];
+  const paragraph =
+    change.op === "set_paragraph" || change.op === "set_format"
+      ? change.paragraph
+      : null;
+  if (paragraph !== null) {
+    const span = powerpointParagraphSpans(raw)[paragraph];
     return span && span.length > 0 ? span : null;
   }
+  if (change.op === "set_format" && raw.length > 0)
+    return { start: 0, length: raw.length };
   return null;
 }
 
@@ -785,13 +833,30 @@ export function validateShapeChange(
       rangeChecks(raw, span.start, span.length, `${path}/old`);
       if (!ok) return null;
       const oldRaw = raw.slice(span.start, span.start + span.length);
-      if (oldRaw.includes("\v"))
+      const rewrite = change.text !== normalizePowerPointText(oldRaw);
+      if (!rewrite && change.level === null) {
+        add(
+          `${path}/text`,
+          "invalid",
+          "This paragraph already reads so: leave this operation out.",
+        );
+        return null;
+      }
+      if (change.level !== null && change.text === "") {
+        add(
+          `${path}/level`,
+          "invalid",
+          "An emptied paragraph takes no indent level: leave level null.",
+        );
+        return null;
+      }
+      if (rewrite && oldRaw.includes("\v"))
         ctx.warn({
           kind: "line_break_goes",
           slideId: change.slideId,
           shape: shape.name,
         });
-      warnRange(span.start, span.length);
+      if (rewrite) warnRange(span.start, span.length);
       return {
         ...base,
         op: "set_paragraph",
@@ -799,8 +864,12 @@ export function validateShapeChange(
         length: span.length,
         old: oldRaw,
         text: change.text,
+        level: change.level,
+        rewrite,
       };
     }
+    case "set_format":
+      return setFormat(change, index, shape, add, rangeChecks, () => ok);
     case "fill_placeholder": {
       if (shape.type !== "Placeholder") {
         add(
@@ -845,6 +914,133 @@ export function validateShapeChange(
     case "edit_table":
       return editTable(change, index, shape, add, () => ok);
   }
+}
+
+function setFormat(
+  change: Extract<ShapeChange, { op: "set_format" }>,
+  index: number,
+  shape: LiveShape,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  rangeChecks: (raw: string, start: number, length: number, at: string) => void,
+  ok: () => boolean,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  const raw = shape.raw;
+  if (raw === null || raw === "") {
+    add(
+      `${path}/shapeId`,
+      "not_text",
+      "This shape holds no text to format (a picture, table, chart, line or an empty box). Pick a shape with text.",
+    );
+    return null;
+  }
+  const font: FontWrite = {
+    ...(change.font !== null ? { name: change.font } : {}),
+    ...(change.size !== null ? { size: change.size } : {}),
+    ...(change.color !== null ? { color: change.color } : {}),
+    ...(change.bold !== null ? { bold: change.bold } : {}),
+    ...(change.italic !== null ? { italic: change.italic } : {}),
+    ...(change.underline !== null ? { underline: change.underline } : {}),
+  };
+  if (Object.keys(font).length === 0 && change.alignment === null) {
+    add(path, "invalid", "Give at least one property to change.");
+    return null;
+  }
+  if (change.paragraph !== null && change.find !== null) {
+    add(
+      `${path}/find`,
+      "invalid",
+      "Give paragraph or find, not both: null for both formats the whole text.",
+    );
+    return null;
+  }
+  if (change.find !== null && change.alignment !== null) {
+    add(
+      `${path}/alignment`,
+      "invalid",
+      "Alignment applies to whole paragraphs: give paragraph instead of find, or neither for the whole text.",
+    );
+    return null;
+  }
+  const spans = powerpointParagraphSpans(raw);
+  let range: Span;
+  if (change.find !== null) {
+    const found = occurrences(raw, change.find);
+    if (found.length === 0) {
+      add(
+        `${path}/find`,
+        "text_not_found",
+        `find does not occur in this shape. Copy it exactly from your latest read of the slide, or ${READ_SLIDE.toLowerCase()}`,
+      );
+      return null;
+    }
+    if (change.occurrence === null && found.length > 1) {
+      add(
+        `${path}/find`,
+        "text_ambiguous",
+        `find occurs ${found.length} times in this shape: give occurrence (1 to ${found.length}) or a longer find.`,
+      );
+      return null;
+    }
+    const start = found[(change.occurrence ?? 1) - 1];
+    if (start === undefined) {
+      add(
+        `${path}/occurrence`,
+        "text_not_found",
+        `find occurs only ${found.length} time${found.length === 1 ? "" : "s"} in this shape.`,
+      );
+      return null;
+    }
+    range = { start, length: change.find.length };
+  } else if (change.paragraph !== null) {
+    const span = spans[change.paragraph];
+    if (!span) {
+      add(
+        `${path}/paragraph`,
+        "paragraph_out_of_range",
+        `Shape ${shape.id} has ${spans.length} paragraph${spans.length === 1 ? "" : "s"}, counted from 0.`,
+      );
+      return null;
+    }
+    if (span.length === 0) {
+      add(
+        `${path}/paragraph`,
+        "empty_paragraph",
+        `This paragraph is empty, so there is nothing to format: ${LEAVE_OUT}`,
+      );
+      return null;
+    }
+    range = span;
+  } else range = { start: 0, length: raw.length };
+  rangeChecks(
+    raw,
+    range.start,
+    range.length,
+    `${path}/${change.find !== null ? "find" : "paragraph"}`,
+  );
+  if (!ok()) return null;
+  return {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "set_format",
+    ...range,
+    old: raw.slice(range.start, range.start + range.length),
+    paragraphs: spans.filter(
+      (span) =>
+        span.length > 0 &&
+        span.start < range.start + range.length &&
+        range.start < span.start + span.length,
+    ),
+    font,
+    alignment: change.alignment,
+    scope:
+      change.find !== null
+        ? "phrase"
+        : change.paragraph !== null
+          ? "paragraph"
+          : "shape",
+  };
 }
 
 function placeShape(
@@ -1139,7 +1335,27 @@ function editTable(
   return { index, slideId: change.slideId, shape, op: "edit_table", cells };
 }
 
-const TEXT_OPS = new Set(["replace_text", "set_paragraph", "fill_placeholder"]);
+/** The raw text ranges an operation rewrites; null for a whole new text. */
+function rewrites(op: ShapeDraftOp): Span[] | null | undefined {
+  switch (op.op) {
+    case "fill_placeholder":
+      return null;
+    case "replace_text":
+      return [op];
+    case "set_paragraph":
+      return op.rewrite ? [op] : [];
+    default:
+      return undefined;
+  }
+}
+
+/** The raw text ranges an operation formats in place, before any rewrite of the call. */
+function formats(op: ShapeDraftOp): Span[] {
+  return op.op === "set_format" ? [op] : [];
+}
+
+const overlaps = (a: Span, b: Span) =>
+  a.start < b.start + b.length && b.start < a.start + a.length;
 
 export function shapeConflicts(
   ops: readonly ShapeDraftOp[],
@@ -1152,20 +1368,46 @@ export function shapeConflicts(
     );
     earlier.push(op);
     const path = `/changes/${op.index}`;
-    if (TEXT_OPS.has(op.op)) {
-      const clash = same.some((other) => {
-        if (!TEXT_OPS.has(other.op)) return false;
-        if (op.op === "fill_placeholder" || other.op === "fill_placeholder")
-          return true;
-        const a = op as { start: number; length: number };
-        const b = other as { start: number; length: number };
-        return a.start < b.start + b.length && b.start < a.start + a.length;
+    const written = rewrites(op);
+    const formatted = formats(op);
+    if (written !== undefined || formatted.length > 0) {
+      const textClash = same.some((other) => {
+        const theirs = rewrites(other);
+        if (theirs === undefined || written === undefined) return false;
+        if (theirs === null || written === null) return true;
+        return written.some((a) => theirs.some((b) => overlaps(a, b)));
       });
-      if (clash)
+      const formatClash = same.some((other) => {
+        const theirs = rewrites(other);
+        const theirFormats = formats(other);
+        if (formatted.length > 0)
+          return (
+            theirs === null ||
+            formatted.some(
+              (a) =>
+                (theirs ?? []).some((b) => overlaps(a, b)) ||
+                theirFormats.some((b) => overlaps(a, b)),
+            )
+          );
+        return (
+          theirFormats.length > 0 &&
+          (written === null ||
+            (written ?? []).some((a) =>
+              theirFormats.some((b) => overlaps(a, b)),
+            ))
+        );
+      });
+      if (textClash)
         add(
           path,
           "conflict",
           "Another operation of this change already changes this text: put both into one operation.",
+        );
+      else if (formatClash)
+        add(
+          path,
+          "conflict",
+          "Another operation of this change already formats or rewrites this text: format it in a later call.",
         );
     } else if (op.op === "place_shape") {
       if (same.some((other) => other.op === "place_shape"))
@@ -1192,6 +1434,23 @@ export function shapeConflicts(
   }
 }
 
+/**
+ * Where a range of the checked text starts once the call's rewrites of that shape are written:
+ * edits that end before it shift it by how much they change the length.
+ */
+export function shiftedStart(
+  edits: readonly { start: number; length: number; text: string }[],
+  start: number,
+): number {
+  return edits.reduce(
+    (at, edit) =>
+      edit.start + edit.length <= start && edit.start < start
+        ? at + edit.text.length - edit.length
+        : at,
+    start,
+  );
+}
+
 export interface PlannedText {
   slideId: string;
   shape: LiveShape;
@@ -1202,11 +1461,13 @@ export interface PlannedText {
   after: string;
 }
 
-/** Each written shape's edits and its text after all of them. */
+/** Each rewritten shape's edits and its text after all of them. */
 export function plannedTexts(ops: readonly { op: string }[]): PlannedText[] {
   const byShape = new Map<string, PlannedText>();
   for (const op of ops.filter(isShapeDraftOp)) {
-    if (!TEXT_OPS.has(op.op)) continue;
+    const written = rewrites(op);
+    if (written === undefined || (written !== null && written.length === 0))
+      continue;
     const key = shapeKey(op.slideId, op.shape.id);
     const planned = byShape.get(key) ?? {
       slideId: op.slideId,

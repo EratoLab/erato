@@ -24,6 +24,7 @@ export const POWERPOINT_CHANGE_OPS = [
   "delete_slide",
   "move_slide",
   "change_layout",
+  "set_format",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -43,6 +44,13 @@ export const END = "end";
 
 const X_PLACES = ["left", "center", "right", "before", "after"] as const;
 const Y_PLACES = ["top", "middle", "bottom", "above", "below"] as const;
+export const ALIGNMENTS = ["left", "center", "right", "justify"] as const;
+export type PowerPointAlignment = (typeof ALIGNMENTS)[number];
+/** Indent levels as the reads give them; PowerPoint has nine. */
+export const MAX_INDENT_LEVEL = 9;
+const MAX_FONT_SIZE_PT = 400;
+const MAX_FONT_NAME_CHARACTERS = 64;
+const COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 export interface PowerPointCellChange {
   row: number;
@@ -72,6 +80,8 @@ export type PowerPointChange =
       paragraph: number;
       old: string;
       text: string;
+      /** The paragraph's new indent level; null keeps it. */
+      level: number | null;
     }
   | {
       op: "fill_placeholder";
@@ -119,7 +129,24 @@ export type PowerPointChange =
     }
   | { op: "delete_slide"; slideId: string }
   | { op: "move_slide"; slideId: string; afterSlideId: string }
-  | { op: "change_layout"; slideId: string; layoutId: string };
+  | { op: "change_layout"; slideId: string; layoutId: string }
+  | {
+      op: "set_format";
+      slideId: string;
+      shapeId: string;
+      /** One paragraph; null with find null formats the whole text. */
+      paragraph: number | null;
+      /** A phrase inside one paragraph, with occurrence as in replace_text. */
+      find: string | null;
+      occurrence: number | null;
+      font: string | null;
+      size: number | null;
+      color: string | null;
+      bold: boolean | null;
+      italic: boolean | null;
+      underline: boolean | null;
+      alignment: PowerPointAlignment | null;
+    };
 
 export type PowerPointChangeCode =
   | "unknown_field"
@@ -221,10 +248,18 @@ type FieldKind =
   | "idOrNull"
   | "newText"
   | "find"
+  | "findOrNull"
   | "old"
   | "index"
+  | "indexOrNull"
   | "occurrence"
+  | "levelOrNull"
   | "pointsOrNull"
+  | "sizeOrNull"
+  | "fontOrNull"
+  | "colorOrNull"
+  | "boolOrNull"
+  | "alignOrNull"
   | "xOrNull"
   | "yOrNull"
   | "paragraphs"
@@ -233,8 +268,16 @@ type FieldKind =
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
+  "findOrNull",
+  "indexOrNull",
   "occurrence",
+  "levelOrNull",
   "pointsOrNull",
+  "sizeOrNull",
+  "fontOrNull",
+  "colorOrNull",
+  "boolOrNull",
+  "alignOrNull",
   "xOrNull",
   "yOrNull",
 ]);
@@ -253,6 +296,7 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
     paragraph: "index",
     old: "old",
     text: "newText",
+    level: "levelOrNull",
   },
   fill_placeholder: { slideId: "id", shapeId: "id", paragraphs: "paragraphs" },
   place_shape: {
@@ -278,6 +322,20 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
   delete_slide: { slideId: "id" },
   move_slide: { slideId: "id", afterSlideId: "id" },
   change_layout: { slideId: "id", layoutId: "id" },
+  set_format: {
+    slideId: "id",
+    shapeId: "id",
+    paragraph: "indexOrNull",
+    find: "findOrNull",
+    occurrence: "occurrence",
+    font: "fontOrNull",
+    size: "sizeOrNull",
+    color: "colorOrNull",
+    bold: "boolOrNull",
+    italic: "boolOrNull",
+    underline: "boolOrNull",
+    alignment: "alignOrNull",
+  },
 };
 
 const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
@@ -362,6 +420,7 @@ function field(
     case "newText":
       return newText(value, path, issues);
     case "find":
+    case "findOrNull":
       if (value === "") {
         issues.add(path, "invalid", "find must not be empty.");
         return undefined;
@@ -372,13 +431,72 @@ function field(
       issues.add(path, "invalid", "old must be a string.");
       return undefined;
     case "index":
+    case "indexOrNull":
     case "occurrence": {
-      const min = kind === "index" ? 0 : 1;
+      const min = kind === "occurrence" ? 1 : 0;
       if (typeof value === "number" && Number.isInteger(value) && value >= min)
         return value;
       issues.add(path, "invalid", `Give an integer from ${min}.`);
       return undefined;
     }
+    case "levelOrNull":
+      if (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 0 &&
+        value <= MAX_INDENT_LEVEL
+      )
+        return value;
+      issues.add(
+        path,
+        "invalid",
+        `Give an indent level from 0 to ${MAX_INDENT_LEVEL} on the reads' scale, or null.`,
+      );
+      return undefined;
+    case "sizeOrNull":
+      if (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= 1 &&
+        value <= MAX_FONT_SIZE_PT
+      )
+        return value;
+      issues.add(
+        path,
+        "invalid",
+        `Give a font size from 1 to ${MAX_FONT_SIZE_PT} points, or null.`,
+      );
+      return undefined;
+    case "fontOrNull":
+      if (
+        typeof value === "string" &&
+        value.trim().length > 0 &&
+        value.length <= MAX_FONT_NAME_CHARACTERS
+      )
+        return value.trim();
+      issues.add(path, "invalid", "Give a font name, or null.");
+      return undefined;
+    case "colorOrNull":
+      if (typeof value === "string" && COLOR.test(value))
+        return value.toUpperCase();
+      issues.add(path, "invalid", 'Give a colour as "#RRGGBB", or null.');
+      return undefined;
+    case "boolOrNull":
+      if (typeof value === "boolean") return value;
+      issues.add(path, "invalid", "Give true, false or null.");
+      return undefined;
+    case "alignOrNull":
+      if (
+        typeof value === "string" &&
+        (ALIGNMENTS as readonly string[]).includes(value)
+      )
+        return value;
+      issues.add(
+        path,
+        "invalid",
+        `Give one of ${ALIGNMENTS.join(", ")}, or null.`,
+      );
+      return undefined;
     case "pointsOrNull":
       if (typeof value === "number" && Number.isFinite(value)) return value;
       issues.add(path, "invalid", "Give a number of points, or null.");

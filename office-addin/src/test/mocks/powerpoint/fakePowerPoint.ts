@@ -22,7 +22,7 @@ export interface FakeShape {
   table?: string[][];
   children?: FakeShape[];
   /** One entry per paragraph of `text`. */
-  paragraphs?: { level: number; bullet?: string }[];
+  paragraphs?: { level: number; bullet?: string; align?: string }[];
   z?: number;
   rotation?: number;
   visible?: boolean;
@@ -45,7 +45,11 @@ export interface FakeShape {
   rangeDrift?: number;
   /** The text's font size; 18 where not given. */
   fontSize?: number;
+  /** Per character of `text`, the font properties a write set; made on the first such write. */
+  chars?: Partial<Record<FontKey, unknown>>[];
 }
+
+type FontKey = "bold" | "italic" | "underline" | "name" | "size" | "color";
 
 export interface FakeLayout {
   id: string;
@@ -139,7 +143,8 @@ export type FakeWriteKind =
   | "box"
   | "cell"
   | "autosize"
-  | "font";
+  | "font"
+  | "paragraph";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -184,6 +189,15 @@ export interface FakePowerPointHost {
   boxWrites: { shapeId: string; side: string; value: number }[];
   cellWrites: { shapeId: string; row: number; column: number; text: string }[];
   fontSizeWrites: { shapeId: string; size: number }[];
+  /** Font properties set on a range, size included. */
+  fontWrites: {
+    shapeId: string;
+    start: number;
+    length: number;
+    key: string;
+    value: unknown;
+  }[];
+  paragraphWrites: { shapeId: string; key: string; value: unknown }[];
   /** The kinds of write each sync applied, a failed one's included: one entry per undo step. */
   writeSyncs: FakeWriteKind[][];
   /** Lets a hung sync go on as if PowerPoint had answered late. */
@@ -316,6 +330,8 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     boxWrites: [],
     cellWrites: [],
     fontSizeWrites: [],
+    fontWrites: [],
+    paragraphWrites: [],
     writeSyncs: [],
     releaseHang: () => {},
   };
@@ -359,25 +375,85 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     const hasTextFrame =
       TEXT_TYPES.has(spec.type) && !(spec.holds && !TEXT_TYPES.has(spec.holds));
     const current = () => spec.text ?? "";
-    const raw = current();
     const paragraphAt = (start: number) =>
-      raw.slice(0, start).split(/\r\n|\r|\n/).length - 1;
+      current()
+        .slice(0, start)
+        .split(/\r\n|\r|\n/).length - 1;
     /** Office.js applies queued writes in order, each on the text the earlier ones left. */
     const write = (start: number, length: number) => (value: unknown) => {
       if (spec.writeFails) fail("text write refused");
       queueWrite("text", () => {
         const text = current();
-        spec.text = `${text.slice(0, start)}${String(value)}${text.slice(start + length)}`;
-        host.textWrites.push({ shapeId: spec.id, text: String(value) });
+        const written = String(value);
+        spec.text = `${text.slice(0, start)}${written}${text.slice(start + length)}`;
+        // Measured on Windows: written text takes the look of its range's start.
+        if (spec.chars) {
+          const look = spec.chars[start] ?? {};
+          spec.chars.splice(
+            start,
+            length,
+            ...Array.from(written, () => ({ ...look })),
+          );
+        }
+        host.textWrites.push({ shapeId: spec.id, text: written });
       });
     };
+    const FONT_DEFAULTS: Record<FontKey, () => unknown> = {
+      bold: () => false,
+      italic: () => false,
+      underline: () => "None",
+      name: () => "Aptos",
+      size: () => spec.fontSize ?? 18,
+      color: () => "#1F2A44",
+    };
+    const paragraphsIn = (start: number, length: number) => {
+      const first = paragraphAt(start);
+      const last = paragraphAt(start + Math.max(0, length - 1));
+      return Array.from({ length: last - first + 1 }, (_, k) => first + k);
+    };
     const range = (start: number, length: number): Fake => {
-      const format = spec.paragraphs?.[paragraphAt(start)] ?? { level: 1 };
-      const whole = start === 0 && length === raw.length;
+      const whole = start === 0 && length === current().length;
       const mixed = (spec.formatBreaks ?? []).some(
         (at) => at > start && at < start + length,
       );
-      const plain = (value: unknown) => () => (mixed ? null : value);
+      const fontValue = (key: FontKey) => () => {
+        if (mixed) return null;
+        const values = new Set(
+          Array.from(
+            { length: Math.max(1, length) },
+            (_, k) => spec.chars?.[start + k]?.[key] ?? FONT_DEFAULTS[key](),
+          ),
+        );
+        return values.size === 1 ? [...values][0] : null;
+      };
+      const setFont = (key: FontKey) => (value: unknown) => {
+        host.fontWrites.push({ shapeId: spec.id, start, length, key, value });
+        if (key === "size")
+          host.fontSizeWrites.push({ shapeId: spec.id, size: Number(value) });
+        queueWrite("font", () => {
+          if (key === "size" && whole && !spec.chars) {
+            spec.fontSize = Number(value);
+            return;
+          }
+          spec.chars ??= Array.from(current(), () => ({}));
+          for (let k = start; k < start + length; k++)
+            spec.chars[k] = { ...spec.chars[k], [key]: value };
+        });
+      };
+      const paragraphFormat = (index: number) =>
+        spec.paragraphs?.[index] ?? { level: 1 };
+      const setParagraph =
+        (key: "level" | "align", name: string) => (value: unknown) => {
+          host.paragraphWrites.push({ shapeId: spec.id, key: name, value });
+          queueWrite("paragraph", () => {
+            spec.paragraphs ??= [];
+            for (const index of paragraphsIn(start, length))
+              spec.paragraphs[index] = {
+                ...paragraphFormat(index),
+                [key]: value,
+              };
+          });
+        };
       return fake(
         state,
         {
@@ -390,24 +466,21 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           font: fake(
             state,
             {
-              bold: plain(false),
-              italic: plain(false),
-              underline: plain("None"),
-              name: plain("Aptos"),
-              size: () => (mixed ? null : (spec.fontSize ?? 18)),
-              color: plain("#1F2A44"),
+              bold: fontValue("bold"),
+              italic: fontValue("italic"),
+              underline: fontValue("underline"),
+              name: fontValue("name"),
+              size: fontValue("size"),
+              color: fontValue("color"),
             },
             {},
             {
-              size: (value) => {
-                host.fontSizeWrites.push({
-                  shapeId: spec.id,
-                  size: Number(value),
-                });
-                queueWrite("font", () => {
-                  spec.fontSize = Number(value);
-                });
-              },
+              bold: setFont("bold"),
+              italic: setFont("italic"),
+              underline: setFont("underline"),
+              name: setFont("name"),
+              size: setFont("size"),
+              color: setFont("color"),
             },
           ),
           hyperlinks: {
@@ -428,14 +501,22 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           },
           paragraphFormat: fake(
             state,
-            { indentLevel: () => format.level },
+            {
+              indentLevel: () => paragraphFormat(paragraphAt(start)).level,
+              horizontalAlignment: () =>
+                paragraphFormat(paragraphAt(start)).align ?? "Left",
+            },
             {
               bulletFormat: fake(
                 state,
                 {
-                  visible: () => !!format.bullet,
-                  type: () => (format.bullet ? "Unnumbered" : "None"),
-                  style: () => format.bullet ?? "Unsupported",
+                  visible: () => !!paragraphFormat(paragraphAt(start)).bullet,
+                  type: () =>
+                    paragraphFormat(paragraphAt(start)).bullet
+                      ? "Unnumbered"
+                      : "None",
+                  style: () =>
+                    paragraphFormat(paragraphAt(start)).bullet ?? "Unsupported",
                 },
                 {},
                 {
@@ -444,6 +525,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
                   },
                 },
               ),
+            },
+            {
+              indentLevel: setParagraph("level", "indentLevel"),
+              horizontalAlignment: setParagraph("align", "horizontalAlignment"),
             },
           ),
         },
@@ -454,10 +539,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       fake(
         state,
         {
-          hasText: () => raw.length > 0,
+          hasText: () => current().length > 0,
           autoSizeSetting: () => spec.autoSize ?? "AutoSizeNone",
         },
-        { textRange: range(0, raw.length) },
+        { textRange: range(0, current().length) },
         {
           autoSizeSetting: (value) => {
             host.autoSizeSets.push({ shapeId: spec.id, value: String(value) });
@@ -550,7 +635,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           // Documented: null only for an empty placeholder.
           return fake(state, {
             type: () => spec.role ?? "Body",
-            containedType: () => spec.holds ?? (raw ? "TextBox" : null),
+            containedType: () => spec.holds ?? (current() ? "TextBox" : null),
           });
         },
         getTable: () => {

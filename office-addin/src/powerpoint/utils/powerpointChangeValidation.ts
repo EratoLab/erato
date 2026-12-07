@@ -400,6 +400,7 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "fill_placeholder":
     case "place_shape":
     case "edit_table":
+    case "set_format":
       return null;
   }
 }

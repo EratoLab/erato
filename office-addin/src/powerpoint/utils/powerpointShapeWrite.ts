@@ -11,6 +11,7 @@ import {
   newOverlap,
   plannedTexts,
   shapeKey,
+  shiftedStart,
   zonesOf,
 } from "./powerpointShapeChanges";
 import {
@@ -24,9 +25,14 @@ import type {
   PowerPointSlideChecks,
   PowerPointSlideReport,
 } from "./powerpointChangeWrite";
+import type { PowerPointAlignment } from "./powerpointChanges";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type { ShapeRead } from "./powerpointLayouts";
-import type { ShapeDraftOp } from "./powerpointShapeChanges";
+import type {
+  FontWrite,
+  PlannedText,
+  ShapeDraftOp,
+} from "./powerpointShapeChanges";
 
 const SAME_BOX_PT = 1;
 const GROWN_PT = 0.5;
@@ -96,6 +102,35 @@ export async function recheckShapes(
   const planned = plannedTexts(draft.ops).filter((item) =>
     targets.proxies.has(shapeKey(item.slideId, item.shape.id)),
   );
+  const rewritten = new Set(
+    planned.map((item) => shapeKey(item.slideId, item.shape.id)),
+  );
+  // Formats and levels go by offsets into the checked text, so that text must be unchanged too.
+  const offsetOnly = [
+    ...new Map(
+      ops
+        .filter(
+          (op) =>
+            (op.op === "set_format" || op.op === "set_paragraph") &&
+            targets.proxies.has(opKey(op)) &&
+            !rewritten.has(opKey(op)),
+        )
+        .map((op) => [opKey(op), op] as const),
+    ).values(),
+  ];
+  const unchanged = await readEach(context, offsetOnly, (op) => {
+    const frame = targets.proxies
+      .get(opKey(op))!
+      .getTextFrameOrNullObject()
+      .load("autoSizeSetting");
+    const range = frame.textRange.load("text");
+    return () => ({ raw: range.text, autoSize: frame.autoSizeSetting });
+  });
+  offsetOnly.forEach((op, i) => {
+    const read = unchanged[i];
+    if (failed(read) || read.raw !== op.shape.raw) changed(op);
+    else targets.autoSize.set(opKey(op), read.autoSize);
+  });
   const proxyOf = (item: { slideId: string; shape: { id: string } }) =>
     targets.proxies.get(shapeKey(item.slideId, item.shape.id))!;
   const texts = await readEach(context, planned, (item) => {
@@ -169,12 +204,63 @@ export async function recheckShapes(
   return { leftOut: [...leftOut], targets };
 }
 
-/** Text from the highest start down, then boxes, then cells; returns the commands queued. */
-export function queueShapeWrites(
+const UNDERLINE = { true: "Single", false: "None" } as const;
+const ALIGNMENT: Record<PowerPointAlignment, string> = {
+  left: "Left",
+  center: "Center",
+  right: "Right",
+  justify: "Justify",
+};
+
+/**
+ * Levels and formats on the offsets as checked, before any rewrite: a rewrite keeps the level and
+ * the look of its range's start, so the order loses neither.
+ */
+function queueInPlace(
   draft: PowerPointAcceptedChange,
   targets: ShapeTargets,
 ): number {
   let queued = 0;
+  for (const op of shapeOps(draft)) {
+    const proxy = targets.proxies.get(opKey(op));
+    if (!proxy) continue;
+    const range = (span: { start: number; length: number }) =>
+      proxy.textFrame.textRange.getSubstring(span.start, span.length);
+    if (op.op === "set_paragraph" && op.level !== null) {
+      range(op).paragraphFormat.indentLevel = op.level;
+      queued += 1;
+    }
+    if (op.op !== "set_format") continue;
+    const font = range(op).font;
+    const { name, size, color, bold, italic, underline } = op.font;
+    if (name !== undefined) font.name = name;
+    if (size !== undefined) font.size = size;
+    if (color !== undefined) font.color = color;
+    if (bold !== undefined) font.bold = bold;
+    if (italic !== undefined) font.italic = italic;
+    if (underline !== undefined)
+      font.underline = UNDERLINE[
+        `${underline}`
+      ];
+    if (op.alignment !== null)
+      for (const paragraph of op.paragraphs)
+        range(paragraph).paragraphFormat.horizontalAlignment = ALIGNMENT[
+          op.alignment
+        ] as PowerPoint.ParagraphHorizontalAlignment;
+    queued += 1;
+  }
+  return queued;
+}
+
+/**
+ * Levels and formats, then text from the highest start down, then boxes, then cells; returns the
+ * commands queued.
+ */
+export function queueShapeWrites(
+  draft: PowerPointAcceptedChange,
+  targets: ShapeTargets,
+): number {
+  let queued = queueInPlace(draft, targets);
   for (const item of plannedTexts(draft.ops)) {
     const proxy = targets.proxies.get(shapeKey(item.slideId, item.shape.id));
     if (!proxy) continue;
@@ -217,8 +303,18 @@ export function queueAutoFit(
   targets: ShapeTargets,
 ): number {
   let queued = 0;
-  for (const item of plannedTexts(draft.ops)) {
-    const key = shapeKey(item.slideId, item.shape.id);
+  const keys = new Set([
+    ...plannedTexts(draft.ops).map((item) =>
+      shapeKey(item.slideId, item.shape.id),
+    ),
+    ...shapeOps(draft).flatMap((op) =>
+      op.op === "set_format" &&
+      (op.font.size !== undefined || op.font.name !== undefined)
+        ? [opKey(op)]
+        : [],
+    ),
+  ]);
+  for (const key of keys) {
     const proxy = targets.proxies.get(key);
     if (!proxy || targets.autoSize.get(key) !== GROW_TO_FIT) continue;
     proxy.getTextFrameOrNullObject().autoSizeSetting = GROW_TO_FIT;
@@ -310,6 +406,7 @@ export async function verifyShapes(
         `${where(item.slideId)}: text of “${item.shape.name}” not as intended`,
       );
   });
+  await verifyInPlace(context, ops, planned, after, where, out);
 
   for (const op of ops) {
     if (op.op !== "place_shape") continue;
@@ -382,6 +479,85 @@ export async function verifyShapes(
     });
   });
   return out;
+}
+
+const sameFont = (want: FontWrite, got: Record<string, unknown>) =>
+  (want.name === undefined || got.name === want.name) &&
+  (want.size === undefined ||
+    (typeof got.size === "number" && Math.abs(got.size - want.size) < 0.05)) &&
+  (want.color === undefined ||
+    (typeof got.color === "string" &&
+      got.color.toUpperCase() === want.color)) &&
+  (want.bold === undefined || got.bold === want.bold) &&
+  (want.italic === undefined || got.italic === want.italic) &&
+  (want.underline === undefined ||
+    (want.underline
+      ? typeof got.underline === "string" && got.underline !== "None"
+      : got.underline === "None"));
+
+/** R3 for levels and formats: read back where the call's rewrites moved them. */
+async function verifyInPlace(
+  context: PowerPoint.RequestContext,
+  ops: readonly ShapeDraftOp[],
+  planned: readonly PlannedText[],
+  after: ReadonlyMap<string, ShapeRead>,
+  where: (slideId: string) => string,
+  out: ShapeVerification,
+) {
+  const checked = ops.flatMap((op) =>
+    after.has(opKey(op)) &&
+    (op.op === "set_format" || (op.op === "set_paragraph" && op.level !== null))
+      ? [op]
+      : [],
+  );
+  const reads = await readEach(context, checked, (op) => {
+    const edits =
+      planned.find(
+        (item) => item.slideId === op.slideId && item.shape.id === op.shape.id,
+      )?.edits ?? [];
+    const text = after
+      .get(opKey(op))!
+      .proxy.getTextFrameOrNullObject().textRange;
+    const at = (
+      span: { start: number; length: number },
+      length = span.length,
+    ) => text.getSubstring(shiftedStart(edits, span.start), length);
+    if (op.op === "set_paragraph") {
+      const format = at(
+        op,
+        op.rewrite ? op.text.length : op.length,
+      ).paragraphFormat.load("indentLevel");
+      return () => format.indentLevel === op.level;
+    }
+    const font = at(op).font.load("name,size,color,bold,italic,underline");
+    const aligned =
+      op.alignment === null
+        ? []
+        : op.paragraphs.map((span) =>
+            at(span).paragraphFormat.load("horizontalAlignment"),
+          );
+    return () =>
+      sameFont(op.font, {
+        name: font.name,
+        size: font.size,
+        color: font.color,
+        bold: font.bold,
+        italic: font.italic,
+        underline: font.underline,
+      }) &&
+      aligned.every(
+        (format) =>
+          format.horizontalAlignment === ALIGNMENT[op.alignment ?? "left"],
+      );
+  });
+  checked.forEach((op, i) => {
+    const what =
+      op.op === "set_paragraph"
+        ? `indent level of a paragraph of “${op.shape.name}”`
+        : `format of “${op.shape.name}”`;
+    if (reads[i] === true) out.changed.push(`${where(op.slideId)}: ${what}`);
+    else out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
+  });
 }
 
 function editedChecks(
@@ -465,8 +641,20 @@ function editedChecks(
         !announced.has(`${other.id}|${id}`);
     }
     const key = shapeKey(slideId, id);
+    const grown =
+      targets.autoSize.get(key) === GROW_TO_FIT &&
+      shape.box.height > was.height + GROWN_PT;
+    const restyled = ops.some(
+      (op) =>
+        op.shape.id === id &&
+        op.op === "set_format" &&
+        (op.font.size !== undefined || op.font.name !== undefined),
+    );
     const text = textAfter.get(key);
-    if (text === undefined) continue;
+    if (text === undefined) {
+      if (restyled && !grown) checks.fitUnchecked.push(shape.name);
+      continue;
+    }
     if (shape.shapeType === "Placeholder" && text === "") {
       checks.emptyPlaceholders.push({
         id,
@@ -480,10 +668,10 @@ function editedChecks(
     }
     const raw = ops.find((op) => op.shape.id === id)?.shape.raw ?? "";
     // A grow-to-fit box counts as fitted only once it measurably grew: the re-set is unmeasured on Mac.
-    const grew =
-      targets.autoSize.get(key) === GROW_TO_FIT &&
-      shape.box.height > was.height + GROWN_PT;
-    if (!grew && text.length > normalizePowerPointText(raw).length)
+    if (
+      !grown &&
+      (restyled || text.length > normalizePowerPointText(raw).length)
+    )
       checks.fitUnchecked.push(shape.name);
   }
   for (const list of [
