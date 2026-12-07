@@ -375,6 +375,7 @@ export function buildPptx(
     masters = [],
     slideSize,
     sections,
+    stored = false,
   }: {
     mediaBytes?: number;
     masters?: FixtureMaster[];
@@ -382,6 +383,8 @@ export function buildPptx(
     slideSize?: { width: number; height: number };
     /** Written as PowerPoint 2010's p14:sectionLst in presentation.xml. */
     sections?: { name: string; sldIds: number[] }[];
+    /** Parts stored without compression, so reading them needs no inflate outside fake timers. */
+    stored?: boolean;
   } = {},
 ): Uint8Array {
   const zip = CFB.utils.cfb_new();
@@ -569,7 +572,7 @@ export function buildPptx(
     CFB.write(zip, {
       type: "array",
       fileType: "zip",
-      compression: true,
+      compression: !stored,
     }) as number[],
   );
 }

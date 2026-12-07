@@ -808,10 +808,17 @@ describe("snapshot and versions", () => {
     POWERPOINT_FILE_LIMITS.sliceBytes = 4096;
     POWERPOINT_FILE_LIMITS.fileDeadlineMs = 600;
     DECK_READ_LIMITS.fileMarginMs = 50;
-    const deck = buildDeck(slides, {
-      sections: [{ name: "All", sldIds: slides.map((spec) => spec.sldId) }],
-    });
-    deck.file!.hangSlice = Math.floor(deck.file!.bytes.length / 4096 / 2);
+    const sections = [
+      { name: "All", sldIds: slides.map((spec) => spec.sldId) },
+    ];
+    const deck = buildDeck(slides, { sections });
+    // Stored, not deflated: the platform's inflate runs outside the fake timers, so on a slow
+    // machine no slide would be parsed before the fake deadline.
+    deck.file = {
+      bytes: buildPptx(slides.map(fileSlide), { sections, stored: true }),
+      hangSlice: 0,
+    };
+    deck.file.hangSlice = Math.floor(deck.file.bytes.length / 4096 / 2);
     install(deck);
     // Timers of the same expiry fire in the order they were set, as in a browser: the file's own
     // timeout before the slice's.
