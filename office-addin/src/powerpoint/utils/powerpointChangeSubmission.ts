@@ -28,6 +28,11 @@ import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
 import { powerpointEvenOut } from "./powerpointLimits";
 import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
 import {
+  checkRoundTrips,
+  isRoundTripDraft,
+  resolveReplacedSlides,
+} from "./powerpointRoundTrip";
+import {
   GROW_TO_FIT,
   isShapeChange,
   readEditTargets,
@@ -38,6 +43,7 @@ import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { CardNote } from "./powerpointApprovalPreview";
 import type {
+  ChartNotWritten,
   DeckFileLayout,
   DeckState,
   DraftOp,
@@ -54,6 +60,7 @@ import type { EvenGroup } from "./powerpointEvenOut";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { RoundTripSlideCheck } from "./powerpointRoundTrip";
 import type { EditTargets } from "./powerpointShapeChanges";
 import type {
   ClientToolCallContext,
@@ -95,7 +102,37 @@ export function powerpointModelWarning(
       return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
     case "keep_out":
       return `Slide ${position}: “${warning.shape}” will reach into the layout's ${warning.zone} area.`;
+    case "copy_risk":
+      return `Slide ${position}: ${[warning.comments ? "its comments" : "", warning.notes ? "its speaker notes" : ""].filter(Boolean).join(" and ")} may not come along to the updated copy; the export does not show them.`;
+    case "notes_format":
+      return `Slide ${position}: the mixed formatting of the speaker notes becomes one style.`;
+    case "round_trip_unavailable":
+      return `Slide ${position}: PowerPoint did not hand over the slide's export, so its notes, chart data or hidden state are flagged, not written.`;
+    case "chart_not_written":
+      return `Slide ${position}: the data of “${warning.shape}” is flagged, not written: ${CHART_REASONS[warning.reason]}.`;
   }
+}
+
+const CHART_REASONS: Record<ChartNotWritten, string> = {
+  linked: "it comes from a workbook outside the presentation",
+  chart_type:
+    "PowerPoint keeps it out of reach (waterfall, funnel, treemap, sunburst, histogram, box, map and PivotCharts)",
+  formulas: "formulas in the chart's data sheet calculate it",
+  layout: "its data sheet is laid out in a way the pane cannot write",
+};
+
+/** Slide ids in `changes` and `flags` that a round trip replaced, swapped for the copies' ids. */
+function withCurrentIds<T extends object>(
+  items: readonly T[],
+  ids: ReadonlyMap<string, string>,
+): T[] {
+  return items.map((item) => {
+    const out = { ...item } as Record<string, unknown>;
+    for (const key of ["slideId", "afterSlideId"])
+      if (typeof out[key] === "string" && ids.has(out[key]))
+        out[key] = ids.get(out[key]);
+    return out as T;
+  });
 }
 
 const reject = (
@@ -152,6 +189,21 @@ async function readDeckFileLayouts(
   } catch {
     return new Map();
   }
+}
+
+/** The slides a round trip replaces with an updated copy. */
+function copiesNote(
+  ops: readonly DraftOp[],
+  positions: ReadonlyMap<string, number>,
+): CardNote[] {
+  const slides = [
+    ...new Set(
+      ops.flatMap((op) =>
+        isRoundTripDraft(op) ? [positions.get(op.slideId) ?? 0] : [],
+      ),
+    ),
+  ].sort((a, b) => a - b);
+  return slides.length > 0 ? [{ kind: "copies", slides }] : [];
 }
 
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
@@ -301,7 +353,8 @@ export function createPowerPointSubmissionExecutor({
       );
     const parsed = parsePowerPointChanges(input);
     if (!parsed.ok) return reject(parsed.issues);
-    const { changes, intent, flags: flagInputs } = parsed;
+    const { intent } = parsed;
+    let { changes, flags: flagInputs } = parsed;
     // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
       changes.flatMap((change) =>
@@ -315,7 +368,28 @@ export function createPowerPointSubmissionExecutor({
     );
     let deck: DeckState;
     try {
+      // An id read before a round trip replaced its slide names the copy now.
+      const named = [...changes, ...flagInputs].flatMap((item) =>
+        (["slideId", "afterSlideId"] as const).flatMap((key) => {
+          const value = (item as Record<string, unknown>)[key];
+          return typeof value === "string" ? [value] : [];
+        }),
+      );
       deck = await readDeckState(titled);
+      const present = new Set(deck.slides.map((slide) => slide.id));
+      const gone = named.filter(
+        (id) => id !== "start" && id !== "end" && !present.has(id),
+      );
+      if (gone.length > 0) {
+        const current = await resolveReplacedSlides(gone);
+        if (current.size > 0) {
+          changes = withCurrentIds(changes, current);
+          flagInputs = withCurrentIds(flagInputs, current);
+          for (const [from, to] of current)
+            if (titled.has(from)) titled.add(to);
+          deck = await readDeckState(titled);
+        }
+      }
     } catch {
       return terminal(
         "presentation_unreadable",
@@ -397,6 +471,19 @@ export function createPowerPointSubmissionExecutor({
     }
     if (context.signal?.aborted) return { ok: false, error: "Stopped." };
 
+    let roundTrips = new Map<string, RoundTripSlideCheck>();
+    if (support.roundTrip)
+      try {
+        roundTrips = await checkRoundTrips(
+          changes,
+          new Set(deck.slides.map((slide) => slide.id)),
+          deadline,
+        );
+      } catch {
+        // Every slide without its dry run turns its changes into flags.
+      }
+    if (context.signal?.aborted) return { ok: false, error: "Stopped." };
+
     const keepsOwnLayouts = changes.some(
       (change) =>
         change.op === "insert_slides" && change.applyLayoutId === null,
@@ -412,6 +499,11 @@ export function createPowerPointSubmissionExecutor({
       deckFile: keepsOwnLayouts
         ? await readDeckFileLayouts(support, deck, deadline)
         : new Map(),
+      roundTrips,
+      roundTrip: {
+        supported: support.roundTrip,
+        exportKeepsNotes: support.exportKeepsNotes,
+      },
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides, flags } = validated;
@@ -461,11 +553,23 @@ export function createPowerPointSubmissionExecutor({
     const positions = new Map(before.map((id, i) => [id, i + 1]));
     const flagged = flagWarning(flags);
     const modelWarnings: string[] = flagged ? [flagged] : [];
-    for (const warning of warnings) {
-      const text = powerpointModelWarning(
-        warning,
-        positions.get(warning.slideId) ?? 0,
-      );
+    const patchNotes = [...roundTrips].flatMap(([slideId, check]) =>
+      ops.some((op) => isRoundTripDraft(op) && op.slideId === slideId)
+        ? [...check.tries.values()].flatMap((tried) =>
+            tried.ok
+              ? tried.warnings.map(
+                  (text) => `Slide ${positions.get(slideId) ?? 0}: ${text}`,
+                )
+              : [],
+          )
+        : [],
+    );
+    for (const text of [
+      ...warnings.map((warning) =>
+        powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
+      ),
+      ...new Set(patchNotes),
+    ]) {
       if (jsonBytes([...modelWarnings, text]) > MAX_WARNING_BYTES) break;
       modelWarnings.push(text);
     }
@@ -480,6 +584,7 @@ export function createPowerPointSubmissionExecutor({
       presentationName: presentationName(),
       mac: mac(),
       notes: [
+        ...copiesNote(ops, positions),
         ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
         ...fitNotes(ops, evenOut, positions),
       ],

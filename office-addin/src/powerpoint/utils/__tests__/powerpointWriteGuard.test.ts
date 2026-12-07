@@ -24,7 +24,10 @@ import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmissio
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import { readPowerPointSlide } from "../powerpointReads";
-import { POWERPOINT_NOT_WRITABLE } from "../powerpointWriteGuard";
+import {
+  POWERPOINT_NOT_WRITABLE,
+  powerpointNotWritable,
+} from "../powerpointWriteGuard";
 
 import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { PowerPointApplyResult } from "../powerpointChangeWrite";
@@ -358,9 +361,13 @@ describe("PowerPoint write guard", () => {
       slideId: S2,
       startShape: null,
     });
-    expect(
-      (written as { result: { notWritable: string[] } }).result.notWritable,
-    ).toEqual(POWERPOINT_NOT_WRITABLE);
+    const notWritable = (written as { result: { notWritable: string[] } })
+      .result.notWritable;
+    expect(notWritable).toEqual(powerpointNotWritable(MAC));
+    expect(notWritable).not.toContain("speaker notes");
+    expect(powerpointNotWritable({ roundTrip: false })).toEqual(
+      POWERPOINT_NOT_WRITABLE,
+    );
     const web = await readPowerPointSlide(WEB, {
       slideId: S2,
       startShape: null,

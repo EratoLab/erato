@@ -1580,6 +1580,56 @@ msgstr "„{name}“ auf Folie {position} in den Vordergrund bringen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.axisTitles"
+msgstr "Achsentitel"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.categories"
+msgstr "Kategorien"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.categoryCount"
+msgstr "Kategorien ({from} → {to})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.labels"
+msgstr "Datenbeschriftungen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.names"
+msgstr "Namen der Datenreihen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.newSeries"
+msgstr "eine neue Datenreihe „{name}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.noTitle"
+msgstr "kein Titel"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.title"
+msgstr "Titel „{title}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.values"
+msgstr "Werte von {names}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chartData"
+msgstr "auf Folie {position} „{name}“ ändern: {parts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.clearAltText"
 msgstr "auf Folie {position} den Alternativtext von „{name}“ leeren"
 
@@ -1746,6 +1796,11 @@ msgid "officeAddin.powerpoint.changes.formatText"
 msgstr "auf Folie {position} „{text}“ formatieren: {looks}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.hideSlide"
+msgstr "Folie {position} in der Bildschirmpräsentation ausblenden"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertMany"
@@ -1845,6 +1900,11 @@ msgstr "auf Folie {position} „{name}“ als nicht dekorativ markieren"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.copies"
+msgstr "{count, plural, one {Folie {slides} wird durch eine aktualisierte Kopie ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.} other {Die Folien {slides} werden durch aktualisierte Kopien ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenDeckSublines"
 msgstr "{count, plural, one {Die Unterzeile von Folie {slides} wird angeglichen.} other {Die Unterzeilen der Folien {slides} werden angeglichen.}}"
 
@@ -1920,6 +1980,11 @@ msgstr "{placed}, gedreht auf {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeNotes"
+msgstr "die Sprechernotizen von Folie {position} entfernen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "auf Folie {position} „{from}“ entfernen"
 
@@ -1971,6 +2036,11 @@ msgstr "„{name}“ auf Folie {position} in den Hintergrund senden"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.setNotes"
+msgstr "die Sprechernotizen von Folie {position} auf „{text}“ setzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "auf Folie {position} die Zelle in Zeile {row}, Spalte {column} von „{name}“ in {rows} × {columns} Zellen teilen"
 
@@ -2012,8 +2082,48 @@ msgstr "{steps, plural, one {Zum Rückgängigmachen: auf die Folie klicken, dann
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unhideSlide"
+msgstr "Folie {position} in der Bildschirmpräsentation wieder einblenden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.unlink"
 msgstr "auf Folie {position} den Link von „{what}“ entfernen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartFormulas"
+msgstr "Folie {position}: Formeln im Datenblatt von „{shape}“ berechnen seine Werte, daher werden sie von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartLayout"
+msgstr "Folie {position}: Die Daten von „{shape}“ sind so angelegt, dass der Bereich sie nicht schreiben kann, daher werden sie von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartLinked"
+msgstr "Folie {position}: „{shape}“ bezieht seine Daten aus einer Arbeitsmappe außerhalb der Präsentation, daher werden sie von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartType"
+msgstr "Folie {position}: PowerPoint gibt die Daten von „{shape}“ für den Bereich nicht frei, daher werden sie von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
+msgstr "Folie {position}: Ihre Kommentare und Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
+msgstr "Folie {position}: Kommentare darauf kommen möglicherweise nicht mit in die Kopie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
+msgstr "Folie {position}: Ihre Sprechernotizen kommen möglicherweise nicht mit in die Kopie."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2052,6 +2162,11 @@ msgstr "Folie {position}: Die gemischte Formatierung im geänderten Text von „
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.notesFormat"
+msgstr "Folie {position}: Die gemischte Formatierung der Sprechernotizen wird zu einem einheitlichen Format."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.overlap"
 msgstr "Folie {position}: „{shape}“ wird „{other}“ überlappen."
 
@@ -2059,6 +2174,11 @@ msgstr "Folie {position}: „{shape}“ wird „{other}“ überlappen."
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
 msgstr "Folie {position}: Sprechernotizen, Kommentare, Animationen, Übergänge und der Ausgeblendet-Status der alten Folie können verloren gehen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripUnavailable"
+msgstr "Folie {position}: PowerPoint hat die Folie nicht übergeben, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/powerpointPresentationChip.tsx

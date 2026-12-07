@@ -72,6 +72,12 @@ export interface PowerPointReadSupport {
    */
   writes: boolean;
   /**
+   * Speaker notes, chart data and the hidden state, which no Office.js API writes: the pane exports
+   * the slide, changes the file and inserts it in place of the original (tags 1.3, export 1.8).
+   * Windows and Mac, with the writes; the web and the basic tier keep them as flags.
+   */
+  roundTrip: boolean;
+  /**
    * powerpoint_template_file: PowerPoint for Windows and Mac, where the pane writes and reads the
    * whole file. Not on the web, where a user would insert the slides by hand after a slow file read.
    */
@@ -126,6 +132,7 @@ export function powerpointReadSupport(
     slideSize: full,
     slidePicture: full,
     writes: full && (platform === "PC" || platform === "Mac"),
+    roundTrip: full && (platform === "PC" || platform === "Mac"),
     templateFile: full && fileApi && (platform === "PC" || platform === "Mac"),
   };
 }

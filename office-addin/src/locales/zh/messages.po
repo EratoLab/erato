@@ -1306,6 +1306,56 @@ msgstr "将第 {position} 张幻灯片上的“{name}”置于顶层"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.axisTitles"
+msgstr "坐标轴标题"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.categories"
+msgstr "类别"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.categoryCount"
+msgstr "类别（{from} → {to}）"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.labels"
+msgstr "数据标签"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.names"
+msgstr "系列名称"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.newSeries"
+msgstr "新系列“{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.noTitle"
+msgstr "无标题"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.title"
+msgstr "标题“{title}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.values"
+msgstr "{names} 的值"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chartData"
+msgstr "在第 {position} 张幻灯片上更改“{name}”：{parts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.clearAltText"
 msgstr "清除第 {position} 张幻灯片上“{name}”的替代文字"
 
@@ -1472,6 +1522,11 @@ msgid "officeAddin.powerpoint.changes.formatText"
 msgstr "设置第 {position} 张幻灯片上“{text}”的格式：{looks}"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.hideSlide"
+msgstr "在放映中隐藏第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.insertMany"
@@ -1571,6 +1626,11 @@ msgstr "将第 {position} 张幻灯片上的“{name}”标记为非装饰性"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.copies"
+msgstr "{count, plural, one {第 {slides} 张幻灯片将被更新后的副本替换，因为 PowerPoint 只能以这种方式更改演讲者备注、图表数据和隐藏状态。} other {第 {slides} 张幻灯片将被更新后的副本替换，因为 PowerPoint 只能以这种方式更改演讲者备注、图表数据和隐藏状态。}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenDeckSublines"
 msgstr "{count, plural, other {幻灯片 {slides} 的副标题将随之调整。}}"
 
@@ -1646,6 +1706,11 @@ msgstr "{placed}，旋转到 {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeNotes"
+msgstr "删除第 {position} 张幻灯片的演讲者备注"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "删除第 {position} 张幻灯片上的“{from}”"
 
@@ -1697,6 +1762,11 @@ msgstr "将第 {position} 张幻灯片上的“{name}”置于底层"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.setNotes"
+msgstr "将第 {position} 张幻灯片的演讲者备注设为“{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "将第 {position} 张幻灯片上“{name}”第 {row} 行第 {column} 列的单元格拆分为 {rows} × {columns} 个单元格"
 
@@ -1738,8 +1808,48 @@ msgstr "{steps, plural, other {要撤销这些更改，请先单击幻灯片，�
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unhideSlide"
+msgstr "在放映中重新显示第 {position} 张幻灯片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.unlink"
 msgstr "移除第 {position} 张幻灯片上“{what}”的链接"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartFormulas"
+msgstr "第 {position} 张幻灯片：“{shape}”的值由其数据表中的公式计算，因此不会从此处更改。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartLayout"
+msgstr "第 {position} 张幻灯片：“{shape}”的数据排列方式无法从窗格写入，因此不会从此处更改。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartLinked"
+msgstr "第 {position} 张幻灯片：“{shape}”的数据来自演示文稿之外的工作簿，因此不会从此处更改。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartType"
+msgstr "第 {position} 张幻灯片：PowerPoint 不向窗格开放“{shape}”的数据，因此不会从此处更改。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
+msgstr "第 {position} 张幻灯片：其批注和演讲者备注可能不会带到副本中。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
+msgstr "第 {position} 张幻灯片：其上的批注可能不会带到副本中。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
+msgstr "第 {position} 张幻灯片：其演讲者备注可能不会带到副本中。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1778,6 +1888,11 @@ msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本的多种�
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.notesFormat"
+msgstr "第 {position} 张幻灯片：演讲者备注中的混合格式将变为统一格式。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.overlap"
 msgstr "第 {position} 张幻灯片：“{shape}”将与“{other}”重叠。"
 
@@ -1785,6 +1900,11 @@ msgstr "第 {position} 张幻灯片：“{shape}”将与“{other}”重叠。"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
 msgstr "第 {position} 张幻灯片：替换后，原幻灯片的演讲者备注、批注、动画、切换效果及隐藏状态可能会丢失。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripUnavailable"
+msgstr "第 {position} 张幻灯片：PowerPoint 未提供该幻灯片，因此不会从此处更改其备注、图表数据或隐藏状态。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/powerpointPresentationChip.tsx

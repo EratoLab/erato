@@ -56,6 +56,8 @@ export interface FakeShape {
   fontSize?: number;
   /** Per character of `text`, the font properties a write set; made on the first such write. */
   chars?: Partial<Record<FontKey, unknown>>[];
+  /** Its tags, names in upper case as PowerPoint keeps them. */
+  tags?: Record<string, string>;
 }
 
 type FontKey = "bold" | "italic" | "underline" | "name" | "size" | "color";
@@ -86,6 +88,10 @@ export interface FakeSlide {
   shapes: FakeShape[];
   /** Base64 that getImageAsBase64 returns; a small PNG naming the slide by default. */
   picture?: string;
+  /** Its tags, names in upper case as PowerPoint keeps them. */
+  tags?: Record<string, string>;
+  /** What exportAsBase64 returns where `slideExports` has no entry for it. */
+  exported?: Uint8Array;
 }
 
 export interface FakeDeck {
@@ -120,7 +126,12 @@ export interface FakeDeck {
    * What insertSlidesFromBase64 adds, each time with new slide ids; absent: the insert fails its
    * batch.
    */
-  insertedSlides?: FakeSlide[] | ((base64: string) => FakeSlide[]);
+  insertedSlides?:
+    | FakeSlide[]
+    | ((
+        base64: string,
+        options?: PowerPoint.InsertSlideOptions,
+      ) => FakeSlide[]);
   /** An insert also adds this layout to the master of the slide it follows, as a file's own layout. */
   insertAddsLayout?: FakeLayout;
   /** applyLayout moves the title but adds none of the layout's placeholders. */
@@ -159,7 +170,8 @@ export type FakeWriteKind =
   | "table"
   | "addShape"
   | "zorder"
-  | "rotation";
+  | "rotation"
+  | "tag";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -215,6 +227,7 @@ export interface FakePowerPointHost {
     value: unknown;
   }[];
   paragraphWrites: { shapeId: string; key: string; value: unknown }[];
+  tagWrites: { owner: string; key: string; value: string }[];
   /** The kinds of write each sync applied, a failed one's included: one entry per undo step. */
   writeSyncs: FakeWriteKind[][];
   /** Lets a hung sync go on as if PowerPoint had answered late. */
@@ -350,6 +363,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     fontSizeWrites: [],
     fontWrites: [],
     paragraphWrites: [],
+    tagWrites: [],
     writeSyncs: [],
     releaseHang: () => {},
   };
@@ -371,6 +385,33 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
 
   const allShapes = (shapes: FakeShape[]): FakeShape[] =>
     shapes.flatMap((shape) => [shape, ...allShapes(shape.children ?? [])]);
+  /** slide.tags and shape.tags (PowerPointApi 1.3): keys are upper-cased as PowerPoint does. */
+  const tagCollection = (owner: {
+    id: string;
+    tags?: Record<string, string>;
+  }) =>
+    Object.assign(
+      collection(
+        state,
+        Object.entries(owner.tags ?? {}).map(([key, value]) =>
+          fake(state, { key: () => key, value: () => value }),
+        ),
+      ),
+      {
+        getItemOrNullObject: (key: string) =>
+          fake(state, {
+            key: () => key.toUpperCase(),
+            value: () => owner.tags?.[key.toUpperCase()] ?? "",
+            isNullObject: () => owner.tags?.[key.toUpperCase()] === undefined,
+          }),
+        add: (key: string, value: string) => {
+          host.tagWrites.push({ owner: owner.id, key, value });
+          queueWrite("tag", () => {
+            owner.tags = { ...owner.tags, [key.toUpperCase()]: value };
+          });
+        },
+      },
+    );
   const clientResult = <T>(value: () => T) => {
     let ready = false;
     state.pending.push(() => {
@@ -803,6 +844,9 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             },
           );
         },
+        get tags() {
+          return tagCollection(spec);
+        },
         get group() {
           if (spec.type !== "Group") fail("not a group");
           const children = spec.children ?? [];
@@ -905,7 +949,13 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     slides.splice(at, 1);
   };
   const FOOTER_ROLES = new Set(["Footer", "Date", "SlideNumber"]);
-  let nextSlideId = 400;
+  // A host installed again on the same deck must not hand out an id a slide already has.
+  let nextSlideId = Math.max(
+    400,
+    ...deck.slides
+      .map((slide) => Number(slide.id.split("#")[0]) + 1)
+      .filter(Number.isFinite),
+  );
   let nextShapeId = 9000;
   const emptyCopy = (shape: FakeShape): FakeShape => ({
     ...shape,
@@ -1012,6 +1062,9 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           },
         ),
         shapes,
+        get tags() {
+          return tagCollection(slide);
+        },
         get hyperlinks() {
           return collection(
             state,
@@ -1097,7 +1150,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         },
         exportAsBase64: () => {
           host.exports += 1;
-          const exported = deck.slideExports?.[slide.id];
+          const exported = deck.slideExports?.[slide.id] ?? slide.exported;
           if (exported === "hang") state.hang = true;
           else if (!exported || exported === "fail") fail("export failed");
           const result = fake(state, {
@@ -1331,7 +1384,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             fail("SlideNotFound");
           const source =
             typeof deck.insertedSlides === "function"
-              ? deck.insertedSlides(base64File)
+              ? deck.insertedSlides(base64File, options)
               : deck.insertedSlides;
           if (!source) fail("insert failed");
           queueWrite("insert", () => {

@@ -1,0 +1,458 @@
+import { i18n } from "@lingui/core";
+import * as CFB from "cfb";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { BOARD, boardDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  CHANGE_SUPPORT,
+  applyChange,
+  issueCodes,
+  receiptOf,
+  stageAndApply,
+  submitChange,
+} from "../../../test/mocks/powerpoint/changeRun";
+import {
+  installFakePowerPoint,
+  removeFakePowerPoint,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { buildSlideExport } from "../../../test/mocks/powerpoint/slideExportFixture";
+import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
+import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
+import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
+import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
+import { readPptxSlide } from "../powerpointPackage";
+import { readPowerPointSlide } from "../powerpointReads";
+import { forgetReplacedSlidesForTests, UNIT_TAG } from "../powerpointRoundTrip";
+
+import type {
+  FakeDeck,
+  FakeSlide,
+} from "../../../test/mocks/powerpoint/fakePowerPoint";
+import type { FixtureChart } from "../../../test/mocks/powerpoint/slideExportFixture";
+
+vi.mock("@erato/frontend/library", async () => {
+  const mock = await import("../../../test/helpers/eratoLibraryMock");
+  return mock.createEratoLibraryMock({});
+});
+
+const [S1, S2, S3, S4] = BOARD;
+
+beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
+beforeEach(() => {
+  forgetPowerPointChangesForTests();
+  forgetLayoutAnalysesForTests();
+  forgetReplacedSlidesForTests();
+  resetPowerPointApplyForTests();
+  globalThis.localStorage.clear();
+});
+afterEach(() => removeFakePowerPoint());
+
+const PIPELINE: FixtureChart = {
+  shapeId: "4",
+  name: "Chart 3",
+  title: "Pipeline by region",
+  categories: ["North", "South", "West"],
+  series: [
+    { name: "2025", values: [12, 9, 15] },
+    { name: "2026", values: [14, 11, 18] },
+  ],
+  table: true,
+};
+
+const bytesOf = (base64: string) =>
+  Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+
+/** The parts of a package, read without awaiting, as the fake host's insert needs. */
+function partsOf(bytes: Uint8Array): Map<string, string> {
+  const archive = CFB.read(bytes, { type: "array" });
+  const parts = new Map<string, string>();
+  archive.FullPaths.forEach((name, i) => {
+    const content = archive.FileIndex[i].content;
+    if (content && /\.(xml|rels)$/.test(name))
+      parts.set(
+        name.replace(/^Root Entry\//, ""),
+        new TextDecoder().decode(content as Uint8Array),
+      );
+  });
+  return parts;
+}
+
+/** The tags a package carries on its slide, as an insert that keeps them would show them. */
+function packageTags(bytes: Uint8Array): Record<string, string> {
+  const tags: Record<string, string> = {};
+  for (const [name, xml] of partsOf(bytes))
+    if (name.startsWith("ppt/tags/"))
+      for (const match of xml.matchAll(
+        /<p:tag name="([^"]+)" val="([^"]*)"\/>/g,
+      ))
+        tags[match[1]] = match[2];
+  return tags;
+}
+
+/**
+ * The board deck, slide 2 with a chart, notes and tags; each slide exports as its fixture, and an
+ * insert puts in a copy of the target slide whose export is the inserted package, or what `keep`
+ * makes of it.
+ */
+function roundTripDeck(
+  keep: (inserted: Uint8Array, original: Uint8Array) => Uint8Array = (
+    inserted,
+  ) => inserted,
+): FakeDeck {
+  const deck = boardDeck();
+  deck.slides[1].shapes.push({
+    id: "4",
+    name: "Chart 3",
+    type: "Chart",
+    left: 60,
+    top: 120,
+    width: 600,
+    height: 300,
+    tags: { TC_SHAPE: "c1" },
+  });
+  deck.slides[1].tags = { THINKCELL: "deck-7" };
+  deck.slideExports = {
+    [S1]: buildSlideExport({ sldId: 256, notes: ["Welcome everyone."] }),
+    [S2]: buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [PIPELINE],
+    }),
+    [S3]: buildSlideExport({ sldId: 258, hidden: true }),
+    [S4]: buildSlideExport({
+      sldId: 259,
+      charts: [{ ...PIPELINE, data: "linked" }],
+    }),
+  };
+  deck.insertedSlides = (base64, options) => {
+    const target = deck.slides.find(
+      (slide) => slide.id === options?.targetSlideId,
+    )!;
+    const inserted = bytesOf(base64);
+    const original =
+      deck.slideExports?.[target.id] ?? target.exported ?? new Uint8Array();
+    const exported = keep(inserted, original as Uint8Array);
+    const copy: FakeSlide = {
+      ...target,
+      shapes: target.shapes.map((shape) => ({ ...shape, tags: undefined })),
+      tags: packageTags(exported),
+      exported,
+    };
+    return [copy];
+  };
+  return deck;
+}
+
+async function exportedSlide(bytes: Uint8Array) {
+  return readPptxSlide(
+    await openOfficeZip(bytesSource(bytes)),
+    "ppt/slides/slide1.xml",
+  );
+}
+
+describe("set_notes through the slide round trip", () => {
+  it("replaces the slide with an updated copy in place, in two undo steps, and keeps its tags", async () => {
+    const deck = roundTripDeck();
+    const { host, receipt, result } = await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook.", "Ask for questions."],
+      },
+    ]);
+    expect(receipt.undo_steps).toBe(2);
+    expect(receipt.approval_preview.actions).toEqual([
+      "powerpoint.replace_slides",
+    ]);
+    expect(receipt.approval_preview.summary).toBe(
+      "Tidy the board deck. Change 1 slide: give slide 2 the speaker notes “Close with the outlook.”. Slide 2: comments on it may not come along to the copy. Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way. To undo: click on the slide, then press Ctrl+Z 2 times.",
+    );
+    expect(host.inserts.map((insert) => insert.options)).toEqual([
+      { formatting: "UseDestinationTheme", targetSlideId: S2 },
+    ]);
+    const copy = deck.slides[1];
+    expect(deck.slides.map((slide) => slide.id)).toEqual([S1, copy.id, S3, S4]);
+    expect(host.deletes).toEqual([S2]);
+    expect(host.writeSyncs).toEqual([["insert"], ["tag", "tag", "delete"]]);
+    expect(copy.tags).toEqual({ [UNIT_TAG]: S2, THINKCELL: "deck-7" });
+    expect(copy.shapes.find((shape) => shape.id === "4")?.tags).toEqual({
+      TC_SHAPE: "c1",
+    });
+    expect((await exportedSlide(copy.exported!)).notes).toBe(
+      "Close with the outlook.\nAsk for questions.",
+    );
+    expect(result).toMatchObject({
+      status: "applied",
+      verified: true,
+      undo_steps: 2,
+      changed: [
+        "slide 2: speaker notes changed; the slide was replaced by an updated copy",
+      ],
+      replacedSlideIds: { [S2]: copy.id },
+      slides: [{ id: copy.id, position: 2, change: "updated", replaces: S2 }],
+    });
+  });
+
+  it("lets later calls and reads name the slide by its old id, also after the pane reloads", async () => {
+    const deck = roundTripDeck();
+    await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    const first = deck.slides[1].id;
+    const { result } = await stageAndApply(deck, [
+      { op: "hide_slide", slideId: S2 },
+    ]);
+    const second = deck.slides[1].id;
+    expect(result.replacedSlideIds).toEqual({ [first]: second });
+    expect(deck.slides[1].tags?.[UNIT_TAG]).toBe(`${S2} ${first}`);
+    expect((await exportedSlide(deck.slides[1].exported!)).hidden).toBe(true);
+
+    forgetReplacedSlidesForTests();
+    installFakePowerPoint(deck);
+    const read = await readPowerPointSlide(CHANGE_SUPPORT, {
+      slideId: S2,
+      startShape: null,
+    });
+    expect(read).toMatchObject({ ok: true, result: { slide: { id: second } } });
+    const { answer } = await submitChange(deck, [
+      { op: "unhide_slide", slideId: first },
+    ]);
+    expect(receiptOf(answer).approval_preview.summary).toContain(
+      "show slide 2 in the slide show again",
+    );
+  });
+
+  it("keeps the original and removes the copy where PowerPoint's copy lost the edit", async () => {
+    const deck = roundTripDeck((_, original) => original);
+    const { host, result } = await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(BOARD);
+    expect(host.deletes).toHaveLength(1);
+    expect(host.deletes[0]).not.toBe(S2);
+    expect(result).toMatchObject({
+      status: "partial",
+      undo_steps: 2,
+      left_out: [
+        "slide 2: speaker notes not changed, as PowerPoint's copy of the slide lost speaker notes; the slide stays as it was",
+      ],
+    });
+    expect(result.replacedSlideIds).toBeUndefined();
+  });
+
+  it("writes nothing where the notes changed between the check and the apply", async () => {
+    const deck = roundTripDeck();
+    const { host, callId } = await submitChange(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Typed by the user meanwhile."],
+      charts: [PIPELINE],
+    });
+    const result = await applyChange(callId);
+    expect(result).toMatchObject({
+      status: "stale",
+      left_out: ["slide 2: the speaker notes changed since the check"],
+    });
+    expect(host.inserts).toEqual([]);
+  });
+
+  it("asks for the notes as read, and refuses other operations on the same slide", async () => {
+    const deck = roundTripDeck();
+    const stale = await submitChange(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Something older.",
+        paragraphs: ["x"],
+      },
+    ]);
+    expect(issueCodes(stale.answer)).toEqual([
+      ["/changes/0/old", "notes_mismatch"],
+    ]);
+    const mixed = await submitChange(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["x"],
+      },
+      {
+        op: "replace_text",
+        slideId: S2,
+        shapeId: "2",
+        find: "Revenue",
+        replace: "Sales",
+        occurrence: null,
+      },
+    ]);
+    expect(issueCodes(mixed.answer)).toEqual([["/changes/1", "conflict"]]);
+  });
+
+  it("stays a flag where the host has no round trip", async () => {
+    installFakePowerPoint(roundTripDeck());
+    const executor = createPowerPointSubmissionExecutor({
+      support: { ...CHANGE_SUPPORT, roundTrip: false },
+      readEnabled: () => true,
+      presentationName: () => "Board review",
+      identity: () => null,
+      mac: () => false,
+    });
+    const answer = await executor(
+      {
+        intent: "Update the notes",
+        changes: [
+          {
+            op: "set_notes",
+            slideId: S2,
+            old: "Lead with the West.",
+            paragraphs: ["Close with the outlook."],
+          },
+        ],
+      },
+      { toolCallId: "flag-1", messageId: "m1", chatId: "c1" },
+    );
+    expect(receiptOf(answer)).toMatchObject({
+      changes: 0,
+      flags: [
+        {
+          from: "/changes/0",
+          slide: 2,
+          target: "speaker_notes",
+          old: "Lead with the West.",
+          proposed: "Close with the outlook.",
+        },
+      ],
+    });
+  });
+});
+
+describe("hide_slide and unhide_slide", () => {
+  it("shows a hidden slide again and refuses to hide it twice", async () => {
+    const deck = roundTripDeck();
+    const twice = await submitChange(deck, [{ op: "hide_slide", slideId: S3 }]);
+    expect(issueCodes(twice.answer)).toEqual([["/changes/0", "invalid"]]);
+    const { result } = await stageAndApply(deck, [
+      { op: "unhide_slide", slideId: S3 },
+    ]);
+    expect(result).toMatchObject({
+      status: "applied",
+      changed: [
+        "slide 3: shown in the slide show again changed; the slide was replaced by an updated copy",
+      ],
+    });
+    expect((await exportedSlide(deck.slides[2].exported!)).hidden).toBe(false);
+  });
+});
+
+describe("set_chart_data through the slide round trip", () => {
+  it("writes an embedded chart's data together with the slide's notes in one copy", async () => {
+    const deck = roundTripDeck();
+    const { host, receipt, result } = await stageAndApply(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        title: null,
+        categoryAxisTitle: null,
+        valueAxisTitle: "",
+        categories: ["North", "South", "West", "East"],
+        series: [
+          { index: 0, name: null, values: [12, 9, 15, 7] },
+          { index: 1, name: null, values: [14, 11, 18, 9] },
+        ],
+        addSeries: null,
+        dataLabels: null,
+      },
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["East is new this year."],
+      },
+    ]);
+    expect(receipt.undo_steps).toBe(2);
+    expect(receipt.approval_preview.summary).toContain(
+      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles; give slide 2 the speaker notes “East is new this year.”",
+    );
+    expect(host.inserts).toHaveLength(1);
+    const copy = await exportedSlide(deck.slides[1].exported!);
+    expect(copy.notes).toBe("East is new this year.");
+    expect(copy.shapes.find((shape) => shape.id === "4")?.chart).toMatchObject({
+      categories: ["North", "South", "West", "East"],
+      series: [
+        { name: "2025", values: [12, 9, 15, 7] },
+        { name: "2026", values: [14, 11, 18, 9] },
+      ],
+    });
+    expect(result.status).toBe("applied");
+  });
+
+  it("flags a linked chart and says why, writing nothing", async () => {
+    const deck = roundTripDeck();
+    const { answer } = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S4,
+        shapeId: "4",
+        title: "Pipeline 2026",
+      },
+    ]);
+    const receipt = receiptOf(answer);
+    expect(receipt).toMatchObject({
+      changes: 0,
+      undo_steps: 0,
+      flags: [
+        {
+          from: "/changes/0",
+          slide: 4,
+          target: "chart",
+          shape: "Chart 3",
+          proposed: "title: Pipeline 2026",
+        },
+      ],
+    });
+    expect(receipt.warnings).toContain(
+      "Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
+    );
+  });
+
+  it("asks for whole lists where the categories change", async () => {
+    const { answer } = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        categories: ["North", "South", "West", "East"],
+        series: [{ index: 0, values: [1, 2, 3, 4] }],
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/0", "invalid"]]);
+  });
+});

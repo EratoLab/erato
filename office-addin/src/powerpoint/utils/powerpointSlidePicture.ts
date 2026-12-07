@@ -4,6 +4,7 @@ import {
 } from "@erato/frontend/library";
 
 import { positions } from "./powerpointReads";
+import { liveSlide } from "./powerpointRoundTrip";
 import {
   PowerPointTimeoutError,
   powerpointErrorText,
@@ -174,11 +175,8 @@ export async function renderSlidePicture(
   const work = runPowerPoint(async (context) => {
     if (gaveUp || signal?.aborted) return "stopped" as const;
     const all = context.presentation.slides.load("items/id");
-    const slide = context.presentation.slides
-      .getItemOrNullObject(slideId)
-      .load("id");
-    await context.sync();
-    if (slide.isNullObject) return null;
+    const slide = await liveSlide(context, slideId, "id");
+    if (!slide) return null;
     const image = slide.getImageAsBase64({ width: SLIDE_PICTURE_WIDTH });
     await context.sync();
     return {
