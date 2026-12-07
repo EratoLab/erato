@@ -166,7 +166,8 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     ]);
     expect(draft.ops[1]).toMatchObject({ start: 56, length: 9 });
     expect(draft.ops[2]).toMatchObject({ text: "In euros\nunaudited" });
-    expect(draft.editedSlides.get(S2)?.shapes).toHaveLength(11);
+    // The 11 top-level shapes and the legend's text inside its group.
+    expect(draft.editedSlides.get(S2)?.shapes).toHaveLength(12);
   });
 
   it("refuses unknown, ambiguous and missing text, and counts occurrences from 1", async () => {
@@ -421,11 +422,10 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
   });
 
   it.each([false, true])(
-    "refuses every shape operation on a shape inside a group (nested lookup %s)",
+    "changes the text of a shape inside a group but places only the group (nested lookup %s)",
     async (nestedLookup) => {
       const answer = await submit(
         [
-          replace("81", "Legend", "Key"),
           paragraph("81", 0, "Legend", "Key"),
           {
             op: "fill_placeholder",
@@ -438,10 +438,21 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
         ],
         editDeck({ nestedLookup }),
       );
-      expect(codes(answer)).toEqual(
-        [0, 1, 2, 3, 4].map((i) => [`/changes/${i}/shapeId`, "in_group"]),
+      expect(codes(answer)).toEqual([
+        ["/changes/1/shapeId", "in_group"],
+        ["/changes/2/shapeId", "in_group"],
+        ["/changes/3/shapeId", "invalid"],
+      ]);
+      expect(issues(answer)[1].message).toContain("move, resize");
+      const accepted = receipt(
+        await submit(
+          [replace("81", "Legend", "Key")],
+          editDeck({ nestedLookup }),
+        ),
       );
-      expect(issues(answer)[0].message).toContain("give the new wording");
+      expect(accepted.approval_preview.summary).toContain(
+        "on slide 2 change “Legend” to “Key”",
+      );
     },
   );
 

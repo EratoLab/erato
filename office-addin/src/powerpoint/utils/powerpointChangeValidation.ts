@@ -986,7 +986,9 @@ export function validatePowerPointChanges({
     if (input.slideId !== null && input.shapeId !== null) {
       const slide = targets.slides.get(input.slideId);
       const found =
-        slide?.shapes.find((item) => item.id === input.shapeId)?.name ??
+        [...(slide?.shapes ?? []), ...(slide?.children ?? [])].find(
+          (item) => item.id === input.shapeId,
+        )?.name ??
         slide?.inherited.get(input.shapeId) ??
         (slide?.nested.has(input.shapeId) ? "" : undefined);
       if (found === undefined) {
@@ -1049,9 +1051,10 @@ export function validatePowerPointChanges({
   const editedSlides = new Map<string, EditedSlide>();
   for (const op of ops) {
     if (!("shape" in op) || editedSlides.has(op.slideId)) continue;
+    const live = targets.slides.get(op.slideId);
     editedSlides.set(op.slideId, {
       layoutId: slides.get(op.slideId)?.slide.layoutId ?? "",
-      shapes: targets.slides.get(op.slideId)?.shapes ?? [],
+      shapes: [...(live?.shapes ?? []), ...(live?.children ?? [])],
     });
   }
   return { ok: true, ops, warnings, editedSlides, flags };

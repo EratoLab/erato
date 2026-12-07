@@ -376,6 +376,17 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     };
   };
   const GROW = "AutoSizeShapeToFitText";
+  const nullShape = () =>
+    fake(state, {
+      id: () => "",
+      name: () => "",
+      type: () => "",
+      left: () => 0,
+      top: () => 0,
+      width: () => 0,
+      height: () => 0,
+      isNullObject: () => true,
+    });
 
   const shapeProxy = (
     spec: FakeShape,
@@ -692,11 +703,21 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         },
         get group() {
           if (spec.type !== "Group") fail("not a group");
+          const children = spec.children ?? [];
+          const proxies = children.map((child) => shapeProxy(child));
           return {
-            shapes: collection(
-              state,
-              (spec.children ?? []).map((child) => shapeProxy(child)),
-            ),
+            shapes: Object.assign(collection(state, proxies), {
+              getItem: (id: string) =>
+                byIdOrFail(
+                  proxies,
+                  children.map((child) => child.id),
+                  id,
+                ),
+              getItemOrNullObject: (id: string) => {
+                const at = children.findIndex((child) => child.id === id);
+                return at >= 0 ? proxies[at] : nullShape();
+              },
+            }),
           };
         },
         setHyperlink: (options: { address: string; screenTip?: string }) =>
@@ -768,15 +789,19 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     const owner = { shapes: slide.shapes, proxies: shapeProxies };
     shapeProxies.push(...slide.shapes.map((shape) => shapeProxy(shape, owner)));
     const shapes = Object.assign(collection(state, shapeProxies), {
+      getItem: (id: string) =>
+        byIdOrFail(
+          shapeProxies,
+          slide.shapes.map((shape) => shape.id),
+          id,
+        ),
       getItemOrNullObject: (id: string) => {
         const at = slide.shapes.findIndex((shape) => shape.id === id);
         if (at >= 0) return shapeProxies[at];
         const nested = deck.nestedLookup
           ? allShapes(slide.shapes).find((shape) => shape.id === id)
           : undefined;
-        return nested
-          ? shapeProxy(nested)
-          : fake(state, { id: () => "", isNullObject: () => true });
+        return nested ? shapeProxy(nested) : nullShape();
       },
     });
     return fake(

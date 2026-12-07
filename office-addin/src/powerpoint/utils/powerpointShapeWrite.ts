@@ -8,6 +8,7 @@ import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import {
   GROW_TO_FIT,
   isShapeDraftOp,
+  liveShapeProxy,
   newOverlap,
   plannedTexts,
   shapeKey,
@@ -61,9 +62,9 @@ const near = (a: Box, b: Box, height: boolean) =>
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * R1 for the shape operations: every written shape is still at the top level of its slide, its
- * whole text and each target range read as checked, a placed shape keeps its box and every cell
- * its old text. Reads only.
+ * R1 for the shape operations: every written shape is still where it was (at the top level of
+ * its slide or in its groups), its whole text and each target range read as checked, a placed
+ * shape keeps its box and every cell its old text. Reads only.
  */
 export async function recheckShapes(
   context: PowerPoint.RequestContext,
@@ -82,6 +83,11 @@ export async function recheckShapes(
       .shapes.load("items/id,items/left,items/top,items/width,items/height");
     return () => shapes.items;
   });
+  const grouped = ops.filter((op) => op.shape.path.length > 0);
+  const inGroups = await readEach(context, grouped, (op) => {
+    const proxy = liveShapeProxy(context, op.slideId, op.shape).load("id");
+    return () => (proxy.isNullObject ? null : proxy);
+  });
   for (const op of ops) {
     const list = lists[slideIds.indexOf(op.slideId)];
     if (failed(list)) {
@@ -90,7 +96,15 @@ export async function recheckShapes(
       );
       continue;
     }
-    const proxy = list.find((item) => item.id === op.shape.id);
+    const nested = grouped.includes(op)
+      ? inGroups[grouped.indexOf(op)]
+      : undefined;
+    const proxy =
+      op.shape.path.length > 0
+        ? nested && !failed(nested)
+          ? nested
+          : undefined
+        : list.find((item) => item.id === op.shape.id);
     if (proxy) targets.proxies.set(opKey(op), proxy);
     else leftOut.add(`${where(op.slideId)}: “${op.shape.name}” is gone`);
   }
@@ -391,6 +405,40 @@ export async function verifyShapes(
       after.set(shapeKey(slideId, shape.id), shape),
     ),
   );
+  const grouped = [
+    ...new Map(
+      ops
+        .filter((op) => op.shape.path.length > 0)
+        .map((op) => [opKey(op), op] as const),
+    ).values(),
+  ];
+  const inGroups = await readEach(context, grouped, (op) => {
+    const proxy = liveShapeProxy(context, op.slideId, op.shape).load(
+      "id,name,type,left,top,width,height",
+    );
+    return (): ShapeRead | null =>
+      proxy.isNullObject
+        ? null
+        : {
+            proxy,
+            id: proxy.id,
+            name: proxy.name,
+            shapeType: proxy.type,
+            type: null,
+            box: {
+              left: proxy.left,
+              top: proxy.top,
+              width: proxy.width,
+              height: proxy.height,
+            },
+          };
+  });
+  grouped.forEach((op, i) => {
+    const read = inGroups[i];
+    if (!read || failed(read)) return;
+    after.set(opKey(op), read);
+    lists[slideIds.indexOf(op.slideId)]?.push(read);
+  });
   const where = (slideId: string) => `slide ${position(slideId)}`;
 
   const planned = plannedTexts(draft.ops);

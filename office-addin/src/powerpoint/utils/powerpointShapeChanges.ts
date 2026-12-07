@@ -52,9 +52,11 @@ export interface LiveTable {
   cells: Map<string, string | null>;
 }
 
-/** A top-level shape of a slide the change edits, as it was when the change was checked. */
+/** A shape of a slide the change edits, as it was when the change was checked. */
 export interface LiveShape {
   id: string;
+  /** The groups it sits in, outermost first; empty for a shape at the slide's top level. */
+  path: string[];
   name: string;
   type: string;
   placeholderType: string | null;
@@ -68,7 +70,10 @@ export interface LiveShape {
 }
 
 export interface LiveSlideShapes {
+  /** The slide's top-level shapes. */
   shapes: LiveShape[];
+  /** Shapes inside groups, down to the reads' depth. */
+  children: LiveShape[];
   /** Ids found inside groups, down to the reads' depth. */
   nested: Set<string>;
   /**
@@ -260,6 +265,50 @@ interface Located {
   shape: LiveShape;
 }
 
+function liveShape(proxy: PowerPoint.Shape, path: string[]): LiveShape {
+  return {
+    id: proxy.id,
+    path,
+    name: proxy.name,
+    type: proxy.type,
+    placeholderType: null,
+    holds: null,
+    box: {
+      left: points(proxy.left),
+      top: points(proxy.top),
+      width: points(proxy.width),
+      height: points(proxy.height),
+    },
+    rotation: proxy.rotation ?? 0,
+    raw: null,
+    autoSize: null,
+    table: null,
+  };
+}
+
+/** A shape's proxy at write time, found through the groups it sits in; null object where gone. */
+export function liveShapeProxy(
+  context: PowerPoint.RequestContext,
+  slideId: string,
+  shape: { id: string; path: readonly string[] },
+): PowerPoint.Shape {
+  let shapes: PowerPoint.ShapeCollection | PowerPoint.ShapeScopedCollection =
+    context.presentation.slides.getItem(slideId).shapes;
+  for (const groupId of shape.path)
+    shapes = shapes.getItem(groupId).group.shapes;
+  return shapes.getItemOrNullObject(shape.id);
+}
+
+/** Operations that may name a shape inside a group: they change its text or how it reads. */
+const IN_GROUP_OPS = new Set([
+  "replace_text",
+  "set_paragraph",
+  "set_format",
+  "set_alt_text",
+  "set_link",
+  "edit_table",
+]);
+
 /**
  * The slides the shape operations and flags name, in one run: top-level shapes with box and
  * rotation, the ids inside groups, the layout's and master's shapes where a named id is on neither,
@@ -301,27 +350,10 @@ export async function readEditTargets(
         targets.slides.set(slideId, null);
         return;
       }
-      const shapes = list.map(
-        (proxy): LiveShape => ({
-          id: proxy.id,
-          name: proxy.name,
-          type: proxy.type,
-          placeholderType: null,
-          holds: null,
-          box: {
-            left: points(proxy.left),
-            top: points(proxy.top),
-            width: points(proxy.width),
-            height: points(proxy.height),
-          },
-          rotation: proxy.rotation ?? 0,
-          raw: null,
-          autoSize: null,
-          table: null,
-        }),
-      );
+      const shapes = list.map((proxy) => liveShape(proxy, []));
       targets.slides.set(slideId, {
         shapes,
+        children: [],
         nested: new Set(),
         inherited: new Map(),
       });
@@ -347,16 +379,21 @@ export async function readEditTargets(
     let groups = all.filter(({ shape }) => shape.type === "Group");
     for (let depth = 1; depth < MAX_GROUP_DEPTH && groups.length > 0; depth++) {
       const children = await readEach(context, groups, ({ proxy }) => {
-        const shapes = proxy.group.shapes.load("items/id,items/type");
+        const shapes = proxy.group.shapes.load(SHAPE_PATHS);
         return () => shapes.items;
       });
       const next: Located[] = [];
       groups.forEach((group, i) => {
         const list = children[i];
-        if (failed(list)) return;
-        for (const child of list) {
-          targets.slides.get(group.slideId)?.nested.add(child.id);
-          if (child.type === "Group") next.push({ ...group, proxy: child });
+        const slide = targets.slides.get(group.slideId);
+        if (failed(list) || !slide) return;
+        for (const proxy of list) {
+          const shape = liveShape(proxy, [...group.shape.path, group.shape.id]);
+          slide.nested.add(shape.id);
+          slide.children.push(shape);
+          const located = { slideId: group.slideId, proxy, shape };
+          all.push(located);
+          if (shape.type === "Group") next.push(located);
         }
       });
       groups = next;
@@ -629,7 +666,11 @@ export function validateShapeChange(
     ok = false;
     ctx.add(at, code, message);
   };
-  const resolve = (shapeId: string, at: string): LiveShape | null => {
+  const resolve = (
+    shapeId: string,
+    at: string,
+    inGroup = true,
+  ): LiveShape | null => {
     const slide = ctx.targets.slides.get(change.slideId);
     if (!slide) {
       add(
@@ -639,13 +680,19 @@ export function validateShapeChange(
       );
       return null;
     }
-    const shape = slide.shapes.find((item) => item.id === shapeId);
+    const shape =
+      slide.shapes.find((item) => item.id === shapeId) ??
+      (inGroup
+        ? slide.children.find((item) => item.id === shapeId)
+        : undefined);
     if (shape) return shape;
     if (slide.nested.has(shapeId))
       add(
         at,
         "in_group",
-        `This shape is inside a group, and shapes in groups cannot be changed from the pane: ${LEAVE_OUT}`,
+        slide.children.some((item) => item.id === shapeId)
+          ? "This shape is inside a group: move, resize, turn or delete the whole group instead, or ungroup it first."
+          : `This shape is inside a group nested too deep for the pane: ${LEAVE_OUT}`,
       );
     else
       add(
@@ -679,9 +726,10 @@ export function validateShapeChange(
   const inherited = ctx.targets.slides
     .get(change.slideId)
     ?.inherited.get(change.shapeId);
-  const onSlide = ctx.targets.slides
-    .get(change.slideId)
-    ?.shapes.some((item) => item.id === change.shapeId);
+  const live = ctx.targets.slides.get(change.slideId);
+  const onSlide =
+    live?.nested.has(change.shapeId) ||
+    live?.shapes.some((item) => item.id === change.shapeId);
   if (inherited !== undefined && !onSlide) {
     if (LAYOUT_TEXT_WRITES.has(change.op))
       return flagged("layout_text", inherited);
@@ -692,7 +740,11 @@ export function validateShapeChange(
     );
     return null;
   }
-  const shape = resolve(change.shapeId, `${path}/shapeId`);
+  const shape = resolve(
+    change.shapeId,
+    `${path}/shapeId`,
+    IN_GROUP_OPS.has(change.op),
+  );
   if (!shape) return null;
   // A link on the whole shape works on a chart or a picture too.
   const guarded =

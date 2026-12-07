@@ -11,6 +11,7 @@ import {
 
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
+  applyChange,
   issueCodes,
   receiptOf,
   stageAndApply,
@@ -209,5 +210,59 @@ describe("indent level on set_paragraph", () => {
         ).answer,
       ).changes,
     ).toBe(1);
+  });
+});
+
+describe("shapes inside groups", () => {
+  it("rewrites, formats and describes a group's child and reads it back through the group", async () => {
+    const deck = editDeck();
+    const { host, result } = await stageAndApply(deck, [
+      {
+        op: "replace_text",
+        slideId: S2,
+        shapeId: "81",
+        find: "Legend",
+        replace: "Key figures",
+        occurrence: null,
+      },
+      {
+        op: "set_alt_text",
+        slideId: S2,
+        shapeId: "81",
+        title: null,
+        description: "Legend of the revenue chart",
+        decorative: null,
+      },
+    ]);
+    const child = shape(deck, "8").children![0];
+    expect(child).toMatchObject({
+      text: "Key figures",
+      altTextDescription: "Legend of the revenue chart",
+    });
+    expect(host.writeSyncs).toEqual([["alt", "text"]]);
+    expect(result).toMatchObject({
+      status: "applied",
+      verified: true,
+      undo_steps: 1,
+      changed: [
+        "slide 2: text of “Legend text”",
+        "slide 2: alt text of “Legend text”",
+      ],
+    });
+    expect(result.slides?.[0].checks?.fitUnchecked).toEqual(["Legend text"]);
+  });
+
+  it("reports a group's child that went before the write as gone", async () => {
+    const deck = editDeck();
+    const { callId, answer } = await submitChange(deck, [
+      format("81", { bold: true }),
+    ]);
+    receiptOf(answer);
+    shape(deck, "8").children = [];
+    const result = await applyChange(callId);
+    expect(result).toMatchObject({
+      status: "stale",
+      left_out: ["slide 2: “Legend text” is gone"],
+    });
   });
 });
