@@ -1,3 +1,5 @@
+import { formatFileSize } from "@erato/frontend/library";
+
 import { chatFileDownloader, plainChatFileId } from "../../utils/chatFile";
 
 import type { ChatFileRef, ItemChangeIssue } from "./outlookItemChanges";
@@ -41,11 +43,8 @@ export function attachmentName(
     : name;
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+/** Sizes in the model's messages read the same whatever the user's language. */
+const modelSize = (bytes: number) => formatFileSize(bytes, "en");
 
 /** Downloads the chat files a change attaches, each once, within Outlook's limits. */
 export async function fetchChatAttachments(
@@ -68,7 +67,7 @@ export async function fetchChatAttachments(
         issues.push({
           path: `${path}/fileId`,
           code: "file_too_large",
-          message: `The file is larger than ${formatBytes(MAX_ATTACHMENT_BYTES)}, which Outlook cannot attach from the pane. Tell the user to attach it in Outlook.`,
+          message: `The file is larger than ${modelSize(MAX_ATTACHMENT_BYTES)}, which Outlook cannot attach from the pane. Tell the user to attach it in Outlook.`,
         });
       else if (result.notFound)
         issues.push({
@@ -98,7 +97,7 @@ export async function fetchChatAttachments(
     issues.push({
       path: wanted[0]?.path ?? "",
       code: "files_too_large",
-      message: `The files add up to ${formatBytes(total)}; at most ${formatBytes(MAX_ATTACHMENTS_TOTAL_BYTES)} can be attached at once.`,
+      message: `The files add up to ${modelSize(total)}; at most ${modelSize(MAX_ATTACHMENTS_TOTAL_BYTES)} can be attached at once.`,
     });
   return issues.length > 0
     ? { ok: false, issues, terminal }

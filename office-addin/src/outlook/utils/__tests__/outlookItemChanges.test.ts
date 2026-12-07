@@ -79,6 +79,7 @@ function open<T>(item: T): T {
 const CHAT_FILES: Record<string, { name: string; size: number }> = {
   "file-report": { name: "report.pdf", size: 2048 },
   "file-sheet": { name: "q3.xlsx", size: 300 },
+  "file-scan": { name: "scan.pdf", size: 1_572_864 },
 };
 const download: ChatFileDownloader = (fileId) => {
   if (fileId === "file-huge")
@@ -625,6 +626,21 @@ describe("attachments", () => {
       "Q3 numbers.xlsx",
     ]);
     expect(atob(item.attachments.added[1].base64)).toBe("A".repeat(300));
+  });
+
+  it("writes the size on the card with the user's decimal mark", async () => {
+    open(fakeMessageCompose());
+    i18n.loadAndActivate({ locale: "de", messages: {} });
+    try {
+      const checked = await check({
+        changes: [{ op: "add_attachments", files: [{ fileId: "file-scan" }] }],
+      });
+      expect(checked.ok && checked.result).toMatchObject({
+        approval_preview: { summary: "Attach: scan.pdf (1,5 MB)" },
+      });
+    } finally {
+      i18n.loadAndActivate({ locale: "en", messages: {} });
+    }
   });
 
   it("names a missing or too large file", async () => {

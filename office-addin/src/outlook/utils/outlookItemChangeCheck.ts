@@ -1,3 +1,4 @@
+import { formatFileSize } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
 
 import {
@@ -8,7 +9,6 @@ import {
 import {
   downloadAttachmentFile,
   fetchChatAttachments,
-  formatBytes,
 } from "./outlookChatAttachments";
 import {
   APPOINTMENT_RECIPIENT_FIELDS,
@@ -334,7 +334,7 @@ function attachmentPhrase(
   steps: readonly Extract<ItemChangeStep, { kind: "attachment" }>[],
 ): string {
   const files = steps
-    .map(({ name, bytes }) => `${name} (${formatBytes(bytes.length)})`)
+    .map(({ name, bytes }) => `${name} (${formatFileSize(bytes.length)})`)
     .join(", ");
   return t({
     id: "officeAddin.outlook.changes.attach",

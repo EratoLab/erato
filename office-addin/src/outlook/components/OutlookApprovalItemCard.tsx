@@ -1,4 +1,7 @@
-import { useConversationMessage } from "@erato/frontend/library";
+import {
+  formatFileSize,
+  useConversationMessage,
+} from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
 import { useMemo } from "react";
 
@@ -7,7 +10,6 @@ import {
   sameItem,
 } from "../../core/clientActions/proposalApply";
 import { useOutlookMailItem } from "../providers/OutlookMailItemProvider";
-import { formatBytes } from "../utils/outlookChatAttachments";
 import {
   OUTLOOK_PROPOSAL_TOOLS,
   outlookAppointmentDraft,
@@ -124,7 +126,7 @@ function ReplyNote({
       ]
     : [];
   const files = stagedReplyAttachments(messageId)
-    .map(({ name, size }) => `${name} (${formatBytes(size)})`)
+    .map(({ name, size }) => `${name} (${formatFileSize(size)})`)
     .join(", ");
   return (
     <div className="space-y-1" data-testid="outlook-proposal-reply">
