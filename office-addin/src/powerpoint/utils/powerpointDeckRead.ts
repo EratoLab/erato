@@ -2,14 +2,19 @@ import { POWERPOINT_APPLY_BUSY_WAIT_MS } from "./powerpointApplyCall";
 import {
   DeckCursorInvalid,
   DeckReadStopped,
+  forgetDeckSnapshot,
   getDeckSnapshot,
 } from "./powerpointDeckSnapshot";
-import { deckWriting } from "./powerpointDeckVersion";
+import { deckVersion, deckWriting } from "./powerpointDeckVersion";
 import { invalid } from "./powerpointReads";
 import { powerpointErrorText } from "./powerpointRun";
 import { jsonBytes } from "./powerpointShapeRead";
 
-import type { DeckFileReader } from "./powerpointDeckSnapshot";
+import type {
+  DeckFileReader,
+  DeckSnapshot,
+  DeckSnapshotResult,
+} from "./powerpointDeckSnapshot";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type {
   ClientToolCallContext,
@@ -21,6 +26,13 @@ const CURSOR = /^([0-9a-z]{6})\.([1-9]\d{0,3})$/;
 const CURSOR_MESSAGE =
   "cursor must be nextCursor from the previous page, or null.";
 const STOPPED: ClientToolExecutionResult = { ok: false, error: "Stopped." };
+
+const OVERLAPPED =
+  "the presentation changed while it was read, so this page may mix text from before and after that change; read again";
+
+/** A change was written while the snapshot was read, or is being written now. */
+const overlapped = (snapshot: DeckSnapshot) =>
+  deckWriting() || deckVersion() !== snapshot.version;
 
 /** File readers that add to the deck read, e.g. the footers a deck declares. */
 const readers: DeckFileReader[] = [];
@@ -67,11 +79,25 @@ export async function readPowerPointDeck(
             "A change is being written to the presentation; read again once it is done.",
         };
   try {
-    const { snapshot, restarted, page, stats } = await getDeckSnapshot(
-      support,
-      { messageId: context?.messageId ?? null, signal },
-      { cursor, readers, start },
-    );
+    const read = () =>
+      getDeckSnapshot(
+        support,
+        { messageId: context?.messageId ?? null, signal },
+        { cursor, readers, start },
+      );
+    let got: DeckSnapshotResult = await read();
+    let mixed: string | null = null;
+    // An apply that ran between two chunks of the read: the next read builds anew, once.
+    if (overlapped(got.snapshot)) {
+      if (await waitForWrites(signal)) got = await read();
+      if (signal?.aborted) return STOPPED;
+      if (overlapped(got.snapshot)) {
+        forgetDeckSnapshot(got.snapshot.key);
+        mixed = OVERLAPPED;
+      }
+    }
+    const { snapshot, restarted, page, stats } = got;
+    const changed = mixed ?? got.changed;
     const complete = snapshot.unreadFrom === null;
     const markdown = snapshot.pages[page - 1];
     const hasNext = page < snapshot.pages.length || !complete;
@@ -83,6 +109,7 @@ export async function readPowerPointDeck(
       pages: complete ? snapshot.pages.length : null,
       ...(hasNext ? { nextCursor: `${snapshot.key}.${page + 1}` } : {}),
       ...(restarted ? { restarted } : {}),
+      ...(changed ? { changed } : {}),
       markdown,
     };
     console.info("PowerPoint deck read", {

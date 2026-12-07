@@ -155,6 +155,29 @@ describe("author style profile", () => {
     expect(profile.minus).toBe("−");
   });
 
+  it("calls the titles topics where fewer than half are action titles, as the measured profile does", () => {
+    const topics = [
+      slide(2, "Market overview", [
+        "Demand rose in every region this year",
+        "Prices stayed stable across the market",
+        "Two new competitors entered the market",
+      ]),
+      slide(3, "Product portfolio", [
+        "Pumps make up most of the revenue",
+        "Service contracts grow from a small base",
+        "Spare parts follow the installed base",
+      ]),
+      slide(4, "Outlook", [
+        "The plan for next year stays unchanged",
+        "The budget review takes place in November",
+        "Hiring follows the agreed plan",
+      ]),
+    ];
+    const text = styleProfileText(styleProfile(styleInputs(topics, FULL)))!;
+    expect(text).toContain("Titles: topic, ");
+    expect(text).not.toMatch(/Titles: \d+% action/);
+  });
+
   it("gives no profile for a deck with too little text, and drops the least telling parts past the cap", () => {
     expect(styleProfile(styleInputs([slide(2, "Hi", ["a"])], FULL))).toBeNull();
     const text = styleProfileText(

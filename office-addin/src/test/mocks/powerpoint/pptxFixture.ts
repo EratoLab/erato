@@ -215,6 +215,8 @@ export interface ChartSpec {
   /** Leave the value cache out, as a chart linked to a missing workbook can. */
   noCache?: boolean;
   axisTitles?: { category?: string; value?: string };
+  /** A bar chart drawn sideways: categories on the left, values along the bottom. */
+  horizontal?: boolean;
   /**
    * c:externalData naming relationship rIdWb; FixtureSlide.chartLinks says whether its workbook is
    * embedded or outside the file.
@@ -240,7 +242,10 @@ export function chartXml(spec: ChartSpec) {
       return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${escape(s.name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${cats}${val}</c:ser>`;
     })
     .join("");
-  const barDir = kind === "barChart" ? `<c:barDir val="col"/>` : "";
+  const barDir =
+    kind === "barChart"
+      ? `<c:barDir val="${spec.horizontal ? "bar" : "col"}"/>`
+      : "";
   const title = spec.title
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>${escape(spec.title)}</a:t></a:r></a:p></c:rich></c:tx></c:title><c:autoTitleDeleted val="0"/>`
     : `<c:autoTitleDeleted val="1"/>`;
@@ -249,7 +254,7 @@ export function chartXml(spec: ChartSpec) {
       ? `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>${escape(text)}</a:t></a:r></a:p></c:rich></c:tx></c:title>`
       : "";
   const axes = spec.axisTitles
-    ? `<c:catAx><c:axId val="1"/><c:axPos val="b"/>${axisTitle(spec.axisTitles.category)}</c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/>${axisTitle(spec.axisTitles.value)}</c:valAx>`
+    ? `<c:catAx><c:axId val="1"/><c:axPos val="${spec.horizontal ? "l" : "b"}"/>${axisTitle(spec.axisTitles.category)}</c:catAx><c:valAx><c:axId val="2"/><c:axPos val="${spec.horizontal ? "b" : "l"}"/>${axisTitle(spec.axisTitles.value)}</c:valAx>`
     : "";
   const workbook = spec.workbook ? `<c:externalData r:id="rIdWb"/>` : "";
   return `<c:chartSpace xmlns:c="${NS.c}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:chart>${title}<c:plotArea><c:layout/><c:${kind}>${barDir}${series}</c:${kind}>${axes}</c:plotArea></c:chart>${workbook}</c:chartSpace>`;

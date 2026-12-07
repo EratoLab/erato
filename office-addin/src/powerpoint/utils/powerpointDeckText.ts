@@ -2,10 +2,10 @@
  * How powerpoint_read_deck writes text from the presentation, and how the write path takes it
  * back. Deck text never starts a line and never forms an anchor: braces are always escaped, `|`
  * in table cells, and a literal `<br>`, which the read writes for a line break inside a paragraph.
- * A backslash is doubled where it stands before one of those, before another backslash or at the
- * end of a piece, so `unescapeDeckText(escapeDeckText(s)) === s` for any text without control
- * characters. Square brackets are left alone: units such as "[€ m]" are common, and a kind in
- * brackets counts only before a line's first anchor, where no deck text stands.
+ * Inside the read's own quotes, `"` is escaped too. A backslash is doubled where it stands before
+ * one of those, before `"`, before another backslash or at the end of a piece, so
+ * `unescapeDeckText(escapeDeckText(s)) === s` for any text without control characters. Square
+ * brackets are left alone: units such as "[€ m]" are common.
  */
 export const DECK_BREAK = "<br>";
 
@@ -15,7 +15,7 @@ const LINE_ENDING = /[\u0000-\u0008\u000a-\u001f\u0085\u2028\u2029]/;
 const hex4 = (char: string) =>
   `\\u${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
 
-function escapePiece(text: string, cell: boolean): string {
+function escapePiece(text: string, cell: boolean, quoted = false): string {
   let out = "";
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
@@ -27,10 +27,12 @@ function escapePiece(text: string, cell: boolean): string {
         next === "{" ||
         next === "}" ||
         next === "|" ||
+        next === '"' ||
         text.startsWith(DECK_BREAK, i + 1);
       out += before ? "\\\\" : "\\";
     } else if (char === "{" || char === "}") out += `\\${char}`;
     else if (char === "|" && cell) out += "\\|";
+    else if (char === '"' && quoted) out += '\\"';
     else if (char === "<" && text.startsWith(DECK_BREAK, i)) {
       out += `\\${DECK_BREAK}`;
       i += DECK_BREAK.length - 1;
@@ -60,6 +62,14 @@ export function inlineDeckText(text: string, cell = false): string {
     .join(DECK_BREAK);
 }
 
+/** The same between the read's own double quotes, where `"` would end the quote. */
+export function quotedDeckText(text: string): string {
+  return text
+    .split(LINE_BREAKS)
+    .map((piece) => escapePiece(piece, false, true))
+    .join(DECK_BREAK);
+}
+
 /**
  * Reverses the escaping. An unescaped `<br>` becomes `breakAs`; `breaks` counts them, so the
  * write path can refuse a line break in new text.
@@ -74,7 +84,13 @@ export function decodeDeckText(
     const char = text[i];
     if (char === "\\") {
       const next = text[i + 1];
-      if (next === "\\" || next === "{" || next === "}" || next === "|") {
+      if (
+        next === "\\" ||
+        next === "{" ||
+        next === "}" ||
+        next === "|" ||
+        next === '"'
+      ) {
         out += next;
         i += 1;
         continue;

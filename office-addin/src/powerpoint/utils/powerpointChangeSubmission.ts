@@ -20,6 +20,7 @@ import {
   powerpointRecovery,
 } from "./powerpointChanges";
 import { noDeckFooters, readDeckFooters } from "./powerpointDeckFooters";
+import { deckReadSlideIds } from "./powerpointDeckVersion";
 import { planDeckEvenOut } from "./powerpointEvenOut";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
@@ -406,11 +407,12 @@ export function createPowerPointSubmissionExecutor({
         }),
       );
       deck = await readDeckState(titled);
-      // The deck read's short ids ("256") name the slide whose id starts "256#"; drafts, cards and
-      // results carry the full id.
+      // The deck read's short ids ("256") name the slide it showed, else the one whose id starts
+      // "256#"; drafts, cards and results carry the full id.
       const short = expandShortSlideIds(
         named,
         deck.slides.map((slide) => slide.id),
+        deckReadSlideIds(identity()),
       );
       if (short.size > 0) {
         changes = withCurrentIds(changes, short);

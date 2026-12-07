@@ -72,15 +72,22 @@ const namesSlide = (short: string, id: string) =>
 /**
  * The short slide ids powerpoint_read_deck shows ("256", the number before "#"), each mapped to
  * the one live id it names. An id that names none or several, or is already a full id, gets no
- * entry.
+ * entry. With `shown`, the full ids the held deck read showed by short id, a short id names the
+ * slide the read showed, live or not: a live slide that got the same number since is another one.
  */
 export function expandShortSlideIds(
   ids: readonly string[],
   liveIds: readonly string[],
+  shown?: ReadonlyMap<string, string> | null,
 ): Map<string, string> {
   const expanded = new Map<string, string>();
   for (const id of new Set(ids)) {
     if (!BARE_ID.test(id)) continue;
+    const read = shown?.get(id);
+    if (read !== undefined) {
+      if (read !== id) expanded.set(id, read);
+      continue;
+    }
     const matches = liveIds.filter((live) => namesSlide(id, live));
     if (matches.length === 1 && matches[0] !== id) expanded.set(id, matches[0]);
   }

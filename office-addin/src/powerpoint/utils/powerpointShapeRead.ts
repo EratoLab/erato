@@ -542,10 +542,14 @@ async function readParagraphs(
         : undefined,
     });
   });
-  const formatOf = new Map<string, (typeof formats)[number]>();
-  items.forEach(({ p, span }, i) =>
-    formatOf.set(`${p.out.id}:${span.start}`, formats[i]),
-  );
+  // By shape object, never by id: the shapes of several slides are read together, and ids repeat
+  // across slides.
+  const formatOf = new Map<Pending, Map<number, (typeof formats)[number]>>();
+  items.forEach(({ p, span }, i) => {
+    const own = formatOf.get(p) ?? new Map();
+    own.set(span.start, formats[i]);
+    formatOf.set(p, own);
+  });
 
   for (const p of pending) {
     if (!p.raw) continue;
@@ -555,7 +559,7 @@ async function readParagraphs(
         p.raw!.slice(span.start, span.start + span.length),
       );
       if (index >= MAX_PARAGRAPHS_PER_SHAPE) return { text };
-      const format = formatOf.get(`${p.out.id}:${span.start}`);
+      const format = formatOf.get(p)?.get(span.start);
       if (format === undefined || failed(format))
         return { text, level: TOP_INDENT_LEVEL };
       return {

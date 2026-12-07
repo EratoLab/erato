@@ -660,11 +660,18 @@ function axisTitle(
             ax.localName === "valAx" &&
             (position(ax) === "b" || position(ax) === "t"),
         ))
-      : axes.find(
+      : (axes.find(
           (ax) =>
             ax.localName === "valAx" &&
             (position(ax) === "l" || position(ax) === "r"),
-        );
+        ) ??
+        // A horizontal bar chart puts its category axis at the left and its value axis at the
+        // bottom; scatter and bubble charts, which have no category axis, keep the rule above.
+        (axes.some(
+          (ax) => ax.localName === "catAx" || ax.localName === "dateAx",
+        )
+          ? axes.find((ax) => ax.localName === "valAx")
+          : undefined));
   const title = child(axis, C, "title");
   if (!title || child(axis, C, "delete")?.getAttribute("val") === "1")
     return undefined;

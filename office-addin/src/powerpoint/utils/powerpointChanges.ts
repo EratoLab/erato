@@ -636,7 +636,10 @@ class Issues {
 
 const DECK_LINE_BREAK = "<br> in powerpoint_read_deck shows one";
 
-/** A table cell's text: paragraphs go with \n; no other breaks. */
+/**
+ * A table cell's text: paragraphs go with \n, or with <br> as powerpoint_read_deck shows a cell's
+ * paragraphs; no other breaks.
+ */
 function cellText(
   value: unknown,
   path: string,
@@ -646,17 +649,8 @@ function cellText(
     issues.add(path, "invalid", "Cell text must be a string.");
     return undefined;
   }
-  // Text copied from the deck read loses its escapes.
-  const decoded = decodeDeckText(value);
-  if (decoded.breaks > 0) {
-    issues.add(
-      path,
-      "line_break",
-      `New text must not contain line breaks (${DECK_LINE_BREAK}); in a table cell use \\n between its paragraphs.`,
-    );
-    return undefined;
-  }
-  const text = decoded.text;
+  // Text copied from the deck read loses its escapes, and its <br> separates paragraphs.
+  const text = decodeDeckText(value, "\n").text;
   if (/[\r\v\u2028\u2029]/.test(text)) {
     issues.add(
       path,

@@ -574,7 +574,8 @@ export function styleProfileText(
       period,
     } = profile.titles;
     parts.push({
-      text: `Titles: ${action}% action, ${span(length)}${titleCasing ? `, ${titleCasing}` : ""}, ${period ? "end with a period" : "no period"}.`,
+      // As the measured profile: a share of action titles from half up, else "topic".
+      text: `Titles: ${action >= 50 ? `${action}% action` : "topic"}, ${span(length)}${titleCasing ? `, ${titleCasing}` : ""}, ${period ? "end with a period" : "no period"}.`,
       rank: 5,
     });
   }

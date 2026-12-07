@@ -2,11 +2,12 @@ import { currentPowerPointIdentity } from "./powerpointChangeSubmission";
 import {
   DECK_PAGE_BYTES,
   NOT_IN_SAVED_FILE,
+  commonKey,
   paginate,
   renderHeader,
   renderSlideBlock,
 } from "./powerpointDeckMarkdown";
-import { deckVersion } from "./powerpointDeckVersion";
+import { deckVersion, noteDeckReadSlides } from "./powerpointDeckVersion";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import {
   POWERPOINT_FILE_LIMITS,
@@ -23,10 +24,9 @@ import {
   readPptxSlide,
   readPptxSlideList,
 } from "./powerpointPackage";
-import { runPowerPoint } from "./powerpointRun";
+import { PowerPointTimeoutError, runPowerPoint } from "./powerpointRun";
 import {
   failed,
-  normalizePowerPointText,
   readEach,
   readShapeContent,
   readingOrder,
@@ -57,8 +57,17 @@ export const DECK_READ_LIMITS = {
   liveBudgetMs: 25_000,
   /** The file stage ends by this after the call arrived. */
   fileEndMs: 43_000,
+  /**
+   * The file stage's slide loop stops this long before its deadline, so it hands back what it read
+   * before the file's own timeout ends the stage.
+   */
+  fileMarginMs: 1_500,
   pageBytes: DECK_PAGE_BYTES,
 };
+/** A cursor's read starts again at page 1 for slides added, removed or moved at most this often per request. */
+const MAX_ORDER_RESTARTS = 1;
+/** Why a slide's file content was not read when the file stage ran out of time. */
+const FILE_OUT_OF_TIME = "no time was left to read it from the file";
 /** An export is not started with less time than this left. */
 const MIN_EXPORT_MS = 1_000;
 /** Slides taken from their own export in one call, past which they wait for a save. */
@@ -77,7 +86,12 @@ export type DeckSlideFile =
       notes: string | null;
       saved: Map<string, PptxShape>;
     }
-  | { state: "unread"; reason: string }
+  | {
+      state: "unread";
+      reason: string;
+      /** Time ran out before it: a later build reads it again rather than keeping this. */
+      outOfTime?: boolean;
+    }
   | { state: "none" };
 
 export interface DeckSlide {
@@ -143,6 +157,8 @@ export interface DeckSnapshot {
   pages: string[];
   header: DeckHeaderInfo;
   render: DeckRenderContext;
+  /** How often a cursor's read started again in this request because slides were added, removed or moved. */
+  restarts: number;
 }
 
 export const shortSlideId = (id: string): string =>
@@ -367,26 +383,41 @@ async function readFileStage(
   const current = support.fileIsCurrent;
   const retry: { read: Read; reason: string }[] = [];
   let sections: FileStage["sections"] = null;
+  // Set once the stage gave up on the file: the reading still under way must not change the result.
+  let stopped = false;
+  const outOfTime: DeckSlideFile = {
+    state: "unread",
+    reason: FILE_OUT_OF_TIME,
+    outOfTime: true,
+  };
   try {
     await withPresentationFile(deadline, async (zip) => {
       const list = await readPptxSlideList(zip);
+      let found: FileStage["sections"] = null;
       try {
-        sections =
+        found =
           (await readPptxSections(zip))?.map((section) => ({
             name: section.name,
             keys: section.sldIds,
           })) ?? null;
       } catch {
-        sections = null;
+        found = null;
       }
+      if (stopped) return;
+      sections = found;
       for (const reader of readers)
         try {
-          extras.set(reader.key, await reader.read(zip, list));
+          const value = await reader.read(zip, list);
+          if (stopped) return;
+          extras.set(reader.key, value);
         } catch {
           // A reader that fails adds nothing; the read goes on.
         }
       const parts = new Map(list.map((entry) => [entry.sldId, entry.part]));
+      // Ends before the deadline, so what was read is handed back before the file's timeout.
+      const loopEnd = deadline - DECK_READ_LIMITS.fileMarginMs;
       for (const read of live) {
+        if (stopped) return;
         const { id } = read.ref;
         if (read.unread) {
           files.set(id, {
@@ -396,11 +427,8 @@ async function readFileStage(
           });
           continue;
         }
-        if (Date.now() > deadline) {
-          files.set(id, {
-            state: "unread",
-            reason: "no time was left to read it from the file",
-          });
+        if (Date.now() > loopEnd) {
+          files.set(id, outOfTime);
           continue;
         }
         const part = parts.get(shortSlideId(id));
@@ -408,31 +436,48 @@ async function readFileStage(
           retry.push({ read, reason: NOT_IN_SAVED_FILE });
           continue;
         }
+        let slide: PptxSlide;
         try {
-          const slide = await readPptxSlide(zip, part);
-          const mismatch = fileMismatch(read.shapes, slide, "file", current);
-          if (mismatch) retry.push({ read, reason: mismatch });
-          else files.set(id, fileOf(slide, "file", current, true));
+          slide = await readPptxSlide(zip, part);
         } catch (error) {
+          if (stopped) return;
           files.set(id, {
             state: "unread",
             reason: powerpointFileFailure(error),
           });
+          continue;
         }
+        if (stopped) return;
+        const mismatch = fileMismatch(read.shapes, slide, "file", current);
+        if (mismatch) retry.push({ read, reason: mismatch });
+        else files.set(id, fileOf(slide, "file", current, true));
       }
     });
   } catch (error) {
+    stopped = true;
     const reason = powerpointFileFailure(error);
+    const timedOut = error instanceof PowerPointTimeoutError;
+    const anyRead = [...files.values()].some((file) => file.state === "read");
+    if (!anyRead) {
+      for (const read of live)
+        files.set(read.ref.id, { state: "unread", reason });
+      return {
+        files,
+        sections: null,
+        fileNote: reason,
+        read: false,
+        extras,
+        exportFallbacks: 0,
+      };
+    }
+    // The slides read before it keep their content; only the rest say why they have none.
+    const waiting = new Set(retry.map((entry) => entry.read));
     for (const read of live)
-      files.set(read.ref.id, { state: "unread", reason });
-    return {
-      files,
-      sections: null,
-      fileNote: reason,
-      read: false,
-      extras,
-      exportFallbacks: 0,
-    };
+      if (!files.has(read.ref.id) && !waiting.has(read))
+        files.set(
+          read.ref.id,
+          timedOut ? outOfTime : { state: "unread", reason },
+        );
   }
   let exportFallbacks = 0;
   for (const { read, reason } of retry) {
@@ -440,10 +485,13 @@ async function readFileStage(
     if (
       reason === FILE_UNMODELED ||
       !support.slideExport ||
-      exportFallbacks >= MAX_EXPORT_FALLBACKS ||
-      Date.now() + MIN_EXPORT_MS > deadline
+      exportFallbacks >= MAX_EXPORT_FALLBACKS
     ) {
       files.set(id, { state: "unread", reason });
+      continue;
+    }
+    if (Date.now() + MIN_EXPORT_MS > deadline) {
+      files.set(id, { state: "unread", reason, outOfTime: true });
       continue;
     }
     exportFallbacks += 1;
@@ -487,17 +535,19 @@ async function readFileStage(
   };
 }
 
-/** The text of a footer or date most slides share, where at least 3 and half of them do. */
+/**
+ * The text of a footer or date most visible slides share, where at least 3 and half of them do,
+ * line breaks kept. Where the file gave hidden flags, hidden slides (often samples with layout
+ * text) and slides whose flag is unknown do not count.
+ */
 function commonText(slides: readonly DeckSlide[], role: string): string | null {
+  const flagged = slides.some((slide) => slide.file.state === "read");
   const texts: string[] = [];
   for (const slide of slides) {
+    if (flagged && (slide.file.state !== "read" || slide.file.hidden)) continue;
     const shape = slide.shapes.find((s) => s.role === role);
     if (!shape) continue;
-    texts.push(
-      normalizePowerPointText(slide.raws.get(shape) ?? "")
-        .replace(/\n+/g, " ")
-        .trim(),
-    );
+    texts.push(commonKey(slide.raws.get(shape) ?? ""));
   }
   const counts = new Map<string, number>();
   for (const text of texts)
@@ -534,6 +584,8 @@ interface BuildInput {
   /** The light pass's hashes of `reuse`'s slides, where the caller already made it. */
   light?: ReadonlyMap<string, string>;
   stats: DeckReadStats;
+  /** DeckSnapshot.restarts for the snapshot this builds. */
+  restarts: number;
 }
 
 /** The scope a build reads in, taken before its first read: a write during it starts the next anew. */
@@ -654,6 +706,7 @@ function finish(
     pages,
     header,
     render,
+    restarts: input.restarts,
   };
 }
 
@@ -686,7 +739,9 @@ async function buildSnapshot(input: BuildInput): Promise<DeckSnapshot> {
       : new Map<string, string>());
   const kept = (ref: SlideRef) => {
     const slide = cached.get(ref.id);
-    return slide && light.get(ref.id) === slide.hash ? slide : null;
+    if (!slide || light.get(ref.id) !== slide.hash) return null;
+    // A slide whose file content time cut short is read again, so its notes come this time.
+    return slide.file.state === "unread" && slide.file.outOfTime ? null : slide;
   };
   const fresh = await readLive(
     support,
@@ -746,20 +801,29 @@ async function buildSnapshot(input: BuildInput): Promise<DeckSnapshot> {
   });
 }
 
-/** Reads the slides past `unreadFrom` and adds their pages; earlier pages stay as they are. */
+/**
+ * Reads the slides past `unreadFrom` and adds their pages; earlier pages stay as they are. With
+ * `present`, the ids the deck has now, slides removed since the read began are left out; positions
+ * stay those of the snapshot's order.
+ */
 async function continueSnapshot(
   snapshot: DeckSnapshot,
   input: BuildInput,
+  present: ReadonlySet<string> | null,
 ): Promise<void> {
   const from = snapshot.unreadFrom;
   if (from === null) return;
   const { support, signal, start, stats } = input;
+  // The budget counts from here: the order check before it is not this read's.
   const liveStart = Date.now();
+  const refs = snapshot.order
+    .slice(from)
+    .filter((ref) => !present || present.has(ref.id));
   const fresh = await readLive(
     support,
-    snapshot.order.slice(from),
+    refs,
     true,
-    start + DECK_READ_LIMITS.liveBudgetMs,
+    liveStart + DECK_READ_LIMITS.liveBudgetMs,
     signal,
   );
   stats.liveMs += Date.now() - liveStart;
@@ -775,18 +839,21 @@ async function continueSnapshot(
   );
   stats.fileMs += Date.now() - fileStart;
   stats.exportFallbacks += file.exportFallbacks;
-  const added = fresh.map((read, i) =>
+  const index = new Map(snapshot.order.map((ref, i) => [ref.id, i]));
+  const added = fresh.map((read) =>
     toSlide(
       read,
-      from + i + 1,
+      (index.get(read.ref.id) ?? 0) + 1,
       file.files.get(read.ref.id) ?? { state: "none" },
     ),
   );
   for (const slide of added)
     slide.block = renderSlideBlock(slide, snapshot.render);
   snapshot.slides.push(...added);
-  const next = from + added.length;
-  snapshot.unreadFrom = next < snapshot.order.length ? next : null;
+  snapshot.unreadFrom =
+    fresh.length < refs.length
+      ? (index.get(refs[fresh.length].id) ?? null)
+      : null;
   snapshot.pages.push(
     ...paginate(
       (page, total) => renderHeader(snapshot.header, page, total),
@@ -801,11 +868,14 @@ async function continueSnapshot(
   stats.slides = added.length;
 }
 
-/** What changed between two reads, named by position for the model. */
+/**
+ * What changed between two reads, named by position for the model. Without `hashes` only slides
+ * added, removed or moved count.
+ */
 function changeSummary(
   before: DeckSnapshot,
   order: readonly SlideRef[],
-  hashes: ReadonlyMap<string, string>,
+  hashes: ReadonlyMap<string, string> | null,
 ): string | null {
   const was = new Map(before.slides.map((slide) => [slide.id, slide]));
   const ids = order.map((ref) => ref.id);
@@ -814,7 +884,7 @@ function changeSummary(
   const added: number[] = [];
   order.forEach((ref, i) => {
     if (!beforeIds.includes(ref.id)) added.push(i + 1);
-    else {
+    else if (hashes) {
       const slide = was.get(ref.id);
       if (slide && hashes.get(ref.id) !== slide.hash) edited.push(i + 1);
     }
@@ -845,6 +915,8 @@ function changeSummary(
 }
 
 const AGAIN = "; this read starts again at slide 1";
+const GOES_ON =
+  "; it already started again once in this request, so it goes on as it began: positions are as then and slides added since are left out";
 const MAX_RESTARTED_CHARACTERS = 200;
 
 const restartText = (reason: string) => {
@@ -853,6 +925,9 @@ const restartText = (reason: string) => {
     ? text
     : `${reason.slice(0, MAX_RESTARTED_CHARACTERS - AGAIN.length - 1)}…${AGAIN}`;
 };
+
+const goesOnText = (reason: string) =>
+  `${reason.length <= MAX_RESTARTED_CHARACTERS ? reason : `${reason.slice(0, MAX_RESTARTED_CHARACTERS - 1)}…`}${GOES_ON}`;
 
 let cached: DeckSnapshot | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -863,18 +938,35 @@ export function forgetDeckSnapshotForTests(): void {
   queue = Promise.resolve();
 }
 
+/** Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it. */
+function hold(snapshot: DeckSnapshot): void {
+  cached = snapshot;
+  noteDeckReadSlides(
+    snapshot.identity,
+    snapshot.order.map((ref) => ref.id),
+  );
+}
+
+/** Drops the held snapshot if it is `key`: a read that overlapped a write must not be served again. */
+export function forgetDeckSnapshot(key: string): void {
+  if (cached?.key === key) cached = null;
+}
+
 export interface DeckSnapshotResult {
   snapshot: DeckSnapshot;
   /** Why a cursor's read starts again at page 1; null when it did not have to. */
   restarted: string | null;
+  /** Slides were added, removed or moved and the read went on as it began; null when not. */
+  changed: string | null;
   page: number;
   stats: DeckReadStats;
 }
 
 /**
  * The snapshot a call reads from, one per pane. It holds for one request (message), one document
- * and no apply in between; a cursor's page comes from it only while the deck still reads the same.
- * Calls run one at a time, so calls made together build once.
+ * and no apply in between. A cursor's page comes from it while the slides are the same ones in
+ * the same order; edited text is left to the write path's checks. Calls run one at a time, so
+ * calls made together build once.
  */
 export function getDeckSnapshot(
   support: PowerPointReadSupport,
@@ -912,6 +1004,7 @@ async function snapshotFor(
   const cursor = opts.cursor ?? null;
   const input = (
     reuse: DeckSnapshot | null,
+    restarts: number,
     light?: ReadonlyMap<string, string>,
   ): BuildInput => ({
     support,
@@ -922,7 +1015,16 @@ async function snapshotFor(
     reuse,
     light,
     stats,
+    restarts,
   });
+  const result = (
+    snapshot: DeckSnapshot,
+    page: number,
+    {
+      restarted = null,
+      changed = null,
+    }: { restarted?: string | null; changed?: string | null } = {},
+  ): DeckSnapshotResult => ({ snapshot, restarted, changed, page, stats });
   const identity = currentPowerPointIdentity();
   const prior = cached;
   const scopeProblem = !prior
@@ -937,55 +1039,69 @@ async function snapshotFor(
             ? "the earlier page belongs to another request"
             : null;
   if (!prior || scopeProblem) {
-    const snapshot = await buildWithRetry(input(null));
-    cached = snapshot;
-    return {
-      snapshot,
+    const sameRequest =
+      prior !== null &&
+      ctx.messageId !== null &&
+      prior.messageId === ctx.messageId;
+    const snapshot = await buildWithRetry(
+      input(null, sameRequest ? prior.restarts : 0),
+    );
+    hold(snapshot);
+    return result(snapshot, 1, {
       restarted: cursor ? restartText(scopeProblem ?? "") : null,
-      page: 1,
-      stats,
-    };
+    });
   }
   // Built while this call waited its turn: nothing can have changed since.
-  let same = prior.seq > arrived;
-  let summary: string | null = null;
-  let hashes: Map<string, string> | undefined;
-  if (!same) {
-    // Every slide served so far is checked, past the live budget too: a check cut short would
-    // take the slides it missed as edited and start again, never getting further.
+  const fresh = prior.seq > arrived;
+  if (!cursor) {
+    if (fresh) return result(prior, 1);
+    // A new read in the same request: the slides read before are kept where their light hash is
+    // the same, as far as the live budget reaches.
     const { order } = await readOrder(support);
     const read = new Set(prior.slides.map((slide) => slide.id));
-    hashes = await lightHashes(
-      support,
-      order.filter((ref) => read.has(ref.id)),
-      Number.POSITIVE_INFINITY,
-      ctx.signal,
-    );
-    summary = changeSummary(prior, order, hashes);
-    same = summary === null;
+    let hashes: Map<string, string>;
+    try {
+      hashes = await lightHashes(
+        support,
+        order.filter((ref) => read.has(ref.id)),
+        start + DECK_READ_LIMITS.liveBudgetMs,
+        ctx.signal,
+      );
+    } catch (error) {
+      if (!(error instanceof DeckChangedDuringRead)) throw error;
+      hashes = new Map();
+    }
+    if (changeSummary(prior, order, hashes) === null) return result(prior, 1);
+    const snapshot = await buildWithRetry(input(prior, prior.restarts, hashes));
+    hold(snapshot);
+    return result(snapshot, 1);
   }
-  if (!same) {
-    const snapshot = await buildWithRetry(input(prior, hashes));
-    cached = snapshot;
-    return {
-      snapshot,
-      restarted: cursor && summary ? restartText(summary) : null,
-      page: 1,
-      stats,
-    };
+  // A cursor call checks the slide order only: re-reading every slide served so far would grow
+  // with each page. Text edited since is left to the write path's old and find checks.
+  let present: Set<string> | null = null;
+  let changed: string | null = null;
+  if (!fresh) {
+    const { order } = await readOrder(support);
+    const summary = changeSummary(prior, order, null);
+    if (summary !== null) {
+      if (prior.restarts < MAX_ORDER_RESTARTS) {
+        const snapshot = await buildWithRetry(input(prior, prior.restarts + 1));
+        hold(snapshot);
+        return result(snapshot, 1, { restarted: restartText(summary) });
+      }
+      present = new Set(order.map((ref) => ref.id));
+      changed = goesOnText(summary);
+    }
   }
-  if (!cursor) return { snapshot: prior, restarted: null, page: 1, stats };
   if (cursor.key !== prior.key)
-    return {
-      snapshot: prior,
+    return result(prior, 1, {
       restarted: restartText("the earlier page belongs to an earlier read"),
-      page: 1,
-      stats,
-    };
+      changed,
+    });
   if (cursor.page === prior.pages.length + 1 && prior.unreadFrom !== null)
-    await continueSnapshot(prior, input(null));
+    await continueSnapshot(prior, input(null, prior.restarts), present);
   if (cursor.page > prior.pages.length) throw new DeckCursorInvalid();
-  return { snapshot: prior, restarted: null, page: cursor.page, stats };
+  return result(prior, cursor.page, { changed });
 }
 
 async function buildWithRetry(input: BuildInput): Promise<DeckSnapshot> {
