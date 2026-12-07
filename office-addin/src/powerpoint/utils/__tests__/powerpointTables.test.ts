@@ -122,6 +122,38 @@ describe("table cells", () => {
   });
 });
 
+describe("paragraphs in the read-back", () => {
+  it("reports a cell and a new text box whose paragraphs became line breaks", async () => {
+    const deck = tableDeck();
+    deck.softBreaks = true;
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "edit_table",
+        slideId: S2,
+        shapeId: "7",
+        cells: [
+          { row: 3, column: 0, old: "Total\nall", text: "Total\nall regions" },
+        ],
+      },
+      {
+        op: "add_text_box",
+        slideId: S2,
+        paragraphs: ["Outlook", "Stable demand"],
+        left: 600,
+        top: 450,
+        width: 200,
+        height: 40,
+      },
+    ]);
+    expect(table(deck, "7").table?.[3][0]).toBe("Total\vall regions");
+    expect(result).toMatchObject({ status: "partial", verified: false });
+    expect(result.left_out).toEqual([
+      "slide 2: cell (3, 0) of “Region table” not as intended",
+      "slide 2: new text box “TextBox 12” not as intended",
+    ]);
+  });
+});
+
 describe("edit_table_structure", () => {
   it("adds filled rows inside the table and reads the whole table back", async () => {
     const deck = tableDeck();

@@ -21,6 +21,7 @@ import {
   failed,
   normalizePowerPointText,
   readEach,
+  samePowerPointText,
 } from "./powerpointShapeRead";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
@@ -609,7 +610,7 @@ export async function verifyShapes(
     if (
       text !== null &&
       !failed(text) &&
-      normalizePowerPointText(text) === normalizePowerPointText(item.after)
+      samePowerPointText(text, item.after)
     ) {
       textAfter.set(key, normalizePowerPointText(text));
       out.changed.push(`${where(item.slideId)}: text of “${item.shape.name}”`);
@@ -678,7 +679,7 @@ export async function verifyShapes(
         return owner === op &&
           !failed(text) &&
           text !== null &&
-          normalizePowerPointText(text) === cell.text
+          samePowerPointText(text, cell.text)
           ? [cell]
           : [];
       }),
@@ -791,8 +792,13 @@ async function verifyTables(
       })),
     });
   });
-  const norm = (values: string[][]) =>
-    JSON.stringify(values.map((row) => row.map(normalizePowerPointText)));
+  const sameValues = (read: string[][], expected: string[][]) =>
+    read.length === expected.length &&
+    read.every(
+      (row, r) =>
+        row.length === expected[r].length &&
+        row.every((cell, c) => samePowerPointText(cell, expected[r][c])),
+    );
   const missing = ops.filter(
     (op) => op.op === "edit_table_structure" && !after.has(opKey(op)),
   );
@@ -810,7 +816,7 @@ async function verifyTables(
         right =
           read.rows === expected.length &&
           read.columns === (expected[0]?.length ?? 0) &&
-          norm(read.values) === norm(expected);
+          sameValues(read.values, expected);
       else if (op.action === "merge_cells") {
         right = read.merged.some(
           (item) =>

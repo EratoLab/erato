@@ -196,6 +196,15 @@ export function normalizePowerPointText(raw: string): string {
   return raw.replace(/\r\n|\r/g, "\n").replace(/\v/g, "\n");
 }
 
+/** The same text in the same paragraphs: a line break where a paragraph was planned differs. */
+export function samePowerPointText(read: string, planned: string): boolean {
+  return (
+    normalizePowerPointText(read) === normalizePowerPointText(planned) &&
+    powerpointParagraphSpans(read).length ===
+      powerpointParagraphSpans(planned).length
+  );
+}
+
 export function capText(text: string, max = MAX_TEXT_CHARACTERS): string {
   if (text.length <= max) return text;
   return `${text.slice(0, max)}…[cut: ${text.length - max} more characters]`;
