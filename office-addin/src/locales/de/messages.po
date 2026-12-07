@@ -3911,6 +3911,17 @@ msgid "officeAddin.word.authoring.failed"
 msgstr "Die Überarbeitung konnte nicht angewendet werden. Das Dokument wurde nicht verändert."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr "Aktualisieren Sie diese Felder in Word (unter Windows oder Mac: markieren und F9 drücken): {types}."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr "{0, plural, one {Word hat # Feld aktualisiert.} other {Word hat # Felder aktualisiert.}}"
+
+#. js-lingui-explicit-id
 #: src/word/components/wordPlanLabels.ts
 #~ msgid "officeAddin.word.authoring.firstPage"
 #~ msgstr "Erste Seite"

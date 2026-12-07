@@ -3103,6 +3103,17 @@ msgstr "重写无法应用。未对文档进行任何更改。"
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
 msgid "officeAddin.word.authoring.importDisabled"
 msgstr "此更改需要全文档重写，此版本的 Word 已禁用该功能。未应用任何更改。请请求可以就地编写的小型编辑。"
 

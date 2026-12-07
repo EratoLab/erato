@@ -3911,6 +3911,17 @@ msgid "officeAddin.word.authoring.failed"
 msgstr "La réécriture n’a pas pu être appliquée. Le document n’a pas été modifié."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/word/components/wordPlanLabels.ts
 #~ msgid "officeAddin.word.authoring.firstPage"
 #~ msgstr "Première page"

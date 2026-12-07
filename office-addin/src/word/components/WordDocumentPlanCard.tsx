@@ -77,6 +77,7 @@ import {
   wordAuthoringIssueText,
   wordCoauthorsEditingText,
   wordDocumentDiagnosticText,
+  wordFieldUpdateText,
   wordInPlaceRequestText,
   wordPartlyWrittenText,
   wordPlanAdjustedText,
@@ -640,6 +641,9 @@ export function WordDocumentPlanCard({
     ...(commentCheck?.kept ? [wordCommentsKeptText(commentCheck.kept)] : []),
     ...(review.status === "done" && review.documentPlanOutcome?.tracked
       ? [wordTrackedApplyText()]
+      : []),
+    ...(review.status === "done" && review.documentPlanOutcome?.fields
+      ? [wordFieldUpdateText(review.documentPlanOutcome.fields)]
       : []),
     ...(outcomeState === "adjusted" ? [wordPlanAdjustedText()] : []),
     ...(["done", "reverted"].includes(review.status)

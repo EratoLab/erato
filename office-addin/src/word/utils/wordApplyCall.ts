@@ -55,6 +55,10 @@ export interface WordApplyCallResult {
   changed?: string[];
   left_out?: string[];
   undo_steps?: number;
+  /** Fields Word recalculated after the write. */
+  fields_updated?: number;
+  /** Field types the user should update in Word, such as TOC. */
+  fields_to_update?: string[];
   snapshot?: string;
   needs_follow_up?: boolean;
   reason?: string;
@@ -220,14 +224,18 @@ function mapPlanResult(
 ): WordApplyCallResult {
   const leftOut = wordListedNames(base.leftOut);
   switch (result?.status) {
-    case "applied":
+    case "applied": {
+      const fields = result.outcome?.fields;
       return {
         status: leftOut.length ? "partial" : "applied",
         verified: true,
         changed: base.changed,
         left_out: leftOut,
-        undo_steps: result.before ? 1 : 0,
+        undo_steps: (result.before ? 1 : 0) + (fields?.updated ? 1 : 0),
+        ...(fields?.updated ? { fields_updated: fields.updated } : {}),
+        ...(fields?.stale.length ? { fields_to_update: fields.stale } : {}),
       };
+    }
     case "interrupted":
       return {
         status: "partial",

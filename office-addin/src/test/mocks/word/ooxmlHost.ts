@@ -89,6 +89,8 @@ export interface WordOoxmlHostOptions {
   /** A tracked insertion that opens a paragraph and the inserted mark of the paragraph before it, by
    * the same author, are one TrackedChange spanning both paragraphs. */
   coalesceInsertions?: boolean;
+  /** What Field.updateResult writes as a body field's result, by its code; unchanged when absent. */
+  fieldResult?: (code: string) => string | undefined;
 }
 
 /** Adversarial insertText "Replace" behaviour, switchable mid-test. */
@@ -2431,6 +2433,61 @@ export function installWordOoxmlHost(
       },
     ),
   };
+  const FIELD_TYPES: Record<string, string> = {
+    TOC: "TOC",
+    REF: "Ref",
+    PAGEREF: "PageRef",
+    NOTEREF: "NoteRef",
+    SEQ: "Seq",
+    STYLEREF: "StyleRef",
+    PAGE: "Page",
+  };
+  const bodyFields = (doc: Document) => {
+    const body = mainBody(doc);
+    if (!body) return [];
+    const found: { code: string; result: Element[] }[] = [];
+    const open: { code: string; result: Element[]; separated: boolean }[] = [];
+    for (const run of elements(body, W, "r")) {
+      const mark = child(run, "fldChar");
+      const kind = mark?.getAttributeNS(W, "fldCharType");
+      if (kind === "begin") {
+        const field = { code: "", result: [], separated: false };
+        open.push(field);
+        found.push(field);
+      } else if (kind === "separate" && open.length)
+        open.at(-1)!.separated = true;
+      else if (kind === "end") open.pop();
+      else if (open.length && !open.at(-1)!.separated)
+        open.at(-1)!.code += child(run, "instrText")?.textContent ?? "";
+      else if (open.length) open.at(-1)!.result.push(run);
+    }
+    return found;
+  };
+  const fieldProxy = (field: { code: string; result: Element[] }) => {
+    const token = field.code.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
+    const text = () =>
+      field.result
+        .flatMap((run) => elements(run, W, "t"))
+        .map((t) => t.textContent ?? "")
+        .join("");
+    return {
+      type: FIELD_TYPES[token] ?? "Others",
+      code: field.code,
+      result: {
+        load: () => {},
+        get text() {
+          return text();
+        },
+      },
+      updateResult: () =>
+        enqueue(true, "updateResult", () => {
+          const value = settings.fieldResult?.(field.code);
+          if (value === undefined) return;
+          const texts = field.result.flatMap((run) => elements(run, W, "t"));
+          texts.forEach((t, i) => (t.textContent = i === 0 ? value : ""));
+        }),
+    };
+  };
   const document = {
     get changeTrackingMode() {
       return trackingMode;
@@ -2456,6 +2513,17 @@ export function installWordOoxmlHost(
     body: {
       insertOoxml: bodyInsert,
       getOoxml: () => ({ value: wordDocumentFileToOoxml(current) }),
+      /** Complex fields in the body, in document order, as Field (WordApi 1.5) shows them. */
+      get fields() {
+        const collection = {
+          items: [] as unknown[],
+          load: () =>
+            enqueue(false, "load", () => {
+              collection.items = bodyFields(live()).map(fieldProxy);
+            }),
+        };
+        return collection;
+      },
       get paragraphs() {
         return paragraphCollection();
       },

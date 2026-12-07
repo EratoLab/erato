@@ -43,6 +43,7 @@ import {
   compileWordDocumentPlan,
   verifyWordPlanOutput,
 } from "./wordDocumentXml";
+import { wordStaleFieldFlags } from "./wordFieldUpdate";
 import { wordHostPlatform } from "./wordHostPlatform";
 import { wordInPlaceFallbacks } from "./wordInPlacePlan";
 import { routeWordDocumentPlan, wordPlanReadScope } from "./wordInPlaceRoute";
@@ -795,9 +796,12 @@ export async function prepareWordDocumentSubmission(
       error: "Document plan validation failed.",
       validationErrors: origins ? wordScopedIssues(issues, origins) : issues,
     };
-  const { plan, flags } = guardWordDocumentPlan(submitted, snapshot);
-  const refusal = flags.length ? wordGuardRefusal(plan, snapshot, flags) : null;
+  const { plan, flags: guarded } = guardWordDocumentPlan(submitted, snapshot);
+  const refusal = guarded.length
+    ? wordGuardRefusal(plan, snapshot, guarded)
+    : null;
   if (refusal) return refusal;
+  const flags = [...guarded, ...wordStaleFieldFlags(plan, snapshot)];
   try {
     const compiled = compileWordDocumentPlan(plan, snapshot);
     const prepared = captureWordAuthoringSnapshot(
@@ -895,15 +899,14 @@ export async function prepareWordDocumentSubmission(
       draft_id: context.toolCallId,
       snapshot: plan.snapshot,
       action: WORD_SUBMIT_PLAN_ACTION,
-      ...(flags.length
-        ? { flags, flags_note: WORD_FLAGS_NOTE, plan: wordPlanJson(plan) }
-        : {}),
+      ...(flags.length ? { flags, flags_note: WORD_FLAGS_NOTE } : {}),
+      ...(guarded.length ? { plan: wordPlanJson(plan) } : {}),
     },
   };
 }
 
 const WORD_FLAGS_NOTE =
-  "Not staged: these changes touch content Word computes or cannot record here. The card lists them under Check this with what you proposed; the rest is staged.";
+  "The card lists these under Check this. A field-update flag is a field Word will not update here after Apply; every other flag is a change kept as it was, with what you proposed. The rest is staged.";
 
 const wordPlanJson = (plan: WordDocumentPlan): unknown =>
   JSON.parse(wordPlanContentJson(plan));

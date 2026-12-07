@@ -3911,6 +3911,17 @@ msgid "officeAddin.word.authoring.failed"
 msgstr "The rewrite could not be applied. No document changes were made."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr "Update these fields in Word (on Windows or Mac: select them and press F9): {types}."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr "{0, plural, one {Word updated # field.} other {Word updated # fields.}}"
+
+#. js-lingui-explicit-id
 #: src/word/components/wordPlanLabels.ts
 #~ msgid "officeAddin.word.authoring.firstPage"
 #~ msgstr "First page"

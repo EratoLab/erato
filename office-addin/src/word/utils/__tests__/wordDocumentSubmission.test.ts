@@ -162,6 +162,44 @@ describe("structured Word submissions", () => {
     expect(wordAcceptedPlan("submit-A")?.content).toBe(stored.content);
   });
 
+  it("flags on Word for the web the fields a deletion leaves stale, as Word there does not update them", async () => {
+    vi.stubGlobal("Office", {
+      context: { diagnostics: { platform: "OfficeOnline" } },
+    });
+    const session = new WordDocumentReadSession();
+    const field = `<w:p><w:r><w:t xml:space="preserve">See section </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref101 \\r \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4.2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+    const snapshot = readySnapshot(
+      packageXml([paragraph("Intro"), field, paragraph("Outro")].join("")),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const result = await createWordDocumentSubmissionExecutor(session)(
+      {
+        version: 1,
+        snapshot: snapshot.token,
+        readToken: snapshot.readToken,
+        scope: "body",
+        entries: [{ kind: "keep", source: ["b1", "b2"] }],
+        deleted: [{ source: ["b3"], reason: "Not needed." }],
+      },
+      context,
+    );
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      {
+        kind: "field-update",
+        ref: "b2",
+        field: "REF",
+        excerpt: "See section 4.2",
+      },
+    ]);
+    expect(receipt.plan).toBeUndefined();
+  });
+
   it("classifies oversized full plans for scoped-read recovery", async () => {
     const { snapshot, submit, plan } = await setup();
     snapshot.completeReadIssue = "too-large";
