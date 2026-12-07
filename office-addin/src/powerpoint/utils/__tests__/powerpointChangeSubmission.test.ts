@@ -728,6 +728,10 @@ describe("powerpoint change parsing", () => {
       "set_z_order",
       "duplicate_slide",
       "reorder_paragraphs",
+      "set_notes",
+      "set_chart_data",
+      "hide_slide",
+      "unhide_slide",
     ]);
     expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
       "powerpoint.change_slides",

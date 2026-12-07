@@ -129,10 +129,15 @@ export interface ParagraphLook {
   links: number;
 }
 
-export type ShapeChange = Extract<PowerPointChange, { shapeId: string }>;
+export type ShapeChange = Exclude<
+  Extract<PowerPointChange, { shapeId: string }>,
+  { op: "set_chart_data" }
+>;
+/** A chart's data goes in through the slide's round trip, not through the shape. */
 export const isShapeChange = (
   change: PowerPointChange,
-): change is ShapeChange => "shapeId" in change;
+): change is ShapeChange =>
+  "shapeId" in change && change.op !== "set_chart_data";
 
 export interface DraftCell {
   row: number;

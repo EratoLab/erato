@@ -7,6 +7,7 @@ import {
   slideFileFields,
   withFileContent,
 } from "./powerpointFileContent";
+import { liveSlide } from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
   capShape,
@@ -21,7 +22,7 @@ import {
   readShapeContent,
   shapeLoadPaths,
 } from "./powerpointShapeRead";
-import { POWERPOINT_NOT_WRITABLE } from "./powerpointWriteGuard";
+import { powerpointNotWritable } from "./powerpointWriteGuard";
 
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { PowerPointShapeOut } from "./powerpointShapeRead";
@@ -82,7 +83,7 @@ function envelope(support: PowerPointReadSupport, overview = false) {
       ? POWERPOINT_NEVER_READABLE_WITH_FILE
       : POWERPOINT_NEVER_READABLE,
     ...(support.writes && overview
-      ? { notWritable: POWERPOINT_NOT_WRITABLE }
+      ? { notWritable: powerpointNotWritable(support) }
       : {}),
     ...(fileRoute && overview
       ? { onlyInSlideReads: POWERPOINT_FILE_CONTENT }
@@ -342,11 +343,8 @@ export function readPowerPointSlide(
   return guarded(async () => {
     const live = await runPowerPoint(async (context) => {
       const all = context.presentation.slides.load("items/id");
-      const slide = context.presentation.slides
-        .getItemOrNullObject(slideId)
-        .load("id,layout/name");
-      await context.sync();
-      if (slide.isNullObject) return null;
+      const slide = await liveSlide(context, slideId, "id,layout/name");
+      if (!slide) return null;
       const shapes = slide.shapes.load(shapeLoadPaths(support));
       await context.sync();
       return {

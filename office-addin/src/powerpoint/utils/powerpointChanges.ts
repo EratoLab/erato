@@ -35,6 +35,10 @@ export const POWERPOINT_CHANGE_OPS = [
   "set_z_order",
   "duplicate_slide",
   "reorder_paragraphs",
+  "set_notes",
+  "set_chart_data",
+  "hide_slide",
+  "unhide_slide",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -80,6 +84,22 @@ const MAX_ADDRESS_CHARACTERS = 2048;
 const MAX_TIP_CHARACTERS = 255;
 /** Web and mail links only: a file or script address could run something on a click. */
 const ADDRESS = /^(https?:\/\/[^\s]+|mailto:[^\s]+)$/i;
+/** As far as the reads show a chart. */
+export const MAX_CHART_SERIES = 20;
+export const MAX_CHART_POINTS = 200;
+const MAX_CHART_TEXT_CHARACTERS = 255;
+const MAX_CHART_LABELS = 50;
+
+/** Operations PowerPoint takes only through a copy of the slide that replaces it. */
+export const ROUND_TRIP_OPS = [
+  "set_notes",
+  "set_chart_data",
+  "hide_slide",
+  "unhide_slide",
+] as const;
+export type RoundTripOp = (typeof ROUND_TRIP_OPS)[number];
+export const isRoundTripOp = (op: string): op is RoundTripOp =>
+  (ROUND_TRIP_OPS as readonly string[]).includes(op);
 
 export interface PowerPointCellChange {
   row: number;
@@ -91,6 +111,27 @@ export interface PowerPointCellChange {
 export interface PowerPointFill {
   key: string;
   paragraphs: string[];
+}
+
+export interface PowerPointSeriesChange {
+  /** From 0, in the order the reads list the series. */
+  index: number;
+  /** null keeps it. */
+  name: string | null;
+  /** One per category; null keeps them. */
+  values: (number | null)[] | null;
+}
+
+export interface PowerPointNewSeries {
+  name: string;
+  values: (number | null)[];
+}
+
+export interface PowerPointLabelChange {
+  series: number;
+  point: number;
+  /** "" gives the label back to the chart. */
+  text: string;
 }
 
 export type PowerPointChange =
@@ -253,7 +294,31 @@ export type PowerPointChange =
       shapeId: string;
       /** The paragraphs' 0-based indices as read, in their new order. */
       order: number[];
-    };
+    }
+  | {
+      op: "set_notes";
+      slideId: string;
+      /** The notes as the read gave them; "" for none. */
+      old: string;
+      /** The whole new notes; [] removes them. */
+      paragraphs: string[];
+    }
+  | {
+      op: "set_chart_data";
+      slideId: string;
+      shapeId: string;
+      /** "" removes the title; null keeps it. */
+      title: string | null;
+      categoryAxisTitle: string | null;
+      valueAxisTitle: string | null;
+      /** The whole new category list; null keeps it. */
+      categories: string[] | null;
+      series: PowerPointSeriesChange[] | null;
+      addSeries: PowerPointNewSeries[] | null;
+      dataLabels: PowerPointLabelChange[] | null;
+    }
+  | { op: "hide_slide"; slideId: string }
+  | { op: "unhide_slide"; slideId: string };
 
 export type PowerPointChangeCode =
   | "unknown_field"
@@ -287,6 +352,7 @@ export type PowerPointChangeCode =
   | "text_not_found"
   | "text_ambiguous"
   | "paragraph_mismatch"
+  | "notes_mismatch"
   | "paragraph_out_of_range"
   | "cell_mismatch"
   | "cell_out_of_range"
@@ -317,6 +383,7 @@ const READ_CODES: ReadonlySet<PowerPointChangeCode> = new Set([
   "text_not_found",
   "text_ambiguous",
   "paragraph_mismatch",
+  "notes_mismatch",
   "paragraph_out_of_range",
   "cell_mismatch",
   "cell_out_of_range",
@@ -385,7 +452,12 @@ type FieldKind =
   | "valuesOrNull"
   | "degreesOrNull"
   | "zOrder"
-  | "order";
+  | "order"
+  | "chartTextOrNull"
+  | "categoriesOrNull"
+  | "seriesChangesOrNull"
+  | "newSeriesOrNull"
+  | "labelsOrNull";
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
@@ -408,6 +480,11 @@ const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "degreesOrNull",
   "xOrNull",
   "yOrNull",
+  "chartTextOrNull",
+  "categoriesOrNull",
+  "seriesChangesOrNull",
+  "newSeriesOrNull",
+  "labelsOrNull",
 ]);
 
 const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
@@ -514,6 +591,20 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
   set_z_order: { slideId: "id", shapeId: "id", position: "zOrder" },
   duplicate_slide: { slideId: "id", afterSlideId: "idOrNull" },
   reorder_paragraphs: { slideId: "id", shapeId: "id", order: "order" },
+  set_notes: { slideId: "id", old: "old", paragraphs: "paragraphs" },
+  set_chart_data: {
+    slideId: "id",
+    shapeId: "id",
+    title: "chartTextOrNull",
+    categoryAxisTitle: "chartTextOrNull",
+    valueAxisTitle: "chartTextOrNull",
+    categories: "categoriesOrNull",
+    series: "seriesChangesOrNull",
+    addSeries: "newSeriesOrNull",
+    dataLabels: "labelsOrNull",
+  },
+  hide_slide: { slideId: "id" },
+  unhide_slide: { slideId: "id" },
 };
 
 const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
@@ -597,6 +688,46 @@ function paragraphs(
     newText(item, `${path}/${i}`, issues, "Each paragraph"),
   );
   return out.every((item) => item !== undefined) ? out : undefined;
+}
+
+function chartText(
+  value: unknown,
+  path: string,
+  issues: Issues,
+): string | undefined {
+  const text = newText(value, path, issues, "Chart text");
+  if (text !== undefined && text.length > MAX_CHART_TEXT_CHARACTERS) {
+    issues.add(
+      path,
+      "invalid",
+      `Chart text has at most ${MAX_CHART_TEXT_CHARACTERS} characters.`,
+    );
+    return undefined;
+  }
+  return text;
+}
+
+function chartValues(
+  value: unknown,
+  path: string,
+  issues: Issues,
+): (number | null)[] | undefined {
+  if (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= MAX_CHART_POINTS &&
+    value.every(
+      (item) =>
+        item === null || (typeof item === "number" && Number.isFinite(item)),
+    )
+  )
+    return value as (number | null)[];
+  issues.add(
+    path,
+    "invalid",
+    `Give 1 to ${MAX_CHART_POINTS} values, numbers or null for a point without a value, one per category.`,
+  );
+  return undefined;
 }
 
 function field(
@@ -843,6 +974,91 @@ function field(
       });
       return rows.every((row) => row !== undefined) ? rows : undefined;
     }
+    case "chartTextOrNull":
+      return chartText(value, path, issues);
+    case "categoriesOrNull": {
+      if (
+        !Array.isArray(value) ||
+        value.length === 0 ||
+        value.length > MAX_CHART_POINTS
+      ) {
+        issues.add(
+          path,
+          "invalid",
+          `categories is the whole new list of 1 to ${MAX_CHART_POINTS} category labels, or null.`,
+        );
+        return undefined;
+      }
+      const labels = value.map((item, i) =>
+        chartText(item, `${path}/${i}`, issues),
+      );
+      return labels.every((label) => label !== undefined) ? labels : undefined;
+    }
+    case "seriesChangesOrNull":
+      return list(value, path, issues, "series", (item, itemPath) => {
+        issues.unknownFields(item, ["index", "name", "values"], itemPath);
+        const index = field("index", item.index, `${itemPath}/index`, issues);
+        const name =
+          item.name === undefined || item.name === null
+            ? null
+            : chartText(item.name, `${itemPath}/name`, issues);
+        const values =
+          item.values === undefined || item.values === null
+            ? null
+            : chartValues(item.values, `${itemPath}/values`, issues);
+        if (name === null && values === null)
+          issues.add(
+            itemPath,
+            "invalid",
+            "Give the series' new name, its new values, or both.",
+          );
+        if (typeof index === "number" && index >= MAX_CHART_SERIES)
+          issues.add(
+            `${itemPath}/index`,
+            "invalid",
+            `Give a series index the read listed, from 0 to ${MAX_CHART_SERIES - 1}.`,
+          );
+        return index !== undefined &&
+          name !== undefined &&
+          values !== undefined &&
+          (name !== null || values !== null) &&
+          (index as number) < MAX_CHART_SERIES
+          ? { index: index as number, name, values }
+          : undefined;
+      });
+    case "newSeriesOrNull":
+      return list(value, path, issues, "addSeries", (item, itemPath) => {
+        issues.unknownFields(item, ["name", "values"], itemPath);
+        const name = chartText(item.name, `${itemPath}/name`, issues);
+        const values = chartValues(item.values, `${itemPath}/values`, issues);
+        return name !== undefined && values !== undefined
+          ? { name, values }
+          : undefined;
+      });
+    case "labelsOrNull": {
+      if (Array.isArray(value) && value.length > MAX_CHART_LABELS) {
+        issues.add(
+          path,
+          "invalid",
+          `At most ${MAX_CHART_LABELS} data labels per operation.`,
+        );
+        return undefined;
+      }
+      return list(value, path, issues, "dataLabels", (item, itemPath) => {
+        issues.unknownFields(item, ["series", "point", "text"], itemPath);
+        const series = field(
+          "index",
+          item.series,
+          `${itemPath}/series`,
+          issues,
+        );
+        const point = field("index", item.point, `${itemPath}/point`, issues);
+        const text = chartText(item.text, `${itemPath}/text`, issues);
+        return series !== undefined && point !== undefined && text !== undefined
+          ? { series: series as number, point: point as number, text }
+          : undefined;
+      });
+    }
     case "fill":
       return list(value, path, issues, "fill", (item, itemPath) => {
         issues.unknownFields(item, ["key", "paragraphs"], itemPath);
@@ -904,6 +1120,23 @@ function parseChange(
   }
   const fields = FIELDS[op as PowerPointChangeOp];
   issues.unknownFields(value, ["op", ...Object.keys(fields)], path);
+  if (
+    op === "set_chart_data" &&
+    Object.keys(fields).every(
+      (name) =>
+        name === "slideId" ||
+        name === "shapeId" ||
+        value[name] === undefined ||
+        value[name] === null,
+    )
+  ) {
+    issues.add(
+      path,
+      "invalid",
+      "set_chart_data changes nothing: give at least one of title, categoryAxisTitle, valueAxisTitle, categories, series, addSeries or dataLabels.",
+    );
+    return undefined;
+  }
   const out: Record<string, unknown> = { op };
   let complete = true;
   for (const [name, kind] of Object.entries(fields)) {
@@ -1074,16 +1307,23 @@ export function powerpointChangeActions(
   changes: readonly PowerPointChange[],
 ): string[] {
   const ops = new Set(changes.map((change) => change.op));
+  // A change of notes, chart data or the hidden state replaces the slide with an updated copy.
+  const replaces =
+    ops.has("replace_slide") ||
+    changes.some((change) => isRoundTripOp(change.op));
   return [
     // A change of flags alone writes nothing: no delete or replacement, which a facet may ask
     // for every time. Shape and table-row deletes are plain changes and follow the user's choice.
     ...(changes.length === 0 ||
     changes.some(
-      (change) => change.op !== "delete_slide" && change.op !== "replace_slide",
+      (change) =>
+        change.op !== "delete_slide" &&
+        change.op !== "replace_slide" &&
+        !isRoundTripOp(change.op),
     )
       ? [POWERPOINT_CHANGE_ACTIONS.change]
       : []),
     ...(ops.has("delete_slide") ? [POWERPOINT_CHANGE_ACTIONS.delete] : []),
-    ...(ops.has("replace_slide") ? [POWERPOINT_CHANGE_ACTIONS.replace] : []),
+    ...(replaces ? [POWERPOINT_CHANGE_ACTIONS.replace] : []),
   ];
 }

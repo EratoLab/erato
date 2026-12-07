@@ -1,4 +1,10 @@
-import { END, MAX_POWERPOINT_ISSUES, START } from "./powerpointChanges";
+import {
+  END,
+  isRoundTripOp,
+  MAX_CHART_POINTS,
+  MAX_POWERPOINT_ISSUES,
+  START,
+} from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import {
   placeholdersOf,
@@ -18,6 +24,7 @@ import {
   TITLE_PLACEHOLDER_TYPES,
 } from "./powerpointPackage";
 import { fitCreatedSlide, tooLongMessage } from "./powerpointPlanFit";
+import { chartEditOf, isRoundTripDraft } from "./powerpointRoundTrip";
 import { runPowerPoint } from "./powerpointRun";
 import {
   isShapeChange,
@@ -28,11 +35,13 @@ import {
 } from "./powerpointShapeChanges";
 import {
   capText,
+  CUT_MARK,
   failed,
   normalizePowerPointText,
   readEach,
 } from "./powerpointShapeRead";
 import { intendedOrder } from "./powerpointSlideOrder";
+import { sameNotes } from "./powerpointSlidePatch";
 import { bytesSource, openOfficeZip } from "../../utils/officeZipReader";
 
 import type {
@@ -44,6 +53,10 @@ import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
 import type { PptxLayoutTwin, PptxSlideLayoutRef } from "./powerpointPackage";
+import type {
+  RoundTripDraftOp,
+  RoundTripSlideCheck,
+} from "./powerpointRoundTrip";
 import type {
   EditedSlide,
   EditTargets,
@@ -58,6 +71,11 @@ import type {
 } from "./powerpointWriteGuard";
 
 const SAME_SIZE_PT = 1;
+/**
+ * Each costs three exports, an insert and two undo steps, all inside the apply call's time; more
+ * is better split into calls, which also keeps what a failure leaves half done small.
+ */
+const MAX_ROUND_TRIP_SLIDES = 3;
 const MAX_TITLE_CHARACTERS = 120;
 const MAX_NAME_CHARACTERS = 60;
 
@@ -376,7 +394,8 @@ export type DraftOp =
       layout: LayoutRef;
     }
   | AddShapeOp
-  | ShapeDraftOp;
+  | ShapeDraftOp
+  | RoundTripDraftOp;
 
 /** A new shape on an existing slide; PowerPoint names it only once it is written. */
 export type AddShapeOp =
@@ -429,6 +448,11 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
       };
     case "delete_slide":
       return { kind: "delete", index: op.index, slideId: op.slideId };
+    case "set_notes":
+    case "set_chart_data":
+    case "hide_slide":
+    case "unhide_slide":
+      return { kind: "replace", index: op.index, slideId: op.slideId };
     case "change_layout":
     case "replace_text":
     case "set_paragraph":
@@ -448,8 +472,17 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
   }
 }
 
-export const placementsOf = (ops: readonly DraftOp[]) =>
-  ops.flatMap((op) => placementOf(op) ?? []);
+/** A slide's round trip is one replacement, however many of its operations go in with it. */
+export function placementsOf(ops: readonly DraftOp[]): SlidePlacement[] {
+  const replaced = new Set<string>();
+  return ops.flatMap((op) => {
+    if (isRoundTripDraft(op)) {
+      if (replaced.has(op.slideId)) return [];
+      replaced.add(op.slideId);
+    }
+    return placementOf(op) ?? [];
+  });
+}
 
 export type ValidationWarning =
   | { kind: "replace_losses"; slideId: string }
@@ -482,7 +515,47 @@ export type ValidationWarning =
       shape: string;
       zone: string;
       key: string;
+    }
+  /** Comments an export may drop, where no file was read to see them, may not come along. */
+  | { kind: "copy_risk"; slideId: string }
+  /**
+   * Links and zooms on other slides (by position) and custom shows that lead to a slide its copy
+   * replaces; they lose it with the original. null where the current file was not read.
+   */
+  | {
+      kind: "copy_links";
+      slideId: string;
+      references: { slides: number[]; shows: string[] } | null;
+    }
+  | { kind: "notes_format"; slideId: string }
+  /** The slide's round trip is not made, so its changes stay flags. */
+  | {
+      kind: "round_trip_unavailable";
+      slideId: string;
+      reason: RoundTripUnavailable;
+    }
+  | {
+      kind: "chart_not_written";
+      slideId: string;
+      shape: string;
+      reason: ChartNotWritten;
     };
+
+/** Why a chart's data stays a flag, as the card says it. */
+export type ChartNotWritten = "linked" | "chart_type" | "formulas" | "layout";
+
+/**
+ * Why a slide is not replaced by a copy: PowerPoint did not hand over its export, it has comments
+ * (a copy keeps no comment thread), or its export has no notes page where exports may drop notes.
+ */
+export type RoundTripUnavailable = "export" | "comments" | "notes_unknown";
+
+const CHART_NOT_WRITTEN: Record<string, ChartNotWritten> = {
+  chart_linked: "linked",
+  chart_ex: "chart_type",
+  chart_pivot: "chart_type",
+  chart_formula_cells: "formulas",
+};
 
 export type ValidationResult =
   | {
@@ -498,6 +571,66 @@ export type ValidationResult =
 
 const READ_OVERVIEW =
   "Read the presentation overview for the current slide ids.";
+
+const sentenceCase = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The notes a change gives as old match the slide's, also where the read cut them. */
+function notesAsRead(old: string, current: string): boolean {
+  if (sameNotes(old, current)) return true;
+  if (!CUT_MARK.test(old)) return false;
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  return flat(current).startsWith(flat(old.replace(CUT_MARK, "")));
+}
+
+const MAX_PROPOSAL_CHARACTERS = 2000;
+
+/** What a round-trip change would have written, as its flag shows it. */
+function roundTripProposal(
+  change: Extract<
+    PowerPointChange,
+    { op: "set_notes" | "set_chart_data" | "hide_slide" | "unhide_slide" }
+  >,
+): string {
+  switch (change.op) {
+    case "set_notes":
+      return change.paragraphs.join("\n");
+    case "hide_slide":
+      return "hide the slide";
+    case "unhide_slide":
+      return "show the slide";
+    case "set_chart_data": {
+      const list = (values: readonly (number | string | null)[]) =>
+        values
+          .map((value) => (value === null ? "–" : String(value)))
+          .join(", ");
+      const parts = [
+        ...(change.title !== null ? [`title: ${change.title || "none"}`] : []),
+        ...(change.categoryAxisTitle !== null
+          ? [`category axis title: ${change.categoryAxisTitle || "none"}`]
+          : []),
+        ...(change.valueAxisTitle !== null
+          ? [`value axis title: ${change.valueAxisTitle || "none"}`]
+          : []),
+        ...(change.categories
+          ? [`categories: ${list(change.categories)}`]
+          : []),
+        ...(change.series ?? []).flatMap((s) => [
+          ...(s.name !== null ? [`series ${s.index} name: ${s.name}`] : []),
+          ...(s.values ? [`series ${s.index} values: ${list(s.values)}`] : []),
+        ]),
+        ...(change.addSeries ?? []).map(
+          (s) => `new series ${s.name}: ${list(s.values)}`,
+        ),
+        ...(change.dataLabels ?? []).map(
+          (label) =>
+            `label of series ${label.series} point ${label.point}: ${label.text || "the chart's own"}`,
+        ),
+      ];
+      return capText(parts.join("; "), MAX_PROPOSAL_CHARACTERS);
+    }
+  }
+}
 const READ_LAYOUTS = "Call powerpoint_read_layouts for the current layout ids.";
 
 /** Every placeholder's keys: its own, and its type and rank among the layout's placeholders. */
@@ -527,6 +660,8 @@ export function validatePowerPointChanges({
   targets = { slides: new Map(), ranges: new Map() },
   templates = [],
   deckFile = new Map(),
+  roundTrips = new Map(),
+  roundTrip = { supported: false, exportKeepsNotes: false },
 }: {
   changes: readonly PowerPointChange[];
   flags?: readonly PowerPointFlagInput[];
@@ -538,6 +673,9 @@ export function validatePowerPointChanges({
   templates?: readonly TemplateCopy[];
   /** Each deck layout as the presentation file has it, by layout id. */
   deckFile?: ReadonlyMap<string, DeckFileLayout>;
+  /** The dry runs of the slides that take notes, chart data or a hidden state. */
+  roundTrips?: ReadonlyMap<string, RoundTripSlideCheck>;
+  roundTrip?: { supported: boolean; exportKeepsNotes: boolean };
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
@@ -804,10 +942,57 @@ export function validatePowerPointChanges({
     return { layouts, twinned: allTwinned };
   };
 
+  const roundTripSlides = new Set(
+    changes.flatMap((change) =>
+      isRoundTripOp(change.op) && "slideId" in change ? [change.slideId] : [],
+    ),
+  );
+  // A slide whose notes, chart data or hidden state change is replaced by a copy: it takes no other
+  // operation in the same call, and each of those once.
+  for (const [slideId, indices] of named) {
+    if (!roundTripSlides.has(slideId)) continue;
+    let notes = 0;
+    let shown = 0;
+    const charts = new Set<string>();
+    for (const i of indices) {
+      const change = changes[i];
+      const path = `/changes/${i}`;
+      if (change.op === "set_notes" && notes++ > 0)
+        add(
+          path,
+          "conflict",
+          "This slide's speaker notes are set twice: set them once.",
+        );
+      else if (
+        (change.op === "hide_slide" || change.op === "unhide_slide") &&
+        shown++ > 0
+      )
+        add(
+          path,
+          "conflict",
+          "This slide is hidden or shown twice: do it once.",
+        );
+      else if (change.op === "set_chart_data") {
+        if (charts.has(change.shapeId))
+          add(
+            path,
+            "conflict",
+            "This chart is changed twice: put both into one set_chart_data.",
+          );
+        charts.add(change.shapeId);
+      } else if (!isRoundTripOp(change.op))
+        add(
+          path,
+          "conflict",
+          "The same call changes this slide's speaker notes, chart data or hidden state, which replaces the slide with an updated copy: send this operation in a later call, with the slide's id from that call's result.",
+        );
+    }
+  }
+
   // A slide that leaves, or takes a layout change, takes no other operation; nor is a slide moved
   // twice. A copied slide takes none either: the copy is exported before anything is written.
   for (const [slideId, indices] of named) {
-    if (indices.length < 2) continue;
+    if (indices.length < 2 || roundTripSlides.has(slideId)) continue;
     const ops = indices.map((i) => changes[i].op);
     const exclusive =
       leaving.has(slideId) ||
@@ -839,8 +1024,198 @@ export function validatePowerPointChanges({
     warn: (warning: ValidationWarning) => warnings.push(warning),
     flag: (flag: PowerPointFlag) => flags.push(flag),
   };
+  const oneLine = (text: string) =>
+    capText(text.replace(/\s+/g, " ").trim(), MAX_TITLE_CHARACTERS);
+  const validateRoundTrip = (
+    change: Extract<
+      PowerPointChange,
+      { op: "set_notes" | "set_chart_data" | "hide_slide" | "unhide_slide" }
+    >,
+    index: number,
+  ): RoundTripDraftOp | null => {
+    const path = `/changes/${index}`;
+    if (!slideExists(change.slideId, `${path}/slideId`)) return null;
+    if (change.op === "set_chart_data") {
+      const cut = [
+        ...(change.categories ?? []).map(
+          (label, i) => [`${path}/categories/${i}`, label] as const,
+        ),
+        ...(change.series ?? []).map(
+          (s, i) => [`${path}/series/${i}/name`, s.name] as const,
+        ),
+        ...(change.addSeries ?? []).map(
+          (s, i) => [`${path}/addSeries/${i}/name`, s.name] as const,
+        ),
+      ].filter(([, text]) => text !== null && CUT_MARK.test(text));
+      for (const [at] of cut)
+        add(
+          at,
+          "invalid",
+          "This text ends in the read's cut mark: give the whole text, or leave it out.",
+        );
+      if (cut.length > 0) return null;
+    }
+    const { slideId } = change;
+    const position = slides.get(slideId)!.position;
+    const flag = (shape: string | null) => {
+      flags.push({
+        path,
+        slideId,
+        position,
+        shapeId: change.op === "set_chart_data" ? change.shapeId : null,
+        shape,
+        target:
+          change.op === "set_notes"
+            ? "speaker_notes"
+            : change.op === "set_chart_data"
+              ? "chart"
+              : "hidden",
+        old: change.op === "set_notes" && change.old ? change.old : null,
+        proposed: roundTripProposal(change),
+        reason: null,
+      });
+      return null;
+    };
+    if (!roundTrip.supported) return flag(null);
+    const check = roundTrips.get(slideId);
+    // A copy keeps no comment thread, and where exports may drop notes, one without a notes page
+    // does not tell whether the slide has notes: such a slide stays as it is.
+    const unavailable: RoundTripUnavailable | null = !check?.facts
+      ? "export"
+      : check.facts.state.inventory.comments || check.fileComments
+        ? "comments"
+        : !roundTrip.exportKeepsNotes && !check.facts.state.hasNotesPage
+          ? "notes_unknown"
+          : null;
+    if (unavailable || !check?.facts) {
+      if (
+        !warnings.some(
+          (w) => w.kind === "round_trip_unavailable" && w.slideId === slideId,
+        )
+      )
+        warnings.push({
+          kind: "round_trip_unavailable",
+          slideId,
+          reason: unavailable ?? "export",
+        });
+      return flag(null);
+    }
+    const { state, charts } = check.facts;
+    const tried = check.tries.get(index);
+    switch (change.op) {
+      case "set_notes": {
+        if (!notesAsRead(change.old, state.notes)) {
+          add(
+            `${path}/old`,
+            "notes_mismatch",
+            state.notes
+              ? `The speaker notes are now “${oneLine(state.notes)}”: give old as your latest read of the slide shows them.`
+              : `The slide has no speaker notes now: give old as "".`,
+          );
+          return null;
+        }
+        if (sameNotes(change.paragraphs.join("\n"), state.notes)) {
+          add(
+            `${path}/paragraphs`,
+            "invalid",
+            "The speaker notes already read so: leave this operation out.",
+          );
+          return null;
+        }
+        if (!tried?.ok) return flag(null);
+        if (state.notesMixed && state.notes)
+          warnings.push({ kind: "notes_format", slideId });
+        return {
+          op: "set_notes",
+          index,
+          slideId,
+          old: state.notes,
+          paragraphs: change.paragraphs,
+        };
+      }
+      case "hide_slide":
+      case "unhide_slide": {
+        const hide = change.op === "hide_slide";
+        if (state.hidden === hide) {
+          add(
+            path,
+            "invalid",
+            hide
+              ? "This slide is hidden already: leave this operation out."
+              : "This slide is not hidden: leave this operation out.",
+          );
+          return null;
+        }
+        if (!tried?.ok) return flag(null);
+        return { op: change.op, index, slideId };
+      }
+      case "set_chart_data": {
+        const fact = charts.get(change.shapeId);
+        const refusal =
+          fact && !fact.ok ? fact : tried && !tried.ok ? tried : null;
+        if (refusal?.code === "chart_not_found") {
+          add(
+            `${path}/shapeId`,
+            "shape_not_found",
+            `${sentenceCase(refusal.message)}. Read the slide again for the chart's id.`,
+          );
+          return null;
+        }
+        if (refusal?.code === "chart_shape_mismatch") {
+          add(path, "invalid", `${sentenceCase(refusal.message)}.`);
+          return null;
+        }
+        const points = fact?.ok
+          ? Math.max(
+              fact.snapshot.categories.length,
+              ...fact.snapshot.series.map((s) => s.values.length),
+            )
+          : 0;
+        if (change.categories && points > MAX_CHART_POINTS) {
+          add(
+            `${path}/categories`,
+            "invalid",
+            `The chart has ${points} points and the reads show the first ${MAX_CHART_POINTS}, so its category list cannot be given whole: leave categories out.`,
+          );
+          return null;
+        }
+        const name = fact?.ok ? fact.name : "";
+        if (!fact?.ok || !tried?.ok) {
+          warnings.push({
+            kind: "chart_not_written",
+            slideId,
+            shape: name || `Chart ${change.shapeId}`,
+            reason: CHART_NOT_WRITTEN[refusal?.code ?? ""] ?? "layout",
+          });
+          return flag(name || null);
+        }
+        return {
+          op: "set_chart_data",
+          index,
+          slideId,
+          chart: {
+            id: change.shapeId,
+            name: name || `Chart ${change.shapeId}`,
+          },
+          edit: chartEditOf(change),
+          before: fact.snapshot,
+        };
+      }
+    }
+  };
+
   changes.forEach((change, index) => {
     const path = `/changes/${index}`;
+    if (
+      change.op === "set_notes" ||
+      change.op === "set_chart_data" ||
+      change.op === "hide_slide" ||
+      change.op === "unhide_slide"
+    ) {
+      const op = validateRoundTrip(change, index);
+      if (op) ops.push(op);
+      return;
+    }
     if (isShapeChange(change)) {
       const op = validateShapeChange(change, index, shapeContext);
       if (op) ops.push(op);
@@ -1136,6 +1511,52 @@ export function validatePowerPointChanges({
     ops.flatMap((op) => ("shape" in op ? [op] : [])),
     add,
   );
+
+  const tripSlides = [
+    ...new Set(ops.flatMap((op) => (isRoundTripDraft(op) ? [op.slideId] : []))),
+  ];
+  const bySldId = new Map(
+    deck.slides.flatMap((slide, i) => {
+      const sldId = /^(\d+)(?:#|$)/.exec(slide.id)?.[1];
+      return sldId ? [[sldId, i + 1] as const] : [];
+    }),
+  );
+  for (const slideId of tripSlides.slice(MAX_ROUND_TRIP_SLIDES)) {
+    const first = ops.find(
+      (op) => isRoundTripDraft(op) && op.slideId === slideId,
+    )!;
+    add(
+      `/changes/${first.index}`,
+      "too_many_changes",
+      `At most ${MAX_ROUND_TRIP_SLIDES} slides per call take speaker notes, chart data or a hidden state, as each is replaced by a copy: send the rest in a later call.`,
+    );
+  }
+  for (const [slideId, check] of roundTrips) {
+    const own = ops.filter(
+      (op) => isRoundTripDraft(op) && op.slideId === slideId,
+    );
+    if (own.length === 0 || !check.facts) continue;
+    if (check.combined && !check.combined.ok)
+      add(
+        `/changes/${own[0].index}`,
+        "invalid",
+        `This slide's changes cannot be made together (${check.combined.message}): send them in separate calls.`,
+      );
+    // Slides with comments stay flags; where no current file was read, comments an export drops
+    // are unseen.
+    if (check.fileComments === null)
+      warnings.push({ kind: "copy_risk", slideId });
+    const { references } = check;
+    const from = (references?.slides ?? []).flatMap(
+      (sldId) => bySldId.get(sldId) ?? [],
+    );
+    if (!references || from.length > 0 || references.shows.length > 0)
+      warnings.push({
+        kind: "copy_links",
+        slideId,
+        references: references && { slides: from, shows: references.shows },
+      });
+  }
 
   flagInputs.forEach((input, i) => {
     const path = `/flags/${i}`;

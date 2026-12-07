@@ -73,12 +73,22 @@ function base64Bytes(base64: string): Uint8Array {
   return bytes;
 }
 
-/** The one-slide presentation `slide.exportAsBase64()` returns (PowerPointApi 1.8). */
-export function withExportedSlide<T>(
+/** The bytes of a slide export, or why they cannot be used. */
+export function slideExportBytes(base64: unknown): Uint8Array {
+  if (typeof base64 !== "string" || base64.length === 0)
+    throw new PowerPointFileError("PowerPoint returned an empty slide export");
+  if (base64.length * 0.75 > POWERPOINT_FILE_LIMITS.exportMaxBytes)
+    throw new PowerPointFileError(
+      "the slide is too large to read from its file (pictures or media over 48 MB)",
+    );
+  return base64Bytes(base64);
+}
+
+/** The one-slide presentation `slide.exportAsBase64()` returns (PowerPointApi 1.8), as bytes. */
+export function exportSlide(
   slideId: string,
   deadline: number,
-  use: (zip: OfficeZip) => Promise<T>,
-): Promise<T> {
+): Promise<Uint8Array> {
   return serial(deadline, async () => {
     // The outer bound also covers waiting behind other PowerPoint reads.
     const base64 = await withTimeout(
@@ -92,16 +102,18 @@ export function withExportedSlide<T>(
       remainingUntil(deadline),
       "PowerPoint",
     );
-    if (typeof base64 !== "string" || base64.length === 0)
-      throw new PowerPointFileError(
-        "PowerPoint returned an empty slide export",
-      );
-    if (base64.length * 0.75 > POWERPOINT_FILE_LIMITS.exportMaxBytes)
-      throw new PowerPointFileError(
-        "the slide is too large to read from its file (pictures or media over 48 MB)",
-      );
-    return use(await openOfficeZip(bytesSource(base64Bytes(base64))));
+    return slideExportBytes(base64);
   });
+}
+
+export async function withExportedSlide<T>(
+  slideId: string,
+  deadline: number,
+  read: (zip: OfficeZip) => Promise<T>,
+): Promise<T> {
+  return read(
+    await openOfficeZip(bytesSource(await exportSlide(slideId, deadline))),
+  );
 }
 
 const OFFICE_FILE_LIMIT_REACHED = 11000;

@@ -27,7 +27,10 @@ import {
   readPowerPointPresentation,
   readPowerPointSlide,
 } from "../powerpointReads";
-import { POWERPOINT_NOT_WRITABLE } from "../powerpointWriteGuard";
+import {
+  POWERPOINT_NOT_WRITABLE,
+  powerpointNotWritable,
+} from "../powerpointWriteGuard";
 
 import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { PowerPointApplyResult } from "../powerpointChangeWrite";
@@ -504,9 +507,17 @@ describe("PowerPoint write guard", () => {
   it("lists what cannot be written in the overview where the pane writes, and nowhere else", async () => {
     installFakePowerPoint(guardDeck());
     const overview = await readPowerPointPresentation(MAC, {});
-    expect(
-      (overview as { result: { notWritable: string[] } }).result.notWritable,
-    ).toEqual(POWERPOINT_NOT_WRITABLE);
+    const notWritable = (overview as { result: { notWritable: string[] } })
+      .result.notWritable;
+    expect(notWritable).toEqual(powerpointNotWritable(MAC));
+    expect(notWritable).not.toContain("speaker notes");
+    // The round trip's operations reach the model only once the package lists them.
+    expect(notWritable[0]).toBe(
+      "speaker notes, chart data and whether a slide is hidden, unless powerpoint_submit_changes offers set_notes, set_chart_data, hide_slide and unhide_slide",
+    );
+    expect(powerpointNotWritable({ roundTrip: false })).toEqual(
+      POWERPOINT_NOT_WRITABLE,
+    );
     const slide = await readPowerPointSlide(MAC, {
       slideId: S2,
       startShape: null,

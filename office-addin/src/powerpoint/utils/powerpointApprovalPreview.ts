@@ -15,6 +15,8 @@ export type CardNote =
   | "footer"
   | "noFooter"
   | "tidy"
+  /** Slides whose notes, chart data or hidden state change: each is replaced by an updated copy. */
+  | { kind: "copies"; slides: number[] }
   /** Placeholders of new slides that get a larger box or a smaller size for their text. */
   | { kind: "fitted"; count: number }
   /**
@@ -113,6 +115,17 @@ function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
 function noteText(note: CardNote): string {
   if (typeof note === "object") {
     if (note.kind === "evened") return evenedText(note);
+    if (note.kind === "copies") {
+      const count = note.slides.length;
+      const slides = slideList(note.slides);
+      return t({
+        id: "officeAddin.powerpoint.changes.note.copies",
+        message: plural(count, {
+          one: `Slide ${slides} is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.`,
+          other: `Slides ${slides} are replaced by updated copies, as PowerPoint takes speaker notes, chart data and hidden slides only that way.`,
+        }),
+      });
+    }
     const count = note.count;
     return t({
       id: "officeAddin.powerpoint.changes.note.fitted",
@@ -265,7 +278,171 @@ export function powerpointWarningText(
         message: `Slide ${position}: “${shape}” will reach into an area the layout keeps clear.`,
       });
     }
+    case "copy_risk":
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.copyRiskComments",
+        message: `Slide ${position}: comments on it may not come along to the copy.`,
+      });
+    case "copy_links": {
+      const { references } = warning;
+      if (!references)
+        return t({
+          id: "officeAddin.powerpoint.changes.warning.copyLinksUnknown",
+          message: `Slide ${position}: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it.`,
+        });
+      const slides = slideList(references.slides);
+      const shows = references.shows
+        .map((name) => `“${quote(name)}”`)
+        .join(", ");
+      if (references.slides.length > 0 && references.shows.length > 0)
+        return t({
+          id: "officeAddin.powerpoint.changes.warning.copyLinksBoth",
+          message: `Slide ${position}: links or zooms on slides ${slides} and the custom shows ${shows} will no longer reach it once the copy replaces it.`,
+        });
+      return references.slides.length > 0
+        ? t({
+            id: "officeAddin.powerpoint.changes.warning.copyLinksSlides",
+            message: `Slide ${position}: links or zooms on slides ${slides} will no longer reach it once the copy replaces it.`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.warning.copyLinksShows",
+            message: `Slide ${position}: the custom shows ${shows} will no longer include it once the copy replaces it.`,
+          });
+    }
+    case "notes_format":
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.notesFormat",
+        message: `Slide ${position}: the mixed formatting of the speaker notes becomes one style.`,
+      });
+    case "round_trip_unavailable":
+      switch (warning.reason) {
+        case "export":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripUnavailable",
+            message: `Slide ${position}: PowerPoint did not hand over the slide, so its notes, chart data or hidden state are not changed from here.`,
+          });
+        case "comments":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripComments",
+            message: `Slide ${position} has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here.`,
+          });
+        case "notes_unknown":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown",
+            message: `Slide ${position}: PowerPoint does not show whether it has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here.`,
+          });
+      }
+      break;
+    case "chart_not_written": {
+      const shape = quote(warning.shape);
+      switch (warning.reason) {
+        case "linked":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.chartLinked",
+            message: `Slide ${position}: “${shape}” takes its data from a workbook outside the presentation, so its data is not changed from here.`,
+          });
+        case "chart_type":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.chartType",
+            message: `Slide ${position}: PowerPoint keeps the data of “${shape}” out of the pane's reach, so it is not changed from here.`,
+          });
+        case "formulas":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.chartFormulas",
+            message: `Slide ${position}: formulas in the data sheet of “${shape}” calculate its values, so they are not changed from here.`,
+          });
+        case "layout":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.chartLayout",
+            message: `Slide ${position}: the data of “${shape}” is laid out in a way the pane cannot write, so it is not changed from here.`,
+          });
+      }
+    }
   }
+}
+
+/** What a chart change touches, in the card's words. */
+function chartParts(op: Extract<DraftOp, { op: "set_chart_data" }>): string {
+  const { edit, before } = op;
+  const parts: string[] = [];
+  const valued = (edit.series ?? []).filter((s) => s.values);
+  if (valued.length > 0) {
+    const names = valued
+      .slice(0, 3)
+      .map(
+        (s) =>
+          `“${quote(before.series[s.index]?.name ?? String(s.index + 1))}”`,
+      )
+      .join(", ");
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.values",
+        message: `values of ${names}`,
+      }),
+    );
+  }
+  if (edit.categories) {
+    const from = before.categories.length;
+    const to = edit.categories.length;
+    parts.push(
+      from === to
+        ? t({
+            id: "officeAddin.powerpoint.changes.chart.categories",
+            message: "categories",
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.chart.categoryCount",
+            message: `categories (${from} → ${to})`,
+          }),
+    );
+  }
+  if ((edit.series ?? []).some((s) => s.name !== undefined))
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.names",
+        message: "series names",
+      }),
+    );
+  for (const added of (edit.addSeries ?? []).slice(0, 2)) {
+    const name = quote(added.name);
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.newSeries",
+        message: `a new series “${name}”`,
+      }),
+    );
+  }
+  if (edit.title === null)
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.noTitle",
+        message: "no title",
+      }),
+    );
+  else if (edit.title !== undefined) {
+    const title = quote(edit.title);
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.title",
+        message: `the title “${title}”`,
+      }),
+    );
+  }
+  if (edit.axisTitles)
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.axisTitles",
+        message: "axis titles",
+      }),
+    );
+  if (edit.dataLabels?.length)
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.chart.labels",
+        message: "data labels",
+      }),
+    );
+  return parts.join(", ");
 }
 
 function where(anchor: string, positions: ReadonlyMap<string, number>) {
@@ -876,6 +1053,43 @@ function phrase(
         message: `on slide ${position} add a text box “${text}”`,
       });
     }
+    case "set_notes": {
+      const position = positions.get(op.slideId) ?? 0;
+      const first = op.paragraphs.find((text) => text.trim());
+      if (!first)
+        return t({
+          id: "officeAddin.powerpoint.changes.removeNotes",
+          message: `remove the speaker notes of slide ${position}`,
+        });
+      const text = quote(first.replace(/\s+/g, " ").trim());
+      return t({
+        id: "officeAddin.powerpoint.changes.setNotes",
+        message: `give slide ${position} the speaker notes “${text}”`,
+      });
+    }
+    case "hide_slide": {
+      const position = positions.get(op.slideId) ?? 0;
+      return t({
+        id: "officeAddin.powerpoint.changes.hideSlide",
+        message: `hide slide ${position} in the slide show`,
+      });
+    }
+    case "unhide_slide": {
+      const position = positions.get(op.slideId) ?? 0;
+      return t({
+        id: "officeAddin.powerpoint.changes.unhideSlide",
+        message: `show slide ${position} in the slide show again`,
+      });
+    }
+    case "set_chart_data": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.chart.name);
+      const parts = chartParts(op);
+      return t({
+        id: "officeAddin.powerpoint.changes.chartData",
+        message: `on slide ${position} change “${name}”: ${parts}`,
+      });
+    }
     case "edit_table": {
       const position = positions.get(op.slideId) ?? 0;
       const cells = op.cells.length;
@@ -947,6 +1161,11 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   layout_leaves_text: 3,
   height_from_text: 3,
   format_stays: 2,
+  copy_risk: 0,
+  copy_links: 1,
+  round_trip_unavailable: 1,
+  chart_not_written: 1,
+  notes_format: 2,
   merge_joins_text: 1,
 };
 
