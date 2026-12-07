@@ -10,7 +10,7 @@ import {
   markWordApplyDone,
   markWordApplyWriting,
 } from "./wordApplyCallMarkers";
-import { wordApplyHost, wordApplyPolicy } from "./wordApplyPolicy";
+import { wordApplyPolicy } from "./wordApplyPolicy";
 import { wordChangeTitle } from "./wordApprovalPreview";
 import { wordDocumentReadSession } from "./wordDocumentReadTool";
 import { wordHostPlatform } from "./wordHostPlatform";
@@ -77,6 +77,8 @@ interface RevisionRead {
   /** Every body paragraph had an ID, so the changes carry paragraph numbers. */
   numbered: boolean;
   outsideBody?: number;
+  /** A decision of the same answer changed the list since. */
+  spent?: boolean;
 }
 
 /** Pane memory only: a reload loses reads and drafts, and their proposals answer unavailable. */
@@ -90,14 +92,61 @@ export function forgetWordRevisionState(): void {
 
 /** Accepting or rejecting writes no content and checks itself by listing again, so paragraph IDs,
  * the in-place latch and Compatibility mode do not gate it; only naming by paragraph needs IDs. Word
- * for the web stays off until its Undo is probed. */
-const supported = () =>
-  !!globalThis.Office?.context?.requirements?.isSetSupported?.(
-    "WordApi",
-    "1.6",
-  ) &&
-  wordApplyPolicy().inPlace &&
-  wordApplyHost(wordHostPlatform()) !== "web";
+ * for the web and on iPad stays off until its Undo is probed. */
+export const wordRevisionsSupported = (): boolean => {
+  const platform = wordHostPlatform();
+  return (
+    (platform === "PC" || platform === "Mac") &&
+    !!globalThis.Office?.context?.requirements?.isSetSupported?.(
+      "WordApi",
+      "1.6",
+    ) &&
+    wordApplyPolicy().inPlace
+  );
+};
+
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const TRACKED_CONTAINERS = new Set(["ins", "del", "moveFrom", "moveTo"]);
+
+/**
+ * office-js #7085: Word for Mac stops responding for good in getTrackedChanges when a field's end
+ * sits inside a tracked change that its begin is outside of; a JS timeout cannot help, as Word's own
+ * thread hangs. Whether `ooxml` holds such a field, or cannot be read to tell.
+ */
+export function wordTrackedFieldHangs(ooxml: string): boolean {
+  const doc = new DOMParser().parseFromString(ooxml, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) return true;
+  const containers = (mark: Element) => {
+    const found: Element[] = [];
+    for (let e = mark.parentElement; e; e = e.parentElement)
+      if (e.namespaceURI === W && TRACKED_CONTAINERS.has(e.localName))
+        found.push(e);
+    return found;
+  };
+  const open: Element[][] = [];
+  for (const mark of Array.from(doc.getElementsByTagNameNS(W, "fldChar"))) {
+    const type = mark.getAttributeNS(W, "fldCharType");
+    if (type === "begin") open.push(containers(mark));
+    else if (type === "end") {
+      const begin = open.pop() ?? [];
+      if (containers(mark).some((c) => !begin.includes(c))) return true;
+    }
+  }
+  return false;
+}
+
+/** On Word for Mac, whether listing the tracked changes of any of `stories` would hang Word. */
+async function macListingHangs(
+  context: Word.RequestContext,
+  stories: readonly Word.Body[],
+): Promise<boolean> {
+  if (wordHostPlatform() !== "Mac" || !stories.length) return false;
+  const xml = stories.map((story) => story.getOoxml());
+  await context.sync();
+  return xml.some((result) => wordTrackedFieldHangs(result.value));
+}
+
+class WordRevisionListingHangs extends Error {}
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -119,11 +168,15 @@ interface RevisionListing {
 }
 
 /** The body's pending tracked changes in document order. `type` throws on a move in Word, so it is
- * loaded on its own and reads "Unknown" when Word refuses it. */
+ * loaded on its own and reads "Unknown" when Word refuses it. A first listing checks the Mac hang
+ * first; a decision cannot bring that field shape about, so listings after one do not. */
 async function listWordRevisions(
   context: Word.RequestContext,
   numbering = true,
+  first = true,
 ): Promise<RevisionListing> {
+  if (first && (await macListingHangs(context, [context.document.body])))
+    throw new WordRevisionListingHangs();
   const changes = context.document.body.getTrackedChanges();
   changes.load("items/author,items/date,items/text");
   await context.sync();
@@ -198,15 +251,19 @@ async function countOutsideBody(
     const sections = context.document.sections;
     sections.load("items");
     await context.sync();
-    const noteChanges = notes.flatMap((list) =>
-      list.items.map((note) => note.body.getTrackedChanges()),
+    const noteBodies = notes.flatMap((list) =>
+      list.items.map((note) => note.body),
     );
-    const pageChanges = sections.items.flatMap((section) =>
+    const pageBodies = sections.items.flatMap((section) =>
       HEADER_FOOTER_TYPES.flatMap((type) => [
-        section.getHeader(type).getTrackedChanges(),
-        section.getFooter(type).getTrackedChanges(),
+        section.getHeader(type),
+        section.getFooter(type),
       ]),
     );
+    if (await macListingHangs(context, [...noteBodies, ...pageBodies]))
+      return undefined;
+    const noteChanges = noteBodies.map((body) => body.getTrackedChanges());
+    const pageChanges = pageBodies.map((body) => body.getTrackedChanges());
     [...noteChanges, ...pageChanges].forEach((list) =>
       list.load("items/author,items/date,items/text"),
     );
@@ -286,7 +343,7 @@ export function createWordReadRevisionsExecutor(
       );
     const host = wordWriteHost();
     const identity = bridge()?.documentIdentity();
-    if (!host || !identity || !supported())
+    if (!host || !identity || !wordRevisionsSupported())
       return failure(
         "revisions-unavailable",
         "Tracked changes cannot be read or changed in this Word.",
@@ -298,11 +355,13 @@ export function createWordReadRevisionsExecutor(
         listing: await listWordRevisions(word),
         outsideBody: await countOutsideBody(word),
       })));
-    } catch {
-      return failure(
-        "revisions-unavailable",
-        "Word did not list the tracked changes. Tell the user to try again.",
-      );
+    } catch (error) {
+      return error instanceof WordRevisionListingHangs
+        ? MAC_LISTING_HANGS
+        : failure(
+            "revisions-unavailable",
+            "Word did not list the tracked changes. Tell the user to try again.",
+          );
     }
     if (range && !listing.numbered) return NO_PARAGRAPH_NUMBERS;
     const listed = listing.revisions;
@@ -333,6 +392,11 @@ export function createWordReadRevisionsExecutor(
     };
   };
 }
+
+const MAC_LISTING_HANGS = failure(
+  "revisions-unavailable",
+  "Word for Mac stops responding when it lists the tracked changes of this document: a field such as a cross-reference starts outside a tracked change and ends inside it. Nothing was read. Tell the user to accept or reject these changes in Word's Review tab, or in Word on Windows.",
+);
 
 const NO_PARAGRAPH_NUMBERS = failure(
   "revision-paragraphs-unavailable",
@@ -422,14 +486,20 @@ export function createWordSubmitRevisionChangesExecutor(): ClientToolExecutor {
         failure("revision-shape", "Expected an object of arguments."),
       );
     const read = typeof input.token === "string" && reads.get(input.token);
-    if (!read || read.messageId !== context.messageId)
-      return Promise.resolve(
-        failure(
+    if (!read || read.messageId !== context.messageId || read.spent)
+      return Promise.resolve({
+        ...failure(
           "revision-token",
-          "Use the token of a read_revisions call of this request.",
+          read && read.messageId === context.messageId
+            ? "The tracked changes changed since this read. Call read_revisions again and use its token."
+            : "Use the token of a read_revisions call of this request.",
           "/token",
         ),
-      );
+        submissionFeedback: {
+          terminal: false,
+          recovery: "read_current_context",
+        },
+      });
     if (input.action !== "accept" && input.action !== "reject")
       return Promise.resolve(
         failure(
@@ -567,7 +637,14 @@ export async function runWordRevisionDraft(
   const host = wordWriteHost();
   if (!host) return { status: "unavailable", reason: "no_pane" };
   return host.run(async (context) => {
-    let current = await listWordRevisions(context, false);
+    let current: RevisionListing;
+    try {
+      current = await listWordRevisions(context, false);
+    } catch (error) {
+      if (error instanceof WordRevisionListingHangs)
+        return { status: "failed", reason: "mac_listing_hangs" };
+      throw error;
+    }
     const before = current.revisions;
     if (
       draft.all &&
@@ -602,11 +679,11 @@ export async function runWordRevisionDraft(
         else current.changes[at].reject();
         await context.sync();
         decided.push(wanted);
-        current = await listWordRevisions(context, false);
+        current = await listWordRevisions(context, false, false);
       }
     }
     const after = draft.all
-      ? (await listWordRevisions(context, false)).revisions
+      ? (await listWordRevisions(context, false, false)).revisions
       : current.revisions;
     const afterCounts = countByKey(after);
     const decidedCounts = countByKey(decided);
@@ -681,6 +758,10 @@ export function createWordApplyRevisionChangesExecutor({
     }
     if (result.status === "applied" || result.status === "partial")
       drafts.delete(submissionCallId);
+    // Its reads no longer list the document as it is; a later proposal reads again.
+    if (["applied", "partial", "unconfirmed"].includes(result.status))
+      for (const read of reads.values())
+        if (read.messageId === context.messageId) read.spent = true;
     const owner = context.chatId && {
       chatId: context.chatId,
       messageId: context.messageId,

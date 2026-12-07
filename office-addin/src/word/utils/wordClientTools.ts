@@ -40,6 +40,7 @@ import {
   WORD_APPLY_REVISION_CHANGES_TOOL,
   WORD_READ_REVISIONS_TOOL,
   WORD_SUBMIT_REVISION_CHANGES_TOOL,
+  wordRevisionsSupported,
 } from "./wordRevisionTools";
 
 import type {
@@ -104,13 +105,18 @@ export function registerWordClientTools({
       createWordApplyPlanExecutor({ readEnabled }),
       readEnabled,
     ),
-    registerClientToolExecutor(WORD_READ_REVISIONS_TOOL, (input, context) =>
-      readEnabled() ? readRevisions(input, context) : inclusionOff(),
+    // Offered only where accept and reject run: Word on Windows and Mac with WordApi 1.6.
+    registerClientToolExecutor(
+      WORD_READ_REVISIONS_TOOL,
+      (input, context) =>
+        readEnabled() ? readRevisions(input, context) : inclusionOff(),
+      wordRevisionsSupported,
     ),
     registerClientToolExecutor(
       WORD_SUBMIT_REVISION_CHANGES_TOOL,
       (input, context) =>
         readEnabled() ? submitRevisions(input, context) : inclusionOff(),
+      wordRevisionsSupported,
     ),
     registerClientToolExecutor(
       WORD_APPLY_REVISION_CHANGES_TOOL,

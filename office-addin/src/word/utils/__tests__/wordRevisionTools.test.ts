@@ -6,6 +6,8 @@ import {
   createWordSubmitRevisionChangesExecutor,
   forgetWordRevisionState,
   WORD_REVIEW_REVISIONS_ACTION,
+  wordRevisionsSupported,
+  wordTrackedFieldHangs,
 } from "../wordRevisionTools";
 
 import type { WordDocumentReadSession } from "../wordDocumentReadTool";
@@ -31,10 +33,24 @@ function fakeWord(
     paragraphIds?: boolean;
     footnoteChanges?: number;
     headerChanges?: number;
+    /** The OOXML Body.getOoxml returns for the body and for every note, header and footer. */
+    bodyOoxml?: string;
+    storyOoxml?: string;
   } = {},
 ) {
   let changes = [...initial];
   const calls: string[] = [];
+  let bodyOoxml = options.bodyOoxml ?? packageOf("");
+  /** Reads, kept apart from `calls`, which lists the syncs and the decisions. */
+  const reads: string[] = [];
+  const ooxml = (xml: () => string) => () => {
+    reads.push("getOoxml");
+    return {
+      get value() {
+        return xml();
+      },
+    };
+  };
   let pending: (() => void)[] = [];
   const queue = (run: () => void) => pending.push(run);
   const paragraphs = [...new Set(initial.map((c) => c.para))].sort();
@@ -91,6 +107,7 @@ function fakeWord(
     };
   };
   const otherStory = (count: number) => ({
+    getOoxml: ooxml(() => options.storyOoxml ?? packageOf("")),
     getTrackedChanges: () => ({
       load: () => {},
       items: Array.from({ length: count }, (_, i) => ({
@@ -103,7 +120,11 @@ function fakeWord(
   const context = {
     document: {
       body: {
-        getTrackedChanges: collection,
+        getOoxml: ooxml(() => bodyOoxml),
+        getTrackedChanges: () => {
+          reads.push("getTrackedChanges");
+          return collection();
+        },
         paragraphs: {
           load: () => {},
           items: paragraphs.map((id) => ({ uniqueLocalId: paragraphId(id) })),
@@ -148,7 +169,34 @@ function fakeWord(
     add: (change: FakeChange) => changes.push(change),
     remove: (text: string) =>
       (changes = changes.filter((c) => c.text !== text)),
+    setBodyOoxml: (xml: string) => (bodyOoxml = xml),
+    reads,
   };
+}
+
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const packageOf = (body: string) =>
+  `<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/word/document.xml"><pkg:xmlData><w:document xmlns:w="${W_NS}"><w:body>${body}</w:body></w:document></pkg:xmlData></pkg:part></pkg:package>`;
+const mark = (type: string) =>
+  `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+const code = `<w:r><w:instrText xml:space="preserve"> REF _Ref7 \\r \\h </w:instrText></w:r>`;
+const ins = (inner: string) =>
+  `<w:ins w:id="10" w:author="Reviewer A" w:date="2026-01-01T00:00:00Z">${inner}</w:ins>`;
+const del = (inner: string) =>
+  `<w:del w:id="11" w:author="Reviewer A" w:date="2026-01-01T00:00:00Z">${inner}</w:del>`;
+const result = `<w:r><w:t>1</w:t></w:r>`;
+/** The shape office-js #7085 reports: a REF whose separator, result and end sit in an insertion. */
+const hangingField = packageOf(
+  `<w:p>${mark("begin")}${code}${ins(`${mark("separate")}${result}${mark("end")}`)}</w:p>`,
+);
+
+function onMac() {
+  vi.stubGlobal("Office", {
+    context: {
+      diagnostics: { host: "Word", platform: "Mac" },
+      requirements: { isSetSupported: () => true },
+    },
+  });
 }
 
 const REVIEWER_A = "Reviewer A";
@@ -271,7 +319,10 @@ describe("reading tracked changes", () => {
   it("is unavailable without WordApi 1.6 or with in-place writing switched off", async () => {
     fakeWord(changes);
     vi.stubGlobal("Office", {
-      context: { requirements: { isSetSupported: () => false } },
+      context: {
+        diagnostics: { host: "Word", platform: "PC" },
+        requirements: { isSetSupported: () => false },
+      },
     });
     expect(
       await createWordReadRevisionsExecutor(bridge())({}, context("read-1")),
@@ -552,6 +603,56 @@ describe("where the body is not everything", () => {
     });
   });
 
+  it("is offered only on Word for Windows and Mac, never on the web or iPad, whose Undo is unmeasured", () => {
+    const on = (platform: string) => {
+      vi.stubGlobal("Office", {
+        context: {
+          diagnostics: { host: "Word", platform },
+          requirements: { isSetSupported: () => true },
+        },
+      });
+      return wordRevisionsSupported();
+    };
+    expect(["PC", "Mac", "OfficeOnline", "iOS", "Android"].map(on)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("refuses a read token once a decision of the same answer changed the list", async () => {
+    fakeWord(changes);
+    const { token } = await readAndPropose({
+      action: "reject",
+      revisions: ["rev-1"],
+    });
+    expect(await apply()).toMatchObject({ result: { status: "applied" } });
+    for (const proposal of [{ revisions: ["rev-2"] }, { all: true }])
+      expect(
+        await createWordSubmitRevisionChangesExecutor()(
+          { token, action: "reject", ...proposal },
+          context("submit-2"),
+        ),
+      ).toMatchObject({
+        ok: false,
+        validationErrors: [{ code: "revision-token", path: "/token" }],
+        submissionFeedback: { recovery: "read_current_context" },
+      });
+    const again = await createWordReadRevisionsExecutor(bridge())(
+      {},
+      context("read-2"),
+    );
+    const fresh = (again as { result: { token: string } }).result.token;
+    expect(
+      await createWordSubmitRevisionChangesExecutor()(
+        { token: fresh, action: "reject", revisions: ["rev-1"] },
+        context("submit-3"),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   it("voids the answer's document copy after a decision, so a later plan reads again", async () => {
     fakeWord(changes);
     await readAndPropose({ action: "accept", revisions: ["rev-1"] });
@@ -572,5 +673,106 @@ describe("where the body is not everything", () => {
       messageId: "message-A",
       identity: "doc-A",
     });
+  });
+});
+
+describe("the Word for Mac hang (office-js #7085)", () => {
+  it.each([
+    ["separator, result and end in an insertion", hangingField, true],
+    [
+      "only the end in an insertion",
+      packageOf(
+        `<w:p>${mark("begin")}${code}${mark("separate")}${result}${ins(mark("end"))}</w:p>`,
+      ),
+      true,
+    ],
+    [
+      "only the end in a deletion",
+      packageOf(
+        `<w:p>${mark("begin")}${code}${mark("separate")}${result}${del(mark("end"))}</w:p>`,
+      ),
+      true,
+    ],
+    [
+      "the whole field in an insertion",
+      packageOf(
+        `<w:p>${ins(`${mark("begin")}${code}${mark("separate")}${result}${mark("end")}`)}</w:p>`,
+      ),
+      false,
+    ],
+    [
+      "the begin in an insertion, the end outside",
+      packageOf(
+        `<w:p>${ins(`${mark("begin")}${code}`)}${mark("separate")}${result}${mark("end")}</w:p>`,
+      ),
+      false,
+    ],
+    [
+      "the field outside, an insertion after it",
+      packageOf(
+        `<w:p>${mark("begin")}${code}${mark("separate")}${result}${mark("end")}${ins(result)}</w:p>`,
+      ),
+      false,
+    ],
+  ])("reads %s as hanging: %s", (_shape, xml, hangs) => {
+    expect(wordTrackedFieldHangs(xml)).toBe(hangs);
+  });
+
+  it("lists nothing on Mac for such a document and tells the model why", async () => {
+    const word = fakeWord(changes, { bodyOoxml: hangingField });
+    onMac();
+    expect(
+      await createWordReadRevisionsExecutor(bridge())({}, context("read-1")),
+    ).toMatchObject({
+      ok: false,
+      validationErrors: [
+        {
+          code: "revisions-unavailable",
+          message: expect.stringContaining("Word for Mac stops responding"),
+        },
+      ],
+    });
+    expect(word.reads).toContain("getOoxml");
+    expect(word.reads).not.toContain("getTrackedChanges");
+  });
+
+  it("decides nothing on Mac when such a field appeared after the read", async () => {
+    const word = fakeWord(changes);
+    onMac();
+    await readAndPropose({ action: "accept", revisions: ["rev-1"] });
+    word.setBodyOoxml(hangingField);
+    const listed = word.reads.filter((c) => c === "getTrackedChanges").length;
+    expect(await apply()).toMatchObject({
+      result: { status: "failed", reason: "mac_listing_hangs" },
+    });
+    expect(word.remaining()).toEqual(changes.map((c) => c.text));
+    expect(word.reads.filter((c) => c === "getTrackedChanges")).toHaveLength(
+      listed,
+    );
+  });
+
+  it("counts no changes outside the body on Mac when a note or header holds such a field", async () => {
+    fakeWord(changes, {
+      footnoteChanges: 2,
+      headerChanges: 1,
+      storyOoxml: hangingField,
+    });
+    onMac();
+    const read = await createWordReadRevisionsExecutor(bridge())(
+      {},
+      context("read-1"),
+    );
+    expect(read).toMatchObject({ ok: true, result: { total: 3 } });
+    expect(
+      (read as { result: Record<string, unknown> }).result,
+    ).not.toHaveProperty("outside_body");
+  });
+
+  it("checks nothing on Windows, where the listing does not hang", async () => {
+    const word = fakeWord(changes, { bodyOoxml: hangingField });
+    expect(
+      await createWordReadRevisionsExecutor(bridge())({}, context("read-1")),
+    ).toMatchObject({ ok: true });
+    expect(word.reads).not.toContain("getOoxml");
   });
 });
