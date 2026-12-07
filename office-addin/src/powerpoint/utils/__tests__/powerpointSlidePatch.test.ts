@@ -318,6 +318,60 @@ describe("patchSlideExport: chart data", () => {
     ]);
   });
 
+  it("keeps date categories numeric where the reads show a time of day", async () => {
+    const categories = [
+      "2026-01-01T08:00",
+      "2026-02-01",
+      "2026-03-01T12:30",
+      "2026-04-01",
+    ];
+    const outcome = await patchSlideExport(saved("chart-line-dates.pptx"), {
+      charts: [{ shapeId: "3", categories }],
+    });
+    expect((await chartOf(outcome.bytes, "3")).categories).toEqual(categories);
+    const chart = (
+      await (
+        await EditablePackage.open(outcome.bytes)
+      ).xml("ppt/charts/chart1.xml")
+    ).getElementsByTagName("c:cat")[0];
+    expect(chart.getElementsByTagName("c:numRef")).toHaveLength(1);
+  });
+
+  it("refuses a value edit beside a series its sheet calculates, but not a title", async () => {
+    const bytes = buildSlideExport({
+      sldId: 300,
+      charts: [{ ...PIPELINE, formulaSeries: 1 }],
+    });
+    expect(
+      await refusal(bytes, {
+        charts: [{ shapeId: "4", series: [{ index: 0, values: [1, 2, 3] }] }],
+      }),
+    ).toBe("chart_formula_cells");
+    expect(
+      await refusal(bytes, { charts: [{ shapeId: "4", title: "Pipeline" }] }),
+    ).toBeNull();
+  });
+
+  it("refuses series the read cannot name, after a series without saved values", async () => {
+    const pkg = await EditablePackage.open(
+      buildSlideExport({ sldId: 300, charts: [PIPELINE] }),
+    );
+    const chart = await pkg.xml("ppt/charts/chart1.xml");
+    const cache = chart.getElementsByTagName("c:numCache")[0];
+    cache.parentNode!.removeChild(cache);
+    pkg.touch("ppt/charts/chart1.xml");
+    const bytes = await pkg.save();
+    expect((await chartOf(bytes)).series).toHaveLength(1);
+    expect(
+      await refusal(bytes, {
+        charts: [{ shapeId: "4", series: [{ index: 0, values: [1, 2, 3] }] }],
+      }),
+    ).toBe("chart_shape_mismatch");
+    expect(
+      await refusal(bytes, { charts: [{ shapeId: "4", title: "Pipeline" }] }),
+    ).toBeNull();
+  });
+
   it.each([
     [
       "linked to an outside workbook",

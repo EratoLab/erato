@@ -137,7 +137,7 @@ function readSeries(chartSpace: Element): Series[] {
     );
 }
 
-export function cachedPoints(ref: DataRef | null): (string | null)[] {
+function cachedPoints(ref: DataRef | null): (string | null)[] {
   if (!ref?.cache) return [];
   const count = Number(
     child(ref.cache, C, "ptCount")?.getAttribute("val") ?? 0,
@@ -199,12 +199,16 @@ function isDateFormat(format: string | null) {
   return /[dmyhs]/i.test(bare);
 }
 
-/** An ISO date as the chart's cells hold dates: a 1900- or 1904-based serial. */
+/** An ISO date, with the time where the reads show one, as a 1900- or 1904-based serial. */
 function dateSerial(iso: string, date1904: boolean): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(
+    iso.trim(),
+  );
   if (!match) return null;
+  const [, year, month, day, hours = "0", minutes = "0"] = match;
   const days =
-    (Date.UTC(+match[1], +match[2] - 1, +match[3]) - Date.UTC(1899, 11, 30)) /
+    (Date.UTC(+year, +month - 1, +day, +hours, +minutes) -
+      Date.UTC(1899, 11, 30)) /
     86400000;
   return date1904 ? days - 1462 : days < 61 ? days - 1 : days;
 }
@@ -704,6 +708,31 @@ export async function patchChart(
     if (ref.cache) writeCache(ref, values);
   };
 
+  // The reads leave out a series without saved values, so their indices skip it.
+  const uncached = series.findIndex((s) => !s.val?.cache);
+  if (
+    uncached >= 0 &&
+    [
+      ...(edit.series ?? []).map((s) => s.index),
+      ...(edit.dataLabels ?? []).map((label) => label.series),
+    ].some((index) => index >= uncached)
+  )
+    throw new ChartRefused(
+      "chart_shape_mismatch",
+      `the chart's series ${uncached} keeps no values, which the read leaves out, so series from ${uncached} on cannot be matched to the read`,
+    );
+  // PowerPoint does not recalculate the sheet, so a series calculated from written cells would
+  // keep its old values. Categories may be formulas (date lists) as long as they are not written.
+  const writesCells =
+    !!edit.categories ||
+    (edit.series ?? []).some((s) => s.values || s.name !== undefined) ||
+    (edit.addSeries ?? []).length > 0;
+  if (workbook && writesCells)
+    for (const s of series)
+      for (const ref of [s.val, nameRef(s.name)])
+        if (ref?.range && workbook.hasSheet(ref.range.sheet))
+          refuseFormulas(ref.range);
+
   const categoryRef = series[0]?.cat ?? null;
   const categoryRange = categoryRef?.range ?? null;
   const flat = (range: CellRange | null | undefined) =>
@@ -996,15 +1025,4 @@ export async function chartConsistency(
     }
   });
   return problems;
-}
-
-/** The values each series of `shapeId`'s chart shows, for the read back of a copy. */
-export async function chartValues(
-  pkg: EditablePackage,
-  slidePart: string,
-  shapeId: string,
-): Promise<(number | null)[][]> {
-  return (await chartSnapshot(pkg, slidePart, shapeId)).series.map(
-    (s) => s.values,
-  );
 }
