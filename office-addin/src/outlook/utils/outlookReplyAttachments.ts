@@ -2,7 +2,11 @@ import {
   downloadAttachmentFile,
   fetchChatAttachments,
 } from "./outlookChatAttachments";
-import { liveOutlookItem, mailboxSupports } from "./outlookItemAccess";
+import {
+  liveOutlookItem,
+  mailboxSupports,
+  sameOutlookItem,
+} from "./outlookItemAccess";
 import { parseReplyAttachments } from "./outlookItemChanges";
 import { ReplyBodyTooLargeError, openReplyForm } from "./outlookReadReply";
 import { bytesToBase64 } from "../../utils/chatFile";
@@ -36,7 +40,7 @@ export function stagedReplyAttachments(
   openItem: unknown = globalThis.Office?.context?.mailbox?.item,
 ): ReplyAttachment[] {
   const entry = messageId ? staged.get(messageId) : undefined;
-  return entry && entry.item === openItem ? entry.files : [];
+  return entry && sameOutlookItem(entry.item, openItem) ? entry.files : [];
 }
 
 /**

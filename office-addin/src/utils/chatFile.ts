@@ -54,6 +54,8 @@ export function chatFileDownloader(authReason: string): ChatFileDownloader {
   return async (fileId, maxBytes, signal) => {
     try {
       const file = await fetchGetFile({ pathParams: { fileId } }, signal);
+      if (file.file_contents_unavailable_missing_permissions)
+        return { ok: false, notFound: false, reason: "not allowed" };
       const href = file.preview_url ?? file.download_url;
       if (!href)
         return { ok: false, notFound: false, reason: "the file has no link" };

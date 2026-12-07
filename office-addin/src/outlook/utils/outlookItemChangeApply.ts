@@ -10,6 +10,7 @@ import {
   readRecipients,
   recipientsOf,
   sameAddress,
+  sameOutlookItem,
   setRecipients,
 } from "./outlookItemAccess";
 import {
@@ -190,13 +191,14 @@ export function createOutlookItemChangeApply({
       return answer({ status: "unconfirmed", reason: "reloaded_during_write" });
     if (!change || change.messageId !== context.messageId)
       return answer({ status: "stale", reason: "draft_lost" });
-    if (openItem() !== change.item)
+    const open = openItem();
+    if (!sameOutlookItem(open, change.item))
       return answer({ status: "unavailable", reason: "other_item" });
     if (context.signal?.aborted)
       return answer({ status: "failed", reason: "stopped" });
     const result = await writeChange(
       change,
-      { item: change.item as LiveOutlookItem["item"], kind: change.kind },
+      { item: open as LiveOutlookItem["item"], kind: change.kind },
       () => markers.markWriting(context.toolCallId, change.callId),
     );
     markers.markDone(context.toolCallId, change.callId, result);

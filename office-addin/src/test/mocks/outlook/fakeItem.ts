@@ -269,7 +269,10 @@ export function fakeAppointmentCompose(
   };
 }
 
-export function fakeMessageRead(categories: string[] = []) {
+export function fakeMessageRead(
+  categories: string[] = [],
+  itemId = "read-item-1",
+) {
   let refuseFiles = false;
   const opened: unknown[] = [];
   const display = vi.fn((formData: unknown, ...args: unknown[]) => {
@@ -285,7 +288,7 @@ export function fakeMessageRead(categories: string[] = []) {
   return {
     itemType: "message",
     subject: "Quarterly numbers",
-    itemId: "read-item-1",
+    itemId,
     from: { emailAddress: "dana.park@example.com", displayName: "Dana Park" },
     to: [],
     cc: [],

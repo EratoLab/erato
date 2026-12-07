@@ -30,6 +30,24 @@ export function liveOutlookItem(): LiveOutlookItem | null {
   return { item, kind: "message_compose" };
 }
 
+const readItemId = (item: unknown): string | undefined =>
+  typeof item === "object" &&
+  item !== null &&
+  typeof (item as { subject?: unknown }).subject === "string" &&
+  typeof (item as { itemId?: unknown }).itemId === "string"
+    ? (item as { itemId: string }).itemId
+    : undefined;
+
+/**
+ * Whether two host item objects are the same item: a received email by its id, anything else by
+ * the object, which Outlook replaces only on ItemChanged (an unsaved draft has no id).
+ */
+export function sameOutlookItem(a: unknown, b: unknown): boolean {
+  if (a === b) return !!a;
+  const id = readItemId(a);
+  return !!id && id === readItemId(b);
+}
+
 export function mailboxSupports(version: string): boolean {
   return (
     globalThis.Office?.context?.requirements?.isSetSupported?.(

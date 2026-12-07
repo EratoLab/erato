@@ -598,8 +598,10 @@ describe("files for a reply", () => {
       { files: [{ fileId: "file-sheet" }] },
       context("attach-1", "answer-7"),
     );
-    open(fakeMessageRead());
+    open(fakeMessageRead([], "read-item-1"));
+    expect(stagedReplyAttachments("answer-7")).toHaveLength(1);
 
+    open(fakeMessageRead([], "read-item-2"));
     expect(stagedReplyAttachments("answer-7")).toEqual([]);
   });
 
@@ -641,6 +643,28 @@ describe("categories", () => {
     await approve();
 
     expect(item.categories.current()).toEqual(["Follow up", "Finance"]);
+  });
+
+  it("applies on the same received email opened again, never on another", async () => {
+    open(fakeMessageRead([], "read-item-1"));
+    await check({
+      changes: [{ op: "add_categories", categories: ["Finance"] }],
+    });
+    const again = open(fakeMessageRead([], "read-item-1"));
+    expect((await approve()).ok).toBe(true);
+    expect(again.categories.current()).toEqual(["Finance"]);
+
+    open(fakeMessageRead([], "read-item-1"));
+    await check(
+      { changes: [{ op: "add_categories", categories: ["Done"] }] },
+      "call-2",
+    );
+    const other = open(fakeMessageRead([], "read-item-2"));
+    expect(await approve("call-2")).toEqual({
+      ok: true,
+      result: { status: "unavailable", reason: "other_item" },
+    });
+    expect(other.categories.addAsync).not.toHaveBeenCalled();
   });
 
   it("names the list when a category is not in it", async () => {

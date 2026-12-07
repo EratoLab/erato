@@ -69,7 +69,7 @@ const isRecipientChange = (
 export interface StagedItemChange {
   callId: string;
   messageId: string;
-  /** The host's item object the change was checked on; it changes only when the item does. */
+  /** The host's item object the change was checked on (see `sameOutlookItem`). */
   item: object;
   kind: OutlookItemKind;
   steps: ItemChangeStep[];
