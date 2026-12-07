@@ -366,6 +366,14 @@ export type DraftOp =
   | { op: "delete_slide"; index: number; slideId: string }
   | { op: "move_slide"; index: number; slideId: string; anchor: string }
   | { op: "change_layout"; index: number; slideId: string; layout: LayoutRef }
+  | {
+      op: "duplicate_slide";
+      index: number;
+      slideId: string;
+      anchor: string;
+      /** The copied slide's layout, which the copy keeps. */
+      layout: LayoutRef;
+    }
   | AddShapeOp
   | ShapeDraftOp;
 
@@ -407,6 +415,8 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
       };
     case "add_slide":
       return { kind: "add", index: op.index, anchor: op.anchor };
+    case "duplicate_slide":
+      return { kind: "insert", index: op.index, anchor: op.anchor, count: 1 };
     case "replace_slide":
       return { kind: "replace", index: op.index, slideId: op.slideId };
     case "move_slide":
@@ -432,6 +442,7 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "add_text_box":
     case "delete_shape":
     case "set_z_order":
+    case "reorder_paragraphs":
       return null;
   }
 }
@@ -447,7 +458,8 @@ export type ValidationWarning =
         | "mixed_format"
         | "link_removed"
         | "line_break_goes"
-        | "height_from_text";
+        | "height_from_text"
+        | "format_stays";
       slideId: string;
       shape: string;
     }
@@ -1061,6 +1073,29 @@ export function validatePowerPointChanges({
             values: change.values,
             box,
           });
+        return;
+      }
+      case "duplicate_slide": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        const anchor = change.afterSlideId ?? change.slideId;
+        if (!anchorOk(anchor, `${path}/afterSlideId`)) return;
+        const own = slides.get(change.slideId)!.slide;
+        const layout = deck.layouts.get(own.layoutId);
+        if (!layout) {
+          add(
+            `${path}/slideId`,
+            "layout_not_found",
+            `PowerPoint did not tell this slide's layout, which the copy keeps. ${READ_LAYOUTS}`,
+          );
+          return;
+        }
+        ops.push({
+          op: "duplicate_slide",
+          index,
+          slideId: change.slideId,
+          anchor,
+          layout,
+        });
         return;
       }
       case "add_text_box": {

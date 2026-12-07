@@ -34,6 +34,8 @@ export interface PowerPointAcceptedChange {
   evenOut?: EvenGroup[];
   /** What the change does not write: the card lists it under "Check this", the result names it. */
   flags?: PowerPointFlag[];
+  /** Titles of the slides it moves, deletes or copies, as checked, by slide id. */
+  titles?: Map<string, string | null>;
 }
 
 const MAX_ACCEPTED = 32;

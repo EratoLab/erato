@@ -32,6 +32,8 @@ export const POWERPOINT_CHANGE_OPS = [
   "add_text_box",
   "delete_shape",
   "set_z_order",
+  "duplicate_slide",
+  "reorder_paragraphs",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -237,6 +239,19 @@ export type PowerPointChange =
       slideId: string;
       shapeId: string;
       position: PowerPointZOrder;
+    }
+  | {
+      op: "duplicate_slide";
+      slideId: string;
+      /** null: right after the slide it copies. */
+      afterSlideId: string | null;
+    }
+  | {
+      op: "reorder_paragraphs";
+      slideId: string;
+      shapeId: string;
+      /** The paragraphs' 0-based indices as read, in their new order. */
+      order: number[];
     };
 
 export type PowerPointChangeCode =
@@ -366,7 +381,8 @@ type FieldKind =
   | "tableColumns"
   | "valuesOrNull"
   | "degreesOrNull"
-  | "zOrder";
+  | "zOrder"
+  | "order";
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
@@ -493,6 +509,8 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
   },
   delete_shape: { slideId: "id", shapeId: "id" },
   set_z_order: { slideId: "id", shapeId: "id", position: "zOrder" },
+  duplicate_slide: { slideId: "id", afterSlideId: "idOrNull" },
+  reorder_paragraphs: { slideId: "id", shapeId: "id", order: "order" },
 };
 
 const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
@@ -748,6 +766,19 @@ function field(
         path,
         "invalid",
         "Give a rotation in degrees above -360 and below 360, or null.",
+      );
+      return undefined;
+    case "order":
+      if (
+        Array.isArray(value) &&
+        value.length > 0 &&
+        value.every((item) => Number.isInteger(item) && item >= 0)
+      )
+        return value;
+      issues.add(
+        path,
+        "invalid",
+        "Give the paragraph indices from 0 in their new order.",
       );
       return undefined;
     case "zOrder":

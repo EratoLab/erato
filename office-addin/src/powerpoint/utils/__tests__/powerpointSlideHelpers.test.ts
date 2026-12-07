@@ -1,0 +1,240 @@
+import { i18n } from "@lingui/core";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { BOARD, boardDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  issueCodes,
+  stageAndApply,
+  submitChange,
+} from "../../../test/mocks/powerpoint/changeRun";
+import { removeFakePowerPoint } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
+import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
+import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
+
+import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
+
+vi.mock("@erato/frontend/library", async () => {
+  const mock = await import("../../../test/helpers/eratoLibraryMock");
+  return mock.createEratoLibraryMock({});
+});
+
+const [S1, S2, S3, S4] = BOARD;
+
+beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
+beforeEach(() => {
+  forgetPowerPointChangesForTests();
+  forgetLayoutAnalysesForTests();
+  resetPowerPointApplyForTests();
+  globalThis.localStorage.clear();
+});
+afterEach(() => removeFakePowerPoint());
+
+/** A Uint8Array of this realm, as the fake host checks for one. */
+const bytesOf = (text: string) =>
+  Uint8Array.from(text, (char) => char.charCodeAt(0));
+
+/**
+ * The board deck with an agenda on slide 1 and a reference on slide 2; each slide exports as
+ * its id, and an insert of an export adds a copy of that slide.
+ */
+function agendaDeck(): FakeDeck {
+  const deck = boardDeck();
+  deck.slides[0].shapes.push({
+    id: "20",
+    name: "Agenda",
+    type: "TextBox",
+    text: "1. Revenue\rOrder intake\rOutlook",
+    paragraphs: [{ level: 1 }, { level: 1 }, { level: 2 }],
+    left: 60,
+    top: 120,
+    width: 400,
+    height: 200,
+  });
+  deck.slides[1].shapes.push({
+    id: "21",
+    name: "Note",
+    type: "TextBox",
+    text: "Details: see slide 4",
+    left: 60,
+    top: 480,
+    width: 400,
+    height: 20,
+  });
+  deck.slideExports = Object.fromEntries(
+    deck.slides.map((slide) => [slide.id, bytesOf(slide.id)]),
+  );
+  deck.insertedSlides = (base64: string) => {
+    const source = deck.slides.find((slide) => slide.id === atob(base64))!;
+    return [
+      { ...source, shapes: source.shapes.map((shape) => ({ ...shape })) },
+    ];
+  };
+  return deck;
+}
+
+describe("duplicate_slide", () => {
+  it("copies slides from their exports, after a slide or right after themselves", async () => {
+    const deck = agendaDeck();
+    const { host, receipt, result } = await stageAndApply(deck, [
+      { op: "duplicate_slide", slideId: S2, afterSlideId: S4 },
+      { op: "duplicate_slide", slideId: S3, afterSlideId: null },
+    ]);
+    expect(receipt.approval_preview.summary).toContain(
+      "Change 2 slides: copy slide 2 (“Revenue”) after slide 4; copy slide 3 (“Order intake”) right after it.",
+    );
+    expect(receipt.undo_steps).toBe(2);
+    expect(host.exports).toBe(2);
+    expect(host.inserts.map((insert) => insert.options)).toEqual([
+      { formatting: "UseDestinationTheme", targetSlideId: S4 },
+      { formatting: "UseDestinationTheme", targetSlideId: S3 },
+    ]);
+    expect(deck.slides.map((slide) => slide.shapes[0].text)).toEqual([
+      "Board review",
+      "Revenue",
+      "Order intake",
+      "Order intake",
+      "Outlook",
+      "Revenue",
+    ]);
+    expect(result).toMatchObject({
+      status: "applied",
+      verified: true,
+      undo_steps: 2,
+      changed: [
+        "slide 6 (new): copy of slide 2",
+        "slide 4 (new): copy of slide 3",
+      ],
+    });
+    expect(result.slides?.map((slide) => slide.change)).toEqual([
+      "duplicated",
+      "duplicated",
+    ]);
+    expect(result.dependents).toEqual([
+      {
+        slide: 2,
+        shape: "Note",
+        shapeId: "21",
+        kind: "reference",
+        text: "slide 4",
+        why: "names slide 4, which is now slide 5",
+      },
+    ]);
+  });
+
+  it("refuses a copy of a slide the same call deletes", async () => {
+    const { answer } = await submitChange(agendaDeck(), [
+      { op: "duplicate_slide", slideId: S2, afterSlideId: S4 },
+      { op: "delete_slide", slideId: S2 },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/1", "conflict"]]);
+  });
+});
+
+describe("reorder_paragraphs", () => {
+  it("rewrites the moved paragraphs, takes their levels along and reads both back", async () => {
+    const deck = agendaDeck();
+    const { host, receipt, result } = await stageAndApply(deck, [
+      {
+        op: "reorder_paragraphs",
+        slideId: S1,
+        shapeId: "20",
+        order: [2, 0, 1],
+      },
+    ]);
+    expect(receipt.approval_preview.summary).toContain(
+      "on slide 1 reorder the paragraphs of “Agenda”: “Outlook”, “1. Revenue”, …",
+    );
+    expect(host.writeSyncs).toEqual([
+      ["paragraph", "paragraph", "text", "text", "text"],
+    ]);
+    const agenda = deck.slides[0].shapes.find((shape) => shape.id === "20")!;
+    expect(agenda.text).toBe("Outlook\r1. Revenue\rOrder intake");
+    expect(agenda.paragraphs?.map((p) => p.level)).toEqual([2, 1, 1]);
+    expect(result).toMatchObject({
+      status: "applied",
+      verified: true,
+      undo_steps: 1,
+      changed: [
+        "slide 1: text of “Agenda”",
+        "slide 1: indent levels of the reordered paragraphs of “Agenda”",
+      ],
+    });
+  });
+
+  it("refuses an order that is no permutation or changes nothing", async () => {
+    const { answer } = await submitChange(agendaDeck(), [
+      {
+        op: "reorder_paragraphs",
+        slideId: S1,
+        shapeId: "20",
+        order: [0, 0, 1],
+      },
+      { op: "reorder_paragraphs", slideId: S1, shapeId: "2", order: [0] },
+    ]);
+    expect(issueCodes(answer)).toEqual([
+      ["/changes/0/order", "paragraph_out_of_range"],
+      ["/changes/1/order", "invalid"],
+    ]);
+  });
+});
+
+describe("dependents after a move or delete", () => {
+  it("names an agenda out of order with the order that fixes it, and a stale reference", async () => {
+    const { result } = await stageAndApply(agendaDeck(), [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    ]);
+    expect(result.needs_follow_up).toBe(true);
+    expect(result.dependents).toEqual([
+      {
+        slide: 1,
+        shape: "Agenda",
+        shapeId: "20",
+        kind: "agenda",
+        text: "1. Revenue | Order intake | Outlook",
+        why: "lists the slides in an order that no longer matches the presentation",
+        order: [2, 0, 1],
+      },
+      {
+        slide: 3,
+        shape: "Note",
+        shapeId: "21",
+        kind: "reference",
+        text: "slide 4",
+        why: "names slide 4, which is now slide 2",
+      },
+    ]);
+  });
+
+  it("names an agenda line whose slide was deleted", async () => {
+    const { result } = await stageAndApply(agendaDeck(), [
+      { op: "delete_slide", slideId: S3 },
+    ]);
+    expect(result.dependents).toEqual([
+      {
+        slide: 1,
+        shape: "Agenda",
+        shapeId: "20",
+        kind: "agenda",
+        text: "Order intake",
+        why: "lists slide 3, which was deleted",
+      },
+      {
+        slide: 2,
+        shape: "Note",
+        shapeId: "21",
+        kind: "reference",
+        text: "slide 4",
+        why: "names slide 4, which is now slide 3",
+      },
+    ]);
+  });
+});

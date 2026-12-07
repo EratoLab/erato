@@ -9,6 +9,7 @@ import {
   LEFT_OFF_WHEN_EMPTY,
   noDeckFooters,
 } from "./powerpointDeckFooters";
+import { findDependents } from "./powerpointDependents";
 import { queueEvenOut, readEvenTargets } from "./powerpointEvenOut";
 import { FOOTER_KINDS, sameBox, slideChecks } from "./powerpointLayoutFrame";
 import {
@@ -51,6 +52,7 @@ import { flagOut, flagWarning } from "./powerpointWriteGuard";
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters } from "./powerpointDeckFooters";
+import type { PowerPointDependent } from "./powerpointDependents";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
 import type { Size } from "./powerpointLayoutFrame";
 import type {
@@ -103,7 +105,8 @@ export interface PowerPointSlideReport {
     | "moved"
     | "layout"
     | "edited"
-    | "evened";
+    | "evened"
+    | "duplicated";
   layout: string;
   checks?: PowerPointSlideChecks;
   /** Created and evened-out slides: the title's size after the change, and what fitted it. */
@@ -129,6 +132,8 @@ export interface PowerPointApplyResult {
   flags?: ReturnType<typeof flagOut>[];
   /** Shapes the change added, with the ids later changes name them by. */
   newShapes?: PowerPointNewShape[];
+  /** Agenda lines and slide references a move, delete or new slide left pointing elsewhere. */
+  dependents?: PowerPointDependent[];
 }
 
 interface CreatedSlide {
@@ -155,7 +160,8 @@ const MAX_CHECKS = 10;
 const isNew = (op: DraftOp) =>
   op.op === "insert_slides" ||
   op.op === "add_slide" ||
-  op.op === "replace_slide";
+  op.op === "replace_slide" ||
+  op.op === "duplicate_slide";
 
 function movers(ops: readonly DraftOp[], id: (key: string) => string) {
   return new Set(
@@ -275,7 +281,9 @@ export function predictedUndoSteps(
     (steps, op) =>
       op.op === "insert_slides" || op.op === "replace_slide"
         ? steps + (op.twinned ? 1 : 2)
-        : steps,
+        : op.op === "duplicate_slide"
+          ? steps + 1
+          : steps,
     0,
   );
   const adds = ops.some((op) => op.op === "add_slide") ? 1 : 0;
@@ -670,12 +678,35 @@ export async function writePowerPointChange(
             .getItem(layout.masterId)
             .layouts.getItem(layout.id);
         try {
+          // A copy is the slide's own one-slide export, taken before anything is written.
+          const duplicates = ops.filter((op) => op.op === "duplicate_slide");
+          const exported = await readEach(context, duplicates, (op) => {
+            const copy = presentation.slides
+              .getItem(op.slideId)
+              .exportAsBase64();
+            return () => copy.value;
+          });
+          const copies = new Map(
+            duplicates.flatMap((op, i) => {
+              const copy = exported[i];
+              return failed(copy) || !copy ? [] : [[op.index, copy] as const];
+            }),
+          );
           // Inserts, each followed by its layout, in list order.
           const chainEnd = new Map<string, string>();
           for (const op of ops) {
-            if (op.op !== "insert_slides" && op.op !== "replace_slide")
+            if (
+              op.op !== "insert_slides" &&
+              op.op !== "replace_slide" &&
+              op.op !== "duplicate_slide"
+            )
               continue;
-            const anchor = op.op === "insert_slides" ? op.anchor : op.slideId;
+            const base64 =
+              op.op === "duplicate_slide"
+                ? copies.get(op.index)
+                : op.file.base64;
+            if (base64 === undefined) continue;
+            const anchor = op.op === "replace_slide" ? op.slideId : op.anchor;
             const target =
               chainEnd.get(anchor) ??
               (anchor === START
@@ -683,7 +714,7 @@ export async function writePowerPointChange(
                 : anchor === END
                   ? current.at(-1)
                   : anchor);
-            presentation.insertSlidesFromBase64(op.file.base64, {
+            presentation.insertSlidesFromBase64(base64, {
               formatting: "UseDestinationTheme",
               ...(target ? { targetSlideId: target } : {}),
             });
@@ -698,15 +729,20 @@ export async function writePowerPointChange(
             // layouts, as the receipt counted.
             const targets =
               op.op === "insert_slides" ? op.layouts : [op.layout];
+            const copy = op.op === "duplicate_slide";
             const skip =
-              op.twinned || (op.op === "insert_slides" && op.ownLayouts);
-            fresh.forEach((slide, k) =>
-              created.push({
-                slideId: slide.id,
-                op,
-                layout: targets[Math.min(k, targets.length - 1)],
-              }),
-            );
+              copy ||
+              op.twinned ||
+              (op.op === "insert_slides" && op.ownLayouts);
+            // A copy keeps the footers and placeholders of the slide it copies.
+            if (!copy)
+              fresh.forEach((slide, k) =>
+                created.push({
+                  slideId: slide.id,
+                  op,
+                  layout: targets[Math.min(k, targets.length - 1)],
+                }),
+              );
             const elsewhere = fresh.flatMap((slide, k) => {
               const layout = targets[Math.min(k, targets.length - 1)];
               return skip && slide.layout.id === layout.id
@@ -740,7 +776,8 @@ export async function writePowerPointChange(
             if (elsewhere.length > 0) await writeSync("layout");
             layoutInFlight = [];
             // A replacement whose insert added no slide keeps its old slide.
-            if (added.length === op.file.slideCount) ran.add(op.index);
+            if (added.length === (copy ? 1 : op.file.slideCount))
+              ran.add(op.index);
           }
 
           const adds = ops.filter((op) => op.op === "add_slide");
@@ -1108,6 +1145,32 @@ async function verify(
         }
         break;
       }
+      case "duplicate_slide": {
+        const slideId = ids.get(newSlideKey(op.index));
+        if (slideId && byId.has(slideId)) {
+          if (byId.get(slideId)?.layout.id !== op.layout.id) {
+            layoutMissed = true;
+            leftOut.push(
+              `slide ${position(slideId)}: layout ${op.layout.name} not kept`,
+            );
+          }
+          changed.push(
+            `slide ${position(slideId)} (new): copy of slide ${oldPosition(op.slideId)}`,
+          );
+          reports.push({
+            id: slideId,
+            position: position(slideId),
+            change: "duplicated",
+            layout: layoutName(slideId),
+          });
+        } else if (strangers.length > 0) {
+          unsure = true;
+          leftOut.push(
+            `copy of slide ${oldPosition(op.slideId)}: not confirmed, and the presentation has new slides at ${strangers.map(position).join(", ")}: read the slides before you copy it again`,
+          );
+        } else leftOut.push(`slide ${oldPosition(op.slideId)}: not copied`);
+        break;
+      }
       case "delete_slide":
         if (byId.has(op.slideId))
           leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
@@ -1367,6 +1430,19 @@ async function verify(
     }
   }
 
+  let dependents: PowerPointDependent[] = [];
+  try {
+    dependents = await findDependents(context, {
+      before: draft.before,
+      order,
+      titles: draft.titles ?? new Map(),
+      created: new Set(ids.values()),
+    });
+  } catch {
+    // The change stands without the list of places it may have left out of date.
+  }
+  if (dependents.length > 0) followUp = true;
+
   // A failed write sync that ran some of its commands made an undo step too.
   const landed =
     writeError?.phase === "final"
@@ -1404,6 +1480,7 @@ async function verify(
     ...(added.newShapes.length > 0
       ? { newShapes: listed(added.newShapes) }
       : {}),
+    ...(dependents.length > 0 ? { dependents } : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`
       : verified

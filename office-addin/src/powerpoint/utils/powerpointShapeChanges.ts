@@ -107,6 +107,16 @@ export interface EditTargets {
   /** Null where PowerPoint refused the slide's shapes. */
   slides: Map<string, LiveSlideShapes | null>;
   ranges: Map<string, RangeRead | null>;
+  /** Per paragraph of a shape whose paragraphs are reordered, by shape key; null where unread. */
+  paragraphs?: Map<string, ParagraphLook[] | null>;
+}
+
+/** What moves with a paragraph's text and what stays at its place. */
+export interface ParagraphLook {
+  level: number;
+  /** The font properties of its text, as one comparable string; null where they are mixed. */
+  look: string | null;
+  links: number;
 }
 
 export type ShapeChange = Extract<PowerPointChange, { shapeId: string }>;
@@ -188,6 +198,21 @@ export type ShapeDraftOp =
     })
   | (ShapeOpBase & { op: "fill_placeholder"; text: string })
   | (ShapeOpBase & { op: "delete_shape" })
+  | (ShapeOpBase & {
+      op: "reorder_paragraphs";
+      order: number[];
+      /** Each moved paragraph's place, with the text that goes there. */
+      edits: { start: number; length: number; old: string; text: string }[];
+      /** The places whose level changes with the text that comes in, on the checked offsets. */
+      levels: {
+        start: number;
+        length: number;
+        textLength: number;
+        level: number;
+      }[];
+      /** The paragraphs' texts in their new order, for the card. */
+      texts: string[];
+    })
   | (ShapeOpBase & {
       op: "set_z_order";
       position: PowerPointZOrder;
@@ -278,6 +303,16 @@ function locate(
   }
   if (change.op === "set_format" && raw.length > 0)
     return { start: 0, length: raw.length };
+  if (change.op === "reorder_paragraphs") {
+    // The text up to the last paragraph that moves, which the check reads back as a whole.
+    const spans = powerpointParagraphSpans(raw);
+    const last = Math.max(
+      -1,
+      ...change.order.flatMap((from, to) => (from === to ? [] : [to])),
+    );
+    const span = spans[last];
+    return span ? { start: 0, length: span.start + span.length } : null;
+  }
   return null;
 }
 
@@ -338,6 +373,7 @@ export function liveShapeProxy(
 
 /** Operations that may name a shape inside a group: they change its text or how it reads. */
 const IN_GROUP_OPS = new Set([
+  "reorder_paragraphs",
   "replace_text",
   "set_paragraph",
   "set_format",
@@ -461,6 +497,7 @@ export async function readEditTargets(
 
     await readTables(context, targeted, shapeChanges);
     await readRanges(context, targeted, shapeChanges, targets);
+    await readParagraphLooks(context, targeted, shapeChanges, targets);
     return targets;
   });
 }
@@ -568,6 +605,65 @@ async function readTables(
     const text = texts[i];
     if (!failed(text)) table.cells.set(cellKey(cell.row, cell.column), text);
   });
+}
+
+async function readParagraphLooks(
+  context: PowerPoint.RequestContext,
+  targeted: readonly Located[],
+  changes: readonly ShapeChange[],
+  targets: EditTargets,
+) {
+  const shapes = targeted.filter(
+    ({ slideId, shape }) =>
+      shape.raw !== null &&
+      changes.some(
+        (change) =>
+          change.op === "reorder_paragraphs" &&
+          change.slideId === slideId &&
+          change.shapeId === shape.id,
+      ),
+  );
+  const items = shapes.flatMap((located) =>
+    powerpointParagraphSpans(located.shape.raw!).map((span) => ({
+      located,
+      span,
+    })),
+  );
+  const reads = await readEach(context, items, ({ located, span }) => {
+    const range = located.proxy
+      .getTextFrameOrNullObject()
+      .textRange.getSubstring(span.start, span.length);
+    const format = range.paragraphFormat.load("indentLevel");
+    const font = range.font.load("name,size,color,bold,italic,underline");
+    const links = range.hyperlinks.getCount();
+    return (): ParagraphLook => {
+      const values = [
+        font.name,
+        font.size,
+        font.color,
+        font.bold,
+        font.italic,
+        font.underline,
+      ];
+      return {
+        level: format.indentLevel,
+        look: values.some((value) => value === null)
+          ? null
+          : JSON.stringify(values),
+        links: links.value,
+      };
+    };
+  });
+  targets.paragraphs ??= new Map();
+  for (const { slideId, shape } of shapes) {
+    const own = items.flatMap((item, i) =>
+      item.located.shape === shape ? [reads[i]] : [],
+    );
+    targets.paragraphs.set(
+      shapeKey(slideId, shape.id),
+      own.some(failed) ? null : (own as ParagraphLook[]),
+    );
+  }
 }
 
 async function readRanges(
@@ -1074,6 +1170,16 @@ export function validateShapeChange(
       return tableStructure(change, index, shape, add);
     case "delete_shape":
       return { ...base, op: "delete_shape" };
+    case "reorder_paragraphs":
+      return reorderParagraphs(
+        change,
+        index,
+        shape,
+        ctx,
+        add,
+        rangeChecks,
+        () => ok,
+      );
     case "set_z_order": {
       const others = (ctx.targets.slides.get(change.slideId)?.shapes ?? [])
         .filter((other) => other.id !== shape.id && other.z !== null)
@@ -1232,6 +1338,110 @@ function setFormat(
         : change.paragraph !== null
           ? "paragraph"
           : "shape",
+  };
+}
+
+function reorderParagraphs(
+  change: Extract<ShapeChange, { op: "reorder_paragraphs" }>,
+  index: number,
+  shape: LiveShape,
+  ctx: ShapeCheckContext,
+  add: (path: string, code: PowerPointChangeCode, message: string) => void,
+  rangeChecks: (raw: string, start: number, length: number, at: string) => void,
+  ok: () => boolean,
+): ShapeDraftOp | null {
+  const path = `/changes/${index}`;
+  const raw = shape.raw;
+  if (raw === null) {
+    add(
+      `${path}/shapeId`,
+      "not_text",
+      "This shape holds no text (a picture, table, chart or line). Pick a shape with text.",
+    );
+    return null;
+  }
+  const spans = powerpointParagraphSpans(raw);
+  const { order } = change;
+  if (
+    order.length !== spans.length ||
+    new Set(order).size !== spans.length ||
+    order.some((i) => i >= spans.length)
+  ) {
+    add(
+      `${path}/order`,
+      "paragraph_out_of_range",
+      `Shape ${shape.id} has ${spans.length} paragraph${spans.length === 1 ? "" : "s"}: list each index from 0 to ${spans.length - 1} once, in the new order.`,
+    );
+    return null;
+  }
+  const moved = order.flatMap((from, to) => (from === to ? [] : [to]));
+  if (moved.length === 0) {
+    add(
+      `${path}/order`,
+      "invalid",
+      "This order changes nothing: leave this operation out.",
+    );
+    return null;
+  }
+  if (
+    moved.some((to) => spans[to].length === 0 || spans[order[to]].length === 0)
+  ) {
+    add(
+      `${path}/order`,
+      "empty_paragraph",
+      `An empty paragraph would move, and the pane cannot write into an empty paragraph yet: ${LEAVE_OUT}`,
+    );
+    return null;
+  }
+  const last = spans[Math.max(...moved)];
+  rangeChecks(raw, 0, last.start + last.length, `${path}/order`);
+  if (!ok()) return null;
+  const looks = ctx.targets.paragraphs?.get(shapeKey(change.slideId, shape.id));
+  if (!looks || looks.length !== spans.length) {
+    add(
+      `${path}/shapeId`,
+      "unsupported_text",
+      `PowerPoint did not hand over this shape's paragraph levels: ${LEAVE_OUT}`,
+    );
+    return null;
+  }
+  const textOf = (i: number) =>
+    raw.slice(spans[i].start, spans[i].start + spans[i].length);
+  if (moved.some((to) => looks[order[to]].look !== looks[to].look))
+    ctx.warn({
+      kind: "format_stays",
+      slideId: change.slideId,
+      shape: shape.name,
+    });
+  if (moved.some((to) => looks[to].links > 0))
+    ctx.warn({
+      kind: "link_removed",
+      slideId: change.slideId,
+      shape: shape.name,
+    });
+  return {
+    index,
+    slideId: change.slideId,
+    shape,
+    op: "reorder_paragraphs",
+    order,
+    edits: moved.map((to) => ({
+      ...spans[to],
+      old: textOf(to),
+      text: textOf(order[to]),
+    })),
+    levels: moved.flatMap((to) =>
+      looks[order[to]].level === looks[to].level
+        ? []
+        : [
+            {
+              ...spans[to],
+              textLength: spans[order[to]].length,
+              level: looks[order[to]].level,
+            },
+          ],
+    ),
+    texts: order.map((from) => normalizePowerPointText(textOf(from))),
   };
 }
 
@@ -1856,6 +2066,8 @@ function rewrites(op: ShapeDraftOp): Span[] | null | undefined {
       return [op];
     case "set_paragraph":
       return op.rewrite ? [op] : [];
+    case "reorder_paragraphs":
+      return op.edits;
     default:
       return undefined;
   }
@@ -2017,6 +2229,7 @@ export function plannedTexts(ops: readonly { op: string }[]): PlannedText[] {
     };
     byShape.set(key, planned);
     if (op.op === "fill_placeholder") planned.whole = op.text;
+    else if (op.op === "reorder_paragraphs") planned.edits.push(...op.edits);
     else if (op.op === "replace_text" || op.op === "set_paragraph")
       planned.edits.push({
         start: op.start,

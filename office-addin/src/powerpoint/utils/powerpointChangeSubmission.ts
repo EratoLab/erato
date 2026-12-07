@@ -89,6 +89,8 @@ export function powerpointModelWarning(
       return `Slide ${position}: the line break in the rewritten paragraph of “${warning.shape}” goes.`;
     case "height_from_text":
       return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
+    case "format_stays":
+      return `Slide ${position}: the moved paragraphs of “${warning.shape}” take the formatting of the places they move to.`;
     case "overlap":
       return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
     case "keep_out":
@@ -300,9 +302,13 @@ export function createPowerPointSubmissionExecutor({
     const parsed = parsePowerPointChanges(input);
     if (!parsed.ok) return reject(parsed.issues);
     const { changes, intent, flags: flagInputs } = parsed;
+    // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
       changes.flatMap((change) =>
-        change.op === "delete_slide" || change.op === "replace_slide"
+        change.op === "delete_slide" ||
+        change.op === "replace_slide" ||
+        change.op === "move_slide" ||
+        change.op === "duplicate_slide"
           ? [change.slideId]
           : [],
       ),
@@ -508,6 +514,7 @@ export function createPowerPointSubmissionExecutor({
           changes.flatMap((change) => [
             ...("slideId" in change ? [change.slideId] : []),
             ...("afterSlideId" in change &&
+            change.afterSlideId !== null &&
             change.afterSlideId !== "start" &&
             change.afterSlideId !== "end"
               ? [change.afterSlideId]
@@ -525,6 +532,11 @@ export function createPowerPointSubmissionExecutor({
       footers,
       evenOut,
       flags,
+      titles: new Map(
+        deck.slides.flatMap((slide) =>
+          titled.has(slide.id) ? [[slide.id, slide.title] as const] : [],
+        ),
+      ),
     });
     return {
       ok: true,

@@ -1348,6 +1348,26 @@ msgstr "删除第 {position} 张幻灯片"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicate"
+msgstr "复制第 {position} 张幻灯片（“{named}”），放{place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicateNext"
+msgstr "复制第 {position} 张幻灯片（“{named}”），紧跟其后"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicateNextUntitled"
+msgstr "复制第 {position} 张幻灯片，紧跟其后"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicateUntitled"
+msgstr "复制第 {position} 张幻灯片，放{place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.emptyParagraph"
 msgstr "清空第 {position} 张幻灯片上的段落“{from}”"
 
@@ -1630,6 +1650,11 @@ msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "删除第 {position} 张幻灯片上的“{from}”"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.reorderParagraphs"
+msgstr "重新排列第 {position} 张幻灯片上“{name}”的段落：{first}等"
+
+#. js-lingui-explicit-id
 #. placeholder {0}: quote(title)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.replace"
@@ -1715,6 +1740,11 @@ msgstr "{steps, plural, other {要撤销这些更改，请先单击幻灯片，�
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.unlink"
 msgstr "移除第 {position} 张幻灯片上“{what}”的链接"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.formatStays"
+msgstr "第 {position} 张幻灯片：“{shape}”中移动的段落将采用目标位置的格式。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

@@ -275,6 +275,11 @@ function queueInPlace(
       range(op).paragraphFormat.indentLevel = op.level;
       queued += 1;
     }
+    if (op.op === "reorder_paragraphs" && op.levels.length > 0) {
+      for (const level of op.levels)
+        range(level).paragraphFormat.indentLevel = level.level;
+      queued += 1;
+    }
     if (op.op === "set_alt_text") {
       if (op.title !== null) proxy.altTextTitle = op.title;
       if (op.description !== null) proxy.altTextDescription = op.description;
@@ -863,6 +868,7 @@ async function verifyInPlace(
     (op.op === "set_format" ||
       op.op === "set_alt_text" ||
       op.op === "set_link" ||
+      (op.op === "reorder_paragraphs" && op.levels.length > 0) ||
       (op.op === "set_paragraph" && op.level !== null))
       ? [op]
       : [],
@@ -887,6 +893,13 @@ async function verifyInPlace(
         op.rewrite ? op.text.length : op.length,
       ).paragraphFormat.load("indentLevel");
       return () => format.indentLevel === op.level;
+    }
+    if (op.op === "reorder_paragraphs") {
+      const formats = op.levels.map((level) =>
+        at(level, level.textLength).paragraphFormat.load("indentLevel"),
+      );
+      return () =>
+        formats.every((format, i) => format.indentLevel === op.levels[i].level);
     }
     if (op.op === "set_alt_text") {
       const proxy = after
@@ -943,11 +956,13 @@ async function verifyInPlace(
     const what =
       op.op === "set_paragraph"
         ? `indent level of a paragraph of “${op.shape.name}”`
-        : op.op === "set_alt_text"
-          ? `alt text of “${op.shape.name}”`
-          : op.op === "set_link"
-            ? `link ${op.address === null ? "removed from" : "on"} “${op.range?.old ?? op.shape.name}”`
-            : `format of “${op.shape.name}”`;
+        : op.op === "reorder_paragraphs"
+          ? `indent levels of the reordered paragraphs of “${op.shape.name}”`
+          : op.op === "set_alt_text"
+            ? `alt text of “${op.shape.name}”`
+            : op.op === "set_link"
+              ? `link ${op.address === null ? "removed from" : "on"} “${op.range?.old ?? op.shape.name}”`
+              : `format of “${op.shape.name}”`;
     if (reads[i] === true) out.changed.push(`${where(op.slideId)}: ${what}`);
     else out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
   });

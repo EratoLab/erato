@@ -231,6 +231,13 @@ export function powerpointWarningText(
         message: `Slide ${position}: PowerPoint sets the height of “${shape}” from its text.`,
       });
     }
+    case "format_stays": {
+      const shape = quote(warning.shape);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.formatStays",
+        message: `Slide ${position}: the moved paragraphs of “${shape}” take the formatting of the places they move to.`,
+      });
+    }
     case "overlap": {
       const shape = quote(warning.shape);
       const other = quote(warning.other);
@@ -760,6 +767,43 @@ function phrase(
             message: `turn “${name}” on slide ${position} to ${degrees}°`,
           });
     }
+    case "duplicate_slide": {
+      const position = positions.get(op.slideId) ?? 0;
+      const title = titles.get(op.slideId);
+      const place = where(op.anchor, positions);
+      const named = title ? quote(title) : null;
+      if (op.anchor === op.slideId)
+        return named
+          ? t({
+              id: "officeAddin.powerpoint.changes.duplicateNext",
+              message: `copy slide ${position} (“${named}”) right after it`,
+            })
+          : t({
+              id: "officeAddin.powerpoint.changes.duplicateNextUntitled",
+              message: `copy slide ${position} right after it`,
+            });
+      return named
+        ? t({
+            id: "officeAddin.powerpoint.changes.duplicate",
+            message: `copy slide ${position} (“${named}”) ${place}`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.changes.duplicateUntitled",
+            message: `copy slide ${position} ${place}`,
+          });
+    }
+    case "reorder_paragraphs": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.shape.name);
+      const first = op.texts
+        .slice(0, 2)
+        .map((text) => `“${quote(text.replace(/\s+/g, " "))}”`)
+        .join(", ");
+      return t({
+        id: "officeAddin.powerpoint.changes.reorderParagraphs",
+        message: `on slide ${position} reorder the paragraphs of “${name}”: ${first}, …`,
+      });
+    }
     case "delete_shape": {
       const position = positions.get(op.slideId) ?? 0;
       const name = quote(op.shape.name);
@@ -841,15 +885,18 @@ function phrase(
 
 /** Existing slides the change names, and the new slides it makes. */
 function changedSlideCount(ops: readonly DraftOp[]): number {
+  // A copied slide itself stays as it is.
   const existing = new Set(
-    ops.flatMap((op) => ("slideId" in op ? [op.slideId] : [])),
+    ops.flatMap((op) =>
+      "slideId" in op && op.op !== "duplicate_slide" ? [op.slideId] : [],
+    ),
   );
   const made = ops.reduce(
     (n, op) =>
       n +
       (op.op === "insert_slides"
         ? op.file.slideCount
-        : op.op === "add_slide"
+        : op.op === "add_slide" || op.op === "duplicate_slide"
           ? 1
           : 0),
     0,
@@ -869,6 +916,7 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   line_break_goes: 2,
   layout_leaves_text: 3,
   height_from_text: 3,
+  format_stays: 2,
 };
 
 /**
