@@ -18,6 +18,7 @@ import {
   mailboxSupports,
   readItemCategories,
   readMasterCategories,
+  readOrganizerAddress,
   readRecipients,
   recipientLabel,
   recipientsOf,
@@ -202,6 +203,7 @@ const holds = (list: readonly ItemRecipient[], email: string) =>
 function recipientSteps(
   changes: readonly RecipientChange[],
   current: ReadonlyMap<RecipientField, ItemRecipient[]>,
+  organizer: string | null,
 ): ItemChangeStep[] {
   const steps: ItemChangeStep[] = [];
   for (const [field, before] of current) {
@@ -225,7 +227,11 @@ function recipientSteps(
       }
     }
     const add = after.filter((entry) => !holds(before, entry.email));
-    const remove = before.filter((entry) => !holds(after, entry.email));
+    const remove = before.filter(
+      (entry) =>
+        !holds(after, entry.email) &&
+        !(organizer && sameAddress(entry.email, organizer)),
+    );
     if (add.length > 0 || remove.length > 0)
       steps.push({ kind: "recipients", field, add, remove });
   }
@@ -444,6 +450,7 @@ export function createOutlookItemChangeSubmission({
 
     const recipientChanges = parsed.changes.filter(isRecipientChange);
     const current = new Map<RecipientField, ItemRecipient[]>();
+    let organizer: string | null = null;
     try {
       for (const change of recipientChanges)
         if (!current.has(change.field)) {
@@ -451,10 +458,26 @@ export function createOutlookItemChangeSubmission({
           if (!recipients) throw new Error(change.field);
           current.set(change.field, await readRecipients(recipients));
         }
+      if (recipientChanges.length > 0 && open.kind === "appointment_compose")
+        organizer = await readOrganizerAddress(open);
     } catch {
       return reject([unreadable], "cannot_continue");
     }
-    const steps = recipientSteps(recipientChanges, current);
+    const organizerRemovals = parsed.changes.flatMap((change, index) =>
+      change.op === "remove_recipients" &&
+      organizer &&
+      change.emails.some((email) => sameAddress(email, organizer))
+        ? [
+            issue(
+              `/changes/${index}/emails`,
+              "organizer",
+              "The organizer stays on their own meeting; leave their address out.",
+            ),
+          ]
+        : [],
+    );
+    if (organizerRemovals.length > 0) return reject(organizerRemovals);
+    const steps = recipientSteps(recipientChanges, current, organizer);
     if (
       parsed.changes.some(
         (change) =>

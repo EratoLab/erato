@@ -402,7 +402,13 @@ every time. Nothing is ever sent or saved.
 - Writes land only on the host item object the check saw (it changes only on
   ItemChanged), once per call id, also across a reload
   (`erato.addin.outlook.applyCalls`). Recipient steps are diffs against the
-  field at apply time, so an address the user typed meanwhile stays.
+  field at apply time, so an address the user typed meanwhile stays once
+  Outlook resolved it.
+- Office.js has no `removeAsync` for recipients: a removal rewrites the field
+  with `setAsync` (100 entries, the rest through `addAsync` in hundreds).
+  `getAsync` returns only resolved recipients, so an address typed but not yet
+  resolved is lost on a removal. The organizer, which `getAsync` of the
+  attendees can include, is never removed.
 
 | Op                                                                     | Items                                                                                         | Mailbox | Action                       |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------- | ---------------------------- |

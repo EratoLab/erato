@@ -450,6 +450,114 @@ describe("the apply", () => {
     });
   });
 
+  it("keeps the organizer when a set leaves them out, and refuses removing them", async () => {
+    const ORGANIZER = {
+      emailAddress: "kim.lund@example.com",
+      displayName: "Kim Lund",
+    };
+    const item = open(
+      fakeAppointmentCompose({
+        organizer: ORGANIZER,
+        required: [ORGANIZER, DANA, LEE],
+      }),
+    );
+    const checked = await check({
+      changes: [
+        {
+          op: "set_recipients",
+          field: "required_attendees",
+          recipients: [
+            { email: DANA.emailAddress },
+            { email: SAM.emailAddress },
+          ],
+        },
+      ],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: {
+        summary:
+          "Required attendees: add sam@example.net, remove Lee Ortiz <lee@example.org>",
+      },
+    });
+
+    await approve();
+
+    expect(
+      item.requiredAttendees.current().map(({ emailAddress }) => emailAddress),
+    ).toEqual([ORGANIZER.emailAddress, DANA.emailAddress, SAM.emailAddress]);
+
+    const removal = await check(
+      {
+        changes: [
+          {
+            op: "remove_recipients",
+            field: "required_attendees",
+            emails: ["Kim.Lund@example.com"],
+          },
+        ],
+      },
+      "call-2",
+    );
+    expect(!removal.ok && removal.validationErrors?.[0]).toMatchObject({
+      path: "/changes/0/emails",
+      code: "organizer",
+    });
+  });
+
+  it("removes one of 150 recipients in calls of at most 100", async () => {
+    const many = Array.from({ length: 150 }, (_, index) => ({
+      emailAddress: `member.${index}@example.com`,
+      displayName: `Member ${index}`,
+    }));
+    const item = open(fakeMessageCompose({ to: many }));
+    await check({
+      changes: [
+        {
+          op: "remove_recipients",
+          field: "to",
+          emails: ["member.7@example.com"],
+        },
+      ],
+    });
+
+    const result = await approve();
+
+    expect(result.ok && result.result).toMatchObject({ status: "applied" });
+    expect(item.to.current()).toEqual(
+      many.filter(
+        ({ emailAddress }) => emailAddress !== "member.7@example.com",
+      ),
+    );
+    expect(item.to.setAsync.mock.calls[0][0]).toHaveLength(100);
+    expect(item.to.addAsync.mock.calls[0][0]).toHaveLength(49);
+  });
+
+  it("refuses a display name that holds an address", () => {
+    const parsed = parseOutlookItemChanges({
+      changes: [
+        {
+          op: "add_recipients",
+          field: "to",
+          recipients: [
+            {
+              email: "sam@example.net",
+              name: "Dana Park <dana.park@example.com>",
+            },
+            { email: "lee@example.org", name: "LEE@example.org" },
+          ],
+        },
+      ],
+    });
+    expect(!parsed.ok && parsed.issues).toEqual([
+      {
+        path: "/changes/0/recipients/0/name",
+        code: "name_looks_like_address",
+        message:
+          "A display name must not contain an address; send the name alone or null.",
+      },
+    ]);
+  });
+
   it("reports which field failed when Outlook refuses one", async () => {
     const item = open(fakeMessageCompose({ to: [DANA] }));
     await check({

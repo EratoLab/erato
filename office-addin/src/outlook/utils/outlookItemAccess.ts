@@ -131,24 +131,51 @@ const asEmailUser = ({ email, name }: ItemRecipient): Office.EmailUser => ({
   displayName: name ?? email,
 });
 
-export function addRecipients(
+/** Office.js takes at most 100 entries per addAsync or setAsync (NumberOfRecipientsExceeded). */
+const RECIPIENTS_PER_CALL = 100;
+
+export async function addRecipients(
   recipients: Office.Recipients,
   add: readonly ItemRecipient[],
 ): Promise<void> {
-  return callOfficeAsync<void>(
-    (callback) => recipients.addAsync(add.map(asEmailUser), callback),
-    { timeoutMs: ITEM_CALL_TIMEOUT_MS },
-  );
+  for (let at = 0; at < add.length; at += RECIPIENTS_PER_CALL) {
+    const chunk = add.slice(at, at + RECIPIENTS_PER_CALL).map(asEmailUser);
+    await callOfficeAsync<void>(
+      (callback) => recipients.addAsync(chunk, callback),
+      { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+    );
+  }
 }
 
-export function setRecipients(
+/** Replaces the field: the first 100 with setAsync, the rest added after them. */
+export async function setRecipients(
   recipients: Office.Recipients,
   next: readonly ItemRecipient[],
 ): Promise<void> {
-  return callOfficeAsync<void>(
-    (callback) => recipients.setAsync(next.map(asEmailUser), callback),
+  const first = next.slice(0, RECIPIENTS_PER_CALL).map(asEmailUser);
+  await callOfficeAsync<void>(
+    (callback) => recipients.setAsync(first, callback),
     { timeoutMs: ITEM_CALL_TIMEOUT_MS },
   );
+  await addRecipients(recipients, next.slice(RECIPIENTS_PER_CALL));
+}
+
+/**
+ * The organizer of the appointment being edited, which getAsync of the attendees can include:
+ * from Office.js (Mailbox 1.7), else the signed-in user, who edits as organizer.
+ */
+export async function readOrganizerAddress(
+  live: LiveOutlookItem,
+): Promise<string | null> {
+  const organizer = (live.item as Office.AppointmentCompose).organizer;
+  if (mailboxSupports("1.7") && typeof organizer?.getAsync === "function") {
+    const details = await callOfficeAsync<Office.EmailAddressDetails | null>(
+      (callback) => organizer.getAsync(callback),
+      { timeoutMs: ITEM_CALL_TIMEOUT_MS },
+    );
+    if (details?.emailAddress) return details.emailAddress;
+  }
+  return globalThis.Office?.context?.mailbox?.userProfile?.emailAddress || null;
 }
 
 export const sameAddress = (a: string, b: string) =>

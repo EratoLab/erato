@@ -23,6 +23,8 @@ export interface FakeAddress {
   displayName: string;
 }
 
+const TOO_MANY_RECIPIENTS = "NumberOfRecipientsExceeded";
+
 /** A recipients field that keeps what is set, like the host does. */
 export function fakeRecipients(initial: FakeAddress[] = []) {
   let list = [...initial];
@@ -51,6 +53,8 @@ export function fakeRecipients(initial: FakeAddress[] = []) {
     setAsync: vi.fn(
       (next: (Office.EmailUser | string)[], ...args: unknown[]) => {
         if (failure) return failWith(lastCallback<void>(args), failure);
+        if (next.length > 100)
+          return failWith(lastCallback<void>(args), TOO_MANY_RECIPIENTS);
         list = next.map(toAddress);
         succeed(lastCallback<void>(args), undefined);
       },
@@ -58,6 +62,8 @@ export function fakeRecipients(initial: FakeAddress[] = []) {
     addAsync: vi.fn(
       (add: (Office.EmailUser | string)[], ...args: unknown[]) => {
         if (failure) return failWith(lastCallback<void>(args), failure);
+        if (add.length > 100)
+          return failWith(lastCallback<void>(args), TOO_MANY_RECIPIENTS);
         list = [...list, ...add.map(toAddress)];
         succeed(lastCallback<void>(args), undefined);
       },
@@ -179,8 +185,13 @@ export function fakeAppointmentCompose(
     optional?: FakeAddress[];
     state?: Partial<FakeAppointmentState>;
     seriesId?: string;
+    organizer?: FakeAddress;
   } = {},
 ) {
+  const organizer = fields.organizer ?? {
+    emailAddress: "organizer@example.com",
+    displayName: "Organizer",
+  };
   const attachments = fakeAttachments();
   const state: FakeAppointmentState = {
     start: new Date("2026-12-09T09:00:00Z"),
@@ -261,6 +272,11 @@ export function fakeAppointmentCompose(
     },
     itemType: "appointment",
     subject: { getAsync: vi.fn(), setAsync: vi.fn() },
+    organizer: {
+      getAsync: vi.fn((...args: unknown[]) =>
+        succeed(lastCallback(args), organizer),
+      ),
+    },
     requiredAttendees: fakeRecipients(fields.required),
     optionalAttendees: fakeRecipients(fields.optional),
     categories: fakeCategories(),

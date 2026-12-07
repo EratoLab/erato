@@ -304,6 +304,18 @@ class Reader {
       entry.name === undefined || entry.name === null
         ? null
         : this.text(entry.name, `${path}/name`, MAX_NAME_CHARS);
+    // Outlook's recipient wells show the name alone, so it must not read as another address.
+    if (
+      email &&
+      name &&
+      /[@<>]/.test(name) &&
+      name.toLowerCase() !== email.toLowerCase()
+    )
+      return this.fail(
+        `${path}/name`,
+        "name_looks_like_address",
+        "A display name must not contain an address; send the name alone or null.",
+      );
     return email ? { email, name } : null;
   }
 }
