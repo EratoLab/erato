@@ -1450,6 +1450,7 @@ describe("fetchConversationMessagesViaEws", () => {
       expect(
         messages[0].attachments?.map((attachment) => attachment.contentBytes),
       ).toEqual([btoa("pdf-from-office"), btoa("Subject: nested")]);
+      expect(messages[0].attachments?.[1]?.contentType).toBe("message/rfc822");
       const directBodies = fetchMock.mock.calls.map((c) =>
         String((c[1] as RequestInit).body),
       );

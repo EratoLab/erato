@@ -1616,20 +1616,22 @@ async function enrichEwsAttachments(
   transport: GraphTransport,
 ): Promise<void> {
   const tasks: Array<() => Promise<void>> = [];
-  const current = messages.find((message) => message.id === currentItemId);
-  if (current) await fillOpenItemAttachments(current.id, current.attachments);
   for (const message of messages) {
-    if (!message.id || !message.attachments) continue;
+    const attachments = message.attachments;
+    if (!message.id || !attachments) continue;
     // Both FileAttachment and ItemAttachment arrive byte-less from the body-shape
     // GetItem; skip the message entirely if none need bytes.
-    const needsBytes = message.attachments.some(
-      (attachment) => !attachment.contentBytes,
-    );
-    if (!needsBytes) continue;
+    const needsBytes = () =>
+      attachments.some((attachment) => !attachment.contentBytes);
+    if (!needsBytes()) continue;
     const messageId = message.id;
     const useDirect = messageId === currentItemId;
-    tasks.push(() =>
-      enrichMessageAttachmentsFromMime(
+    tasks.push(async () => {
+      if (useDirect) {
+        await fillOpenItemAttachments(messageId, attachments, signal);
+        if (!needsBytes()) return;
+      }
+      await enrichMessageAttachmentsFromMime(
         message,
         messageId,
         useDirect,
@@ -1637,8 +1639,8 @@ async function enrichEwsAttachments(
         tokenSource,
         signal,
         transport,
-      ),
-    );
+      );
+    });
   }
   await runWithConcurrency(tasks, EWS_FETCH_CONCURRENCY);
 }
