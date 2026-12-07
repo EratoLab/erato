@@ -258,6 +258,33 @@ describe("set_notes through the slide round trip", () => {
     );
   });
 
+  it("leaves an old id unresolved where a duplicated copy carries the same tag", async () => {
+    const deck = roundTripDeck();
+    await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    const copy = deck.slides[1];
+    deck.slides.splice(2, 0, { ...copy, id: "300#9000000001" });
+    forgetReplacedSlidesForTests();
+    installFakePowerPoint(deck);
+    const read = await readPowerPointSlide(CHANGE_SUPPORT, {
+      slideId: S2,
+      startShape: null,
+    });
+    expect(read.ok).toBe(false);
+    const { answer } = await submitChange(deck, [
+      { op: "hide_slide", slideId: S2 },
+    ]);
+    expect(issueCodes(answer)).toEqual([
+      ["/changes/0/slideId", "slide_not_found"],
+    ]);
+  });
+
   it("keeps the original and removes the copy where PowerPoint's copy lost the edit", async () => {
     const deck = roundTripDeck((_, original) => original);
     const { host, result } = await stageAndApply(deck, [

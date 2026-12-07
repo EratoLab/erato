@@ -82,13 +82,17 @@ export async function currentSlideIds(
     const tag = slide.tags.getItemOrNullObject(UNIT_TAG).load("value");
     return () => (tag.isNullObject ? null : tag.value);
   });
+  // A slide duplicated in PowerPoint keeps the tag; an id two slides claim stays unresolved.
+  const claims = new Map<string, Set<string>>();
   slides.items.forEach((slide, i) => {
     const value = units[i];
     if (failed(value) || !value) return;
     for (const former of value.split(/\s+/))
-      if (missing.has(former) && !found.has(former))
-        found.set(former, slide.id);
+      if (missing.has(former))
+        claims.set(former, (claims.get(former) ?? new Set()).add(slide.id));
   });
+  for (const [former, claimants] of claims)
+    if (claimants.size === 1) found.set(former, [...claimants][0]);
   return found;
 }
 
